@@ -3,7 +3,7 @@ Feature: Disagreeing with an evaluation result in the trace drawer
   I want to say an evaluation got it wrong, where I see its answer
   So that the correction is kept and the judge can learn from it
 
-  Behind release_online_evaluations_editor; a correction is an annotation (ADR-283).
+  A correction is an annotation (ADR-283).
 
   @integration
   Scenario: A person disagrees with a result
@@ -98,7 +98,7 @@ Feature: Disagreeing with an evaluation result in the trace drawer
 
   @integration
   Scenario: Disagree is offered only where a correction can be saved
-    Given online evaluations are off, or the trace is shared read-only
+    Given the trace is shared read-only
     Or the person may not annotate, or may not view annotations, evaluations or traces
     Then a result offers no Disagree
     And a result that was skipped or failed to judge offers none either

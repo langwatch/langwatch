@@ -131,13 +131,4 @@ describe("the checks a member reads", () => {
 
     expect(await review.getChecks(KEY, ANN)).toMatchObject({ isChecked: false, thumbs: null });
   });
-
-  it("refuses where the editor is off", async () => {
-    const { state, review } = setUpChecks();
-    state.flag = false;
-
-    await expect(review.getChecks(KEY, ANN)).rejects.toMatchObject({
-      code: "online_evaluations_editor_not_enabled",
-    });
-  });
 });

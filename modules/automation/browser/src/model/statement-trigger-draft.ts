@@ -73,16 +73,12 @@ export function opensInStatementEditor(trigger: {
 
 /**
  * The drawer Edit opens: the statement editor for a statement it has controls for, read-only for
- * another statement, and the old editor for a trigger on filters or with the flag off.
+ * another statement, and the old editor for a trigger on filters or a graph.
  */
-export function editDrawerOf({
-  trigger,
-  isStatementEditorOn,
-}: {
-  trigger: Parameters<typeof opensInStatementEditor>[0];
-  isStatementEditorOn: boolean;
-}): "statement" | "view" | "edit" {
-  if (!isStatementEditorOn || !trigger.query) return "edit";
+export function editDrawerOf(
+  trigger: Parameters<typeof opensInStatementEditor>[0],
+): "statement" | "view" | "edit" {
+  if (!trigger.query) return "edit";
   return opensInStatementEditor(trigger) ? "statement" : "view";
 }
 

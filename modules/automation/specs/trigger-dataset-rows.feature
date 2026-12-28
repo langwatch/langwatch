@@ -1,13 +1,12 @@
 Feature: A dataset trigger on a query appends the columns its query selects
 
-  Behind release_online_evaluations_editor, an "Add to dataset" trigger whose rows query states no
-  trace mapping appends one row per match made of what the query selects. Settlement reads the
-  statement once per matched trace, as the project, restricted to that trace. On an evaluations
-  query the row also carries the evaluation's {{variables}}, read from its inputs through
-  EvaluationApi, never from the table. A sample rate keeps a share of matches, chosen by a hash of
-  the trace id before the match is recorded, so a busy trigger spreads its rows over the day.
-  A trigger with a trace mapping keeps working as before. Design: the online evaluations
-  makeover, phase 4, delivery 4.11.
+  An "Add to dataset" trigger whose rows query states no trace mapping appends one row per match
+  made of what the query selects. Settlement reads the statement once per matched trace, as the
+  project, restricted to that trace. On an evaluations query the row also carries the evaluation's
+  {{variables}}, read from its inputs through EvaluationApi, never from the table. A sample rate
+  keeps a share of matches, chosen by a hash of the trace id before the match is recorded, so a
+  busy trigger spreads its rows over the day. A trigger with a trace mapping keeps working as
+  before. Design: the online evaluations makeover, phase 4, delivery 4.11.
 
   Rule: What the query selects is what lands
 
@@ -138,13 +137,11 @@ Feature: A dataset trigger on a query appends the columns its query selects
 
     @integration
     Scenario: The REST door refuses a dataset trigger with neither a mapping nor a rows query
-      Given a project with the online evaluations editor on
       When a dataset automation is created with no datasetMapping and no query
       Then it is refused with code automation_dataset_row_source_missing
 
     @integration
     Scenario: The REST door accepts a dataset trigger on a rows query with no mapping and a sample rate
-      Given a project with the online evaluations editor on
       When a dataset automation is created with a rows query, no datasetMapping and sampleRate 0.1
       Then it is created and reads back with sampleRate 0.1 and no datasetMapping
 

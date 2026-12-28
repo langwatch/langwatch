@@ -6,7 +6,6 @@
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import { evaluatorFailureOf } from "@langwatch/evaluation-contract";
 import type { EvaluatorApi, EvaluatorEngine } from "@langwatch/evaluator-contract";
-import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import {
   AiCallFailedError,
   AiContentFilteredError,
@@ -96,13 +95,11 @@ function stableBlockMemory() {
 }
 
 function buildService({
-  flag = async () => true,
   answer = TRUE_VERDICT,
   trace = buildTrace(),
   augmentResult = ({ result }: { result: unknown }) => result,
   stableBlocks = stableBlockMemory(),
 }: {
-  flag?: () => Promise<boolean>;
   answer?: () => Promise<unknown>;
   trace?: Trace;
   augmentResult?: (input: { result: unknown }) => unknown;
@@ -112,7 +109,6 @@ function buildService({
   const evaluate = vi
     .fn<LangevalsEvaluatorService["evaluate"]>()
     .mockResolvedValue({ status: "processed", score: 1, passed: true, details: "langevals" });
-  const isEnabled = vi.fn(flag);
   const augment = vi.fn(augmentResult);
   const evaluators = createApiFixture<EvaluatorApi>({
     augmentResult: (input) => augment(input) as ReturnType<EvaluatorApi["augmentResult"]>,
@@ -165,13 +161,11 @@ function buildService({
         judgeStructured,
         assertEvaluatorModelEnabled: async () => {},
       }),
-      flags: createApiFixture<FeatureFlagApi>({ isEnabled }),
-      projects,
       evaluators,
       stableBlocks,
     }),
   });
-  return { service, evaluate, calls, isEnabled, augment };
+  return { service, evaluate, calls, augment };
 }
 
 const monitorWith = (engine: EvaluatorEngine | null) => ({
@@ -190,7 +184,7 @@ const judgeRun = {
 };
 
 describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
-  describe("given a project with release_online_evaluations_editor on", () => {
+  describe("given a project", () => {
     describe("when a pass/fail LLM judge evaluation runs for a trace", () => {
       /** @scenario "A judge call's spend row names the online evaluation it was made for" */
       it("names the online evaluation on the judge's call", async () => {
@@ -202,18 +196,13 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
         expect(calls).toEqual([expect.objectContaining({ onlineEvaluation })]);
       });
 
-      /** @scenario An LLM judge engine runs in TypeScript while the flag is on */
+      /** @scenario An LLM judge engine runs in TypeScript */
       it("asks judgeStructured with the evaluator's model and never calls langevals", async () => {
-        const { service, evaluate, calls, isEnabled } = buildService();
+        const { service, evaluate, calls } = buildService();
 
         const result = await service.execute(judgeRun);
 
         expect(evaluate).not.toHaveBeenCalled();
-        expect(isEnabled).toHaveBeenCalledWith("release_online_evaluations_editor", {
-          kind: "project",
-          projectId: "proj-1",
-          organizationId: "org-1",
-        });
         const call = calls[0];
         expect(call).toMatchObject({ projectId: "proj-1", model: MODEL });
         expect(call?.system).toContain("Return false when the output is rude");
@@ -576,36 +565,6 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
         expect(refusal.fault).toBe("customer");
         expect(refusal.retryable).toBe(false);
       });
-    });
-  });
-
-  describe("given a project with release_online_evaluations_editor off", () => {
-    /** @scenario The flag off keeps the LLM judge on langevals */
-    it("answers on langevals and never calls judgeStructured", async () => {
-      const { service, evaluate, calls } = buildService({ flag: async () => false });
-
-      const result = await service.execute(judgeRun);
-
-      expect(calls).toHaveLength(0);
-      expect(evaluate).toHaveBeenCalledTimes(1);
-      expect(result).toMatchObject({ details: "langevals" });
-    });
-  });
-
-  describe("given a project whose flag read fails", () => {
-    /** @scenario A flag that cannot be read keeps the LLM judge on langevals */
-    it("answers on langevals and the run is not held up", async () => {
-      const { service, evaluate, calls } = buildService({
-        flag: async () => {
-          throw new Error("flag store down");
-        },
-      });
-
-      const result = await service.execute(judgeRun);
-
-      expect(calls).toHaveLength(0);
-      expect(evaluate).toHaveBeenCalledTimes(1);
-      expect(result.status).toBe("processed");
     });
   });
 

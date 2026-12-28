@@ -322,7 +322,7 @@ Feature: Guardrails wrap every gateway dispatch
     @unit
     Scenario: PII detection that is not paid for lets the call through whatever the failure mode
       Given a guardrail that runs PII detection, on its evaluator or on a monitor
-      And PII detection is skipped because the plan does not include it or its price is not accepted
+      And PII detection is skipped because the plan does not include it, its price is not accepted or the server has no PII model
       When the gateway checks a request
       Then the request is allowed on a fail-closed guardrail as on a fail-open one
       And the answer names the guardrail with why its text was not checked
@@ -448,7 +448,7 @@ Feature: Guardrails wrap every gateway dispatch
 
     @integration
     Scenario: Saving an incomplete guardrail names the missing name and evaluator
-      Given the new-guardrail form is open and nothing is filled in
+      Given the form of a guardrail made on a guardrail monitor, with its name and evaluator cleared
       Then the save action is enabled and no error is shown
       When the save action is pressed
       Then "Enter a name." and "Choose an evaluator." are shown

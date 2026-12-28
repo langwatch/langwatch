@@ -11,7 +11,6 @@ import {
   StudioEvaluatorEditorToken,
 } from "@langwatch/evaluator-client";
 import { evaluatorTrpc } from "@langwatch/evaluator-contract";
-import { FrontendFlags } from "@langwatch/feature-flag-contract";
 
 import { evaluatorApi } from "./behavior/evaluator-api.ts";
 
@@ -35,7 +34,6 @@ export const evaluatorWeb = defineBrowserModule("evaluator")
       within: "project",
       label: "New evaluator",
       requires: "evaluations:manage",
-      flags: [FrontendFlags.release_online_evaluations_editor],
       load: () => import("./ui/sections/evaluator-page.screen.tsx"),
     },
     "pages/[project]/evaluators/[evaluatorId]": {
@@ -43,14 +41,7 @@ export const evaluatorWeb = defineBrowserModule("evaluator")
       within: "project",
       label: "Evaluator",
       requires: "evaluations:manage",
-      flags: [FrontendFlags.release_online_evaluations_editor],
       load: () => import("./ui/sections/evaluator-page.screen.tsx"),
-    },
-    "pages/[project]/evaluations/[id]/edit": {
-      load: () => import("./ui/sections/evaluation-edit.screen.tsx"),
-    },
-    "pages/[project]/evaluations/[id]/edit/choose": {
-      load: () => import("./ui/sections/evaluation-edit.screen.tsx"),
     },
   })
   .withDrawers({

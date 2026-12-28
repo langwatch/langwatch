@@ -6,7 +6,7 @@ Feature: Langy fills in the online evaluation editor
   Save. ADR-290.
 
   Background:
-    Given a project with release_online_evaluations_editor and release_langy_ui_actions on
+    Given a project with release_langy_ui_actions on
 
   # ─── What Langy reads ───────────────────────────────────────────────────
 
@@ -251,12 +251,6 @@ Feature: Langy fills in the online evaluation editor
     When Langy writes a name
     Then the answer is a link to a new online evaluation
     And nothing is written
-
-  @unit
-  Scenario: The actions are absent while the editor is not released
-    Given release_online_evaluations_editor is off
-    When the actions are listed or one is sent
-    Then the editor's actions are not listed and one sent is refused as unknown
 
   @unit
   Scenario: Every permission an action names is asked for

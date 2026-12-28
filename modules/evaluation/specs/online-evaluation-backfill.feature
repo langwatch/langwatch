@@ -1,5 +1,5 @@
 Feature: An online evaluation judges the traces that already exist, from a date on
-  Behind release_online_evaluations_editor, a member picks a start date on an evaluation's details
+  A member picks a start date on an evaluation's details
   page and sees how many stored traces match and what judging them costs. After they confirm, a
   background job walks the traces from the newest to the oldest, one page at a time, and sends the
   ones with no result from this evaluator version to the judge. The job keeps its place in
@@ -10,7 +10,7 @@ Feature: An online evaluation judges the traces that already exist, from a date 
   (dev/docs/adr/277-online-evaluation-backfill.md).
 
   Background:
-    Given a project with release_online_evaluations_editor on
+    Given a project
     And a trace-level online evaluation with a query and an LLM judge, saved today
 
   # --- Which evaluations and dates ---
@@ -29,6 +29,26 @@ Feature: An online evaluation judges the traces that already exist, from a date 
     And starting a backfill of it is refused with the same reason
 
   @unit
+  Scenario: PII detection is backfilled only once its price is accepted
+    Given PII detection that is on, in an organization where no admin accepted the price of PII checks
+    When a member asks to backfill it, previews it or starts it
+    Then it is refused with "pii_price_not_accepted" and no stored trace is judged
+    And it can be backfilled once the price is accepted, or where its checks are free or licensed
+
+  @unit
+  Scenario: PII detection is backfilled where staff set who pays for its checks
+    Given an organization whose admins accepted no price, and whose PII checks staff charge or keep free up to an amount a month
+    When a member previews or starts a backfill of PII detection
+    Then it is not refused
+
+  @unit
+  Scenario: The monthly maximum for PII checks stops a backfill
+    Given a running backfill of PII detection in an organization that reached its monthly maximum for PII checks
+    When the next trace is checked
+    Then its text is not sent to the model and it is not billed
+    And the backfill stops and names the monthly maximum, so the other waiting traces are not checked
+
+  @unit
   Scenario: A backfill starts at the oldest trace the project still keeps
     Given a project that keeps traces for 30 days
     When a member asks for a backfill from 60 days ago
@@ -39,13 +59,6 @@ Feature: An online evaluation judges the traces that already exist, from a date 
     When a member previews a backfill
     Then it ends 10 minutes before now
     And at conversation level it ends before the time a conversation needs to be over
-
-  @unit
-  Scenario: Without the flag no backfill is previewed, started or run
-    Given release_online_evaluations_editor is off for the project
-    When a member previews or starts a backfill
-    Then it is refused
-    And a backfill that was running stops, and says it is turned off for the project
 
   # --- The preview ---
 

@@ -1,7 +1,6 @@
 /**
  * `/:project/online-evaluations/:monitorId/edit`: the online evaluation editor on a saved
- * evaluation, behind release_online_evaluations_editor. A guardrail has no query, so it is said to
- * be edited on its evaluator.
+ * evaluation. A guardrail has no query, so it is said to be edited on its evaluator.
  * @see modules/monitor/specs/online-evaluation-editor-older-evaluations.feature
  */
 import { PageLayout } from "@langwatch/design-system/page-layout";

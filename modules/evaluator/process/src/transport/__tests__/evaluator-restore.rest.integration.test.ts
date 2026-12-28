@@ -84,10 +84,7 @@ function restDoor(app: EvaluatorApi) {
 
 function setup() {
   const store = workflowStore();
-  const app = evaluatorOverMemory({
-    workflows: store.api,
-    enabledFlags: ["release_online_evaluations_editor"],
-  });
+  const app = evaluatorOverMemory({ workflows: store.api });
   return { app, store, post: restDoor(app) };
 }
 

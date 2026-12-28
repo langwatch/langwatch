@@ -1,4 +1,3 @@
-import type { WireOf } from "@langwatch/api/web";
 import {
   OWNER_HOLD_EXPLANATION,
   explainAutomationPause,
@@ -12,12 +11,11 @@ import { ListTable } from "@langwatch/design-system/list-table";
 import { Menu } from "@langwatch/design-system/menu";
 import { NoDataInfoBlock } from "@langwatch/design-system/no-data-info-block";
 import { PageLayout } from "@langwatch/design-system/page-layout";
-import { Badge, Box, Button, HStack, Text, VStack } from "@langwatch/design-system/primitives";
+import { Badge, Box, Button, Text, VStack } from "@langwatch/design-system/primitives";
 import { StatTile, StatTileFigure, StatTileGrid } from "@langwatch/design-system/stat-tile";
 import { Switch } from "@langwatch/design-system/switch";
 import { Tooltip } from "@langwatch/design-system/tooltip";
 import { AggregateReadOnlyGate } from "@langwatch/error-views";
-import type { Monitor as StoredMonitor } from "@langwatch/monitor-contract";
 import { isAggregateProjectKind } from "@langwatch/project-contract";
 import { type NamedSlackConnection } from "@langwatch/slack-contract";
 import { toEpochMs } from "@langwatch/time";
@@ -28,7 +26,6 @@ import {
   Calendar,
   Edit2,
   Eye,
-  Filter,
   MoreVertical,
   Plus,
   Trash,
@@ -48,8 +45,6 @@ import {
   type ConditionSource,
   presetLabels,
 } from "../../features/authoring/model/draft-reducer.ts";
-import { matchesEveryTrace } from "../../features/authoring/model/matches-every-trace.ts";
-import { MatchesEveryTraceNotice } from "../../features/authoring/ui/elements/matches-every-trace-notice.tsx";
 import { CLIENT_PROVIDERS } from "../../features/authoring/ui/sections/client-providers.ts";
 import {
   slackDestinationLabel,
@@ -58,31 +53,21 @@ import {
 import { type TriggerActionParams } from "../../features/overview/model/trigger-action-params.ts";
 import { AutomationHistory } from "../../features/overview/ui/elements/automation-history.tsx";
 import {
-  AlertRuleCell,
   EmailList,
-  FiringStatus,
-  GraphWatchCell,
-  LastFiredCell,
   MetricHeader,
   ReportRunCells,
   ReportSubjectCell,
   SectionHeader,
-  TraceFilterCell,
 } from "../../features/overview/ui/elements/automation-table-cells.tsx";
 import { AutomationUseCaseStrip } from "../../features/overview/ui/elements/automation-use-case-strip.tsx";
 import { useAutomationHost } from "../../model/automation-host.ts";
 import { provesDatasetDeletion } from "../../model/dataset-list.ts";
 import { formatTimeAgo } from "../../model/relative-time.ts";
 import { editDrawerOf, opensInStatementEditor } from "../../model/statement-trigger-draft.ts";
-import { ClampedText } from "../elements/clamped-text.tsx";
 import { AutomationsLayout, type AutomationSection } from "./automations-layout.tsx";
 import { TriggerListWithNames } from "./trigger-list-section.tsx";
 
-/** A monitor as the browser holds one: the wire carries its instants as strings. */
-type Monitor = WireOf<StoredMonitor>;
-
 type EnhancedTrigger = RouterOutputs["automation"]["getTriggers"][number];
-type TriggerStats = RouterOutputs["automation"]["getTriggerStats"][number];
 
 /** What a saved row watches, derived the way the composer derives `draft.source`. */
 function triggerSource(trigger: EnhancedTrigger): ConditionSource {
@@ -97,13 +82,13 @@ function triggerNoun(trigger: EnhancedTrigger): string {
 }
 
 /**
- * The two editors this screen opens, by registry name (drawers.md), via
+ * The editors this screen opens, by registry name (drawers.md), via
  * shared `?drawer.open=` so every relay link resolves to the same editor;
  * create is this drawer with no id, not a `?automation=new` sentinel.
  */
 const EDIT_DRAWER = "automation" as const;
 const VIEW_DRAWER = "viewAutomation" as const;
-/** The one-statement editor, behind release_online_evaluations_editor. */
+/** The one-statement editor. */
 const STATEMENT_DRAWER = "automationStatement" as const;
 
 /** The prefills a create can be opened with, as the query carries them. */
@@ -120,69 +105,6 @@ const sectionTitles: Record<AutomationSection, string> = {
   automations: "Automations",
   reports: "Reports",
 };
-
-function FilterContainer({
-  children,
-  fontSize = "sm",
-}: {
-  children: React.ReactNode;
-  fontSize?: string;
-}) {
-  return (
-    <HStack
-      border="1px solid"
-      borderColor="border"
-      borderRadius="4px"
-      fontSize={fontSize}
-      width="100%"
-      gap={2}
-      paddingX={2}
-      paddingY={1}
-    >
-      <Box color="fg.muted">
-        <Filter width={16} style={{ minWidth: 16 }} />
-      </Box>
-      {children}
-    </HStack>
-  );
-}
-
-function FilterLabel({ children }: { children: string }) {
-  const text = children
-    .split(".")
-    .filter((word, index) => index !== 0 || word.toLowerCase() === "evaluations")
-    .join(" ");
-
-  return (
-    <Box padding={1} fontWeight="500" textTransform="capitalize" color="fg.muted">
-      {text.replace("_", " ")}
-    </Box>
-  );
-}
-
-function FilterValue({ children }: { children: React.ReactNode }) {
-  return (
-    // minWidth 0 opts out of the flex child's min-width: auto, so a long
-    // unbreakable value (a monitor id) clamps inside the chip instead of
-    // widening it past its border.
-    <Box padding={1} borderRightRadius="md" minWidth={0} overflow="hidden">
-      <ClampedText lineClamp={1}>{children}</ClampedText>
-    </Box>
-  );
-}
-
-function applyChecks(checks: Monitor[]) {
-  if (!checks || checks.length === 0) {
-    return null;
-  }
-
-  return (
-    <FilterContainer fontSize="sm">
-      <FilterLabel>Evaluations</FilterLabel>
-      <FilterValue>{checks.map((check) => check?.name).join(", ")}</FilterValue>
-    </FilterContainer>
-  );
-}
 
 function deliveryBadge({
   heldForOwner,
@@ -295,12 +217,10 @@ export function AutomationsPage({ section = "overview" }: { section?: Automation
     host.openDrawer({ drawer: VIEW_DRAWER, params: { automationId } });
   const openCreate = (prefill: AutomationCreatePrefill) =>
     host.openDrawer({ drawer: EDIT_DRAWER, params: prefill });
-  const isStatementEditorOn = host.isQueryEditorEnabled() === true;
   const openStatement = (automationId?: string) =>
     host.openDrawer({ drawer: STATEMENT_DRAWER, params: automationId ? { automationId } : {} });
   const openers = { statement: openStatement, view: openView, edit: openEdit };
-  const editTrigger = (trigger: EnhancedTrigger) =>
-    openers[editDrawerOf({ trigger, isStatementEditorOn })](trigger.id);
+  const editTrigger = (trigger: EnhancedTrigger) => openers[editDrawerOf(trigger)](trigger.id);
 
   // Held as the row, not its id, so the dialog and toast name it (#6716).
   const [pendingDelete, setPendingDelete] = useState<EnhancedTrigger | undefined>(undefined);
@@ -330,7 +250,6 @@ export function AutomationsPage({ section = "overview" }: { section?: Automation
     () => (triggers.data ?? []).filter((t) => t.triggerKind !== "REPORT"),
     [triggers.data],
   );
-  const graphAutomationCount = automations.filter((t) => !!t.customGraphId).length;
   // Gated on the list holding a dataset automation; an empty projectId trips the permission check.
   const hasDatasetTriggers = (triggers.data ?? []).some((t) => t.action === "ADD_TO_DATASET");
   const getDatasets = useProjectDatasets({ projectId, enabled: hasDatasetTriggers });
@@ -344,15 +263,11 @@ export function AutomationsPage({ section = "overview" }: { section?: Automation
     [reports],
   );
 
-  // Graph rows name their series from the graph's JSON; report rows need the graph's name.
+  // A report on a graph names it.
   const graphsQuery = useProjectGraphs({
     projectId,
-    enabled: graphAutomationCount > 0 || reportsUseGraph,
+    enabled: reportsUseGraph,
   });
-  const graphJsonById = useMemo(
-    () => new Map<string, unknown>((graphsQuery.data ?? []).map((g) => [g.id, g.graph as unknown])),
-    [graphsQuery.data],
-  );
   const graphNameById = useMemo(
     () =>
       new Map<string, string>(
@@ -475,16 +390,6 @@ export function AutomationsPage({ section = "overview" }: { section?: Automation
     [reportSchedules.data, statsByTriggerId, triggers.data],
   );
 
-  const rowCells = {
-    graphJsonById,
-    statsByTriggerId,
-    actionItems,
-    triggerActionName,
-    openView,
-    activeCell,
-    rowActionsMenu,
-  };
-
   return (
     <AutomationsLayout
       title={sectionTitles[section]}
@@ -529,7 +434,7 @@ export function AutomationsPage({ section = "overview" }: { section?: Automation
                     rowActionsMenu={rowActionsMenu}
                   />
                 )}
-                {section === "automations" && isStatementEditorOn && (
+                {section === "automations" && (
                   <TriggerListWithNames
                     projectId={projectId}
                     triggers={automations}
@@ -546,13 +451,6 @@ export function AutomationsPage({ section = "overview" }: { section?: Automation
                         : openView(trigger.id)
                     }
                     onCreate={() => openStatement()}
-                  />
-                )}
-                {section === "automations" && !isStatementEditorOn && (
-                  <AutomationsSection
-                    automations={automations}
-                    openCreate={openCreate}
-                    rowCells={rowCells}
                   />
                 )}
               </>
@@ -745,13 +643,13 @@ function OverviewSection({
           <Text textStyle="xs" fontWeight="semibold" color="fg.muted">
             Watching a graph
           </Text>
-          <AutomationUseCaseStrip kind="alert" showLabel={false} onOpen={openCreate} />
+          <AutomationUseCaseStrip kind="alert" onOpen={openCreate} />
         </VStack>
         <VStack align="stretch" gap={2}>
           <Text textStyle="xs" fontWeight="semibold" color="fg.muted">
             Watching a trace filter
           </Text>
-          <AutomationUseCaseStrip kind="automation" showLabel={false} onOpen={openCreate} />
+          <AutomationUseCaseStrip kind="automation" onOpen={openCreate} />
         </VStack>
       </VStack>
     </VStack>
@@ -873,173 +771,6 @@ function ReportsSection({
         </ListTable>
       )}
     </VStack>
-  );
-}
-
-/** The cells a row closes over, computed once by the page. */
-interface RowCells {
-  graphJsonById: Map<string, unknown>;
-  statsByTriggerId: Map<string, TriggerStats>;
-  actionItems: (action: TriggerAction, actionParams: TriggerActionParams) => React.ReactNode;
-  triggerActionName: (action: TriggerAction) => string;
-  openView: (automationId: string) => void;
-  activeCell: (trigger: EnhancedTrigger) => React.ReactNode;
-  rowActionsMenu: (trigger: EnhancedTrigger) => React.ReactNode;
-}
-
-/** One table for trace-filter and graph-watching automations (ADR-093 §1). */
-function AutomationsSection({
-  automations,
-  openCreate,
-  rowCells,
-}: {
-  automations: EnhancedTrigger[];
-  openCreate: (prefill: AutomationCreatePrefill) => void;
-  rowCells: RowCells;
-}) {
-  return (
-    <VStack align="stretch" gap={4}>
-      <SectionHeader
-        icon={<Zap size={18} />}
-        accent="blue"
-        title="Automations"
-        count={automations.length}
-        details="An automation watches either the traces matching your conditions or one series on an analytics graph. When it fires it posts to Slack or email, adds rows to a dataset, or queues traces for annotation."
-        addLabel="New automation"
-        onAdd={() => openCreate({})}
-      />
-      {automations.length === 0 ? (
-        <VStack align="stretch" gap={4}>
-          <AutomationUseCaseStrip kind="automation" onOpen={openCreate} />
-          <AutomationUseCaseStrip kind="alert" showLabel={false} onOpen={openCreate} />
-        </VStack>
-      ) : (
-        <ListTable
-          scroll="x"
-          scrollLabel="Automations"
-          tableLayout="fixed"
-          minWidth="800px"
-          headerLayout="content"
-        >
-          <ListTable.Header>
-            <ListTable.Row>
-              <ListTable.ColumnHeader width="19%">Name</ListTable.ColumnHeader>
-              <ListTable.ColumnHeader width="20%">Watches</ListTable.ColumnHeader>
-              <ListTable.ColumnHeader width="14%">Delivery</ListTable.ColumnHeader>
-              <ListTable.ColumnHeader width="12%">
-                <MetricHeader
-                  label="Last fired"
-                  help="When this automation last fired and ran its delivery. Automations on a digest schedule also show when the next bundled send is due."
-                />
-              </ListTable.ColumnHeader>
-              <ListTable.ColumnHeader width="11%">
-                <MetricHeader
-                  label="Fires (30 days)"
-                  help="Times this automation fired in the last 30 days."
-                />
-              </ListTable.ColumnHeader>
-              <ListTable.ColumnHeader width="10%">
-                <MetricHeader
-                  label="Status"
-                  help="A graph-watching automation is firing while its metric is past the threshold, and back to OK when it recovers."
-                />
-              </ListTable.ColumnHeader>
-              <ListTable.ColumnHeader width="9%">Active</ListTable.ColumnHeader>
-              <ListTable.ColumnHeader width="5%" label="Actions" />
-            </ListTable.Row>
-          </ListTable.Header>
-          <ListTable.Body>
-            {automations.map((trigger) => (
-              <AutomationRow key={trigger.id} trigger={trigger} cells={rowCells} />
-            ))}
-          </ListTable.Body>
-        </ListTable>
-      )}
-    </VStack>
-  );
-}
-
-/** One automation row: what it watches, where it delivers, its metrics and its actions. */
-function AutomationRow({ trigger, cells }: { trigger: EnhancedTrigger; cells: RowCells }) {
-  const actionParams = trigger.actionParams as TriggerActionParams;
-  const stats = cells.statsByTriggerId.get(trigger.id);
-  return (
-    <ListTable.Row data-trigger-id={trigger.id} onActivate={() => cells.openView(trigger.id)}>
-      <ListTable.Cell>
-        <Text as="span" fontWeight="medium">
-          {trigger.name}
-        </Text>
-      </ListTable.Cell>
-      <ListTable.Cell>
-        {trigger.customGraphId ? (
-          <VStack gap={0} align="start" minWidth={0}>
-            <GraphWatchCell
-              graphName={trigger.customGraph?.name ?? null}
-              graph={cells.graphJsonById.get(trigger.customGraphId)}
-              seriesName={actionParams.seriesName}
-            />
-            <AlertRuleCell actionParams={actionParams} />
-          </VStack>
-        ) : (
-          <TraceWatchCell trigger={trigger} />
-        )}
-      </ListTable.Cell>
-      <ListTable.Cell>
-        <VStack align="start" gap={0} minWidth={0}>
-          <Text textStyle="sm" fontWeight="medium">
-            {cells.triggerActionName(trigger.action)}
-          </Text>
-          {/* Clamped, so it needs a reveal: the destination is the whole point of the cell. */}
-          <ClampedText
-            textStyle="xs"
-            color="fg.muted"
-            width="full"
-            lineClamp={2}
-            overflowWrap="anywhere"
-          >
-            {cells.actionItems(trigger.action, actionParams)}
-          </ClampedText>
-        </VStack>
-      </ListTable.Cell>
-      <ListTable.Cell>
-        <LastFiredCell trigger={trigger} stats={stats} formatTimeAgo={formatTimeAgo} />
-      </ListTable.Cell>
-      <ListTable.Cell>
-        <Text as="span" color="fg.muted">
-          {stats?.recentFireCount ?? 0}
-        </Text>
-      </ListTable.Cell>
-      {/* Only a threshold rule has something to be firing or recovered from. */}
-      <ListTable.Cell nowrap>
-        {trigger.customGraphId ? (
-          <FiringStatus firing={!!stats?.currentlyFiring} />
-        ) : (
-          <Text textStyle="sm" color="fg.muted">
-            —
-          </Text>
-        )}
-      </ListTable.Cell>
-      {cells.activeCell(trigger)}
-      <ListTable.Cell>{cells.rowActionsMenu(trigger)}</ListTable.Cell>
-    </ListTable.Row>
-  );
-}
-
-/** A trace-filter row's subject, flagged when it has no condition at all. */
-function TraceWatchCell({ trigger }: { trigger: EnhancedTrigger }) {
-  const checks = trigger.checks?.filter((check): check is Monitor => !!check) ?? [];
-  const isUnconditioned = matchesEveryTrace({
-    filterQuery: trigger.filterQuery,
-    filters: trigger.filters,
-    checkCount: checks.length,
-  });
-  return (
-    <TraceFilterCell
-      notice={isUnconditioned ? <MatchesEveryTraceNotice /> : null}
-      checks={applyChecks(checks)}
-      filterQuery={trigger.filterQuery}
-      filters={trigger.filters}
-    />
   );
 }
 

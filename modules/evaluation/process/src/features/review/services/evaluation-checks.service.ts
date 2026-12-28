@@ -4,7 +4,6 @@
  * @see modules/evaluation/specs/online-evaluation-daily-checks.feature
  */
 import {
-  OnlineEvaluationsEditorNotEnabledError,
   REJUDGE_RESULTS_PER_DAY,
   type EvaluationChecks,
   type EvaluationRejudge,
@@ -21,7 +20,6 @@ import {
   REJUDGE_AGREEMENT_DAYS,
   rejudgeEligibilityOf,
 } from "../../../rules/evaluation-daily-check.rules.ts";
-import type { EvaluationEditorFlagService } from "../../execution/services/evaluation-editor-flag.service.ts";
 import type { EvaluationRejudgePlanService } from "./evaluation-rejudge-plan.service.ts";
 
 const logger = createLogger("langwatch:evaluation:checks");
@@ -38,7 +36,6 @@ type EvaluationChecksDeps = Readonly<{
   plan: Pick<EvaluationRejudgePlanService, "findStrongerModels" | "costPerDayUsd">;
   monitors: Pick<MonitorApi, "getById">;
   traces: Pick<TraceApi, "resolveViewerProtections">;
-  editorFlag: Pick<EvaluationEditorFlagService, "isOnStrictly">;
   now?: () => number;
 }>;
 
@@ -158,10 +155,10 @@ export class EvaluationChecksService {
     return (await this.deps.plan.costPerDayUsd({ monitor, model, nowMs })) || null;
   }
 
-  private async monitorOf({ projectId, monitorId }: EvaluationReviewsInput) {
-    if (!(await this.deps.editorFlag.isOnStrictly(projectId))) {
-      throw new OnlineEvaluationsEditorNotEnabledError();
-    }
+  private monitorOf({
+    projectId,
+    monitorId,
+  }: EvaluationReviewsInput): Promise<MonitorWithEvaluator> {
     return this.deps.monitors.getById({ projectId, id: monitorId });
   }
 

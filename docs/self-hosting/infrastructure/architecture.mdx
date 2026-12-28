@@ -91,8 +91,9 @@ Go service (`services/nlpgo`, shipped as the `langwatch_nlp` image) for:
 
 - Optimization Studio workflow execution, synchronous and streamed
 - The prompt playground's model calls, proxied to the configured provider
+- LLM judge online evaluations, proxied to the configured provider
 
-Topic clustering is not in this service: the Workers schedule it and send the clustering batches to LangEvals.
+Topic clustering runs in the Workers as a daily online evaluation, which makes its model calls through this service. A project without an active **Topics** evaluation keeps the older daily clustering, which sends its batches to LangEvals.
 
 ### LangEvals (port 5562)
 
@@ -245,7 +246,7 @@ The pipeline produces three types of output:
 2. The App enqueues a span ingestion job in Redis (BullMQ).
 3. A Worker picks up the job.
 4. The Worker runs the pipeline steps (enrichment, PII redaction) and writes events and projections to ClickHouse.
-5. When evaluators are configured, the Worker requests the evaluation from LangEvals and writes the scores to ClickHouse.
+5. When evaluators are configured, the Worker runs the evaluation, through the NLP service for an LLM judge or LangEvals for a built-in evaluator, and writes the scores to ClickHouse.
 6. The Worker broadcasts the change. The App reads ClickHouse and pushes the update to connected browsers over SSE.
 7. After the hot-storage TTL, ClickHouse moves data to object storage.
 

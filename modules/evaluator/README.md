@@ -32,7 +32,6 @@ Anything else evaluator needs belongs to another module and is reached through i
 | Name             | Token              | Module                                        |
 | ---------------- | ------------------ | --------------------------------------------- |
 | `auditLog`       | `AuditLogApi`      | [audit-log](../audit-log/README.md)           |
-| `flags`          | `FeatureFlagApi`   | [feature-flag](../feature-flag/README.md)     |
 | `modelProviders` | `ModelProviderApi` | [model-provider](../model-provider/README.md) |
 | `permissions`    | `AuthzApi`         | [authz](../authz/README.md)                   |
 | `plans`          | `EntitlementApi`   | [entitlement](../entitlement/README.md)       |

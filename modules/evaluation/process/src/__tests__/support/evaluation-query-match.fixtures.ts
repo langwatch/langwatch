@@ -11,7 +11,6 @@ import {
   type ExecuteEvaluationCommandDeps,
 } from "../../features/execution/services/evaluation-execution-intent.service.ts";
 import { EvaluationQueryMatchService } from "../../features/execution/services/evaluation-query-match.service.ts";
-import { EvaluationMicrobatchFlagService } from "../../features/microbatch/services/evaluation-microbatch-flag.service.ts";
 import { EvaluationMicrobatchQueueService } from "../../features/microbatch/services/evaluation-microbatch-queue.service.ts";
 import { MemoryEvaluationMicrobatchQueueRepository } from "../../repositories/memory/memory.evaluation-microbatch-queue.repository.ts";
 import {
@@ -143,14 +142,11 @@ export const SUMMARY: TraceSummaryData = {
 /** The trace reads the plan makes, with a matcher that answers the way the test says. */
 export function matchHarness(
   input: {
-    flag?: boolean | Error;
     summary?: TraceSummaryData | null;
     spans?: TraceQuerySpanRow[];
     /** False when the span read hit its row cap. */
     spansComplete?: boolean;
     matches?: (input: { query: string; spans: TraceQuerySpanRow[] | null }) => boolean;
-    /** Composes the micro-batch, which follows the editor flag; absent, there is none (ADR-239). */
-    withMicrobatch?: boolean;
     /** The judged mark of conversation ends (ADR-260); absent, ends are judged without one. */
     conversationMarks?: Pick<EvaluationConversationMarkService, "claim">;
   } = {},
@@ -167,30 +163,13 @@ export function matchHarness(
       (input.matches ?? (() => true))({ query: call.query, spans: call.spans ?? null }),
     ),
   };
-  const flag = input.flag ?? true;
-  const flags = {
-    isEnabled: vi.fn(async () => {
-      if (flag instanceof Error) throw flag;
-      return flag;
-    }),
-  };
-  const projects = { findOrganizationId: async () => "organization-test" };
   const queue = MemoryEvaluationMicrobatchQueueRepository.create();
   const queryMatch = EvaluationQueryMatchService.create({
-    flags,
-    projects,
     traces,
-    ...(!input.withMicrobatch
-      ? {}
-      : {
-          microbatch: {
-            flag: EvaluationMicrobatchFlagService.create({ flags, projects }),
-            queue: EvaluationMicrobatchQueueService.create({ queue }),
-          },
-        }),
+    microbatchQueue: EvaluationMicrobatchQueueService.create({ queue }),
     ...(input.conversationMarks ? { conversationMarks: input.conversationMarks } : {}),
   });
-  return { traces, queryMatch, queue, flags };
+  return { traces, queryMatch, queue };
 }
 
 export async function prepare(input: {
@@ -200,7 +179,6 @@ export async function prepare(input: {
   traceId?: string;
   overrides?: Partial<ExecuteEvaluationCommandData>;
   budgets?: ExecuteEvaluationCommandDeps["budgets"];
-  resultColumns?: ExecuteEvaluationCommandDeps["resultColumns"];
   evaluatorVersions?: EvaluationExecutionFixtureOptions["evaluatorVersions"];
   monitorErrorRates?: ExecuteEvaluationCommandDeps["monitorErrorRates"];
   evaluators?: ExecuteEvaluationCommandDeps["evaluators"];
@@ -212,7 +190,6 @@ export async function prepare(input: {
     }),
     queryMatch: input.harness.queryMatch,
     ...(input.budgets ? { budgets: input.budgets } : {}),
-    ...(input.resultColumns ? { resultColumns: input.resultColumns } : {}),
     ...(input.monitorErrorRates ? { monitorErrorRates: input.monitorErrorRates } : {}),
     ...(input.evaluators ? { evaluators: input.evaluators } : {}),
   };

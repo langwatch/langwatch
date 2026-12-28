@@ -4,11 +4,10 @@
  * @see modules/evaluation/specs/online-evaluation-review.feature
  */
 import type { Annotation, AnnotationApi } from "@langwatch/annotation-contract";
-import {
-  OnlineEvaluationsEditorNotEnabledError,
-  type EvaluatorCorrections,
-  type EvaluatorCorrectionsInput,
-  type TraceEvaluationData,
+import type {
+  EvaluatorCorrections,
+  EvaluatorCorrectionsInput,
+  TraceEvaluationData,
 } from "@langwatch/evaluation-contract";
 import { keptExampleOf, type JudgeExample } from "@langwatch/evaluator-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
@@ -16,7 +15,6 @@ import { canReadEvaluationContent, type TraceApi } from "@langwatch/trace-contra
 
 import { exampleVariablesOf } from "../../../rules/evaluation-review.rules.ts";
 import type { EvaluationService } from "../../../services/evaluation.service.ts";
-import type { EvaluationEditorFlagService } from "../../execution/services/evaluation-editor-flag.service.ts";
 
 /** The project's newest corrections looked through; an annotation does not name its evaluator. */
 const CORRECTIONS_READ = 200;
@@ -30,7 +28,6 @@ type EvaluatorCorrectionListDeps = Readonly<{
   annotations: Pick<AnnotationApi, "list">;
   monitors: Pick<MonitorApi, "findByEvaluator">;
   traces: Pick<TraceApi, "resolveViewerProtections">;
-  editorFlag: Pick<EvaluationEditorFlagService, "isOnStrictly">;
 }>;
 
 export class EvaluatorCorrectionListService {
@@ -45,9 +42,6 @@ export class EvaluatorCorrectionListService {
     { projectId, evaluatorId }: EvaluatorCorrectionsInput,
     by: Readonly<{ id: string }>,
   ): Promise<EvaluatorCorrections> {
-    if (!(await this.deps.editorFlag.isOnStrictly(projectId))) {
-      throw new OnlineEvaluationsEditorNotEnabledError();
-    }
     const [protections, monitors] = await Promise.all([
       this.deps.traces.resolveViewerProtections({ projectId, userId: by.id }),
       this.deps.monitors.findByEvaluator({ projectId, evaluatorId }),

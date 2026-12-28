@@ -53,7 +53,6 @@ function appRecordingRuns(overrides: Partial<EvaluationApi>) {
   const runs: RunEvaluatorInput[] = [];
   const app = createApiFixture<EvaluationApi>({
     ...lateEvaluateCallsOverMemory(),
-    guardrailCallsFailClosed: async () => false,
     findModelForFeature: async () => null,
     listCustomEvaluators: async () => [],
     reportEvaluation: async () => undefined,

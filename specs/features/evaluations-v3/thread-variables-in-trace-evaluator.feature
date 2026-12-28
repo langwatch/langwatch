@@ -43,23 +43,6 @@ Feature: Thread variables available in trace-level evaluator input mapping
     And the "Thread" group contains the field "formatted_traces"
 
   # --------------------------------------------------------------------------
-  # Serialization: OnlineEvaluationDrawer handles mixed trace + thread mappings
-  # --------------------------------------------------------------------------
-
-  @unit
-  Scenario: Serialization marks thread sources with type "thread" including SERVER_ONLY_THREAD_SOURCES
-    Given a trace-level evaluator with "conversation" mapped to "thread.formatted_traces"
-    When the mapping is serialized to MappingState
-    Then the "conversation" entry has type "thread" and source "formatted_traces"
-
-  @unit
-  Scenario: Deserialization assigns sourceId "thread" for thread-typed mappings at trace level
-    Given a saved trace-level monitor with a thread-typed mapping for "conversation"
-    When the mapping is deserialized for the UI
-    Then the "conversation" field has sourceId "thread"
-    And the path correctly reconstructs the thread source and selectedFields
-
-  # --------------------------------------------------------------------------
   # Backend: buildDataForEvaluation resolves mixed trace + thread sources per-field
   # --------------------------------------------------------------------------
 

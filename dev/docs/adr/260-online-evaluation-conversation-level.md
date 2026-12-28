@@ -8,7 +8,7 @@
 [ADR-246](246-online-evaluation-microbatch.md) (the one-minute micro-batch and its page passes),
 [ADR-245](245-online-evaluation-results.md) (the results read).
 
-> One line: behind `release_online_evaluations_editor`, a conversation-level online evaluation
+> One line: a conversation-level online evaluation
 > reads `FROM conversations`, ends a conversation on the reserved `langwatch.conversation.ended`
 > span attribute, on its "Also ends when" condition or after N quiet minutes, checks its WHERE and
 > fills its variables with one page pass on the micro-batch, judges each end once (the judged
@@ -75,8 +75,8 @@ ruled that online evaluations read what they need at match time and add no trace
    conversation: runs, passes, scores and labels come from it, cost from every run.
 7. **Sampling.** A conversation-level evaluation with a query samples by a hash of the monitor
    and the conversation id, so a conversation is in or out of the sample for every trace.
-8. **Flag.** Everything above reads `release_online_evaluations_editor`. Off, or for a
-   conversation-level monitor without a query, the thread path runs as before.
+8. **Flag.** The flag `release_online_evaluations_editor` is gone (ADR-274 decision 14). For a
+   conversation-level monitor without a query the thread path runs as before.
 
 ## Rationale / Trade-offs
 

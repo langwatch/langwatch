@@ -3,8 +3,6 @@ Feature: Reviewing an online evaluation's results on its page
   I want to review its results where I read them
   So that the page shows how often it agrees with us
 
-  Behind release_online_evaluations_editor; the page is otherwise as it was.
-
   @integration
   Scenario: The page has a Results and a Review tab
     Given a person opens an online evaluation

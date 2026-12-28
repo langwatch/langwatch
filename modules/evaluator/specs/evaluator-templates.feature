@@ -3,7 +3,7 @@ Feature: Evaluator templates
   the level it runs at, the query it reads and how it judges. Every template judges with an LLM
   judge, a decision model question, code or the query itself; none runs a langevals evaluator.
   An evaluator made from a template records the template's id and version and is never
-  re-synced with it. Behind release_online_evaluations_editor. ADR-265.
+  re-synced with it. ADR-265.
 
   @unit
   Scenario: Every shipped template is complete and judges on an engine LangWatch runs itself
@@ -115,13 +115,6 @@ Feature: Evaluator templates
     Then it carries templateId "task-resolved" and templateVersion 1
 
   @unit
-  Scenario: Templates are listed only with the online evaluations editor on
-    Given a project with release_online_evaluations_editor off
-    When its evaluator templates are listed
-    Then none are listed
-    And with the flag on every shipped template is listed in gallery order
-
-  @unit
   Scenario: An evaluator made from an unknown template is refused
     When a member creates an evaluator naming a template id no template carries
     Then it is refused with evaluator_template_not_found
@@ -180,13 +173,6 @@ Feature: Evaluator templates
     When the proposal is built
     Then the prompt reads {{conversation}} and keeps "input" as a plain word
     And the editor can save it as it is
-
-  @unit
-  Scenario: Describe it is refused without the online evaluations editor
-    Given a project with release_online_evaluations_editor off
-    When a member asks for an evaluation from a description
-    Then it is refused with evaluator_templates_not_enabled
-    And the project's model is never called
 
   @unit
   Scenario: A proposal the model could not write is an AI call failure

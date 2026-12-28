@@ -12,7 +12,7 @@
 [ADR-275](275-online-evaluation-spend-is-checked-and-charged-on-the-gateway-ledger.md) (the budgets it
 obeys).
 
-> One line: behind `release_online_evaluations_editor`, a member picks a date, sees how many stored
+> One line: a member picks a date, sees how many stored
 > traces match and what they cost, and confirms; a job lists the project's traces from
 > `trace_analytics`, checks one page of ids at a time against the evaluation's query, and sends
 > those with no result from this version to the judge, below live traffic, until it is done, reaches
@@ -102,11 +102,13 @@ listing from it reads the page and little else. 100,000 traces are 200 checks, a
 9. **Which evaluations.** Turned on, judging arriving traces, with a query, at trace level, or at
    conversation level over the `conversations` view. Refused, each with its reason: batch level
    (its windows are its backfill), an evaluation that runs after another one (its input is a result
-   the past may not have), and an evaluation without a query, which cannot be counted.
+   the past may not have), an evaluation without a query, which cannot be counted, and PII
+   detection whose price no admin accepted (ADR-274 decision 13).
    A trace at the span cap (512 spans) is judged by no arriving evaluation, so it is not counted or
    sent here either.
 10. **Retention.** The start date is moved up to the oldest day the project keeps.
-11. **Flag.** Everything above reads `release_online_evaluations_editor`.
+11. **Flag.** The flag `release_online_evaluations_editor` gated this at first and is gone (ADR-274 decision
+    14), so it holds for every project.
 
 ## Known limits
 

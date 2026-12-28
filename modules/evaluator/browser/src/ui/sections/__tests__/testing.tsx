@@ -37,7 +37,6 @@ export class FakeEvaluatorHost extends EvaluatorHostApi {
       copyTargets?: readonly EvaluatorCopyTarget[];
       params?: Readonly<Record<string, string | undefined>>;
       query?: Readonly<Record<string, string | undefined>>;
-      editorEnabled?: boolean;
     } = {},
   ) {
     super();
@@ -71,10 +70,6 @@ export class FakeEvaluatorHost extends EvaluatorHostApi {
 
   navigate(to: string): void {
     this.navigations.push(to);
-  }
-
-  isEditorEnabled(): boolean {
-    return this.options.editorEnabled ?? false;
   }
 
   succeeded(notice: EvaluatorSuccessNotice): void {

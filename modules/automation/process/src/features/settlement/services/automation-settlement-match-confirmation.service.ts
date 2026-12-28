@@ -13,7 +13,6 @@ import type {
 import { triggerEvaluationRowOfRun } from "../../../rules/trigger-evaluation-row.rules.ts";
 import { triggerMatchPathFor } from "../../../rules/trigger-match-path.rules.ts";
 import { triggerQueryDigest } from "../../../rules/trigger-settlement.rules.ts";
-import type { TriggerQueryFlag } from "../../../services/trigger-query-flag.service.ts";
 
 const EVENT_FILTER_FIELDS = new Set([
   "events.event_type",
@@ -77,7 +76,6 @@ type AutomationSettlementMatchConfirmationInput = Readonly<{
   traceFilters: AutomationSettlementTraceFilters;
   evaluationFilters: AutomationSettlementEvaluationFilters;
   spans: AutomationSettlementTraceSpans;
-  queryFlag: TriggerQueryFlag;
 }>;
 
 /** Confirms a recorded match against its settled trace state before delivery.
@@ -89,7 +87,6 @@ export class AutomationSettlementMatchConfirmationService implements AutomationS
   private readonly traceFilters: AutomationSettlementTraceFilters;
   private readonly evaluationFilters: AutomationSettlementEvaluationFilters;
   private readonly spans: AutomationSettlementTraceSpans;
-  private readonly queryFlag: TriggerQueryFlag;
 
   private constructor(input: AutomationSettlementMatchConfirmationInput) {
     this.evaluations = input.evaluations;
@@ -97,7 +94,6 @@ export class AutomationSettlementMatchConfirmationService implements AutomationS
     this.traceFilters = input.traceFilters;
     this.evaluationFilters = input.evaluationFilters;
     this.spans = input.spans;
-    this.queryFlag = input.queryFlag;
   }
 
   static create(
@@ -115,8 +111,7 @@ export class AutomationSettlementMatchConfirmationService implements AutomationS
     checkedQuery?: string;
   }): Promise<boolean> {
     const query = input.trigger.query ?? null;
-    const queryFlagOn = query !== null && (await this.queryFlag.isOn(input.projectId));
-    const path = triggerMatchPathFor({ trigger: input.trigger, queryFlagOn });
+    const path = triggerMatchPathFor(input.trigger);
     if (path.kind === "skip") return false;
     const isStale =
       input.checkedQuery !== undefined &&

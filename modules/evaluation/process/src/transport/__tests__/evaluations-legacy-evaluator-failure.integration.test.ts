@@ -61,7 +61,6 @@ function mountWith({
     app: () =>
       createApiFixture<EvaluationApi>({
         ...lateEvaluateCallsOverMemory(),
-        guardrailCallsFailClosed: async () => false,
         findMonitorBySlug: ({ slug }) =>
           Promise.resolve(slug === GUARDRAIL_SLUG ? GUARDRAIL_MONITOR : null),
         listCustomEvaluators: () => Promise.resolve([]),
@@ -112,7 +111,7 @@ describe("given an evaluator whose judge provider rejects its key", () => {
 
   describe("when it is called as a guardrail", () => {
     /** @scenario "A guardrail call whose judge key is rejected names the failure and echoes no key" */
-    it("answers the named failure with a setup hint, no key text, and passed true", async () => {
+    it("answers the named failure with a setup hint, no key text, and passed false", async () => {
       const reportEvaluation = vi.fn(() => Promise.resolve());
       const send = mountWith({ runEvaluator: () => Promise.resolve(rejected), reportEvaluation });
 
@@ -124,7 +123,7 @@ describe("given an evaluator whose judge provider rejects its key", () => {
         status: "error",
         error_type: "EVALUATOR_ERROR",
         kind: "evaluator_credential_invalid",
-        passed: true,
+        passed: false,
       });
       expect(String(body.hint)).toContain("Model Providers");
       expect(JSON.stringify(body)).not.toMatch(KEY_FRAGMENT);

@@ -16,7 +16,7 @@ const retired = (settings: Record<string, unknown> = {}) => ({
 });
 
 /** Two language checks, one with its language on its online evaluation, and a PII check. */
-const install = (options: { isSaas?: boolean; editor?: boolean } = {}) =>
+const install = () =>
   harness({
     seed: [
       monitorRow({ id: "own", evaluatorId: "own", checkType: LANGUAGE_DETECTION, parameters: {} }),
@@ -29,7 +29,6 @@ const install = (options: { isSaas?: boolean; editor?: boolean } = {}) =>
       monitorRow({ id: "pii", evaluatorId: "pii", checkType: PII.evaluatorType }),
     ],
     evaluators: { own: retired(FRENCH), "on-monitor": retired(), unused: retired(), pii: PII },
-    ...options,
   });
 const step = ({ app }: Awaited<ReturnType<typeof install>>) =>
   app.moveTenantRetiredEvaluators({ tenantId: ORGANIZATION });
@@ -45,7 +44,6 @@ describe("the step that moves retired evaluators", () => {
       expect(outcome).toMatchObject({
         status: "finalized",
         report: {
-          held: [],
           evaluators: ["on-monitor", "own", "unused"].map((evaluatorId) => ({
             evaluatorId,
             outcome: "moved",
@@ -67,6 +65,28 @@ describe("the step that moves retired evaluators", () => {
     });
 
     /** @scenario "Language checks move in an organization that finished the engine move before" */
+    it("names the judge on an online evaluation that is off and leaves it off", async () => {
+      const installed = await harness({
+        seed: [
+          monitorRow({
+            id: "off",
+            evaluatorId: "off",
+            checkType: LANGUAGE_DETECTION,
+            enabled: false,
+          }),
+          monitorRow({ id: "on", evaluatorId: "on", checkType: LANGUAGE_DETECTION }),
+        ],
+        evaluators: { off: retired(FRENCH), on: retired(FRENCH) },
+      });
+
+      await step(installed);
+
+      const moved = { checkType: "langevals/llm_boolean" };
+      expect(await installed.stored("off")).toMatchObject({ ...moved, enabled: false });
+      expect(await installed.stored("on")).toMatchObject({ ...moved, enabled: true });
+    });
+
+    /** @scenario "Language checks move in an organization that finished the engine move before" */
     it("writes nothing on a second pass", async () => {
       const installed = await install();
       await step(installed);
@@ -76,22 +96,6 @@ describe("the step that moves retired evaluators", () => {
 
       expect(second).toMatchObject({ status: "finalized", report: { evaluators: [] } });
       expect(await installed.real.getById({ id: "own", projectId: PROJECT })).toEqual(before);
-    });
-  });
-
-  describe("given Cloud, with the editor flag of the project off", () => {
-    /** @scenario "Language checks move in an organization that finished the engine move before" */
-    it("holds the project and moves nothing", async () => {
-      const installed = await install({ isSaas: true, editor: false });
-
-      const outcome = await step(installed);
-
-      expect(outcome).toMatchObject({
-        status: "migrated",
-        heldReason: "person",
-        report: { held: [{ projectId: PROJECT, reason: "editor_flag_off" }], evaluators: [] },
-      });
-      expect((await installed.stored("own"))?.checkType).toBe(LANGUAGE_DETECTION);
     });
   });
 });

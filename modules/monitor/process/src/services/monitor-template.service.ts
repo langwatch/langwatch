@@ -23,7 +23,6 @@ import {
 import {
   MonitorQueryInvalidError,
   MonitorTemplateNeedsSpanError,
-  MonitorTemplatesNotEnabledError,
   TEMPLATE_DAILY_CAP_USD,
   TEMPLATE_END_RULE,
   TEMPLATE_SPAN_NAME_DAYS,
@@ -66,7 +65,6 @@ type MonitorTemplateServiceOptions = Readonly<{
     "resolveApiKeyRunCaller" | "resolveProjectProtections" | "executeLangWatchQL"
   >;
   modelProviders: Pick<ModelProviderApi, "findResolvedDefault" | "listForProjectWithServedModels">;
-  isEnabled: (projectId: string) => Promise<boolean>;
   describe: (input: MonitorDescribeQueryInput) => Promise<MonitorQueryDescription>;
   isNameAvailable: (input: { projectId: string; name: string }) => Promise<{ available: boolean }>;
   createMonitor: (input: MonitorCreateInput) => Promise<Monitor>;
@@ -184,9 +182,6 @@ export class MonitorTemplateService {
    * A failed read is an error, so the editor offers Retry rather than claiming none were sent.
    */
   async findSpanNames(input: { projectId: string }): Promise<MonitorTemplateSpanNames> {
-    if (!(await this.options.isEnabled(input.projectId))) {
-      throw new MonitorTemplatesNotEnabledError();
-    }
     const [project, protections] = await Promise.all([
       this.options.analytics.resolveApiKeyRunCaller({ projectId: input.projectId }),
       this.options.analytics.resolveProjectProtections({ projectId: input.projectId }),
@@ -206,9 +201,6 @@ export class MonitorTemplateService {
 
   /** Every pick checked before anything is written. */
   async #checkAll(input: MonitorApplyTemplatesInput): Promise<CheckedPick[]> {
-    if (!(await this.options.isEnabled(input.projectId))) {
-      throw new MonitorTemplatesNotEnabledError();
-    }
     const checked: CheckedPick[] = [];
     for (const pick of input.templates) {
       checked.push(await this.#check({ projectId: input.projectId, pick }));

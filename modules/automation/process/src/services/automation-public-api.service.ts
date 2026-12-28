@@ -45,7 +45,6 @@ import type { AutomationRulesService } from "./automation-rules.service.ts";
 import type { AutomationLogger, AutomationService } from "./automation.service.ts";
 import type { TriggerFilterValidationService } from "./trigger-filter-validation.service.ts";
 import type { TriggerMonitorGateService } from "./trigger-monitor-gate.service.ts";
-import type { TriggerQueryFlag } from "./trigger-query-flag.service.ts";
 import type { TriggerQueryMigrationService } from "./trigger-query-migration.service.ts";
 import type { TriggerQueryPlanner, TriggerSwitchOnCheck } from "./trigger-query.service.ts";
 
@@ -78,7 +77,6 @@ interface AutomationPublicApiCollaborators {
   filterValidation: Pick<TriggerFilterValidationService, "assertWritable">;
   queries: TriggerQueryPlanner;
   queryMigration?: Pick<TriggerQueryMigrationService, "decide">;
-  queryFlag?: TriggerQueryFlag;
   history: Pick<TriggerFireHistoryRepository, "listPageByTriggerId">;
   traceFilters: AutomationTraceFilterCompiler;
   limits: AutomationCallCounter;

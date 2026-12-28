@@ -131,10 +131,6 @@ export const EXACT_CHECK_CHOICES = [
   { engine: "query", label: "Query result" },
 ] as const satisfies readonly Readonly<{ engine: ExactCheckKind | "query"; label: string }>[];
 
-/** Why Query result is off where the project does not run the micro-batch. */
-export const QUERY_RESULT_NEEDS_MICROBATCH =
-  "Query result needs checks that run every minute, which this project does not have.";
-
 /** The tile an engine is picked from. */
 export function engineTileOf(engine: JudgeEngineKind): EngineTile {
   return isExactCheck(engine) || engine === "query" ? "exact_checks" : engine;
@@ -158,7 +154,7 @@ export function isEngineOffered({
   needs: (typeof ENGINE_CHOICES)[number]["needs"];
   isBatch: boolean;
 }): boolean {
-  return needs === "batch" ? isBatch : true;
+  return needs !== "batch" || isBatch;
 }
 
 /** Why Topic clustering is off away from batch level. */

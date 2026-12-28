@@ -38,7 +38,7 @@ class PostApiTriggersBodyType1:
             selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A
             statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on
             that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery`
-            with it. Available with the online evaluations editor.
+            with it.
         monitor_id (str | Unset): The online evaluation this automation follows up on. Its query reads FROM evaluations
             and names the same evaluation with `EvaluatorId`.
         message (str | Unset):

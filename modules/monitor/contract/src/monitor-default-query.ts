@@ -148,9 +148,7 @@ export type MonitorEvaluatorReads = z.infer<typeof monitorEvaluatorReadsSchema>;
 const monitorQueryDefaultsSchemaDefinition = z
   .object({
     level: monitorQueryLevelSchema,
-    isAvailable: z
-      .boolean()
-      .describe("Whether online evaluations on this project can carry a query yet."),
+    isAvailable: z.boolean().describe("Always true: every online evaluation can carry a query."),
     query: z
       .string()
       .describe(

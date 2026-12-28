@@ -53,7 +53,6 @@ describe("org.online_evaluations_move", () => {
   it("answers engine and query outcomes per evaluation, from a dry run", async () => {
     const { asked, call } = readsOver({
       dryRun: true,
-      held: [],
       items: [
         itemOf({
           monitorId: "m1",
@@ -122,7 +121,7 @@ describe("org.online_evaluations_move", () => {
         },
         runsVersion: 2,
         queryOutcome: "mapped",
-        queryNotes: [],
+        queryDifferences: [],
         level: "trace",
         executionMode: "ON_MESSAGE",
         enabled: true,
@@ -148,34 +147,15 @@ describe("org.online_evaluations_move", () => {
         level: "thread",
         queryOutcome: "mapped",
         queryReason: null,
-        queryNotes: ["conversation_late_end", "conversation_end_by_time"],
+        queryDifferences: ["conversation_late_end", "conversation_end_by_time"],
       }),
     ]);
-  });
-
-  /** @scenario "org.online_evaluations_move lists the projects held for the editor flag" */
-  it("answers a held project before its project's evaluations", async () => {
-    const { call } = readsOver({
-      dryRun: true,
-      held: [{ projectId: "project_b", reason: "editor_flag_off" }],
-      items: [itemOf({ monitorId: "m1", projectId: "project_b" })],
-    });
-
-    const answer = await call();
-
-    expect(answer.items.map((row) => row.kind)).toEqual(["held_project", "evaluation"]);
-    expect(answer.items[0]).toEqual({
-      kind: "held_project",
-      projectId: "project_b",
-      reason: "editor_flag_off",
-    });
   });
 
   /** @scenario "org.online_evaluations_move never answers a free text type, a label name or a query" */
   it("answers free text types as other, labels as counts and no query text", async () => {
     const { call } = readsOver({
       dryRun: true,
-      held: [],
       items: [
         itemOf({
           monitorId: "m1",
@@ -223,7 +203,6 @@ describe("org.online_evaluations_move", () => {
   it("pages the rows and reads on with a cursor", async () => {
     const { call } = readsOver({
       dryRun: true,
-      held: [],
       items: ["m1", "m2", "m3"].map((monitorId) => itemOf({ monitorId })),
     });
 
@@ -233,8 +212,6 @@ describe("org.online_evaluations_move", () => {
     expect(first.items).toHaveLength(2);
     expect(first.total).toBe(3);
     expect(first.truncated).toBe(true);
-    expect(second.items.map((row) => (row.kind === "evaluation" ? row.monitorId : ""))).toEqual([
-      "m3",
-    ]);
+    expect(second.items.map((row) => row.monitorId)).toEqual(["m3"]);
   });
 });

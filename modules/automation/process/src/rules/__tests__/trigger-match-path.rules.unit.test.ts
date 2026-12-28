@@ -25,20 +25,12 @@ const migrated = (filterQuery: string) => ({
 describe("triggerMatchPathFor", () => {
   describe("given a trace automation adopted on the filter query cost:>0.5", () => {
     it("matches by its plan while its filter query is still the one it was adopted on", () => {
-      expect(
-        triggerMatchPathFor({ trigger: migrated("cost:>0.5"), queryFlagOn: true }),
-      ).toMatchObject({ kind: "plan" });
+      expect(triggerMatchPathFor(migrated("cost:>0.5"))).toMatchObject({ kind: "plan" });
     });
 
     /** @scenario "A migrated statement whose filter changed since runs on the old path" */
     it("matches on its old path once an older release changed the filter query alone", () => {
-      expect(triggerMatchPathFor({ trigger: migrated("cost:>1"), queryFlagOn: true })).toEqual({
-        kind: "legacy",
-      });
-    });
-
-    it("matches on its old path while the flag is off", () => {
-      expect(triggerMatchPathFor({ trigger: migrated("cost:>0.5"), queryFlagOn: false })).toEqual({
+      expect(triggerMatchPathFor(migrated("cost:>1"))).toEqual({
         kind: "legacy",
       });
     });

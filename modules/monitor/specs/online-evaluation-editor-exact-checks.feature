@@ -7,8 +7,7 @@ Feature: Exact checks in the online evaluation editor
   member's own code, on the same evaluator, and a way back returns to the check.
 
   Background:
-    Given a project with release_online_evaluations_editor on
-    And a member who manages evaluations opens the editor
+    Given a member who manages evaluations opens the editor
 
   # The tile
 

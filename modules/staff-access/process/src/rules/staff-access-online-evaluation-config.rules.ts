@@ -146,18 +146,16 @@ export function fallbackModelSourceOf(engine: EvaluatorEngine | null): ModelSour
 }
 
 /**
- * What decides a match with the editor flag as read now: a batch or query-engine evaluation
- * needs its query, the flag and at trace level a current plan, or judges nothing; a query
- * decides a trace or conversation only under the flag, and a stale trace plan judges nothing.
+ * What decides a match: a batch or query-engine evaluation needs its query and at trace level
+ * a current plan, or judges nothing; a query decides a trace or conversation, and a stale
+ * trace plan judges nothing.
  */
 export function matchedByOf({
   monitor,
   engine,
-  editorFlagOn,
 }: {
   monitor: Pick<MonitorWithEvaluator, "level" | "query" | "matchPlan" | "checkType" | "endRule">;
   engine: EvaluatorEngine | null;
-  editorFlagOn: boolean;
 }): OnlineEvaluationRow["matchedBy"] {
   const hasQuery = Boolean(monitor.query);
   const currentPlan = monitor.matchPlan?.version === MONITOR_MATCH_PLAN_VERSION;
@@ -167,9 +165,9 @@ export function matchedByOf({
     engine?.kind === "query";
   if (queryOnly) {
     const planned = monitor.level !== "trace" || currentPlan;
-    return hasQuery && editorFlagOn && planned ? "query" : "nothing";
+    return hasQuery && planned ? "query" : "nothing";
   }
-  if (!hasQuery || !editorFlagOn) return "preconditions";
+  if (!hasQuery) return "preconditions";
   if (monitor.level === "thread") {
     const runs = runsAtConversationLevel(monitor) && readsConversationsView(monitor.query);
     return runs ? "query" : "nothing";
@@ -277,17 +275,15 @@ function onArrivingTraceOf(
   return filter === "" ? "always" : "exact";
 }
 
-/** One monitor's row; the model and the flag are read by the caller. */
+/** One monitor's row; the model is read by the caller. */
 export function onlineEvaluationRowOf({
   monitor,
   monitorIds,
-  editorFlagOn,
   model,
 }: {
   monitor: MonitorWithEvaluator;
   /** The project's monitor ids, which a mapping key may name as written. */
   monitorIds: ReadonlySet<string>;
-  editorFlagOn: boolean;
   model: { model: string | null; provider: string | null; modelSource: ModelSource };
 }): OnlineEvaluationRow {
   const { engine } = engineReadOf(monitor);
@@ -315,9 +311,8 @@ export function onlineEvaluationRowOf({
     dailyCapUsd: monitor.dailyCapUsd ?? null,
     cappedUntil: monitor.cappedUntil ? isoOfMs(monitor.cappedUntil.getTime()) : null,
     conversationIdleSeconds: monitor.threadIdleTimeout,
-    editorFlagOn,
     hasQuery: Boolean(monitor.query),
-    matchedBy: matchedByOf({ monitor, engine, editorFlagOn }),
+    matchedBy: matchedByOf({ monitor, engine }),
     matchPlanMode: monitor.matchPlan?.mode ?? null,
     conditions: conditionsOf({ monitor, monitorIds }),
     runsAfterMonitorIds: (monitor.matchPlan?.runsAfter ?? []).map((id) =>

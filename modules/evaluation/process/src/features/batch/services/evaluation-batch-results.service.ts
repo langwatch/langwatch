@@ -1,5 +1,4 @@
 import {
-  OnlineEvaluationsEditorNotEnabledError,
   type OnlineEvaluationBatches,
   type OnlineEvaluationBatchesInput,
   type OnlineEvaluationReader,
@@ -17,7 +16,6 @@ import {
   type BatchItemCounts,
 } from "../../../rules/evaluation-batch.rules.ts";
 import type { OnlineEvaluationReaderService } from "../../../services/online-evaluation-reader.service.ts";
-import type { EvaluationEditorFlagService } from "../../execution/services/evaluation-editor-flag.service.ts";
 
 /** A window none of whose runs has landed yet, or whose runs passed their retention. */
 const NO_ITEMS: BatchItemCounts = { judged: 0, capped: 0, skipped: 0, failed: 0 };
@@ -28,7 +26,6 @@ type EvaluationBatchResultsDeps = Readonly<{
   monitors: Pick<MonitorApi, "getById">;
   /** What the reader, a member or a key, may see of captured content. */
   readers: Pick<OnlineEvaluationReaderService, "protectionsOf">;
-  editorFlag: Pick<EvaluationEditorFlagService, "isOnStrictly">;
   now?: () => number;
 }>;
 
@@ -50,9 +47,6 @@ export class EvaluationBatchResultsService {
     by: OnlineEvaluationReader,
   ): Promise<OnlineEvaluationBatches> {
     const { projectId, monitorId, limit } = input;
-    if (!(await this.deps.editorFlag.isOnStrictly(projectId))) {
-      throw new OnlineEvaluationsEditorNotEnabledError();
-    }
     await this.deps.monitors.getById({ projectId, id: monitorId });
     const windows = await this.deps.windows.findRecent({ projectId, monitorId, limit });
     const [counts, protections] = await Promise.all([

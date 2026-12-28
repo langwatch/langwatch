@@ -2,7 +2,6 @@ import { DataRetentionApi } from "@langwatch/data-retention-contract";
 import { EvaluationApi } from "@langwatch/evaluation-contract";
 import { EvaluatorApi } from "@langwatch/evaluator-contract";
 import type { EventingCommands } from "@langwatch/eventing";
-import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { ModelProviderApi } from "@langwatch/model-provider-contract";
 import { MonitorApi } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
@@ -30,6 +29,7 @@ import type {
   TopicWindowSignal,
 } from "@langwatch/topic-contract";
 import { TopicApi as TopicApiToken } from "@langwatch/topic-contract";
+import { topicConfig, type TopicServerConfig } from "@langwatch/topic-contract/config";
 import { TraceApi, type traceFilterInputSchema } from "@langwatch/trace-contract";
 import type { z } from "zod";
 
@@ -59,6 +59,7 @@ import { TopicCountsService } from "../services/topic-counts.service.ts";
 import { TopicEvaluationAssignmentService } from "../services/topic-evaluation-assignment.service.ts";
 import { TopicHealthService } from "../services/topic-health.service.ts";
 import { TopicMoveBackfillService } from "../services/topic-move-backfill.service.ts";
+import { TopicMovePaceService } from "../services/topic-move-pace.service.ts";
 import { TopicMoveProvisioningService } from "../services/topic-move-provisioning.service.ts";
 import { TopicMoveService } from "../services/topic-move.service.ts";
 import { TopicWindowClusteringService } from "../services/topic-window-clustering.service.ts";
@@ -72,10 +73,15 @@ export interface TopicClusteringScheduleReader {
 
 const triggerLogger = createLogger("langwatch:topic:clustering-trigger");
 
-type TopicSetup = FeatureSetup<typeof TopicModule.dependencies, undefined, TopicRepositories>;
+type TopicSetup = FeatureSetup<
+  typeof TopicModule.dependencies,
+  TopicServerConfig,
+  TopicRepositories
+>;
 
 export class TopicModule implements TopicApi, TopicBrowserApi {
   static readonly contract = TopicApiToken;
+  static readonly config = topicConfig;
   static readonly dependencies = {
     evaluations: EvaluationApi,
     traces: TraceApi,
@@ -85,7 +91,6 @@ export class TopicModule implements TopicApi, TopicBrowserApi {
     /** The move to a topic clustering online evaluation creates its evaluator and evaluation. */
     evaluators: EvaluatorApi,
     monitors: MonitorApi,
-    flags: FeatureFlagApi,
     projects: ProjectApi,
   };
 
@@ -157,7 +162,7 @@ export class TopicModule implements TopicApi, TopicBrowserApi {
   }
 
   static create(setup: TopicSetup): TopicModule {
-    const { repositories, dependencies } = setup;
+    const { repositories, dependencies, config } = setup;
     const commands = EventingTopicClusteringCommandsService.create();
     const outcomes = EventingTopicClusteringOutcomeCommandsService.create();
     const metrics = OtelTopicClusteringMetricsService.create();
@@ -179,6 +184,7 @@ export class TopicModule implements TopicApi, TopicBrowserApi {
       traces: dependencies.traces,
       now: () => nowInstant().epochMilliseconds,
     });
+    const pace = TopicMovePaceService.create({ claims: repositories.claims });
     const move = TopicMoveService.create({
       clustering: repositories.clustering,
       evaluationTopics: repositories.evaluationTopics,
@@ -191,12 +197,14 @@ export class TopicModule implements TopicApi, TopicBrowserApi {
         traces: dependencies.traces,
         now: () => nowInstant().epochMilliseconds,
       }),
-      flags: dependencies.flags,
       projects: dependencies.projects,
       backfill: TopicMoveBackfillService.create({
         traces: dependencies.traces,
         evaluations: dependencies.evaluations,
+        pace,
       }),
+      pace,
+      nlpServiceUrl: config.nlpServiceUrl,
     });
     const activeEvaluations = (input: { projectId: string }) =>
       move.findActiveDefaultEvaluations(input);

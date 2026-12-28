@@ -15,8 +15,7 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   evaluation, never on the version.
 
   Background:
-    Given a project with release_online_evaluations_editor on
-    And a member who manages evaluations opens the editor
+    Given a member who manages evaluations opens the editor
 
   # How to judge
 
@@ -29,13 +28,6 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And until an engine is picked the section says "Pick how to judge"
 
   # Query result (ADR-247)
-
-  @integration
-  Scenario: Query result says why it is off where checks do not run every minute
-    Given the editor is shown where checks that run every minute are not available
-    When the editor opens
-    Then Query result is dimmed inside Exact checks and cannot be picked
-    And hovering it, or moving keyboard focus to it, says Query result needs checks that run every minute
 
   @integration
   Scenario: Every engine's tile says what the engine is good for
@@ -836,9 +828,10 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then the pane says to create one on the Datasets page
 
   @integration
-  Scenario: Test it off for the project says so
-    When Test it answers that it is unavailable
-    Then the panel says Test it is not on for this project
+  Scenario: A test that reads too long says so
+    When Test it answers that reading the traces timed out
+    Then the panel says it took too long and offers Retry
+    And Retry reads the traces again and lists them
 
   # Header
 

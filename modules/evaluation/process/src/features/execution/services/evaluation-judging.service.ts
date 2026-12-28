@@ -58,7 +58,6 @@ import {
   EvaluationJudgeRefusalService,
   type EvaluationPlanReader,
 } from "./evaluation-judge-refusal.service.ts";
-import type { EvaluationLlmJudgeService } from "./evaluation-llm-judge.service.ts";
 import type {
   EvaluationMonitorJudgmentsService,
   EvaluationMonitorRun,
@@ -77,8 +76,6 @@ type EvaluationJudgingDeps = Readonly<{
   monitorJudgments: Pick<EvaluationMonitorJudgmentsService, "recall" | "keep">;
   /** The project's organization, looked up at most once per judge call for every flag read. */
   projects: Pick<ProjectApi, "findOrganizationId">;
-  /** Whether release_online_evaluations_editor is on; absent, no extra question is asked. */
-  llmJudge?: Pick<EvaluationLlmJudgeService, "isOn"> | undefined;
   /** Reads the images and audio of the content for a decision model that takes them. */
   media: Pick<EvaluationJudgeMediaService, "read">;
   /** The organization's plan, read only on a $1 refusal; absent, the free words stand. */
@@ -107,6 +104,15 @@ function withUnreadNote({
 }): SingleEvaluationResult {
   if (!note || result.status !== "processed") return result;
   return { ...result, details: [result.details, note].filter(Boolean).join("\n\n") };
+}
+
+/** The monitor's judge when it holds corrected results to read. */
+function findExamplesEngine(
+  monitor: EvaluationMonitorRun | undefined,
+): EvaluatorJudgeEngine | undefined {
+  const engine = monitor?.engine;
+  if (!engine || !isJudgeEngine(engine) || judgeExamplesOf(engine).length === 0) return undefined;
+  return engine;
 }
 
 /** What a call carries only when it is so: the files read, the project's own model, the route. */
@@ -174,8 +180,11 @@ export class EvaluationJudgingService {
     let organization: Promise<string | undefined> | undefined;
     const organizationOf = () =>
       (organization ??= this.deps.projects.findOrganizationId(call.projectId));
-    const extraQuestions = await this.extraQuestionsOf({ ...call, judge, organizationOf });
-    const examplesOf = await this.examplesOf({ ...call, organizationOf });
+    const extraQuestions = decisionExtraQuestionsOf({
+      engine: call.monitor?.engine,
+      verdictInstructions: judge.settings.prompt,
+    });
+    const examplesOf = findExamplesEngine(call.monitor);
     const {
       result,
       judgement,
@@ -205,45 +214,6 @@ export class EvaluationJudgingService {
     });
     // Only a monitor's run records what it was judged on; a caller parses the fields it knows.
     return call.monitor ? withJudgedOn({ result: answered, judgedOn }) : answered;
-  }
-
-  /**
-   * A monitor's decision engine asks its questions and reasons while the project has
-   * release_online_evaluations_editor on; any other run asks the verdict question alone.
-   */
-  private async extraQuestionsOf({
-    projectId,
-    judge,
-    monitor,
-    organizationOf,
-  }: {
-    projectId: string;
-    judge: InstantEvalJudge;
-    monitor?: EvaluationMonitorRun | undefined;
-    organizationOf: () => Promise<string | undefined>;
-  }): Promise<InstantEvalQuestion[]> {
-    const extra = decisionExtraQuestionsOf({
-      engine: monitor?.engine,
-      verdictInstructions: judge.settings.prompt,
-    });
-    if (extra.length === 0 || !this.deps.llmJudge) return [];
-    return (await this.deps.llmJudge.isOn({ projectId, organizationOf })) ? extra : [];
-  }
-
-  /** The monitor's judge when it holds corrected results to read, under the same flag. */
-  private async examplesOf({
-    projectId,
-    monitor,
-    organizationOf,
-  }: {
-    projectId: string;
-    monitor?: EvaluationMonitorRun | undefined;
-    organizationOf: () => Promise<string | undefined>;
-  }): Promise<EvaluatorJudgeEngine | undefined> {
-    const engine = monitor?.engine;
-    if (!engine || !isJudgeEngine(engine) || judgeExamplesOf(engine).length === 0) return undefined;
-    if (!this.deps.llmJudge) return undefined;
-    return (await this.deps.llmJudge.isOn({ projectId, organizationOf })) ? engine : undefined;
   }
 
   /** Whether the resolved model may judge, or the skip that says why it may not. */
@@ -324,7 +294,6 @@ export class EvaluationJudgingService {
       prompt,
       traceMedia,
       hostedName: isRoutable ? "LangWatch Evals (preview)" : "LangWatch Instant (preview)",
-      isOn: async () => (await this.deps.llmJudge?.isOn({ projectId, organizationOf })) ?? false,
       resolve,
       signal,
     });

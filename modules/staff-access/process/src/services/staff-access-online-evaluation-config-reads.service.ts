@@ -30,8 +30,6 @@ import {
   type OnlineEvaluationRow,
 } from "../rules/staff-access-online-evaluation-config.rules.ts";
 
-/** The flag that moves a project's online evaluations onto the editor's runtime (ADR-239). */
-const EDITOR_FLAG = "release_online_evaluations_editor";
 /** The operator's switch that stops a run recovering settings from the saved evaluator. */
 const RECOVERY_OFF_FLAG = "ops_evaluator_settings_recovery_disabled";
 /** The feature an LLM judge with no model of its own resolves (model feature registry). */
@@ -58,7 +56,7 @@ export class StaffAccessOnlineEvaluationConfigReadsService {
     return new StaffAccessOnlineEvaluationConfigReadsService(deps);
   }
 
-  /** Pages the monitors first, so the flag and the default model are read for the page only. */
+  /** Pages the monitors first, so the default model is read for the page only. */
   private async onlineEvaluations({
     input,
     organizationId,
@@ -81,17 +79,12 @@ export class StaffAccessOnlineEvaluationConfigReadsService {
       name: NAME,
       ...pageInputOf(input),
     });
-    const pageProjects = [...new Set(page.items.map((monitor) => monitor.projectId))];
     const recoveryDisabled = await this.recoveryDisabled();
-    const [flags, defaults] = await Promise.all([
-      this.flagsOf({ projectIds: pageProjects, organizationId }),
-      this.judgeDefaultsOf({ monitors: page.items, recoveryDisabled }),
-    ]);
+    const defaults = await this.judgeDefaultsOf({ monitors: page.items, recoveryDisabled });
     const items = page.items.map((monitor) =>
       onlineEvaluationRowOf({
         monitor,
         monitorIds: monitorIds.get(monitor.projectId) ?? new Set(),
-        editorFlagOn: flags.get(monitor.projectId) === true,
         model: modelOf({
           monitor,
           recoveryDisabled,
@@ -126,31 +119,6 @@ export class StaffAccessOnlineEvaluationConfigReadsService {
     } catch {
       return false;
     }
-  }
-
-  private async flagsOf({
-    projectIds,
-    organizationId,
-  }: {
-    projectIds: string[];
-    organizationId: string;
-  }): Promise<Map<string, boolean>> {
-    const flags = new Map<string, boolean>();
-    await pMapLimited({
-      items: projectIds,
-      concurrency: PROJECT_READS_IN_FLIGHT,
-      fn: async (projectId) => {
-        flags.set(
-          projectId,
-          await this.deps.featureFlags.isEnabled(EDITOR_FLAG, {
-            kind: "project",
-            projectId,
-            organizationId,
-          }),
-        );
-      },
-    });
-    return flags;
   }
 
   /** The judge default of each project whose page holds an LLM judge naming no model. */

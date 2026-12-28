@@ -94,34 +94,6 @@ export class EvaluationResponseTimeoutError extends HandledError {
   }
 }
 
-/** The online evaluations list or Results tab read while the editor flag is off (ADR-245). */
-export class OnlineEvaluationsEditorNotEnabledError extends HandledError {
-  declare readonly code: "online_evaluations_editor_not_enabled";
-
-  constructor() {
-    super(
-      "online_evaluations_editor_not_enabled",
-      "Online evaluation results are not enabled for this project.",
-      { httpStatus: 403 },
-    );
-    this.name = "OnlineEvaluationsEditorNotEnabledError";
-  }
-}
-
-/** Testing an unsaved online evaluation while the project does not have the editor (ADR-244). */
-export class OnlineEvaluationTestUnavailableError extends HandledError {
-  declare readonly code: "online_evaluation_test_unavailable";
-
-  constructor() {
-    super(
-      "online_evaluation_test_unavailable",
-      "Testing an online evaluation before saving it is not available for this project yet.",
-      { httpStatus: 403, fault: "customer" },
-    );
-    this.name = "OnlineEvaluationTestUnavailableError";
-  }
-}
-
 /** An evaluation a backfill cannot count, or that is turned off (ADR-277). */
 export class OnlineEvaluationBackfillRefusedError extends HandledError {
   declare readonly code: "online_evaluation_backfill_refused";
@@ -143,6 +115,8 @@ const BACKFILL_REFUSALS: Readonly<Record<OnlineEvaluationBackfillRefusal, string
   outdated_query: "The evaluation's query was saved by an earlier version. Save it again first.",
   batch_level: "A scheduled evaluation cannot be backfilled.",
   runs_after_another: "An evaluation that runs after another one cannot be backfilled.",
+  pii_price_not_accepted:
+    "PII detection can be backfilled once an organization admin accepted the price of PII checks.",
 };
 
 /** A start of a backfill whose evaluation is no longer the one its preview counted. */

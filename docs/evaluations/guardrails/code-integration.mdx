@@ -98,14 +98,6 @@ print(f"Details: {guardrail.details}")
 
 Address a saved evaluator as `evaluators/<slug>`. Add a label to pin a version: `evaluators/refund-policy:production`. The **New Guardrail** drawer shows the code for an evaluator you pick.
 
-<Note>
-  This section describes the new online evaluations editor. If your project does not have it yet, or
-  LangWatch fails to look up the feature flag that turns it on, a guardrail that could not run
-  answers `passed: true`. Three answer `passed: false`: a `presidio/pii_detection` check that failed,
-  any evaluator that ran out of time, and a code or workflow evaluator that found too many code
-  runs in progress.
-</Note>
-
 ### Variables
 
 Send every variable the evaluator reads: the inputs a code or workflow evaluator declares, or the names in a judge's prompt, such as `{{order}}`. Over REST, the variables can be the keys of the body:
@@ -124,8 +116,7 @@ Put them under `data` when a variable has the name of one of the call's own fiel
 An evaluator that reads `{{conversation}}` can be given a thread instead. LangWatch reads the turns stored for that thread. The API key needs the `traces:view` permission, and must be allowed to see all the content of the thread. A `conversation` you send yourself is used first.
 
 <Warning>
-  `thread_id` (`threadId` in TypeScript) needs LangWatch 3.38.0 or later with the new online
-  evaluations editor on. Other servers ignore it, so a guardrail that sends only a thread can answer
+  `thread_id` (`threadId` in TypeScript) needs LangWatch 3.38.0 or later. Older servers ignore it, so a guardrail that sends only a thread can answer
   `passed: true` without judging anything. Always send the newest message in `data`.
 </Warning>
 

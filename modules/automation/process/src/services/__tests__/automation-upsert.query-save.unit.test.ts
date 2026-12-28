@@ -40,7 +40,7 @@ async function refusal(promise: Promise<unknown>): Promise<{ code?: string; meta
 }
 
 describe("Feature: the drawer's save accepts a query", () => {
-  describe("given release_online_evaluations_editor is on", () => {
+  describe("given a save with a query", () => {
     /** @scenario "Saving an automation with a rows query stores the plan and no filters" */
     it("stores the query, the rows plan and the monitor, with no filters", async () => {
       const rig = followUpRig();
@@ -204,20 +204,6 @@ describe("Feature: the drawer's save accepts a query", () => {
         code: "trigger_query_conflict",
         meta: { conflictsWith: "filterQuery" },
       });
-    });
-  });
-
-  describe("given release_online_evaluations_editor is off", () => {
-    /** @scenario "A query saved while the flag is off is refused" */
-    it("refuses the query as unavailable", async () => {
-      const rig = followUpRig({ flagOffProjects: [PROJECT] });
-
-      const error = await refusal(
-        rig.authoring.save({ input: draft({ query: rowsQuery("mon-1") }), author: AUTHOR }),
-      );
-
-      expect(error.code).toBe("trigger_query_unavailable");
-      expect(rig.store.triggers.size).toBe(0);
     });
   });
 

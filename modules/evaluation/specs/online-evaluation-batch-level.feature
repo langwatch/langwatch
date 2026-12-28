@@ -1,5 +1,5 @@
 Feature: A batch-level online evaluation judges each closed window of its schedule
-  Behind release_online_evaluations_editor, a batch-level online evaluation runs on a schedule
+  A batch-level online evaluation runs on a schedule
   (every hour, day or week, in a time zone) instead of on each arriving trace. Its statement reads
   FROM traces or FROM conversations, which is what one batch item is, and bounds itself with the
   period parameters {dashboard_context_period_start} and {dashboard_context_period_end}, which the
@@ -12,7 +12,7 @@ Feature: A batch-level online evaluation judges each closed window of its schedu
   (dev/docs/adr/261-online-evaluation-batch-level.md).
 
   Background:
-    Given a project with release_online_evaluations_editor on
+    Given a project
     And a batch-level online evaluation that runs every day at 00:00 UTC over FROM traces
 
   # --- Which windows run ---
@@ -57,12 +57,6 @@ Feature: A batch-level online evaluation judges each closed window of its schedu
     Given two batch evaluations, one whose latest window ran and one that has none yet
     When the clock ticks
     Then one run is sent, for the evaluation with a window due, up to its latest closed window
-
-  @unit
-  Scenario: Without the flag a batch evaluation runs no window
-    Given release_online_evaluations_editor is off for the project
-    When the clock ticks or a run for it arrives
-    Then no run is sent, no window is read and nothing is recorded
 
   @unit
   Scenario: A suspended organization's batch evaluations judge no window
@@ -371,10 +365,10 @@ Feature: A batch-level online evaluation judges each closed window of its schedu
     Then it is recorded as settled at once, as failed with that reason
 
   @unit
-  Scenario: Only recent windows of projects with the flag are recorded as settled
-    Given a window that finished over 2 hours ago, and one in a project with the flag off
+  Scenario: Only recent windows are recorded as settled
+    Given a window that finished over 2 hours ago
     When the clock ticks
-    Then neither is recorded as settled
+    Then it is not recorded as settled
 
   @unit
   Scenario: A settled fact recorded twice is one event
@@ -419,7 +413,7 @@ Feature: A batch-level online evaluation judges each closed window of its schedu
     And a window that finished later, sent nothing or still has a run is not marked
 
   @unit
-  Scenario: Reading the batches needs the editor flag and evaluations:view
-    Given release_online_evaluations_editor is off
-    When a member reads the evaluation's batches
+  Scenario: Reading the batches needs evaluations:view
+    Given a member without evaluations:view
+    When they read the evaluation's batches
     Then the read is refused as the results read is

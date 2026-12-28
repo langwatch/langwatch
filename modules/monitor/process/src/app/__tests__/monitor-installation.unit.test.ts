@@ -44,7 +44,7 @@ function process(role: "api" | "worker") {
   return bootInstalledProcess({
     role,
     modules: [monitorProcessModule],
-    config: { monitor: { publicBaseUrl: PUBLIC_BASE_URL, isSaas: false } },
+    config: { monitor: { publicBaseUrl: PUBLIC_BASE_URL } },
     stores: memoryStores(),
     peers: [
       testPeer({
@@ -131,14 +131,18 @@ describe("monitor app installation", () => {
 
     try {
       expect(runtime.migrationSteps(isDeclaredMigrationStep)).toEqual(
-        ["monitor:move-to-queries", "monitor:move-retired-evaluators"].map((id) =>
+        [
+          "monitor:move-to-queries",
+          "monitor:move-retired-evaluators",
+          "monitor:give-guardrails-an-evaluator",
+        ].map((id) =>
           expect.objectContaining({
             id,
             kind: "tenant",
             mode: "background",
             tenants: "organization",
             runsAutomaticallyOnSelfHosted: true,
-            enrolledAutomatically: false,
+            enrolledAutomatically: true,
             requiresOperatorConfirmation: false,
             needsOldWritersGone: true,
           }),

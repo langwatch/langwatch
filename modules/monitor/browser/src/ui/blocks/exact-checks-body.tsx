@@ -5,7 +5,6 @@
  */
 import {
   Alert,
-  Box,
   Button,
   HStack,
   IconButton,
@@ -16,14 +15,12 @@ import {
 } from "@langwatch/design-system/primitives";
 import { SegmentedControl } from "@langwatch/design-system/segmented-control";
 import { Switch } from "@langwatch/design-system/switch";
-import { Tooltip } from "@langwatch/design-system/tooltip";
 import {
   EXACT_CHECK_CHOICES,
   EXACT_MATCH_CHOICES,
   type ExactCheckKind,
   type ExactChecks,
   NEW_TEXT_RULE,
-  QUERY_RESULT_NEEDS_MICROBATCH,
   TEXT_RULE_FIELDS,
   TEXT_RULE_KINDS,
   type TextRule,
@@ -35,35 +32,16 @@ import { FieldGroup } from "../elements/field-group.tsx";
 
 type CheckEngine = (typeof EXACT_CHECK_CHOICES)[number]["engine"];
 
-/** Query result's name where it cannot run: hovering or focusing it says why. */
-function QueryResultOff({ label }: { label: string }) {
-  return (
-    <Tooltip content={QUERY_RESULT_NEEDS_MICROBATCH} showArrow positioning={{ placement: "top" }}>
-      <Box
-        as="span"
-        tabIndex={0}
-        role="note"
-        aria-label={`${label}. ${QUERY_RESULT_NEEDS_MICROBATCH}`}
-        data-testid="query-result-off"
-      >
-        {label}
-      </Box>
-    </Tooltip>
-  );
-}
-
 /** The choice between the checks inside Exact checks. */
 export function ExactCheckPicker({
   value,
   onChange,
   offersQueryResult,
-  isMicrobatchEnabled,
 }: {
   value: CheckEngine;
   onChange: (engine: CheckEngine) => void;
   /** False on an evaluator's own page, where there is no query to read a result from. */
   offersQueryResult: boolean;
-  isMicrobatchEnabled: boolean;
 }) {
   const choices = EXACT_CHECK_CHOICES.filter(
     ({ engine }) => offersQueryResult || engine !== "query",
@@ -74,14 +52,7 @@ export function ExactCheckPicker({
         size="xs"
         aria-label="Check"
         data-testid="exact-check-picker"
-        items={choices.map(({ engine, label }) => {
-          const isOff = engine === "query" && !isMicrobatchEnabled;
-          return {
-            value: engine,
-            label: isOff ? <QueryResultOff label={label} /> : label,
-            disabled: isOff,
-          };
-        })}
+        items={choices.map(({ engine, label }) => ({ value: engine, label }))}
         value={value}
         onValueChange={({ value: picked }) => onChange((picked ?? value) as CheckEngine)}
       />

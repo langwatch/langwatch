@@ -188,16 +188,13 @@ def sync_detailed(
      Run an evaluator inline and gate on one boolean. Same call as the evaluate path with `as_guardrail`
     set: every outcome carries `passed`, so check `passed` and let the request through only when it is
     true. The body carries the evaluator's variables, under `data` or as top-level keys, and an optional
-    `thread_id` that fills `conversation` with the thread's stored traces. While online evaluations run
-    on the new editor (`release_online_evaluations_editor`), the call answers within 30 seconds, and an
-    evaluator that skips, fails, misses a variable or runs out of time answers `passed: false` with a
-    `code`; an evaluation that reads stored traces answers `engine_not_realtime`. Without it, a skipped
-    or failed evaluator answers `passed: true`, except PII detection that failed and any evaluator that
-    ran out of time, which answer `passed: false`; a plain JSON call whose judge is still working after
-    95 seconds answers 504 `evaluation_response_timeout` with `passed: false`, so check the HTTP status
-    before you read `passed`. PII detection that is not paid for, or whose guardrails are all switched
-    off, answers `status: \"skipped\"` with `passed: true` either way, and its text goes through
-    unchecked. When you need a completed check, also read `status`.
+    `thread_id` that fills `conversation` with the thread's stored traces. The call answers within 30
+    seconds, and an evaluator that skips, fails, misses a variable or runs out of time answers `passed:
+    false` with a `code`; an evaluation that reads stored traces answers `engine_not_realtime`. PII
+    detection that is not paid for or has no PII model on the server, or whose guardrails are all
+    switched off, and an older check whose provider keys were never set up, answer `status: \"skipped\"`
+    with `passed: true`, and the text goes through unchecked. When you need a completed check, also read
+    `status`.
 
     Args:
         evaluator (str):
@@ -245,16 +242,13 @@ def sync(
      Run an evaluator inline and gate on one boolean. Same call as the evaluate path with `as_guardrail`
     set: every outcome carries `passed`, so check `passed` and let the request through only when it is
     true. The body carries the evaluator's variables, under `data` or as top-level keys, and an optional
-    `thread_id` that fills `conversation` with the thread's stored traces. While online evaluations run
-    on the new editor (`release_online_evaluations_editor`), the call answers within 30 seconds, and an
-    evaluator that skips, fails, misses a variable or runs out of time answers `passed: false` with a
-    `code`; an evaluation that reads stored traces answers `engine_not_realtime`. Without it, a skipped
-    or failed evaluator answers `passed: true`, except PII detection that failed and any evaluator that
-    ran out of time, which answer `passed: false`; a plain JSON call whose judge is still working after
-    95 seconds answers 504 `evaluation_response_timeout` with `passed: false`, so check the HTTP status
-    before you read `passed`. PII detection that is not paid for, or whose guardrails are all switched
-    off, answers `status: \"skipped\"` with `passed: true` either way, and its text goes through
-    unchecked. When you need a completed check, also read `status`.
+    `thread_id` that fills `conversation` with the thread's stored traces. The call answers within 30
+    seconds, and an evaluator that skips, fails, misses a variable or runs out of time answers `passed:
+    false` with a `code`; an evaluation that reads stored traces answers `engine_not_realtime`. PII
+    detection that is not paid for or has no PII model on the server, or whose guardrails are all
+    switched off, and an older check whose provider keys were never set up, answer `status: \"skipped\"`
+    with `passed: true`, and the text goes through unchecked. When you need a completed check, also read
+    `status`.
 
     Args:
         evaluator (str):
@@ -296,16 +290,13 @@ async def asyncio_detailed(
      Run an evaluator inline and gate on one boolean. Same call as the evaluate path with `as_guardrail`
     set: every outcome carries `passed`, so check `passed` and let the request through only when it is
     true. The body carries the evaluator's variables, under `data` or as top-level keys, and an optional
-    `thread_id` that fills `conversation` with the thread's stored traces. While online evaluations run
-    on the new editor (`release_online_evaluations_editor`), the call answers within 30 seconds, and an
-    evaluator that skips, fails, misses a variable or runs out of time answers `passed: false` with a
-    `code`; an evaluation that reads stored traces answers `engine_not_realtime`. Without it, a skipped
-    or failed evaluator answers `passed: true`, except PII detection that failed and any evaluator that
-    ran out of time, which answer `passed: false`; a plain JSON call whose judge is still working after
-    95 seconds answers 504 `evaluation_response_timeout` with `passed: false`, so check the HTTP status
-    before you read `passed`. PII detection that is not paid for, or whose guardrails are all switched
-    off, answers `status: \"skipped\"` with `passed: true` either way, and its text goes through
-    unchecked. When you need a completed check, also read `status`.
+    `thread_id` that fills `conversation` with the thread's stored traces. The call answers within 30
+    seconds, and an evaluator that skips, fails, misses a variable or runs out of time answers `passed:
+    false` with a `code`; an evaluation that reads stored traces answers `engine_not_realtime`. PII
+    detection that is not paid for or has no PII model on the server, or whose guardrails are all
+    switched off, and an older check whose provider keys were never set up, answer `status: \"skipped\"`
+    with `passed: true`, and the text goes through unchecked. When you need a completed check, also read
+    `status`.
 
     Args:
         evaluator (str):
@@ -351,16 +342,13 @@ async def asyncio(
      Run an evaluator inline and gate on one boolean. Same call as the evaluate path with `as_guardrail`
     set: every outcome carries `passed`, so check `passed` and let the request through only when it is
     true. The body carries the evaluator's variables, under `data` or as top-level keys, and an optional
-    `thread_id` that fills `conversation` with the thread's stored traces. While online evaluations run
-    on the new editor (`release_online_evaluations_editor`), the call answers within 30 seconds, and an
-    evaluator that skips, fails, misses a variable or runs out of time answers `passed: false` with a
-    `code`; an evaluation that reads stored traces answers `engine_not_realtime`. Without it, a skipped
-    or failed evaluator answers `passed: true`, except PII detection that failed and any evaluator that
-    ran out of time, which answer `passed: false`; a plain JSON call whose judge is still working after
-    95 seconds answers 504 `evaluation_response_timeout` with `passed: false`, so check the HTTP status
-    before you read `passed`. PII detection that is not paid for, or whose guardrails are all switched
-    off, answers `status: \"skipped\"` with `passed: true` either way, and its text goes through
-    unchecked. When you need a completed check, also read `status`.
+    `thread_id` that fills `conversation` with the thread's stored traces. The call answers within 30
+    seconds, and an evaluator that skips, fails, misses a variable or runs out of time answers `passed:
+    false` with a `code`; an evaluation that reads stored traces answers `engine_not_realtime`. PII
+    detection that is not paid for or has no PII model on the server, or whose guardrails are all
+    switched off, and an older check whose provider keys were never set up, answer `status: \"skipped\"`
+    with `passed: true`, and the text goes through unchecked. When you need a completed check, also read
+    `status`.
 
     Args:
         evaluator (str):

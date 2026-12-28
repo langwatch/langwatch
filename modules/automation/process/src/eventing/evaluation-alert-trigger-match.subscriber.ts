@@ -18,13 +18,12 @@ import {
   isTerminalEvaluationStatus,
 } from "../rules/evaluation-match-dedup.rules.ts";
 import { deriveLabelRemovedOnPass } from "../rules/trigger-label.rules.ts";
-import { anyTriggerHasQuery, triggerMatchPathFor } from "../rules/trigger-match-path.rules.ts";
+import { triggerMatchPathFor } from "../rules/trigger-match-path.rules.ts";
 import { isTraceSampledIn } from "../rules/trigger-sample.rules.ts";
 import { triggerQueryDigest } from "../rules/trigger-settlement.rules.ts";
 import type { AutomationEvaluationTraceSummary } from "../services/automation-evaluation-subscriber.service.ts";
 import type { AutomationEvaluationTriggerFilter } from "../services/automation-evaluation-trigger-filter.service.ts";
 import type { TriggerMonitorGateService } from "../services/trigger-monitor-gate.service.ts";
-import type { TriggerQueryFlag } from "../services/trigger-query-flag.service.ts";
 
 const NOTIFY_TRIGGER_ACTIONS = new Set(["SEND_EMAIL", "SEND_SLACK_MESSAGE", "SEND_WEBHOOK"]);
 
@@ -65,7 +64,6 @@ type EvaluationAlertTriggerMatchDeps = {
   triggerMatches: AutomationTriggerMatchRecorder;
   evaluationFilters: AutomationEvaluationTriggerFilter;
   metrics: Pick<AutomationMatchRecordMetricsSink, "countRecorded">;
-  queryFlag: TriggerQueryFlag;
   microbatchQueue: AutomationMicrobatchQueue;
   /** Leaves out a woken trigger whose evaluation is gone, until the deleted fact deletes it. */
   monitorGate: Pick<TriggerMonitorGateService, "findWithLiveSubject">;
@@ -79,11 +77,10 @@ type EvaluationAlertTriggerMatchDeps = {
 function wakes(input: {
   deps: EvaluationAlertTriggerMatchDeps;
   trigger: ActiveTrigger;
-  queryFlagOn: boolean;
   row: TriggerEvaluationRow | undefined;
 }): boolean {
-  const { deps, trigger, queryFlagOn, row } = input;
-  const path = triggerMatchPathFor({ trigger, queryFlagOn });
+  const { deps, trigger, row } = input;
+  const path = triggerMatchPathFor(trigger);
   if (path.kind === "skip" || path.kind === "microbatch") return false;
   if (path.kind === "legacy") return deps.evaluationFilters.readsEvaluations(trigger);
   if (path.plan.subject === "evaluations") {
@@ -102,11 +99,10 @@ function wakes(input: {
  */
 function queuesForMicrobatch(input: {
   trigger: ActiveTrigger;
-  queryFlagOn: boolean;
   evaluation: EvaluationState;
 }): boolean {
-  const { trigger, queryFlagOn, evaluation } = input;
-  const path = triggerMatchPathFor({ trigger, queryFlagOn });
+  const { trigger, evaluation } = input;
+  const path = triggerMatchPathFor(trigger);
   if (path.kind !== "microbatch" || path.plan.subject !== "evaluations") return false;
   return (
     evaluation.row === undefined ||
@@ -118,17 +114,12 @@ function queuesForMicrobatch(input: {
 async function removeLabelsOnPass(input: {
   deps: EvaluationAlertTriggerMatchDeps;
   active: readonly ActiveTrigger[];
-  queryFlagOn: boolean;
   row: TriggerEvaluationRow | undefined;
   tenantId: string;
   traceId: string;
 }): Promise<void> {
   for (const trigger of input.active) {
-    const label = deriveLabelRemovedOnPass({
-      trigger,
-      queryFlagOn: input.queryFlagOn,
-      row: input.row,
-    });
+    const label = deriveLabelRemovedOnPass({ trigger, row: input.row });
     if (label === undefined) continue;
     await input.deps.labels.removeTriggerLabel({
       tenantId: input.tenantId,
@@ -189,25 +180,19 @@ export async function handleEvaluationAlertTriggerMatch(
   const traceId = evaluation.traceId;
   // The cached trigger list comes first: a project with no evaluation trigger pays no trace read.
   const active = await deps.automation.findActiveTraceTriggersForProject(context.tenantId);
-  const queryFlagOn = anyTriggerHasQuery(active) && (await deps.queryFlag.isOn(context.tenantId));
   await removeLabelsOnPass({
     deps,
     active,
-    queryFlagOn,
     row: evaluation.row,
     tenantId: context.tenantId,
     traceId,
   });
-  const queuedId = active.some((trigger) =>
-    queuesForMicrobatch({ trigger, queryFlagOn, evaluation }),
-  )
+  const queuedId = active.some((trigger) => queuesForMicrobatch({ trigger, evaluation }))
     ? evaluation.evaluationId
     : undefined;
   const triggers = await deps.monitorGate.findWithLiveSubject({
     projectId: context.tenantId,
-    triggers: active.filter((trigger) =>
-      wakes({ deps, trigger, queryFlagOn, row: evaluation.row }),
-    ),
+    triggers: active.filter((trigger) => wakes({ deps, trigger, row: evaluation.row })),
   });
   if (triggers.length === 0 && queuedId === undefined) return;
   const traceSummary = await deps.traces.findSummary({

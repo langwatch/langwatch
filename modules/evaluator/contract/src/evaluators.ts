@@ -5,7 +5,11 @@ import type { Named } from "@langwatch/module";
  */
 import { z } from "zod";
 
-import type { EvaluatorJudgeEngine } from "./evaluator-engine.ts";
+import {
+  type EvaluatorJudgeEngine,
+  QUERY_EVALUATOR_TYPE,
+  TOPIC_CLUSTERING_EVALUATOR_TYPE,
+} from "./evaluator-engine.ts";
 import type { EvaluatorCategory, EvaluatorDefinition } from "./evaluator.ts";
 import {
   AVAILABLE_EVALUATORS as CATALOGUE_EVALUATORS,
@@ -121,13 +125,20 @@ export const PLAIN_CHECK_TYPES: ReadonlySet<string> = new Set([
   "langevals/basic",
 ]);
 
-/** Whether a saved evaluator is edited on its own page, and not in the drawer. */
+/** The evaluators besides LLM judges, code and plain checks that are edited on their own page. */
+const PAGE_EVALUATOR_TYPES: readonly string[] = [
+  PII_DETECTION_EVALUATOR,
+  QUERY_EVALUATOR_TYPE,
+  TOPIC_CLUSTERING_EVALUATOR_TYPE,
+];
+
+/** Whether a saved evaluator is edited on its own page, as the page can write what it runs. */
 export function hasEvaluatorPage({ type, config }: { type?: string; config: unknown }): boolean {
   if (type === "code") return true;
   const evaluatorType = (config as { evaluatorType?: unknown } | null)?.evaluatorType;
   if (typeof evaluatorType !== "string") return false;
-  if (isLlmJudgeEvaluator(evaluatorType)) return true;
-  return evaluatorType === PII_DETECTION_EVALUATOR || PLAIN_CHECK_TYPES.has(evaluatorType);
+  if (isLlmJudgeEvaluator(evaluatorType) || PLAIN_CHECK_TYPES.has(evaluatorType)) return true;
+  return PAGE_EVALUATOR_TYPES.includes(evaluatorType);
 }
 
 /*

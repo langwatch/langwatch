@@ -168,7 +168,6 @@ The default query is not used when:
 
 - the evaluator reads a name it does not select, such as `contexts`. At level `trace` or `thread` the online evaluation is created without a query, runs on every trace, and the answer says so. At `conversation` or `batch` the create is refused, and you send your own query.
 - the execution mode is `AS_GUARDRAIL` or `MANUALLY`, which judge only what they are called with.
-- the project cannot save a query on an online evaluation yet.
 
 A create through the [REST API](/api-reference/monitors/overview) never adds a query.
 
@@ -245,8 +244,6 @@ langwatch monitor results <monitorId> --failed
 | Every evaluation's last 7 days | `monitor list --results` | `platform_list_monitors` with `results` | `GET /api/v1/monitors/results/summary` |
 
 `--outcome` on `monitor topics` names the evaluation whose pass counts as resolved. The command refuses an evaluation that judged none of the items, and lists the ones you can use.
-
-The project needs the new online evaluations editor. Without it these commands answer 403: use **View analytics** in the row menu of the [Online Evaluations page](/evaluations/online-evaluation/setup-monitors) instead.
 
 The API key needs `evaluations:view`. It reads what the Results tab shows, with two limits that the answer names when they apply:
 

@@ -7,7 +7,7 @@
 **Builds on:** [ADR-261](261-online-evaluation-batch-level.md) (the batch window and its counts),
 the value alerts of phase 4 (`modules/automation/specs/trigger-query-value-alerts.feature`).
 
-> One line: behind `release_online_evaluations_editor`, evaluation records a settled fact for each
+> One line: evaluation records a settled fact for each
 > batch window once its judged items are in; automation subscribes and checks every batch alert
 > that follows the evaluation, a value alert whose rule carries `batch.metric`, through the value
 > alerts' own delivery and incidents, one incident per window.

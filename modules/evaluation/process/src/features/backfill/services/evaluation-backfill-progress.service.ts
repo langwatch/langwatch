@@ -1,4 +1,5 @@
 import {
+  EVALUATION_PII_MONTHLY_MAXIMUM_SKIP_REASON,
   isEvaluationAttemptFailedEvent,
   isEvaluationReportedEvent,
   type EvaluationCost,
@@ -26,6 +27,9 @@ import { costUsdColumn } from "../../../rules/evaluation-result-columns.rules.ts
 import { failureReasonTextOf } from "../../../rules/online-evaluation-results.rules.ts";
 
 const logger = createLogger("langwatch:evaluation:backfill-progress");
+
+/** How a backfill names the monthly maximum that stopped it, as it names a budget. */
+const PII_MAXIMUM_NAME = "Monthly maximum for PII checks";
 
 const OUTCOMES = {
   processed: "judged",
@@ -171,6 +175,8 @@ export class EvaluationBackfillProgressService {
     if (row.errorStreak >= BACKFILL_MAX_ERROR_STREAK) {
       const detail = failureReasonTextOf(reported?.data.error ?? "");
       await this.stop({ key, reason: "errors", ...(detail ? { detail } : {}) });
+    } else if (reported?.data.reason === EVALUATION_PII_MONTHLY_MAXIMUM_SKIP_REASON) {
+      await this.stop({ key, reason: "budget", detail: PII_MAXIMUM_NAME });
     } else if (row.limitUsd !== null && row.spentUsd >= row.limitUsd) {
       await this.stop({ key, reason: "amount" });
     }

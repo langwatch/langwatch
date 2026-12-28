@@ -6,10 +6,8 @@ import {
   EvaluatorVersionNotFoundError,
   findEvaluatorDefinitions,
 } from "@langwatch/evaluator-contract";
-import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { HandledError } from "@langwatch/handled-error";
 import { INSTANT_EVAL_JUDGE_MODEL_ID } from "@langwatch/instant-eval-judge-contract";
-import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 
 import { GatewayGuardrailEvaluatorService } from "../../services/gateway-guardrail-evaluator.service.ts";
@@ -163,17 +161,13 @@ export function evaluatorsOf(seeds: Record<string, SeededEvaluator>): EvaluatorA
   });
 }
 
-/** The service a guardrail reads its evaluator through, with the editor flag on or off. */
+/** The service a guardrail reads its evaluator through. */
 export function guardrailEvaluatorsWith({
   evaluators = createApiFixture<EvaluatorApi>({}),
-  isEditorOn = false,
 }: {
   evaluators?: EvaluatorApi;
-  isEditorOn?: boolean;
 } = {}): GatewayGuardrailEvaluatorService {
   return GatewayGuardrailEvaluatorService.create({
     evaluators,
-    projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "org-1" }),
-    flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => isEditorOn }),
   });
 }

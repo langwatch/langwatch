@@ -317,7 +317,6 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("the micro-batch on traces uploaded
     const clock = { now: 1_000 };
     const runner = EvaluationMicrobatchRunService.create({
       queue,
-      flag: { isOnStrictly: async () => true },
       monitors: createApiFixture<MonitorApi>({ findById: async () => monitor }),
       projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
       authz: createApiFixture<AuthzApi>({

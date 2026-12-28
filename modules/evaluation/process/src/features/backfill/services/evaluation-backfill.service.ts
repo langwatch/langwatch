@@ -1,4 +1,5 @@
 import { LangWatchQLRateLimitedError } from "@langwatch/analytics-contract";
+import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import {
   type OnlineEvaluationBackfill,
   OnlineEvaluationBackfillAmountRequiredError,
@@ -13,12 +14,19 @@ import {
   type OnlineEvaluationBackfillState,
   type OnlineEvaluationBackfillStateInput,
   type OnlineEvaluationBackfillStopInput,
-  OnlineEvaluationsEditorNotEnabledError,
 } from "@langwatch/evaluation-contract";
-import { type EvaluatorEngine, judgeEngineOnSettings } from "@langwatch/evaluator-contract";
+import {
+  type EvaluatorEngine,
+  judgeEngineOnSettings,
+  PII_DETECTION_EVALUATOR,
+} from "@langwatch/evaluator-contract";
 import { generate } from "@langwatch/ksuid";
 import { isDecisionModelId } from "@langwatch/model-provider-contract";
-import { type MonitorApi, withoutQueryOnlyPrecondition } from "@langwatch/monitor-contract";
+import {
+  type MonitorApi,
+  type MonitorWithEvaluator,
+  withoutQueryOnlyPrecondition,
+} from "@langwatch/monitor-contract";
 import type { CheckPreconditions, TraceApi, TraceCandidate } from "@langwatch/trace-contract";
 
 import type {
@@ -36,6 +44,7 @@ import {
   BACKFILL_EXACT_LIMIT,
   BACKFILL_PAGE_SIZE,
   BACKFILL_PRICE_WINDOW_MS,
+  type BackfillEligibility,
   backfillEligibilityOf,
   backfillRangeOf,
   backfillRevisionOf,
@@ -54,7 +63,6 @@ import {
   DRAFT_PRECONDITION_SCAN,
   type EvaluationDraftPreconditionService,
 } from "../../execution/services/evaluation-draft-precondition.service.ts";
-import type { EvaluationEditorFlagService } from "../../execution/services/evaluation-editor-flag.service.ts";
 import type { EvaluationSettingsRecoverySwitchService } from "../../execution/services/evaluation-settings-recovery-switch.service.ts";
 import type {
   BackfillPageCheck,
@@ -76,7 +84,6 @@ type Judge = Readonly<{
 
 type EvaluationBackfillDeps = Readonly<{
   backfills: Pick<EvaluationBackfillRepository, "create" | "find" | "findLatest" | "end">;
-  flag: Pick<EvaluationEditorFlagService, "isOnStrictly">;
   monitors: Pick<MonitorApi, "getById">;
   traces: Pick<
     TraceApi,
@@ -89,6 +96,8 @@ type EvaluationBackfillDeps = Readonly<{
   pages: Pick<EvaluationBackfillPageService, "openReads" | "check">;
   /** Which matches the evaluation's kept conditions let through, as its runs decide it. */
   preconditions: Pick<EvaluationDraftPreconditionService, "pickInTime">;
+  /** Whether PII detection's price is accepted: without it LangWatch would pay for every trace. */
+  privacy: Pick<DataPrivacyApi, "getPiiCheckTerms">;
   now?: () => number;
 }>;
 
@@ -111,9 +120,8 @@ export class EvaluationBackfillService {
     { projectId, monitorId }: OnlineEvaluationBackfillStateInput,
     by: Member,
   ): Promise<OnlineEvaluationBackfillState> {
-    await this.assertEditorOn(projectId);
     const monitor = await this.deps.monitors.getById({ projectId, id: monitorId });
-    const eligibility = backfillEligibilityOf(monitor);
+    const eligibility = await this.eligibilityOf(monitor);
     const [latest] = await this.deps.backfills.findLatest({ projectId, monitorId });
     return {
       backfill: latest ? await this.shownTo({ row: latest, by }) : null,
@@ -205,6 +213,16 @@ export class EvaluationBackfillService {
     return this.shownTo({ row: await this.getRow({ projectId, id }), by });
   }
 
+  /** PII detection that is on may have no accepted price, and then judges no stored traces. */
+  private async eligibilityOf(monitor: MonitorWithEvaluator): Promise<BackfillEligibility> {
+    const eligibility = backfillEligibilityOf(monitor);
+    if (eligibility.kind === "refused") return eligibility;
+    if (resolvedVersionOf(monitor).evaluatorType !== PII_DETECTION_EVALUATOR) return eligibility;
+    const { terms } = await this.deps.privacy.getPiiCheckTerms({ projectId: monitor.projectId });
+    if (terms.kind !== "not_accepted") return eligibility;
+    return { kind: "refused", refusal: "pii_price_not_accepted" };
+  }
+
   /** The evaluation, when it can be backfilled, and the range from the date asked for. */
   private async openedFor({
     projectId,
@@ -214,8 +232,7 @@ export class EvaluationBackfillService {
     target: BackfillTarget;
     range: { from: number; to: number };
   }> {
-    await this.assertEditorOn(projectId);
-    const eligibility = backfillEligibilityOf(
+    const eligibility = await this.eligibilityOf(
       await this.deps.monitors.getById({ projectId, id: monitorId }),
     );
     if (eligibility.kind === "refused") {
@@ -421,12 +438,6 @@ export class EvaluationBackfillService {
       startedAt: row.createdAtMs,
       finishedAt: row.finishedAtMs,
     };
-  }
-
-  private async assertEditorOn(projectId: string): Promise<void> {
-    if (!(await this.deps.flag.isOnStrictly(projectId))) {
-      throw new OnlineEvaluationsEditorNotEnabledError();
-    }
   }
 
   private now(): number {

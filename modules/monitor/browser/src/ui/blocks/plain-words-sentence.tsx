@@ -28,7 +28,6 @@ import { Plus } from "lucide-react";
 import { Fragment, useId, useState, type ReactNode } from "react";
 
 import { useUpstreamEvaluations } from "../../behavior/use-upstream-evaluations.ts";
-import { useMonitorHost } from "../../model/monitor-host.ts";
 import { NOTHING_LIT, type LitParts } from "../../model/online-evaluation-langy-edit.ts";
 import {
   NO_PROJECT_FIELDS,
@@ -242,7 +241,6 @@ export function PlainWordsSentence({
   const sources = variableMappingSourcesOf({
     level,
     fields: projectFields,
-    offersSpanOutputs: useMonitorHost().isEditorEnabled() === true,
   });
   const [isLevelOpen, setIsLevelOpen] = useState(false);
   const endRuleIssueId = useId();

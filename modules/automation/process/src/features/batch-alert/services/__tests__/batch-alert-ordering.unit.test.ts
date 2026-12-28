@@ -14,7 +14,6 @@ import {
 } from "../../../../__tests__/fixtures/graph-activity.fixture.ts";
 import {
   createTestSlackDestinations,
-  fixedQueryFlag,
   followUpMonitor,
   monitorGateOver,
 } from "../../../../__tests__/testing.ts";
@@ -51,7 +50,6 @@ describe("BatchAlertService, when windows or triggers move", () => {
 
   function service(triggers: BatchAlertDeps["triggers"] = MemoryTriggerRepository.create(store)) {
     return BatchAlertService.create({
-      flag: fixedQueryFlag(true),
       triggers,
       monitorGate: monitorGateOver([followUpMonitor({ id: MONITOR })], () => now),
       incidents,

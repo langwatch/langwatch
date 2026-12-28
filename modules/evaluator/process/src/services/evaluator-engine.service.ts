@@ -17,28 +17,15 @@ import {
   type JudgeExample,
   type JudgeExamplesChange,
 } from "@langwatch/evaluator-contract";
-import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { ValidationError } from "@langwatch/handled-error";
 import { isDecisionModelId } from "@langwatch/model-provider-contract";
-import { createLogger } from "@langwatch/observability";
-import type { ProjectApi } from "@langwatch/project-contract";
 
 import { withChangedExamples } from "../rules/evaluator-example.rules.ts";
 import type { EvaluatorCorrectionService } from "./evaluator-correction.service.ts";
 
-const logger = createLogger("langwatch:evaluator:engine");
-
-export const ONLINE_EVALUATIONS_EDITOR_FLAG = "release_online_evaluations_editor" as const;
-
-type Dependencies = {
-  flags: Pick<FeatureFlagApi, "isEnabled">;
-  projects: Pick<ProjectApi, "findOrganizationId">;
-  corrections: Pick<EvaluatorCorrectionService, "reread">;
-};
+type Dependencies = Readonly<{ corrections: Pick<EvaluatorCorrectionService, "reread"> }>;
 
 type EngineSave = {
-  evaluatorId: string;
-  projectId: string;
   type: string;
   config: unknown;
   stored?: EvaluatorEngine | null;
@@ -59,27 +46,19 @@ function hasAsks(asks: DecisionAsks | null | undefined): asks is DecisionAsks {
   return !!asks && ((asks.questions?.length ?? 0) > 0 || asks.reasons !== undefined);
 }
 
-/** Whether an engine holds what no legacy field does: failing answers, asks or examples. */
-function holdsEngineOnlyFields(engine: EvaluatorEngine): boolean {
-  if (!isJudgeEngine(engine)) return false;
-  const held = (engine.failOn?.length ?? 0) + (engine.examples?.length ?? 0);
-  return held > 0 || hasAsks(decisionAsksOf(engine));
-}
-
 /**
- * The engine a save records while the project has release_online_evaluations_editor on. An
- * unknown legacy type clears it; a flag off or unreadable records none and readers derive it. A
- * judge keeps its failing answers and its examples across saves (ADR-234, ADR-238, ADR-283).
+ * The engine a save records. An unknown legacy type clears it. A judge keeps its failing answers
+ * and its examples across saves (ADR-234, ADR-238, ADR-283).
  */
 export class EvaluatorEngineService {
+  static create(deps: Dependencies): EvaluatorEngineService {
+    return new EvaluatorEngineService(deps);
+  }
+
   readonly #deps: Dependencies;
 
   private constructor(deps: Dependencies) {
     this.#deps = deps;
-  }
-
-  static create(deps: Dependencies): EvaluatorEngineService {
-    return new EvaluatorEngineService(deps);
   }
 
   /**
@@ -88,36 +67,34 @@ export class EvaluatorEngineService {
    * follows the same rule for a decision model judge's questions and reasons (ADR-240).
    */
   async forSave({
+    evaluatorId,
+    projectId,
     examples,
     ...saved
   }: EngineSave & {
+    evaluatorId: string;
+    projectId: string;
     /** What the save changes of the examples; the others are kept while it can answer them. */
     examples?: JudgeExamplesChange | undefined;
-  }): Promise<{ engine?: EvaluatorEngine | null }> {
+  }): Promise<{ engine: EvaluatorEngine | null }> {
     if (!examples) return this.#engineOf(saved);
-    const { evaluatorId, projectId, stored = null, type, config } = saved;
-    const isChanged = examples.add.length + examples.remove.length > 0;
-    if (isChanged && !(await this.#isRecording(projectId))) {
-      throw new EvaluatorExamplesUnavailableError(evaluatorId);
-    }
+    const { stored = null, type, config } = saved;
     const change = await this.#deps.corrections.reread({
       projectId,
       evaluatorId,
       change: examples,
     });
     const changed = withChangedExamples({ evaluatorId, stored, type, config, change });
-    const recorded = await this.#engineOf({ ...saved, ...changed });
-    // Recording can go off between the two reads, and the change would then be lost. A config no
-    // judge is read from clears the engine, and the examples added with it.
-    const isLost = isChanged && recorded.engine === undefined;
+    const recorded = this.#engineOf({ ...saved, ...changed });
+    // A config no judge is read from clears the engine, and the examples added with it.
     const holdsNone = !recorded.engine || !isJudgeEngine(recorded.engine);
-    if (isLost || (examples.add.length > 0 && holdsNone)) {
+    if (examples.add.length > 0 && holdsNone) {
       throw new EvaluatorExamplesUnavailableError(evaluatorId);
     }
     return recorded;
   }
 
-  async #engineOf(input: EngineSave): Promise<{ engine?: EvaluatorEngine | null }> {
+  #engineOf(input: EngineSave): { engine: EvaluatorEngine | null } {
     const derived = deriveEvaluatorEngine({
       type: input.type,
       config: input.config,
@@ -128,9 +105,6 @@ export class EvaluatorEngineService {
     const asks = hasAsks(input.decisionAsks) ? input.decisionAsks : undefined;
     if (asks) this.#assertDecisionAsks({ engine: derived, asks });
     if (derived.kind !== "derived") return { engine: null };
-    const recording = await this.#isRecording(input.projectId);
-    this.#assertRecording({ input, recording, failOn, asks });
-    if (!recording) return {};
     if (!isJudgeEngine(derived.engine)) return { engine: derived.engine };
 
     const kept =
@@ -155,21 +129,19 @@ export class EvaluatorEngineService {
    * failing answers, questions and reasons included. Examples quote the source project's
    * traces, so the copy keeps its own instead (ADR-283).
    */
-  async forCopy(input: {
-    projectId: string;
+  forCopy(input: {
     source: { type: string; config: unknown; engine?: EvaluatorEngine | null };
     /** The engine the copy holds before a push or a sync. */
     stored?: EvaluatorEngine | null | undefined;
-  }): Promise<{ engine: EvaluatorEngine | null }> {
+  }): { engine: EvaluatorEngine | null } {
     const { type, config, engine: held } = input.source;
     const isDecisionModel = isDecisionModelId;
     const read = readEvaluatorEngine({ type, config, engine: held, isDecisionModel });
     if (read.kind !== "engine") return { engine: null };
-    const engine = isJudgeEngine(read.engine)
-      ? this.#withOwnExamples({ judge: read.engine, stored: input.stored, config })
-      : read.engine;
-    if (holdsEngineOnlyFields(engine)) return { engine };
-    return { engine: (await this.#isRecording(input.projectId)) ? engine : null };
+    if (!isJudgeEngine(read.engine)) return { engine: read.engine };
+    return {
+      engine: this.#withOwnExamples({ judge: read.engine, stored: input.stored, config }),
+    };
   }
 
   #withOwnExamples({
@@ -197,35 +169,6 @@ export class EvaluatorEngineService {
   }): { examples?: JudgeExample[] } {
     const settings = judgeSettingsOfConfig({ resultType, config });
     return keptJudgeExamplesOf({ examples: judgeExamplesOf(from), resultType, settings });
-  }
-
-  /** A save that sets or clears what only the engine holds is refused while none is recorded. */
-  #assertRecording({
-    input,
-    recording,
-    failOn,
-    asks,
-  }: {
-    input: Pick<EngineSave, "stored" | "failOn" | "decisionAsks">;
-    recording: boolean;
-    failOn: readonly string[] | undefined;
-    asks: DecisionAsks | undefined;
-  }): void {
-    if (recording) return;
-    const storedFailOn = input.stored && isJudgeEngine(input.stored) ? input.stored.failOn : void 0;
-    const clearing = input.failOn !== undefined && !failOn && (storedFailOn?.length ?? 0) > 0;
-    if (failOn || clearing) {
-      throw failOnRefused(
-        "Failing answers are saved once online evaluations are on for this project.",
-      );
-    }
-    const clearingAsks =
-      input.decisionAsks !== undefined && !asks && hasAsks(decisionAsksOf(input.stored));
-    if (asks || clearingAsks) {
-      throw decisionAsksRefused(
-        "Questions and reasons are saved once online evaluations are on for this project.",
-      );
-    }
   }
 
   #assertDecisionAsks({
@@ -289,28 +232,5 @@ export class EvaluatorEngineService {
     const answers = judgeAnswersOf({ resultType, settings });
     const kept = keptFailOnOf({ failOn: stored.failOn ?? [], answers });
     return kept.length > 0 ? kept : void 0;
-  }
-
-  /** Whether the project has the online evaluations editor on; false when it cannot be read. */
-  isRecording(projectId: string): Promise<boolean> {
-    return this.#isRecording(projectId);
-  }
-
-  async #isRecording(projectId: string): Promise<boolean> {
-    try {
-      const organizationId = await this.#deps.projects.findOrganizationId(projectId);
-      if (!organizationId) return false;
-      return await this.#deps.flags.isEnabled(ONLINE_EVALUATIONS_EDITOR_FLAG, {
-        kind: "project",
-        projectId,
-        organizationId,
-      });
-    } catch (error) {
-      logger.warn(
-        { projectId, error },
-        "Could not read whether the project records evaluator engines; recording none",
-      );
-      return false;
-    }
   }
 }

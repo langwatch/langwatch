@@ -78,6 +78,10 @@ vi.mock("../../../features/authoring/ui/sections/view-automation-drawer.tsx", ()
 import { fakeAutomationHost, renderWithAutomationHost } from "../../../testing.tsx";
 import type { AutomationSection } from "../automations-layout.tsx";
 import AutomationsPage from "../automations-screen.tsx";
+import { withPeerReads } from "./peer-reads.fixture.tsx";
+
+// The real dataset client, answered by withPeerReads, in place of the setup file's empty list.
+vi.unmock("@langwatch/dataset-client");
 
 const TRACE_AUTOMATION = {
   id: "tr_1",
@@ -98,7 +102,10 @@ const TRACE_AUTOMATION = {
 
 function openScreen(query: Record<string, string | undefined> = {}) {
   const host = fakeAutomationHost({ permissions: ["triggers:manage"], query });
-  renderWithAutomationHost(<AutomationsPage section="automations" />, { host });
+  renderWithAutomationHost(
+    withPeerReads({ reads: {}, element: <AutomationsPage section="automations" /> }),
+    { host },
+  );
   return host;
 }
 
@@ -151,12 +158,15 @@ describe("given the automations list", () => {
 
   describe("when a new automation is started", () => {
     /** @scenario "Creating an automation opens the editor with no automation named" */
-    it("asks for the editor carrying the prefills and no automation id", async () => {
+    it("asks for the statement editor with no automation id", async () => {
       const host = openScreen();
 
       await userEvent.click(screen.getByText("New automation"));
 
-      expect(host.recording.drawerOpens.at(-1)).toEqual({ drawer: "automation", params: {} });
+      expect(host.recording.drawerOpens.at(-1)).toEqual({
+        drawer: "automationStatement",
+        params: {},
+      });
     });
   });
 });
@@ -236,7 +246,10 @@ const rows = [
 
 function renderSection(section: AutomationSection): string {
   const host = fakeAutomationHost({ permissions: ["triggers:manage"], query: {} });
-  renderWithAutomationHost(<AutomationsPage section={section} />, { host });
+  renderWithAutomationHost(
+    withPeerReads({ reads: {}, element: <AutomationsPage section={section} /> }),
+    { host },
+  );
   return document.body.textContent ?? "";
 }
 

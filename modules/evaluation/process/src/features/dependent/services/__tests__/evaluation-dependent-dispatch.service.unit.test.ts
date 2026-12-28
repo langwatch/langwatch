@@ -58,7 +58,6 @@ const dependentMonitor = (input: { sample?: number; level?: "trace" | "thread" }
 function harness(
   input: {
     dependents?: MonitorDependent[];
-    flag?: boolean | Error;
     summary?: TraceSummaryData | null;
     /** The summary only an unanchored read finds, as for a trace older than the anchored window. */
     olderSummary?: TraceSummaryData;
@@ -76,12 +75,6 @@ function harness(
         return input.summary === undefined ? { ...SUMMARY, occurredAt: 1_000 } : input.summary;
       },
     }),
-    flag: {
-      isOnStrictly: async () => {
-        if (input.flag instanceof Error) throw input.flag;
-        return input.flag ?? true;
-      },
-    },
     queue: EvaluationMicrobatchQueueService.create({ queue }),
   });
   const report = (reported: EvaluationReportedResult = result()) =>
@@ -228,16 +221,6 @@ describe("a reported result for an evaluation others run after", () => {
       expect(await queued()).toEqual([]);
     });
 
-    /** @scenario "Without the editor flag a reported result queues nothing" */
-    it("queues nothing without the editor flag", async () => {
-      const { report, queued, findDependents } = harness({ flag: false });
-
-      await report();
-
-      expect(await queued()).toEqual([]);
-      expect(findDependents).not.toHaveBeenCalled();
-    });
-
     /** @scenario "A trace outside the dependent evaluation's sample is not queued" */
     it("queues nothing for a trace outside the dependent's sample", async () => {
       const traceId = traceOutsideSample(0.1);
@@ -298,17 +281,6 @@ describe("a reported result for an evaluation others run after", () => {
       await expect(report()).rejects.toBeInstanceOf(DependentTraceNotReadableError);
 
       expect(await queued()).toEqual([]);
-    });
-
-    /** @scenario "A flag that cannot be read is delivered again" */
-    it("throws when the flag cannot be read, so the result is delivered again", async () => {
-      const failure = new Error("flag store down");
-      const { report, queued, findDependents } = harness({ flag: failure });
-
-      await expect(report()).rejects.toBe(failure);
-
-      expect(await queued()).toEqual([]);
-      expect(findDependents).not.toHaveBeenCalled();
     });
   });
 });

@@ -8,7 +8,6 @@ import {
   EvaluationExampleTextUnreadableError,
   EvaluationNotCorrectableError,
   EvaluationNotFoundError,
-  OnlineEvaluationsEditorNotEnabledError,
   type AddReviewExampleInput,
   type CorrectedResult,
   type CorrectResultInput,
@@ -43,7 +42,6 @@ import {
   type ReviewedJudge,
 } from "../../../rules/evaluation-review.rules.ts";
 import type { EvaluationService } from "../../../services/evaluation.service.ts";
-import type { EvaluationEditorFlagService } from "../../execution/services/evaluation-editor-flag.service.ts";
 import type { EvaluationExampleFollowService } from "./evaluation-example-follow.service.ts";
 import type { EvaluationReviewBatchService } from "./evaluation-review-batch.service.ts";
 import { ReviewedEvaluatorService } from "./reviewed-evaluator.service.ts";
@@ -62,7 +60,6 @@ type EvaluationCorrectionDeps = Readonly<{
   users: Pick<UserApi, "getProfiles">;
   batches: Pick<EvaluationReviewBatchService, "recordCorrection">;
   examples: Pick<EvaluationExampleFollowService, "followAtOnce">;
-  editorFlag: Pick<EvaluationEditorFlagService, "isOnStrictly">;
 }>;
 
 type Corrections = ReturnType<typeof correctionsBy>;
@@ -87,7 +84,6 @@ export class EvaluationCorrectionService {
   }
 
   async getResult(input: ReviewResultInput, by: By): Promise<ReviewResult> {
-    await this.assertEditorOn(input.projectId);
     const { run, monitor, judge } = await this.reviewedRun(input);
     const [{ latestJudge }, corrections, protections] = await Promise.all([
       this.reviewed.standingOf(monitor),
@@ -119,7 +115,6 @@ export class EvaluationCorrectionService {
 
   async correct(input: CorrectResultInput, by: By): Promise<CorrectedResult> {
     const { projectId, evaluationId, note } = input;
-    await this.assertEditorOn(projectId);
     const { run, judge } = await this.reviewedRun(input);
     const kind = correctableKindOf({ run, judge });
     if (kind === null || run.traceId === null)
@@ -169,7 +164,6 @@ export class EvaluationCorrectionService {
     { projectId, annotationId }: AddReviewExampleInput,
     by: By,
   ): Promise<ReviewExamplesHeld> {
-    await this.assertEditorOn(projectId);
     const annotation = await this.deps.annotations.getById({ id: annotationId, projectId });
     const evaluationId = annotation.anchorKind === "evaluation" ? annotation.anchorId : null;
     if (!evaluationId || !annotation.correction) {
@@ -195,7 +189,6 @@ export class EvaluationCorrectionService {
 
   async removeExample(input: RemoveReviewExampleInput, by: By): Promise<ReviewExamplesHeld> {
     const { projectId, monitorId, annotationId } = input;
-    await this.assertEditorOn(projectId);
     const monitor = await this.deps.monitors.getById({ projectId, id: monitorId });
     if (!monitor.evaluator) throw new EvaluatorExamplesUnavailableError(monitorId);
     const held = await this.deps.evaluators.removeJudgeExample({
@@ -286,12 +279,6 @@ export class EvaluationCorrectionService {
     });
     const { evaluationId } = run;
     return correctionsBy({ annotations: found, evaluationId, userId: by.id });
-  }
-
-  private async assertEditorOn(projectId: string): Promise<void> {
-    if (!(await this.deps.editorFlag.isOnStrictly(projectId))) {
-      throw new OnlineEvaluationsEditorNotEnabledError();
-    }
   }
 }
 

@@ -9,6 +9,7 @@
  * individually via the `@scenario` annotations below.
  */
 
+import { PiiModelPlanRequiredError } from "@langwatch/data-privacy-contract";
 import {
   evaluatorFailureHintOf,
   type EvaluationProcessingEvent,
@@ -17,6 +18,7 @@ import { HandledError } from "@langwatch/handled-error";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { EvaluationExecutionIntentService } from "../features/execution/services/evaluation-execution-intent.service.ts";
+import { UNJUDGED_SKIP_REASONS } from "../rules/evaluation-backfill.rules.ts";
 import {
   buildExecuteCommand,
   buildExecutionDeps,
@@ -66,9 +68,10 @@ function buildCommandWithMocks({ thrown }: { thrown: Error }) {
     }),
     executionError: thrown,
   });
-  const command = EvaluationExecutionIntentService.create(deps);
+  const monitorErrorRates = { observe: vi.fn(async () => undefined), runsLastHour: async () => 0 };
+  const command = EvaluationExecutionIntentService.create({ ...deps, monitorErrorRates });
 
-  return { command };
+  return { command, monitorErrorRates };
 }
 
 function eventDataOf(events: EvaluationProcessingEvent[]) {
@@ -147,6 +150,31 @@ describe("Feature: Evaluator misconfiguration is a visible error, never a platfo
           expect.stringMatching(/setup refused/i),
         );
       });
+    });
+  });
+
+  describe("given an online PII evaluation of an organization without the plan", () => {
+    /** @scenario "An online PII evaluation without the plan is skipped, not failed" */
+    it.each([
+      { selfHosted: true, says: "needs an Enterprise licence" },
+      { selfHosted: false, says: "needs a paid plan" },
+    ])("skips it and says that PII detection $says", async ({ selfHosted, says }) => {
+      const { command, monitorErrorRates } = buildCommandWithMocks({
+        thrown: new PiiModelPlanRequiredError({ selfHosted }),
+      });
+
+      const events = await command.handle(buildCommand());
+
+      expect(events).toHaveLength(1);
+      expect(eventDataOf(events)).toMatchObject({
+        status: "skipped",
+        details: expect.stringContaining(says),
+        reason: "pii_model_plan_required",
+      });
+      expect(UNJUDGED_SKIP_REASONS).toContain("pii_model_plan_required");
+      expect(monitorErrorRates.observe).not.toHaveBeenCalledWith(
+        expect.objectContaining({ outcome: "error" }),
+      );
     });
   });
 

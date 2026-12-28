@@ -2,6 +2,7 @@
  * A backfilled trace at the judge: what admits it, what it records and what it leaves alone.
  * @see modules/evaluation/specs/online-evaluation-backfill.feature
  */
+import { dataPrivacyOverMemory } from "@langwatch/data-privacy-process/testing";
 import type { ExecuteEvaluationCommandData } from "@langwatch/evaluation-contract";
 import type { OnlineEvaluationBudgetCheck } from "@langwatch/gateway-contract";
 import { describe, expect, it, vi } from "vitest";
@@ -10,7 +11,6 @@ import { MemoryProviderSpendChannel } from "../channels/memory/memory.provider-s
 import { ExecuteEvaluationCommand } from "../eventing/evaluation-execution.intent.ts";
 import { EvaluationBackfillProgressService } from "../features/backfill/services/evaluation-backfill-progress.service.ts";
 import { EvaluationExecutionIntentService } from "../features/execution/services/evaluation-execution-intent.service.ts";
-import { EvaluationResultColumnsService } from "../features/execution/services/evaluation-result-columns.service.ts";
 import type { OnlineEvaluationBudgetService } from "../features/execution/services/online-evaluation-budget.service.ts";
 import { MemoryEvaluationBackfillRepository } from "../repositories/memory/memory.evaluation-backfill.repository.ts";
 import {
@@ -18,6 +18,8 @@ import {
   backfillEvaluationId,
   UNJUDGED_SKIP_REASONS,
 } from "../rules/evaluation-backfill.rules.ts";
+import type { CausedEvaluationResult } from "../rules/evaluation-failure-cause.rules.ts";
+import { piiEvaluationResultOfAnswer } from "../rules/pii-evaluation-on-model.rules.ts";
 import {
   buildExecuteCommand,
   buildExecutionDeps,
@@ -54,14 +56,12 @@ function backfilled(
 async function executionOver({
   budget = async () => ({ decision: "allow" }),
   limitUsd = 5,
-  flagOn = true,
   isConfirmed = true,
   dailyCapUsd,
   ...options
 }: {
   budget?: (input: { isFresh?: boolean }) => Promise<OnlineEvaluationBudgetCheck>;
   limitUsd?: number;
-  flagOn?: boolean;
   dailyCapUsd?: number;
   /** Whether the organization holds a confirmed member (ADR-220). */
   isConfirmed?: boolean;
@@ -102,10 +102,6 @@ async function executionOver({
     queryMatch: matchHarness().queryMatch,
     monitorErrorRates,
     budgets,
-    resultColumns: EvaluationResultColumnsService.create({
-      flags: { isEnabled: async () => flagOn },
-      projects: { findOrganizationId: async () => "organization-test" },
-    }),
     backfills: EvaluationBackfillProgressService.create({
       backfills,
       budgets: spend,
@@ -129,8 +125,8 @@ const SPENT = { outcome: "judged", costUsd: 5, nowMs: TRACE_AT } as const;
 
 describe("a backfilled trace at the judge", () => {
   /** @scenario "A backfilled result carries the origin backfill" */
-  it("records its result with the origin backfill, even with the flag off", async () => {
-    const { intent } = await executionOver({ flagOn: false });
+  it("records its result with the origin backfill", async () => {
+    const { intent } = await executionOver();
 
     const [event] = await intent.handle(backfilled());
 
@@ -300,6 +296,56 @@ describe("a backfilled trace at the judge", () => {
       stopDetail: "Monthly AI",
     });
   });
+
+  /** @scenario "The monthly maximum for PII checks stops a backfill" */
+  it.each(["kept_free", "charged"] as const)(
+    "stops at the monthly maximum for PII checks staff set to %s, and checks no trace after it",
+    async (kind) => {
+      const { app, modelCalls, priced } = await dataPrivacyOverMemory({
+        flags: ["release_pii_checks_need_payer"],
+        checksUsedUsd: 5,
+      });
+      await app.setPiiCheckTerms({
+        organizationId: "organization-1",
+        kind,
+        monthlyMaximumUsd: 5,
+      });
+      const text = "mail ana@example.com";
+      const check = {
+        projectId: "project-1",
+        text,
+        entities: ["email_address"],
+        minThreshold: 0.5,
+      };
+      const answer = await app.evaluatePiiOnModel(check);
+      const result: CausedEvaluationResult = piiEvaluationResultOfAnswer({
+        answer,
+        minThreshold: 0.5,
+      });
+      if (result.status !== "skipped") throw new Error("the check ran");
+      const { intent, judgeCalls, read } = await executionOver({
+        executionResult: {
+          status: "skipped",
+          details: result.details ?? undefined,
+          reason: result.reason,
+        },
+      });
+
+      await intent.handle(backfilled({ evaluationId: "evaluation-1" }));
+      expect(await intent.handle(backfilled({ evaluationId: "evaluation-2" }))).toEqual([]);
+
+      expect(modelCalls()).toEqual([]);
+      expect(await priced()).toEqual([]);
+      expect(judgeCalls).toHaveBeenCalledOnce();
+      expect(await read()).toMatchObject({
+        status: "stopped",
+        stopReason: "budget",
+        stopDetail: "Monthly maximum for PII checks",
+        skipped: 1,
+        spentUsd: 0,
+      });
+    },
+  );
 
   /** @scenario "A budget raised a moment ago does not stop a backfill" */
   it("is judged when the budget was raised after its last reading", async () => {

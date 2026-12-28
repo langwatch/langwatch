@@ -81,11 +81,11 @@ async function mount({
 }: {
   monitors: MonitorRunningEvaluator[];
   isLangy?: boolean;
-  /** What the saved judge holds beside the smaller model, on a project that records it. */
+  /** What the saved judge holds beside the smaller model. */
   judge?: { model?: string; decisionAsks?: DecisionAsks; evaluatorType?: string };
 }) {
   const { model = MINI, decisionAsks, evaluatorType = "langevals/llm_boolean" } = judge;
-  const { app } = createEvaluatorTestApp({ running: monitors, editorFlag: model === DECISION });
+  const { app } = createEvaluatorTestApp({ running: monitors });
   await app.create({
     id: "evaluator_1",
     projectId: PROJECT.id,

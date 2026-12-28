@@ -21,7 +21,6 @@ import {
   thumbsTallyOf,
 } from "../../../rules/evaluation-daily-check.rules.ts";
 import { spendDayOf } from "../../../rules/online-evaluation-budget.rules.ts";
-import type { EvaluationEditorFlagService } from "../../execution/services/evaluation-editor-flag.service.ts";
 import type { EvaluationRejudgeService } from "./evaluation-rejudge.service.ts";
 
 const logger = createLogger("langwatch:evaluation:daily-check");
@@ -40,7 +39,6 @@ type EvaluationDailyCheckDeps = Readonly<{
     "findCheckedMonitorIds" | "saveCheck" | "deleteBefore"
   >;
   monitors: Pick<MonitorApi, "listOnMessageMonitors" | "findById">;
-  flag: Pick<EvaluationEditorFlagService, "isOn">;
   rejudge: Pick<EvaluationRejudgeService, "run">;
   traces: Pick<TraceApi, "findThumbsDownTraceIds">;
   runs: Pick<EvaluationRunRepository, "findTraceEvaluations">;
@@ -60,12 +58,6 @@ export class EvaluationDailyCheckService {
   async findDue({ nowMs }: { nowMs: number }): Promise<DueDailyCheck[]> {
     await this.deps.checks.deleteBefore({ beforeMs: nowMs - DAILY_CHECK_KEPT_MS });
     const { day } = spendDayOf(nowMs);
-    const flags = new Map<string, Promise<boolean>>();
-    const isOn = (projectId: string) => {
-      const known = flags.get(projectId) ?? this.deps.flag.isOn(projectId);
-      flags.set(projectId, known);
-      return known;
-    };
     const due: DueDailyCheck[] = [];
     let afterId: string | undefined;
     for (let pages = 0; pages < PAGES_PER_TICK; pages += 1) {
@@ -81,8 +73,7 @@ export class EvaluationDailyCheckService {
       });
       const done = new Set(checked);
       for (const { id: monitorId, projectId } of reached) {
-        if (!done.has(monitorId) && (await isOn(projectId)))
-          due.push({ projectId, monitorId, day });
+        if (!done.has(monitorId)) due.push({ projectId, monitorId, day });
       }
       if (page.length < MONITORS_PER_PAGE) break;
       afterId = page.at(-1)?.id;
@@ -103,7 +94,6 @@ export class EvaluationDailyCheckService {
     if (done.length > 0) return;
     const monitor = await this.deps.monitors.findById({ projectId, id: monitorId });
     if (!monitor || !isCheckedDaily(monitor)) return;
-    if (!(await this.deps.flag.isOn(projectId))) return;
     try {
       await this.deps.rejudge.run({ monitor, day });
     } catch (error) {

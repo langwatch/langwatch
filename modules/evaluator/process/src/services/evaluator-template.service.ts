@@ -1,11 +1,10 @@
 /**
- * The evaluator templates LangWatch ships (ADR-265): listed only for a project with the online
- * evaluations editor on, and read by id for an evaluator made from one.
+ * The evaluator templates LangWatch ships (ADR-265): listed for every project, and
+ * read by id for an evaluator made from one.
  * @see modules/evaluator/specs/evaluator-templates.feature
  */
 import {
   EvaluatorTemplateNotFoundError,
-  EvaluatorTemplatesNotEnabledError,
   type EvaluatorProposal,
   type EvaluatorProposalInput,
   type EvaluatorTemplate,
@@ -23,8 +22,6 @@ import {
 } from "../features/evaluator-templates/rules/evaluator-templates.rules.ts";
 
 type EvaluatorTemplateServiceOptions = Readonly<{
-  /** Whether the project has the online evaluations editor on. */
-  isEnabled: (projectId: string) => Promise<boolean>;
   /** The project's model a proposal is written on. */
   models: Pick<ModelProviderApi, "generateStructured">;
 }>;
@@ -50,17 +47,13 @@ export class EvaluatorTemplateService {
 
   private constructor(private readonly options: EvaluatorTemplateServiceOptions) {}
 
-  /** Every template in gallery order; none while the project's editor flag is off. */
-  async findAll(input: { projectId: string }): Promise<EvaluatorTemplate[]> {
-    if (!(await this.options.isEnabled(input.projectId))) return [];
+  /** Every template in gallery order. */
+  findAll(): EvaluatorTemplate[] {
     return EVALUATOR_TEMPLATES.map(servedTemplateOf);
   }
 
   /** An evaluation proposed from a plain description, on the project's own model. */
   async propose(input: EvaluatorProposalInput): Promise<EvaluatorProposal> {
-    if (!(await this.options.isEnabled(input.projectId))) {
-      throw new EvaluatorTemplatesNotEnabledError();
-    }
     try {
       const draft = evaluatorProposalDraftSchema.parse(
         await this.options.models.generateStructured({

@@ -4,7 +4,6 @@
  * the address bar may carry has to answer with a real component.
  */
 import { installedDrawerLoaders } from "@langwatch/browser";
-import { FrontendFlags } from "@langwatch/feature-flag-contract";
 import { describe, expect, it } from "vitest";
 
 import { evaluatorWeb } from "../evaluator.web.ts";
@@ -31,13 +30,12 @@ describe("the evaluator browser declaration", () => {
     expect(typeof (loaded as { default?: unknown }).default).toBe("function");
   });
 
-  /** @scenario "The evaluator pages ask to manage evaluations and sit behind the editor flag" */
+  /** @scenario "The evaluator pages ask to manage evaluations" */
   it.each(["pages/[project]/evaluators/new", "pages/[project]/evaluators/[evaluatorId]"])(
-    "asks to manage evaluations on %s, behind the editor flag",
+    "asks to manage evaluations on %s",
     (page) => {
       expect(evaluatorWeb.installation.screens[page]).toMatchObject({
         requires: "evaluations:manage",
-        flags: [FrontendFlags.release_online_evaluations_editor],
       });
     },
   );

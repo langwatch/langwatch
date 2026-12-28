@@ -5,7 +5,7 @@
 **Status:** Proposed
 
 > One line: each vocabulary condition of a trace-level match plan is stored as a filter in the
-> trace filter language; behind `release_online_evaluations_editor` the evaluation runtime checks
+> trace filter language; the evaluation runtime checks
 > the joined filter on the settled trace through `TraceApi.matchesFilterQuery`, reading the spans
 > of that one trace only when the plan needs them. Plan version 2.
 
@@ -52,8 +52,7 @@ language in memory on one folded trace, with evaluation fields and fail-closed s
    calls `TraceApi.matchesFilterQuery`. A match is ready to judge and skips the preconditions; a
    miss is dropped. Every read is bounded by tenant and trace id. A span read that hits its row
    cap says so, and the trace is dropped rather than matched on part of its spans.
-7. **Flag and scope.** Only with `release_online_evaluations_editor` on, a query and a plan, at
-   trace level. Everything else, and an unreadable flag, runs on preconditions as before.
+7. **Scope.** Only with a query and a plan, at trace level. Everything else runs on preconditions as before.
 8. **Plan version 2.** A version 1 plan, a condition without a filter or a variable without a
    source is skipped as stale until the monitor is saved again. A micro-batch plan is left alone
    on arrival: the first attempt drops it with no event and no run row, and the micro-batch

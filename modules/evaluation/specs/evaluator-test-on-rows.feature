@@ -7,7 +7,7 @@ Feature: Test an unsaved evaluator on rows
   `traces:view`. ADR-244.
 
   Background:
-    Given a project with release_online_evaluations_editor on
+    Given a project
 
   @unit
   Scenario: The unsaved evaluator runs on each row's own variables
@@ -94,13 +94,6 @@ Feature: Test an unsaved evaluator on rows
   Scenario: A topic clustering evaluator cannot be tested on rows
     When the member tests a topic clustering evaluator on rows
     Then the test is refused with online_evaluation_backtest_topics_unsupported
-
-  @unit
-  Scenario: A test on rows is refused while the editor is off for the project
-    Given release_online_evaluations_editor is off
-    When the member tests the evaluator on rows
-    Then the test is refused with online_evaluation_test_unavailable
-    And no evaluator runs
 
   @unit
   Scenario: Testing an evaluator on rows needs managing evaluations and viewing traces

@@ -8,7 +8,6 @@ import {
   type EvaluatorEngineMoveItem,
   type EvaluatorEngineMoveReport,
 } from "@langwatch/evaluator-contract";
-import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { fromDate } from "@langwatch/time";
@@ -24,7 +23,6 @@ import {
   type MoveTarget,
   type ProjectReads,
 } from "./evaluator-engine-move-target.service.ts";
-import { ONLINE_EVALUATIONS_EDITOR_FLAG } from "./evaluator-engine.service.ts";
 
 /** A write that found the row changed reads it again, this many times at most. */
 const STALE_ATTEMPTS = 3;
@@ -35,7 +33,6 @@ type Deps = Readonly<{
     "findAll" | "findById" | "findVersion" | "findLabels" | "appendEngineMove"
   >;
   projects: Pick<ProjectApi, "listIdsByOrganization">;
-  flags: Pick<FeatureFlagApi, "resolveEnabledState">;
   /** Whether the project may run the PII evaluator on the PII model, as the evaluation asks. */
   privacy: Pick<DataPrivacyApi, "getPiiEvaluationAccess">;
   /** The model a moved language check names. */
@@ -46,22 +43,14 @@ type Deps = Readonly<{
     | "resolveModelForFeature"
     | "assertEvaluatorModelEnabled"
   >;
-  /** The hosted product: a project waits for its editor flag there; self-hosted moves anyway. */
   isSaas: boolean;
 }>;
-
-/** A project the organization pass did not move, as the monitor move reports it too. */
-export type EngineMoveHeldProject = {
-  projectId: string;
-  reason: "editor_flag_off" | "editor_flag_unreadable";
-};
 
 /** One organization pass's outcome, in the shape a tenant step returns. */
 export type EngineMoveTenantOutcome =
   | { status: "finalized"; report: EngineMoveTenantReport }
-  | { status: "migrated"; heldReason?: "person" | "pending"; report: EngineMoveTenantReport };
+  | { status: "migrated"; heldReason?: "pending"; report: EngineMoveTenantReport };
 export type EngineMoveTenantReport = EvaluatorEngineMoveReport & {
-  held: EngineMoveHeldProject[];
   aborted?: true;
 };
 
@@ -119,7 +108,7 @@ export class EvaluatorEngineMoveService {
     return items;
   }
 
-  /** One organization: every project moved, or held on Cloud while its editor flag is off. */
+  /** One organization: every project moved. */
   async migrateOrganization({
     tenantId: organizationId,
     signal,
@@ -128,37 +117,14 @@ export class EvaluatorEngineMoveService {
     signal?: AbortSignal;
   }): Promise<EngineMoveTenantOutcome> {
     const projectIds = await this.deps.projects.listIdsByOrganization({ organizationId });
-    const report: EngineMoveTenantReport = { items: [], held: [] };
+    const report: EngineMoveTenantReport = { items: [] };
     for (const projectId of projectIds.toSorted()) {
       if (signal?.aborted) {
         return { status: "migrated", heldReason: "pending", report: { ...report, aborted: true } };
       }
-      const gate = await this.#editorGate({ projectId, organizationId });
-      if (gate.kind === "held") {
-        report.held.push({ projectId, reason: gate.reason });
-        continue;
-      }
       report.items.push(...(await this.#moveProject({ projectId, dryRun: false })));
     }
     return tenantOutcomeOf(report);
-  }
-
-  /** Cloud moves a project only once its editor flag is on; self-hosted moves every project. */
-  async #editorGate({
-    projectId,
-    organizationId,
-  }: {
-    projectId: string;
-    organizationId: string;
-  }): Promise<{ kind: "open" } | { kind: "held"; reason: EngineMoveHeldProject["reason"] }> {
-    if (!this.deps.isSaas) return { kind: "open" };
-    const state = await this.deps.flags.resolveEnabledState(ONLINE_EVALUATIONS_EDITOR_FLAG, {
-      kind: "project",
-      projectId,
-      organizationId,
-    });
-    if (state === "on") return { kind: "open" };
-    return { kind: "held", reason: state === "off" ? "editor_flag_off" : "editor_flag_unreadable" };
   }
 
   async #moveOne({
@@ -280,17 +246,14 @@ const NO_LABELS: { labelsMoved: string[]; labelsLeft: EngineMoveLeftLabel[] } = 
 };
 
 /**
- * An unreadable read retries on its own (failed after a day); a Cloud flag left off waits on a
- * person; an automatic wait settles with its reasons in the report and every pass re-checks it.
+ * An unreadable read retries on its own (failed after a day); an automatic wait settles with its
+ * reasons in the report and every pass re-checks it.
  */
 function tenantOutcomeOf(report: EngineMoveTenantReport): EngineMoveTenantOutcome {
   const unreadable = report.items.some(
     ({ reason }) => reason !== null && EVALUATOR_ENGINE_MOVE_UNREADABLE_REASONS.has(reason),
   );
-  if (unreadable || report.held.some(({ reason }) => reason === "editor_flag_unreadable")) {
-    return { status: "migrated", heldReason: "pending", report };
-  }
-  if (report.held.length > 0) return { status: "migrated", heldReason: "person", report };
+  if (unreadable) return { status: "migrated", heldReason: "pending", report };
   const waiting = report.items.some(
     ({ reason }) => reason !== null && EVALUATOR_ENGINE_MOVE_WAITING_REASONS.has(reason),
   );

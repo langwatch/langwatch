@@ -41,8 +41,6 @@ export type PiiPriceAnswer = { enabled?: false };
 /** The price of PII detection, asked before a peer's form saves one that is on. */
 export type PiiPriceQuestionProps = {
   projectId: string;
-  /** Whether the save can be written switched off, for a member who may not accept the price. */
-  offersOff?: boolean;
   /** Labels about to move to PII detection: asked only where something that is on follows one. */
   movedLabels?: { evaluatorId: string; labels: readonly string[] };
   /** Called at once where there is no price to agree to. */

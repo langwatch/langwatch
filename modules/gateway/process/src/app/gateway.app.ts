@@ -978,8 +978,6 @@ function gatewayControlPlane(options: GatewayControlPlaneOptions): GatewayContro
       evaluators: peers.evaluators,
       guardrailEvaluators: GatewayGuardrailEvaluatorService.create({
         evaluators: peers.evaluators,
-        projects,
-        flags: peers.featureFlags,
       }),
       monitors: peers.monitors,
       privacy: peers.dataPrivacy,
@@ -1482,8 +1480,6 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
       evaluations: setup.dependencies.evaluations,
       guardrailEvaluators: GatewayGuardrailEvaluatorService.create({
         evaluators: setup.dependencies.evaluators,
-        projects: setup.dependencies.projects,
-        flags: setup.dependencies.featureFlags,
       }),
     });
     const voiceCredentials = {

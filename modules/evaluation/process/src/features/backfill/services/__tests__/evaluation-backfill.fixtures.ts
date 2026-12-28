@@ -5,10 +5,12 @@ import {
   type LangWatchQLPassInput,
   type LangWatchQLRateBudget,
 } from "@langwatch/analytics-contract";
+import type { DataPrivacyApi, PiiCheckTerms } from "@langwatch/data-privacy-contract";
 import type {
   ExecuteEvaluationCommandData,
   OnlineEvaluationEstimate,
 } from "@langwatch/evaluation-contract";
+import { PII_DETECTION_EVALUATOR } from "@langwatch/evaluator-contract";
 import {
   type MonitorApi,
   type MonitorWithEvaluator,
@@ -23,6 +25,7 @@ import {
   planOf,
 } from "../../../../__tests__/support/evaluation-query-match.fixtures.ts";
 import { MemoryEvaluationBackfillRepository } from "../../../../repositories/memory/memory.evaluation-backfill.repository.ts";
+import { MemoryEvaluationMicrobatchQueueRepository } from "../../../../repositories/memory/memory.evaluation-microbatch-queue.repository.ts";
 import type {
   JudgedTrace,
   OnlineEvaluationResultBucket,
@@ -31,6 +34,7 @@ import { backfillRevisionOf } from "../../../../rules/evaluation-backfill.rules.
 import { EvaluationDraftPreconditionService } from "../../../execution/services/evaluation-draft-precondition.service.ts";
 import { EvaluationQueryMatchService } from "../../../execution/services/evaluation-query-match.service.ts";
 import { EvaluationTracePreconditionCheckService } from "../../../execution/services/evaluation-trace-precondition-check.service.ts";
+import { EvaluationMicrobatchQueueService } from "../../../microbatch/services/evaluation-microbatch-queue.service.ts";
 import { EvaluationBackfillPageService } from "../evaluation-backfill-page.service.ts";
 import { EvaluationBackfillRunService } from "../evaluation-backfill-run.service.ts";
 import { EvaluationBackfillService } from "../evaluation-backfill.service.ts";
@@ -102,6 +106,17 @@ export function queryEngineMonitor(): MonitorWithEvaluator {
   });
 }
 
+/** PII detection on every new trace, as the upgrade's move leaves one that was on. */
+export function piiMonitor(): MonitorWithEvaluator {
+  return traceMonitor({
+    checkType: PII_DETECTION_EVALUATOR,
+    evaluator: {
+      version: EVALUATOR_VERSION,
+      config: { evaluatorType: PII_DETECTION_EVALUATOR, settings: {} },
+    },
+  });
+}
+
 /** `count` traces, `everyMs` apart, the newest at `newestMs`; `trace-0` is the newest. */
 export function storedTraces({
   count,
@@ -142,6 +157,10 @@ type HarnessInput = Readonly<{
   buckets?: OnlineEvaluationResultBucket[];
   estimate?: OnlineEvaluationEstimate;
   canSeeCosts?: boolean;
+  /** The terms PII checks run under; the price is accepted unless a test says. */
+  piiTerms?: PiiCheckTerms["terms"];
+  /** The data-privacy module that answers them instead. */
+  privacy?: Pick<DataPrivacyApi, "getPiiCheckTerms">;
   /** The most traces one row read holds before it reads incomplete. */
   maxRowRead?: number;
 }>;
@@ -151,7 +170,6 @@ export function backfillHarness(input: HarnessInput = {}) {
   const backfills = MemoryEvaluationBackfillRepository.create();
   const stored = (input.traces ?? []).toSorted((a, b) => b.occurredAt - a.occurredAt);
   const state = {
-    flag: true,
     now: NOW,
     monitor: (input.monitor ?? traceMonitor()) as MonitorWithEvaluator | undefined,
     /** The windows of queries that are used up. */
@@ -254,7 +272,6 @@ export function backfillHarness(input: HarnessInput = {}) {
       return state.monitor;
     },
   });
-  const flag = { isOnStrictly: async () => state.flag };
   const judged = new Map((input.judged ?? []).map((row) => [row.traceId, row]));
   const results = {
     findJudgedTraces: async ({ traceIds }: { traceIds: readonly string[] }) =>
@@ -268,14 +285,14 @@ export function backfillHarness(input: HarnessInput = {}) {
   const checks = EvaluationTracePreconditionCheckService.create({
     traces,
     queryMatch: EvaluationQueryMatchService.create({
-      flags: { isEnabled: async () => state.flag },
-      projects: { findOrganizationId: async () => "organization-test" },
       traces,
+      microbatchQueue: EvaluationMicrobatchQueueService.create({
+        queue: MemoryEvaluationMicrobatchQueueRepository.create(),
+      }),
     }),
   });
   const service = EvaluationBackfillService.create({
     backfills,
-    flag,
     monitors,
     traces,
     retention: { findRetentionDays: async () => [input.retentionDays ?? 0] },
@@ -286,12 +303,21 @@ export function backfillHarness(input: HarnessInput = {}) {
     settingsRecovery: { isDisabled: async () => false },
     pages,
     preconditions: EvaluationDraftPreconditionService.create({ traces }),
+    privacy:
+      input.privacy ??
+      createApiFixture<DataPrivacyApi>({
+        getPiiCheckTerms: async () => ({
+          terms: input.piiTerms ?? { kind: "charged", by: "checks_price", since: 0 },
+          monthlyMaximumNanoUsd: null,
+          usedNanoUsd: null,
+          pausedUntil: null,
+        }),
+      }),
     now: () => state.now,
   });
   const worker = () =>
     EvaluationBackfillRunService.create({
       backfills,
-      flag,
       monitors,
       traces,
       pages,

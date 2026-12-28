@@ -14,7 +14,6 @@ Feature: LLM judges read the tool evidence by default
   #   modules/evaluation/process/src/services/__tests__/evaluation-execution.judge-defaults.unit.test.ts
   #   modules/evaluation/process/src/rules/__tests__/evaluation-render-budget.unit.test.ts
   #   modules/evaluation/process/src/services/__tests__/evaluation-span-digest.service.unit.test.ts
-  #   modules/evaluator/browser/src/model/evaluations/__tests__/auto-infer-mappings.unit.test.ts
 
   @unit
   Scenario: An LLM judge with no saved mapping reads the whole trace
@@ -51,26 +50,6 @@ Feature: LLM judges read the tool evidence by default
     When a trace is evaluated
     Then the judge's input is the trace input
     And its output is empty
-
-  @unit
-  Scenario: A new online evaluation maps an LLM judge's input to the whole trace
-    Given the online evaluation drawer at trace level
-    When an LLM judge is picked
-    Then its input maps to Full Trace (AI-Readable)
-    And its output and contexts map to the trace's output and contexts
-
-  @unit
-  Scenario: A new online evaluation maps an LLM judge's input to the whole thread
-    Given the online evaluation drawer at thread level
-    When an LLM judge is picked
-    Then its input maps to Full Thread (AI-Readable)
-
-  @unit
-  Scenario: Auto-inference keeps other evaluators on the trace's own fields
-    Given the online evaluation drawer
-    When an evaluator that is not an LLM judge is picked
-    Then its input maps to the trace input at trace level
-    And to the thread's traces at thread level
 
   # ---------------------------------------------------------------------------
   # Long traces and threads fit the judge instead of being skipped

@@ -1,5 +1,4 @@
 import { setFlowCallbacks, useDrawer } from "@langwatch/browser-host/drawer";
-import { useUiFlags } from "@langwatch/browser-host/feature-flag";
 import { Link } from "@langwatch/browser-host/link";
 import { Banner } from "@langwatch/design-system/banner";
 import { CodePreview } from "@langwatch/design-system/code-preview";
@@ -8,7 +7,6 @@ import { HorizontalFormControl } from "@langwatch/design-system/horizontal-form-
 import { InlineCode } from "@langwatch/design-system/inline-code";
 import { langwatchEndpoint } from "@langwatch/design-system/langwatch-endpoint-env";
 import { Box, NativeSelect, Text, VStack } from "@langwatch/design-system/primitives";
-import { FrontendFlags } from "@langwatch/feature-flag-contract";
 import { ExternalLink } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
@@ -97,13 +95,10 @@ export function GuardrailsDrawer(props: GuardrailsDrawerProps) {
     openDrawer("evaluatorList", {});
   };
 
-  const editorOn = useUiFlags().flag(FrontendFlags.release_online_evaluations_editor) === true;
-  const { variables, hasThread } =
-    editorOn && selectedEvaluator
-      ? guardrailVariablesOf(selectedEvaluator)
-      : { variables: ["input"], hasThread: false };
-  const cannotGuard =
-    editorOn && selectedEvaluator !== null && readsStoredResults(selectedEvaluator);
+  const { variables, hasThread } = selectedEvaluator
+    ? guardrailVariablesOf(selectedEvaluator)
+    : { variables: ["input"], hasThread: false };
+  const cannotGuard = selectedEvaluator !== null && readsStoredResults(selectedEvaluator);
   const code = guardrailSnippetOf({
     language: activeLanguage,
     // A bare slug is read as a monitor slug; saved evaluators answer under evaluators/.

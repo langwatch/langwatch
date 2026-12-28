@@ -48,16 +48,7 @@ const onlineEvaluationRow = z
     queryOutcome: z.string(),
     queryReason: z.string().nullable(),
     /** What a moved conversation-level evaluation judges differently, such as a late end. */
-    queryNotes: z.array(z.string()),
-  })
-  .strict();
-
-const heldProjectRow = z
-  .object({
-    kind: z.literal("held_project"),
-    projectId: z.string(),
-    /** `editor_flag_off`: a Cloud project waits for the editor flag; nothing is written. */
-    reason: z.string(),
+    queryDifferences: z.array(z.string()),
   })
   .strict();
 
@@ -70,8 +61,6 @@ export const STAFF_ACCESS_ONLINE_EVALUATION_MOVE_FUNCTIONS = {
       "queries, and for each one left, why: a dry run of the move, so before the upgrade step it " +
       "answers what would happen and after it answers already moved, with the versions.",
     input: z.object({ ...pageInput }).strict(),
-    output: staffAccessPageSchema(
-      z.discriminatedUnion("kind", [heldProjectRow, onlineEvaluationRow]),
-    ),
+    output: staffAccessPageSchema(onlineEvaluationRow),
   }),
 } as const satisfies Record<string, StaffAccessFunctionEntry>;

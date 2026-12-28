@@ -135,15 +135,9 @@ Feature: A retired evaluator is a judge with a prompt you can read
     When a person opens it in the evaluator drawer
     Then the form shows that language
 
-  @integration
-  Scenario: The old edit page still shows a check the upgrade has not moved
-    Given an online evaluation that still names "lingua/language_detection"
-    When a person opens its old edit page
-    Then the page shows its settings and does not call the evaluator unavailable
-
   @unit
   Scenario: A check the upgrade has not moved can be tried out
-    Given the old edit page of an online evaluation that still names "lingua/language_detection"
+    Given an online evaluation that still names "lingua/language_detection"
     When it asks for matching traces or runs the check on one
     Then the id is accepted, and an id the product never had is still refused
 

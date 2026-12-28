@@ -7,7 +7,7 @@ Feature: A judge learns from the results people corrected
   was judged with (ADR-283). A judge holds at most 8.
 
   Background:
-    Given a project with release_online_evaluations_editor on
+    Given a project
     And a pass/fail LLM judge "Polite"
 
   @unit
@@ -32,7 +32,6 @@ Feature: A judge learns from the results people corrected
     And an answer the judge cannot give takes the example off
     And a correction that is gone takes it off
     And every judge holding an example from the correction follows it, and no other changes
-    And nothing changes in a project with online evaluations off
 
   @unit
   Scenario: A judge at its limit takes no more examples
@@ -100,12 +99,6 @@ Feature: A judge learns from the results people corrected
     And a save that adds none does not
 
   @unit
-  Scenario: A save whose examples cannot be kept is refused whole
-    Given the judge holds an example
-    When online evaluations go off while a person's save removes that example
-    Then it is refused, and the judge is unchanged
-
-  @unit
   Scenario: One correction named twice in a save is one example
     When a person saves the judge with the same correction added twice
     Then the judge holds one example of it
@@ -143,12 +136,6 @@ Feature: A judge learns from the results people corrected
     When a person adds an example while another saves the judge's prompt, or its name
     Then the judge holds the example and the new prompt or name
     And a push onto a copy keeps the example added to that copy at the same moment
-
-  @unit
-  Scenario: A project with online evaluations off takes no examples
-    Given release_online_evaluations_editor is off
-    When an example is added
-    Then it is refused
 
   @unit
   Scenario: The text of an example is cut to what an example keeps

@@ -1,12 +1,12 @@
 Feature: A trigger whose query selects a value alerts when the value crosses a line
 
-  Behind release_online_evaluations_editor, a trigger whose query selects one number AS value
-  (and optionally a count AS n, grouped by up to 50 groups) is an ALERT. Its rule lives in the
-  trigger's actionParams beside the delivery: operator, threshold, timePeriod in minutes,
-  minResults (default 20) and cooldownMinutes (default 60). The graph alert sweep checks it every
-  twelfth of its window and at most once a minute, runs the statement as the project over that
-  window (held back a minute for ingestion), and keeps one incident per group on the fire
-  ledger. A value alert only notifies. Design: the online evaluations makeover, delivery 4.5.
+  A trigger whose query selects one number AS value (and optionally a count AS n, grouped by up to
+  50 groups) is an ALERT. Its rule lives in the trigger's actionParams beside the delivery:
+  operator, threshold, timePeriod in minutes, minResults (default 20) and cooldownMinutes (default
+  60). The graph alert sweep checks it every twelfth of its window and at most once a minute, runs
+  the statement as the project over that window (held back a minute for ingestion), and keeps one
+  incident per group on the fire ledger. A value alert only notifies. Design: the online
+  evaluations makeover, delivery 4.5.
 
   Rule: A value statement is saved with its alert rule
 
@@ -21,21 +21,18 @@ Feature: A trigger whose query selects a value alerts when the value crosses a l
 
     @integration
     Scenario: Creating a value alert over the API stores the query, its value plan and the rule
-      Given release_online_evaluations_editor is on for the project
       When an email automation is created with "SELECT countIf(Passed = 0) / count() AS value, count() AS n FROM evaluations WHERE ScheduledAt >= {dashboard_context_period_start:DateTime64}" and a rule of value above 0.2 over 60 minutes
       Then the trigger kind is ALERT, the plan has the value shape and the stored rule has minResults 20 and cooldownMinutes 60
       And the response states the rule in valueAlert
 
     @integration
     Scenario: A value statement sent without a rule, or a rule sent with a rows statement, is refused
-      Given release_online_evaluations_editor is on for the project
       When a value statement is saved with no valueAlert
       Then the save is refused with trigger_value_alert_rule_invalid and reason missing
       And a rows statement saved with a valueAlert is refused with reason not_a_value_query
 
     @integration
     Scenario: A value alert that would act on traces instead of notifying is refused
-      Given release_online_evaluations_editor is on for the project
       When a value statement is saved with the ADD_TO_DATASET action
       Then the save is refused with trigger_value_alert_action_unsupported
 
@@ -99,19 +96,11 @@ Feature: A trigger whose query selects a value alerts when the value crosses a l
       Then the graph-alert candidates of that tick are still answered and the failure is logged
 
     @unit
-    Scenario: With the flag on the graph path leaves a graph alert holding a value query to the sweep
+    Scenario: The graph path leaves a graph alert holding a value query to the sweep
       Given a graph alert whose condition was set to a value query
-      And the online evaluations editor flag is on for its project
       When trace activity or the heartbeat asks the graph path to check it
       Then the graph path skips it without reading the graph series
       And records no check, so the sweep's own check stays the latest
-
-    @unit
-    Scenario: With the flag off a graph alert holding a value query still runs on its graph
-      Given a graph alert whose condition was set to a value query
-      And the online evaluations editor flag is off for its project
-      When trace activity asks the graph path to check it
-      Then its graph series is evaluated as before
 
     @unit
     Scenario: A value alert is checked every twelfth of its window and at most once a minute
@@ -119,13 +108,6 @@ Feature: A trigger whose query selects a value alerts when the value crosses a l
       Then it is not due, and it is due once 5 minutes have passed
       And an alert over 6 minutes is due again only after a minute
       And an alert never checked is due at once
-
-    @unit
-    Scenario: With the flag off a value alert is not checked
-      Given release_online_evaluations_editor is off for the project
-      And the project has a due value alert
-      When the sweep runs
-      Then no candidate is returned and no statement runs
 
     @unit
     Scenario: The statement runs over the window, held back for ingestion

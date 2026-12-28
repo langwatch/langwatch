@@ -19,6 +19,7 @@ import { AutomationAuthoringService } from "../automation-authoring.service.ts";
 import { AutomationProviderRegistryService } from "../automation-provider-registry.service.ts";
 import { AutomationRulesService } from "../automation-rules.service.ts";
 import type { AutomationService } from "../automation.service.ts";
+import type { TriggerQueryPlanner } from "../trigger-query.service.ts";
 
 /** @see modules/slack/specs/slack-connections.feature */
 const crypto = {
@@ -101,6 +102,7 @@ function dashboard() {
     limits: { count: async () => ({ allowed: true, resetAt: 0 }) },
     filterValidation: { assertWritable: async () => undefined },
     logger: new SilentLogger(),
+    queries: createApiFixture<TriggerQueryPlanner>({}),
   });
 
   return { service, connectionsCreated, written };

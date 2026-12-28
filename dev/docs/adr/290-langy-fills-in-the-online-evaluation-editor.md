@@ -22,7 +22,7 @@
 5. **A test asks with its price.** The action declares that it asks. The server first asks the page what a test would run on and cost, then shows the confirmation card with that sentence, and starts it on a yes. The quote has a key made from the draft, the range and number of traces, and the price. The trace ids stay out of it: a live project lists new ones every minute, and no yes would hold. A yes covers that key once, and the page refuses to start when the key no longer matches. A topic clustering test reads the whole range and not the traces listed, so only the member runs it.
 6. **The answer is the state after.** A page action has 15 s at most. An update waits for the query check and the match count and answers the new state; a test answers that it started, and Langy reads the verdicts with `monitor.getState`. What the member should know about, such as a changed draft or a refused query, is a normal answer and not a failed action.
 7. **The turn says which actions the open page answers.** A new evaluation has no id, so the page context held nothing about it and Langy was not told it could act. The turn now carries the action families of the open page.
-8. **Released with the editor.** The actions are listed and dispatched only where `release_online_evaluations_editor` is on, beside the flag of the channel itself. Without the page open, an update answers a link to a new evaluation.
+8. **On for every project.** The actions wait only for the flag of the channel itself. The flag `release_online_evaluations_editor` gated them at first and is gone (ADR-274 decision 14). Without the page open, an update answers a link to a new evaluation.
 
 ## Alternatives
 

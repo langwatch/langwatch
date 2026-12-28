@@ -189,8 +189,9 @@ export class EvaluatorService {
     if (parsed.data === "code") {
       codeEvaluatorConfigSchema.parse(config);
     }
-    // A copy carries its source as it is, a check the upgrade has not moved yet included.
-    if (parsed.data === "evaluator" && !input.engineFrom) assertNotRetired(config);
+    // A copy carries its source as it is, and the upgrade moves the retired check it creates.
+    const isAsStored = input.engineFrom !== undefined || input.caller?.type === "system";
+    if (parsed.data === "evaluator" && !isAsStored) assertNotRetired(config);
 
     if (input.workflowId) {
       await this.options.workflows.assertInProject({
@@ -208,7 +209,7 @@ export class EvaluatorService {
 
     const { failOn, decisionAsks, examples, engineFrom, ...created } = input;
     const engine = engineFrom
-      ? await this.options.engines?.forCopy({ projectId: input.projectId, source: engineFrom })
+      ? this.options.engines?.forCopy({ source: engineFrom })
       : await this.options.engines?.forSave({
           evaluatorId: input.id,
           projectId: input.projectId,

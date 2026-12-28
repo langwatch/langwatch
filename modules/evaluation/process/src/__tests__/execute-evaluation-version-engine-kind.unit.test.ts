@@ -3,13 +3,9 @@
  * @see modules/evaluation/specs/evaluator-version-on-run.feature
  */
 import type { EvaluationProcessingEvent } from "@langwatch/evaluation-contract";
-import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
-import type { ProjectApi } from "@langwatch/project-contract";
-import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
 import { EvaluationExecutionIntentService } from "../features/execution/services/evaluation-execution-intent.service.ts";
-import { EvaluationResultColumnsService } from "../features/execution/services/evaluation-result-columns.service.ts";
 import {
   buildExecuteCommand,
   buildExecutionDeps,
@@ -45,10 +41,6 @@ async function runWith({
   });
   const events = await EvaluationExecutionIntentService.create({
     ...deps,
-    resultColumns: EvaluationResultColumnsService.create({
-      flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => true }),
-      projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
-    }),
   }).handle(
     buildExecuteCommand({
       tenantId: "project_k",

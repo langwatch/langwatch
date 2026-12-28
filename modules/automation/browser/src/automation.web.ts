@@ -51,7 +51,7 @@ export const automationWeb = defineBrowserModule("automation")
           .RegisteredViewAutomationDrawer,
       }),
     },
-    /** One statement, its value rule and delivery (behind release_online_evaluations_editor). */
+    /** One statement, its value rule and delivery. */
     automationStatement: {
       load: async () => ({
         default: (await import("./ui/sections/automation-statement-drawer.tsx"))

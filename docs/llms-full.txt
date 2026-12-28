@@ -9799,7 +9799,7 @@ A budget is checked before a request and debited after it, so spend can pass the
 
 ### Online evaluations
 
-An [online evaluation](/evaluations/online-evaluation/overview#daily-cap-and-budgets) counts against the organization, team and project budgets of the project it runs in. A `block` budget at its limit stops it: each trace is recorded as skipped with the reason `budget_exceeded` until the budget resets or is raised. Guardrails count too, and are never stopped. Budgets stop evaluations only in projects that have the [new online evaluation editor](/evaluations/online-evaluation/overview#daily-cap-and-budgets).
+An [online evaluation](/evaluations/online-evaluation/overview#daily-cap-and-budgets) counts against the organization, team and project budgets of the project it runs in. A `block` budget at its limit stops it: each trace is recorded as skipped with the reason `budget_exceeded` until the budget resets or is raised. Guardrails count too, and are never stopped.
 
 - LangWatch checks the budgets before each evaluation. It reuses a reading of their spend for up to 10 seconds, or 1 second when that reading shows between half and all of the limit spent. If the spend cannot be read, the last reading decides, and with none the evaluation runs.
 - Evaluations already running when the limit is reached finish and are charged, and so are the ones that start before LangWatch reads that the limit is reached.
@@ -12891,7 +12891,7 @@ A guardrail has three parts:
 
 | Part         | Values                                                                                  |
 | ------------ | --------------------------------------------------------------------------------------- |
-| Evaluator    | Any evaluator of the project that has an enabled monitor set to run as a guardrail.     |
+| Evaluator    | An evaluator of the project that answers fast enough to run on the gateway.             |
 | Direction    | **Pre (request)**, **Post (response)** or **Stream chunk**.                             |
 | Failure mode | Fail closed (default) or fail open. Decides what happens when the evaluator cannot run. |
 
@@ -12929,7 +12929,7 @@ A request is checked with all its messages and tool definitions, so a long conve
 
 ## Failure modes
 
-An evaluation that cannot complete (a timeout, an evaluator error, an evaluator that is no longer marked as a guardrail) is not a pass.
+An evaluation that cannot complete (a timeout, an evaluator error, an evaluator that can no longer run on the gateway) is not a pass.
 
 - **Fail closed** refuses the request. This is the default. An evaluator that throws or returns an error answers `403 guardrail_blocked` with the message `guardrail evaluator failed to run`, or the evaluator's own error text. When the gateway cannot reach LangWatch, the check runs out of time, its code finds too many code runs in progress, or LangWatch cannot read the guardrail's evaluator, the answer is `503 guardrail_upstream_unavailable` with the message `guardrail could not be evaluated`.
 - **Fail open** lets the request through and stamps `langwatch.guardrail.fail_open=true` and `langwatch.guardrail.direction` on the span, with a `guardrail_fail_open` span event that carries the cause.
@@ -12965,16 +12965,8 @@ A realtime session mint (`POST /v1/realtime/client_secrets`, `GET /v1/convai/con
 ## Set up a guardrail
 
 <Steps>
-  <Step title="Mark an evaluator as a guardrail">
-    Open **Online Evals**, edit the evaluator's monitor and set **Execution Mode** to **As a Guardrail**. The option exists only on evaluators that can run as a guardrail. Only evaluators with an enabled monitor in that mode appear in the next step.
-  </Step>
   <Step title="Create the guardrail">
-    Open **AI Gateway, Guardrails** in the sidebar (`/gateway/guardrails`). Click **New guardrail**, pick the evaluator, the direction and the failure mode.
-
-    <Frame caption="The New guardrail drawer. The evaluator list holds only the evaluators marked as guardrails in the previous step.">
-
-  <img src="/images/ai-gateway/guardrail-drawer.png" alt="The New guardrail drawer with the name, evaluator, direction and failure mode fields" />
-</Frame>
+    Open **AI Gateway, Guardrails** in the sidebar (`/gateway/guardrails`) and click **New guardrail**. Give it a name, pick the [evaluator](#choose-an-evaluator-and-a-version), choose when it runs and what happens if the evaluator is slow or fails. Click **Create**.
 
     <Frame caption="The Guardrails list: one guardrail on the request, one on the response.">
 
@@ -12997,9 +12989,9 @@ A realtime session mint (`POST /v1/realtime/client_secrets`, `GET /v1/convai/con
   </Step>
 </Steps>
 
-## Choose an evaluator and a label
+## Choose an evaluator and a version
 
-A simpler setup is being rolled out gradually. When your project has it, the **New guardrail** drawer asks for the evaluator directly, and no monitor in guardrail mode is needed. Open the drawer from **AI Gateway, Guardrails**, or with **Add guardrail** on a virtual key's detail page, which also turns the new guardrail on for that key.
+The **New guardrail** drawer has these fields. **Add guardrail** on a virtual key's detail page opens the same drawer, and **Create and turn on** then also turns the guardrail on for that key.
 
 | Field                               | What it sets                                                                                                                                                |
 | ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -13025,7 +13017,7 @@ A code evaluator or a workflow has the variables it declares. A decision model h
 
 An evaluator that skips the call has not judged it, so the failure mode decides then as well. The same applies to an evaluator that returns only a label, with no pass, fail or score. Return `passed` or `score` from its code to give a verdict.
 
-PII Detection that is not paid for is the exception. When your plan does not include it, or LangWatch asks your organization to accept its price in Data privacy and no admin has yet, the check is skipped and the call goes through unchecked, also on a guardrail that fails closed. The span of the call has `langwatch.guardrail.fail_open` and the reason.
+PII Detection that is not paid for or has no model is the exception. When your plan does not include it, when LangWatch asks your organization to accept its price and no admin has done so in Data privacy yet, or when a self-hosted server has no PII model, the check is skipped and the call goes through unchecked, also on a guardrail that fails closed. The span of the call has `langwatch.guardrail.fail_open` and the reason.
 
 Without the paid plan or the Enterprise license, a guardrail cannot be created on PII Detection or moved to it. One that ran PII Detection before stays as it is.
 
@@ -24112,13 +24104,11 @@ The `{evaluator}` segment takes any of three things:
 
 `POST /api/v1/guardrails/{evaluator}/evaluate` is the same call in gating mode. Every evaluator outcome carries `passed`, including a skip, an evaluator error and a timeout. A refused request, such as a bad API key or invalid input, carries none. Let the request through only when `passed` is true.
 
-What a guard that could not run answers depends on the project. On a project without the new online evaluations editor, a skipped or failed evaluator usually answers `passed: true`, so a judge outage does not block your traffic. PII detection that failed, an evaluator that ran out of time, an evaluator whose code found no free slot to run, and a retired evaluator answer `passed: false`.
+The call answers within 30 seconds. An evaluator that skips, fails or runs out of time answers HTTP 200 with `passed: false` and a `code`, such as `evaluator_timeout`.
 
-With the new online evaluations editor, the call answers within 30 seconds, and an evaluator that skips, fails or runs out of time answers HTTP 200 with `passed: false` and a `code`, such as `evaluator_timeout`. When LangWatch cannot read that setting within 2 seconds, the call is answered as on a project without the editor.
+PII detection that is not paid for or has no PII model on the server, or a guardrail that is switched off, answers `status: "skipped"` with `passed: true` and no `code`, and its text goes through unchecked.
 
-On either kind of project, PII detection that is not paid for, or a guardrail that is switched off, answers `status: "skipped"` with `passed: true` and no `code`, and its text goes through unchecked.
-
-On a project without the editor, a plain JSON call whose judge is still working after 95 seconds answers HTTP 504 `evaluation_response_timeout` with `passed: false`. To tell an error from a verdict, check the HTTP status and the result's `status`: an evaluator error can also answer HTTP 200 with `status: "error"`.
+To tell an error from a verdict, read the result's `status`: an evaluator error can also answer HTTP 200 with `status: "error"`.
 
 ---
 
@@ -37987,7 +37977,7 @@ A source named **Full Thread (AI-Readable)** is also available. It renders the w
 
 Traces without a `thread_id` are grouped into one row named `no_thread`.
 
-**Also check:** [Thread-level online evaluation](/evaluations/online-evaluation/setup-monitors#evaluate-whole-threads) to score conversations on production traffic, and [Datasets](/datasets/overview) for the trace mapping.
+**Also check:** [Conversation-level online evaluation](/evaluations/online-evaluation/setup-monitors#choose-the-level) to score conversations on production traffic, and [Datasets](/datasets/overview) for the trace mapping.
 
 ---
 
@@ -39210,15 +39200,15 @@ Create an evaluator from the **Replies in the right language** template. It is a
 - **Self-hosted:** needs an Enterprise license and the PII model endpoint, `PII_REDACTION_MODEL_ENDPOINT`, see [PII redaction model](/self-hosting/configuration/sizing-and-scaling#pii-redaction-model).
 - **Length:** up to 1,000,000 characters per check, counting the input, the output and the two line breaks that join them, after whitespace at the start and end is removed. Characters are counted in UTF-16 code units, so most emoji count as two. A longer check returns an error result that names the limit, and is not billed.
 - **Speed:** on LangWatch Cloud, about 2 seconds for prose or chat messages of up to 8,000 characters, and 5 to 7 seconds for that much JSON with tool definitions. There, a check is read in parts of up to 1,000 characters, up to 10 at the same time, so longer texts take longer. A self-hosted model behind a URL reads up to 8,000 characters in one call, and the parts of a longer check one after another.
-- **When the model fails:** an error, a timeout or a missing endpoint returns a result with `status: "error"`, and is not billed. A gateway guardrail then follows its [failure mode](/ai-gateway/guardrails#failure-modes).
-- **Guardrail calls to the evaluate API:** with `as_guardrail`, a PII check that could not run, for a missing endpoint or a model failure, returns `status: "error"` with `passed: false`. One without the paid plan or licence returns `status: "skipped"` with `passed: true`, and its text goes through unchecked. Other evaluators that error return `passed: true`, except on a timeout, which returns `passed: false`.
-- **Guardrail calls that outlast the plain JSON wait:** a judge still working after 95 seconds answers HTTP 504 `evaluation_response_timeout` with `passed: false`. Check the HTTP status before you read `passed`.
+- **When the model fails:** an error or a timeout returns a result with `status: "error"`, and is not billed. A gateway guardrail then follows its [failure mode](/ai-gateway/guardrails#failure-modes).
+- **Online evaluations without the plan or the license:** each trace is skipped with the reason, which does not count as an error and does not pause the evaluation.
+- **Without the model on a self-hosted server:** each check returns `status: "skipped"` with the reason, and is not an error. A guardrail lets the text through unchecked, also on fail closed, and its page says why.
+- **Guardrail calls to the evaluate API:** with `as_guardrail`, a PII check whose model failed returns `status: "error"` with `passed: false`. One without the paid plan, the license or the model returns `status: "skipped"` with `passed: true`, and its text goes through unchecked. Other evaluators that fail, time out or miss a variable also return `passed: false`, within 30 seconds.
 - **Guardrail requests that fail in an SDK:** the TypeScript SDK throws. The Python SDK returns `passed=False` on a timeout, also when its retry then fails with another error, and on any failure of `presidio/pii_detection`. On a network error or a server error of another slug, also a saved PII evaluator or monitor, it returns `passed=True`, so check `status` there.
-- **Off after an upgrade:** the upgrade that moves online evaluations to the new editor switches off, once, every PII evaluation and guardrail still on from before. One you switched on since then stays on. A project without the new editor keeps its own as they are until it moves.
-- **Kept on by the upgrade:** on LangWatch Cloud, all of them stay on if an admin had accepted the price or your organization has PII checks free. Self-hosted, they stay on when the Enterprise license and the PII model are both in place.
-- **Moved before this release:** an organization whose online evaluations had already moved before this release keeps its own on.
+- **After an upgrade:** the upgrade that moves online evaluations to the new editor does not change whether your PII evaluations and guardrails are on or off.
 - **Switching PII detection on:** on LangWatch Cloud, the page shows the price first. Switching one on, or creating one that is on, needs the paid plan or the Enterprise license, and is refused with `pii_model_plan_required` without it. Until an organization admin has accepted the price, it is refused with `pii_checks_price_admin_only`, unless your organization has PII checks free. Once accepted, anyone who may edit evaluations can switch checks on, API keys included.
 - **What else needs the accepted price:** creating a gateway guardrail that detects PII, moving one to it, or attaching one to a virtual key. Also a new evaluator version or a moved label that starts PII detection in an evaluation that is on or in a guardrail. This holds in the app, the API, the MCP server and the CLI.
+- **Backfill:** on LangWatch Cloud, PII detection judges traces you already have only once an admin has accepted the price, unless your organization has PII checks free. A backfill stops when the monthly maximum for PII checks is reached.
 - **When the terms cannot be read:** these changes are refused with `pii_check_terms_unread`. Try again in a moment.
 - **Switched on without checking yet:** PII detection can also be switched on when the server cannot read the plan, or when no PII model is set up. Until that is settled, its runs do not check the text and are not billed. A check is charged only once your organization has accepted the price.
 - **Disabled PII monitors:** a guardrail call (`as_guardrail: true`) to a disabled PII monitor skips the check and returns `status: "skipped"` with `passed: true`, and is not billed. A call without `as_guardrail` runs the evaluator even when its monitor is disabled, and is charged once your organization has accepted the price. Read `status` when you need a completed check.
@@ -43645,14 +43635,6 @@ print(f"Details: {guardrail.details}")
 
 Address a saved evaluator as `evaluators/<slug>`. Add a label to pin a version: `evaluators/refund-policy:production`. The **New Guardrail** drawer shows the code for an evaluator you pick.
 
-<Note>
-  This section describes the new online evaluations editor. If your project does not have it yet, or
-  LangWatch fails to look up the feature flag that turns it on, a guardrail that could not run
-  answers `passed: true`. Three answer `passed: false`: a `presidio/pii_detection` check that failed,
-  any evaluator that ran out of time, and a code or workflow evaluator that found too many code
-  runs in progress.
-</Note>
-
 ### Variables
 
 Send every variable the evaluator reads: the inputs a code or workflow evaluator declares, or the names in a judge's prompt, such as `{{order}}`. Over REST, the variables can be the keys of the body:
@@ -43671,8 +43653,7 @@ Put them under `data` when a variable has the name of one of the call's own fiel
 An evaluator that reads `{{conversation}}` can be given a thread instead. LangWatch reads the turns stored for that thread. The API key needs the `traces:view` permission, and must be allowed to see all the content of the thread. A `conversation` you send yourself is used first.
 
 <Warning>
-  `thread_id` (`threadId` in TypeScript) needs LangWatch 3.38.0 or later with the new online
-  evaluations editor on. Other servers ignore it, so a guardrail that sends only a thread can answer
+  `thread_id` (`threadId` in TypeScript) needs LangWatch 3.38.0 or later. Older servers ignore it, so a guardrail that sends only a thread can answer
   `passed: true` without judging anything. Always send the newest message in `data`.
 </Warning>
 
@@ -44524,7 +44505,6 @@ The default query is not used when:
 
 - the evaluator reads a name it does not select, such as `contexts`. At level `trace` or `thread` the online evaluation is created without a query, runs on every trace, and the answer says so. At `conversation` or `batch` the create is refused, and you send your own query.
 - the execution mode is `AS_GUARDRAIL` or `MANUALLY`, which judge only what they are called with.
-- the project cannot save a query on an online evaluation yet.
 
 A create through the [REST API](/api-reference/monitors/overview) never adds a query.
 
@@ -44602,8 +44582,6 @@ langwatch monitor results <monitorId> --failed
 
 `--outcome` on `monitor topics` names the evaluation whose pass counts as resolved. The command refuses an evaluation that judged none of the items, and lists the ones you can use.
 
-The project needs the new online evaluations editor. Without it these commands answer 403: use **View analytics** in the row menu of the [Online Evaluations page](/evaluations/online-evaluation/setup-monitors) instead.
-
 The API key needs `evaluations:view`. It reads what the Results tab shows, with two limits that the answer names when they apply:
 
 - **Text**: when the project's privacy rules hide captured content from the key, the judge's explanations, error text and skip reasons are left out, and `contentHidden` is true. Counts, verdicts, scores and labels stay.
@@ -44650,8 +44628,8 @@ User request → Your application → Response → Trace in LangWatch → Monito
 ```
 
 1. Your application sends traces to LangWatch through an SDK or OpenTelemetry.
-2. Each monitor checks its preconditions and its sampling rate against the incoming trace.
-3. The monitor runs its evaluator on the trace, or on the whole thread once the thread goes idle.
+2. Each monitor checks whether the trace matches what it evaluates, and whether it is in the sample.
+3. The monitor runs its evaluator on the trace, on the whole conversation once it ends, or on a batch on a schedule.
 4. The result lands on the trace and in the evaluations analytics, where an automation can pick it up.
 
 The evaluator runs after the response is sent. A monitor never delays or blocks a response. To block a request, run the evaluator as a [guardrail](/evaluations/guardrails/overview) from your code.
@@ -44663,7 +44641,7 @@ The evaluator runs after the response is sent. A monitor never delays or blocks 
 | Quality monitoring | An LLM-as-a-Judge with your criteria scores every conversation, and the pass rate trend shows a regression after a deploy. |
 | Safety monitoring | PII detection, jailbreak detection or content moderation flags the traces that need a look. |
 | Dataset building | An automation adds the traces a monitor failed to a dataset, so the next experiment runs on real failures. |
-| Thread-level checks | A judge reads the whole conversation once it goes idle and checks whether the user's problem was resolved. |
+| Conversation checks | A judge reads the whole conversation once it ends and checks whether the user's problem was resolved. |
 
 ## Monitors and guardrails
 
@@ -44675,19 +44653,18 @@ The evaluator runs after the response is sent. A monitor never delays or blocks 
 
 ## Create a monitor
 
-1. Open [Online Evaluations](https://app.langwatch.ai/@project/online-evaluations) and click **New Online Evaluation**.
-2. Pick an evaluator category and an evaluator, name it and map its inputs to the trace.
-3. Pick **Trace Level** or **Thread Level**, add preconditions and a sampling rate if you need them, and click **Create Online Evaluation**.
+1. Open [Online Evaluations](https://app.langwatch.ai/@project/online-evaluations) and click **New online evaluation**.
+2. Pick a template or one of your evaluators, describe what you want, or click **Build your own**.
+3. Choose what to evaluate, how to judge it and how often it runs.
+4. Try it on your own traces under **Test it**, then click **Turn on**.
 
 To create one from the terminal or from a coding agent, with a query that chooses what to judge, see [CLI and MCP](/evaluations/online-evaluation/cli-and-mcp).
 
-The full walkthrough, with the thread-level options and where the results show, is in [Setting up Monitors](/evaluations/online-evaluation/setup-monitors).
+The full walkthrough, with the conversation options and where the results show, is in [Setting up Monitors](/evaluations/online-evaluation/setup-monitors).
 
 ## Daily cap and budgets
 
 An online evaluation can have a daily cap in USD. Once the evaluation has spent it, its next traces are recorded as skipped with the reason `daily_cap_reached`, and it evaluates again from 00:00 UTC or as soon as you raise the cap. Evaluation results skipped by a cap or a budget are not billed.
-
-Caps and budgets stop evaluations only in projects that have the new online evaluation editor. In other projects the spend still counts toward budgets, and evaluations keep running past a limit. On a self-hosted install, turn on the `release_online_evaluations_editor` flag in Ops.
 
 The cap is checked before each evaluation. Evaluations already running when it is reached still finish and are charged, and so are the ones that start before the latest spend is read, so a day can end over the cap. A reading is reused for up to 10 seconds, or 1 second when it shows between half and all of the cap spent.
 
@@ -44789,12 +44766,12 @@ See [Custom scoring](/evaluations/evaluators/custom-scoring) for the result fiel
 ---
 title: "Online Evaluations: monitor your production traffic"
 sidebarTitle: Setting up Monitors
-description: Create an online evaluation that scores every incoming trace or thread with an evaluator, filter and sample the traffic it runs on, and read the results on the trace and in analytics.
+description: Create an online evaluation that judges each trace, conversation or batch of your production traffic, choose what it judges and how, and read the results on the trace and in analytics.
 ---
 
-A monitor is an evaluator attached to your production traffic. Traces that match its preconditions and sampling rate are scored asynchronously, so the score never delays the response to your user. A Trace Level monitor scores each trace as it arrives; a Thread Level monitor waits for the thread to go idle first.
+An online evaluation, also called a monitor, runs an evaluator on your production traffic. It judges each trace as it arrives, each conversation once it ends, or a batch on a schedule. It runs after your application has answered, so it never delays a response.
 
-This guide sets up an LLM-as-a-Judge monitor named `Off-topic reply` that flags replies that drift away from the customer's question. The same steps apply to any evaluator, for example PII detection or jailbreak detection.
+This guide sets up an LLM judge named `Off-topic reply` that flags replies that drift away from the customer's question. The same steps apply to any other evaluator, such as PII detection.
 
 To do it from the terminal or from a coding agent, see [Set up online evaluations from the CLI or MCP](/evaluations/online-evaluation/cli-and-mcp).
 
@@ -44803,51 +44780,138 @@ To do it from the terminal or from a coding agent, see [Set up online evaluation
 - Your application sends traces to LangWatch. See the [integration quick start](/integration/quick-start).
 - For evaluators that call a model, a model provider configured in Settings.
 
-## Create a monitor
+## Create an online evaluation
 
 <Steps>
-<Step title="Pick an evaluator">
-Open [Online Evaluations](https://app.langwatch.ai/@project/online-evaluations) and click **New Online Evaluation**. In the drawer, pick the **Evaluation Level**, then click **Select Evaluator**. Pick one of your saved evaluators, or click **New Evaluator** to open **Choose Evaluator Category**: **Expected Answer**, **LLM as Judge**, **RAG Quality**, **Quality Aspects** and **Safety**, plus **Custom (Code)** for a Python evaluator and **Custom (from Workflow)** for a workflow.
+<Step title="Pick where to start">
+Open [Online Evaluations](https://app.langwatch.ai/@project/online-evaluations) and click **New online evaluation**. The page offers four ways to start:
 
-Pick **LLM as Judge**, then **LLM-as-a-Judge Boolean Evaluator**.
+- **Templates**: ready-made evaluations, by use case and for security. Click one to open it in the editor.
+- **Your evaluators**, in the list on the left: the evaluators you saved before.
+- **Describe it**: write what good or bad looks like and Langy proposes an evaluation.
+- **Build your own**: an empty editor.
 
-<Frame>
-<img src="/images/evaluations/online-evaluation-category.png" alt="The Choose Evaluator Category drawer" />
-</Frame>
+For this guide, click **Build your own**.
 </Step>
 
-<Step title="Configure the evaluator">
-Name the evaluator, pick the judge model and write the criteria in **Prompt**, for example: the reply passes only when it answers the customer's question and stays on the topic of the customer's order. A built-in evaluator such as PII Detection shows its own options here instead, for example the entity types to flag.
+<Step title="Choose what to evaluate">
+The first section is one sentence: which traces the evaluation judges, and what the judge reads from them.
 
-Under **Variables**, map the evaluator's fields to the trace. For an LLM-as-judge evaluator, `input` maps to **Full Trace (AI-Readable)** (`formatted_trace`) by default: every span of the trace, tool calls with their arguments and results included, so the judge can check what the agent did as well as what it replied. `output` maps to the trace output.
+- Click **Condition** to judge only the traces that match, for example by metadata, model, trace name or a tool that was called.
+- Click **Variable** to give the judge something more to read. Your question uses each one by its name, such as `{{input}}` and `{{output}}`.
+- Click the word for the level to change [what one judged item is](#choose-the-level).
 
-Other evaluators map `input` to the trace input and `output` to the trace output. Click **Create Evaluator**.
+The sentence is under **Simple**. **Variables** shows where each variable comes from, and **Query** shows the same choice as a LangWatchQL statement you can edit.
 
+The editor starts on application traffic only, so simulations, experiments and other tests are left out.
 </Step>
 
-<Step title="Set the level, the filter and the sampling">
-Back in the **New Online Evaluation** drawer, the evaluator is selected.
+<Step title="Choose how to judge">
+Pick one of these:
 
-<Frame>
-  <img
-    src="/images/evaluations/online-evaluation-drawer.png"
-    alt="The New Online Evaluation drawer with the evaluation level, the evaluator, the name, a precondition and the sampling rate"
-  />
-</Frame>
+| Choice | Use it for |
+| ------ | ---------- |
+| **LLM judge** | A question a language model answers with pass or fail, a score or a category. |
+| **Decision model** | The same kinds of question on a small, fast model made for them. |
+| **Code** | A check you write in Python. |
+| **Exact checks** | Exact match, text rules, or the result of a query. No model is called. |
+| **PII detection** | Personal data such as names, emails and card numbers. |
+| **Topic clustering** | Groups a batch by topic. Only for the **Batch** level. |
+| **Specialised model** | The other built-in evaluators. |
 
-| Field                | What it does                                                                                                                                                                                                                                                                                                                                    |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Evaluation Level** | **Trace Level** scores each trace on its own as it arrives. **Thread Level** scores all traces of a thread together. See [Evaluate whole threads](#evaluate-whole-threads).                                                                                                                                                                     |
-| **Name**             | The name shown in the list, on the trace and in analytics.                                                                                                                                                                                                                                                                                      |
-| **Preconditions**    | Optional. Click **Add Precondition** to run the monitor only on traces that match. Each rule reads one of the [precondition fields](#precondition-fields) and applies **contains**, **does not contain**, **matches regex** or **is**. With no precondition, the monitor runs on every trace. |
-| **Sampling**         | Optional. The share of matching traces to score, from `0.01` (1%) to `1.0` (100%). Lower it on expensive evaluators.                                                                                                                                                                                                                            |
+For this guide, pick **LLM judge**, choose the model and write the question. For example: does the reply answer the customer's question and stay on the topic of the order?
+</Step>
 
-Click **Create Online Evaluation**. The monitor is active as soon as it is created.
+<Step title="Choose when it runs">
+**Runs on** is **Every match**, or **Sample** with the percentage of matches to judge. Lower it for an expensive judge.
 
+Under **Follow-up** you can send an alert, add the trace to a dataset or add a label when a result calls for it.
+
+Beside the estimated cost, **Daily cap** sets the most the evaluation may spend in a day, in USD. See [Daily cap and budgets](/evaluations/online-evaluation/overview#daily-cap-and-budgets).
+</Step>
+
+<Step title="Test it and turn it on">
+**Test it**, on the right, lists traces that match. Run it to see the verdict on each one before you save. **Backtest** runs the evaluation on a dataset. Each call to a judge is billed as a test.
+
+Give the evaluation a name and click **Turn on**. It starts with the next trace that arrives.
 </Step>
 </Steps>
 
+## Choose the level
+
+Click the level in the sentence and pick one:
+
+| Level | What it judges |
+| ----- | -------------- |
+| **Trace** | Each trace on its own, as it arrives. |
+| **Conversation** | Each conversation once it ends. Its traces share the `thread_id` you send in the metadata. |
+| **Batch** | All the traces or conversations of an hour, a day or a week, on a schedule. |
+
+Some checks only make sense on the conversation: whether the user's problem was solved, whether the assistant stayed consistent, or whether the tone drifted. The judge reads it as `{{conversation}}`.
+
+### When a conversation ends
+
+Under **When a conversation ends**, switch on at least one:
+
+- **The agent marks it ended**: a trace sets the attribute `langwatch.conversation.ended`. See [Metadata and labels](/integration/metadata-and-labels).
+- **It goes quiet**: no new trace for the minutes you set, 30 by default and up to 10,080, which is 7 days.
+- **A condition**: a trace of the conversation matches it. Click **Add condition**.
+
+### Long traces and conversations
+
+A text longer than the judge's max tokens setting, or than what its model can read, is shortened. The judge reads the start and the end, and the result says how many tokens were left out.
+
+## Traces that arrive late
+
+A trace that reaches LangWatch up to 3 days after it started is scored like any other, with the same preconditions and sampling. A trace that arrives later than that, such as an import of old traffic, is stored but not scored.
+
+## Read the results
+
+On a trace, the **Evals** section of the trace drawer lists each online evaluation that ran, with its verdict, score and reason. The header shows an **Eval** chip for each one. The trace table has an **Evals** column too.
+
+<Frame>
+  <img
+    src="/images/evaluations/trace-evals.png"
+    alt="The Evals section of a trace drawer with the Off-topic reply verdict"
+  />
+</Frame>
+
+The [Online Evaluations](https://app.langwatch.ai/@project/online-evaluations) list shows each evaluation with its results of the last 7 days, what it costs a day, when it last ran and whether it is on. Click one to open its **Results** tab.
+
+### Filter traces by result
+
+In the Trace Explorer filter sidebar, open **Evaluator** and pick the online evaluation. Its verdicts (pass, fail, error, skipped) and its labels show under it with their counts, and a score evaluator gets a score range. Click a verdict once to keep only those traces, and again to leave them out.
+
+You can type the same filters in the search bar. Each condition in brackets applies to that evaluation's own result:
+
+```text
+(evaluator:<online evaluation id> AND evaluatorVerdict:fail)
+(evaluator:<online evaluation id> AND evaluatorScore:>=0.5)
+(evaluator:<id A> AND evaluatorVerdict:pass) AND (evaluator:<id B> AND evaluatorVerdict:fail)
+```
+
+On the **Results** tab of an online evaluation, **View traces** and **View failed traces** open the same filters over the window you are looking at, and clicking a point on the chart opens the traces of that hour, day or week. A conversation evaluation starts the explorer one quiet period and an hour earlier, and a batch evaluation one batch span earlier, so the conversations and traces it judged are inside the window.
+
+The [evaluations analytics page](https://app.langwatch.ai/@project/analytics/evaluations) covers all of them. **Overall Health** counts the evaluation runs and **Pass / Fail Trend** plots them over time. Below, each online evaluation has its pass and fail share, the results per day and a **Pass Rate Trend** line, or an average score.
+
+<Frame>
+  <img
+    src="/images/evaluations/online-evaluation-analytics.png"
+    alt="The evaluations analytics page with the Off-topic reply monitor: the pass and fail share, the passed and failed evaluations per day and the Pass Rate Trend"
+  />
+</Frame>
+
+## Pause, edit and remove an online evaluation
+
+Use the switch in the **Status** column to pause an online evaluation and to turn it on again. A paused one keeps its results and judges no new traces.
+
+The row menu has **Edit**, **Replicate to another project** and **Delete**. In the editor, **Save changes** applies to the traces that arrive from then on.
+
+An online evaluation that runs as a guardrail has no query to edit. Open its evaluator under **Evaluators** to change what it checks.
+
 ## Precondition fields
+
+An online evaluation from an earlier release can have preconditions. The editor shows them under **Only when**, where you can change or remove them. To add a new one, use **Condition** in the sentence. The REST API still takes preconditions.
 
 A precondition reads one of these fields. The API refuses any other field, on create and on update, naming the precondition and the field.
 
@@ -44870,91 +44934,19 @@ A precondition reads one of these fields. The API refuses any other field, on cr
 | **Event**                  | `events.event_type`         | The types of the trace's events                                       |
 | **Metric**                 | `events.metrics.key`        | A metric of an event; `key` names the event type                      |
 | **Event Detail**           | `events.event_details.key`  | A detail of an event; `key` names the event type                      |
-| **Annotations**            | `annotations.hasAnnotation` | Whether the trace has an annotation; a trace is judged as it arrives, before anyone annotates it, so a monitor reads it as not annotated |
+| **Annotations**            | `annotations.hasAnnotation` | Whether the trace has an annotation; a trace is judged as it arrives, before anyone annotates it, so it always reads as not annotated |
 
 A precondition cannot read earlier evaluations or the trace name.
 
-A monitor saved before these fields were checked keeps running: a **does not contain** rule with a value of 1 to 500 characters on a field outside this list, or on **Metadata**, **Metric** or **Event Detail** with no `key`, matches every trace, as it always did, and any other rule on such a field stops the monitor, with the reason shown on each skipped trace. Edit the monitor's preconditions to change either.
-
-## Traces that arrive late
-
-A trace that reaches LangWatch up to 3 days after it started is scored like any other, with the same preconditions and sampling. A trace that arrives later than that, such as an import of old traffic, is stored but not scored.
-
-## Evaluate whole threads
-
-A trace is one request and response. A thread is the whole conversation, grouped by the `thread_id` you send in the trace metadata. Some checks only make sense on the conversation: whether the user's problem was resolved, whether the assistant stayed consistent across turns, whether the tone drifted.
-
-Pick **Thread Level** in the drawer. The evaluator's variables now map to the **Current Thread** source. An LLM-as-judge evaluator's `input` maps to **Full Thread (AI-Readable)** by default; other evaluators map it to the `traces` field, which holds every trace in the thread with its input and output.
-
-The **Full Thread (AI-Readable)** field (`formatted_traces`) holds the thread as one text: each turn once, with the agent's work between the user message and the reply (model calls with token counts, tool calls with their arguments and results, retrievals). It is the same rendering as the [`llm_readable_thread`](/api-reference/query/extraction-functions#which-thread-function-to-use) query function.
-
-The thread is rendered under half of the evaluator's max tokens setting: 64,000 tokens at the default of 128,000, less when the judge model's context window is smaller. A long thread shortens every turn before it drops one.
-
-An LLM-as-judge evaluator always runs on long content. When the text is still longer than the evaluator's max tokens setting or the model's context window, the judge reads its opening and its ending with a marker naming how many tokens were left out of the middle, and the result details say so.
-
-<Frame>
-  <img
-    src="/images/evaluations/online-evaluation-thread-level.png"
-    alt="The drawer with Thread Level selected and the Thread Idle Time select"
-  />
-</Frame>
-
-**Thread Idle Time** sets how long the monitor waits after the last message before it scores the thread, from 1 to 30 minutes, 5 minutes by default. Without it the thread would be scored again on every new message. Pick **Disabled - evaluate on every trace** to score after each message anyway.
-
-## Read the results
-
-On a trace, the **Evals** section of the trace drawer lists each monitor that ran with its verdict, score and the reason it returned, and the header shows an **Eval** chip per monitor. The trace table has an **Evals** column too, so you can filter and sort the [Trace Explorer](https://app.langwatch.ai/@project/traces) by the monitor's result.
-
-<Frame>
-  <img
-    src="/images/evaluations/trace-evals.png"
-    alt="The Evals section of a trace drawer with the Off-topic reply verdict"
-  />
-</Frame>
-
-The [Online Evaluations](https://app.langwatch.ai/@project/online-evaluations) list shows every monitor with its mode, its status and **Performance, last 7 days**: the pass rate or the average score with a trend against the previous week.
-
-<Frame>
-  <img
-    src="/images/evaluations/online-evaluations-list.png"
-    alt="The Online Evaluations list with the active Off-topic reply monitor and its 7 day pass rate"
-  />
-</Frame>
-
-### Filter traces by result
-
-In the Trace Explorer filter sidebar, open **Evaluator** and pick the monitor. Its verdicts (pass, fail, error, skipped) and its labels show under it with their counts, and a score evaluator gets a score range. Click a verdict once to keep only those traces, and again to leave them out.
-
-You can type the same filters in the search bar. Each condition in brackets applies to that monitor's own result:
-
-```text
-(evaluator:<monitor id> AND evaluatorVerdict:fail)
-(evaluator:<monitor id> AND evaluatorScore:>=0.5)
-(evaluator:<id A> AND evaluatorVerdict:pass) AND (evaluator:<id B> AND evaluatorVerdict:fail)
-```
-
-On a monitor's **Results** tab, **View traces** and **View failed traces** open the same filters over the window you are looking at, and clicking a point on the chart opens the traces of that hour, day or week. A conversation evaluation starts the explorer one quiet period and an hour earlier, and a batch evaluation one batch span earlier, so the conversations and traces it judged are inside the window.
-
-**View analytics** in the row menu opens the evaluations analytics page. At the top, **Overall Health** counts the evaluation runs and **Pass / Fail Trend** plots them over time across every monitor. Below, each monitor has a pass and fail share, a bar chart of passed and failed evaluations per day and a **Pass Rate Trend** line. A score evaluator shows its average score instead of a pass rate.
-
-<Frame>
-  <img
-    src="/images/evaluations/online-evaluation-analytics.png"
-    alt="The evaluations analytics page with the Off-topic reply monitor: the pass and fail share, the passed and failed evaluations per day and the Pass Rate Trend"
-  />
-</Frame>
-
-## Pause, edit and remove a monitor
-
-The row menu on the list has **Edit**, **Disable** (or **Enable** on a paused monitor), **Replicate to another project** and **Delete**. A paused monitor keeps its history and stops scoring new traces.
+An online evaluation saved before these fields were checked keeps running. A **does not contain** rule with a value of 1 to 500 characters on a field outside this list, or on **Metadata**, **Metric** or **Event Detail** with no `key`, matches every trace, as it always did, and any other rule on such a field stops the evaluation, with the reason shown on each skipped trace. Edit the preconditions to change either.
 
 ## Act on the results
 
-- To be notified when a monitor fails, create an automation on the evaluation result. See [Automations](/features/automations).
-- To collect the flagged traces into a dataset, add an automation with the **Add To Dataset** action. See [Build datasets from traces](/datasets/automatically-from-traces).
-- To block a request before the response reaches the user, run the evaluator as a guardrail from your code instead of as a monitor. See [Guardrails](/evaluations/guardrails/overview).
+- To be notified when an online evaluation fails, use **Follow-up** in the editor or create an automation. See [Automations](/features/automations).
+- To collect the traces that failed, add them to a dataset. See [Build datasets from traces](/datasets/automatically-from-traces).
+- To block a request before the response reaches the user, use a [guardrail](/evaluations/guardrails/overview) instead.
 
-**Also check:** [Evaluators](/evaluations/evaluators/overview) for the full list of evaluators a monitor can run, and [Saved evaluators](/evaluations/evaluators/saved-evaluators) to reuse one evaluator across experiments and monitors.
+**Also check:** [Evaluators](/evaluations/evaluators/overview) for the evaluators you can run, and [Saved evaluators](/evaluations/evaluators/saved-evaluators) to use one evaluator in experiments and online evaluations.
 
 ---
 
@@ -45049,7 +45041,7 @@ await evaluation.run(dataset, async ({ item, index }) => {
 
 
 
-To score production traffic, open [Online Evaluations](https://app.langwatch.ai/@project/online-evaluations), click **New Online Evaluation**, pick an evaluator, set the trace filter and the sampling rate, and save. See [Setting up monitors](/evaluations/online-evaluation/setup-monitors).
+To score production traffic, open [Online Evaluations](https://app.langwatch.ai/@project/online-evaluations), click **New online evaluation**, pick a template or build your own, choose which traces it judges, and click **Turn on**. See [Setting up monitors](/evaluations/online-evaluation/setup-monitors).
 
 To block a response, call the evaluator from your code with `as_guardrail=True` and check `passed` before you answer the user:
 
@@ -47980,14 +47972,16 @@ When the move reaches your project:
 
 - The **Topics** evaluation is created and turned on, at the same time of day the daily clustering ran.
 - Your topic names carry over, so later runs keep labelling similar traces with the same names. The names also survive a change of embeddings model: the next run with at least 10 texts embeds them again with the new model.
-- The topics of the last 30 days show up as results of the evaluation, written right after it is created. This history includes traces without a conversation id when the daily clustering gave them a topic. These results are not billed and do not start automations or other evaluations.
+- The topics of the last 30 days show up as results of the evaluation, written in the background after it is created. An installation writes about 1,500 of them a minute, for 5 minutes and then not again for the rest of the hour, so a long history takes days. This history includes traces without a conversation id when the daily clustering gave them a topic. These results are not billed and do not start automations or other evaluations.
 - Its daily spending limit is twice the most the daily clustering spent in one day over the last 90 days, and at least 1 USD. You can change it on the evaluation.
 
 Once the evaluation exists, the Trace Explorer, filters, analytics and the LangWatchQL `topics` view show the topics it finds. A topic name that carried over keeps its place in your filters and charts, and new topics appear next to it.
 
 Traces the evaluation does not label keep their topic and subtopic. Its first window can start shortly before it was created, so a trace from just before the move can get a new topic, and every trace the evaluation labels has no subtopic. On conversations, the topic is shown on the last trace of each conversation.
 
-The daily clustering stops for your project at the same moment. The topic clustering settings page then links to the **Topics** online evaluation instead of offering **Run topic clustering**. If you delete or disable that evaluation, the daily clustering starts again at its next scheduled run. Until the move reaches your project, the daily clustering keeps running as before. On self-hosted, the move waits until the `release_online_evaluations_editor` flag is on.
+The daily clustering stops for your project at the same moment. The topic clustering settings page then links to the **Topics** online evaluation instead of offering **Run topic clustering**. If you delete or disable that evaluation, the daily clustering starts again at its next scheduled run.
+
+Until the move reaches your project, the daily clustering keeps running as before. On self-hosted, projects move in the hours after the upgrade, once every process runs the new version.
 
 ---
 
@@ -63250,11 +63244,11 @@ if pii_check_result.passed is False:
     # Take action: sanitize response, return a canned message, etc.
     return "Response redacted due to PII."
 ```
-`as_guardrail=True` changes what happens when the *evaluation process itself* fails, for example when the evaluator service is down. The result carries `status="error"` and, for most evaluators, `passed=True`, so a broken guardrail does not break your application.
+`as_guardrail=True` changes what happens when the *evaluation process itself* fails, for example when the model provider is down or a variable is missing. The result carries `status="error"` and `passed=False`, within 30 seconds, so a guardrail that could not judge blocks. Check `status` if your application should go on without it.
 
-PII detection is the exception: `presidio/pii_detection` returns `passed=False` when the check errors and when the request itself fails, for example on a timeout or a network error, so this example returns the redacted message. If you pass the slug of a saved PII evaluator or monitor instead, the SDK cannot tell that it is a PII check, and a failed request returns `passed=True`: check `status` there.
+When the request itself fails, for example on a network error, most evaluators return `passed=True`, and a timeout returns `passed=False`. `presidio/pii_detection` returns `passed=False` on every failed request, so this example returns the redacted message. If you pass the slug of a saved PII evaluator or monitor instead, the SDK cannot tell that it is a PII check, and a failed request returns `passed=True`: check `status` there.
 
-On LangWatch Cloud, a PII check used as a guardrail is skipped when it is not paid for: there is no paid plan, or its price was not accepted or cannot be charged. It then returns `status="skipped"` with `passed=True`, so the text goes through unchecked. To block that text too, treat `status == "skipped"` as a failed check.
+On LangWatch Cloud, a PII check used as a guardrail is skipped when it is not paid for: there is no paid plan, or its price was not accepted or cannot be charged. A self-hosted server skips it when it has no Enterprise license or no PII model. It then returns `status="skipped"` with `passed=True`, so the text goes through unchecked. To block that text too, treat `status == "skipped"` as a failed check.
 
 For safety-focused real-time evaluations such as PII detection or prompt injection monitors, see [Setting up Real-Time Evaluations](/evaluations/online-evaluation/setup-monitors).
 
@@ -85148,7 +85142,7 @@ services:
   #   ...
 ```
 
-Remove the corresponding upstream URLs from the app environment to avoid connection errors.
+Remove `LANGWATCH_NLP_SERVICE` or `LANGEVALS_ENDPOINT` from the app and worker environments too. LLM judges need the NLP service: without it they answer with an error, and a guardrail that runs one blocks.
 
 ### Connect to external databases
 
@@ -86482,8 +86476,9 @@ Go service (`services/nlpgo`, shipped as the `langwatch_nlp` image) for:
 
 - Optimization Studio workflow execution, synchronous and streamed
 - The prompt playground's model calls, proxied to the configured provider
+- LLM judge online evaluations, proxied to the configured provider
 
-Topic clustering is not in this service: the Workers schedule it and send the clustering batches to LangEvals.
+Topic clustering runs in the Workers as a daily online evaluation, which makes its model calls through this service. A project without an active **Topics** evaluation keeps the older daily clustering, which sends its batches to LangEvals.
 
 ### LangEvals (port 5562)
 
@@ -86636,7 +86631,7 @@ The pipeline produces three types of output:
 2. The App enqueues a span ingestion job in Redis (BullMQ).
 3. A Worker picks up the job.
 4. The Worker runs the pipeline steps (enrichment, PII redaction) and writes events and projections to ClickHouse.
-5. When evaluators are configured, the Worker requests the evaluation from LangEvals and writes the scores to ClickHouse.
+5. When evaluators are configured, the Worker runs the evaluation, through the NLP service for an LLM judge or LangEvals for a built-in evaluator, and writes the scores to ClickHouse.
 6. The Worker broadcasts the change. The App reads ClickHouse and pushes the update to connected browsers over SSE.
 7. After the hot-storage TTL, ClickHouse moves data to object storage.
 
@@ -89568,7 +89563,7 @@ See [Kubernetes (Helm)](/self-hosting/deployment/kubernetes-helm#production-depl
 
 ### Can I run without LangEvals or NLP?
 
-Yes. These services are optional. If you don't need built-in evaluators or NLP features, you can leave them out. `enabled: false` removes the Deployment, Service and PodDisruptionBudget:
+Yes. These services are optional. If you don't need built-in evaluators or NLP features, you can leave them out. Comparison and LLM judge evaluators call their model through the NLP service, so keep `langwatch_nlp` on if you use them. `enabled: false` removes the Deployment, Service and PodDisruptionBudget:
 
 ```yaml
 langwatch_nlp:
@@ -90250,6 +90245,61 @@ The bundled ClickHouse now holds a small write for at most 200 ms before it star
 
 The upgrade keeps its ledger in its own Postgres schema, `<schema>_upgrade_ledger`, beside the installation's. The `DATABASE_URL` role needs `CREATE` on the database to create it, or you can create that schema beforehand, owned by the role. Without either, the api and the worker refuse to start and name the missing privilege.
 
+### Every project gets the new online evaluations editor
+
+The old editor is gone, and so is the flag that chose between the two. If you set `RELEASE_ONLINE_EVALUATIONS_EDITOR`, remove it: this version does not read it. Your saved online evaluations keep running on the traces they ran on before. Eight things change:
+
+- **Online evaluations get a query.** The new editor chooses traces with a query, so the upgrade gives one to every online evaluation it can move. Your "Only when" conditions still apply. Read [Before you roll back](#before-you-roll-back-turn-off-the-online-evaluations-editor) before you return to an older version.
+- **LLM judges run in LangWatch itself.** Their model calls go through the NLP service (`langwatch_nlp`), with the model and provider you already configured.
+- **Language detection becomes a question you can edit.** Each saved `lingua/language_detection` check becomes a yes or no question and keeps its language. A paused online evaluation stays paused. The check runs on LangWatch Instant or your decision model, at [the price of one question](/features/instant-evals/limits-and-cost). Without either, it runs on the project's own model at that model's price. See [Checking the language of a reply](/evaluations/evaluators/built-in-evaluators#checking-the-language-of-a-reply).
+- **Topics move to an online evaluation.** Each project with topics gets a daily **Topics** online evaluation in place of the daily clustering, with its topic names and the last 30 days of history. See [Topic clustering](/features/topic-clustering).
+- **Code evaluators get stricter when you save them again.** A missing variable, a returned field of the wrong type or a run over 30 seconds then fails with an error. Code evaluators you do not save again run as before.
+- **Every guardrail gets a saved evaluator.** The upgrade gives one to each guardrail that has none, with the check and settings it runs with, and you edit them there. These evaluators count towards the evaluator limit of your plan. On the Free plan of LangWatch Cloud, existing guardrails keep running over the limit, but creating a new evaluator may ask you to upgrade the plan.
+- **A guardrail that could not judge blocks.** A guardrail call over the API or an SDK whose evaluator fails, times out or misses a variable now answers `passed: false`, within 30 seconds. Most evaluators answered `passed: true` before. If your application blocks on `passed: false`, it refuses every message while the model provider is down. Read `status` to tell a failure from a verdict. See [Guardrails on Your Own Evaluators](/evaluations/guardrails/code-integration#guardrails-on-your-own-evaluators).
+- **A spent budget stops online evaluations.** An organization, team or project [budget](/ai-gateway/budgets#online-evaluations) that blocks now stops them at its limit. Each trace is then recorded as skipped with the reason `budget_exceeded` until the budget resets. Guardrails keep running.
+
+#### If you run without the NLP service
+
+LLM judges need the NLP service. Without it, each one answers with an error that says so, and a guardrail that runs one blocks. Add `langwatch_nlp` before you upgrade if you use LLM judges.
+
+Moving topics to an online evaluation needs the NLP service too. Without it, the daily topic clustering stays on LangEvals and keeps working.
+
+LangWatch reads a missing `LANGWATCH_NLP_SERVICE` as no NLP service. The Helm chart leaves it out when `langwatch_nlp.enabled` is `false` and `app.upstreams.nlp` is not changed. If you run your own NLP service under the chart's default name, set `app.upstreams.nlp.name` to that name before you upgrade. On Docker Compose, if you removed the `langwatch_nlp` service, remove `LANGWATCH_NLP_SERVICE` from the app and the workers too.
+
+### Give the NLP service enough CPU
+
+Code evaluators, and code blocks in workflows, start a Python process in the NLP service for each run. One short run takes about 0.25 CPU seconds, nearly all of it to start Python.
+
+| `langwatch_nlp.resources.limits.cpu` | Runs completed per second | Time of one run, idle | A burst, with 3 runs a second already arriving |
+| --- | --- | --- | --- |
+| `500m` | 1.4 to 1.9 | about 560 ms | 120 traces: does not catch up |
+| `1` | about 3 | about 400 ms | 120 traces: does not catch up within 10 minutes |
+| `2` | 5 to 6.5 | about 300 ms | 360 traces: caught up in under 2 minutes; the slowest guardrail took 0.8 s |
+
+Count the runs you expect per second: traces per second, times the online evaluations that run code on each trace, plus guardrail calls that run code. Give the service twice the CPU those runs need, or add replicas with `langwatch_nlp.replicaCount`. With too little CPU, runs wait for a turn, guardrails answer after 5 to 10 seconds or with "Too many code evaluators are running at once", and online evaluations fall behind.
+
+### Upgrading from a version before 3.37.0: more traces are evaluated
+
+A trace sent without the attribute `langwatch.origin` counts as an application trace. Versions before 3.37.0 gave it that origin 5 minutes after it arrived, and did not run online evaluations on it. This version does. Most OpenTelemetry integrations do not send `langwatch.origin`, so after the upgrade an online evaluation can judge many more traces, and an LLM judge calls your model for each of them.
+
+To estimate this before the upgrade, count last week's traces per project on ClickHouse, and compare with the number of results each online evaluation stored:
+
+```sql
+SELECT TenantId AS project_id, uniqExact(TraceId) AS traces
+FROM trace_summaries
+WHERE OccurredAt > now() - INTERVAL 7 DAY
+GROUP BY project_id ORDER BY traces DESC;
+
+SELECT TenantId AS project_id, EvaluatorId AS online_evaluation, uniqExact(TraceId) AS evaluated
+FROM evaluation_runs
+WHERE UpdatedAt > now() - INTERVAL 7 DAY AND Status IN ('processed', 'error')
+GROUP BY project_id, online_evaluation ORDER BY evaluated DESC;
+```
+
+An online evaluation with far fewer results than its project has traces, and no filter or sampling that explains it, will run on the rest after the upgrade.
+
+To limit what it can spend, set a daily cap in USD on the online evaluation, or lower its sampling. After the cap is spent, the next traces are recorded as skipped with the reason `daily_cap_reached` until 00:00 UTC. Online evaluations made before the upgrade have no daily cap.
+
 ## Automatic identity and access migration
 
 Identity and access migrations run automatically after each upgrade,
@@ -90493,9 +90543,8 @@ Two schema changes touch a whole large table while the upgrade runs.
 - **Online evaluation daily caps.** On the day you upgrade from 3.37 or earlier, each daily cap counts from zero again, so an evaluation can spend its cap a second time in that UTC day, plus the [usual overshoot](/evaluations/online-evaluation/overview#daily-cap-and-budgets). Organization, team and project budgets keep the spend they already counted.
 - **PII detection needs the PII model and an Enterprise license.** Without them, PII evaluators and guardrails check no text. Trace redaction keeps working with the built-in rules. Set both up before you upgrade: the license, `piiRedactionModel.enabled=true`, the image `langwatch/pii-redaction-model` in your registry if you mirror images, and room for one pod with 2 to 4 CPU and 7 GiB of memory.
 - **The PII model on Docker Compose.** Add a service that runs the image `langwatch/pii-redaction-model`, and set `PII_REDACTION_MODEL_ENDPOINT` to its address on the app and the workers.
-- **PII evaluations and guardrails after the upgrade.** After an upgrade from 3.37 or earlier, a background step keeps the ones that are on when the model and the license are in place. Without them it switches them off, because they could not check any text. A switched-off guardrail lets text through. Switch them on again once both are there; the upgrade does not switch them off a second time.
-- **PII guardrails without the model.** A PII guardrail that is on and has no model to run on now answers `passed: false` over the API, where 3.35 answered `passed: true`. If your application blocks on `passed: false`, it blocks those texts until you set the model up.
-- **PII detection that stays on.** The step leaves on the ones you switched on from their page or the API since this release. It also leaves on every one in an organization where an earlier image had already finished this step.
+- **PII evaluations and guardrails after the upgrade.** The upgrade does not change whether your PII evaluations and guardrails are on or off. The ones that are on stay on, also without the model or the license. Until both are there they check no text and their page says why, so set them up first or switch off the ones you do not need.
+- **PII guardrails without the model.** A PII guardrail that is on and has no model answers `status: "skipped"` with `passed: true` and the reason. The text goes through unchecked until you set the model up, also on the AI Gateway. PII evaluations without the model or the license skip each trace with the reason. When the model is set up and a check fails, the API answers `passed: false`.
 - **Automation messages.** From 3.37 or earlier, two kinds of filter automations also show links and headings that come from a trace as plain text: one that has its own email subject and no body of its own, and one that is past its daily limit.
 - **Background steps.** Data copies that do not block the release run on the workers after the upgrade. A step that must not run while an older version still writes waits until every running app and worker is on a version that knows it.
 
@@ -90561,6 +90610,44 @@ A serving process that cannot read the ledger names `DATABASE_URL` in its refusa
 
 For the split into api, worker and tasks applications, see [the chart's upgrade notes](https://github.com/langwatch/langwatch/tree/main/charts/langwatch#upgrading-to-the-split-api-worker-and-tasks-applications). `app.features.skipEnvValidation` is inert: no process reads `SKIP_ENV_VALIDATION` any more.
 
+## After the upgrade
+
+### Check the paused online evaluations
+
+An online evaluation that the previous version paused stays paused after the upgrade, also when the new version fixes the reason it failed.
+
+Open **Evaluations > Online evaluations** in each project. A paused evaluation has a **Paused** badge. Point at the badge to see why it paused. Fix the reason, or check that it no longer applies, then turn on the switch in its row.
+
+To list them for the whole installation, run this query on PostgreSQL:
+
+```sql
+SELECT p.name AS project, m.name AS evaluation, m."autoPausedAt", m."autoPausedReason"
+FROM "Monitor" m
+JOIN "Project" p ON p.id = m."projectId"
+WHERE m.enabled = false AND m."autoPausedAt" IS NOT NULL
+ORDER BY m."autoPausedAt" DESC;
+```
+
+### Map each input
+
+A saved evaluator, code evaluator or workflow evaluator needs every input mapped to a field of the trace. Earlier versions ran an evaluation without mappings on empty values and stored a score of 0. This version does not run it and stores this error: "This evaluator's inputs are not mapped, so it would run on empty values. Map each input in the online evaluation."
+
+Open the online evaluation, map each input under **Variables**, and save. New traces are then judged. Results stored before the upgrade do not change.
+
+### Optional: correct old trace counts in charts
+
+Earlier versions counted a feedback event, such as a thumbs up, as a trace of its own in charts. New traces are counted correctly after the upgrade. Counts stored before stay as they are.
+
+To correct them, rebuild the counts from the stored events. Stop new traces while you do it: a trace that arrives after the table is emptied and before the replay reaches it is counted twice.
+
+1. Stop sending traces to LangWatch, for example by blocking its trace endpoints at your proxy. Keep the app and the workers running.
+2. Wait until the queues in Ops are empty.
+3. Empty the ClickHouse table `trace_analytics_rollup`.
+4. Replay the projection `traceAnalyticsRollup` with **Rebuild from scratch**.
+5. When the replay has completed, let traces in again.
+
+The replay brings back only the days that `event_log` still holds. If it stops in the middle of a batch, empty the table again and start over with **Rebuild from scratch**, because a replay that continues can count that batch twice.
+
 ## Rollback
 
 A rollback applies no new migration and never needs a down migration. Every migration in the supported window only adds, so the previous version runs on the upgraded schema as it is. Its workers, or its pre-upgrade Job where one renders, still run `pnpm task upgrade` when they start, and find the schema already applied.
@@ -90574,9 +90661,9 @@ A rollback applies no new migration and never needs a down migration. Every migr
 
 The upgrade gives a query to every online evaluation it can move. An older version does not check an evaluation's "Only when" conditions after its query matches, so it would run the evaluator on traces those conditions leave out. Roll back with `RELEASE_ONLINE_EVALUATIONS_EDITOR=0` set on the app and the workers, as the steps below show. The variable takes only `1` or `0`, and it overrides any setting in Ops.
 
-With the flag off, each online evaluation the upgrade moved runs on its "Only when" conditions, on the older version and on this one.
+With the flag off, each online evaluation the upgrade moved runs on its "Only when" conditions on the older version.
 
-An evaluation you save on this version with its own query skips every trace while the flag is off, on either version. It runs again once you upgrade and turn the flag back on.
+An evaluation you save on this version with its own query skips every trace on the older version while the flag is off. It runs again once you upgrade.
 
 The exception is an evaluation set up the way the upgrade sets one up: its query selects every trace or every conversation with no filter or variable, it has no daily cap or schedule, and a conversation ends only after its idle timeout. With the flag off, that evaluation runs on its "Only when" conditions. With no conditions, it runs on every trace or conversation. Disable it before you roll back if it must not run that way.
 
@@ -90627,7 +90714,7 @@ kubectl exec --namespace langwatch deploy/langwatch-workers -c langwatch-workers
 
 With `workers.enabled: false` there is no `langwatch-workers` deployment: the worker is a container in the app pod. Use `deploy/langwatch-app -c langwatch-workers` in the last command. It still reads `workers.extraEnvs`.
 
-When you upgrade again, set the variable to `1`, or remove it to go back to the setting in Ops. If `FEATURE_FLAG_FORCE_ENABLE` lists `release_online_evaluations_editor`, take it off that list too: it keeps the flag on whatever Ops says.
+When you upgrade again, remove the variable. If `FEATURE_FLAG_FORCE_ENABLE` lists `release_online_evaluations_editor`, take it off that list too before you roll back: it keeps the flag on whatever Ops says.
 
 ### Docker Compose
 
@@ -90656,7 +90743,7 @@ for service in app workers; do
 done
 ```
 
-When you upgrade again, set the variable to `1`, or remove it to go back to the setting in Ops. If `FEATURE_FLAG_FORCE_ENABLE` lists `release_online_evaluations_editor`, take it off that list too: it keeps the flag on whatever Ops says.
+When you upgrade again, remove the variable. If `FEATURE_FLAG_FORCE_ENABLE` lists `release_online_evaluations_editor`, take it off that list too before you roll back: it keeps the flag on whatever Ops says.
 
 ## Breaking Changes
 
@@ -92006,7 +92093,7 @@ For an online evaluation:
 
    `error` or `skipped` means it gave no verdict. Without a result, sampling or the query may have left the trace out: read `sample` with `langwatch monitor get <monitorId>`, run `langwatch monitor check-query`, and try up to 3 other interactions the query matches. Then tell the user the evaluation is not verified yet.
 
-   The list holds the newest 10 results, so on busy traffic yours can drop out of it. The command also answers 403 without the new online evaluations editor. In both cases read the result with a query, where `EvaluatorId` is the monitor's id. For a conversation, use `TraceId IN (...)` with all of its traces:
+   The list holds the newest 10 results, so on busy traffic yours can drop out of it. Then read the result with a query, where `EvaluatorId` is the monitor's id. For a conversation, use `TraceId IN (...)` with all of its traces:
 
    ```bash
    langwatch query run "SELECT TraceId, Status, Passed, Score, Label FROM evaluations WHERE EvaluatorId = '<monitorId>' AND TraceId = '<traceId>'"
@@ -95888,7 +95975,7 @@ For an online evaluation:
 
    `error` or `skipped` means it gave no verdict. Without a result, sampling or the query may have left the trace out: read `sample` with `langwatch monitor get <monitorId>`, run `langwatch monitor check-query`, and try up to 3 other interactions the query matches. Then tell the user the evaluation is not verified yet.
 
-   The list holds the newest 10 results, so on busy traffic yours can drop out of it. The command also answers 403 without the new online evaluations editor. In both cases read the result with a query, where `EvaluatorId` is the monitor's id. For a conversation, use `TraceId IN (...)` with all of its traces:
+   The list holds the newest 10 results, so on busy traffic yours can drop out of it. Then read the result with a query, where `EvaluatorId` is the monitor's id. For a conversation, use `TraceId IN (...)` with all of its traces:
 
    ```bash
    langwatch query run "SELECT TraceId, Status, Passed, Score, Label FROM evaluations WHERE EvaluatorId = '<monitorId>' AND TraceId = '<traceId>'"

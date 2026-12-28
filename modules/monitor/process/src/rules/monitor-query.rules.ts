@@ -33,24 +33,6 @@ export type MonitorQueryState = Readonly<{
   dailyCapUsd: number | null;
 }>;
 
-/** The query fields a reader without release_online_evaluations_editor never sees. */
-export const MONITOR_QUERY_FIELDS = [
-  "query",
-  "endRule",
-  "schedule",
-  "dailyCapUsd",
-  "matchPlan",
-] as const satisfies readonly (keyof Monitor)[];
-
-/** A query field written, or read back, without release_online_evaluations_editor. */
-export function queryFieldUnavailableIssue(field: MonitorQueryIssue["field"]): MonitorQueryIssue {
-  return {
-    field,
-    code: "query_fields_unavailable",
-    message: "Online evaluation queries are not available on this project yet.",
-  };
-}
-
 /** The view a trace- or batch-level statement reads, and the one an end condition reads. */
 export const MONITOR_QUERY_VIEW = "traces";
 

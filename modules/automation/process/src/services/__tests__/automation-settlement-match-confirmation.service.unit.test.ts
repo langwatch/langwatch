@@ -7,12 +7,7 @@ import type {
 } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
-import {
-  failingResultsPlan,
-  fixedQueryFlag,
-  microbatchPlan,
-  tracesRowsPlan,
-} from "../../__tests__/testing.ts";
+import { failingResultsPlan, microbatchPlan, tracesRowsPlan } from "../../__tests__/testing.ts";
 import {
   AutomationSettlementMatchConfirmationService,
   type AutomationSettlementEvaluationFilters,
@@ -250,7 +245,7 @@ function trigger(overrides: Partial<TriggerSummary> = {}): TriggerSummary {
   };
 }
 
-function createService(options: { queryFlagOn?: boolean } = {}) {
+function createService() {
   const evaluations = new TestEvaluations();
   const traces = new TestTraces();
   const filterEvaluator = new TestFilterEvaluator();
@@ -266,7 +261,6 @@ function createService(options: { queryFlagOn?: boolean } = {}) {
         return { spans: [], complete: true };
       },
     },
-    queryFlag: fixedQueryFlag(options.queryFlagOn ?? false),
   });
 
   return { service, evaluations, traces, filterEvaluator, spanReads };
@@ -397,10 +391,10 @@ describe("AutomationSettlementMatchConfirmationService", () => {
   describe("given a trigger written as one statement over traces", () => {
     const settled = { projectId: "project-1", traceId: "trace-1", foldState: traceSummary() };
 
-    describe("when the editor flag is on and a match of it settles", () => {
+    describe("when a match of it settles", () => {
       /** @scenario "A trace statement's plan filter is confirmed at settlement" */
       it("checks the plan's trace filter and reads spans only when the filter names span fields", async () => {
-        const plain = createService({ queryFlagOn: true });
+        const plain = createService();
         const traceOnly = trigger({
           query: "SELECT TraceId FROM traces WHERE TotalCost > 0.5",
           matchPlan: tracesRowsPlan("metadata.cost:>0.5"),
@@ -413,7 +407,7 @@ describe("AutomationSettlementMatchConfirmationService", () => {
         ]);
         expect(plain.spanReads).toEqual([]);
 
-        const spanned = createService({ queryFlagOn: true });
+        const spanned = createService();
         spanned.traces.classification = { evaluations: false, events: false, spans: true };
         spanned.filterEvaluator.filterQueryResult = false;
         const withSpans = trigger({
@@ -429,36 +423,6 @@ describe("AutomationSettlementMatchConfirmationService", () => {
         expect(spanned.evaluations.lookups).toEqual([]);
       });
     });
-
-    describe("when the editor flag is off", () => {
-      /** @scenario "With the flag off a trigger that has only a query matches nothing" */
-      it("does not confirm a match of a trigger that has only a query", async () => {
-        const { service, filterEvaluator } = createService({ queryFlagOn: false });
-        const queryOnly = trigger({
-          query: "SELECT TraceId FROM traces WHERE TotalCost > 0.5",
-          matchPlan: tracesRowsPlan("metadata.cost:>0.5"),
-        });
-
-        await expect(service.confirms({ trigger: queryOnly, ...settled })).resolves.toBe(false);
-        expect(filterEvaluator.filterQueryCalls).toEqual([]);
-        expect(filterEvaluator.traceFilterCalls).toEqual([]);
-      });
-
-      /** @scenario "With the flag off a trigger that also has filterQuery keeps matching by it" */
-      it("checks the filterQuery as before", async () => {
-        const { service, filterEvaluator } = createService({ queryFlagOn: false });
-        const both = trigger({
-          query: "SELECT TraceId FROM traces WHERE TotalCost > 0.5",
-          matchPlan: tracesRowsPlan("metadata.cost:>0.5"),
-          filterQuery: "metadata.cost:>1",
-        });
-
-        await expect(service.confirms({ trigger: both, ...settled })).resolves.toBe(true);
-        expect(filterEvaluator.filterQueryCalls.map((call) => call.query)).toEqual([
-          "metadata.cost:>1",
-        ]);
-      });
-    });
   });
 
   describe("given a trigger on the micro-batch path", () => {
@@ -471,9 +435,7 @@ describe("AutomationSettlementMatchConfirmationService", () => {
     describe("when settlement confirms a match the micro-batch recorded", () => {
       /** @scenario "Settlement does not confirm a micro-batch match again in memory" */
       it("confirms it with no in-memory check and refuses one without the mark", async () => {
-        const { service, filterEvaluator, evaluations, spanReads } = createService({
-          queryFlagOn: true,
-        });
+        const { service, filterEvaluator, evaluations, spanReads } = createService();
 
         await expect(
           service.confirms({ trigger: microbatch, ...settled, confirmedBy: "microbatch" }),
@@ -489,7 +451,7 @@ describe("AutomationSettlementMatchConfirmationService", () => {
     describe("when the query changed after the micro-batch matched the trace", () => {
       /** @scenario "A match checked against an earlier query is not confirmed by it" */
       it("refuses the mark of the earlier query and keeps the mark of the current one", async () => {
-        const { service } = createService({ queryFlagOn: true });
+        const { service } = createService();
         const marked = { trigger: microbatch, ...settled, confirmedBy: "microbatch" as const };
 
         await expect(
@@ -537,7 +499,7 @@ describe("AutomationSettlementMatchConfirmationService", () => {
 
     /** @scenario "A match checked against an earlier query is not confirmed by it" */
     it("confirms only when a stored result of the trace passes the current conditions", async () => {
-      const { service, evaluations } = createService({ queryFlagOn: true });
+      const { service, evaluations } = createService();
       evaluations.runs = [run("monitor_1")];
 
       await expect(
@@ -550,7 +512,7 @@ describe("AutomationSettlementMatchConfirmationService", () => {
     });
 
     it("reads no results for a match checked against the current query", async () => {
-      const { service, evaluations } = createService({ queryFlagOn: true });
+      const { service, evaluations } = createService();
       const checkedQuery = triggerQueryDigest(current.query!);
 
       await expect(service.confirms({ trigger: current, ...settled, checkedQuery })).resolves.toBe(

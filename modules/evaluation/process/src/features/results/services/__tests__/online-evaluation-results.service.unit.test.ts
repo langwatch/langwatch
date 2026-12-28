@@ -6,20 +6,17 @@
  * The list and Results tab over the memory twin of the `evaluation_runs` read.
  */
 import {
-  OnlineEvaluationsEditorNotEnabledError,
   onlineEvaluationResultsInputSchema,
   type EvaluationRunData,
   type OnlineEvaluationLatestResultsInput,
   type OnlineEvaluationResultsInput,
   type OnlineEvaluationSummariesInput,
 } from "@langwatch/evaluation-contract";
-import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import {
   MonitorNotFoundError,
   type MonitorApi,
   type MonitorWithEvaluator,
 } from "@langwatch/monitor-contract";
-import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
 import type {
@@ -33,16 +30,11 @@ import { describe, expect, it, vi } from "vitest";
 import { buildMonitor } from "../../../../__tests__/support/evaluation-execution.fixtures.ts";
 import { MemoryEvaluationRepositories } from "../../../../repositories/memory/memory.evaluation.repositories.ts";
 import type { OnlineEvaluationResultsRepository } from "../../../../repositories/online-evaluation-results.repository.ts";
-import {
-  EvaluationEditorFlagService,
-  ONLINE_EVALUATIONS_EDITOR_FLAG,
-} from "../../../execution/services/evaluation-editor-flag.service.ts";
 import { OnlineEvaluationResultsService } from "../online-evaluation-results.service.ts";
 
 const PROJECT = "project-results";
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
-const FLAG_STORE_DOWN = new Error("flag store is down");
 const VIEWER = { id: "user-viewer" };
 const NOW = Temporal.Instant.from("2026-12-13T10:00:00Z");
 const NOW_MS = NOW.epochMilliseconds;
@@ -112,7 +104,6 @@ function monitor({
 async function serviceOver({
   runs,
   monitors,
-  editorOn = true,
   canSeeCosts = true,
   content = SEES_CONTENT,
   countLateTraces = async ({ since }) => since.map(() => 0),
@@ -123,8 +114,6 @@ async function serviceOver({
   monitors: MonitorWithEvaluator[];
   /** What the trace module answers for the listed traces' names and durations. */
   headlines?: TraceHeadline[];
-  /** "unreadable": the flag lookup itself fails. */
-  editorOn?: boolean | "unreadable";
   canSeeCosts?: boolean;
   /** What captured content the viewer may read. */
   content?: Protections;
@@ -164,15 +153,6 @@ async function serviceOver({
         return headlines.filter((headline) => request.traceIds.includes(headline.traceId));
       },
       countLateTraces,
-    }),
-    editorFlag: EvaluationEditorFlagService.create({
-      flags: createApiFixture<FeatureFlagApi>({
-        isEnabled: async (flagKey) => {
-          if (editorOn === "unreadable") throw FLAG_STORE_DOWN;
-          return editorOn && flagKey === ONLINE_EVALUATIONS_EDITOR_FLAG;
-        },
-      }),
-      projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization_1" }),
     }),
     now: () => NOW,
     skipReasonsTimeoutMs: 100,
@@ -627,45 +607,6 @@ describe("OnlineEvaluationResultsService", () => {
           ?.days.reduce((sum, day) => sum + day.runs, 0);
       expect([runsOf("first"), runsOf("second")]).toEqual([1, 1]);
       expect(second.totals).toMatchObject({ runs: 1, passRate: 1, costUsd: null });
-    });
-  });
-
-  describe("when the editor flag is off", () => {
-    /** @scenario "The list and the Results tab are refused while the editor flag is off" */
-    it("refuses both reads before any statement", async () => {
-      const { service, findBuckets } = await serviceOver({
-        monitors: [monitor({ id: "judge" })],
-        runs: [],
-        editorOn: false,
-      });
-
-      await expect(service.listSummaries({ projectId: PROJECT })).rejects.toBeInstanceOf(
-        OnlineEvaluationsEditorNotEnabledError,
-      );
-      await expect(
-        service.getResults({
-          projectId: PROJECT,
-          monitorId: "judge",
-          start: NOW_MS - DAY_MS,
-          end: NOW_MS,
-        }),
-      ).rejects.toBeInstanceOf(OnlineEvaluationsEditorNotEnabledError);
-      expect(findBuckets).not.toHaveBeenCalled();
-    });
-  });
-
-  describe("when the editor flag cannot be read", () => {
-    /** @scenario "A flag that cannot be read fails the read instead of calling it off" */
-    it("fails with the lookup's error, not the flag-off refusal", async () => {
-      const { service, findBuckets } = await serviceOver({
-        monitors: [monitor({ id: "judge" })],
-        runs: [],
-        editorOn: "unreadable",
-      });
-
-      const failure = service.listSummaries({ projectId: PROJECT });
-      await expect(failure).rejects.toBe(FLAG_STORE_DOWN);
-      expect(findBuckets).not.toHaveBeenCalled();
     });
   });
 

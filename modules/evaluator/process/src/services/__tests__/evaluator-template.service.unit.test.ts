@@ -30,16 +30,9 @@ function libraryError({
   return Object.assign(new Error(message), { name, ...fields });
 }
 
-function serviceWith({
-  enabled = true,
-  answer,
-}: {
-  enabled?: boolean;
-  answer: () => Promise<unknown>;
-}) {
+function serviceWith({ answer }: { answer: () => Promise<unknown> }) {
   const generateStructured = vi.fn(answer);
   const service = EvaluatorTemplateService.create({
-    isEnabled: async () => enabled,
     models: createApiFixture<ModelProviderApi>({ generateStructured }),
   });
   return { service, generateStructured };
@@ -49,10 +42,10 @@ const INPUT = { projectId: "project-1", description: "refunds the policy does no
 
 describe("EvaluatorTemplateService.findAll()", () => {
   /** @scenario "Decision templates still answer the reasons field, empty" */
-  it("answers every decision template with an empty list of reasons", async () => {
+  it("answers every decision template with an empty list of reasons", () => {
     const { service } = serviceWith({ answer: async () => DRAFT });
 
-    const templates = await service.findAll({ projectId: "project-1" });
+    const templates = service.findAll();
 
     const decisions = templates.filter(({ judge }) => judge.engine === "decision");
     expect(decisions.length).toBeGreaterThan(0);
@@ -67,22 +60,6 @@ describe("EvaluatorTemplateService.propose()", () => {
     await expect(service.propose(INPUT)).resolves.toMatchObject({
       name: "Promised unavailable refund",
     });
-  });
-
-  /** @scenario "Describe it is refused without the online evaluations editor" */
-  it("refuses with the editor flag off and never calls the model", async () => {
-    const { service, generateStructured } = serviceWith({
-      enabled: false,
-      answer: async () => DRAFT,
-    });
-
-    await expect(service.propose(INPUT)).rejects.toMatchObject({
-      code: "evaluator_templates_not_enabled",
-      httpStatus: 403,
-      tips: ["Proposals come with the online evaluation editor; ask LangWatch to turn it on"],
-      docsUrl: "https://docs.langwatch.ai/evaluations/evaluators/list",
-    });
-    expect(generateStructured).not.toHaveBeenCalled();
   });
 
   /** @scenario "A proposal the model could not write is an AI call failure" */

@@ -1,9 +1,6 @@
 # An evaluator saved on an older release must judge the same after the upgrade, with the Python
 # evaluator service gone. Harness: tools/upgradelab (`upgradelab evaluators`).
 # The cases and the known gaps are tools/upgradelab/seed/evaluators.json.
-# The new release is judged with the flag release_online_evaluations_editor on, which is off by default until
-# langwatch/langwatch#10936 turns it on for the next version. With it off, llm_boolean, llm_score and llm_category still
-# call the Python service, and a guardrail that cannot run still answers that the message passed.
 
 Feature: Every evaluator saved before the upgrade judges the same after it
   As the maintainer removing the Python evaluator service

@@ -44,7 +44,6 @@ const migrated: MonitorWithEvaluator = {
 function harness() {
   const repository = MemoryMonitorRepository.create({ seed: [migrated] });
   const recoverySwitch = new FakeRecoverySwitch();
-  recoverySwitch.onlineEvaluationsEditor = true;
   const app = createMonitorTestApp({
     repositories: createMonitorTestRepositories(repository),
     evaluators: new FakeMonitorEvaluators(["evaluator-1", "evaluator-2"]),

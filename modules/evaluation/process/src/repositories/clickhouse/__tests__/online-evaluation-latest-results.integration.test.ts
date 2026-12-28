@@ -6,10 +6,8 @@
  */
 import type { ClickHouseClient } from "@clickhouse/client";
 import { ClickHouseQueryClient, type QueryDriver, TenantGuard } from "@langwatch/clickhouse-client";
-import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { generate } from "@langwatch/ksuid";
 import { MonitorNotFoundError, type MonitorApi } from "@langwatch/monitor-contract";
-import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { TraceApi } from "@langwatch/trace-contract";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -19,7 +17,6 @@ import {
   deleteSeededTenantRows,
   startMigratedClickHouse,
 } from "../../../__tests__/support/monitor-performance.fixtures.ts";
-import { EvaluationEditorFlagService } from "../../../features/execution/services/evaluation-editor-flag.service.ts";
 import { OnlineEvaluationResultsService } from "../../../features/results/services/online-evaluation-results.service.ts";
 import { MemoryEvaluationBatchWindowRepository } from "../../memory/memory.evaluation-batch-window.repository.ts";
 import type { OnlineEvaluationReviewSampleQuery } from "../../online-evaluation-results.repository.ts";
@@ -196,12 +193,10 @@ function queryClient(): ClickHouseQueryClient {
 
 function listLatestResults({
   monitorId,
-  editorOn = true,
   failedOnly,
   limit = 10,
 }: {
   monitorId: string;
-  editorOn?: boolean;
   failedOnly?: boolean;
   limit?: number;
 }) {
@@ -232,10 +227,6 @@ function listLatestResults({
     },
     traces: createApiFixture<TraceApi>({
       findTraceHeadlines: async () => [],
-    }),
-    editorFlag: EvaluationEditorFlagService.create({
-      flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => editorOn }),
-      projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization_1" }),
     }),
   });
   return service.listLatestResults(
@@ -359,12 +350,5 @@ describe.skipIf(!clickHouseUrl)("online evaluation latest results on ClickHouse"
     expect(await sample(twice)).toEqual([
       expect.objectContaining({ evaluationId: "newer", passed: true }),
     ]);
-  });
-
-  /** @scenario "The latest results are refused while the editor is off" */
-  it("refuses the read with online_evaluations_editor_not_enabled while the editor is off", async () => {
-    await expect(listLatestResults({ monitorId: MANY, editorOn: false })).rejects.toMatchObject({
-      code: "online_evaluations_editor_not_enabled",
-    });
   });
 });

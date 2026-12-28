@@ -16,7 +16,7 @@ import { HandledErrorAlert } from "@langwatch/error-views";
 /**
  * `/:project/online-evaluations/templates`: how a new online evaluation starts. The rail lists the
  * templates and Your evaluators, and a card opens one in the editor; Describe it has Langy propose
- * one; Build your own opens the empty editor. Behind release_online_evaluations_editor.
+ * one; Build your own opens the empty editor.
  * @see modules/monitor/specs/online-evaluation-templates.feature
  */
 import type { EvaluatorTemplate } from "@langwatch/evaluator-contract";

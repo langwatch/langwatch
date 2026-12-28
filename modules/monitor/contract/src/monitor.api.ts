@@ -104,8 +104,8 @@ export interface MonitorApi {
   /** One monitor. Throws `MonitorNotFoundError` when the project has none. */
   getById(input: MonitorIdInput): Promise<MonitorWithEvaluator>;
   /**
-   * Every monitor as a reader of the project sees it: the query fields only where the project has
-   * release_online_evaluations_editor, and always the stored level (ADR-235 decision 5).
+   * Every monitor as a reader of the project sees it: every query field, null where unset, and
+   * the stored level (ADR-235 decision 5).
    */
   listForReaders(input: { projectId: string }): Promise<MonitorWithEvaluator[]>;
   /** {@link getById} as a reader sees it, the same way. */
@@ -120,7 +120,7 @@ export interface MonitorApi {
   rewriteQuery(input: MonitorRewriteQueryInput): Promise<MonitorQueryRewrite>;
   /** A draft query's match plan, or the issues that keep it from being saved (ADR-235). */
   describeQuery(input: MonitorDescribeQueryInput): Promise<MonitorQueryDescription>;
-  /** The query and end rule a new online evaluation starts with, and whether it can carry them. */
+  /** The query and end rule a new online evaluation starts with. */
   getQueryDefaults(input: {
     projectId: string;
     level: MonitorLevelInput;
@@ -130,7 +130,6 @@ export interface MonitorApi {
   /**
    * Turns evaluator templates on, an evaluator and an online evaluation each, after checking
    * every one can be made (ADR-265).
-   * @throws MonitorTemplatesNotEnabledError without release_online_evaluations_editor.
    * @throws MonitorTemplateNeedsSpanError when a template naming a span is sent without one.
    */
   applyTemplates(input: MonitorApplyTemplatesInput): Promise<MonitorAppliedTemplates>;

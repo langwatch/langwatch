@@ -1,7 +1,6 @@
 /**
  * @vitest-environment node
- * The online evaluation query over `/api/monitors`: what a refusal carries and what a reader
- * without release_online_evaluations_editor sees.
+ * The online evaluation query over `/api/monitors`: what a refusal carries and what a reader sees.
  */
 import type { AnalyticsApi } from "@langwatch/analytics-contract";
 import type { MonitorWithEvaluator } from "@langwatch/monitor-contract";
@@ -73,7 +72,7 @@ describe("the online evaluation query over REST", () => {
   describe("when a create sends a query that does not parse", () => {
     /** @scenario "A statement that does not parse is refused with every issue" */
     it("answers 422 validation_error listing the query issue", async () => {
-      const api = mountMonitorRest({ onlineEvaluationsEditor: true, analytics: UNPARSEABLE });
+      const api = mountMonitorRest({ analytics: UNPARSEABLE });
 
       const response = await api.post("/api/monitors", {
         ...create,
@@ -94,7 +93,7 @@ describe("the online evaluation query over REST", () => {
   describe("when a create sends a daily cap of zero", () => {
     /** @scenario "A daily cap of zero is refused" */
     it("answers 422 validation_error before the application is touched", async () => {
-      const api = mountMonitorRest({ onlineEvaluationsEditor: true, analytics: UNPARSEABLE });
+      const api = mountMonitorRest({ analytics: UNPARSEABLE });
 
       const response = await api.post("/api/monitors", { ...create, dailyCapUsd: 0 });
 
@@ -108,7 +107,7 @@ describe("the online evaluation query over REST", () => {
   describe("when a batch create sends a schedule with every field out of range", () => {
     /** @scenario "A schedule must be a five-field cron with every field in range" */
     it("answers 422 validation_error on the schedule, with a query analytics accepts", async () => {
-      const api = mountMonitorRest({ onlineEvaluationsEditor: true, analytics: ACCEPTING });
+      const api = mountMonitorRest({ analytics: ACCEPTING });
 
       const response = await api.post("/api/monitors", {
         ...create,
@@ -125,33 +124,9 @@ describe("the online evaluation query over REST", () => {
     });
   });
 
-  describe("when the project does not have release_online_evaluations_editor", () => {
-    /** @scenario "Without the flag the REST API answers monitors as before" */
-    /** @scenario "Without the flag the REST read still answers cappedUntil" */
-    it("answers each monitor without the query fields and with its stored level", async () => {
-      const api = mountMonitorRest({
-        seed: [{ ...seeded, cappedUntil: new Date("2026-12-14T00:00:00.000Z") }],
-      });
-
-      const listed: Record<string, unknown>[] = await (await api.get("/api/monitors")).json();
-      const single: Record<string, unknown> = await (
-        await api.get("/api/monitors/monitor-1")
-      ).json();
-
-      for (const monitor of [listed[0], single]) {
-        expect(monitor).toMatchObject({
-          id: "monitor-1",
-          level: "thread",
-          cappedUntil: "2026-12-14T00:00:00.000Z",
-        });
-        for (const field of ["query", "endRule", "schedule", "dailyCapUsd", "matchPlan"]) {
-          expect(monitor).not.toHaveProperty(field);
-        }
-      }
-    });
-
-    it("answers them with the query fields once the project has it", async () => {
-      const api = mountMonitorRest({ seed: [seeded], onlineEvaluationsEditor: true });
+  describe("when a monitor with a query is read", () => {
+    it("answers it with its query fields", async () => {
+      const api = mountMonitorRest({ seed: [seeded] });
 
       const listed: Record<string, unknown>[] = await (await api.get("/api/monitors")).json();
 
@@ -159,17 +134,14 @@ describe("the online evaluation query over REST", () => {
     });
 
     /** @scenario "The link of a monitor with a query opens its own page" */
-    it("links to the page of a monitor with a query, and to the drawer without the fields", async () => {
-      const linkOf = async (onlineEvaluationsEditor: boolean) => {
-        const api = mountMonitorRest({ seed: [seeded], onlineEvaluationsEditor });
-        const monitor = (await (await api.get("/api/monitors/monitor-1")).json()) as {
-          platformUrl: string;
-        };
-        return monitor.platformUrl;
-      };
+    it("links to the monitor's page", async () => {
+      const api = mountMonitorRest({ seed: [seeded] });
 
-      expect(await linkOf(true)).toMatch(/\/online-evaluations\/monitor-1$/);
-      expect(await linkOf(false)).toContain("drawer.open=onlineEvaluation");
+      const monitor: { platformUrl: string } = await (
+        await api.get("/api/monitors/monitor-1")
+      ).json();
+
+      expect(monitor.platformUrl).toMatch(/\/online-evaluations\/monitor-1$/);
     });
 
     /** @scenario "The REST read answers when a capped monitor runs again, as the tRPC read does" */
@@ -180,7 +152,7 @@ describe("the online evaluation query over REST", () => {
         slug: "web-answers-capped",
         cappedUntil: new Date("2026-12-14T00:00:00.000Z"),
       };
-      const api = mountMonitorRest({ seed: [seeded, capped], onlineEvaluationsEditor: true });
+      const api = mountMonitorRest({ seed: [seeded, capped] });
 
       const single: Record<string, unknown> = await (
         await api.get("/api/monitors/monitor-capped")

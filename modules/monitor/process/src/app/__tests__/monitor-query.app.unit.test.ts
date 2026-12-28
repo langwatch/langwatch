@@ -330,10 +330,9 @@ const SCHEDULE = { cron: "0 9 * * 1", timezone: "Europe/Amsterdam", windowDays: 
 /** An evaluator whose version runs the deterministic query engine (ADR-247). */
 const QUERY_EVALUATOR = "evaluator_query";
 
-function harness(options: { flag?: boolean } = {}) {
+function harness() {
   const repository = MemoryMonitorRepository.create({ seed: [] });
   const recoverySwitch = new FakeRecoverySwitch();
-  recoverySwitch.onlineEvaluationsEditor = options.flag ?? true;
   const app = createMonitorTestApp({
     repositories: createMonitorTestRepositories(repository),
     evaluators: new FakeMonitorEvaluators(["evaluator-1", "evaluator_copy", QUERY_EVALUATOR], {
@@ -1015,80 +1014,6 @@ describe("the online evaluation query on a monitor", () => {
           mode: "streaming",
           variables: [{ name: "trace", source: "trace_digest" }],
         },
-      });
-    });
-  });
-
-  describe("when the project does not have release_online_evaluations_editor", () => {
-    /** @scenario "Without the flag the query fields are neither read nor written" */
-    it("hides stored fields and refuses writes that send them", async () => {
-      const { app, recoverySwitch } = harness();
-      const monitor = await app.create({
-        ...created,
-        level: "thread",
-        query: ON_WEB_CONVERSATIONS,
-      });
-      recoverySwitch.onlineEvaluationsEditor = false;
-
-      const [read] = await app.listForReaders({ projectId: "project-1" });
-      expect(read?.level).toBe("thread");
-      expect(read).not.toHaveProperty("query");
-      expect(read).not.toHaveProperty("matchPlan");
-      await expect(
-        app.getForReaders({ id: monitor.id, projectId: "project-1" }),
-      ).resolves.not.toHaveProperty("query");
-      await expect(refusalOf(app.create({ ...created, query: ON_WEB }))).resolves.toEqual({
-        code: "validation_error",
-        issues: ["query_fields_unavailable"],
-      });
-    });
-
-    /** @scenario "A copied monitor answers as the target project reads it" */
-    it("answers a copy without the fields when the target project lacks them", async () => {
-      const { app, recoverySwitch, repository } = harness();
-      const monitor = await app.create({ ...created, query: ON_WEB });
-      recoverySwitch.onlineEvaluationsEditor = false;
-
-      const replica = await app.copy({
-        monitorId: monitor.id,
-        sourceProjectId: "project-1",
-        targetProjectId: "project-2",
-        actor: { id: "user-1" },
-      });
-
-      expect(replica).not.toHaveProperty("query");
-      const stored = await repository.findById({ id: replica.id, projectId: "project-2" });
-      expect(stored?.query).toBe(ON_WEB);
-    });
-
-    /** @scenario "Without the flag a level change leaves the stored query fields alone" */
-    it("changes the level without re-planning or refusing on the stored fields", async () => {
-      const { app, recoverySwitch, repository } = harness();
-      const endRule = { onEndedAttribute: true, alsoEndsWhen: null, quietMinutes: null };
-      const monitor = await app.create({
-        ...created,
-        level: "conversation",
-        query: ON_WEB_CONVERSATIONS,
-        endRule,
-      });
-      recoverySwitch.onlineEvaluationsEditor = false;
-
-      await app.patch({ id: monitor.id, projectId: "project-1", changes: { level: "trace" } });
-
-      const stored = await repository.findById({ id: monitor.id, projectId: "project-1" });
-      expect(stored).toMatchObject({
-        level: "trace",
-        query: ON_WEB_CONVERSATIONS,
-        endRule,
-        matchPlan: monitor.matchPlan,
-      });
-    });
-
-    it("still saves a monitor that sends none of them", async () => {
-      const { app } = harness({ flag: false });
-
-      await expect(app.create({ ...created, level: "thread" })).resolves.toMatchObject({
-        level: "thread",
       });
     });
   });

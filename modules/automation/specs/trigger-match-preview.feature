@@ -7,9 +7,6 @@ Feature: The statement editor previews what an automation matches, before it is 
   Results of evaluations land on a trace, so an evaluations query lists the traces its results are
   on, conversations included (the last trace of each).
 
-  Background:
-    Given release_online_evaluations_editor is on for the project
-
   Rule: The server answers which recent traces the query matches, as the member
 
     @unit

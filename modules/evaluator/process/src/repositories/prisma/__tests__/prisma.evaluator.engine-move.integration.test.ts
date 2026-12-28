@@ -6,7 +6,6 @@
 import { randomUUID } from "node:crypto";
 
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
-import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import { createLogger } from "@langwatch/observability";
 import {
@@ -54,7 +53,6 @@ describe.skipIf(!databaseUrl)("Feature: The upgrade moves evaluators onto engine
       }),
       models: createApiFixture<ModelProviderApi>({}),
       projects: createApiFixture<ProjectApi>({}),
-      flags: createApiFixture<FeatureFlagApi>({}),
       isSaas: false,
     });
     await prisma.organization.create({

@@ -7,7 +7,6 @@ import {
 /** @see modules/evaluation/specs/online-evaluation-batch-level.feature */
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { ExecuteEvaluationCommandData } from "@langwatch/evaluation-contract";
-import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { ValidationError } from "@langwatch/handled-error";
 import type { MonitorApi, MonitorMatchPlan } from "@langwatch/monitor-contract";
 import type * as observabilityModule from "@langwatch/observability";
@@ -27,7 +26,6 @@ import {
   BATCH_STALE_REASON,
   BATCH_UNEXPLAINED_REASON,
 } from "../../../../rules/evaluation-batch.rules.ts";
-import { EvaluationEditorFlagService } from "../../../execution/services/evaluation-editor-flag.service.ts";
 import { EvaluationBatchRunService } from "../evaluation-batch-run.service.ts";
 
 /** The application's logger with its filter, at the level production writes. */
@@ -96,7 +94,6 @@ describe("a batch window's run", () => {
   let passes: LangWatchQLPass[];
   let passInputs: LangWatchQLPassInput[];
   let matching: string[];
-  let flag: boolean;
   /** Whether anybody in the project's organization stands; an Error fails the read. */
   let stands: boolean | Error;
   let organizationReads: number;
@@ -171,10 +168,6 @@ describe("a batch window's run", () => {
     let pagesSent = 0;
     return EvaluationBatchRunService.create({
       windows,
-      flag: EvaluationEditorFlagService.create({
-        flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => flag }),
-        projects,
-      }),
       monitors: createApiFixture<MonitorApi>({ findById: async () => monitor ?? undefined }),
       projects,
       authz: createApiFixture<AuthzApi>({
@@ -216,7 +209,6 @@ describe("a batch window's run", () => {
     passes = [];
     passInputs = [];
     matching = traceIds(3);
-    flag = true;
     stands = true;
     organizationReads = 0;
     monitor = monitorOf();
@@ -513,16 +505,6 @@ describe("a batch window's run", () => {
     expect(await recorded()).toEqual([]);
   });
 
-  /** @scenario "Without the flag a batch evaluation runs no window" */
-  it("runs no window with the editor flag off", async () => {
-    flag = false;
-
-    await run();
-
-    expect(passes).toEqual([]);
-    expect(await recorded()).toEqual([]);
-  });
-
   /** @scenario "A suspended organization's batch evaluations judge no window" */
   it("judges no window while nobody in the organization stands, and the due one after", async () => {
     stands = false;
@@ -552,7 +534,7 @@ describe("a batch window's run", () => {
     expect(await recorded()).toEqual([]);
   });
 
-  it("looks the project's organization up once for the flag and the standing", async () => {
+  it("looks the project's organization up once for the standing", async () => {
     await run();
 
     expect(sent).toHaveLength(3);

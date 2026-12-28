@@ -142,7 +142,6 @@ export function setUpChecks({
 } = {}) {
   const state = {
     now: NOW,
-    flag: true,
     judgeDefault: STRONG as string | undefined,
     generalDefault: SMALL as string | undefined,
     canSeeCosts: true,
@@ -264,7 +263,6 @@ export function setUpChecks({
   const daily = EvaluationDailyCheckService.create({
     checks,
     monitors,
-    flag: { isOn: async () => state.flag },
     rejudge,
     traces,
     runs: {
@@ -279,7 +277,6 @@ export function setUpChecks({
     plan,
     monitors,
     traces,
-    editorFlag: { isOnStrictly: async () => state.flag },
     now,
   });
   const switchOn = () => checks.switchRejudgeOn(KEY);

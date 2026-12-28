@@ -143,7 +143,6 @@ const host = () =>
   fakeGatewayHost({
     permissions: ["gatewayGuardrails:manage"],
     project: PROJECT,
-    guardrailsNameEvaluators: true,
   });
 
 async function openDrawer(guardrailId?: string) {

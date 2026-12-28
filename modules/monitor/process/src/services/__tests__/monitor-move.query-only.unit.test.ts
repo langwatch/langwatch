@@ -6,7 +6,7 @@
 import { MONITOR_MOVED_QUERY, QUERY_ONLY_PRECONDITION } from "@langwatch/monitor-contract";
 import { describe, expect, it } from "vitest";
 
-import { JUDGE, PROJECT, monitorRow, harness, itemOf } from "./monitor-move.fixture.ts";
+import { JUDGE, monitorRow, harness, itemOf } from "./monitor-move.fixture.ts";
 
 const EDITOR_QUERY = "SELECT TraceId\nFROM traces\nWHERE Model = 'gpt-6-luna'";
 const REAL_PRECONDITIONS = [{ field: "traces.origin", rule: "is", value: "application" }];
@@ -83,21 +83,6 @@ describe("MonitorMoveService", () => {
 
       expect((await stored("monitor-editor"))?.preconditions).toEqual([]);
       expect(itemOf(report.items, "monitor-editor")?.query.notes).toEqual(["query_only_marked"]);
-    });
-
-    /** @scenario "The move marks an editor-saved query that predates the query-only precondition" */
-    it("marks it on a Cloud project held for its editor flag", async () => {
-      const { stored, move } = await harness({
-        seed: rows(),
-        evaluators: { judge: JUDGE },
-        isSaas: true,
-        editor: false,
-      });
-
-      const report = await move();
-
-      expect(report.held).toEqual([{ projectId: PROJECT, reason: "editor_flag_off" }]);
-      expect((await stored("monitor-editor"))?.preconditions).toEqual([QUERY_ONLY_PRECONDITION]);
     });
   });
 });

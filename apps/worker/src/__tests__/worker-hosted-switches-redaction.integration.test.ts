@@ -48,8 +48,6 @@ const live = { skip: !liveStoresConfigured, timeout: 400_000 };
 const USER_ID = "user-hosted-switches";
 /** Routes an organization's checks to the PII model, which LangWatch then pays for. */
 const PII_MODEL_FLAGS = ["release_pii_redaction_model_enabled", "release_pii_redaction_model_free"];
-/** Lets a gateway guardrail name its evaluator without an online evaluation. */
-const GUARDRAIL_FLAGS = ["release_online_evaluations_editor"];
 /** Every rule that asks who pays: for PII checks, for Strict and for LangWatch model calls. */
 const PAYER_FLAGS = ["release_pii_checks_need_payer", STRICT_CREDITS_FLAG, MODEL_CREDITS_FLAG];
 
@@ -68,7 +66,7 @@ type Kind = (typeof KINDS)[number];
 
 const FLAGS_OF: Readonly<Record<Kind, readonly string[]>> = {
   detector: [],
-  model: [...PII_MODEL_FLAGS, ...GUARDRAIL_FLAGS],
+  model: PII_MODEL_FLAGS,
   first: [],
   firstOnModel: PII_MODEL_FLAGS,
   payer: ["release_pii_redaction_model_enabled", ...PAYER_FLAGS],

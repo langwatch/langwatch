@@ -9,8 +9,6 @@ import {
   judgeExamplesOf,
   type JudgeExample,
 } from "@langwatch/evaluator-contract";
-import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
-import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
 import { createEvaluatorTestApp } from "./evaluator.fixture.ts";
@@ -57,20 +55,14 @@ const annotationOf = ({ annotationId, expected, note }: JudgeExample) =>
 async function judgeHolding({
   examples = [],
   config = boolean(),
-  editorFlag = true,
   corrections = [],
-  isOn = () => editorFlag,
 }: {
   examples?: JudgeExample[];
   config?: Record<string, unknown>;
-  editorFlag?: boolean;
   /** The corrections as they are now, which a save reads again. */
   corrections?: Annotation[];
-  /** What each read of the editor's flag answers. */
-  isOn?: () => boolean;
 } = {}) {
   const { app } = createEvaluatorTestApp({
-    flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => isOn() }),
     corrections: {
       getById: async ({ id }) => {
         const found = corrections.find((correction) => correction.id === id);
@@ -195,15 +187,6 @@ describe("Feature: A judge learns from the results people corrected", () => {
         expect(await latestOf(app, "evaluator_second")).toEqual({ examples: held, version: 3 });
         expect(await latestOf(app, "evaluator_without")).toEqual({ examples: [], version: 1 });
       });
-
-      /** @scenario An example follows its changed correction */
-      it("changes nothing while online evaluations are off", async () => {
-        const app = await judgeHolding({ editorFlag: false });
-
-        await follow(app);
-
-        expect(await latestOf(app)).toEqual({ examples: [], version: 1 });
-      });
     });
 
     describe("when it already holds as many as it can", () => {
@@ -294,24 +277,6 @@ describe("Feature: A judge learns from the results people corrected", () => {
         await save({ app, add: [own] });
 
         expect(await idsHeldBy(app)).toEqual(["annotation-1", "annotation-2"]);
-      });
-
-      /** @scenario A save whose examples cannot be kept is refused whole */
-      it("refuses a removal the engine it writes would not record", async () => {
-        const reads: boolean[] = [];
-        const app = await judgeHolding({
-          examples: [example()],
-          isOn: () => reads.shift() ?? true,
-        });
-
-        reads.push(true, false);
-        await expect(save({ app, remove: ["annotation-1"] })).rejects.toMatchObject({
-          code: "evaluator_examples_unavailable",
-        });
-
-        const { versions } = await app.listVersions({ projectId, evaluatorId });
-        expect(versions[0]?.config).toMatchObject({ settings: { prompt: PROMPT } });
-        expect(await idsHeldBy(app)).toEqual(["annotation-1"]);
       });
 
       /** @scenario A save adds an example as its correction is by then */
@@ -566,24 +531,6 @@ describe("Feature: A judge learns from the results people corrected", () => {
       await saveConfig(app, scoring({ min: 1, max: 10 }));
 
       expect(await idsHeldBy(app)).toEqual(["top"]);
-    });
-  });
-
-  describe("given a project with online evaluations off", () => {
-    /** @scenario A project with online evaluations off takes no examples */
-    it("refuses the example", async () => {
-      const app = await judgeHolding({ editorFlag: false });
-      const save = {
-        id: evaluatorId,
-        projectId,
-        data: { config: boolean() },
-        examples: { add: [example()], remove: [] },
-        caller: ada,
-      };
-
-      for (const refused of [add(app, example()), app.update(save)]) {
-        await expect(refused).rejects.toMatchObject({ code: "evaluator_examples_unavailable" });
-      }
     });
   });
 });

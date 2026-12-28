@@ -71,14 +71,6 @@ describe("Feature: The corrections an evaluator's editor picks examples from", (
         hasMore: false,
       });
     });
-
-    it("refuses while online evaluations are off", async () => {
-      const { correctionLists } = setUpReviews({ runs, editorOn: false });
-
-      await expect(correctionLists.getCorrections(ASKED, ANN)).rejects.toMatchObject({
-        code: "online_evaluations_editor_not_enabled",
-      });
-    });
   });
 
   describe("given more corrections than are listed", () => {

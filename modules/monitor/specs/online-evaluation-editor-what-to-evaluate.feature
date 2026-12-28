@@ -1,5 +1,5 @@
 Feature: What to evaluate in the online evaluation editor
-  Behind release_online_evaluations_editor the online evaluations page opens a new editor at
+  The online evaluations page opens an editor at
   /:project/online-evaluations/new. Its "What to evaluate" section shows one LangWatchQL
   statement three ways: Simple (one sentence of tokens), Variables (filters and variables
   as rows) and Query (the statement itself). Every view edits the same statement. Each edit is
@@ -8,26 +8,15 @@ Feature: What to evaluate in the online evaluation editor
   one "Custom condition" token. Under the section the cost strip shows matched traces, model
   calls and cost a day from evaluations.estimateOnlineEvaluationCost (ADR-243). ADR-235.
 
-  Background:
-    Given a project with release_online_evaluations_editor on
-
   @integration
-  Scenario: The online evaluations page opens the new editor
+  Scenario: The online evaluations page opens the editor's templates
     When a member who manages evaluations opens the online evaluations page
-    Then "New online evaluation" opens /<project>/online-evaluations/templates instead of the drawer
-    And the page offers no "More evaluation types" button that opens the old drawer
+    Then "New online evaluation" opens /<project>/online-evaluations/templates, and no drawer opens
 
   @integration
-  Scenario: With the editor on, every evaluation opens in the editor
+  Scenario: Every evaluation opens in the editor
     When a member edits a trace-level evaluation whose judge the editor can write, a conversation-level one without a query, one with a workflow evaluator, one with a specialised model or a trace-level one set up before queries
     Then each opens /<project>/online-evaluations/<id>/edit, and no drawer opens
-
-  @integration
-  Scenario: Without the flag the page offers only the drawer
-    Given release_online_evaluations_editor is off for the project
-    When a member opens the online evaluations page
-    Then the header offers no new editor
-    And the editor address is not found, because its screen declares the flag
 
   @integration
   Scenario: A new evaluation starts from a statement that reads the input and the output
@@ -76,7 +65,6 @@ Feature: What to evaluate in the online evaluation editor
   @integration
   Scenario: Add variable offers every field the project's traces carry
     Given the project's recent traces carry the metadata key "customer_tier" and the span "get_order"
-    And the project runs the one-minute micro-batch
     When the member opens Add variable in the Variables tab
     Then the field picker offers the trace's fields, Metadata and Spans, as the dataset mapping does
     When the member picks Metadata, then customer_tier
@@ -98,10 +86,10 @@ Feature: What to evaluate in the online evaluation editor
     Then no Show query switch shows, since the Query tab already edits the statement
 
   @integration
-  Scenario: A condition the field's form cannot write shows its SQL instead of a form
+  Scenario: A condition the field's form cannot write opens as its SQL
     When the statement holds "TotalCost = 0", an operator the Cost form does not offer
     Then Simple names it by its kind, "Trace condition"
-    And opening it shows the condition's SQL, not a form showing another operator
+    And opening it shows the condition's SQL in an editable box, not another operator
 
   @integration
   Scenario: A query the words cannot show in full opens in Query with Simple closed
@@ -294,7 +282,7 @@ Feature: What to evaluate in the online evaluation editor
     And Simple shows it as "Conversation ended"
 
   @integration
-  Scenario: The form offers Tool called and Conversation ended wherever the editor is on
+  Scenario: The form offers Tool called and Conversation ended
     When the member opens the condition form
     Then "Tool called" and "Conversation ended" are among its fields
 
@@ -315,7 +303,7 @@ Feature: What to evaluate in the online evaluation editor
     And Simple reads "the tools called"
 
   @integration
-  Scenario: The variable menu offers Tools called wherever the editor is on
+  Scenario: The variable menu offers Tools called
     When the member opens the variable menu
     Then "Tools called" is among its sources
 

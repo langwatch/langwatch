@@ -1,6 +1,6 @@
 /**
  * `/:project/online-evaluations/:monitorId`: one online evaluation's details page, opened on its
- * Results tab over the window the viewer picks. Behind release_online_evaluations_editor.
+ * Results tab over the window the viewer picks.
  * Spec: modules/monitor/specs/online-evaluation-results-screens.feature.
  */
 
@@ -22,7 +22,7 @@ import { Switch } from "@langwatch/design-system/switch";
 import { HandledErrorAlert } from "@langwatch/error-views";
 import { monitorQueryLevelOf, monitorScheduleSchema } from "@langwatch/monitor-contract";
 import { nowEpochMs, toEpochMs } from "@langwatch/time";
-import { Activity, CheckSquare, SearchX } from "lucide-react";
+import { CheckSquare, SearchX } from "lucide-react";
 import { type ComponentProps, type ReactNode, useState } from "react";
 import { LuPencil } from "react-icons/lu";
 
@@ -36,9 +36,11 @@ import { useOnlineEvaluationResults } from "../../behavior/use-online-evaluation
 import { useOnlineEvaluationTopics } from "../../behavior/use-online-evaluation-topics.ts";
 import { usePiiStatusTerms } from "../../behavior/use-pii-check-terms.ts";
 import { pricedSwitchOf, usePiiPriceConfirm } from "../../behavior/use-pii-price-confirm.ts";
+import { usePiiModelUnavailability } from "../../behavior/use-pii-redaction.ts";
 import { useToggleMonitor } from "../../behavior/use-toggle-monitor.ts";
 import { type AutoPausedPlan, limitWordsOf } from "../../model/auto-paused-words.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
+import { isMonitorNotFound } from "../../model/monitor-not-found.ts";
 import { resultsRefreshMsOf } from "../../model/online-evaluation-backfill-words.ts";
 import { noBatchYetOf } from "../../model/online-evaluation-batch-words.ts";
 import {
@@ -65,8 +67,12 @@ import {
   topicTracesHrefOf,
   type TopicTiles,
 } from "../../model/online-evaluation-topics.ts";
-import { PII_GUARDRAIL_OFF, piiPausedTextOf, piiStatusOf } from "../../model/pii-price-words.ts";
-import { refusalOf } from "../../model/results-refusal.ts";
+import {
+  PII_GUARDRAIL_OFF,
+  piiCannotRunTextOf,
+  piiPausedTextOf,
+  piiStatusOf,
+} from "../../model/pii-price-words.ts";
 import { BackfillAction, BackfillProgress } from "../blocks/backfill.tsx";
 import { OnlineEvaluationBatchList } from "../blocks/online-evaluation-batches.tsx";
 import { OnlineEvaluationLatestResults } from "../blocks/online-evaluation-latest-results.tsx";
@@ -563,7 +569,7 @@ function ResultsLoadError({
 }: {
   results: ReturnType<typeof useOnlineEvaluationResults>["results"];
 }) {
-  if (!results.isError || refusalOf(results.error)) return null;
+  if (!results.isError || isMonitorNotFound(results.error)) return null;
   return (
     <Box data-testid="results-error">
       <HandledErrorAlert
@@ -575,7 +581,7 @@ function ResultsLoadError({
   );
 }
 
-/** What a PII guardrail that is off does, the price still to accept, or the maximum reached. */
+/** What a PII guardrail that is off does, or what stops PII detection that is on. */
 function PiiStatusLine({
   monitor,
   projectId,
@@ -591,8 +597,22 @@ function PiiStatusLine({
 }) {
   const host = useMonitorHost();
   const terms = usePiiStatusTerms({ projectId, monitors: monitor ? [monitor] : undefined });
-  const status = monitor ? piiStatusOf({ ...monitor, terms }) : null;
-  if (!monitor || !status) return null;
+  const runsPii = !!monitor?.enabled && engineBadgeOf(monitor)?.kind === "pii";
+  const unavailable = usePiiModelUnavailability({
+    projectId: projectId ?? "",
+    enabled: runsPii && !!projectId,
+  });
+  if (!monitor) return null;
+  const checks = monitor.executionMode === "AS_GUARDRAIL" ? "guardrail" : "traces";
+  if (runsPii && unavailable) {
+    return (
+      <Text textStyle="sm" color="fg.muted" data-testid="pii-cannot-run">
+        {piiCannotRunTextOf({ unavailable, checks })}
+      </Text>
+    );
+  }
+  const status = piiStatusOf({ ...monitor, terms });
+  if (!status) return null;
   if (status === "off_guardrail") {
     return (
       <Text textStyle="sm" color="fg.muted" data-testid="pii-guardrail-off">
@@ -603,7 +623,6 @@ function PiiStatusLine({
   if (status === "maximum_reached") {
     if (!terms || terms.pausedUntil === null) return null;
     const { pausedUntil } = terms;
-    const checks = monitor.executionMode === "AS_GUARDRAIL" ? "guardrail" : "traces";
     return (
       <Text textStyle="sm" color="fg.muted" data-testid="pii-maximum-reached">
         {piiPausedTextOf({ ...terms, pausedUntil, timeZone: host.timeZone(), checks })}
@@ -622,7 +641,6 @@ export default function OnlineEvaluationDetailsScreen() {
   const host = useMonitorHost();
   const { projectId, projectSlug } = host.scope();
   const monitorId = host.route().params.monitorId;
-  const editor = host.isEditorEnabled();
   const canManage = host.hasPermission("evaluations:manage");
   const canViewCost = host.hasPermission("cost:view");
   const timeZone = host.timeZone();
@@ -630,7 +648,7 @@ export default function OnlineEvaluationDetailsScreen() {
   const backfill = useOnlineEvaluationBackfill({
     projectId: projectId ?? "",
     monitorId: monitorId ?? "",
-    enabled: !!projectId && !!monitorId && editor === true,
+    enabled: !!projectId && !!monitorId,
     onStopFailed: (error) => host.failed({ error, fallbackTitle: "Couldn't stop the backfill" }),
   });
 
@@ -640,7 +658,6 @@ export default function OnlineEvaluationDetailsScreen() {
     projectId,
     monitorId,
     timeZone,
-    enabled: editor === true,
     linked: linkedWindowOf(host.route().query),
     refreshMs,
   });
@@ -649,7 +666,7 @@ export default function OnlineEvaluationDetailsScreen() {
     projectId,
     monitorId,
     timeZone,
-    enabled: editor === true && isJudgingArrivals(monitor.data),
+    enabled: isJudgingArrivals(monitor.data),
   });
 
   const toggle = useToggleMonitor({
@@ -680,18 +697,7 @@ export default function OnlineEvaluationDetailsScreen() {
   if (!projectId || !projectSlug || !monitorId) return null;
   const listHref = `/${projectSlug}/online-evaluations`;
 
-  const refusal = refusalOf(results.error) ?? refusalOf(monitor.error);
-  if (editor === false || refusal === "not_enabled") {
-    return (
-      <Refused
-        title="Results are not on for this project"
-        description="The results of an online evaluation show here once the new online evaluations editor is on for this project."
-        icon={<Activity size={24} />}
-        listHref={listHref}
-      />
-    );
-  }
-  if (refusal === "not_found") {
+  if (isMonitorNotFound(results.error) || isMonitorNotFound(monitor.error)) {
     return (
       <Refused
         title="Online evaluation not found"
@@ -793,9 +799,7 @@ export default function OnlineEvaluationDetailsScreen() {
           )}
           {tab === "results" && (
             <>
-              {(results.isLoading || editor === undefined) && (
-                <Skeleton height="320px" data-testid="results-loading" />
-              )}
+              {results.isLoading && <Skeleton height="320px" data-testid="results-loading" />}
               <ResultsLoadError results={results} />
               {results.data && (
                 <OnlineEvaluationResultsBody

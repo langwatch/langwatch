@@ -84,12 +84,6 @@ export const FAKE_PROJECT: AutomationProject = {
 export type FakeAutomationHostOptions = {
   /** The grants the viewer holds, read through the authz hierarchy rule. */
   permissions?: readonly string[];
-  /**
-   * The frontend flags that are on. `"all"` is the default, since the
-   * platform suites mocked `useFeatureFlag` to answer yes; name a list
-   * when the flag matters.
-   */
-  enabledFlags?: readonly string[] | "all";
   /** `null` means the scope has not resolved, which several surfaces gate on. */
   organization?: AutomationOrganization | null;
   team?: AutomationTeam | null;
@@ -216,12 +210,6 @@ export class FakeAutomationHost extends AutomationHost {
 
   allowsInsecureLocalUrls(): boolean {
     return this.options.allowsInsecureLocalUrls ?? false;
-  }
-
-  /** On only when named: "all" keeps the pages every older suite renders. */
-  isQueryEditorEnabled(): boolean | undefined {
-    const flags = this.options.enabledFlags;
-    return Array.isArray(flags) && flags.includes("release_online_evaluations_editor");
   }
 
   route(): AutomationRouteReading {

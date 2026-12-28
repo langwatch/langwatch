@@ -378,7 +378,6 @@ function ExactChecks({
   variables,
   issues,
   offersQueryResult,
-  isMicrobatchEnabled,
   onShowCode,
 }: {
   judge: JudgeDraft;
@@ -386,7 +385,6 @@ function ExactChecks({
   variables: readonly string[];
   issues: readonly JudgeIssue[];
   offersQueryResult: boolean;
-  isMicrobatchEnabled: boolean;
   onShowCode: (() => void) | undefined;
 }) {
   const { engine } = judge;
@@ -397,7 +395,6 @@ function ExactChecks({
         value={engine}
         onChange={(picked) => onChange(withEngine({ judge, engine: picked, variables }))}
         offersQueryResult={offersQueryResult}
-        isMicrobatchEnabled={isMicrobatchEnabled}
       />
       {engine === "query" ? (
         <QueryJudgeBody
@@ -470,7 +467,6 @@ export function HowToJudgeSection({
 }) {
   const engineError = issueOf(issues, "engine");
   const host = useMonitorHost();
-  const isMicrobatchEnabled = host.isEditorEnabled() === true;
   const [isCodeShown, setCodeShown] = useState(false);
   const showsCode = judge.engine === "code" || (isCodeShown && isExactCheck(judge.engine));
   return (
@@ -520,7 +516,6 @@ export function HowToJudgeSection({
           variables={variables}
           issues={issues}
           offersQueryResult={!standalone}
-          isMicrobatchEnabled={isMicrobatchEnabled}
           onShowCode={isCodeShown ? undefined : () => setCodeShown(true)}
         />
         {judge.engine === "pii" && (

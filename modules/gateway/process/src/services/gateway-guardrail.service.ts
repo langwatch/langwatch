@@ -329,22 +329,18 @@ export class GatewayGuardrailService {
     }
   }
 
-  /** With the editor on, a guardrail names its evaluator; before it, a monitor does. */
+  /** A new guardrail names its evaluator; one saved before that still runs its monitor's. */
   private async writeOf(input: CreateGatewayGuardrailInput): Promise<GatewayGuardrailCreateRow> {
-    if (await this.guardrailEvaluators.namesEvaluatorItself(input.projectId)) {
-      const evaluatorLabel = input.evaluatorLabel ?? null;
-      const { variables, detectsPii } = await this.guardrailEvaluators.checkedChoice({
-        projectId: input.projectId,
-        evaluatorId: input.evaluatorId,
-        label: evaluatorLabel,
-        direction: input.direction,
-        variables: input.variables,
-      });
-      if (detectsPii) await this.piiPlan.assertIncluded(input);
-      return { ...input, evaluatorLabel, variables, usesMonitor: false };
-    }
-    await this.assertEvaluatorEligible(input.evaluatorId, input.projectId);
-    return { ...input, evaluatorLabel: null, variables: null, usesMonitor: true };
+    const evaluatorLabel = input.evaluatorLabel ?? null;
+    const { variables, detectsPii } = await this.guardrailEvaluators.checkedChoice({
+      projectId: input.projectId,
+      evaluatorId: input.evaluatorId,
+      label: evaluatorLabel,
+      direction: input.direction,
+      variables: input.variables,
+    });
+    if (detectsPii) await this.piiPlan.assertIncluded(input);
+    return { ...input, evaluatorLabel, variables, usesMonitor: false };
   }
 
   /** What names the evaluator is fixed when the guardrail is made; an edit never moves it. */

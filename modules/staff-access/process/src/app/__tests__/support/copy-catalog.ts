@@ -292,11 +292,11 @@ export function copyCatalog() {
   };
 
   /**
-   * How the monitor module answers: whether the target holds query fields (refused as without
-   * release_online_evaluations_editor otherwise), and stored settings it cannot read.
+   * How the monitor module answers: whether it accepts a copied query, and stored settings it
+   * cannot read.
    */
   const monitorRules = {
-    queryFields: true,
+    acceptsQueries: true,
     unreadable: new Map<string, MonitorStoredQuerySetting[]>(),
   };
 
@@ -348,12 +348,12 @@ export function copyCatalog() {
       const sendsQuery = [input.query, input.endRule, input.schedule, input.dailyCapUsd].some(
         (field) => field !== undefined,
       );
-      if (sendsQuery && !monitorRules.queryFields) {
+      if (sendsQuery && !monitorRules.acceptsQueries) {
         throw new MonitorQueryInvalidError([
           {
             field: "query",
-            code: "query_fields_unavailable",
-            message: "Online evaluation queries are not available on this project yet.",
+            code: "view_unavailable",
+            message: "The query reads a view this project does not have.",
           },
         ]);
       }

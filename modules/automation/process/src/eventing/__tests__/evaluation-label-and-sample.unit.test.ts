@@ -13,7 +13,6 @@ import {
 } from "../../__tests__/fixtures/settlement.fixtures.ts";
 import {
   failingResultsPlan,
-  fixedQueryFlag,
   labelRemovalOver,
   monitorGateOver,
   recordingMicrobatchQueue,
@@ -82,7 +81,6 @@ async function land(input: {
       metrics: createApiFixture<Pick<AutomationMatchRecordMetricsSink, "countRecorded">>({
         countRecorded: () => undefined,
       }),
-      queryFlag: fixedQueryFlag(true),
       microbatchQueue: recordingMicrobatchQueue(),
     },
     { occurredAt: now },

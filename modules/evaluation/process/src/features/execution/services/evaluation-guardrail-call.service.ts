@@ -17,11 +17,9 @@ import {
   EVALUATION_THREAD_READ_MAX_BYTES,
   evaluationRenderBudget,
 } from "../../../rules/evaluation-render-budget.rules.ts";
-import type { EvaluationEditorFlagService } from "./evaluation-editor-flag.service.ts";
 import { EvaluationSpanDigestService } from "./evaluation-span-digest.service.ts";
 
 type EvaluationGuardrailCallDeps = Readonly<{
-  flag: Pick<EvaluationEditorFlagService, "isOn">;
   traces: Pick<
     TraceApi,
     | "readThreadsTraces"
@@ -45,10 +43,6 @@ export class EvaluationGuardrailCallService {
 
   private constructor(private readonly deps: EvaluationGuardrailCallDeps) {
     this.digest = EvaluationSpanDigestService.create(deps.traces);
-  }
-
-  failsClosed({ projectId }: Readonly<{ projectId: string }>): Promise<boolean> {
-    return this.deps.flag.isOn(projectId);
   }
 
   /** The thread's conversation; hidden when the key may not see all of what is read of it. */

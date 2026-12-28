@@ -1,5 +1,5 @@
 /**
- * org.online_evaluations: the editor flag per project, organization isolation, paging and the
+ * org.online_evaluations: organization isolation, paging and the
  * signed approval, on the memory repositories and on Postgres when it is configured.
  * @see modules/staff-access/specs/staff-access-functions-online-evaluations.feature
  */
@@ -11,7 +11,6 @@ import {
   ACME_PROJECT,
   closePostgres,
   connection,
-  EDITOR_FLAG,
   GLOBEX_PROJECT,
   itemsOf,
   judge,
@@ -19,7 +18,6 @@ import {
   NAME,
   postgresRepositories,
   removeTestRows,
-  SECRETS,
   worldWith,
 } from "./support/online-evaluation-fixtures.ts";
 import {
@@ -31,49 +29,6 @@ import {
 } from "./support/staff-access-world.ts";
 
 function scenarios(repositories: () => StaffAccessRepositories): void {
-  describe("given two projects with a query evaluation and the editor flag off for one", () => {
-    /** @scenario "org.online_evaluations reads the editor flag per project now" */
-    it("answers each project's flag and what decides its match", async () => {
-      const withQuery = (projectId: string) =>
-        monitor({
-          id: `${projectId}_monitor`,
-          projectId,
-          query: SECRETS.query,
-          matchPlan: judge.matchPlan,
-        });
-      const { w, call } = await worldWith({
-        repositories: repositories(),
-        projects: new Map([
-          [
-            ACME.id,
-            [
-              { id: "project_on", slug: "on" },
-              { id: "project_off", slug: "off" },
-            ],
-          ],
-        ]),
-        monitors: {
-          project_on: [withQuery("project_on")],
-          project_off: [withQuery("project_off")],
-        },
-      });
-      w.state.projectFlagsOff.add(`${EDITOR_FLAG}/project_off`);
-
-      const { output } = await call({});
-
-      expect(
-        itemsOf(output).map(({ projectId, editorFlagOn, matchedBy }) => ({
-          projectId,
-          editorFlagOn,
-          matchedBy,
-        })),
-      ).toEqual([
-        { projectId: "project_off", editorFlagOn: false, matchedBy: "preconditions" },
-        { projectId: "project_on", editorFlagOn: true, matchedBy: "query" },
-      ]);
-    });
-  });
-
   describe("given Globex has online evaluations too", () => {
     /** @scenario "org.online_evaluations reads only the approved organization" */
     it("answers ACME's alone and refuses a Globex project as not found", async () => {

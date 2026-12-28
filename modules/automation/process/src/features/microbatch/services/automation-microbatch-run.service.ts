@@ -32,7 +32,6 @@ import { isTraceSampledIn } from "../../../rules/trigger-sample.rules.ts";
 import { triggerQueryDigest } from "../../../rules/trigger-settlement.rules.ts";
 import { withAddedConditions } from "../../../rules/trigger-statement.rules.ts";
 import type { TriggerMonitorGateService } from "../../../services/trigger-monitor-gate.service.ts";
-import type { TriggerQueryFlag } from "../../../services/trigger-query-flag.service.ts";
 import type { AutomationQueryRefusals } from "../../query-refusal/services/automation-query-refusal-late.service.ts";
 import type { AutomationTriggerMatchRecorder } from "../../settlement/services/automation-trigger-match-dispatcher.service.ts";
 
@@ -57,7 +56,6 @@ type AutomationMicrobatchRunDeps = Readonly<{
   triggers: Pick<AutomationTraceTriggerCatalogueRepository, "findActiveTraceTriggersForProject">;
   /** Leaves out a trigger whose evaluation is gone, until the deleted fact deletes it. */
   monitorGate: Pick<TriggerMonitorGateService, "findWithLiveSubject">;
-  queryFlag: TriggerQueryFlag;
   analytics: Pick<
     AnalyticsApi,
     | "resolveApiKeyRunCaller"
@@ -105,24 +103,21 @@ export class AutomationMicrobatchRunService {
   async runProject({ projectId, tickAt }: { projectId: string; tickAt: number }): Promise<void> {
     const startedAt = this.now();
     const times = { startedAt, tickAt, retryAt: triggerMicrobatchRetryAt({ tickAt, startedAt }) };
-    // Off and unreadable look alike, so neither clears the queues: they expire with the queue TTL.
-    if (await this.deps.queryFlag.isOn(projectId)) {
-      const triggers = await this.microbatchTriggers(projectId);
-      let caller: Promise<LangWatchQLRunCaller> | undefined;
-      const callerOf = () => (caller ??= this.callerOf(projectId));
-      try {
-        for (const subject of TRIGGER_QUERY_SUBJECTS) {
-          const own = triggers.filter(({ plan }) => plan.subject === subject);
-          if (own.length === 0) await this.deps.queue.clear({ projectId, subject });
-          else await this.drain({ projectId, subject, triggers: own, ...times, callerOf });
-        }
-      } catch (error) {
-        if (!(error instanceof TriggerMicrobatchHaltedError)) throw error;
-        logger.warn(
-          { projectId, error },
-          "The project's trigger micro-batch stopped before it could read; its ids stay due",
-        );
+    const triggers = await this.microbatchTriggers(projectId);
+    let caller: Promise<LangWatchQLRunCaller> | undefined;
+    const callerOf = () => (caller ??= this.callerOf(projectId));
+    try {
+      for (const subject of TRIGGER_QUERY_SUBJECTS) {
+        const own = triggers.filter(({ plan }) => plan.subject === subject);
+        if (own.length === 0) await this.deps.queue.clear({ projectId, subject });
+        else await this.drain({ projectId, subject, triggers: own, ...times, callerOf });
       }
+    } catch (error) {
+      if (!(error instanceof TriggerMicrobatchHaltedError)) throw error;
+      logger.warn(
+        { projectId, error },
+        "The project's trigger micro-batch stopped before it could read; its ids stay due",
+      );
     }
     await this.deps.queue.settleProject({ projectId, now: this.now() });
   }
@@ -133,7 +128,7 @@ export class AutomationMicrobatchRunService {
       triggers: await this.deps.triggers.findActiveTraceTriggersForProject(projectId),
     });
     return triggers.flatMap((trigger) => {
-      const path = triggerMatchPathFor({ trigger, queryFlagOn: true });
+      const path = triggerMatchPathFor(trigger);
       if (path.kind !== "microbatch" || !trigger.query) return [];
       return [{ trigger, query: trigger.query, plan: path.plan }];
     });

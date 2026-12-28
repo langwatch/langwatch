@@ -21,7 +21,6 @@ import {
   backfillEvaluationId,
   findBackfillDay,
 } from "../../../rules/evaluation-backfill.rules.ts";
-import type { EvaluationEditorFlagService } from "../../execution/services/evaluation-editor-flag.service.ts";
 import type {
   BackfillMatch,
   BackfillReads,
@@ -36,7 +35,6 @@ type BackfillEnd = Omit<Extract<BackfillStep, { kind: "end" }>, "kind">;
 
 type EvaluationBackfillRunDeps = Readonly<{
   backfills: Pick<EvaluationBackfillRepository, "find" | "advance" | "end">;
-  flag: Pick<EvaluationEditorFlagService, "isOnStrictly">;
   monitors: Pick<MonitorApi, "findById">;
   traces: Pick<TraceApi, "listTraceCandidates">;
   pages: Pick<EvaluationBackfillPageService, "openReads" | "check" | "matchesOf">;
@@ -122,7 +120,6 @@ export class EvaluationBackfillRunService {
     });
     if (!monitor) return gone("removed");
     if (!monitor.enabled) return gone("off");
-    if (!(await this.deps.flag.isOnStrictly(row.projectId))) return gone("not_enabled");
     const isSame =
       monitor.updatedAt.getTime() === row.monitorRevisionMs &&
       (monitor.evaluator?.version ?? null) === row.evaluatorVersion;

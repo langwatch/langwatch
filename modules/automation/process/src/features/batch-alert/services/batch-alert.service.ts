@@ -1,5 +1,4 @@
 import {
-  BatchAlertFlagUnreadableError,
   BatchAlertNotDeliveredError,
   batchAlertMetricLabel,
   batchAlertShownValues,
@@ -24,11 +23,9 @@ import {
 import type { AutomationLogger } from "../../../services/automation.service.ts";
 import type { TriggerLatestEvaluationService } from "../../../services/trigger-latest-evaluation.service.ts";
 import type { TriggerMonitorGateService } from "../../../services/trigger-monitor-gate.service.ts";
-import type { TriggerQueryFlag } from "../../../services/trigger-query-flag.service.ts";
 import type { ValueAlertDeliveryService } from "../../value-alert/services/value-alert-delivery.service.ts";
 
 export type BatchAlertDeps = Readonly<{
-  flag: TriggerQueryFlag;
   triggers: Pick<TriggerRepository, "findActiveForProject" | "findById" | "updateLastRunAt">;
   monitorGate: Pick<TriggerMonitorGateService, "classify">;
   incidents: Pick<ValueAlertIncidentRepository, "findOpen" | "findLastResolvedId" | "markResolved">;
@@ -54,9 +51,6 @@ export class BatchAlertService {
 
   async handleWindowSettled(window: Window): Promise<void> {
     const { projectId, monitorId } = window;
-    const flag = await this.deps.flag.readState(projectId);
-    if (flag === "unreadable") throw new BatchAlertFlagUnreadableError(projectId);
-    if (flag === "off") return;
     const following = (await this.deps.triggers.findActiveForProject(projectId)).filter(
       (trigger) => trigger.monitorId === monitorId && readBatchRule(trigger).isBatch,
     );

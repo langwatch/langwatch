@@ -26,13 +26,7 @@ const PROJECT_ID = "project-1";
 const PII_TYPE = "presidio/pii_detection";
 const SWITCHED_OFF = { status: "skipped", passed: true };
 
-async function piiGuardrail({
-  failsClosed,
-  evaluatorType = PII_TYPE,
-}: {
-  failsClosed: boolean;
-  evaluatorType?: string;
-}) {
+async function piiGuardrail({ evaluatorType = PII_TYPE }: { evaluatorType?: string }) {
   const evaluators = evaluatorOverMemory({});
   const evaluator = await evaluators.create({
     id: "evaluator_saved",
@@ -83,7 +77,6 @@ async function piiGuardrail({
     app: () =>
       createApiFixture<EvaluationApi>({
         ...lateEvaluateCallsOverMemory(),
-        guardrailCallsFailClosed: async () => failsClosed,
         findMonitorBySlug: (input) => lookup.findMonitorBySlug(input),
         isPiiGuardrailSwitchedOff: (input) => lookup.isPiiGuardrailSwitchedOff(input),
         resolveSavedEvaluator: (input) => savedEvaluators.resolveForExecution(input),
@@ -117,13 +110,10 @@ async function piiGuardrail({
   return { call, guard, ran, isSwitchedOff, byEvaluator: `evaluators/${evaluator.id}` };
 }
 
-describe.each([
-  { flag: "on", failsClosed: true },
-  { flag: "off", failsClosed: false },
-])("given a PII guardrail with the editor flag $flag", ({ failsClosed }) => {
+describe("given a PII guardrail", () => {
   /** @scenario "A switched-off PII guardrail lets text through" */
   it("passes any text, empty included, and runs nothing once it is off", async () => {
-    const { call, guard, ran, byEvaluator } = await piiGuardrail({ failsClosed });
+    const { call, guard, ran, byEvaluator } = await piiGuardrail({});
     const guardrail = await guard({ name: "Personal data", enabled: false });
     await guard({ name: "Online evaluation", enabled: true, executionMode: "ON_MESSAGE" });
 
@@ -136,7 +126,7 @@ describe.each([
 
   /** @scenario "A PII evaluator with a guardrail still on runs" */
   it("runs while one of its guardrails is on, or it has none", async () => {
-    const { call, guard, ran, byEvaluator } = await piiGuardrail({ failsClosed });
+    const { call, guard, ran, byEvaluator } = await piiGuardrail({});
 
     expect(await call(byEvaluator)).toMatchObject({ passed: false });
     await guard({ name: "Off", enabled: false });
@@ -149,7 +139,7 @@ describe.each([
   /** @scenario "Another evaluator called by its slug ignores its switched-off guardrails" */
   it("still runs an evaluator that is not PII detection", async () => {
     const evaluatorType = "langwatch/api_keys_and_secrets_detection";
-    const { call, guard, ran, byEvaluator } = await piiGuardrail({ failsClosed, evaluatorType });
+    const { call, guard, ran, byEvaluator } = await piiGuardrail({ evaluatorType });
     await guard({ name: "Secrets", enabled: false });
 
     await call(byEvaluator);
@@ -164,7 +154,7 @@ describe("given a switched-off guardrail whose evaluator changed since", () => {
     { now: "langevals/llm_boolean", stored: PII_TYPE, letsThrough: false },
     { now: PII_TYPE, stored: "langevals/llm_boolean", letsThrough: true },
   ])("answers $letsThrough for $now stored as $stored", async ({ now, stored, letsThrough }) => {
-    const { guard, isSwitchedOff } = await piiGuardrail({ failsClosed: true, evaluatorType: now });
+    const { guard, isSwitchedOff } = await piiGuardrail({ evaluatorType: now });
     await guard({ name: "Changed", enabled: false, checkType: stored });
 
     expect(await isSwitchedOff()).toBe(letsThrough);

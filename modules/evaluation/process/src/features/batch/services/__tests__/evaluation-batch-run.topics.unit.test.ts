@@ -108,7 +108,6 @@ describe("a topic clustering window", () => {
     });
     return EvaluationBatchRunService.create({
       windows,
-      flag: { isOnStrictly: async () => true },
       monitors: createApiFixture<MonitorApi>({ findById: async () => monitor }),
       projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
       authz: createApiFixture<AuthzApi>({

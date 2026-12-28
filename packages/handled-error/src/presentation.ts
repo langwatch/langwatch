@@ -1447,10 +1447,6 @@ const presentations = {
     describe: () =>
       "Open the template in the editor and pick the span it reads, then save it from there.",
   },
-  monitor_templates_not_enabled: {
-    title: "Templates aren't available here",
-    describe: () => "Online evaluation templates aren't turned on for this project yet.",
-  },
   evaluator_not_found: { title: "Evaluator not found" },
   evaluator_example_correction_gone: {
     title: "The correction behind an example was deleted",
@@ -1473,10 +1469,6 @@ const presentations = {
   evaluator_template_not_found: {
     title: "That evaluator template doesn't exist",
     describe: () => "Pick a template from the gallery, then try again.",
-  },
-  evaluator_templates_not_enabled: {
-    title: "Describing an evaluation isn't available here",
-    describe: () => "Proposing an online evaluation isn't turned on for this project yet.",
   },
   evaluator_deployed_label_protected: {
     title: "This evaluator is deployed",
@@ -3772,19 +3764,10 @@ const presentations = {
     describe: (error) =>
       `A batch finishes after ${num(error, "required", 20)} reviews. ${num(error, "remaining", 0)} left.`,
   },
-  online_evaluation_test_unavailable: {
-    title: "Testing is not available yet",
-    describe: () =>
-      "Testing an online evaluation before saving it is not available for this project yet.",
-  },
   one_password_unavailable: {
     title: "Secrets are unavailable",
     describe: () =>
       "The development secrets source could not be read. Sign in to it and try again.",
-  },
-  online_evaluations_editor_not_enabled: {
-    title: "Online evaluation results aren't switched on here",
-    describe: () => "This project doesn't have the new online evaluations yet.",
   },
   staff_copy_source_invalid: {
     title: "The copy's source session is not valid",
@@ -6387,11 +6370,6 @@ const presentations = {
     describe: () =>
       "Check it against the LangWatchQL syntax the query editor uses. It was not saved, so " +
       "nothing has changed.",
-  },
-
-  trigger_query_unavailable: {
-    title: "Automations written as a query are not on for this project",
-    describe: () => "Say which traces it is about with filterQuery or filters instead.",
   },
 
   trigger_query_unsupported: {

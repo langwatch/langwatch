@@ -100,7 +100,7 @@ func (run *evaluatorRun) replaceServices(ctx context.Context) error {
 		return err
 	}
 	run.services.recorder = recorder
-	maps.Copy(run.env, map[string]string{"LANGEVALS_ENDPOINT": recorder.url, "FEATURE_FLAG_FORCE_ENABLE": "release_online_evaluations_editor"})
+	run.env["LANGEVALS_ENDPOINT"] = recorder.url
 	return run.startEngine(ctx, "head-nlpgo", run.options.HeadDir)
 }
 

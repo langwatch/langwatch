@@ -16,7 +16,6 @@ import type { TraceSummaryData } from "@langwatch/trace-contract";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
-  fixedQueryFlag,
   labelRemovalOver,
   monitorGateOver,
   recordingMicrobatchQueue,
@@ -227,7 +226,6 @@ describe("evaluation alert trigger-match subscriber redelivery", () => {
       triggerMatches: recordTriggerMatch,
       matchRecordMetrics: { countRecorded: () => undefined },
       runs: createApiFixture<EvaluationApi>(),
-      queryFlag: fixedQueryFlag(false),
       microbatchQueue: recordingMicrobatchQueue(),
     });
     const context: TriggerContext<EvaluationRunData> = {

@@ -83,29 +83,22 @@ describe("wordOrDigest", () => {
 });
 
 describe("matchedByOf", () => {
-  /** @scenario "What decides a match follows the editor flag as read now" */
-  it("matches by query under the flag, else by preconditions or nothing", () => {
-    const decide = (monitor: MatchFields, editorFlagOn: boolean) =>
-      matchedByOf({ monitor, engine: null, editorFlagOn });
+  /** @scenario "A match is decided by the query, the preconditions or nothing" */
+  it("matches by a current query, else by preconditions or nothing", () => {
+    const decide = (monitor: MatchFields) => matchedByOf({ monitor, engine: null });
 
-    expect(decide(traceQuery, true)).toBe("query");
-    expect(decide(traceQuery, false)).toBe("preconditions");
-    expect(decide({ ...traceQuery, query: null }, true)).toBe("preconditions");
-    expect(decide({ ...traceQuery, matchPlan: null }, true)).toBe("preconditions");
-    expect(decide({ ...traceQuery, matchPlan: STALE_PLAN }, true)).toBe("nothing");
-    expect(decide(conversationQuery, true)).toBe("query");
-    expect(decide(conversationQuery, false)).toBe("preconditions");
-    expect(decide({ ...conversationQuery, matchPlan: null }, true)).toBe("nothing");
-    expect(decide({ ...conversationQuery, query: "SELECT TraceId FROM traces" }, true)).toBe(
-      "nothing",
-    );
-    expect(decide({ ...traceQuery, level: "batch" }, true)).toBe("query");
-    expect(decide({ ...traceQuery, level: "batch" }, false)).toBe("nothing");
-    expect(decide({ ...traceQuery, level: "batch", query: null }, true)).toBe("nothing");
-    expect(decide({ ...traceQuery, checkType: "langwatch/query" }, false)).toBe("nothing");
-    expect(decide({ ...traceQuery, checkType: "langwatch/query" }, true)).toBe("query");
+    expect(decide(traceQuery)).toBe("query");
+    expect(decide({ ...traceQuery, query: null })).toBe("preconditions");
+    expect(decide({ ...traceQuery, matchPlan: null })).toBe("preconditions");
+    expect(decide({ ...traceQuery, matchPlan: STALE_PLAN })).toBe("nothing");
+    expect(decide(conversationQuery)).toBe("query");
+    expect(decide({ ...conversationQuery, matchPlan: null })).toBe("nothing");
+    expect(decide({ ...conversationQuery, query: "SELECT TraceId FROM traces" })).toBe("nothing");
+    expect(decide({ ...traceQuery, level: "batch" })).toBe("query");
+    expect(decide({ ...traceQuery, level: "batch", query: null })).toBe("nothing");
+    expect(decide({ ...traceQuery, checkType: "langwatch/query" })).toBe("query");
     const staleQuery = { ...traceQuery, checkType: "langwatch/query", matchPlan: null };
-    expect(decide(staleQuery, true)).toBe("nothing");
+    expect(decide(staleQuery)).toBe("nothing");
   });
 });
 

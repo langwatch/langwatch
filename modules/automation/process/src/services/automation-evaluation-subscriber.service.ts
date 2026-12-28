@@ -30,7 +30,6 @@ import {
 } from "../rules/trigger-evaluation-row.rules.ts";
 import type { AutomationEvaluationTriggerFilter } from "./automation-evaluation-trigger-filter.service.ts";
 import type { TriggerMonitorGateService } from "./trigger-monitor-gate.service.ts";
-import type { TriggerQueryFlag } from "./trigger-query-flag.service.ts";
 
 export type { EvaluationSettledResult };
 
@@ -49,7 +48,6 @@ export class AutomationEvaluationSubscriberService {
     triggerMatches: AutomationTriggerMatchRecorder;
     matchRecordMetrics: AutomationMatchRecordMetricsSink;
     runs: Pick<EvaluationApi, "findRunByEvaluationId">;
-    queryFlag: TriggerQueryFlag;
     microbatchQueue: AutomationMicrobatchQueue;
     monitorGate: Pick<TriggerMonitorGateService, "findWithLiveSubject">;
     labels: Pick<TriggerLabelRemovalService, "removeTriggerLabel">;
@@ -66,7 +64,6 @@ export class AutomationEvaluationSubscriberService {
       triggerMatches: AutomationTriggerMatchRecorder;
       matchRecordMetrics: AutomationMatchRecordMetricsSink;
       runs: Pick<EvaluationApi, "findRunByEvaluationId">;
-      queryFlag: TriggerQueryFlag;
       microbatchQueue: AutomationMicrobatchQueue;
       monitorGate: Pick<TriggerMonitorGateService, "findWithLiveSubject">;
       labels: Pick<TriggerLabelRemovalService, "removeTriggerLabel">;
@@ -161,7 +158,6 @@ export class AutomationEvaluationSubscriberService {
         evaluationFilters: this.deps.evaluationFilters,
         triggerMatches: this.deps.triggerMatches,
         metrics: this.deps.matchRecordMetrics,
-        queryFlag: this.deps.queryFlag,
         microbatchQueue: this.deps.microbatchQueue,
         monitorGate: this.deps.monitorGate,
         labels: this.deps.labels,
@@ -180,7 +176,6 @@ export class AutomationEvaluationSubscriberService {
         triggers: this.deps.triggers,
         triggerMatches: this.deps.triggerMatches,
         metrics: this.deps.matchRecordMetrics,
-        queryFlag: this.deps.queryFlag,
         microbatchQueue: this.deps.microbatchQueue,
       },
       event,

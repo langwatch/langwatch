@@ -1,5 +1,4 @@
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
-import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type {
   MonitorCreateInput,
   MonitorExecutionMode,
@@ -10,7 +9,6 @@ import type {
   MonitorSpendingPreview,
   MonitorWithEvaluator,
 } from "@langwatch/monitor-contract";
-import type { ProjectApi } from "@langwatch/project-contract";
 
 import {
   capChange,
@@ -20,7 +18,6 @@ import {
   touchesCap,
 } from "../rules/monitor-spending-change.rules.ts";
 import type { MonitorParametersService } from "./monitor-parameters.service.ts";
-import { ONLINE_EVALUATIONS_EDITOR_FLAG } from "./monitor-query.service.ts";
 import type { MonitorSaveService } from "./monitor-save.service.ts";
 import type {
   MonitorSpendingEstimateService,
@@ -33,8 +30,6 @@ type MonitorSpendingServiceOptions = Readonly<{
   saves: Pick<MonitorSaveService, "assertCreatable" | "assertPatchable">;
   estimates: Pick<MonitorSpendingEstimateService, "lastEstimate">;
   evaluators: Pick<EvaluatorApi, "findById" | "atLabelOrLatest">;
-  featureFlags: Pick<FeatureFlagApi, "resolveEnabledState">;
-  projects: Pick<ProjectApi, "findOrganizationId">;
   switches: Pick<MonitorParametersService, "readRecoveryDisabled">;
 }>;
 
@@ -66,7 +61,7 @@ export class MonitorSpendingService {
       name: input.name,
       starts: input.enabled !== false,
       changes: [],
-      dailyCapUsd: await this.enforcedCapOf(input),
+      dailyCapUsd: this.enforcedCapOf(input),
       estimated: await this.options.estimates.lastEstimate({
         monitor: {
           ...input,
@@ -123,8 +118,7 @@ export class MonitorSpendingService {
       name: monitor.name,
       starts,
       changes: starts ? [] : raised,
-      // Read only for a card, so a change that shows none runs while the flag cannot be read.
-      dailyCapUsd: costsMore ? await this.enforcedCapOf(after) : null,
+      dailyCapUsd: costsMore ? this.enforcedCapOf(after) : null,
       estimated:
         costsMore && !isRepriced
           ? await this.options.estimates.lastEstimate({ monitor: after, by })
@@ -146,8 +140,8 @@ export class MonitorSpendingService {
     const recoveryDisabled = await this.options.switches.readRecoveryDisabled();
     const others = spendingChangesOf({ monitor, changes, recoveryDisabled });
     if (!touchesCap(changes)) return others;
-    const before = await this.enforcedCapOf(monitor);
-    return [...capChange({ before, after: await this.enforcedCapOf(after) }), ...others];
+    const before = this.enforcedCapOf(monitor);
+    return [...capChange({ before, after: this.enforcedCapOf(after) }), ...others];
   }
 
   /** What decides the cost of a run of the evaluator, at the label it runs; empty without one. */
@@ -170,33 +164,17 @@ export class MonitorSpendingService {
 
   /**
    * The cap as the runner applies it: only runs on live traffic are stopped, never a guardrail or
-   * a manual run, and only with the editor on. ADR-275.
+   * a manual run. ADR-275.
    */
-  private async enforcedCapOf({
-    projectId,
+  private enforcedCapOf({
     executionMode,
     dailyCapUsd,
   }: {
-    projectId: string;
     executionMode: MonitorExecutionMode;
     dailyCapUsd?: number | null | undefined;
-  }): Promise<number | null> {
+  }): number | null {
     if (!dailyCapUsd || executionMode !== "ON_MESSAGE") return null;
-    return (await this.hasEditor(projectId)) ? dailyCapUsd : null;
-  }
-
-  /** @throws when the flag cannot be read: read as off, a raised cap would show no card. */
-  private async hasEditor(projectId: string): Promise<boolean> {
-    const organizationId = await this.options.projects.findOrganizationId(projectId);
-    if (!organizationId) return false;
-    const state = await this.options.featureFlags.resolveEnabledState(
-      ONLINE_EVALUATIONS_EDITOR_FLAG,
-      { kind: "project", projectId, organizationId },
-    );
-    if (state === "unreadable") {
-      throw new Error("Could not read whether a daily limit stops this online evaluation");
-    }
-    return state === "on";
+    return dailyCapUsd;
   }
 }
 

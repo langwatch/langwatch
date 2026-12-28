@@ -1,16 +1,15 @@
 Feature: The Automations page lists every trigger as one statement
-  Behind release_online_evaluations_editor, the Automations tab (/:project/automations/automations)
-  shows one list of every trigger that watches something: a statement over traces, a follow-up
-  action of an online evaluation, or a custom statement. Each row says its name, what it is about
-  (a subject chip), when it fires in plain words, what it does, its status and when it last fired.
-  The list filters by subject and by action. One editor writes a trigger: Simple and Query
-  tabs over one LangWatchQL statement, the same component the online evaluation editor's What to
-  evaluate renders, a When row for a statement that returns a value, an estimate of matches a
-  day and Send a test. With the flag off, the page is the one it was before.
+  The Automations tab (/:project/automations/automations) shows one list of every trigger that
+  watches something: a statement over traces, a follow-up action of an online evaluation, or a
+  custom statement. Each row says its name, what it is about (a subject chip), when it fires in
+  plain words, what it does, its status and when it last fired. The list filters by subject and by
+  action. One editor writes a trigger: Simple and Query tabs over one LangWatchQL statement, the
+  same component the online evaluation editor's What to evaluate renders, a When row for a
+  statement that returns a value, an estimate of matches a day and Send a test.
   Design: the online evaluations makeover, phase 4, delivery 4.8 (actions.md 6.8).
 
   Background:
-    Given a project with release_online_evaluations_editor on
+    Given a project
     And a member who manages automations opens the Automations tab
 
   Rule: One list says what each trigger is about and when it fires
@@ -102,12 +101,6 @@ Feature: The Automations page lists every trigger as one statement
       When the member clears the subject and filters the action to "Email"
       Then only the trace trigger is listed
 
-    @integration
-    Scenario: With the flag off the Automations tab is the list it was
-      Given release_online_evaluations_editor is off
-      When the Automations tab renders
-      Then it shows the Watches column and no subject chips
-
   Rule: One editor writes one statement
 
     @integration
@@ -175,24 +168,18 @@ Feature: The Automations page lists every trigger as one statement
 
   Rule: The editor opens only what it can save back as it was
 
-    @integration
-    Scenario: With the flag off a link to the statement editor opens the old editor
-      Given the online evaluations editor flag is off
-      When a link opens the statement editor
-      Then the old automation editor opens instead
-
     # Emails and the REST API's platformUrl link every automation to the editor by one address.
     @integration
     Scenario: A link to an automation written as a query opens its query
       Given an automation written as a query
       When a link opens its editor
       Then the statement editor opens with its query
-      And with the flag off, or for an automation on filters, the old editor opens
+      And for an automation on filters the old editor opens
 
     @integration
     Scenario: A link waits to know which editor it opens
       Given a link to an automation's editor
-      When the flag or the automation is still being read
+      When the automation is still being read
       Then a loading drawer shows, with nothing to type into
 
     @integration
@@ -272,4 +259,3 @@ Feature: The Automations page lists every trigger as one statement
       Given a value statement with its When row
       When the member types -5 into Minimum results and leaves the field
       Then the field shows 0, the value the rule saves
-

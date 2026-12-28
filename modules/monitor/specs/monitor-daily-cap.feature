@@ -82,19 +82,11 @@ Feature: A monitor that reached its daily cap reads as capped until the next UTC
 
   @integration
   Scenario: The REST read answers when a capped monitor runs again, as the tRPC read does
-    Given a project with release_online_evaluations_editor
+    Given a project
     And a monitor marked capped until 2026-12-14T00:00:00Z
     When the monitor is read over REST
     Then it answers cappedUntil "2026-12-14T00:00:00.000Z"
     And a monitor that was never capped answers cappedUntil null
-
-  @integration
-  Scenario: Without the flag the REST read still answers cappedUntil
-    Given a project without release_online_evaluations_editor
-    And a monitor marked capped until 2026-12-14T00:00:00Z
-    When the monitor is read over REST
-    Then it answers cappedUntil "2026-12-14T00:00:00.000Z", as every monitor read does
-    And the other query fields stay hidden
 
   @unit
   Scenario: A copied monitor is not capped
