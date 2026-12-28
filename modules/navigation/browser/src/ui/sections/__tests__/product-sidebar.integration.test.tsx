@@ -306,13 +306,13 @@ describe("the product sidebar", () => {
       const hrefs = screen
         .getAllByRole("link")
         .map((link) => link.getAttribute("href"))
-        .filter((href) => href !== null && /models|api-keys|docs\.langwatch/.test(href));
+        .filter((href) => href !== null && /models|api-keys|langwatch\.ai\/docs/.test(href));
       expect(hrefs).toEqual([
         "/gateway/models",
         "/gateway/models/playground",
         "/gateway/models/usage",
         "/settings/api-keys",
-        "https://docs.langwatch.ai/ai-gateway/api/decisions",
+        "https://langwatch.ai/docs/ai-gateway/api/decisions",
       ]);
       expect(screen.queryByText("Credits")).not.toBeInTheDocument();
     });
@@ -324,10 +324,10 @@ describe("the product sidebar", () => {
       const hrefs = screen
         .getAllByRole("link")
         .map((link) => link.getAttribute("href"))
-        .filter((href) => href !== null && /models|api-keys|docs\.langwatch/.test(href));
+        .filter((href) => href !== null && /models|api-keys|langwatch\.ai\/docs/.test(href));
       expect(hrefs).toEqual([
         "/gateway/models",
-        "https://docs.langwatch.ai/ai-gateway/api/decisions",
+        "https://langwatch.ai/docs/ai-gateway/api/decisions",
       ]);
     });
 
