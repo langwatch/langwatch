@@ -5098,7 +5098,7 @@ const presentations = {
   instant_eval_not_enabled: {
     title: "Instant Evals aren't available yet",
     describe: () =>
-      "Instant Evals are off for this organization. Ask an organization admin how to switch them on, or contact us.",
+      "Instant Evals are off for this organisation. An organisation admin can switch them on in Settings > Model providers, where the switch is shown, or from the search bar; on an enterprise plan or a self-hosted install, contact us.",
   },
   instant_eval_not_found: {
     title: "That run doesn't exist",
@@ -7081,7 +7081,7 @@ const presentations = {
     // LangWatch models: the key is fine, so nothing here tells the caller to change it.
     title: "LangWatch models aren't enabled for this organisation",
     describe: () =>
-      "Your API key is valid. Contact LangWatch support to have LangWatch models turned on.",
+      "Your API key is valid. Contact LangWatch support to have LangWatch models turned on. To call other providers' models, use a virtual key.",
   },
   virtual_key_revoked: {
     title: "This API key has been revoked",

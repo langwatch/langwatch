@@ -70,10 +70,13 @@ describe("ModelProviderEvaluatorModelEnvService", () => {
   });
 
   describe("given a LangWatch model the project has no row for", () => {
+    const NOT_FOR_THIS_TYPE =
+      "LangWatch's hosted models aren't available for this evaluator type. Pick a model from one of your own model providers.";
+
     /** @scenario "An evaluator on a LangWatch model it cannot run is told why, not to add a provider" */
-    it("refuses the scenario judge by why it cannot run, not as an unconfigured provider", async () => {
+    it("points an LLM-as-judge evaluator on the scenario judge to LangWatch Evals", async () => {
       const refused = await service({})
-        .prepare({ ...base, model: "langwatch/judge-preview" })
+        .prepare({ ...base, model: "langwatch/judge-preview", runsLangWatchEvals: true })
         .catch((error: unknown) => error);
 
       expect(refused).toMatchObject({
@@ -82,37 +85,38 @@ describe("ModelProviderEvaluatorModelEnvService", () => {
       });
       const { message } = refused as Error;
       expect(message).toContain(
-        "LangWatch Judge (preview) judges scenarios and is not offered for evaluators",
+        "LangWatch Judge (preview) judges scenarios and isn't offered for evaluators",
       );
       expect(message).toContain("Pick LangWatch Evals (preview)");
-      expect(message).not.toMatch(/is not configured|Enable it|\u2014/);
+      expect(message).not.toMatch(/is not configured|Enable it|switched off|\u2014/);
     });
 
     /** @scenario "An evaluator on a LangWatch model it cannot run is told why, not to add a provider" */
-    it("refuses a hosted decision model as LangWatch's hosted models being off", async () => {
-      const refused = await service({})
-        .assertEnabled({ projectId: "project-1", model: "langwatch/evals-preview" })
-        .catch((error: unknown) => error);
+    it.each([
+      ["langwatch/judge-preview", false],
+      ["langwatch/evals-preview", false],
+      ["langwatch/evals-preview", true],
+      ["langwatch/not-a-model", false],
+    ] as const)(
+      "tells an evaluator on %s (runs Evals: %s) to pick its own provider's model, never Evals or 'switched off'",
+      async (model, runsLangWatchEvals) => {
+        const refused = await service({})
+          .prepare({ ...base, model, runsLangWatchEvals })
+          .catch((error: unknown) => error);
 
-      expect(refused).toMatchObject({
-        code: "evaluator_config_error",
-        meta: { reason: "langwatch_models_off" },
-      });
-      expect((refused as Error).message).toContain(
-        "LangWatch's hosted models are switched off for this organisation",
-      );
-      expect((refused as Error).message).not.toMatch(/is not configured|\u2014/);
-    });
+        expect(refused).toMatchObject({
+          code: "evaluator_config_error",
+          meta: { reason: "langwatch_model_not_offered" },
+          message: NOT_FOR_THIS_TYPE,
+        });
+      },
+    );
 
     /** @scenario "An evaluator on a LangWatch model it cannot run is told why, not to add a provider" */
-    it("refuses an unknown LangWatch id without naming a provider to add", async () => {
+    it("asserts as prepare refuses, and a caller that says nothing is not pointed to Evals", async () => {
       await expect(
-        service({}).prepare({ ...base, model: "langwatch/not-a-model" }),
-      ).rejects.toMatchObject({
-        code: "evaluator_config_error",
-        meta: { reason: "langwatch_model_not_offered" },
-        message: expect.stringContaining("This LangWatch model is not offered for evaluators"),
-      });
+        service({}).assertEnabled({ projectId: "project-1", model: "langwatch/judge-preview" }),
+      ).rejects.toMatchObject({ message: NOT_FOR_THIS_TYPE });
     });
   });
 

@@ -181,6 +181,7 @@ function harness(
   const peers: InstantEvalRunPeers = {
     isEnabled: async () => true,
     isReleased: async () => false,
+    unreleasedAs: async () => "self_serve",
     isQueryIdentityAvailable: () => true,
     ensureQueryTenant: async () => true,
     resolveCaller: async ({ projectId }) => ({
@@ -281,29 +282,51 @@ describe("creating a run", () => {
   });
 
   /** @scenario "A project Instant Evals are not switched on for is told who switches them on" */
-  it("tells a project Instant Evals are not switched on for who switches them on", async () => {
-    const { service, statements } = harness({
-      peers: { isEnabled: async () => false, isReleased: async () => false },
-    });
+  it.each([
+    ["self_serve", "An organisation admin can switch them on in Settings > Model providers"],
+    ["enterprise", "On an enterprise plan, LangWatch switches them on"],
+    [
+      "self_hosted",
+      "They come with a licence that includes them, or from whoever runs the install",
+    ],
+    ["hosted_off", "pick one in the Instant Evals column of Default models"],
+  ] as const)(
+    "tells a %s project who can switch Instant Evals on, in one case",
+    async (unreleasedAs, says) => {
+      const { service, statements } = harness({
+        peers: {
+          isEnabled: async () => false,
+          isReleased: async () => false,
+          unreleasedAs: async () => unreleasedAs,
+        },
+      });
 
-    const refused = await service
-      .createRun({ projectId: "project-1", actor: ACTOR, input: { sql: "SELECT 1" } })
-      .catch((error: unknown) => error);
+      const refused = await service
+        .createRun({ projectId: "project-1", actor: ACTOR, input: { sql: "SELECT 1" } })
+        .catch((error: unknown) => error);
 
-    expect(refused).toBeInstanceOf(InstantEvalNotEnabledError);
-    expect(refused).toMatchObject({
-      code: "instant_eval_not_enabled",
-      httpStatus: 403,
-      meta: { reason: "not_switched_on" },
-    });
-    const { message } = refused as InstantEvalNotEnabledError;
-    expect(message).toContain("an organisation admin switches them on from the search bar");
-    expect(message).toContain("Traces page");
-    expect(message).toContain("self-hosted install");
-    expect(message).not.toContain("project-1");
-    expect(message).not.toMatch(/\u2014/);
-    expect((refused as InstantEvalNotEnabledError).tips.length).toBeGreaterThan(0);
-    expect(statements.accepted).toEqual([]);
+      expect(refused).toBeInstanceOf(InstantEvalNotEnabledError);
+      expect(refused).toMatchObject({
+        code: "instant_eval_not_enabled",
+        httpStatus: 403,
+        meta: { reason: "not_switched_on", deployment: unreleasedAs },
+      });
+      const { message, tips } = refused as InstantEvalNotEnabledError;
+      expect(message).toContain(says);
+      expect(message).not.toContain("project-1");
+      expect(message).not.toMatch(/\u2014/);
+      expect(tips.length).toBeGreaterThan(0);
+      expect(statements.accepted).toEqual([]);
+    },
+  );
+
+  /** @scenario "A deployment gap keeps its own refusal, without activation tips" */
+  it("keeps the old sentence and gives no activation tips when the deployment cannot serve a released project", () => {
+    const refused = new InstantEvalNotEnabledError();
+
+    expect(refused.message).toBe("Instant Evals are not available for this project yet.");
+    expect(refused.tips).toEqual([]);
+    expect(refused.meta).toEqual({});
   });
 
   it("refuses a project with no query identity provisioned", async () => {

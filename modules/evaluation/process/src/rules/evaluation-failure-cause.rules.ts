@@ -45,7 +45,6 @@ const CUSTOMER_ENGINES: ReadonlySet<string> = new Set(["code", "workflow"]);
 
 function deriveConfigCause(meta: Record<string, unknown>): EvaluatorFailureCause | undefined {
   if (meta.reason === "model_not_enabled") return "evaluator_model_disabled";
-  if (meta.reason === "langwatch_models_off") return "evaluator_hosted_models_off";
   if (meta.reason === "langwatch_model_not_offered") return "evaluator_langwatch_model_not_offered";
   return typeof meta.field === "string" ? "evaluator_missing_field" : undefined;
 }

@@ -91,7 +91,11 @@ const CASES = [
   ["Invalid model: mistral-no-such-model", "evaluator_model_retired"],
   ['No provider on this key serves the model "no-such-model".', "evaluator_model_disabled"],
   [
-    "LangWatch Judge (preview) judges scenarios and is not offered for evaluators. Pick LangWatch Evals (preview) for this evaluator, or a model of your own. LangWatch models are not added under Model Providers.",
+    "LangWatch Judge (preview) judges scenarios and isn't offered for evaluators. Pick LangWatch Evals (preview) for this evaluator, or a model from one of your own model providers.",
+    "evaluator_langwatch_model_not_offered",
+  ],
+  [
+    "LangWatch's hosted models aren't available for this evaluator type. Pick a model from one of your own model providers.",
     "evaluator_langwatch_model_not_offered",
   ],
   [

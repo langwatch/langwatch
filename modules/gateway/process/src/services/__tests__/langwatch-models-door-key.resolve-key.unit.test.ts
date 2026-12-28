@@ -250,14 +250,19 @@ describe("the internal door's resolve-key for a LangWatch API key", () => {
       expect(ensure).not.toHaveBeenCalled();
     });
 
-    // supports: "With the release flag off a valid LangWatch key is told models are not enabled"
-    it("is told LangWatch models are not enabled while the release flag is off", async () => {
-      const { resolve } = harness({ credential: null, verified: teamBoundKey, flagOn: false });
+    /** @scenario "A key that could never call is refused by its own cause, whatever the flag" */
+    it("is still told project_required while the release flag is off", async () => {
+      const { resolve, isEnabled } = harness({
+        credential: null,
+        verified: teamBoundKey,
+        flagOn: false,
+      });
 
       const answered = await resolve();
 
       expect(answered.status).toBe(403);
-      expect(answered.body).toMatchObject({ error: { code: "langwatch_models_not_enabled" } });
+      expect(answered.body).toMatchObject({ error: { code: "project_required" } });
+      expect(isEnabled).not.toHaveBeenCalled();
     });
   });
 
@@ -408,6 +413,27 @@ describe("the internal door's resolve-key for a LangWatch API key", () => {
       );
       expect(ensure).not.toHaveBeenCalled();
     });
+
+    /** @scenario "A key that could never call is refused by its own cause, whatever the flag" */
+    it.each([
+      ["a legacy project key", { credential: { type: "legacyProjectKey", project: PROJECT } }],
+      ["a key without models:call", { granted: ["traces:view"] }],
+    ] as const)(
+      "refuses %s with permission_denied, never telling it to contact support",
+      async (_, keyIs) => {
+        const { ensure, isEnabled, resolve } = harness({
+          ...(keyIs as Parameters<typeof harness>[0]),
+          flagOn: false,
+        });
+
+        const answered = await resolve();
+
+        expect(answered.status).toBe(403);
+        expect(answered.body).toMatchObject({ error: { code: "permission_denied" } });
+        expect(isEnabled).not.toHaveBeenCalled();
+        expect(ensure).not.toHaveBeenCalled();
+      },
+    );
 
     /** @scenario "An unknown key is still invalid while the release flag is off" */
     it("still refuses an unknown key as invalid_api_key, without reading any organisation's flag", async () => {

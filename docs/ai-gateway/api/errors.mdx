@@ -53,7 +53,7 @@ Ignore fields you do not recognize. New ones are added over time and none of the
 | `code` | HTTP | Cause | What the caller does |
 | --- | --- | --- | --- |
 | `invalid_api_key` | 401 | The presented credential matches no virtual key or LangWatch API key. | Check the key in `Authorization`, `X-Api-Key`, `X-Goog-Api-Key` or `Xi-Api-Key`. |
-| `langwatch_models_not_enabled` | 403 | A valid LangWatch API key's organisation does not have LangWatch models on. | Contact LangWatch support to turn LangWatch models on for the organisation. |
+| `langwatch_models_not_enabled` | 403 | A valid LangWatch API key's organisation does not have LangWatch models on. | Contact LangWatch support to turn LangWatch models on for the organisation. To call other providers' models, use a virtual key. |
 | `permission_denied` | 403 | A LangWatch API key does not hold `models:call`, or it is a legacy project key. | Use a key that holds `models:call`. See [RBAC](/ai-gateway/rbac). |
 | `project_required` | 400 | A LangWatch API key is not bound to exactly one project: a team or organization key, even one whose team holds a single project, or a key bound to several projects. | Use a key bound to one project. |
 | `virtual_key_revoked` | 403 | The key was revoked. Revocation is one way. | Mint a new key. |

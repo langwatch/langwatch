@@ -55,6 +55,7 @@ import {
   traceSystemInstructionsOf,
   promptCacheLifetimeMsOf,
 } from "../../../rules/evaluation-prompt-cache.rules.ts";
+import { runsLangWatchEvals } from "../../../rules/instant-eval-judge-dispatch.rules.ts";
 import type { MonitorErrorRateService } from "../../monitors/services/monitor-error-rate.service.ts";
 import { EvaluationEditorFlagService } from "./evaluation-editor-flag.service.ts";
 import { EvaluationJudgeFailureService } from "./evaluation-judge-failure.service.ts";
@@ -226,7 +227,7 @@ export class EvaluationLlmJudgeService {
         ? savedSettings
         : { ...savedSettings, model: getLlmJudgeCatalogueModel(engine.resultType) };
     if (!monitor) {
-      const refused = await this.callRefusalOf({ projectId, settings, data });
+      const refused = await this.callRefusalOf({ projectId, evaluatorType, settings, data });
       if (refused) return { kind: "judged", result: refused };
     }
     const stable = judgeStableContextOf({
@@ -265,16 +266,22 @@ export class EvaluationLlmJudgeService {
    */
   private async callRefusalOf({
     projectId,
+    evaluatorType,
     settings,
     data,
   }: {
     projectId: string;
+    evaluatorType: string;
     settings: Record<string, unknown> | undefined;
     data: LlmJudgeRunData;
   }): Promise<CausedEvaluationResult | undefined> {
     const model = settings?.model;
     if (typeof model === "string" && model) {
-      await this.deps.models.assertEvaluatorModelEnabled({ projectId, model });
+      await this.deps.models.assertEvaluatorModelEnabled({
+        projectId,
+        model,
+        runsLangWatchEvals: runsLangWatchEvals(evaluatorType),
+      });
     }
     if (data.judgesPlaceholders || hasJudgeContent(data.data)) return undefined;
     return {

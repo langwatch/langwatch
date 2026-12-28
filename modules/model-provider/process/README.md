@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Callable model-provider operations shared by process peers after composition.
 
-Peers call these through the token, declared at `../contract/src/model-provider.api.ts:261`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/model-provider.api.ts:263`; nothing else in this package is public.
 
 #### `estimateCost`
 
@@ -101,7 +101,7 @@ prepareEvaluatorModelEnv(input: ModelProviderEvaluatorModelEnvInput): Promise<Mo
 Throws the `EvaluatorConfigError` `prepareEvaluatorModelEnv` throws for a judge `model` whose provider is unconfigured, disabled or does not serve it.
 
 ```typescript
-assertEvaluatorModelEnabled(input: { projectId: string; model: string }): Promise<void>;
+assertEvaluatorModelEnabled(input: { projectId: string; model: string; runsLangWatchEvals?: boolean; }): Promise<void>;
 ```
 
 #### `generateStructured`

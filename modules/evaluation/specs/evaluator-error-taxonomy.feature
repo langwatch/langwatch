@@ -38,7 +38,8 @@ Feature: Every evaluator failure is filed under its own cause with a plain messa
       | 500 Internal Server Error                                                                            | evaluator_internal_error     |
       | Instant Evals could not judge this trace: instant_eval_free_budget_exhausted. This organization has used its $1 of free Instant Evals. | evaluator_free_evals_used_up |
       | LangWatch's hosted models are switched off for this organization. Contact LangWatch, or use a model of your own. | evaluator_hosted_models_off |
-      | LangWatch Judge (preview) judges scenarios and is not offered for evaluators. Pick LangWatch Evals (preview) for this evaluator, or a model of your own. | evaluator_langwatch_model_not_offered |
+      | LangWatch Judge (preview) judges scenarios and isn't offered for evaluators. Pick LangWatch Evals (preview) for this evaluator. | evaluator_langwatch_model_not_offered |
+      | LangWatch's hosted models aren't available for this evaluator type. Pick a model from one of your own model providers. | evaluator_langwatch_model_not_offered |
 
   @unit
   Scenario: A stored plain message reads back as the same cause, and storing it again changes nothing

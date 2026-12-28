@@ -70,7 +70,8 @@ const LANGWATCH_KEY_REFUSALS: Record<
   langwatch_models_not_enabled: {
     status: 403,
     message:
-      "LangWatch models are not enabled for this organisation. The API key is valid; contact LangWatch support to have them turned on",
+      "LangWatch models are not enabled for this organisation. The API key is valid; contact " +
+      "LangWatch support to have them turned on. To call other providers' models, use a virtual key",
   },
 };
 

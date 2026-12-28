@@ -80,11 +80,21 @@ Feature: A LangWatch API key calls LangWatch's own models through the gateway
   @unit
   Scenario: With the release flag off a valid LangWatch key is told models are not enabled
     Given the release flag "release_langwatch_models_api" is off for the organization
+    And the key is bound to one project and holds models:call
     When the gateway resolves the key
     Then the call is refused with status 403 and code "langwatch_models_not_enabled"
     And the message says LangWatch models are not enabled for this organisation and how to get them
     And the error keeps the OpenAI-compatible shape with type, code and message
     And no managed model key is made
+
+  # The flag is read last: a key support could never make work is not sent to support.
+  @unit
+  Scenario: A key that could never call is refused by its own cause, whatever the flag
+    Given the release flag "release_langwatch_models_api" is off for the organization
+    And the key is a legacy project key, lacks models:call, or reaches more than one project
+    When the gateway resolves the key
+    Then it is refused with "permission_denied" or "project_required", as with the flag on
+    And the release flag is not read
 
   @unit
   Scenario: An unknown key is still invalid while the release flag is off

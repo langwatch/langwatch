@@ -5,7 +5,7 @@
  * @see modules/instant-eval/specs/instant-eval-opt-in.feature
  */
 
-import { INSTANT_EVALS_FLAG } from "@langwatch/instant-eval-contract";
+import { INSTANT_EVALS_FLAG, type InstantEvalUnreleasedAs } from "@langwatch/instant-eval-contract";
 
 import type { InstantEvalJudgeChannel } from "../channels/instant-eval-judging.channel.ts";
 
@@ -155,6 +155,25 @@ export class InstantEvalAccessService {
       return false;
     }
     return this.releasedFor({ projectId, organizationId });
+  }
+
+  /**
+   * Who could release Instant Evals to a project they are not released to, read as releasedFor
+   * reads it: LangWatch's hosted switch, then the deployment, then the plan.
+   */
+  async unreleasedAs({ projectId }: { projectId: string }): Promise<InstantEvalUnreleasedAs> {
+    const organizationId = await this.projects.findOrganizationId(projectId);
+    if (
+      organizationId !== undefined &&
+      (await this.hostedSwitch.isHostedOff({ projectId, organizationId }))
+    ) {
+      return "hosted_off";
+    }
+    if (!this.hostedPlans) return "self_hosted";
+    if (organizationId !== undefined && (await this.hostedPlans.isEnterprisePlan(organizationId))) {
+      return "enterprise";
+    }
+    return "self_serve";
   }
 
   /**

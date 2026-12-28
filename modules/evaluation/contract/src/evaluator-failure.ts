@@ -163,12 +163,12 @@ const CAUSE_RULES: readonly CauseRule[] = [
     hint: "LangWatch's hosted models are switched off or limited for your organization. Use a model of your own for this evaluator, or contact LangWatch.",
   },
   {
-    // A LangWatch model evaluators do not run, such as the scenario judge. Before the provider
-    // rule, whose hint sends the user to Model Providers, where LangWatch cannot be added.
+    // A LangWatch model this evaluator does not run. Before the provider rule, whose hint sends
+    // the user to Model Providers, where LangWatch cannot be added. True for every evaluator type.
     cause: "evaluator_langwatch_model_not_offered",
     kind: "evaluator_error",
-    pattern: "is not offered for evaluators",
-    hint: "This LangWatch model is not offered for evaluators. Pick LangWatch Evals (preview) for this evaluator, or a model of your own.",
+    pattern: "isn't offered for evaluators|hosted models aren't available for this evaluator",
+    hint: "This LangWatch model isn't available for this evaluator. Pick a model from one of your own model providers.",
   },
   {
     // LangWatch's own judge: a free organization's Instant Evals allowance is spent (ADR-174).

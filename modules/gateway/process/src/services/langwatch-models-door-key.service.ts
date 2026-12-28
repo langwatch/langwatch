@@ -53,18 +53,15 @@ export class LangwatchModelsKeyService {
   private constructor(readonly collaborators: LangwatchModelsKeyCollaborators) {}
 
   /**
-   * An unknown key reads as invalid. A verified key whose organisation lacks LangWatch models, a
-   * legacy key, one without models:call or one reaching no single project is refused by name (the
-   * key's validity is all that leaks, which the collector already answers); else the project's key.
+   * An unknown key reads as invalid. A legacy key, one without models:call or one reaching no
+   * single project is refused by name before the release flag is read, so only a key that could
+   * call is told LangWatch models are not enabled; else the project's own key.
    */
   async resolve({ token }: { token: string }): Promise<LangwatchModelsKeyResolution> {
     const { apiKeys, authz, managedKeys } = this.collaborators;
     const credential = await apiKeys.findResolvedToken({ token });
     if (!credential) return this.unresolved({ token });
     const { project } = credential;
-    if (!(await this.isReleased(project.organizationId))) {
-      return { ok: false, code: "langwatch_models_not_enabled" };
-    }
     if (credential.type !== "apiKey") return { ok: false, code: "permission_denied" };
     const allowed = await authz.hasApiKeyPermission({
       apiKeyId: credential.apiKeyId,
@@ -74,6 +71,9 @@ export class LangwatchModelsKeyService {
       permission: "models:call",
     });
     if (!allowed) return { ok: false, code: "permission_denied" };
+    if (!(await this.isReleased(project.organizationId))) {
+      return { ok: false, code: "langwatch_models_not_enabled" };
+    }
     const key = await managedKeys.ensureForProjectInternal({
       id: langwatchModelsKeyIdFor(project.id),
       organizationId: project.organizationId,
@@ -95,11 +95,9 @@ export class LangwatchModelsKeyService {
   /** A key that verifies but resolves to no single project (team, organization or several). */
   private async unresolved({ token }: { token: string }): Promise<LangwatchModelsKeyResolution> {
     const verified = await this.collaborators.apiKeys.findVerifiedToken({ token });
-    if (!verified) return { ok: false, code: "invalid_api_key" };
-    if (!(await this.isReleased(verified.organizationId))) {
-      return { ok: false, code: "langwatch_models_not_enabled" };
-    }
-    return { ok: false, code: "project_required" };
+    return verified
+      ? { ok: false, code: "project_required" }
+      : { ok: false, code: "invalid_api_key" };
   }
 
   private isReleased(organizationId: string): Promise<boolean> {

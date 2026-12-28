@@ -239,17 +239,16 @@ Feature: Model Provider service
 
   # A new user tries langwatch/judge-preview in an evaluator, since the docs call it the judge, and
   # was told "Provider langwatch is not configured" with a hint to Model Providers, where LangWatch
-  # cannot be added. A LangWatch model is hosted by LangWatch, so the refusal says why it cannot run.
+  # cannot be added. Only the LLM-as-judge types run LangWatch Evals, so only they are pointed to it.
   @unit
   Scenario: An evaluator on a LangWatch model it cannot run is told why, not to add a provider
     Given a project with no model provider rows
-    When an evaluator is prepared on "langwatch/judge-preview"
+    When an LLM-as-judge evaluator is prepared on "langwatch/judge-preview"
     Then it is refused as a config error filed under langwatch_model_not_offered
-    And the message says LangWatch Judge (preview) judges scenarios and is not offered for evaluators
-    And it points to LangWatch Evals (preview) or a model of the project's own
-    And it never says the provider is not configured or to enable it in Model Providers
-    When an evaluator is prepared on a LangWatch hosted decision model that reached the provider lookup
-    Then the message says LangWatch's hosted models are switched off for this organisation
-    And it is filed under langwatch_models_off
+    And the message says LangWatch Judge (preview) judges scenarios and points to LangWatch Evals (preview)
+    When any other evaluator, a Ragas one for example, is prepared on any LangWatch model
+    Then the message says LangWatch's hosted models aren't available for this evaluator type
+    And it says to pick a model from one of the project's own model providers
+    And it never suggests LangWatch Evals, says hosted models are switched off, or says to enable a provider
     When an evaluator is prepared on "openai/gpt-5-mini" with no OpenAI row
     Then it is still refused with "Provider openai is not configured"

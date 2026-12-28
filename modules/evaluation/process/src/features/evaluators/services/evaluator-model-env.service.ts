@@ -5,6 +5,7 @@ import type {
   ModelProviderEvaluatorModelEnv,
 } from "@langwatch/model-provider-contract";
 
+import { runsLangWatchEvals } from "../../../rules/instant-eval-judge-dispatch.rules.ts";
 import type { AzureSafetyCredentialsService } from "./azure-safety-credentials.service.ts";
 import type { EvaluatorEnvironmentService } from "./evaluator-environment.service.ts";
 
@@ -59,6 +60,7 @@ export class EvaluatorModelEnvService {
           model: settings.model,
           embeddings: false,
           settings,
+          runsLangWatchEvals: runsLangWatchEvals(evaluatorType),
         }),
       );
     }
@@ -71,6 +73,7 @@ export class EvaluatorModelEnvService {
           model: settings.embeddings_model,
           embeddings: true,
           settings,
+          runsLangWatchEvals: false,
         }),
       );
     }
