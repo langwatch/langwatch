@@ -1224,6 +1224,7 @@ async function mergeEvaluatorSettings({
     // `swap_and_confirm` key with no equivalent field is silently dropped by
     // the parse below rather than translated.
     const mergedSettings = callSettingsOver({
+      checkType,
       saved: {
         // Custom evaluator definitions have no `settings` to derive defaults
         // from — getEvaluatorDefaultSettings returns {} for that arm instead of

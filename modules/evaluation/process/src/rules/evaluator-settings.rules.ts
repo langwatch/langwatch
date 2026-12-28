@@ -70,23 +70,33 @@ export function parseDispatchSettings({
   };
 }
 
+/** The text of a judge's messages joined, as the editor saves its prompt; none without text. */
+function joinedPromptOf(messages: unknown): { prompt?: string } {
+  const withText = findLlmJudgeMessages(messages);
+  return withText.length > 0 ? { prompt: withText.map(({ content }) => content).join("\n\n") } : {};
+}
+
 /**
- * The saved settings under a call's own. A call's prompt alone drops the saved messages, which
- * a judge reads first; its messages alone become the prompt too, joined as the editor saves it,
- * so a judge that reads only the prompt reads the same text.
+ * The saved settings under a call's own. For an LLM judge, a call's prompt alone drops the saved
+ * messages, which the judge reads first; otherwise the prompt is the messages that win joined,
+ * as the editor saves it, so a judge that reads only the prompt reads the same text.
  */
 export function callSettingsOver({
+  checkType,
   saved,
   call,
 }: {
+  checkType: string;
   saved: Record<string, unknown>;
   call: Record<string, unknown> | undefined;
 }): Record<string, unknown> {
+  if (!isLlmJudgeEvaluator(checkType)) return { ...saved, ...call };
   const { messages: _savedMessages, ...savedWithoutMessages } = saved;
-  const promptAlone = call?.prompt !== undefined && call.messages === undefined;
-  const sent = call?.prompt === undefined ? findLlmJudgeMessages(call?.messages) : [];
-  const joined = sent.length > 0 ? { prompt: sent.map(({ content }) => content).join("\n\n") } : {};
-  return { ...(promptAlone ? savedWithoutMessages : saved), ...joined, ...call };
+  if (call?.prompt !== undefined && call.messages === undefined) {
+    return { ...savedWithoutMessages, ...call };
+  }
+  const merged = { ...saved, ...call };
+  return call?.prompt === undefined ? { ...merged, ...joinedPromptOf(merged.messages) } : merged;
 }
 
 /**

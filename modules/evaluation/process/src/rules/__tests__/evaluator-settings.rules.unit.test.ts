@@ -143,12 +143,13 @@ describe("parseDispatchSettings, given settings with judge messages", () => {
 });
 
 describe("callSettingsOver", () => {
+  const JUDGE = "langevals/llm_boolean";
   const saved = { model: "openai/gpt-5", prompt: "joined", messages: [{ role: "user" }] };
 
   describe("when a call sends a prompt and no messages", () => {
     /** @scenario "A caller's prompt replaces the saved messages, as it replaces the saved prompt" */
     it("judges by the call's prompt, without the saved messages", () => {
-      expect(callSettingsOver({ saved, call: { prompt: "mine" } })).toEqual({
+      expect(callSettingsOver({ checkType: JUDGE, saved, call: { prompt: "mine" } })).toEqual({
         model: "openai/gpt-5",
         prompt: "mine",
       });
@@ -163,7 +164,7 @@ describe("callSettingsOver", () => {
         { role: "user", content: "Is {{output}} polite?" },
       ];
 
-      expect(callSettingsOver({ saved, call: { messages } })).toEqual({
+      expect(callSettingsOver({ checkType: JUDGE, saved, call: { messages } })).toEqual({
         model: "openai/gpt-5",
         prompt: "Grade it.\n\nIs {{output}} polite?",
         messages,
@@ -171,20 +172,46 @@ describe("callSettingsOver", () => {
     });
   });
 
+  describe("when a saved judge's prompt is not its messages joined", () => {
+    /** @scenario "A call that stays on langevals sends the joined prompt and no messages" */
+    it("reads the saved messages joined as the prompt, as an online run reads them", () => {
+      const turns = [
+        { role: "system", content: "Grade it." },
+        { role: "user", content: "Is {{output}} polite?" },
+      ];
+
+      expect(
+        callSettingsOver({ checkType: JUDGE, saved: { ...saved, messages: turns }, call: {} }),
+      ).toMatchObject({ prompt: "Grade it.\n\nIs {{output}} polite?", messages: turns });
+    });
+  });
+
+  describe("when the evaluator is not an LLM judge", () => {
+    it("lays the call over the saved settings and makes no prompt of its messages", () => {
+      const call = { messages: [{ role: "user", content: "mine" }] };
+
+      expect(
+        callSettingsOver({ checkType: "langevals/off_topic", saved: { prompt: "kept" }, call }),
+      ).toEqual({ prompt: "kept", ...call });
+    });
+  });
+
   describe("when a call sends messages or no prompt", () => {
     it("lays the call's settings over the saved ones", () => {
       const messages = [{ role: "user", content: "mine" }];
 
-      expect(callSettingsOver({ saved, call: { prompt: "mine", messages } })).toEqual({
+      expect(
+        callSettingsOver({ checkType: JUDGE, saved, call: { prompt: "mine", messages } }),
+      ).toEqual({
         model: "openai/gpt-5",
         prompt: "mine",
         messages,
       });
-      expect(callSettingsOver({ saved, call: { temperature: 0 } })).toEqual({
+      expect(callSettingsOver({ checkType: JUDGE, saved, call: { temperature: 0 } })).toEqual({
         ...saved,
         temperature: 0,
       });
-      expect(callSettingsOver({ saved, call: undefined })).toEqual(saved);
+      expect(callSettingsOver({ checkType: JUDGE, saved, call: undefined })).toEqual(saved);
     });
   });
 });
