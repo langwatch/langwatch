@@ -123,8 +123,9 @@ const CAUSE_RULES: readonly CauseRule[] = [
     // A judge's model call goes to the NLP service, whose name is unset or known nowhere (ADR-292).
     cause: "evaluator_cannot_run",
     kind: "evaluator_error",
-    pattern: "nlp-engine-not-configured|cannot connect to api: getaddrinfo enotfound",
-    hint: "LLM judges call their model through the NLP service, and this LangWatch server cannot find one. Start the NLP service and set LANGWATCH_NLP_SERVICE to its address.",
+    pattern:
+      "nlp service is needed for llm judges|nlp-engine-not-configured|cannot connect to api: getaddrinfo enotfound",
+    hint: "The NLP service is needed for LLM judges, and this LangWatch server runs without it. Ask whoever runs the server to add the NLP service.",
   },
   ...Object.values(EXACT_CHECK_UNAVAILABLE_TEXTS).map((hint): CauseRule => ({
     cause: "evaluator_cannot_run",

@@ -90,8 +90,7 @@ runs the event sourcing pipeline (see below).
 Go service (`services/nlpgo`, shipped as the `langwatch_nlp` image) for:
 
 - Optimization Studio workflow execution, synchronous and streamed
-- Model calls of the prompt playground, LLM judges and comparisons, proxied to the configured provider
-- Code evaluators, and regex rule, format and context checks (context precision, recall and F1)
+- The prompt playground's model calls, proxied to the configured provider
 
 Topic clustering is not in this service: the Workers schedule it and send the clustering batches to LangEvals.
 
@@ -104,7 +103,7 @@ Built-in evaluator library (Python):
 - RAG (context relevancy)
 - Text similarity (BLEU, ROUGE, semantic similarity)
 
-LLM judges, exact match, basic rules and the format check are not in this service: the App and the Workers run them, with the NLP service where a model or code is needed.
+This service does not run LLM judges, exact match, basic rules, the competitor blocklist, or the format, context precision, context recall and context F1 checks. The App and the Workers run them, with the NLP service for each LLM judge's model call and for the checks that run as code.
 
 Both NLP and LangEvals make outbound calls to external LLM providers for model-based operations.
 
@@ -247,7 +246,7 @@ The pipeline produces three types of output:
 2. The App enqueues a span ingestion job in Redis (BullMQ).
 3. A Worker picks up the job.
 4. The Worker runs the pipeline steps (enrichment, PII redaction) and writes events and projections to ClickHouse.
-5. When evaluators are configured, the Worker runs them, with the NLP service or LangEvals where the evaluator needs one, and writes the scores to ClickHouse.
+5. When evaluators are configured, the Worker requests the evaluation from LangEvals and writes the scores to ClickHouse.
 6. The Worker broadcasts the change. The App reads ClickHouse and pushes the update to connected browsers over SSE.
 7. After the hot-storage TTL, ClickHouse moves data to object storage.
 

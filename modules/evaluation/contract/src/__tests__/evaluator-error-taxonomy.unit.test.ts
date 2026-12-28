@@ -86,6 +86,7 @@ const CASES = [
     "Failed after 3 attempts. Last error: Cannot connect to API: getaddrinfo ENOTFOUND acme-langwatch-nlp",
     "evaluator_cannot_run",
   ],
+  ["The NLP service is needed for LLM judges.", "evaluator_cannot_run"],
   ["Cannot connect to API: connect ECONNREFUSED 127.0.0.1:5561", "evaluator_provider_unavailable"],
   ["Request timed out", "evaluator_timeout"],
   ["The security token included in the request is invalid.", "evaluator_credential_invalid"],

@@ -441,7 +441,7 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
 
         const result = await service.execute(judgeRun);
 
-        expect(result.error).toMatch(/^LLM judges call their model through the NLP service, /);
+        expect(result.error).toMatch(/^The NLP service is needed for LLM judges, /);
         expect(result.reason).toBe("evaluator_cannot_run");
         expect(evaluate).not.toHaveBeenCalled();
       });
@@ -453,7 +453,7 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
 
         await expect(service.execute({ ...judgeRun, monitor })).rejects.toMatchObject({
           retryable: true,
-          message: expect.stringContaining("LANGWATCH_NLP_SERVICE"),
+          message: expect.stringContaining("NLP service"),
         });
       });
     });

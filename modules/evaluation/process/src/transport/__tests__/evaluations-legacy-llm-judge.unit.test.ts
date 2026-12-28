@@ -208,6 +208,10 @@ const noNlpService = async () => {
     retryable: true,
   });
 };
+/** The judge is refused before its call, as this server has no NLP service. */
+const judgeRefusedWithoutNlpService = async () => {
+  throw new EvaluatorConfigError(evaluatorFailureHintOf("evaluator_cannot_run"));
+};
 const BOOLEAN = JUDGES[0];
 /** The guardrail route and the evaluate route. */
 const BOTH_DOORS = [
@@ -502,13 +506,12 @@ describe("Feature: The evaluate API and guardrails run the same LLM judge as onl
     });
 
     /** @scenario "A judge guardrail on a server with no NLP service does not pass" */
-    it.each([
-      [ON, BOTH_DOORS[0]],
-      [ON, BOTH_DOORS[1]],
-      [OFF, BOTH_DOORS[0]],
-      [OFF, BOTH_DOORS[1]],
-    ] as const)("blocks and names the NLP service", async (flag, door) => {
-      const { call, evaluate } = projectWith({ flag, verdict: noNlpService });
+    it.each(
+      [noNlpService, judgeRefusedWithoutNlpService].flatMap((verdict) =>
+        [ON, OFF].flatMap((flag) => BOTH_DOORS.map((door) => ({ verdict, flag, door }))),
+      ),
+    )("blocks and names the NLP service on $door", async ({ verdict, flag, door }) => {
+      const { call, evaluate } = projectWith({ flag, verdict });
       const request = { data, settings: BOOLEAN.settings, as_guardrail: true };
 
       const { status, body } = await call(BOOLEAN.type, request, door);
