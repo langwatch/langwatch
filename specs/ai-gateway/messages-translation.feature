@@ -305,7 +305,7 @@ Feature: Anthropic Messages translation: reaching non-Anthropic providers from a
 
   @bdd @messages-translation @unit
   Scenario: A document given as content blocks that cannot be carried is refused by name
-    Given a document given as content blocks that is empty, has no content, holds a text block without text, an image without a source, a block other than text or image, or holds an image inside a tool result on a provider other than Bedrock or Mistral
+    Given a document given as content blocks that is empty, has no content, holds a text block without text, an image without data or a URL, a block other than text or image, or holds an image inside a tool result on a provider other than Bedrock or Mistral
     When it is sent to any translated provider, Bedrock and Mistral included
     Then the request is refused with a 400 in the Anthropic error shape
     And the message names the part by its path in the body, never by its title

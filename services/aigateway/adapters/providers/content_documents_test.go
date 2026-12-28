@@ -187,7 +187,9 @@ func TestContentDocumentThatCannotBeCarriedIsRefused(t *testing.T) {
 		{"a text block without text", `{"role":"user","content":[{"type":"document","source":{"type":"content","content":[{"type":"text","text":"a"},{"type":"text"}]}}]}`,
 			"messages.0.content.0.source.content.1: the text block has no text"},
 		{"an image without a source", `{"role":"user","content":[{"type":"document","source":{"type":"content","content":[{"type":"image"}]}}]}`,
-			"messages.0.content.0.source.content.0: the image has no source"},
+			"messages.0.content.0.source.content.0: the image has no data or URL"},
+		{"an image given by file id", `{"role":"user","content":[{"type":"document","source":{"type":"content","content":[{"type":"image","source":{"type":"file","file_id":"file_1"}}]}}]}`,
+			"messages.0.content.0.source.content.0: the image has no data or URL"},
 		{"in a tool result", askedToolCall + `,{"role":"user","content":[{"type":"tool_result","tool_use_id":"c1","content":[{"type":"document","source":{"type":"content","content":[]}}]}]}`,
 			"messages.2.content.0.content.0: the document has no content"},
 	}

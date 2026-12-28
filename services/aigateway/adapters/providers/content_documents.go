@@ -110,12 +110,19 @@ func checkDocumentBlocks(blocks []bfanthropic.AnthropicContentBlock, path string
 		case kind == bfanthropic.AnthropicContentBlockTypeText:
 		case kind == bfanthropic.AnthropicContentBlockTypeImage && refuseImages:
 			return fmt.Errorf("%s: an image inside a document in a tool result cannot be passed on to this model; send the image in a user message", at)
-		case kind == bfanthropic.AnthropicContentBlockTypeImage && (blocks[k].Source == nil || blocks[k].Source.SourceObj == nil):
-			return fmt.Errorf("%s: the image has no source", at)
+		case kind == bfanthropic.AnthropicContentBlockTypeImage && !hasImageData(&blocks[k]):
+			return fmt.Errorf("%s: the image has no data or URL", at)
 		case kind == bfanthropic.AnthropicContentBlockTypeImage:
 		default:
 			return fmt.Errorf("%s: a document's content holds only text and image blocks, not %q", at, kind)
 		}
 	}
 	return nil
+}
+
+func hasImageData(block *bfanthropic.AnthropicContentBlock) bool {
+	if block.Source == nil || block.Source.SourceObj == nil {
+		return false
+	}
+	return aws.ToString(block.Source.SourceObj.Data) != "" || aws.ToString(block.Source.SourceObj.URL) != ""
 }
