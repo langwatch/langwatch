@@ -74,6 +74,9 @@ func (r *BifrostRouter) openMistralMessagesChat(ctx context.Context, c mistralCh
 	if berr != nil {
 		return nil, nil, errFromBifrost(ctx, berr, bifrostResponseHeaders(c.bfCtx))
 	}
+	if err := emptyMessagesStream(ch); err != nil {
+		return nil, nil, err
+	}
 	return ch, func() {}, nil
 }
 

@@ -345,12 +345,17 @@ func (r *BifrostRouter) dispatchMessagesTranslatedStream(
 	if berr != nil {
 		return nil, anthropicErrorFromBifrost(berr)
 	}
+	if err := emptyMessagesStream(ch); err != nil {
+		return nil, err
+	}
 
 	return &anthropicTranslatedStreamIterator{
-		ch:     ch,
-		bfCtx:  bfCtx,
-		framer: newAnthropicStreamFramer("", modelForClient(req, model)),
-		logger: r.logger,
+		ch:         ch,
+		bfCtx:      bfCtx,
+		framer:     newAnthropicStreamFramer("", modelForClient(req, model)),
+		logger:     r.logger,
+		gemini:     isGemini(cred, model),
+		wantsUsage: provider == bfschemas.Bedrock,
 	}, nil
 }
 

@@ -50,6 +50,29 @@ Feature: SSE streaming — exact byte preservation post-first-chunk
       And the HTTP connection is closed (chunked-encoding end)
       And the gateway does NOT switch to fallback provider mid-stream
 
+  Rule: A provider stream that ends too early is a failure, on every route
+
+    @unit
+    Scenario: A stream the provider cuts off halfway ends with an error
+      Given a streamed call on /v1/chat/completions, /v1/responses or /v1/messages
+      And the provider is OpenAI, Anthropic, Gemini, Bedrock, Bedrock at a private endpoint or a custom provider
+      When the provider closes the stream before its final event
+      Then the caller's stream ends with an error event in that route's own shape, never a normal end
+      And the spend record is a failure that keeps the tokens the provider did report
+
+    @unit
+    Scenario: A stream the provider closes without one event ends with an error
+      Given a streamed call on /v1/chat/completions, /v1/responses or /v1/messages
+      When the provider answers 200 and closes the stream before its first event
+      Then the caller gets an error within seconds, a 502 when nothing was sent yet
+      And the call is recorded as failed
+
+    @unit
+    Scenario: A stream that ends with its final event is unchanged
+      Given a streamed call whose provider ends with its finish reason or final event
+      Then the caller's stream is the same as before
+      And a Gemini-native passthrough stream is forwarded as Google sent it, its end not judged
+
   Rule: Post-response guardrails are non-blocking on streaming
 
     @integration @unimplemented
