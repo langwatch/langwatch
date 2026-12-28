@@ -7,14 +7,21 @@
 import type { ClickHouseServerKind } from "@langwatch/clickhouse-client";
 import { createLogger } from "@langwatch/observability";
 
-import { LWQL_PROJECT_KEYS_VIEW } from "../features/provisioning/rules/lwql-scoped-view.rules.ts";
+import {
+  LWQL_PROJECT_KEYS_VIEW,
+  lwqlPrivateLoginRole,
+} from "../features/provisioning/rules/lwql-scoped-view.rules.ts";
+import { LwqlManagedPostgresLoginError } from "../features/provisioning/services/langwatch-ql-managed-postgres-login.service.ts";
 import {
   LangWatchQLSelfProvisioningService,
   LwqlPrivateCollectionAbsentError,
   type LwqlPushedKeyMapTable,
 } from "../features/provisioning/services/langwatch-ql-self-provisioning.service.ts";
 import { ClickHouseLangWatchQLProvisioningRepository } from "../repositories/clickhouse/clickhouse.langwatch-ql-provisioning.repository.ts";
-import type { LangWatchQLProvisioningRepository } from "../repositories/langwatch-ql-provisioning.repository.ts";
+import type {
+  LangWatchQLProvisioningRepository,
+  LwqlPostgresCredentials,
+} from "../repositories/langwatch-ql-provisioning.repository.ts";
 import { clickHouseErrorSummary } from "../rules/langwatch-ql-config-store.rules.ts";
 import { clickHouseLiteral } from "../rules/langwatch-ql-sql-literal.rules.ts";
 import { privateTenantSettingOf } from "../rules/lwql-managed-server.rules.ts";
@@ -25,6 +32,13 @@ import {
   type LwqlPrivateKeyMapModes,
 } from "../rules/lwql-private-key-map-mode.rules.ts";
 import { unguardedTables } from "../rules/lwql-private-policies.rules.ts";
+import {
+  isSentInClear,
+  type LwqlPrivatePostgresLoginResult,
+  type LwqlPrivatePostgresLogins,
+  privatePostgresLoginOf,
+  privatePostgresUrlVariableOf,
+} from "../rules/lwql-private-postgres-url.rules.ts";
 import {
   type LwqlPrivateReader,
   type LwqlPrivateReaderName,
@@ -235,6 +249,7 @@ export function privatePlanOf({
   address,
   reader,
   keyMapMode,
+  postgresLogin,
 }: {
   shared: LwqlConvergencePlan;
   endpoint: LwqlPrivateEndpoint;
@@ -242,6 +257,8 @@ export function privatePlanOf({
   reader: LwqlPrivateReader;
   /** The organisation's own `LWQL_PRIVATE_KEY_MAP__` mode, already read as admissible. */
   keyMapMode: LwqlKeyMapMode;
+  /** A managed server's own PostgreSQL login, where its variable is set. */
+  postgresLogin?: LwqlPostgresCredentials | undefined;
 }): LwqlConvergencePlan {
   const { database } = address;
   const { serverKind = "self-run" } = endpoint;
@@ -274,6 +291,10 @@ export function privatePlanOf({
     }),
     keyMapMode,
     serverKind,
+    ...(postgresLogin === undefined ? {} : { postgresLogin }),
+    ...(endpoint.organizationId === undefined
+      ? {}
+      : { postgresRole: lwqlPrivateLoginRole({ organizationId: endpoint.organizationId }) }),
     settings,
     sourceDatabase: () => database,
     openRepository: () =>
@@ -355,6 +376,39 @@ async function provisionOne({
   return false;
 }
 
+/** What to do about each gap; the login itself is never said. */
+const POSTGRES_LOGIN_MESSAGES: Record<LwqlManagedPostgresLoginError["gap"], string> = {
+  absent:
+    "LangWatchQL private provisioning stopped: the organisation's managed ClickHouse holds no working PostgreSQL login and the variable for one is not set; nothing was written and its queries stay refused until it is",
+  refused:
+    "LangWatchQL private provisioning stopped: the PostgreSQL login in the variable did not work from every replica of the organisation's managed ClickHouse; nothing was written and the login the server holds is unchanged",
+  roleless:
+    "LangWatchQL private provisioning stopped: the PostgreSQL login of the organisation's managed ClickHouse is no direct member of the named role, so it would read no row; grant it that role and run the upgrade again. Nothing was written and the login the server holds is unchanged",
+  unwritten:
+    "LangWatchQL private provisioning stopped: the configuration of the organisation's ClickHouse defines the PostgreSQL login itself, so the one in the variable was not written; no table was written on it",
+  unproven:
+    "LangWatchQL private provisioning stopped: not every replica of the organisation's managed ClickHouse could read PostgreSQL through its login; no table was written on it, run the upgrade again",
+};
+
+function warnPostgresLoginGap({
+  organizationId,
+  error,
+}: {
+  organizationId: string;
+  error: LwqlManagedPostgresLoginError;
+}): void {
+  logger.warn(
+    {
+      organizationId,
+      variable: privatePostgresUrlVariableOf({ organizationId }),
+      collection: error.collection,
+      role: error.role,
+      cause: clickHouseErrorSummary(error.cause),
+    },
+    POSTGRES_LOGIN_MESSAGES[error.gap],
+  );
+}
+
 /** Never carries the route URL: the summary is the server's code and error type only. */
 function warnNotProvisioned({
   organizationId,
@@ -368,6 +422,10 @@ function warnNotProvisioned({
       { organizationId, cause: clickHouseErrorSummary(error.cause) },
       "LangWatchQL private provisioning stopped: the organisation's ClickHouse could not read through the lwql_postgres named collection (absent, or its Postgres unreachable or refusing the login); its queries stay refused until that read succeeds",
     );
+    return;
+  }
+  if (error instanceof LwqlManagedPostgresLoginError) {
+    warnPostgresLoginGap({ organizationId, error });
     return;
   }
   if (error instanceof LwqlPrivateStaleSqlReaderError) {
@@ -390,7 +448,7 @@ function warnNotProvisioned({
     logger.warn(
       { organizationId, replicaCount, reached },
       "LangWatchQL private provisioning stopped: system.replicas reports more replicas than " +
-        "any cluster holding this host reaches, so the lwql_postgres collection cannot be " +
+        "any cluster holding this host reaches, so its PostgreSQL login cannot be " +
         "proven on each; define a cluster spanning every replica",
     );
     return;
@@ -529,6 +587,99 @@ function warnIgnoredKeyMapVariables({
   }
 }
 
+/** PostgreSQL logins no managed server reads through: named so a typo shows, never by value. */
+function warnIgnoredPostgresLogins({
+  endpoints,
+  keyMapModes,
+  postgresLogins,
+}: {
+  endpoints: readonly LwqlPrivateEndpoint[];
+  keyMapModes: LwqlPrivateKeyMapModes;
+  postgresLogins: LwqlPrivatePostgresLogins;
+}): void {
+  for (const variable of postgresLogins.ignored) {
+    logger.warn(
+      { variable },
+      "LangWatchQL ignored a PostgreSQL login variable that names no organisation; nothing changes",
+    );
+  }
+  const managed = new Set(
+    endpoints
+      .filter((endpoint) => endpoint.serverKind === "managed")
+      .map((endpoint) => endpoint.organizationId),
+  );
+  for (const [organizationId, found] of postgresLogins.byOrganization) {
+    const isPushed = keyMapModes.modes.get(organizationId) === "pushed";
+    if (managed.has(organizationId) && !isPushed) continue;
+    logger.warn(
+      {
+        organizationId,
+        variables: found.kind === "login" ? [found.variable] : found.variables,
+      },
+      "LangWatchQL ignored a PostgreSQL login for an organisation with no managed ClickHouse, or with a pushed key map, which reads no PostgreSQL; nothing changes",
+    );
+  }
+}
+
+/** The login a server's plan carries, or `refused` once its unreadable variable is warned about. */
+function usablePostgresLogin({
+  organizationId,
+  url,
+  readsLogin,
+  found,
+}: {
+  organizationId: string;
+  /** The server the login is sent to. */
+  url: string;
+  /** Whether this server reads PostgreSQL with a login of its own at all. */
+  readsLogin: boolean;
+  found: LwqlPrivatePostgresLoginResult;
+}): { login: LwqlPostgresCredentials | undefined } | { refused: true } {
+  if (!readsLogin || found.kind === "absent") return { login: undefined };
+  if (found.kind === "login" && isSentInClear({ url })) {
+    logger.warn(
+      { organizationId, variable: found.variable },
+      "LangWatchQL private provisioning refused an organisation whose PostgreSQL login would reach its ClickHouse unencrypted: the server's URL for the upgrade must be https; nothing runs on its server and it stays refused",
+    );
+    return { refused: true };
+  }
+  if (found.kind === "login") return { login: found.login };
+  logger.warn(
+    { organizationId, variables: found.variables },
+    "LangWatchQL private provisioning refused an organisation whose PostgreSQL login variable is not exactly postgresql://user:password@host:port/database, has parameters or is set twice; nothing runs on its server and it stays refused",
+  );
+  return { refused: true };
+}
+
+/** The key map one server's plan carries, or `refused` once its variable is warned about. */
+function usableKeyMap({
+  organizationId,
+  endpoint,
+  keyMapModes,
+  postgresLogins,
+}: {
+  organizationId: string;
+  endpoint: LwqlPrivateEndpoint;
+  keyMapModes: LwqlPrivateKeyMapModes;
+  postgresLogins: LwqlPrivatePostgresLogins;
+}): { mode: LwqlKeyMapMode; login: LwqlPostgresCredentials | undefined } | { refused: true } {
+  const keyMap = keyMapModeOf({ organizationId, parsed: keyMapModes });
+  if (keyMap.kind === "refused") {
+    logger.warn(
+      { organizationId, variables: keyMap.variables },
+      "LangWatchQL private provisioning refused an organisation whose key map variable is not exactly pushed or postgres, is set twice, or is pushed for a placement of many organisations; nothing runs on its server and it stays refused",
+    );
+    return { refused: true };
+  }
+  const postgres = usablePostgresLogin({
+    organizationId,
+    url: endpoint.url,
+    readsLogin: endpoint.serverKind === "managed" && keyMap.mode === "postgres",
+    found: privatePostgresLoginOf({ organizationId, parsed: postgresLogins }),
+  });
+  return "refused" in postgres ? postgres : { mode: keyMap.mode, login: postgres.login };
+}
+
 /** Each endpoint in turn, claimed then converged as its organisation's reader; none throws. */
 async function provisionInOrder({
   ordered,
@@ -536,6 +687,7 @@ async function provisionInOrder({
   keyPepper,
   readerPasswords,
   keyMapModes,
+  postgresLogins,
   shared,
   converge,
 }: {
@@ -544,6 +696,7 @@ async function provisionInOrder({
   keyPepper: string | undefined;
   readerPasswords: LwqlPrivateReaderPasswords;
   keyMapModes: LwqlPrivateKeyMapModes;
+  postgresLogins: LwqlPrivatePostgresLogins;
   shared: LwqlConvergencePlan;
   converge: (plan: LwqlConvergencePlan) => Promise<void>;
 }): Promise<string[]> {
@@ -554,14 +707,8 @@ async function provisionInOrder({
     if ("skipped" in claimed) continue;
     const { organizationId } = endpoint;
     if (organizationId === undefined) continue;
-    const keyMap = keyMapModeOf({ organizationId, parsed: keyMapModes });
-    if (keyMap.kind === "refused") {
-      logger.warn(
-        { organizationId, variables: keyMap.variables },
-        "LangWatchQL private provisioning refused an organisation whose key map variable is not exactly pushed or postgres, or is set twice; nothing runs on its server and it stays refused",
-      );
-      continue;
-    }
+    const keyMap = usableKeyMap({ organizationId, endpoint, keyMapModes, postgresLogins });
+    if ("refused" in keyMap) continue;
     const resolved = resolvePrivateReader({
       organizationId,
       passwords: readerPasswords,
@@ -577,6 +724,7 @@ async function provisionInOrder({
         address: claimed.claimed,
         reader,
         keyMapMode: keyMap.mode,
+        postgresLogin: keyMap.login,
       });
       if (await provisionOne({ plan, reader, organizationId, converge })) {
         provisioned.push(organizationId);
@@ -599,6 +747,7 @@ export async function provisionLwqlPrivateTargets({
   keyPepper,
   readerPasswords,
   keyMapModes,
+  postgresLogins,
   shared,
   converge,
 }: {
@@ -609,10 +758,13 @@ export async function provisionLwqlPrivateTargets({
   readerPasswords: LwqlPrivateReaderPasswords;
   /** Each organisation's key map mode; one no variable names is postgres. */
   keyMapModes: LwqlPrivateKeyMapModes;
+  /** Each managed server's own PostgreSQL login, for a key map read from PostgreSQL. */
+  postgresLogins: LwqlPrivatePostgresLogins;
   shared: LwqlConvergencePlan;
   converge: (plan: LwqlConvergencePlan) => Promise<void>;
 }): Promise<string[]> {
   warnIgnoredKeyMapVariables({ endpoints, keyMapModes });
+  warnIgnoredPostgresLogins({ endpoints, keyMapModes, postgresLogins });
   if (endpoints.length === 0) return [];
   if (keyPepper === undefined && readerPasswords.passwords.size === 0) {
     logger.warn(
@@ -634,6 +786,7 @@ export async function provisionLwqlPrivateTargets({
     keyPepper,
     readerPasswords,
     keyMapModes,
+    postgresLogins,
     shared,
     converge,
   });
