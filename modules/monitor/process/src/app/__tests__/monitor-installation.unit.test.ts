@@ -142,7 +142,7 @@ describe("monitor app installation", () => {
             mode: "background",
             tenants: "organization",
             runsAutomaticallyOnSelfHosted: true,
-            enrolledAutomatically: false,
+            enrolledAutomatically: true,
             requiresOperatorConfirmation: false,
             needsOldWritersGone: true,
           }),

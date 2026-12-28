@@ -119,6 +119,7 @@ import type { z } from "zod";
 import type { ModelProviderCodexGatewayPing } from "../channels/model-provider-codex-gateway-ping.channel.ts";
 import {
   executionProxyBaseUrlOf,
+  UNCONFIGURED_EXECUTION_PROXY,
   type ModelProviderConnectionPing,
 } from "../channels/model-provider-connection-ping.channel.ts";
 import type {
@@ -509,8 +510,7 @@ export class ModelProviderModule implements ModelProviderApi {
       repositories: setup.repositories,
       dependencies: setup.dependencies,
       infrastructure: setup.infrastructure,
-      executionProxyBaseUrl:
-        setup.executionProxyBaseUrl ?? "http://nlp-engine-not-configured.invalid",
+      executionProxyBaseUrl: setup.executionProxyBaseUrl ?? UNCONFIGURED_EXECUTION_PROXY,
       nlpInternalSecret: void 0,
       privateEndpointsSigningKey: setup.privateEndpointsSigningKey,
       platformChain: setup.platformChain ?? PlatformProviderChainService.create(),
@@ -697,16 +697,19 @@ export class ModelProviderModule implements ModelProviderApi {
       execution,
       aiCallFailures: this.#aiCallFailures,
     });
+    const isNlpServiceMissing = executionProxyBaseUrl === UNCONFIGURED_EXECUTION_PROXY;
     this.#embedding = ModelProviderEmbeddingService.create({
       execution,
       aiCallFailures: this.#aiCallFailures,
       costRules: this.#modelProviders,
       metering,
+      isNlpServiceMissing,
     });
     this.#judgeStructured = ModelProviderJudgeStructuredService.create({
       execution,
       aiCallFailures: this.#aiCallFailures,
       costRules: this.#modelProviders,
+      isNlpServiceMissing,
     });
   }
 

@@ -172,7 +172,7 @@ docker compose -f infra/compose.yml --project-directory . up
 
 ### Disable optional services
 
-If you don't need workflows, code evaluators or the playground, comment out the NLP service in `infra/compose.yml`:
+Workflows, the playground, topic clustering, LLM judges, comparisons, code evaluators, regex rules, and format and context checks need the NLP service. If you use none of them, comment out the NLP service in `infra/compose.yml`:
 
 ```yaml
 services:
@@ -180,7 +180,7 @@ services:
   #   ...
 ```
 
-Remove `LANGWATCH_NLP_SERVICE` from the app environment to avoid connection errors.
+Remove `LANGWATCH_NLP_SERVICE` from the app and worker environments too. An evaluator that needs the service then answers with an error, and a guardrail that runs one blocks.
 
 ### Connect to external databases
 

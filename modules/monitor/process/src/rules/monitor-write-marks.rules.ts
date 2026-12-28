@@ -5,14 +5,13 @@
 import type { Monitor } from "@langwatch/monitor-contract";
 import { type Instant, toDate } from "@langwatch/time";
 
-import { piiSwitchOf, type PiiSwitch } from "./monitor-pii.rules.ts";
 import { repurposesMonitor } from "./monitor-system-created.rules.ts";
 
 /** The marks a write sets, each absent when the write leaves it as stored. */
 type MonitorWriteMarks = { systemCreated?: false; evaluatorSince?: Instant };
 
-/** Those, that a query match answers to the preconditions, and what switching PII on stores. */
-type StoredMarks = MonitorWriteMarks & PiiSwitch & { preconditionsAfterQuery?: true };
+/** Those, and that a query match answers to the preconditions. */
+type StoredMarks = MonitorWriteMarks & { preconditionsAfterQuery?: true };
 
 /**
  * A system-created evaluation turned into another workload is billed from this write on, and one
@@ -42,15 +41,12 @@ export function markColumnsOf({
   systemCreated,
   evaluatorSince,
   preconditionsAfterQuery,
-  ...piiSwitch
 }: StoredMarks): Partial<
   Pick<Monitor, "systemCreated" | "evaluatorSince" | "preconditionsAfterQuery">
-> &
-  ReturnType<typeof piiSwitchOf> {
+> {
   return {
     ...(systemCreated === false ? { systemCreated } : {}),
     ...(evaluatorSince ? { evaluatorSince: toDate(evaluatorSince) } : {}),
     ...(preconditionsAfterQuery ? { preconditionsAfterQuery } : {}),
-    ...piiSwitchOf(piiSwitch),
   };
 }

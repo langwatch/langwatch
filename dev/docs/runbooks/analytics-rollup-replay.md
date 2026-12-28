@@ -28,10 +28,27 @@ equivalent, which is why the migration cannot rebuild these two tables the way
 ## When to run
 
 Once, after a deploy containing 00065/00066 lands on a clustered deployment.
-There is no urgency window for correctness: new increments replicate correctly
-from the moment the migration swaps the tables. Until the replay runs, rollup
-reads simply show no pre-deploy history (the pre-deploy state was a random
-per-replica fraction, so there is nothing to preserve).
+There is no urgency: new increments replicate correctly from the moment the
+migration swaps the tables. Until the replay runs, rollup reads simply show no
+pre-deploy history (the pre-deploy state was a random per-replica fraction, so
+there is nothing to preserve).
+
+## Before you start: stop ingestion and empty both tables
+
+The replay reads every event still in `event_log`, also the ones that arrived after
+the migration. The workers already wrote rows for those, so replaying them on top
+counts them twice. A trace that arrives after the tables are emptied and before
+the replay reaches it is counted twice as well: the replay holds live increments
+back only once it has marked the trace.
+
+1. Stop new traces and evaluation results at the edge, for example by blocking the
+   ingestion endpoints at the proxy. Keep the app and the workers running.
+2. Wait until the event-sourcing queue in Ops is empty.
+3. Empty both tables: `TRUNCATE TABLE trace_analytics_rollup` and
+   `TRUNCATE TABLE evaluation_analytics_rollup`. The Replicated engine carries the
+   truncate to every replica.
+4. Start the replay below, and wait until it has completed.
+5. Let traces and evaluation results in again.
 
 ## How to run
 
@@ -55,8 +72,8 @@ before starting the replay.
 
 Replay progress, history and cancellation are available on the same ops
 surface (`getReplayStatus`, `getReplayHistory`, `cancelReplay`). The map-path
-replay appends increments per event; because the migration left the tables
-empty, appending reconstructs exact totals.
+replay appends increments per event. With both tables empty and no new events
+arriving until it completes, appending reconstructs exact totals.
 
 ### Why fullRebuild
 
@@ -85,7 +102,7 @@ counts everything the first pass wrote.
 
 Reach for `fullRebuild` again only after truncating both tables (their
 contract is replay-rebuilds-truncate-first, see 00038 for the trace rollup and
-00040 for the evaluation rollup). Do not run two replays concurrently; the ops
+00040 for the evaluation rollup), with ingestion still stopped. Do not run two replays concurrently; the ops
 lock rejects the second one.
 
 ## How to verify

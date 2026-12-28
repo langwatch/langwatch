@@ -67,6 +67,29 @@ describe("the step that moves retired evaluators", () => {
     });
 
     /** @scenario "Language checks move in an organization that finished the engine move before" */
+    it("names the judge on an online evaluation that is off and leaves it off", async () => {
+      const installed = await harness({
+        seed: [
+          monitorRow({
+            id: "off",
+            evaluatorId: "off",
+            checkType: LANGUAGE_DETECTION,
+            enabled: false,
+          }),
+          monitorRow({ id: "on", evaluatorId: "on", checkType: LANGUAGE_DETECTION }),
+        ],
+        evaluators: { off: retired(FRENCH), on: retired(FRENCH) },
+        isSaas: true,
+      });
+
+      await step(installed);
+
+      const moved = { checkType: "langevals/llm_boolean" };
+      expect(await installed.stored("off")).toMatchObject({ ...moved, enabled: false });
+      expect(await installed.stored("on")).toMatchObject({ ...moved, enabled: true });
+    });
+
+    /** @scenario "Language checks move in an organization that finished the engine move before" */
     it("writes nothing on a second pass", async () => {
       const installed = await install();
       await step(installed);

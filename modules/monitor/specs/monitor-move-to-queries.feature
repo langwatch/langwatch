@@ -4,8 +4,8 @@ Feature: The upgrade moves online evaluations onto LangWatch engines and queries
   stored check type follow the evaluator type of the version the monitor runs, and writes the
   every-trace query (trace level) or the conversation statement with a quiet end (conversation
   level). The preconditions stay and the runtime checks them after the query matches, so they never
-  block a move. What has no exact move stays with a reason. It switches paid PII detection off once
-  and otherwise never changes enabled, preconditions, mappings, sample or parameters. ADR-274 (dev/docs/adr/274-online-evaluations-move-to-engines-and-queries.md).
+  block a move. What has no exact move stays with a reason. It never changes
+  enabled, preconditions, mappings, sample or parameters, also for paid PII detection. ADR-274 (dev/docs/adr/274-online-evaluations-move-to-engines-and-queries.md).
 
   Background:
     Given an organization with a project holding online evaluations
@@ -230,6 +230,6 @@ Feature: The upgrade moves online evaluations onto LangWatch engines and queries
   @unit
   Scenario: The monitor module declares the move as an organization tenant step
     When the worker collects the installed migration steps
-    Then monitor:move-to-queries is a background tenant step on the organization axis
-    And it runs automatically on self-hosted and is enrolled by an operator on Cloud
-    And it waits until no process of an older release is running
+    Then monitor:move-to-queries and monitor:move-retired-evaluators are background tenant steps on the organization axis
+    And each runs automatically for every organization, on self-hosted and on Cloud
+    And each waits until no process of an older release is running

@@ -102,7 +102,8 @@ listing from it reads the page and little else. 100,000 traces are 200 checks, a
 9. **Which evaluations.** Turned on, judging arriving traces, with a query, at trace level, or at
    conversation level over the `conversations` view. Refused, each with its reason: batch level
    (its windows are its backfill), an evaluation that runs after another one (its input is a result
-   the past may not have), and an evaluation without a query, which cannot be counted.
+   the past may not have), an evaluation without a query, which cannot be counted, and PII
+   detection whose price no admin accepted (ADR-274 decision 13).
    A trace at the span cap (512 spans) is judged by no arriving evaluation, so it is not counted or
    sent here either.
 10. **Retention.** The start date is moved up to the oldest day the project keeps.

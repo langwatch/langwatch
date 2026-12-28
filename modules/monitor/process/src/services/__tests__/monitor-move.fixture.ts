@@ -55,18 +55,16 @@ export async function harness(
   input: {
     seed?: readonly Monitor[];
     evaluators?: Readonly<Record<string, Record<string, unknown>>>;
-    isSaas?: boolean;
-    editor?: boolean;
     evaluatorApi?: (real: EvaluatorApi) => EvaluatorApi;
     repository?: (memory: MemoryMonitorRepository) => MonitorRepository;
     /** Whether a project may run the PII model, or a read that fails; available unless said. */
     piiAccess?: NonNullable<Parameters<typeof evaluatorOverMemory>[0]>["piiAccess"];
     /** Whether the project has its Azure Safety keys. */
     azureSafety?: boolean;
-    piiLeftOn?: NonNullable<Parameters<typeof createMonitorTestApp>[0]>["piiLeftOn"];
   } = {},
 ) {
   const real = evaluatorOverMemory({
+    savesEngines: false,
     ...(input.piiAccess ? { piiAccess: input.piiAccess } : {}),
     ...(input.azureSafety ? { azureSafety: input.azureSafety } : {}),
   });
@@ -88,15 +86,12 @@ export async function harness(
     seed: (input.seed ?? []).map((monitor) => ({ ...monitor, evaluator: null })),
   });
   const recoverySwitch = new FakeRecoverySwitch();
-  recoverySwitch.onlineEvaluationsEditor = input.editor ?? true;
   const app = createMonitorTestApp({
     repositories: createMonitorTestRepositories(
       (input.repository ? input.repository(memory) : memory) as MemoryMonitorRepository,
     ),
     evaluatorApi,
     recoverySwitch,
-    isSaas: input.isSaas ?? false,
-    ...(input.piiLeftOn ? { piiLeftOn: input.piiLeftOn } : {}),
     analytics: createApiFixture<AnalyticsApi>(realStatementDescriber()),
     projects: createApiFixture<ProjectApi>({
       findOrganizationId: async () => ORGANIZATION,

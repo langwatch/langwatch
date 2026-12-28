@@ -174,18 +174,15 @@ test.describe("browser product journey", () => {
       .first()
       .click();
 
-    await page.getByTestId("evaluator-category-code").click();
-
-    const name = page.getByTestId("code-evaluator-name");
-    await expect(name).toBeVisible({ timeout: 15000 });
+    const name = page.getByTestId("evaluation-name");
+    await expect(name).toBeVisible({ timeout: 30000 });
     await name.fill(EVALUATOR_NAME);
-    await fillCodeEditor(EVALUATOR_CODE);
-    // The editor seeds two inputs; the second has nothing on a trace to map to.
-    await page.getByLabel("Remove inputs expected_output").click();
-    await expect(page.getByTestId("code-evaluator-input-identifier-0")).toHaveValue("output");
-    await page.getByTestId("save-code-evaluator").click();
+    await page.getByTestId("engine-code").click();
+    await fillJudgeCode(EVALUATOR_CODE);
+    await page.getByTestId("save-evaluator").click();
 
-    await expect(name).not.toBeVisible({ timeout: 20000 });
+    // A saved evaluator opens on its own address, where it can be used.
+    await expect(page.getByTestId("use-evaluator")).toBeVisible({ timeout: 30000 });
     await openProjectPage("evaluators", "Evaluators");
     await expect(page.getByText(EVALUATOR_NAME).first()).toBeVisible({ timeout: 30000 });
   });
@@ -194,56 +191,19 @@ test.describe("browser product journey", () => {
   test("creates an online evaluation that runs the evaluator on every trace", async () => {
     test.skip(!OPENAI_API_KEY, NO_KEY);
 
-    await visit(`/${projectSlug}/online-evaluations?drawer.open=onlineEvaluation`);
-    await expect(page.getByText(/^Trace Level$/)).toBeVisible({ timeout: 30000 });
-    await page.getByText(/^Trace Level$/).click();
+    await openProjectPage("evaluators", "Evaluators");
+    // The card's own button covers the name.
+    await page.getByRole("button", { name: EVALUATOR_NAME }).first().click();
+    await page.getByTestId("use-evaluator").click();
 
-    await page.getByRole("button", { name: /select evaluator/i }).click();
-    await page.getByText(EVALUATOR_NAME).first().click();
-
-    // Picking one lands on a Configure step that maps its variables, and the
-    // footer there confirms the choice under the same name as the trigger.
-    await expect(page.getByRole("heading", { name: /configure evaluator/i })).toBeVisible({
-      timeout: 20000,
-    });
-    await page
-      .getByRole("dialog")
-      .getByRole("button", { name: "Select Evaluator", exact: true })
-      .click();
-
-    const nameField = page.getByPlaceholder("Enter evaluation name");
-    await expect(
-      nameField,
-      "confirming the evaluator never returned to the online evaluation (defect D10 in " +
-        "dev/docs/plans/e2e-journey-2026-09-04.md: a code evaluator carries no evaluatorType, " +
-        "so the shared editor's save returns without doing anything)",
-    ).toBeVisible({ timeout: 20000 });
-    await nameField.fill(MONITOR_NAME);
-
-    await expect(page.getByText(/this evaluation will run on every/i).first()).toBeVisible();
-
-    // A refusal here is silent: the button carries aria-disabled rather than the
-    // attribute, so a click on it is accepted and drops.
-    const create = page.getByRole("button", { name: /create online evaluation/i });
-    const refusal = await create.evaluate((element) => ({
-      disabled: (element as HTMLButtonElement).disabled,
-      aria: element.getAttribute("aria-disabled"),
-      dataDisabled: element.getAttribute("data-disabled"),
-      drawer: element.closest("[role=dialog]")?.textContent?.slice(0, 600) ?? "",
-    }));
-    expect(
-      refusal.disabled || refusal.aria === "true" || refusal.dataDisabled !== null,
-      `the online evaluation cannot be created: ${JSON.stringify(refusal)}`,
-    ).toBe(false);
-
-    // The button re-renders as the mapping validates, and a click that lands on
-    // the refusing render is accepted and dropped, so the closed drawer is what
-    // says the evaluation was created.
-    await clickUntilHidden({ button: create, field: nameField });
-    await expect(
-      nameField,
-      `creating the online evaluation was refused without saying so: ${JSON.stringify(refusal)}`,
-    ).not.toBeVisible({ timeout: 20000 });
+    // The evaluator page has a name field too, so wait for the evaluation's own button.
+    const turnOn = page.getByTestId("save-evaluation");
+    await expect(turnOn).toBeVisible({ timeout: 30000 });
+    // The evaluation starts under the evaluator's name, on every trace.
+    await page.getByTestId("edit-evaluation-name").click();
+    await page.getByTestId("evaluation-name").fill(MONITOR_NAME);
+    await turnOn.click();
+    await expect(turnOn).not.toBeVisible({ timeout: 30000 });
 
     await openProjectPage("online-evaluations", "Online Evaluations");
     await expect(page.getByText(MONITOR_NAME).first()).toBeVisible({ timeout: 30000 });
@@ -704,15 +664,20 @@ async function pickAgentAndRun(agentName: string): Promise<void> {
 }
 
 /**
- * Replaces what the code editor holds. `insertText` rather than `type`, so the
+ * Replaces the judge's code in its full-screen editor. `insertText` rather than `type`, so the
  * editor's own auto-indent and bracket closing do not rewrite the Python.
  */
-async function fillCodeEditor(code: string): Promise<void> {
+async function fillJudgeCode(code: string): Promise<void> {
+  const field = page.getByTestId("judge-code-field");
+  await field.getByRole("button", { name: "Edit code" }).click();
   const editor = page.locator(".monaco-editor").first();
   await expect(editor).toBeVisible({ timeout: 20000 });
   await editor.click();
   await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.insertText(code);
+  await page.getByRole("button", { name: "Save & Close" }).click();
+  await expect(editor).not.toBeVisible();
+  await expect(field).toContainText("journey evaluator ran");
 }
 
 /** A click before the screen has settled lands on nothing, so the checked state is confirmed. */
@@ -809,15 +774,6 @@ async function pickOpenAiProvider({
     await keyField.waitFor({ state: "visible", timeout: 30000 }).catch(() => undefined);
   }
   return pickFailure;
-}
-
-/** Clicks until the field goes: a click that lands on a refusing render is accepted and dropped. */
-async function clickUntilHidden({ button, field }: { button: Locator; field: Locator }) {
-  for (let attempt = 0; attempt < 5; attempt++) {
-    if (!(await field.isVisible().catch(() => false))) return;
-    await button.click({ force: true }).catch(() => undefined);
-    await field.waitFor({ state: "hidden", timeout: 10000 }).catch(() => undefined);
-  }
 }
 
 /** Waits for the verdict, reopening the run from the Results tab whenever the view was lost. */
