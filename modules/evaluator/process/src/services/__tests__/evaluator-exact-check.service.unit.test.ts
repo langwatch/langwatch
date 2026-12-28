@@ -25,6 +25,12 @@ const failed = (type: string, message: string): WorkflowRunAnswer => ({
   error: { type, message },
 });
 
+/** What fetch throws for a host name that does not resolve, or a service that is down. */
+const unreachable = (code: "ENOTFOUND" | "ECONNREFUSED") => (): never => {
+  const cause = Object.assign(new Error(`connect ${code} acme-nlp`), { code });
+  throw new TypeError("fetch failed", { cause });
+};
+
 async function check({
   answer = () => PASSED,
   evaluatorType = "langevals/basic",
@@ -199,6 +205,7 @@ describe("given a server that cannot run the program", () => {
           throw new WorkflowEngineNotConfiguredError("no engine");
         },
       ],
+      ["no NLP service", unreachable("ENOTFOUND")],
       [
         "running code is switched off",
         () => failed("code_runner_error", "code blocks are disabled: the interpreter is readable"),
@@ -239,6 +246,23 @@ describe("given a server that cannot run the program", () => {
         error_type: EXACT_CHECK_ENGINE_UNAVAILABLE,
         details: expect.stringContaining("correct its settings"),
       });
+    });
+  });
+});
+
+describe("given an NLP service that cannot be reached", () => {
+  /** @scenario "An NLP service that is only down fails the run" */
+  it("throws while the service is down, so the run is tried again", async () => {
+    await expect(check({ answer: unreachable("ECONNREFUSED") })).rejects.toThrow("fetch failed");
+  });
+
+  /** @scenario "An NLP service that is only down fails the run" */
+  it("throws a name that does not resolve only for a queued run", async () => {
+    const answer = unreachable("ENOTFOUND");
+
+    await expect(check({ answer, isBackground: true })).rejects.toThrow("fetch failed");
+    expect((await check({ answer, isGuardrail: true })).result).toMatchObject({
+      error_type: EXACT_CHECK_ENGINE_UNAVAILABLE,
     });
   });
 });

@@ -18,12 +18,12 @@
 2. **A judge saved with no engine runs as the judge its type and settings name.** Such an online evaluation was saved by an earlier release.
 3. **The competitor blocklist is answered in our process**, as exact match and plain basic rules are. It is the one check of the sandbox a streamed chunk has a use for. Names our process does not compare as Python does stay in the sandbox.
 4. **A check that cannot run is an error.** Its text names what is wrong: the settings, a streamed chunk, no NLP service, code switched off, no Python, or a missing library. The gateway shows that text.
-5. **An LLM judge never goes to langevals, also on a server with no NLP service.** Such a server names no NLP service, or one whose name does not resolve. The judge then answers that it needs one.
-6. **A guardrail on a check or a judge that cannot run blocks**, whatever the flag says. A call to the evaluate API answers `passed: false`, as for a timeout. A gateway guardrail set to fail open still lets the call through.
+5. **An LLM judge never goes to langevals, also on a server with no NLP service.** Such a server names no NLP service, or one whose name does not resolve; exact checks, code evaluators and workflows read it the same way. The judge then answers that it needs one. A queued exact check whose service name does not resolve is tried again first.
+6. **A guardrail on a check or a judge that cannot run blocks**, whatever the flag says. So does one on a code evaluator or a workflow, where the server has no NLP service, no Python, or running code switched off. One that ran and failed keeps the flag's rule, and so does one whose NLP service is only down. A call to the evaluate API answers `passed: false`, as for a timeout. A gateway guardrail set to fail open still lets the call through.
 
 ## Consequences
 
-- A gateway guardrail on streamed chunks that runs a member's own pattern, a format check or a context check gives no verdict. The gateway lets the chunk through and names the guardrail as failed open, as it did when langevals did not answer within 50 ms.
+- A gateway guardrail on streamed chunks that runs a check which needs the sandbox gives no verdict: a pattern our process does not match itself, a format check or a context check. A pattern it does match, such as a plain word, still blocks a chunk. The gateway lets the chunk through and names the guardrail as failed open, as it did when langevals did not answer within 50 ms.
 - A self-hosted installation with no NLP service, or with code switched off, no longer has those exact checks. Exact match, basic rules without a pattern and the competitor blocklist need neither, except for names in other alphabets than Latin and texts over the limits of our process.
 - An app newer than its NLP service gives an error for the format and context checks that need a library, until that service is updated.
 - A judge's result on a project with the flag off comes from the same prompt and model, through our own call. It can differ where the evaluator holds corrections or the trace holds files, which langevals was not given.

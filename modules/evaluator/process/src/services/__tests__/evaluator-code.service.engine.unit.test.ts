@@ -4,7 +4,11 @@
  * @see modules/evaluation/specs/evaluator-test-on-rows.feature
  * @see modules/evaluation/specs/exact-checks-on-code-engine.feature
  */
-import type { Evaluator, SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import {
+  EXACT_CHECK_ENGINE_UNAVAILABLE,
+  type Evaluator,
+  type SingleEvaluationResult,
+} from "@langwatch/evaluator-contract";
 import { exactCheckProgramOf } from "@langwatch/evaluator-contract/exact-checks";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type {
@@ -340,16 +344,25 @@ describe("Feature: An online evaluation runs inline code as its code engine", ()
     });
 
     /** @scenario A failure of the engine itself is not blamed on the code */
-    it.each([
-      ["code_runner_error", "the code block returned no result"],
-      ["code_runner_unavailable", "ValueError: the code runner is not configured"],
-    ])("records CodeEngineFailed for a %s reporting %j", async (type, message) => {
+    it("records CodeEngineFailed with the sandbox's message", async () => {
+      const message = "the code block returned no result";
       const { result } = await runEngine({
-        answer: { status: "error", error: { type, message } },
+        answer: { status: "error", error: { type: "code_runner_error", message } },
       });
 
       expect(errorTypeOf(result)).toBe("CodeEngineFailed");
       expect(result.details).toBe(message);
+    });
+
+    /** @scenario "A code evaluator or a workflow this server cannot run says what is missing" */
+    it("names the missing Python where the server has no code runner", async () => {
+      const message = "ValueError: the code runner is not configured";
+      const { result } = await runEngine({
+        answer: { status: "error", error: { type: "code_runner_unavailable", message } },
+      });
+
+      expect(errorTypeOf(result)).toBe(EXACT_CHECK_ENGINE_UNAVAILABLE);
+      expect(result.details).toContain("no Python to run it");
     });
   });
 

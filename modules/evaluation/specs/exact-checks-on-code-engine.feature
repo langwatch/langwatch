@@ -206,10 +206,17 @@ Feature: Exact checks run on the code engine
     @integration
     Scenario: A guardrail call whose check cannot run on this server does not pass
       Given a project with release_online_evaluations_editor on, or off
-      And no NLP service, code blocks switched off, no Python, no library, or a refused setting
+      And no usable NLP service, code blocks switched off, no Python, no library, or a refused setting
       When a guardrail call over the evaluate API runs an exact check
       Then the call answers 200 with passed false
       And its hint says what is missing, and the evaluation is stored with that text
+
+    @integration
+    Scenario: A guardrail on a code evaluator or a workflow that cannot run blocks
+      Given a project with release_online_evaluations_editor off
+      When a guardrail call runs a code evaluator or a workflow this server cannot run
+      Then the call answers passed false, and its hint says what is missing
+      And one that ran and failed still answers passed true
 
   Rule: a check that cannot run says why
 
@@ -223,10 +230,24 @@ Feature: Exact checks run on the code engine
 
     @unit
     Scenario: A server that cannot run the program says what it misses
-      Given no NLP service, code blocks switched off, no Python, or a sandbox without the library
+      Given no NLP service, or one whose host name does not resolve
+      Or code blocks switched off, no Python, or a sandbox without the library
       When an exact check runs
       Then the evaluation is an error that names what the server misses
       And the log names the project, the check and why, and never the texts
+
+    @unit
+    Scenario: A code evaluator or a workflow this server cannot run says what is missing
+      Given no NLP service, one whose host name does not resolve, code switched off, or no Python
+      When a code evaluator or a workflow evaluator runs
+      Then the evaluation is an error that names what the server misses
+
+    @unit
+    Scenario: An NLP service that is only down fails the run
+      Given an NLP service whose host name resolves and that refuses the connection
+      When an exact check or a code evaluator runs
+      Then the run failed, as before, and nothing says that the server has no NLP service
+      And a queued exact check whose host name does not resolve is tried again first
 
     @unit
     Scenario: Settings the check does not accept are an error that says so

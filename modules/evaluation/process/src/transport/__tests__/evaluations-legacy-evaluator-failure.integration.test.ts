@@ -8,7 +8,11 @@ import {
   canonicalErrorResponse,
   createRestRuntime,
 } from "@langwatch/api/rest";
-import { EvaluatorExecutionError, type EvaluationApi } from "@langwatch/evaluation-contract";
+import {
+  EvaluatorExecutionError,
+  type EvaluationApi,
+  WORKFLOW_CANNOT_RUN_TEXT,
+} from "@langwatch/evaluation-contract";
 import {
   EXACT_CHECK_ENGINE_UNAVAILABLE,
   EXACT_CHECK_UNAVAILABLE_TEXTS,
@@ -265,6 +269,41 @@ describe("given an exact check this server cannot run", () => {
       );
     },
   );
+});
+
+describe("given a code evaluator or a workflow as a guardrail, on a flag that is off", () => {
+  const answerTo = async (error: { error_type: string; details: string; reason?: string }) => {
+    const send = mountWith({
+      runEvaluator: () => Promise.resolve({ status: "error", traceback: [], ...error }),
+    });
+    const response = await send(`/api/guardrails/${GUARDRAIL_SLUG}/evaluate`, EVALUATE_BODY);
+    return response.json();
+  };
+  const noEngine = EXACT_CHECK_UNAVAILABLE_TEXTS.engine_not_configured;
+
+  /** @scenario "A guardrail on a code evaluator or a workflow that cannot run blocks" */
+  it.each([
+    { error_type: EXACT_CHECK_ENGINE_UNAVAILABLE, details: noEngine },
+    {
+      error_type: "WORKFLOW_ERROR",
+      details: WORKFLOW_CANNOT_RUN_TEXT,
+      reason: "evaluator_cannot_run",
+    },
+  ])("answers passed false where the server cannot run it: $error_type", async (error) => {
+    expect(await answerTo(error)).toMatchObject({
+      kind: "evaluator_error",
+      passed: false,
+      hint: error.details,
+    });
+  });
+
+  /** @scenario "A guardrail on a code evaluator or a workflow that cannot run blocks" */
+  it.each([
+    { error_type: "CODE_EVALUATOR_ERROR", details: "ValueError: order has no items" },
+    { error_type: "WORKFLOW_ERROR", details: "Workflow execution failed" },
+  ])("keeps passed true where it ran and failed: $error_type", async (error) => {
+    expect(await answerTo(error)).toMatchObject({ status: "error", passed: true });
+  });
 });
 
 describe("given an evaluation whose cost cannot be recorded", () => {

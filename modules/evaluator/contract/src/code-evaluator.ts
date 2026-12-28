@@ -153,6 +153,24 @@ export const EXACT_CHECK_UNAVAILABLE_TEXTS = {
 } as const;
 export type ExactCheckUnavailability = keyof typeof EXACT_CHECK_UNAVAILABLE_TEXTS;
 
+/** The node error type of a code runner that was never started. */
+const CODE_RUNNER_UNAVAILABLE = "code_runner_unavailable";
+const CODE_BLOCKS_DISABLED = /^code blocks are disabled:/;
+/** How Go reports that there is no interpreter; an overloaded server fails to start one too. */
+const INTERPRETER_MISSING =
+  /^(?:fork\/exec |exec: ).*(?:executable file not found|no such file or directory|permission denied)/;
+
+/** Why code could not start on this server at all, or "started" for any other failed run. */
+export function codeUnavailabilityOf(
+  error: { type?: string | undefined; message: string } | undefined,
+): Extract<ExactCheckUnavailability, "code_blocks_disabled" | "code_runner_missing"> | "started" {
+  if (!error) return "started";
+  if (CODE_BLOCKS_DISABLED.test(error.message)) return "code_blocks_disabled";
+  const isRunnerMissing =
+    error.type === CODE_RUNNER_UNAVAILABLE || INTERPRETER_MISSING.test(error.message);
+  return isRunnerMissing ? "code_runner_missing" : "started";
+}
+
 export const CODE_EVALUATOR_CHECK_PREFIX = "code/";
 export const isCodeEvaluatorCheckType = (value: string): boolean =>
   value.startsWith(CODE_EVALUATOR_CHECK_PREFIX);

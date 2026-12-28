@@ -111,6 +111,10 @@ type CauseRule = Readonly<{
   hint: string;
 }>;
 
+/** A workflow evaluator's error on a server with no engine to run it. */
+export const WORKFLOW_CANNOT_RUN_TEXT =
+  "A workflow needs the NLP service, and this LangWatch server runs without it. Ask whoever runs the server to add the NLP service.";
+
 const CAUSE_RULES: readonly CauseRule[] = [
   {
     // The code sandbox had no turn free, so the code never started.
@@ -126,6 +130,12 @@ const CAUSE_RULES: readonly CauseRule[] = [
     pattern:
       "nlp service is needed for llm judges|nlp-engine-not-configured|cannot connect to api: getaddrinfo enotfound",
     hint: "The NLP service is needed for LLM judges, and this LangWatch server runs without it. Ask whoever runs the server to add the NLP service.",
+  },
+  {
+    cause: "evaluator_cannot_run",
+    kind: "evaluator_error",
+    pattern: escapedForPattern(WORKFLOW_CANNOT_RUN_TEXT.toLowerCase()),
+    hint: WORKFLOW_CANNOT_RUN_TEXT,
   },
   ...Object.values(EXACT_CHECK_UNAVAILABLE_TEXTS).map((hint): CauseRule => ({
     cause: "evaluator_cannot_run",
