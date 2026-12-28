@@ -275,22 +275,34 @@ export class EvaluatorVersionSelectorConflictError extends HandledError {
 
 /** What would stop the guardrails: an evaluator's version or label, or a workflow's publication. */
 type StoppingChange =
-  | { evaluatorId: string; label?: string; workflowId?: undefined; unpublishes?: undefined }
-  | { workflowId: string; unpublishes?: true; evaluatorId?: undefined; label?: undefined };
+  | {
+      evaluatorId: string;
+      label?: string;
+      labels?: undefined;
+      workflowId?: undefined;
+      unpublishes?: undefined;
+    }
+  | {
+      workflowId: string;
+      /** The labels the guardrails run at, whose versions a new evaluator version leaves as is. */
+      labels?: string[];
+      unpublishes?: true;
+      evaluatorId?: undefined;
+      label?: undefined;
+    };
 
-function stoppingChangeWords({
-  workflowId,
-  unpublishes,
-  label,
-}: StoppingChange): [refused: string, runs: string, fix: string] {
+function stoppingChangeWords(change: StoppingChange): [refused: string, runs: string, fix: string] {
+  const { workflowId, unpublishes, label } = change;
   if (unpublishes) {
     return ["unpublished", "evaluators on this workflow", "Choose another evaluator for them"];
   }
   if (workflowId !== undefined) {
+    const labels = (change.labels ?? []).map((name) => `"${name}"`).join(", ");
+    const moves = labels ? `, then move ${labels} to the new evaluator version` : "";
     return [
       "published",
       "evaluators that follow this workflow",
-      "Keep those evaluators on the workflow version they run",
+      `Keep those evaluators on the workflow version they run${moves}`,
     ];
   }
   return label === undefined
@@ -321,6 +333,7 @@ export class EvaluatorGuardrailsStoppedError extends HandledError {
           ...(evaluatorId === undefined ? {} : { evaluatorId }),
           ...(label === undefined ? {} : { label }),
           ...(workflowId === undefined ? {} : { workflowId }),
+          ...(change.labels?.length ? { labels: change.labels } : {}),
           ...(unpublishes ? { unpublishes } : {}),
         },
       },

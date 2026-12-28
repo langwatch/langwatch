@@ -265,7 +265,10 @@ describe("Feature: A write of an evaluator keeps the gateway guardrails that run
       await app.useWorkflowVersion({ id, projectId, caller: ada });
       asked.mockClear();
 
-      await expect(publish(commit(["question", "answer"]))).rejects.toMatchObject(refused);
+      await expect(publish(commit(["question", "answer"]))).rejects.toMatchObject({
+        ...refused,
+        meta: { ...refused.meta, labels: [label] },
+      });
 
       expect(asked.mock.calls.map(([input]) => input.label)).toEqual([label]);
     });

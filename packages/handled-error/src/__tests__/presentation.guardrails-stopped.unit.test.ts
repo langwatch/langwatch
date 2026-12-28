@@ -10,7 +10,7 @@ const LONG = "g".repeat(128);
 
 const describeRefusal = (
   guardrails: unknown,
-  change: { label?: string; workflowId?: string; unpublishes?: boolean } = {},
+  change: { label?: string; workflowId?: string; labels?: string[]; unpublishes?: boolean } = {},
 ) =>
   explainHandledError({
     code: "evaluator_guardrails_stopped",
@@ -49,6 +49,12 @@ describe("given an evaluator_guardrails_stopped refusal", () => {
     expect(text).toContain("The guardrail Tone runs an evaluator that follows this workflow");
     expect(text).toContain("stay on the version it runs now");
     expect(text).toContain("publish again");
+    expect(text).not.toContain("then move");
+
+    const atLabel = describeRefusal(["Tone"], { workflowId: "workflow_1", labels: ["production"] });
+    expect(atLabel).toContain(
+      'stay on the version it runs now, then move "production" to that evaluator version, or remove',
+    );
   });
 
   /** @scenario "The refusal of an unpublish says what to change in the gateway" */

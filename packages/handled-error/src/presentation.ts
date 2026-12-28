@@ -1496,7 +1496,10 @@ const presentations = {
         return `${which} an evaluator on this workflow, which runs only while the workflow is published. In the gateway, choose another evaluator for it, or remove it, then unpublish again.`;
       }
       if (str(error, "workflowId", "") !== "") {
-        return `${which} an evaluator that follows this workflow and could not run it at this version. In the evaluator, choose to stay on the version it runs now, or remove the guardrail in the gateway, then publish again.`;
+        const labels = strList(error, "labels").map((label) => `"${label}"`);
+        const moves =
+          labels.length === 0 ? "" : `, then move ${labels.join(", ")} to that evaluator version`;
+        return `${which} an evaluator that follows this workflow and could not run it at this version. In the evaluator, choose to stay on the version it runs now${moves}, or remove the guardrail in the gateway, then publish again.`;
       }
       const label = str(error, "label", "");
       if (label !== "") {

@@ -29,6 +29,7 @@ import {
   guardrailSettingsOf,
   monitorGuardrailRuns,
 } from "../rules/gateway-guardrail-engine.rules.ts";
+import { isWorkflowNotFound } from "../rules/gateway-guardrail-workflow.rules.ts";
 
 export const ONLINE_EVALUATIONS_EDITOR_FLAG = "release_online_evaluations_editor" as const;
 
@@ -228,19 +229,15 @@ export class GatewayGuardrailEvaluatorService {
     guardrails: readonly T[];
   }): Promise<T[]> {
     const { id, projectId } = evaluator;
-    const latest = await this.deps.evaluators.findByIdWithFields({ id, projectId });
-    if (!latest) return [];
-    const labels = new Set((latest.labels ?? []).map((row) => row.label));
-    const following = guardrails.filter(({ evaluatorLabel }) =>
+    const following =
       label === undefined
-        ? evaluatorLabel === null || !labels.has(evaluatorLabel)
-        : evaluatorLabel === label,
-    );
+        ? await this.findOnLatest({ evaluator, guardrails })
+        : guardrails.filter(({ evaluatorLabel }) => evaluatorLabel === label);
     if (following.length === 0) return [];
-    const running =
-      label === undefined
-        ? latest
-        : await this.deps.evaluators.atLabelOrLatest({ evaluator: latest, label });
+    const latest = await this.deps.evaluators.findById({ id, projectId });
+    if (!latest) return [];
+    const at = { evaluator: latest, label: label ?? null };
+    const running = await this.deps.evaluators.atLabelOrLatest(at);
     const stopped = await Promise.all(
       following.map(
         async (guardrail) =>
@@ -251,7 +248,41 @@ export class GatewayGuardrailEvaluatorService {
     return following.filter((_, index) => stopped[index]);
   }
 
-  private async canRun({
+  /** Those on no label the evaluator has; none when its latest version's workflow is gone. */
+  private async findOnLatest<T extends StoppableGuardrail>({
+    evaluator: { id, projectId },
+    guardrails,
+  }: {
+    evaluator: Evaluator;
+    guardrails: readonly T[];
+  }): Promise<T[]> {
+    try {
+      const latest = await this.deps.evaluators.findByIdWithFields({ id, projectId });
+      if (!latest) return [];
+      const labels = new Set((latest.labels ?? []).map(({ label }) => label));
+      return guardrails.filter(
+        ({ evaluatorLabel }) => evaluatorLabel === null || !labels.has(evaluatorLabel),
+      );
+    } catch (error) {
+      if (isWorkflowNotFound(error)) return [];
+      throw error;
+    }
+  }
+
+  /** Whether a guardrail can run a version; one whose workflow is gone runs nowhere. */
+  private async canRun(input: {
+    guardrail: StoppableGuardrail;
+    evaluator: Evaluator;
+  }): Promise<boolean> {
+    try {
+      return await this.readsAll(input);
+    } catch (error) {
+      if (isWorkflowNotFound(error)) return false;
+      throw error;
+    }
+  }
+
+  private async readsAll({
     guardrail: { monitor, direction, variables },
     evaluator,
   }: {

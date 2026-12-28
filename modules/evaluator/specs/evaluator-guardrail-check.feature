@@ -4,9 +4,9 @@ Feature: A write of an evaluator keeps the gateway guardrails that run it
   takes what it is given; code requires every variable it declares, a decision model needs every
   name in its prompt, and an LLM judge does not run on the gateway. So each save that changes an
   evaluator's type, config or workflow asks the gateway first, and is refused when a guardrail on
-  the latest version could no longer run it. A label that is moved or removed, and a workflow version
-  that is published or a workflow that is unpublished, ask the same about the guardrails that run what they change. The gateway answers through a channel bound to its API, so it keeps
-  depending on evaluator without a cycle.
+  the latest version could no longer run it. A label that is moved or removed, and a workflow that is
+  published or unpublished, ask the same about the guardrails that run what they change. The gateway
+  answers through a channel bound to its API, so it keeps depending on evaluator without a cycle.
 
   Background:
     Given a project whose gateway guardrails run its evaluators
@@ -124,6 +124,7 @@ Feature: A write of an evaluator keeps the gateway guardrails that run it
       Given an evaluator pinned to a workflow version, and "production" on a version that follows
       When workflow asks about a version a guardrail at "production" could not run
       Then the gateway is asked about "production" alone and the publish is refused
+      And the refusal names "production"
 
     @unit
     Scenario: A publish that changes no evaluator asks nothing of the gateway
@@ -135,6 +136,7 @@ Feature: A write of an evaluator keeps the gateway guardrails that run it
     Scenario: The refusal of a publish says how to keep the guardrail running
       When publishing a workflow version is refused for a guardrail
       Then the message names the guardrail and says to keep the evaluator on the version it runs
+      And for a guardrail at a label it says to move that label to the new evaluator version too
 
     @unit
     Scenario: Unpublishing a workflow that a guardrail runs is refused, pinned or not

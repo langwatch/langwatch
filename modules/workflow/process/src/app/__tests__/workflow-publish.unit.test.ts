@@ -21,6 +21,7 @@ import { WorkflowModule } from "../workflow.app.ts";
 const projectId = "project_1";
 const workflowId = "workflow_1";
 const versionId = "version_1";
+const nextVersionId = "version_2";
 
 async function setup(
   evaluators: Partial<
@@ -31,17 +32,19 @@ async function setup(
   const { workflows } = repositories;
   const named = { name: "Judge", icon: null, description: null };
   await workflows.createWorkflow({ id: workflowId, projectId, ...named });
-  await workflows.createVersion({
-    id: versionId,
-    workflowId,
-    projectId,
-    parentId: null,
-    version: "1",
-    autoSaved: false,
-    commitMessage: "First",
-    authorId: "author_1",
-    dsl: {} as WorkflowDsl,
-  });
+  for (const id of [versionId, nextVersionId]) {
+    await workflows.createVersion({
+      id,
+      workflowId,
+      projectId,
+      parentId: null,
+      version: id,
+      autoSaved: false,
+      commitMessage: id,
+      authorId: "author_1",
+      dsl: {} as WorkflowDsl,
+    });
+  }
   const channels = MemoryWorkflowChannels.create();
   const app = await WorkflowModule.create({
     dependencies: {
@@ -73,10 +76,12 @@ async function setup(
     },
     repositories,
   });
-  const publish = () => app.publish({ id: workflowId, projectId, versionId }, { id: "user_ada" });
+  const publish = (version = versionId) =>
+    app.publish({ id: workflowId, projectId, versionId: version }, { id: "user_ada" });
   const publishedId = async () => (await app.getById({ id: workflowId, projectId })).publishedId;
   const unpublish = () => app.unpublish({ id: workflowId, projectId });
-  return { publish, unpublish, publishedId };
+  const updated = vi.spyOn(workflows, "updateWorkflow");
+  return { publish, unpublish, publishedId, updated };
 }
 
 describe("given a workflow version to publish", () => {
@@ -87,16 +92,22 @@ describe("given a workflow version to publish", () => {
       new EvaluatorGuardrailsStoppedError({ workflowId, guardrails: ["Block refunds"] }),
     );
     const { publish, publishedId } = await setup({ assertWorkflowPublishable: asked });
+    await publish();
+    expect(asked).not.toHaveBeenCalled();
 
-    await expect(publish()).rejects.toMatchObject({
+    await expect(publish(nextVersionId)).rejects.toMatchObject({
       code: "evaluator_guardrails_stopped",
       meta: { workflowId, guardrails: ["Block refunds"] },
     });
-    expect(asked).toHaveBeenCalledWith({ projectId, workflowId, workflowVersionId: versionId });
-    expect(await publishedId()).toBeNull();
-
-    await publish();
+    expect(asked).toHaveBeenCalledWith({
+      projectId,
+      workflowId,
+      workflowVersionId: nextVersionId,
+    });
     expect(await publishedId()).toBe(versionId);
+
+    await publish(nextVersionId);
+    expect(await publishedId()).toBe(nextVersionId);
   });
 });
 
@@ -108,7 +119,9 @@ describe("given a published workflow", () => {
     asked.mockRejectedValueOnce(
       new EvaluatorGuardrailsStoppedError({ workflowId, unpublishes: true, guardrails }),
     );
-    const { publish, unpublish, publishedId } = await setup({ assertWorkflowUnpublishable: asked });
+    const { publish, unpublish, publishedId, updated } = await setup({
+      assertWorkflowUnpublishable: asked,
+    });
     await publish();
 
     await expect(unpublish()).rejects.toMatchObject({
@@ -121,7 +134,9 @@ describe("given a published workflow", () => {
     await unpublish();
     expect(await publishedId()).toBeNull();
     asked.mockClear();
+    updated.mockClear();
     await unpublish();
     expect(asked).not.toHaveBeenCalled();
+    expect(updated).not.toHaveBeenCalled();
   });
 });

@@ -42,17 +42,20 @@ export class EvaluatorWorkflowPublishCheckService {
     const following = versions.filter(
       ({ version }) => (version.workflowVersionId ?? null) === null,
     );
-    const guardrails = await namesOf(
-      following.map(({ version: before, label }) =>
-        this.deps.guardrails.findStopped({
-          before,
-          after: { ...before, workflowVersionId },
-          label,
-        }),
-      ),
+    const found = await Promise.all(
+      following.map(async ({ version: before, label }) => {
+        const after = { ...before, workflowVersionId };
+        return { label, stopped: await this.deps.guardrails.findStopped({ before, after, label }) };
+      }),
     );
+    const guardrails = namesOf(found.map(({ stopped }) => stopped));
     if (guardrails.length === 0) return;
-    throw new EvaluatorGuardrailsStoppedError({ workflowId, guardrails });
+    const labels = found.flatMap(({ label, stopped }) => (label && stopped.length ? [label] : []));
+    throw new EvaluatorGuardrailsStoppedError({
+      workflowId,
+      guardrails,
+      labels: [...new Set(labels)],
+    });
   }
 
   /** @throws EvaluatorGuardrailsStoppedError naming the guardrails that run the workflow. */
@@ -61,9 +64,11 @@ export class EvaluatorWorkflowPublishCheckService {
     workflowId,
   }: Omit<EvaluatorWorkflowPublish, "workflowVersionId">): Promise<void> {
     const versions = await this.runVersionsOf({ projectId, workflowId });
-    const guardrails = await namesOf(
-      versions.map(({ version: evaluator, label }) =>
-        this.deps.guardrails.findRunning({ evaluator, label }),
+    const guardrails = namesOf(
+      await Promise.all(
+        versions.map(({ version: evaluator, label }) =>
+          this.deps.guardrails.findRunning({ evaluator, label }),
+        ),
       ),
     );
     if (guardrails.length === 0) return;
@@ -106,7 +111,6 @@ export class EvaluatorWorkflowPublishCheckService {
 }
 
 /** The names of the guardrails found, each guardrail once. */
-async function namesOf(found: Promise<GatewayStoppedGuardrail[]>[]): Promise<string[]> {
-  const guardrails = (await Promise.all(found)).flat();
-  return [...new Map(guardrails.map(({ id, name }) => [id, name])).values()];
+function namesOf(found: GatewayStoppedGuardrail[][]): string[] {
+  return [...new Map(found.flat().map(({ id, name }) => [id, name])).values()];
 }

@@ -10,7 +10,7 @@ import type { WorkflowService } from "./workflow.service.ts";
 
 type WorkflowPublicationOptions = Readonly<{
   publications: WorkflowPublicationReads;
-  workflows: Pick<WorkflowService, "publish" | "unpublish">;
+  workflows: Pick<WorkflowService, "publish" | "unpublish" | "getById">;
   evaluators: WorkflowEvaluators;
 }>;
 
@@ -28,26 +28,29 @@ export class WorkflowPublicationService {
 
   /**
    * Publishes a version once evaluator says no guardrail on an evaluator following it would stop.
+   * With nothing published yet, no run is answered that could stop, so nothing is asked.
    * @throws EvaluatorGuardrailsStoppedError when one would, and then nothing is published.
    */
   async publish(command: PublishWorkflowCommand): Promise<Workflow> {
     const { id: workflowId, projectId, versionId: workflowVersionId } = command;
-    await this.#options.evaluators.assertWorkflowPublishable({
-      projectId,
-      workflowId,
-      workflowVersionId,
-    });
+    const flags = await this.#options.publications.findFlags({ workflowId, projectId });
+    if (flags?.publishedId) {
+      const publish = { projectId, workflowId, workflowVersionId };
+      await this.#options.evaluators.assertWorkflowPublishable(publish);
+    }
     return this.#options.workflows.publish(command);
   }
 
   /**
    * Withdraws the published version once evaluator says no guardrail runs an evaluator on it.
+   * Writes nothing when none is published, so a publish made meanwhile is kept.
    * @throws EvaluatorGuardrailsStoppedError when one does, and then it stays published.
    */
   async unpublish(input: { id: string; projectId: string }): Promise<Workflow> {
     const workflow = { workflowId: input.id, projectId: input.projectId };
     const flags = await this.#options.publications.findFlags(workflow);
-    if (flags?.publishedId) await this.#options.evaluators.assertWorkflowUnpublishable(workflow);
+    if (!flags?.publishedId) return this.#options.workflows.getById(input);
+    await this.#options.evaluators.assertWorkflowUnpublishable(workflow);
     return this.#options.workflows.unpublish(input);
   }
 

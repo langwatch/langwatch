@@ -784,6 +784,57 @@ describe("GatewayGuardrailService", () => {
       await expect(ask()).resolves.toEqual([]);
     });
 
+    describe("given a version on a workflow that is archived", () => {
+      const archived = { ...workflowEvaluator, isWorkflowArchived: true };
+      const onProduction = { evaluatorId: "check", evaluatorLabel: "production" };
+      const variables = { input: "input" } as const;
+
+      /** @scenario "A label is moved off a version whose workflow is archived" */
+      it("names no guardrail when its label leaves that version, moved or removed", async () => {
+        const check: SeededEvaluator = { versions: [textCheck], labels: { production: 1 } };
+        const catalogue = catalogueWith({ seeds: { check } });
+        await catalogue.create({ ...onProduction, variables });
+        check.versions = [archived, codeTaking("input", "output")];
+
+        const moved = { ...catalogue, label: "production", after: check.versions[1]! };
+        await expect(askAbout(moved)).resolves.toEqual([]);
+      });
+
+      /** @scenario "A label is moved when only the latest version's workflow is archived" */
+      it("reads the label alone when the latest version is the one on it", async () => {
+        const check: SeededEvaluator = {
+          versions: [textCheck, textCheck],
+          labels: { production: 1 },
+        };
+        const catalogue = catalogueWith({ seeds: { check } });
+        const { id } = await catalogue.create({ ...onProduction, variables });
+        check.versions = [textCheck, archived];
+
+        const at = (label: string, after: SeededEvaluator["versions"][0]) =>
+          askAbout({ ...catalogue, label, after });
+        await expect(at("staging", textCheck)).resolves.toEqual([]);
+        await expect(at("production", textCheck)).resolves.toEqual([]);
+        await expect(at("production", archived)).resolves.toEqual([{ id, name: "Guardrail" }]);
+      });
+
+      /** @scenario "A pin or an unpublish of an archived workflow stops nothing" */
+      it("names no guardrail on the latest version, whatever it becomes", async () => {
+        const check: SeededEvaluator = { versions: [textCheck] };
+        const catalogue = catalogueWith({ seeds: { check } });
+        await catalogue.create({ evaluatorId: "check", variables });
+        check.versions = [archived];
+
+        await expect(askAbout({ ...catalogue, after: archived })).resolves.toEqual([]);
+        const evaluator = await catalogue.evaluators.findById({
+          id: "check",
+          projectId: PROJECT_ID,
+        });
+        await expect(
+          catalogue.service().findStoppedBy({ evaluator: evaluator!, nothingRuns: true }),
+        ).resolves.toEqual([]);
+      });
+    });
+
     /** @scenario "A guardrail that cannot run the version at its label today is not named" */
     it("does not name a guardrail that its label stopped already", async () => {
       const check: SeededEvaluator = { versions: [textCheck], labels: { production: 1 } };

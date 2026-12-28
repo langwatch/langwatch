@@ -419,6 +419,25 @@ Feature: A gateway guardrail runs an evaluator at a label
       Then the guardrail is named, and it is not when it cannot run the evaluator today
 
     @unit
+    Scenario: A label is moved off a version whose workflow is archived
+      Given a guardrail on "production", which holds a version on an archived workflow
+      When evaluator asks about "production" at another version, as a move or a removal gives it
+      Then the answer is empty, as the guardrail runs nothing at that version today
+
+    @unit
+    Scenario: A label is moved when only the latest version's workflow is archived
+      Given a guardrail on "production", and a latest version on an archived workflow
+      When evaluator asks about a label at a version that can run
+      Then the answer is empty
+      And the guardrail is named when "production" would move to the version on that workflow
+
+    @unit
+    Scenario: A pin or an unpublish of an archived workflow stops nothing
+      Given a guardrail on the latest version of an evaluator whose workflow is archived
+      When evaluator asks about a changed latest version, or one that nothing can run
+      Then the answer is empty
+
+    @unit
     Scenario: A guardrail that cannot run the version at its label today is not named
       Given a guardrail on "production", which points at code that reads something it does not map
       When evaluator asks about "production" at code it cannot run either
