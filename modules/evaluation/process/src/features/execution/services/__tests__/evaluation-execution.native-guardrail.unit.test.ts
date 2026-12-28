@@ -132,22 +132,17 @@ describe("EvaluationExecutionService guardrail dispatch", () => {
       data: { type: "default" as const, data: { output: "Paris", expected_output: "paris" } },
     };
 
-    /** @scenario "A streamed chunk is judged in our process, or stays on langevals" */
-    it("asks langevals for a streamed chunk that needs the sandbox", async () => {
-      const answer = { status: "processed" as const, passed: true, score: 1 };
-      const langevalsEvaluate = vi
-        .fn<LangevalsEvaluatorService["evaluate"]>()
-        .mockResolvedValue(answer);
-      const { service, executeNative } = buildService(langevalsEvaluate, async () => ({
-        env: {},
-        headers: {},
-      }));
-      executeNative.mockResolvedValue({
-        status: "error",
+    /** @scenario "A streamed chunk is judged in our process, or gets no verdict" */
+    it("answers the error of a streamed chunk that needs the sandbox", async () => {
+      const answer = {
+        status: "error" as const,
         error_type: EXACT_CHECK_ENGINE_UNAVAILABLE,
-        details: "no_time_for_the_sandbox",
+        details: "Turn streaming off.",
         traceback: [],
-      });
+      };
+      const langevalsEvaluate = vi.fn<LangevalsEvaluatorService["evaluate"]>();
+      const { service, executeNative } = buildService(langevalsEvaluate);
+      executeNative.mockResolvedValue(answer);
 
       const result = await service.executeForData({
         ...EXACT_MATCH,
@@ -155,7 +150,7 @@ describe("EvaluationExecutionService guardrail dispatch", () => {
       });
 
       expect(result).toEqual(answer);
-      expect(langevalsEvaluate).toHaveBeenCalledOnce();
+      expect(langevalsEvaluate).not.toHaveBeenCalled();
       expect(executeNative).toHaveBeenCalledWith(
         expect.objectContaining({ exactCheck: expect.objectContaining({ isDirectOnly: true }) }),
       );

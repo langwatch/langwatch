@@ -9,6 +9,7 @@ import {
   evaluatorFailureHintOf,
   evaluatorFailureOf,
   type EvaluatorFailure,
+  type EvaluatorFailureCause,
   providerErrorTextOf,
 } from "@langwatch/evaluation-contract";
 import { generate } from "@langwatch/ksuid";
@@ -23,6 +24,12 @@ const logger = createLogger("langwatch:evaluation:llm-judge");
 /** A failed call no cause names; the log names the judge's model under the run's reference. */
 const UNNAMED_FAILURE = "The judge model call failed. Run it again, or pick another model.";
 
+/** The causes a call that is tried again names; any other reads as a model out of reach. */
+const SAYS_WHY: ReadonlySet<EvaluatorFailureCause> = new Set([
+  "evaluator_rate_limited",
+  "evaluator_cannot_run",
+]);
+
 /** A passing provider failure, retried later by the queue rather than inside the job's slot. */
 function judgeProviderUnavailable({
   cause,
@@ -33,10 +40,9 @@ function judgeProviderUnavailable({
   failure: EvaluatorFailure;
   provider: string;
 }): EvaluatorExecutionError {
-  const message =
-    failure.cause === "evaluator_rate_limited"
-      ? failure.hint
-      : "The judge model could not be reached";
+  const message = SAYS_WHY.has(failure.cause)
+    ? failure.hint
+    : "The judge model could not be reached";
   return new EvaluatorExecutionError(providerErrorTextOf({ provider, text: message }), {
     httpStatus: 503,
     retryable: true,
@@ -89,8 +95,10 @@ export class EvaluationJudgeFailureService {
       };
     }
     if (!AiCallFailedError.is(error)) throw error;
-    const provider = judgeProviderNameOf(error.model ?? model);
     const failure = evaluatorFailureOf(error.originalErrorMessage);
+    // A call that found no NLP service never reached the provider, so its text names none.
+    const isProviders = failure.cause !== "evaluator_cannot_run";
+    const provider = isProviders ? judgeProviderNameOf(error.model ?? model) : "";
     // An empty account answers 429 too, but no retry refills it.
     const retryable = error.retryable && failure.cause !== "evaluator_out_of_credit";
     if (queued && retryable) throw judgeProviderUnavailable({ cause: error, failure, provider });

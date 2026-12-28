@@ -38,6 +38,17 @@ vi.mock("@langwatch/observability", async (importOriginal) => {
 
 const MODEL = "openai/gpt-6-luna";
 const PASS_FAIL: EvaluatorEngine = { kind: "llm_judge", resultType: "pass_fail" };
+const CORRECTED: EvaluatorEngine = {
+  ...PASS_FAIL,
+  examples: [
+    {
+      annotationId: "annotation-1",
+      variables: { output: "Try looking harder." },
+      expected: { passed: false },
+      note: "It mocks the customer",
+    },
+  ],
+};
 
 function buildTrace(overrides: Partial<Trace> = {}): Trace {
   return {
@@ -109,6 +120,11 @@ function buildService({
   stableBlocks?: MonitorErrorRateService;
 } = {}) {
   const { judgeStructured, calls } = judgeStructuredAnswering(answer);
+  const decide = vi.fn(async () => ({
+    outcome: "refused" as const,
+    code: "instant_eval_hosted_disabled" as const,
+    message: "refused for this test",
+  }));
   const evaluate = vi
     .fn<LangevalsEvaluatorService["evaluate"]>()
     .mockResolvedValue({ status: "processed", score: 1, passed: true, details: "langevals" });
@@ -142,9 +158,7 @@ function buildService({
       },
     },
     judges: {
-      judge: () => {
-        throw new Error("no judge here is on Instant Evals");
-      },
+      judge: decide,
       routedSearchCall: async () => ({ outcome: "unrouted" }),
     },
     projectModels: { findModelToCall: async () => null },
@@ -172,7 +186,7 @@ function buildService({
       stableBlocks,
     }),
   });
-  return { service, evaluate, calls, isEnabled, augment };
+  return { service, evaluate, calls, augment, decide };
 }
 
 const monitorWith = (engine: EvaluatorEngine | null) => ({
@@ -203,18 +217,13 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
         expect(calls).toEqual([expect.objectContaining({ onlineEvaluation })]);
       });
 
-      /** @scenario An LLM judge engine runs in TypeScript while the flag is on */
+      /** @scenario An LLM judge engine runs in TypeScript */
       it("asks judgeStructured with the evaluator's model and never calls langevals", async () => {
-        const { service, evaluate, calls, isEnabled } = buildService();
+        const { service, evaluate, calls } = buildService();
 
         const result = await service.execute(judgeRun);
 
         expect(evaluate).not.toHaveBeenCalled();
-        expect(isEnabled).toHaveBeenCalledWith("release_online_evaluations_editor", {
-          kind: "project",
-          projectId: "proj-1",
-          organizationId: "org-1",
-        });
         const call = calls[0];
         expect(call).toMatchObject({ projectId: "proj-1", model: MODEL });
         expect(call?.system).toContain("Return false when the output is rude");
@@ -262,24 +271,47 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
       });
     });
 
-    describe("when a decision model judge, a specialised check or a run with no engine runs", () => {
-      /** @scenario Only the LLM judge engine moves; a decision model and other engines do not */
-      it("runs each on langevals as before", async () => {
+    describe("when the run's saved version names no engine", () => {
+      /** @scenario A judge saved with no engine runs as the judge its settings name */
+      it("asks judgeStructured with the model its settings name", async () => {
         const { service, evaluate, calls } = buildService();
+
+        await service.execute({ ...judgeRun, monitor: monitorWith(null) });
+
+        expect(calls).toMatchObject([{ model: judgeRun.settings.model }]);
+        expect(evaluate).not.toHaveBeenCalled();
+      });
+    });
+
+    describe("when a judge on a decision model runs", () => {
+      /** @scenario A judge on a decision model and a specialised check do not run as an LLM judge */
+      it("asks the decision model and never judgeStructured", async () => {
+        const { service, evaluate, calls, decide } = buildService();
 
         await service.execute({
           ...judgeRun,
+          settings: { ...judgeRun.settings, model: "langwatch/instant-preview" },
           monitor: monitorWith({ kind: "decision", resultType: "pass_fail" }),
         });
+
+        expect(calls).toHaveLength(0);
+        expect(decide).toHaveBeenCalledTimes(1);
+        expect(evaluate).not.toHaveBeenCalled();
+      });
+    });
+
+    describe("when a specialised check runs", () => {
+      /** @scenario A judge on a decision model and a specialised check do not run as an LLM judge */
+      it("never asks judgeStructured", async () => {
+        const { service, evaluate, calls } = buildService();
+
         await service.execute({
           ...judgeRun,
           evaluatorType: "openai/moderation",
           monitor: monitorWith({ kind: "specialised", evaluatorType: "openai/moderation" }),
         });
-        await service.execute({ ...judgeRun, monitor: monitorWith(null) });
-
         expect(calls).toHaveLength(0);
-        expect(evaluate).toHaveBeenCalledTimes(3);
+        expect(evaluate).toHaveBeenCalledTimes(1);
       });
     });
 
@@ -389,6 +421,41 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
         expect(result.error).toMatch(
           /^OpenAI: The judge model call failed\. Run it again, or pick another model\. \(reference evaluation_\w+\)$/,
         );
+      });
+    });
+
+    describe("when the server has no NLP service", () => {
+      const answer = async () => {
+        throw new AiCallFailedError({
+          featureKey: "evaluator.create_default",
+          role: "DEFAULT",
+          featureDisplayName: "New evaluator model",
+          originalErrorMessage:
+            "Failed after 3 attempts. Last error: Cannot connect to API: getaddrinfo ENOTFOUND acme-langwatch-nlp",
+          retryable: true,
+        });
+      };
+
+      /** @scenario "An LLM judge on a server with no NLP service says so" */
+      it("records an error that names the service, not a model provider", async () => {
+        const { service, evaluate } = buildService({ answer });
+
+        const result = await service.execute(judgeRun);
+
+        expect(result.error).toMatch(/^The NLP service is needed for LLM judges, /);
+        expect(result.reason).toBe("evaluator_cannot_run");
+        expect(evaluate).not.toHaveBeenCalled();
+      });
+
+      /** @scenario "An LLM judge on a server with no NLP service says so" */
+      it("hands a queued run back with the same text", async () => {
+        const { service } = buildService({ answer });
+        const monitor = { ...monitorWith(PASS_FAIL), queued: true };
+
+        await expect(service.execute({ ...judgeRun, monitor })).rejects.toMatchObject({
+          retryable: true,
+          message: expect.stringContaining("NLP service"),
+        });
       });
     });
 
@@ -580,33 +647,24 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
     });
   });
 
-  describe("given a project with release_online_evaluations_editor off", () => {
-    /** @scenario The flag off keeps the LLM judge on langevals */
-    it("answers on langevals and never calls judgeStructured", async () => {
-      const { service, evaluate, calls } = buildService({ flag: async () => false });
-
-      const result = await service.execute(judgeRun);
-
-      expect(calls).toHaveLength(0);
-      expect(evaluate).toHaveBeenCalledTimes(1);
-      expect(result).toMatchObject({ details: "langevals" });
-    });
-  });
-
-  describe("given a project whose flag read fails", () => {
-    /** @scenario A flag that cannot be read keeps the LLM judge on langevals */
-    it("answers on langevals and the run is not held up", async () => {
-      const { service, evaluate, calls } = buildService({
-        flag: async () => {
+  describe("given a project with release_online_evaluations_editor off, or an unreadable flag", () => {
+    /** @scenario The editor flag does not decide where an LLM judge runs */
+    it.each([
+      ["off", async () => false],
+      [
+        "unreadable",
+        async () => {
           throw new Error("flag store down");
         },
-      });
+      ],
+    ])("asks judgeStructured with the flag %s", async (_name, flag) => {
+      const { service, evaluate, calls } = buildService({ flag });
+      const corrected = { ...judgeRun, monitor: monitorWith(CORRECTED) };
 
-      const result = await service.execute(judgeRun);
-
-      expect(calls).toHaveLength(0);
-      expect(evaluate).toHaveBeenCalledTimes(1);
-      expect(result.status).toBe("processed");
+      expect((await service.execute(corrected)).status).toBe("processed");
+      expect(calls).toHaveLength(1);
+      expect(JSON.stringify(calls[0]?.messages)).toContain("It mocks the customer");
+      expect(evaluate).not.toHaveBeenCalled();
     });
   });
 

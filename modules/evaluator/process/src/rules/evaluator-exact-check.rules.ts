@@ -1,22 +1,14 @@
 /**
- * When a run of an exact check means the code engine cannot run it on this server at all, which is
- * the only case another service may answer it (ADR-287).
+ * When a run of an exact check means the code engine cannot run it on this server at all (ADR-292).
  * @see modules/evaluation/specs/exact-checks-on-code-engine.feature
  */
 import {
   EXACT_CHECK_ENGINE_UNAVAILABLE,
+  EXACT_CHECK_UNAVAILABLE_TEXTS,
+  type ExactCheckUnavailability,
   type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
 import { WorkflowEngineNotConfiguredError } from "@langwatch/workflow-contract";
-
-export type ExactCheckUnavailability =
-  | "settings_not_accepted"
-  /** A streamed chunk waits less than a Python process takes to start. */
-  | "no_time_for_the_sandbox"
-  | "engine_not_configured"
-  | "code_blocks_disabled"
-  | "code_runner_missing"
-  | "library_missing";
 
 /** The node error type of a code runner that was never started. */
 const CODE_RUNNER_UNAVAILABLE = "code_runner_unavailable";
@@ -42,12 +34,12 @@ export function exactCheckFailureKindOf(
 export const isEngineNotConfigured = (error: unknown): boolean =>
   error instanceof WorkflowEngineNotConfiguredError;
 
-/** The answer that hands the check to another service; its details are the reason. */
+/** The error of a check that cannot run on this server; its details say why, never the texts. */
 export const exactCheckUnavailableResultOf = (
   reason: ExactCheckUnavailability,
 ): SingleEvaluationResult => ({
   status: "error",
   error_type: EXACT_CHECK_ENGINE_UNAVAILABLE,
-  details: reason,
+  details: EXACT_CHECK_UNAVAILABLE_TEXTS[reason],
   traceback: [],
 });

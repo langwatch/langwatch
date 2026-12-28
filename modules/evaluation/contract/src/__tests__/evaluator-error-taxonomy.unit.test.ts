@@ -2,6 +2,8 @@
 import {
   CODE_ENGINE_ERROR_TYPES,
   CODE_EVALUATOR_ERROR_TYPE,
+  EXACT_CHECK_ENGINE_UNAVAILABLE,
+  EXACT_CHECK_UNAVAILABLE_TEXTS,
   WORKFLOW_ERROR_TYPE,
 } from "@langwatch/evaluator-contract";
 import { describe, expect, it } from "vitest";
@@ -80,6 +82,12 @@ const CASES = [
     "evaluator_hosted_models_off",
   ],
   ["Evaluator cannot be reached", "evaluator_provider_unavailable"],
+  [
+    "Failed after 3 attempts. Last error: Cannot connect to API: getaddrinfo ENOTFOUND acme-langwatch-nlp",
+    "evaluator_cannot_run",
+  ],
+  ["The NLP service is needed for LLM judges.", "evaluator_cannot_run"],
+  ["Cannot connect to API: connect ECONNREFUSED 127.0.0.1:5561", "evaluator_provider_unavailable"],
   ["Request timed out", "evaluator_timeout"],
   ["The security token included in the request is invalid.", "evaluator_credential_invalid"],
   [
@@ -289,6 +297,20 @@ describe("evaluatorResultFailureOf", () => {
     const provider = { details: "Error code: 401", error_type: "AuthenticationError" };
     expect(deriveEvaluatorResultCause(provider)).toBeUndefined();
     expect(evaluatorResultFailureOf(provider).cause).toBe("evaluator_credential_invalid");
+  });
+
+  /** @scenario "A check the server cannot run keeps the text that says what is missing" */
+  it.each(Object.values(EXACT_CHECK_UNAVAILABLE_TEXTS))("keeps the reason: %s", (details) => {
+    const result = { details, error_type: EXACT_CHECK_ENGINE_UNAVAILABLE };
+
+    expect(evaluatorResultFailureOf(result)).toMatchObject({
+      cause: "evaluator_cannot_run",
+      kind: "evaluator_error",
+      hint: details,
+    });
+    expect(evaluatorResultErrorTextOf(result)).toBe(details);
+    expect(evaluatorFailureOf(details).cause).toBe("evaluator_cannot_run");
+    expect(parseEvaluatorFailureHint(details)).toBe("evaluator_cannot_run");
   });
 
   /** @scenario "Code that got no turn in the sandbox reads as busy, with what to do" */
