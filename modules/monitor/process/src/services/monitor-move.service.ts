@@ -7,12 +7,14 @@ import {
 } from "@langwatch/evaluator-contract";
 import {
   classifyMonitorMove,
+  MonitorQueryInvalidError,
   needsQueryOnlyMark,
   QUERY_ONLY_PRECONDITION,
   type MonitorMoveItem,
   type MonitorMoveReport,
   type MonitorWithEvaluator,
 } from "@langwatch/monitor-contract";
+import { createLogger } from "@langwatch/observability";
 import type { ProjectApi } from "@langwatch/project-contract";
 import type { TenantMigrationOutcome } from "@langwatch/system-migrations";
 import { fromDate } from "@langwatch/time";
@@ -29,6 +31,8 @@ type MonitorMoveDeps = Readonly<{
   projects: Pick<ProjectApi, "listIdsByOrganization">;
   holds: Pick<MonitorMoveHoldService, "holdsOf">;
 }>;
+
+const logger = createLogger("langwatch:monitor:move");
 
 type ProjectHold = MonitorMoveReport["held"][number]["reason"];
 
@@ -100,7 +104,9 @@ export class MonitorMoveService {
       ({ engine }) =>
         engine?.reason != null && EVALUATOR_ENGINE_MOVE_WAITING_REASONS.has(engine.reason),
     );
-    if (evaluatorWaits) return { status: "migrated", report };
+    // A refused statement is asked again on each pass, and its item names project and monitor.
+    const refused = report.items.some(({ query }) => query.reason === "statement_refused");
+    if (evaluatorWaits || refused) return { status: "migrated", report };
     return { status: "finalized", report };
   }
 
@@ -204,6 +210,16 @@ export class MonitorMoveService {
     return evaluatorTypeOr({ version, fallback: monitor.checkType });
   }
 
+  /** The moved columns, or the statement's refusal, which holds only this monitor. */
+  private async columnsOrRefusal(input: Parameters<MonitorQueryService["movedQueryColumns"]>[0]) {
+    try {
+      return await this.deps.queries.movedQueryColumns(input);
+    } catch (error) {
+      if (error instanceof MonitorQueryInvalidError) return error;
+      throw error;
+    }
+  }
+
   /** What the move does to the monitor's query, and the columns it writes when it maps. */
   private async queryOf(input: {
     pass: ProjectPass;
@@ -228,11 +244,21 @@ export class MonitorMoveService {
       const reason = "query_settings_present" as const;
       return { outcome: "left", report: { outcome: "left", reason, statement: null, notes } };
     }
-    const columns = await this.deps.queries.movedQueryColumns({
-      projectId: monitor.projectId,
+    const columns = await this.columnsOrRefusal({
+      projectId,
       query: decision.statement,
       endRule: decision.endRule,
     });
+    if (columns instanceof MonitorQueryInvalidError) {
+      const codes = [...new Set(columns.issues.map(({ code }) => code))];
+      logger.warn(
+        { projectId, monitorId: id, codes },
+        "An online evaluation's moved query was refused",
+      );
+      const { statement } = decision;
+      const report = { outcome: "held", reason: "statement_refused", statement, notes } as const;
+      return { outcome: report.outcome, report };
+    }
     const { statement } = columns;
     if (pass.hold) {
       const report = { outcome: "held" as const, reason: pass.hold, statement, notes };

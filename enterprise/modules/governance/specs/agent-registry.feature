@@ -101,6 +101,13 @@ Feature: Agent registry with ARD discovery and change events
     When the registry builds its drafts
     Then no traffic draft is built for it
 
+  @unit
+  Scenario: The registry reads the traffic of many projects a few at a time
+    Given an organization with more projects than ClickHouse runs statements at once
+    When the registry reads its sources
+    Then at most 4 projects' spans are read at the same time
+    And the agents of every project are found
+
   # Versions and change events
 
   @unit

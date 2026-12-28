@@ -284,6 +284,9 @@ never touched.
 - Self-hosted installs move on upgrade with no operator action; their reports sit on the tenant
   records.
 - Every moved evaluator gains one version in its history, authored by the system.
+- The moved statements select ids only and are LangWatch's own text, so a Data privacy rule stops
+  neither the move nor their runs. One that is refused all the same holds its own monitor
+  (`statement_refused`) and no other project of the organization.
 
 ## References
 

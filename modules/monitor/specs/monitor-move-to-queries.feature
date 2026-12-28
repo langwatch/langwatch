@@ -214,6 +214,20 @@ Feature: The upgrade moves online evaluations onto LangWatch engines and queries
     And the upgrade step reads the same answer for the same row
 
   @unit
+  Scenario: A Data privacy rule does not hold the move
+    Given a project whose data privacy rules restrict what the moved statement reads
+    When the move runs for the organization
+    Then its online evaluations are moved and the organization is settled
+
+  @unit
+  Scenario: A refused statement holds its own evaluation and no other project
+    Given an organization with two projects, one of which refuses the moved statement
+    When the move runs for the organization
+    Then the online evaluations of the other project are moved
+    And the report holds the refused one as "statement_refused" with its project and monitor
+    And the organization is tried again on a later pass, which moves it once the statement is accepted
+
+  @unit
   Scenario: The report names ids, types and reasons only
     When the move runs for the organization
     Then each report item carries the project, monitor and evaluator ids, the level, the execution mode, enabled, the check type before and after, the evaluator move item, and the query outcome with its reason, statement and notes

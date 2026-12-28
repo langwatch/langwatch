@@ -355,6 +355,7 @@ export class GatewayRealtimeSessionMeteringService {
         ...params,
         reason: realtimeCloseReason(params.source),
         costNanoUsd: closed.costNanoUsd,
+        unpricedModel: closed.unpricedModel,
       }));
     const ownRecordNanoUsd = isSettled ? closed.costNanoUsd : 0;
 

@@ -10,6 +10,7 @@ import {
   TOPIC_CLUSTERING_EVALUATOR_TYPE,
 } from "@langwatch/evaluator-contract";
 import { derive } from "@langwatch/ksuid";
+import { TOPIC_CONVERSATION_STATEMENT, TOPIC_TRACE_STATEMENT } from "@langwatch/topic-contract";
 
 import type { TopicClusteringSeedTopicRow } from "../repositories/topic-clustering.repository.ts";
 import { nextDailySlot } from "./topic-clustering-process.rules.ts";
@@ -91,24 +92,9 @@ export function isTopicMoveMonitor({
   );
 }
 
-const PERIOD = {
-  trace: "OccurredAt",
-  conversation: "LastTraceAt",
-} as const;
-
 /** One item per trace with its input as the text, or one per conversation with its transcript. */
 export function topicMoveStatement(level: TopicMoveLevel): string {
-  const column = PERIOD[level];
-  const select =
-    level === "conversation"
-      ? ["SELECT TraceId,", "  ConversationId,", "  conversation(ConversationId) AS conversation"]
-      : ["SELECT TraceId,", "  CapturedInput AS input"];
-  return [
-    ...select,
-    `FROM ${level === "conversation" ? "conversations" : "traces"}`,
-    `WHERE ${column} >= {dashboard_context_period_start:DateTime64(3)}`,
-    `  AND ${column} < {dashboard_context_period_end:DateTime64(3)}`,
-  ].join("\n");
+  return level === "conversation" ? TOPIC_CONVERSATION_STATEMENT : TOPIC_TRACE_STATEMENT;
 }
 
 /** The most spent in one UTC day across cost rows. */

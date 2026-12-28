@@ -18,6 +18,7 @@ import {
   storedPreconditionsOf,
 } from "../rules/monitor-move.rules.ts";
 import type { MonitorQueryColumns } from "../rules/monitor-query-write.rules.ts";
+import { keepsSystemStatement } from "../rules/monitor-system-created.rules.ts";
 import { monitorWriteMarksOf } from "../rules/monitor-write-marks.rules.ts";
 import type { MonitorDependencyService } from "./monitor-dependency.service.ts";
 import type { MonitorQueryService } from "./monitor-query.service.ts";
@@ -78,6 +79,7 @@ export class MonitorSaveService {
     const columns = await this.options.queries.columnsFor({
       projectId: input.projectId,
       write: input,
+      isSystemStatement: input.systemCreated === true,
     });
     await this.options.dependencies.assertSavable({
       projectId: input.projectId,
@@ -188,6 +190,7 @@ export class MonitorSaveService {
       existing,
       unreadable,
       isJudgeSavedNext: isFullSave,
+      isSystemStatement: keepsSystemStatement({ existing, write: input }),
     });
     await this.options.dependencies.assertSavable({
       projectId: input.projectId,

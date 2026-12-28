@@ -979,6 +979,22 @@ describe("a report that arrives after its session closed unreported", () => {
     expect(attr(late, "langwatch.usage_reported_late")).toBeUndefined();
   });
 
+  /** @scenario "A late total with no known cost leaves the trace's cost unknown" */
+  it("does not say the usage was reported for a total on a model with no price", async () => {
+    const { spans, spend, report } = await openSession({
+      session: { model: "openai/a-voice-model-with-no-price" },
+    });
+    await report({ final: true });
+
+    await report({ usage });
+
+    const late = spans.spans[1];
+    if (!late) throw new Error("the late total wrote no span");
+    expect(isUnpricedRateVersion(spend.sent.at(-1)?.rate_version ?? "")).toBe(true);
+    expect(attr(late, "gen_ai.request.model")).toBe("openai/a-voice-model-with-no-price");
+    expect(attr(late, "langwatch.usage_reported_late")).toBeUndefined();
+  });
+
   /** @scenario "A late report writes its own span" */
   it("writes a second span at the mint, with the report's cost", async () => {
     const { spans, report, row } = await openSession();

@@ -134,6 +134,7 @@ export class GatewayRealtimeUnreportedSessionService {
       reason: string;
       usage: Partial<SpendUsage>;
       costNanoUsd: number;
+      unpricedModel?: string | undefined;
       durationMs: number;
     },
   ): Promise<boolean> {

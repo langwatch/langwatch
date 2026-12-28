@@ -10367,6 +10367,9 @@ importers:
       '@langwatch/langy-contract':
         specifier: workspace:*
         version: link:../../langy/contract
+      '@langwatch/limiter':
+        specifier: workspace:*
+        version: link:../../../packages/limiter
       '@langwatch/model-provider-contract':
         specifier: workspace:*
         version: link:../../model-provider/contract
