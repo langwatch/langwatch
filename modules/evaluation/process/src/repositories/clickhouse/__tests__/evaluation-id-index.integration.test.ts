@@ -16,6 +16,7 @@ import {
   partsAfterPartitionPruning,
   readyIdIndexedClientDouble,
 } from "@langwatch/clickhouse-client/testing";
+import { EvaluationNotFoundError } from "@langwatch/evaluation-contract";
 import { generate } from "@langwatch/ksuid";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -184,6 +185,52 @@ describe.skipIf(!clickHouseUrl)("a lookup of an evaluation run by id alone", () 
       expect(boundedParts).toBeLessThan(
         await partsAfterPartitionPruning({ query: queryRows, request: unbounded }),
       );
+    });
+
+    /** @scenario "a read of ids that are mostly new checks a miss by key before it reads" */
+    it("answers a new evaluation from the key check, with no full read", async () => {
+      statements = [];
+      outcomes.length = 0;
+
+      await expect(
+        repository.getByEvaluationId({
+          authorization: ownProof({ projectId: tenantId }),
+          evaluationId: `eval-new-${generate("test").toString()}`,
+          retention,
+        }),
+      ).rejects.toThrow(EvaluationNotFoundError);
+
+      expect(statements.some(({ sql }) => sql.includes("FROM evaluation_runs AS t"))).toBe(false);
+      expect(
+        statements.filter(({ sql }) => sql.startsWith("SELECT 1 AS held FROM evaluation_runs ")),
+      ).not.toHaveLength(0);
+      expect(outcomes).toEqual([{ table: "evaluation_runs", outcome: "index_miss" }]);
+    });
+
+    /** @scenario "a read of ids that are mostly new checks a miss by key before it reads" */
+    it("still returns a recent run whose index row is missing", async () => {
+      const evaluationId = `eval-unindexed-${generate("test").toString()}`;
+      await clickHouse.insert({
+        table: "evaluation_runs",
+        format: "JSONEachRow",
+        values: [runRow({ evaluationId, scheduledAtMs: twoDaysAgoMs })],
+      });
+      await clickHouse.command({
+        query:
+          "ALTER TABLE evaluation_runs_id_index DELETE WHERE TenantId = {tenantId:String} AND EvaluationId = {evaluationId:String}",
+        query_params: { tenantId, evaluationId },
+        clickhouse_settings: { mutations_sync: "2" },
+      });
+      outcomes.length = 0;
+
+      const run = await repository.getByEvaluationId({
+        authorization: ownProof({ projectId: tenantId }),
+        evaluationId,
+        retention,
+      });
+
+      expect(run.evaluationId).toBe(evaluationId);
+      expect(outcomes).toEqual([{ table: "evaluation_runs", outcome: "index_miss_found" }]);
     });
 
     it("reads the same run through today's ladder while the index is not ready", async () => {

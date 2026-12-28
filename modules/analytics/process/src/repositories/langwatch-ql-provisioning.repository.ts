@@ -143,6 +143,18 @@ export abstract class LangWatchQLProvisioningRepository {
   abstract queryRows(sql: string): Promise<Record<string, unknown>[]>;
   /** The threads a profile may name here: `wanted`, or the server's own cap where it is lower. */
   abstract getThreadCap(input: { wanted: number }): Promise<number>;
+  /** Whether the settings profile already names the FINAL partition-pruning setting. */
+  abstract holdsFinalPruning(input: { profile: string }): Promise<boolean>;
+  /**
+   * Whether FINAL reads open every partition here and the setting may be changed. On a cluster of
+   * `hosts`, only once every server knows the setting: an older one cannot load such a profile.
+   */
+  abstract opensEveryPartition(input: {
+    cluster: string | undefined;
+    hosts: number;
+  }): Promise<boolean>;
+  /** Adds the setting that keeps FINAL reads inside their time bound; the rest stays as it is. */
+  abstract addFinalPruning(input: { profile: string }): Promise<void>;
   /** Every row policy on `tables` (`database.table`), as the server holds it. */
   abstract findRowPolicies(input: { tables: readonly string[] }): Promise<LwqlRowPolicy[]>;
   /** Whether `user` may select every one of `columns` of `database.table`; throws if unread. */

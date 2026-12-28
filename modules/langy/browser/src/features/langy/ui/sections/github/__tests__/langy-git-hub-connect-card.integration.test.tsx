@@ -108,7 +108,7 @@ describe("given an instance with no GitHub App configured", () => {
 
       const guide = screen.getByText("How to set up the GitHub App").closest("a");
       expect(guide?.getAttribute("href")).toBe(
-        "https://docs.langwatch.ai/self-hosting/langy/github-app",
+        "https://langwatch.ai/docs/self-hosting/langy/github-app",
       );
     });
 

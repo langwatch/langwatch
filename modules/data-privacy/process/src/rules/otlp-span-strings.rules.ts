@@ -64,7 +64,10 @@ export async function redactKeyValuesNative({
  * can surface it. Names/locations may remain in the content.
  */
 export function markPiiAnalysisIncomplete(span: OtlpSpan): void {
-  if (span.attributes.some((a) => a.key === PRIVACY_PII_INCOMPLETE_MARKER_ATTR)) return;
+  const isMarker = ({ key }: { key: string }) => key === PRIVACY_PII_INCOMPLETE_MARKER_ATTR;
+  // The read path reads a string only, so a sender's own value of another type is replaced.
+  if (span.attributes.some((a) => isMarker(a) && a.value.stringValue)) return;
+  span.attributes = span.attributes.filter((a) => !isMarker(a));
   span.attributes.push({
     key: PRIVACY_PII_INCOMPLETE_MARKER_ATTR,
     value: { stringValue: "strict" },

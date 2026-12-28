@@ -754,7 +754,7 @@ describe("the legacy key of a personal project", () => {
           tips: [
             "On a personal project, only a personal key made by the project's owner works; a service key is refused there",
           ],
-          docs_url: "https://docs.langwatch.ai/platform/api-keys",
+          docs_url: "https://langwatch.ai/docs/platform/api-keys",
         });
         expect(metaOf(body)).toEqual(permission ? { permission } : {});
         expect(closedAsks).toEqual([[PROJECT.id]]);

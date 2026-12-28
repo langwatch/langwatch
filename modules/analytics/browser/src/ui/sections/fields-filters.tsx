@@ -42,7 +42,7 @@ const FILTER_VALUES_NEXT: EmptyNext = [
   {
     kind: "docs",
     label: "How to add metadata",
-    href: "https://docs.langwatch.ai/integration/metadata-and-labels",
+    href: "https://langwatch.ai/docs/integration/metadata-and-labels",
   },
 ];
 
