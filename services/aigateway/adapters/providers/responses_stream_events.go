@@ -4,13 +4,10 @@ import (
 	"context"
 	"crypto/rand"
 	"maps"
-	"net/http"
 	"slices"
 	"strings"
 
 	bfschemas "github.com/maximhq/bifrost/core/schemas"
-
-	"github.com/langwatch/langwatch/services/aigateway/domain"
 )
 
 // translatedResponsesIterator streams a converted /v1/responses answer. It fills
@@ -21,8 +18,8 @@ type translatedResponsesIterator struct {
 	events responsesEvents
 	// chat converts the chunks of a provider that answers in chat completions.
 	chat chatAnswerStream
-	// wantsUsage marks ordinary Bedrock, see endsWithoutStop.
-	wantsUsage bool
+	// wantsUsage marks ordinary Bedrock and gemini a Gemini stream, see madeUpFinal.
+	wantsUsage, gemini bool
 	// asked reads the answer out of a schema tool the gateway sent itself.
 	asked *askedResponsesStream
 	queue []*bfschemas.BifrostResponsesStreamResponse
@@ -65,9 +62,9 @@ func (it *translatedResponsesIterator) nextChunk(ctx context.Context) *bfschemas
 			it.failed, it.done = chunk, true
 		case chunk.BifrostChatResponse != nil:
 			it.queue = it.completeAll(it.chat.take(chunk.BifrostChatResponse))
-		case it.endsWithoutStop(chunk.BifrostResponsesStreamResponse):
+		case madeUpFinal(chunk.BifrostResponsesStreamResponse, finalCheck{wantsUsage: it.wantsUsage, stopless: true, gemini: it.gemini, wrote: len(it.events.output) > 0}):
 			it.queue = it.completeAll(it.asked.release())
-			it.err, it.done = errStreamEndedEarly, true
+			it.err, it.done = streamEndedEarly(), true
 		case chunk.BifrostResponsesStreamResponse != nil:
 			it.queue = it.completeAll(it.asked.take(chunk.BifrostResponsesStreamResponse))
 		default:
@@ -98,37 +95,10 @@ func (it *translatedResponsesIterator) receive(ctx context.Context) *bfschemas.B
 		if chunk == nil {
 			it.done = true
 			it.queue = it.completeAll(append(it.asked.release(), it.chat.end()...))
-			it.err = it.endedEarly(ctx)
+			it.err = endedEarly(ctx, it.events.finished)
 		}
 		return chunk
 	}
-}
-
-// endedEarly is the error of an answer that stops before its final event: the
-// caller would read it as whole.
-func (it *translatedResponsesIterator) endedEarly(ctx context.Context) error {
-	if it.events.finished {
-		return nil
-	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	return errStreamEndedEarly
-}
-
-var errStreamEndedEarly = &domain.UpstreamError{StatusCode: http.StatusBadGateway, Message: "the provider's stream ended before its final event"}
-
-// endsWithoutStop reports the final event bifrost makes up when a provider
-// closes its stream halfway. For Gemini it has no stop reason. For Bedrock it
-// has an invented one, and lacks the usage every whole answer ends with.
-func (it *translatedResponsesIterator) endsWithoutStop(event *bfschemas.BifrostResponsesStreamResponse) bool {
-	if event == nil || event.Type != bfschemas.ResponsesStreamResponseTypeCompleted || event.Response == nil {
-		return false
-	}
-	if usage := event.Response.Usage; it.wantsUsage && (usage == nil || usage.TotalTokens == 0) {
-		return true
-	}
-	return stringOf(event.Response.StopReason) == "" && len(it.events.output) > 0
 }
 
 // textItem is a message whose text arrived without the events that announce it.

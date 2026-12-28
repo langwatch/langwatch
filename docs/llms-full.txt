@@ -17771,6 +17771,19 @@ data: {"type":"error","error":{"type":"provider_error","message":"upstream conne
 
 Read `error.type` to decide what to do next. A provider failure is worth a retry after a backoff. The error index for every gateway code is on [Troubleshooting](/ai-gateway/troubleshooting).
 
+### When the provider's stream ends too early
+
+A provider stream that closes before its final event (a chat chunk with a `finish_reason`, `response.completed`, `response.incomplete`, `response.failed`, or `message_stop`) is not a whole answer. The gateway ends the caller's stream with an `event: error` frame whose message is `the provider's stream ended before its final event`, and records the call as failed with the tokens the provider reported so far.
+
+A chat stream counts as whole only when a chunk carries a `finish_reason`: a `data: [DONE]` line alone does not make it whole, so a server that never sends a `finish_reason` gets an error at the end of every stream.
+
+A stream the provider closes before its first event also ends with an error, and how depends on the lane:
+
+- On the lanes where the gateway learns it before sending anything, the caller gets `502` with `the provider closed the stream before its first event`. A fallback provider is tried first when the virtual key has one, and its stream is what the caller then gets.
+- On the codex lane, on a LangWatch provider, on Mistral and on every Bedrock model (OpenAI models on Bedrock included, with or without a private endpoint), the gateway reads the stream only once it has sent `200 OK`. The caller gets `200` and then the `event: error` frame above, and no fallback runs. This also happens on other lanes when the library the gateway uses to reach the provider turns the empty stream into an event of its own.
+
+The `/v1beta` Gemini routes forward the provider's bytes unchanged and are not checked.
+
 ## When a guardrail stops a stream
 
 A stream chunk guardrail runs on every chunk before the gateway forwards it. On a fail verdict the gateway closes the upstream stream at that chunk and forwards no further frame. The caller keeps the chunks already sent and gets no `event: error` frame, because the guardrail stops the stream rather than raising an error on it.
@@ -18274,7 +18287,7 @@ curl -sS https://app.langwatch.ai/api/gateway/v1/virtual-keys \
 | `kind`                 | Fields                                                                                       |
 | ---------------------- | -------------------------------------------------------------------------------------------- |
 | `anthropic`            | `api_key`                                                                                    |
-| `openai`               | `api_key`                                                                                    |
+| `openai`               | `api_key`, optional `base_url`                                                               |
 | `gemini`               | `api_key`                                                                                    |
 | `openrouter`           | `api_key`                                                                                    |
 | `azure-openai`         | `api_key`, `endpoint`, `api_version`, optional `api_gateway_base_url`                         |
@@ -18309,6 +18322,25 @@ claude -p "hello"
 ```
 
 A key with an `openrouter` credential names models the OpenRouter way after the prefix, for example `openrouter/anthropic/claude-haiku-4.5`, and `GET /v1/models` lists them under that name.
+
+### Call OpenAI's EU address
+
+An `openai` credential calls `https://api.openai.com`. Set `base_url` to call another OpenAI address, for example OpenAI's EU endpoint with a key from an OpenAI project that has European data residency:
+
+```json
+{
+  "provider_credential": {
+    "kind": "openai",
+    "api_key": "sk-...",
+    "base_url": "https://eu.api.openai.com/v1",
+    "models": ["gpt-live-1", "gpt-realtime-2.1"]
+  }
+}
+```
+
+The address must be an `https` URL. It applies to every request the gateway makes with the key, [realtime and Live sessions](/ai-gateway/api/realtime) included. A client that opens its own Realtime socket with a client secret must use the same host, for example `wss://eu.api.openai.com/v1/realtime`. The [image endpoints](/ai-gateway/api/images) are not served on a credential with a `base_url`.
+
+To change the address, send the new `base_url` together with `api_key`: enter the key again when you change the address. Send `base_url` again when you replace the key as well. Without it, the credential calls `https://api.openai.com`.
 
 ## Manage keys over REST
 
@@ -90786,6 +90818,58 @@ Check your existing PVC name:
 ```bash
 kubectl -n langwatch get pvc
 ```
+
+## Find and remove keys in old error texts
+
+LangWatch removes keys and passwords from an error text before it stores it. An upgrade also cleans the error texts stored earlier, but it can't rewrite every row. Three commands count what is left in one project, and clean it:
+
+| Command | Error texts it covers |
+| --- | --- |
+| `evaluation-redact-stored-errors` | Evaluation runs |
+| `experiment-redact-stored-errors` | Experiment results |
+| `scenario-redact-stored-errors` | Scenario runs |
+
+Run them in a workers pod, or in any container of the LangWatch image with the app's environment. Without an option, a command only counts:
+
+```bash
+cd /app/apps/tasks
+pnpm task evaluation-redact-stored-errors <projectId>
+```
+
+It prints one JSON line for the project, with counts and never an error text. The counts are under `before`:
+
+| Count | Meaning |
+| --- | --- |
+| `keyLikeRows` | Rows whose error text still holds something that looks like a key |
+| `rewritable` | Rows `--apply` can clean |
+| `pastRetention` | Rows past their storage time. ClickHouse deletes them when it next merges their week, so a cleaned copy could be deleted first |
+| `weekEdge` | Rows at the very end of a week. A cleaned copy would land in the next week and leave the old row in place |
+| `tiedVersion` | Rows with another version in a second week that the cleaned copy would tie with |
+| `deletable` | Rows `--delete-expired` can delete |
+
+`keptByWeek` lists the rows `--apply` can't clean by week, as year and week number. Its `reason` is `past_retention`, `week_edge` or `tied_version`, for the counts `pastRetention`, `weekEdge` and `tiedVersion`.
+
+To clean the rows that can be rewritten, add `--apply`. You can name several projects:
+
+```bash
+pnpm task evaluation-redact-stored-errors --apply <projectId>
+```
+
+To delete rows that are past their storage time, use `--delete-expired`. It takes one project at a time and can't be combined with `--apply`:
+
+```bash
+pnpm task evaluation-redact-stored-errors --delete-expired <projectId>
+```
+
+<Warning>
+Deleted rows can't be restored. Run the command without an option first and check `deletable`.
+</Warning>
+
+It deletes only rows that hold a key and are past their storage time. A row counted under `weekEdge` or `tiedVersion` is deleted only when a newer version of it without a key is stored. The JSON line then has the counts from before and after, and `rowsDeleted`.
+
+A row can have older versions in the same week. They are deleted with it, once they are all past their storage time. An older version in another week stays, so an older result can show again until ClickHouse deletes that one too.
+
+If a delete fails, the line has a `failure` code, `rowsDeleted` counts the rows of the deletes that finished, and `after` counts what is left. Run the same command again to continue. While ClickHouse still works on a delete, the command waits for it.
 
 ## Known Issues
 
