@@ -120,7 +120,7 @@ func (p *exprParser) unary() any {
 	return p.primary()
 }
 
-// compare reads null as '', since GitHub coerces both to 0 when it compares them.
+// compare reads null as the empty string, since GitHub coerces both to 0 when it compares them.
 func (p *exprParser) compare() any {
 	left := p.unary()
 	for _, op := range []string{"==", "!="} {
