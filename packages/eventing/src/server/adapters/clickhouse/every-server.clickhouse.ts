@@ -12,7 +12,8 @@ import type {
 /**
  * One read over every tenant, asked of the shared server and of each private server once. A row
  * counts on the server that serves its tenant now, never as the copy a move left behind. Where a
- * server does not answer, the read fails: a replay without its tenants would pass as complete.
+ * server does not answer, or this process has no route to it, the read fails: a replay without its
+ * tenants would pass as complete.
  */
 export async function rowsOfEveryServer<Row extends { tenantId: string }>({
   client,
@@ -39,6 +40,11 @@ export async function rowsOfEveryServer<Row extends { tenantId: string }>({
   const serving = await client.servingServersOfTenants({
     tenantIds: perServer.flatMap(({ rows }) => rows.map(({ tenantId }) => tenantId)),
   });
+  const unread = [...serving].filter(([, { kind }]) => kind === "unavailable");
+  if (unread.length > 0) {
+    const tenants = unread.map(([tenantId]) => tenantId).join(", ");
+    throw new Error(`This process has no route to the server of these tenants: ${tenants}`);
+  }
   return perServer.flatMap(({ url, rows }) =>
     rows.filter(({ tenantId }) => isServedBy({ server: serving.get(tenantId), url })),
   );

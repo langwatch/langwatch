@@ -85,6 +85,21 @@ describe("given a process with private routes", () => {
     });
   });
 
+  describe("when a tenant is on a server this process has no route to", () => {
+    /** @scenario "A replay fails where a tenant's server cannot be reached" */
+    it("fails the listing and names the tenant", async () => {
+      const { source } = replaySource({
+        privateRoutes: { [PLACEMENT]: MANAGED_URL },
+        servingServerOf: () => ({ kind: "unavailable" }),
+        answer: (organizationId) => (organizationId === undefined ? [{ tenantId: "left" }] : []),
+      });
+
+      await expect(source.discoverTenants(LISTING)).rejects.toThrow(
+        "no route to the server of these tenants: left",
+      );
+    });
+  });
+
   describe("when the install has no shared server", () => {
     /** @scenario "An install with only private servers lists its replay's tenants" */
     it("lists the private server's tenants", async () => {

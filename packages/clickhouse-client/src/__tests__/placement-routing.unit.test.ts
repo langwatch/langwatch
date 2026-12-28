@@ -162,6 +162,7 @@ describe("given organizations recorded on a placement whose route is set", () =>
 describe("given an organization on a placement this process cannot reach", () => {
   /** @scenario "One answer says which organizations another server serves" */
   it.each([
+    { environment: {} },
     { environment: { [VARIABLE]: "no url" } },
     { environment: { CLICKHOUSE_URL__free2__placement_free2: "https://other.test:8443/free2" } },
   ])("puts it on no server a read reaches", async ({ environment }) => {
@@ -180,16 +181,6 @@ describe("given an organization on a placement this process cannot reach", () =>
         url: undefined,
       }),
     ).toEqual(["org-acme"]);
-  });
-
-  /** @scenario "An organization on a placement this process cannot reach is refused" */
-  it("refuses a statement that names it where the placement's only variable is malformed", async () => {
-    const { connection } = connect({ [VARIABLE]: "no url" });
-
-    await expect(connection.resolveNamedOrganization("org-acme")).rejects.toMatchObject({
-      refusal: { organizationId: "org-acme", variable: VARIABLE, problem: "malformed" },
-    });
-    expect((await connection.resolveNamedOrganization("org-other")).url).toBe(SHARED_URL);
   });
 
   /** @scenario "An organization on a placement this process cannot reach is refused" */
@@ -222,28 +213,41 @@ describe("given an organization on a placement this process cannot reach", () =>
       environment: { CLICKHOUSE_URL__free2__placement_free2: "https://other.test:8443/free2" },
     },
   ])(
-    "refuses it as $problem and never uses the shared server",
+    "refuses it as $problem by project and by organization, and never uses the shared server",
     async ({ problem, environment }) => {
       const { connection } = connect({ ...environment });
+      const refusal = { organizationId: "org-acme", variable: VARIABLE, problem };
 
-      await expect(connection.resolve("project-acme")).rejects.toMatchObject({
-        refusal: { organizationId: "org-acme", variable: VARIABLE, problem },
+      await expect(connection.resolve("project-acme")).rejects.toMatchObject({ refusal });
+      await expect(connection.resolveNamedOrganization("org-acme")).rejects.toMatchObject({
+        refusal,
       });
+      expect((await connection.resolveNamedOrganization("org-other")).url).toBe(SHARED_URL);
     },
   );
 });
 
 describe("given a deployment with no placement", () => {
-  /** @scenario "A process without a placement never looks one up" */
-  it("routes a named organization without reading its record", async () => {
+  /** @scenario "A process without a placement reads the label of a named organization" */
+  it("reads what a named organization was recorded on, but not where it has a route", async () => {
     const { connection, client, recordedPrivateDataplaneOf } = connect({
       "CLICKHOUSE_URL__own__org-own": OWN_URL,
     });
 
     expect((await connection.resolveNamedOrganization("org-own")).url).toBe(OWN_URL);
     expect((await connection.resolveNamedOrganization("org-other")).url).toBe(SHARED_URL);
-    expect(await client.targetOf({ tenantId: "project-other" })).toBe("shared");
     expect(client.placements()).toEqual([]);
-    expect(recordedPrivateDataplaneOf).not.toHaveBeenCalled();
+    expect(recordedPrivateDataplaneOf.mock.calls).toEqual([["org-other"]]);
+  });
+
+  /** @scenario "A named organization is not served while its label cannot be read" */
+  it("fails a statement that names an organization when the lookup fails", async () => {
+    const { connection, recordedPrivateDataplaneOf } = connect({});
+    recordedPrivateDataplaneOf.mockRejectedValue(new Error("Postgres did not answer"));
+
+    await expect(connection.resolveNamedOrganization("org-other")).rejects.toThrow(
+      "Postgres did not answer",
+    );
+    await expect(connection.resolve("project-other")).rejects.toThrow("Postgres did not answer");
   });
 });
