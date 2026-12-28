@@ -137,7 +137,7 @@ Feature: The evaluate API and guardrails run the same LLM judge as online evalua
 
   @unit
   Scenario: A judge written as messages sends its turns over the evaluate API and as a guardrail
-    Given a project with release_online_evaluations_editor on
+    Given a project
     And an online evaluation whose LLM judge is a system message, a user example, an assistant answer and a user message reading {{output}}
     When it is called by its slug over the evaluate API, then as a guardrail
     Then the judge gets the system message as its instructions
