@@ -166,7 +166,12 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
           getActivePlan: {
             useQuery: (_input, options) => ({
               data:
-                options.enabled && state.planFree !== null ? { free: state.planFree } : undefined,
+                options.enabled && state.planFree !== null
+                  ? {
+                      free: state.planFree,
+                      type: state.planFree ? "FREE" : "GROWTH_SEAT_USD_MONTHLY",
+                    }
+                  : undefined,
               isError: options.enabled && state.planFailed,
             }),
           },
@@ -941,7 +946,14 @@ describe("given PII detection that is switched off", () => {
       usedNanoUsd: 100_400_000_000,
       pausedUntil: Date.UTC(2027, 0, 1, 12),
     };
-    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+    state.planFree = false;
+    renderWithMonitorHost(
+      <OnlineEvaluationDetailsScreen />,
+      host({
+        scope: { organizationId: "org-1" },
+        grants: new Set(["evaluations:view", "cost:view", "organization:view"]),
+      }),
+    );
 
     expect(screen.getByTestId("pii-maximum-reached")).toHaveTextContent(
       `Your organization used $100.40 of its $100 monthly maximum for PII checks. They start again on 1 January. ${says}`,

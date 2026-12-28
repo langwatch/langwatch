@@ -9,13 +9,12 @@ import type { PiiGuardrailsNoticeProps } from "@langwatch/monitor-client";
 import { usePiiCheckTerms } from "../../behavior/use-pii-check-terms.ts";
 import { usePiiPriceConfirm } from "../../behavior/use-pii-price-confirm.ts";
 import { usePiiModelUnavailability } from "../../behavior/use-pii-redaction.ts";
-import { useMonitorHost } from "../../model/monitor-host.ts";
-import { piiCannotRunTextOf, piiPausedTextOf } from "../../model/pii-price-words.ts";
+import { piiCannotRunTextOf } from "../../model/pii-price-words.ts";
 import { ConfirmPiiPrice } from "../elements/confirm-pii-price.tsx";
+import { PiiPausedText } from "./pii-paused-text.tsx";
 import { PiiPriceDialog } from "./pii-price-dialog.tsx";
 
 export function PiiGuardrailsNotice({ projectId }: PiiGuardrailsNoticeProps) {
-  const host = useMonitorHost();
   const read = usePiiCheckTerms({ projectId, enabled: true });
   const unavailable = usePiiModelUnavailability({ projectId, enabled: true });
   const piiPrice = usePiiPriceConfirm();
@@ -41,8 +40,11 @@ export function PiiGuardrailsNotice({ projectId }: PiiGuardrailsNoticeProps) {
   }
   if (pausedUntil === null) return null;
   return (
-    <Text textStyle="sm" color="fg.muted" data-testid="pii-guardrails-notice">
-      {piiPausedTextOf({ ...use, pausedUntil, timeZone: host.timeZone(), checks: "guardrails" })}
-    </Text>
+    <PiiPausedText
+      {...use}
+      pausedUntil={pausedUntil}
+      checks="guardrails"
+      testId="pii-guardrails-notice"
+    />
   );
 }

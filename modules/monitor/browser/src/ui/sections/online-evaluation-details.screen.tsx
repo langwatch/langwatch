@@ -66,12 +66,7 @@ import {
   topicTracesHrefOf,
   type TopicTiles,
 } from "../../model/online-evaluation-topics.ts";
-import {
-  PII_GUARDRAIL_OFF,
-  piiCannotRunTextOf,
-  piiPausedTextOf,
-  piiStatusOf,
-} from "../../model/pii-price-words.ts";
+import { PII_GUARDRAIL_OFF, piiCannotRunTextOf, piiStatusOf } from "../../model/pii-price-words.ts";
 import { refusalOf } from "../../model/results-refusal.ts";
 import { BackfillAction, BackfillProgress } from "../blocks/backfill.tsx";
 import { OnlineEvaluationBatchList } from "../blocks/online-evaluation-batches.tsx";
@@ -83,6 +78,7 @@ import { ConfirmPiiPrice } from "../elements/confirm-pii-price.tsx";
 import { FullWidthListPageContent } from "../elements/full-width-list-page-content.tsx";
 import { EngineChip, LevelChip } from "../elements/result-words.tsx";
 import { OnlineEvaluationReview } from "./online-evaluation-review.tsx";
+import { PiiPausedText } from "./pii-paused-text.tsx";
 import { PiiPriceDialog } from "./pii-price-dialog.tsx";
 
 type DetailsTab = "results" | "review";
@@ -595,7 +591,6 @@ function PiiStatusLine({
   canManage: boolean;
   onConfirm: () => void;
 }) {
-  const host = useMonitorHost();
   const terms = usePiiStatusTerms({ projectId, monitors: monitor ? [monitor] : undefined });
   const runsPii = !!monitor?.enabled && engineBadgeOf(monitor)?.kind === "pii";
   const unavailable = usePiiModelUnavailability({
@@ -624,9 +619,12 @@ function PiiStatusLine({
     if (!terms || terms.pausedUntil === null) return null;
     const { pausedUntil } = terms;
     return (
-      <Text textStyle="sm" color="fg.muted" data-testid="pii-maximum-reached">
-        {piiPausedTextOf({ ...terms, pausedUntil, timeZone: host.timeZone(), checks })}
-      </Text>
+      <PiiPausedText
+        {...terms}
+        pausedUntil={pausedUntil}
+        checks={checks}
+        testId="pii-maximum-reached"
+      />
     );
   }
   if (!canManage) return null;
