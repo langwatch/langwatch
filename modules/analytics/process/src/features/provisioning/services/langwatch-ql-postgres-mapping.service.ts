@@ -108,16 +108,14 @@ function readerRowScopePredicate({
 }): string {
   const tenant = `${sqlText.postgresQuoted(scope.tenant.alias)}.${sqlText.postgresQuoted(scope.tenant.column)}`;
   const orgRole = lwqlOrgRoleName({ organizationIdExpression: "lwql_o.id" });
-  const placementRole = lwqlPlacementRoleName({
-    labelExpression: 'lwql_o."privateClickHouseLabel"',
-  });
+  const placement = lwqlPlacementRoleName({ labelExpression: 'lwql_o."privateClickHouseLabel"' });
 
   return (
     `EXISTS (SELECT 1 ` +
     `FROM ${quotedSchema}."Project" lwql_p ` +
     `JOIN ${quotedSchema}."Team" lwql_t ON lwql_t.id = lwql_p."teamId" ` +
     `JOIN ${quotedSchema}."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" ` +
-    `JOIN pg_roles lwql_g ON lwql_g.rolname IN (${orgRole}, ${placementRole}) ` +
+    `JOIN pg_roles lwql_g ON lwql_g.rolname IN (${orgRole}, ${placement}) ` +
     `JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid ` +
     `JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user ` +
     `WHERE lwql_p.id = ${tenant})`
