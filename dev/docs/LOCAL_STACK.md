@@ -16,7 +16,6 @@ like a slow boot are covered by the `haven` skill's `troubleshooting.md`.
 | `services/aigateway`  | Go                        | Virtual-key data plane (:5563)                                                              |
 | `services/nlpgo`      | Go                        | Optimization-studio executions and evaluators (:5561)                                       |
 | `services/langyagent` | Go                        | Langy conversation manager (PORT+4)                                                         |
-| `services/langevals`  | Python                    | Evaluators                                                                                  |
 
 ui, api and worker always run together. A stack missing one serves pages and
 quietly processes no jobs, which looks healthy until a job was expected to run.
@@ -109,14 +108,6 @@ old `±backend`/`±workers` are refused by name). The api lane hosts the worker
 beside the API, so `haven logs api` and `haven logs worker` each show one of
 them, and `haven logs go` shows the gateway and NLP engine. Restarting any of
 them means restarting the lane.
-
-Monitors and evaluations need langevals, which is off by default: its imports
-hold a few GiB. `haven up +langevals` (sticky) runs `services/langevals` with
-`uv` (install it with `brew install uv`) on a port haven allocates, and points
-`LANGEVALS_ENDPOINT` at it for every lane. Without it, `.env`'s
-`LANGEVALS_ENDPOINT` stands, and nothing listens there unless you run
-`make -C services/langevals start` yourself. The first start syncs the Python
-dependencies, which takes a few minutes.
 
 The six simulators (`mail`, `idp`, `storage`, `llm`, `voice`, `analytics`) each serve a
 console at `<name>.<slug>.langwatch.localhost`, appear as rows in the hub and the stack

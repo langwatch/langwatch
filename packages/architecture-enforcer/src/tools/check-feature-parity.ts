@@ -284,8 +284,6 @@ const DEFAULT_GO_TEST_ROOTS: string[] = [
   // The docs deploy's redirect store and its job (specs/ci/docs-deploy.feature).
   "tools/docsdeploy",
   "tools/chartheap",
-  // Evaluator Lambda images start in their memory (specs/setup/langevals-lambda-memory.feature).
-  "tools/lambdaboot",
   "tools/charts3region",
   // The chart dependency build from the subchart cache (specs/ci/helm-subchart-cache.feature).
   "tools/chartdeps",
@@ -327,13 +325,10 @@ const DEFAULT_GO_TEST_ROOTS: string[] = [
 
 /**
  * Roots scanned for Python `test_*.py` files. Python-side scenarios
- * (langevals scorers) use the same `@scenario` token as TS/Go; binding
- * is satisfied when the next non-blank, non-comment line is a
- * `def test_...` function. Without this scan path, scenarios pinned to
- * langevals scorers would have no way to satisfy parity short of a
- * misleading TS stub.
+ * use the same `@scenario` token as TS/Go; binding is satisfied when the
+ * next non-blank, non-comment line is a `def test_...` function.
  */
-const DEFAULT_PYTHON_TEST_ROOTS: string[] = ["services/langevals", "sdks/python"];
+const DEFAULT_PYTHON_TEST_ROOTS: string[] = ["sdks/python", "services/nlpgo"];
 
 /**
  * Feature files whose unbound `@unit` / `@integration` scenarios are tolerated (non-fatal)

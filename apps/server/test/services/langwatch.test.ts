@@ -51,7 +51,6 @@ function fakeCtx(): RuntimeContext {
       base: 5560,
       langwatch: 5560,
       nlp: 5561,
-      langevals: 5562,
       aigateway: 5563,
       langyagent: 5564,
       workerHealth: 5565,

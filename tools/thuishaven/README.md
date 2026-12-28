@@ -156,9 +156,9 @@ haven up         start or reconcile this worktree's stack — in a terminal it
                  runs in the BACKGROUND under an attached log view: ←/→/tab/digits
                  switch project tabs; the logs tab has per-service streams. q detaches (the stack
                  keeps running; haven down stops it). +svc/-svc picks services and
-                 sticks (+langy, +langevals, -nlp, -gateway, +design-system, +mail-room, +docs); a fresh
+                 sticks (+langy, -nlp, -gateway, +design-system, +mail-room, +docs); a fresh
                  worktree runs ui + api + workers + nlp + gateway + idp, with
-                 langy, langevals and the two developer tools off. -w watches
+                 langy and the two developer tools off. -w watches
                  the Go services via
                  air; -d detaches without the view; --rebuild forces images
 haven down       stop this worktree's stack and its Nx daemon — data is always kept;
@@ -240,11 +240,6 @@ on|off <name>` does the same and keeps the stack's mode; `app` is the ui, api
 and worker as one switch, and the stack home's surface table has a switch per
 row. A keeper older than this is not signalled; `haven up --force` once. langy is off by default (it costs a container
 image and a hard memory cap); the worktrees that need it say `+langy` once.
-langevals — the Python evaluator service monitors and evaluations call — is
-off by default too (its imports hold a few GiB). `haven up +langevals` runs
-`services/langevals` with `uv` on an allocated port, routed at
-`langevals.<slug>.langwatch.localhost`, and sets `LANGEVALS_ENDPOINT` to its
-loopback port for every lane; without it `.env`'s value stands.
 idp — the identity-provider simulator (`services/sims/idpsim`: a range of OIDC +
 SAML + SCIM tenants with DNS/HTTP domain verification, routed at
 `idp.<slug>.langwatch.localhost`) — runs by default; a worktree that does not

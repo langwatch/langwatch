@@ -221,14 +221,14 @@ void describe("breaking-change scope guard", () => {
       ]);
     });
 
-    void it("reproduces the three components #6600 bumped at once", () => {
+    void it("charges every component a change across three of them touches", () => {
       assert.deepEqual(
         names([
           "sdks/typescript/src/cli/commands/evaluators/catalog.ts",
-          "services/langevals/pyproject.toml",
+          "sdks/python/pyproject.toml",
           "platform/app/src/server/evaluations/evaluators.generated.ts",
         ]),
-        ["langevals", "langwatch", "typescript-sdk"],
+        ["langwatch", "python-sdk", "typescript-sdk"],
       );
     });
 

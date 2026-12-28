@@ -73,7 +73,6 @@ export type NavigationDeployment = {
   /** The shared demo project, when this deployment configures one. */
   demoProjectSlug?: string;
   hasNlpService: boolean;
-  hasLangevals: boolean;
 };
 
 /**

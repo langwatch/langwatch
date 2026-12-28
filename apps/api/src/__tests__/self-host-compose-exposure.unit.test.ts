@@ -82,13 +82,7 @@ describe("the self-hosted compose stack", () => {
       const files: Record<string, string[]> = {
         "dev/compose.dev.yml": ["redis"],
         "dev/compose.dev.migration.yml": ["postgres", "clickhouse"],
-        "dev/tests/agentic-e2e/compose.yml": [
-          "langwatch_nlp",
-          "langevals",
-          "postgres",
-          "redis",
-          "opensearch",
-        ],
+        "dev/tests/agentic-e2e/compose.yml": ["langwatch_nlp", "postgres", "redis", "opensearch"],
       };
       for (const [file, services] of Object.entries(files)) {
         const text = readFromRoot(file);

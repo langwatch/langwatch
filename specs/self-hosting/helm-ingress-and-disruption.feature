@@ -80,7 +80,7 @@ Feature: Helm install routing and disruption budgets
 
     @unit
     Scenario: a PodDisruptionBudget over a single pod is not rendered
-      Given an operator sets a PodDisruptionBudget on the app, workers, NLP or LangEvals
+      Given an operator sets a PodDisruptionBudget on the app, workers or NLP
       And that component runs one replica
       When the chart renders
       Then no PodDisruptionBudget renders for it

@@ -11,16 +11,15 @@ const COLORS: Record<string, (s: string) => string> = {
   langwatch: chalk.green,
   go: chalk.cyan,
   nlpgo: chalk.cyan,
-  langevals: chalk.magenta,
   aigateway: chalk.yellow,
   postgres: chalk.dim,
   redis: chalk.dim,
   clickhouse: chalk.dim,
   "prepare:langwatch": chalk.green,
-  "prepare:langevals": chalk.magenta,
+  "prepare:nlpgo": chalk.cyan,
 };
 
-// Wide enough to fit `prepare:langevals` without breaking alignment.
+// Wide enough to fit `prepare:langwatch` without breaking alignment.
 const LABEL_WIDTH = 22;
 
 function paint(service: string): string {

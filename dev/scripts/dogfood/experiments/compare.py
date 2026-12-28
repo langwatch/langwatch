@@ -1,4 +1,4 @@
-"""EXP-38: an SDK comparison on the stack, the judge answered by llmsim through langevals.
+"""EXP-38: an SDK comparison on the stack, the judge answered by llmsim.
 
 Row 0 has three outputs and gets a verdict, row 1 has one and is skipped, and naming a
 target with no output for row 0 is refused. Run it with run.sh.

@@ -85,6 +85,57 @@ Feature: Service orchestration after pre-deps are installed
     Then "ai-gateway" receives the same environment as "langwatch"
 
   # =========================================================================
+  # The Python nlpgo runs the format and context checks on
+  # =========================================================================
+
+  @unit
+  Scenario: The CLI prepares the Python the checks run on
+    Given a host with Python 3.11 to 3.14, or with uv
+    When the CLI starts LangWatch for the first time
+    Then it installs the versions the image pins into "~/.langwatch/sandbox-python" and starts nlpgo on that Python
+    And the terminal says when that step starts and when it is ready
+    And a later start installs nothing again until the pinned versions change
+
+  @unit
+  Scenario: An install that fails goes on with the next Python
+    Given the python3 on the PATH is outside 3.11 to 3.14, cannot install the libraries, or cannot import them afterwards
+    When the CLI starts LangWatch
+    Then it tries the machine's next Python 3.11 to 3.14, and then uv
+    And only a Python that imports the libraries is used
+
+  @unit
+  Scenario: A code block still imports the packages of the Python on the PATH
+    Given the python3 on the PATH, an active virtual environment included, holds a package of the person's own
+    When the CLI prepares a Python of the same version
+    Then code run on the prepared Python imports that package
+    And the pinned libraries come before the person's own
+
+  @unit
+  Scenario: Without a usable Python the CLI says which checks need it
+    Given a host with no Python 3.11 to 3.14 and no uv, or where the libraries cannot be installed
+    When the CLI starts LangWatch
+    Then one line names the checks that need the libraries and what to do
+    And every service starts
+
+  @unit
+  Scenario: A failed install does not hold up the next starts
+    Given the libraries could not be installed
+    When LangWatch starts again within a day
+    Then the CLI repeats the line without installing again
+    And "npx @langwatch/server install" installs again at once
+
+  @unit
+  Scenario: A Python the person named is used as it is
+    Given the .env or the shell sets SANDBOX_PYTHON
+    When the CLI starts LangWatch
+    Then nlpgo runs on that Python and the CLI installs none
+
+  @unit
+  Scenario: The prebuilt app carries the list of libraries
+    When the prebuilt app is packed
+    Then it holds the list the image installs from, and the check before shipping requires it
+
+  # =========================================================================
   # Logs + event stream
   # =========================================================================
 
@@ -210,42 +261,21 @@ Feature: Service orchestration after pre-deps are installed
     Then no browser is launched
 
   # =========================================================================
-  # LangEvals, off unless LANGWATCH_ENABLE_LANGEVALS=true: LangWatch runs its evaluators itself
+  # Upgrading an install whose .env still configures LangEvals
   # =========================================================================
 
   @unit
-  Scenario: LangEvals and uv are left out by default
-    Given LANGWATCH_ENABLE_LANGEVALS is not set
-    When the CLI installs and starts LangWatch
-    Then uv is not installed and no Python environment is built
-    And LangEvals is not started
-    And a new .env holds no LANGEVALS_ENDPOINT
-
-  @unit
-  Scenario: An .env written by an earlier version does not point the app at a stopped LangEvals
+  Scenario: The LangEvals address an earlier version wrote to .env is not handed to the app
     Given the .env holds "LANGEVALS_ENDPOINT=http://localhost:5562" from an earlier version
-    When the CLI starts the backend without LangEvals
+    When the CLI starts the backend
     Then the backend's env has no LANGEVALS_ENDPOINT
     But an address on another machine is passed on unchanged
 
   @unit
-  Scenario: LANGWATCH_ENABLE_LANGEVALS=true starts LangEvals as before
-    Given LANGWATCH_ENABLE_LANGEVALS is "true"
+  Scenario: An .env that still turns LangEvals or Presidio on starts LangWatch
+    Given the .env or the shell sets LANGWATCH_ENABLE_LANGEVALS or LANGWATCH_ENABLE_PRESIDIO to "true"
     When the CLI installs and starts LangWatch
-    Then uv is installed, LangEvals' environment is built and LangEvals starts
-    And the backend's env has LANGEVALS_ENDPOINT at the LangEvals port
-
-  @unit
-  Scenario: LangEvals' environment is reused while nothing it depends on changed
-    Given LangEvals' environment was built for the current lockfile and evaluator toggles
-    When the CLI starts again
-    Then "uv sync" is not run again
-
-  @unit
-  Scenario: A changed evaluator toggle rebuilds LangEvals' environment
-    Given LangEvals' environment was built without the PII detection evaluator
-    When the user turns that evaluator on and starts again
-    Then "uv sync" runs again with the PII detection extra
+    Then the start succeeds with the same services as an install without that line
 
   # =========================================================================
   # Re-entrancy guard

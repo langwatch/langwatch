@@ -16,7 +16,6 @@ export type AuthPublicEnvironment = Readonly<{
   RUM_ENABLED: boolean;
   RUM_SAMPLE_RATIO: number;
   HAS_LANGWATCH_NLP_SERVICE: boolean;
-  HAS_LANGEVALS_ENDPOINT: boolean;
   STRIPE_LICENSE_PAYMENT_LINK_URL: string | undefined;
   NEXTAUTH_PROVIDER: string | undefined;
   /** `invite_only` when accounts on this installation are created by invitation. */

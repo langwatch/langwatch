@@ -562,7 +562,6 @@ describe("the application chrome", () => {
             isSaaS: true,
             appBaseUrl: "https://app.test",
             hasNlpService: true,
-            hasLangevals: true,
             hasEmailProvider: false,
             hasCloudOps: false,
             demoProjectSlug: "demo-project",

@@ -33,7 +33,6 @@ function deployment(isSaaS: boolean): UiDeployment {
     isSaaS,
     appBaseUrl: "http://localhost",
     hasNlpService: true,
-    hasLangevals: true,
     hasEmailProvider: false,
     hasCloudOps: false,
   };

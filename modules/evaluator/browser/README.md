@@ -40,6 +40,5 @@ Opened from lists the other modules (and `ui`, the app) whose browser source nam
 - Client packages (package.json): `@langwatch/evaluator-client`, `@langwatch/experiment-client`, `@langwatch/feature-flag-client`, `@langwatch/model-provider-client`, `@langwatch/monitor-client`, `@langwatch/prompt-client`, `@langwatch/trace-client`.
 - Lends: `StudioEvaluatorEditorToken`, `EvaluatorSettingsFormToken`.
 - Host APIs it requires: `EvaluatorHostApi`.
-- Config slices: `evaluation`.
 
 <!-- readme:generated:end -->

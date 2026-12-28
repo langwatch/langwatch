@@ -34,13 +34,9 @@ const postgresStub = makeStub("postgres");
 const redisStub = makeStub("redis");
 const clickhouseStub = makeStub("clickhouse");
 const goStub = makeStub("go");
-const langevalsStub = makeStub("langevals");
 const langwatchStub = makeStub("langwatch");
 const langyStub = makeStub("langyagent");
 
-const venvsFn = vi.fn(async () => {
-  callLog.push("venvs");
-});
 const langyCliFn = vi.fn(async () => {
   callLog.push("langy-cli");
 });
@@ -57,9 +53,6 @@ vi.mock("../../src/services/go-services.ts", () => ({
     await goStub.fn(...args),
   ]),
 }));
-vi.mock("../../src/services/langevals.ts", () => ({
-  startLangevals: langevalsStub.fn,
-}));
 vi.mock("../../src/services/langwatch.ts", () => ({
   startLangwatch: langwatchStub.fn,
 }));
@@ -71,7 +64,14 @@ vi.mock("../../src/services/langyagent.ts", () => ({
 vi.mock("../../src/services/langy-cli.ts", () => ({
   ensureLangyCli: langyCliFn,
 }));
-vi.mock("../../src/services/venvs.ts", () => ({ syncVenvs: venvsFn }));
+const sandboxPythonFn = vi.fn(
+  async (_input: { env: Record<string, string | undefined> }): Promise<Record<string, string>> => ({
+    SANDBOX_PYTHON: "/tmp/.langwatch-test/sandbox-python/bin/python",
+  }),
+);
+vi.mock("../../src/services/sandbox-python.ts", () => ({
+  ensureSandboxPython: sandboxPythonFn,
+}));
 vi.mock("../../src/services/app-dir.ts", () => ({
   appRoot: () => "/tmp/.langwatch-test/app",
 }));
@@ -94,7 +94,6 @@ function fakeCtx(): RuntimeContext {
       base: 5560,
       langwatch: 5560,
       nlp: 5561,
-      langevals: 5562,
       aigateway: 5563,
       langyagent: 5564,
       workerHealth: 5565,
@@ -144,26 +143,9 @@ describe("services/runtime", () => {
       redisStub.fn,
       clickhouseStub.fn,
       goStub.fn,
-      langevalsStub.fn,
       langwatchStub.fn,
-      venvsFn,
       langyCliFn,
     ].forEach((fn) => fn.mockClear());
-  });
-
-  describe("when installServices is called", () => {
-    it("builds no Python environment by default", async () => {
-      await runtime.installServices(fakeCtx());
-      expect(venvsFn).not.toHaveBeenCalled();
-    });
-
-    it("prepares LangEvals' uv environment when it is turned on: the app tree is already in place", async () => {
-      vi.stubEnv("LANGWATCH_ENABLE_LANGEVALS", "true");
-      await runtime.installServices(fakeCtx());
-      expect(venvsFn).toHaveBeenCalledTimes(1);
-      // The assistant's CLI download depends on the feature toggles, not on the app tree.
-      expect(callLog.filter((entry) => entry !== "langy-cli")).toEqual(["venvs"]);
-    });
   });
 
   describe("when startAll is called", () => {
@@ -187,43 +169,75 @@ describe("services/runtime", () => {
       expect(positions["start:langwatch"]).toBeGreaterThan(positions["start:langyagent"]!);
     });
 
-    /** @scenario "LangEvals and uv are left out by default" */
-    it("starts no LangEvals and builds no environment for it", async () => {
-      const { ctx, arrive } = gatedCtx();
-      const booting = runtime.startAll(ctx);
-      // uv never arrives: nothing may wait on it.
-      arrive("postgres", "redis", "clickhouse", "aigateway", "pnpm", "opencode", "app");
-      const handles = await booting;
-      expect(handles.map((handle) => handle.name)).toContain("langwatch");
-      expect(callLog).not.toContain("venvs");
-      expect(callLog).not.toContain("start:langevals");
-    });
-
-    /** @scenario "LANGWATCH_ENABLE_LANGEVALS=true starts LangEvals as before" */
-    it("starts LangEvals after its environment when it is turned on", async () => {
-      vi.stubEnv("LANGWATCH_ENABLE_LANGEVALS", "true");
-      expect(await runtime.startAll(fakeCtx())).toHaveLength(7);
-      expect(callLog.indexOf("start:langevals")).toBeGreaterThan(callLog.indexOf("venvs"));
-      expect(backendEnv().LANGEVALS_ENDPOINT).toBe("http://localhost:5562");
-    });
-
-    /** @scenario "An .env written by an earlier version does not point the app at a stopped LangEvals" */
+    /** @scenario "The LangEvals address an earlier version wrote to .env is not handed to the app" */
     it("hides the LangEvals address an earlier version wrote, and keeps any other", async () => {
-      const ctx = fakeCtx();
-      ctx.userEnv = { LANGEVALS_ENDPOINT: "http://localhost:5562" };
-      await runtime.startAll(ctx);
-      expect(backendEnv().LANGEVALS_ENDPOINT).toBeUndefined();
+      try {
+        envFileContent = { LANGEVALS_ENDPOINT: "http://localhost:5562" };
+        await runtime.startAll(fakeCtx());
+        expect(backendEnv().LANGEVALS_ENDPOINT).toBeUndefined();
 
-      ctx.userEnv = { LANGEVALS_ENDPOINT: "http://evals.internal:5562" };
-      await runtime.startAll(ctx);
-      expect(backendEnv().LANGEVALS_ENDPOINT).toBe("http://evals.internal:5562");
+        envFileContent = { LANGEVALS_ENDPOINT: "http://evals.internal:5562" };
+        await runtime.startAll(fakeCtx());
+        expect(backendEnv().LANGEVALS_ENDPOINT).toBe("http://evals.internal:5562");
+      } finally {
+        envFileContent = {};
+      }
     });
+
+    /** @scenario "An .env that still turns LangEvals or Presidio on starts LangWatch" */
+    it.each(["LANGWATCH_ENABLE_LANGEVALS", "LANGWATCH_ENABLE_PRESIDIO"])(
+      "installs and starts the same services with %s=true in .env or the shell",
+      async (key) => {
+        envFileContent = { [key]: "true" };
+        try {
+          await runtime.installServices(fakeCtx());
+          expect(await runtime.startAll(fakeCtx())).toHaveLength(6);
+        } finally {
+          envFileContent = {};
+        }
+
+        vi.stubEnv(key, "true");
+        await runtime.installServices(fakeCtx());
+        expect(await runtime.startAll(fakeCtx())).toHaveLength(6);
+      },
+    );
 
     it("runs the api and the worker as the one langwatch process, with no second worker spawn", async () => {
       const handles = await runtime.startAll(fakeCtx());
       const names = handles.map((h) => h.name);
       expect(names.filter((name) => name === "langwatch")).toHaveLength(1);
       expect(names).not.toContain("workers");
+    });
+
+    /** @scenario "The CLI prepares the Python the checks run on" */
+    it("starts nlpgo on the Python it prepared", async () => {
+      await runtime.startAll(fakeCtx());
+
+      expect(goStub.fn.mock.calls.at(-1)![2]).toMatchObject({
+        SANDBOX_PYTHON: "/tmp/.langwatch-test/sandbox-python/bin/python",
+      });
+    });
+
+    /** @scenario "Without a usable Python the CLI says which checks need it" */
+    it("starts every service when no Python could be prepared", async () => {
+      sandboxPythonFn.mockResolvedValueOnce({});
+
+      expect(await runtime.startAll(fakeCtx())).toHaveLength(6);
+      expect(goStub.fn.mock.calls.at(-1)![2]).not.toHaveProperty("SANDBOX_PYTHON");
+    });
+
+    /** @scenario "A Python the person named is used as it is" */
+    it("tells the preparation which Python the .env names, and starts nlpgo on it", async () => {
+      envFileContent = { SANDBOX_PYTHON: "/opt/python3" };
+      sandboxPythonFn.mockResolvedValueOnce({});
+      try {
+        await runtime.startAll(fakeCtx());
+      } finally {
+        envFileContent = {};
+      }
+
+      expect(sandboxPythonFn.mock.calls.at(-1)![0].env.SANDBOX_PYTHON).toBe("/opt/python3");
+      expect(goStub.fn.mock.calls.at(-1)![2]).toMatchObject({ SANDBOX_PYTHON: "/opt/python3" });
     });
 
     it("starts the assistant alongside the rest of the app tier", async () => {
@@ -248,8 +262,9 @@ describe("services/runtime", () => {
       ctx.userEnv = { OPENAI_API_KEY: "sk-user" };
       await runtime.startAll(ctx);
       const gatewayEnv = goStub.fn.mock.calls.at(-1)![2];
-      const appEnv = langwatchStub.fn.mock.calls.at(-1)![2];
-      expect(gatewayEnv).toEqual(appEnv);
+      const appEnv = langwatchStub.fn.mock.calls.at(-1)![2] as Record<string, string>;
+      // Only nlpgo, in the same process, reads the interpreter.
+      expect(gatewayEnv).toEqual({ ...appEnv, SANDBOX_PYTHON: expect.any(String) });
       expect(gatewayEnv).toMatchObject({ OPENAI_API_KEY: "sk-user" });
     });
   });
@@ -366,12 +381,12 @@ describe("services/runtime", () => {
   });
 
   describe("when nothing is toggled", () => {
-    it("tells the app exactly which evaluators this install skipped", async () => {
+    it("tells the app the assistant is on", async () => {
       await runtime.startAll(fakeCtx());
       const childEnv = langwatchStub.fn.mock.calls.at(-1)![2] as Record<string, string>;
       // Explicit values, so an install whose .env predates a toggle still
       // gets the truth rather than the app's assume-available default.
-      expect(childEnv.LANGWATCH_ENABLE_PRESIDIO).toBe("false");
+      expect(childEnv.LANGWATCH_ENABLE_LANGY).toBe("true");
     });
   });
 
@@ -479,68 +494,26 @@ describe("services/runtime while the predeps are still arriving", () => {
   beforeEach(() => {
     langyBinarySupported = true;
     callLog.length = 0;
-    venvsFn.mockClear();
-    langevalsStub.fn.mockClear();
   });
 
   /** @scenario "The stores start while the app is still arriving" */
-  it("starts the stores and the Go services before the app is in place, and the backend only after", async () => {
+  it("starts the stores before the app is in place, and what needs the app only after", async () => {
     const { ctx, arrive } = gatedCtx();
     const booting = runtime.startAll(ctx);
 
     arrive("postgres", "redis", "clickhouse", "aigateway", "pnpm", "opencode");
-    await vi.waitFor(() => expect(callLog).toContain("start:go"));
-    expect(callLog).toEqual(
-      expect.arrayContaining(["start:postgres", "start:redis", "start:clickhouse"]),
+    await vi.waitFor(() =>
+      expect(callLog).toEqual(
+        expect.arrayContaining(["start:postgres", "start:redis", "start:clickhouse"]),
+      ),
     );
+    // The library list nlpgo's Python is made from arrives with the app.
+    expect(callLog).not.toContain("start:go");
     expect(callLog).not.toContain("start:langwatch");
-    expect(callLog).not.toContain("start:langevals");
 
-    arrive("app", "uv");
+    arrive("app");
     await booting;
-    expect(callLog).toContain("start:langwatch");
-  });
-
-  /** @scenario "The backend does not wait for LangEvals" */
-  it("starts the backend while LangEvals' environment is still being prepared", async () => {
-    vi.stubEnv("LANGWATCH_ENABLE_LANGEVALS", "true");
-    const { ctx, arrive } = gatedCtx();
-    let finishVenvs = () => {};
-    venvsFn.mockImplementationOnce(
-      () =>
-        new Promise<void>((resolve) => {
-          callLog.push("venvs");
-          finishVenvs = resolve;
-        }),
-    );
-    const booting = runtime.startAll(ctx);
-
-    arrive("postgres", "redis", "clickhouse", "aigateway", "pnpm", "opencode", "app", "uv");
-    await vi.waitFor(() => expect(callLog).toContain("start:langwatch"));
-    expect(callLog).not.toContain("start:langevals");
-
-    finishVenvs();
-    await booting;
-    expect(callLog).toContain("start:langevals");
-  });
-
-  /** @scenario "LangEvals failing its first boot still takes the stack down" */
-  it("stops every service that started when LangEvals never comes up", async () => {
-    vi.stubEnv("LANGWATCH_ENABLE_LANGEVALS", "true");
-    langevalsStub.fn.mockImplementationOnce(async () => {
-      callLog.push("start:langevals");
-      throw new Error("langevals did not become healthy: timed out");
-    });
-
-    await expect(runtime.startAll(fakeCtx())).rejects.toThrow("langevals");
-    // A service still booting when LangEvals failed is stopped the moment it comes up.
-    await vi.waitFor(() => {
-      const started = callLog
-        .filter((entry) => entry.startsWith("start:") && entry !== "start:langevals")
-        .map((entry) => entry.slice("start:".length));
-      expect(started).toContain("postgres");
-      for (const service of started) expect(callLog).toContain(`stop:${service}`);
-    });
+    expect(callLog).toEqual(expect.arrayContaining(["start:go", "start:langwatch"]));
   });
 });
 
@@ -569,28 +542,13 @@ describe("services/runtime when the person skips an optional predep", () => {
     const { ctx, gate, arrive } = skippableCtx();
     const booting = runtime.startAll(ctx);
 
-    arrive("postgres", "redis", "clickhouse", "aigateway", "pnpm", "app", "uv");
+    arrive("postgres", "redis", "clickhouse", "aigateway", "pnpm", "app");
     gate.skip(["opencode"]);
     gate.finish();
     const handles = await booting;
 
     expect(handles.map((handle) => handle.name)).toContain("langwatch");
     expect(callLog).not.toContain("start:langyagent");
-  });
-
-  /** @scenario "Skipping an optional predep starts LangWatch without what needs it" */
-  it("starts the backend without LangEvals when uv was skipped", async () => {
-    vi.stubEnv("LANGWATCH_ENABLE_LANGEVALS", "true");
-    const { ctx, gate, arrive } = skippableCtx();
-    const booting = runtime.startAll(ctx);
-
-    arrive("postgres", "redis", "clickhouse", "aigateway", "pnpm", "app", "opencode");
-    gate.skip(["uv"]);
-    gate.finish();
-    const handles = await booting;
-
-    expect(handles.map((handle) => handle.name)).toContain("langwatch");
-    expect(callLog).not.toContain("start:langevals");
   });
 });
 
@@ -606,7 +564,7 @@ describe("services/runtime with a database the person brings", () => {
     const { ctx, arrive } = gatedCtx();
     try {
       const booting = runtime.startAll(ctx);
-      arrive("redis", "clickhouse", "aigateway", "pnpm", "opencode", "app", "uv");
+      arrive("redis", "clickhouse", "aigateway", "pnpm", "opencode", "app");
       const handles = await booting;
 
       expect(callLog).not.toContain("start:postgres");

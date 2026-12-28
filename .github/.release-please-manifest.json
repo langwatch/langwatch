@@ -7,7 +7,6 @@
   "mcp/typescript": "3.5.0",
   "packages/ksuid": "2.1.0",
   "packages/ksuid-python": "1.1.1",
-  "services/langevals": "3.3.0",
   ".": "3.37.0",
   "skills": "1.7.0",
   "plugins/langwatch": "1.4.0"

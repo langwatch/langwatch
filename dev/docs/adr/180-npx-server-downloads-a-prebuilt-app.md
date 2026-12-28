@@ -27,8 +27,8 @@ pnpmfile, remove browser halves, tests and maps, then check every link resolves.
 
 1. The publish workflow builds one **app archive per platform** (`linux-x64`, `linux-arm64`,
    `darwin-x64`, `darwin-arm64`), each on a runner of that platform so native dependencies match.
-   Each archive is the runtime-only tree the image builds, plus the Python sources `uv` needs
-   (langevals, the Python SDK), with its production `node_modules` and generated files in place.
+   Each archive is the runtime-only tree the image builds, with its production `node_modules` and
+   generated files in place.
 2. The runtime-only recipe lives in one script that both the Dockerfile and the archive job run,
    so the image and the npx install cannot drift.
 3. Each archive and its SHA-256 file are attached to the GitHub release `v<version>`, beside the
@@ -47,9 +47,9 @@ pnpmfile, remove browser halves, tests and maps, then check every link resolves.
 ## Consequences
 
 - First run is a download and an extract; the slowest and most fragile steps leave the user's
-  machine. Python environments are still prepared locally by `uv`, unchanged.
-- Each archive also carries the tokenizer files the image fetches at build (`tiktoken/` for the
-  app, `tiktoken-python/` for LangEvals), so a first start downloads none.
+  machine.
+- Each archive also carries the tokenizer files the image fetches at build (`tiktoken/`), so a
+  first start downloads none.
 - The relocation copy, both installs, the peer relinking, the `.npmrc` and executable-bit
   repairs, the install keys and `distribution-files.json` are deleted.
 - A release now needs four archive builds before npm publish; a missing archive fails publish

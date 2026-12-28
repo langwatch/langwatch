@@ -3,7 +3,6 @@
 images:
   app: { repository: registry.example.com/mirror/langwatch }
   langwatch_nlp: { repository: registry.example.com/mirror/langwatch_nlp }
-  langevals: { repository: registry.example.com/mirror/langevals }
   pii_redaction_model: { repository: registry.example.com/mirror/pii-redaction-model }
 
 app:
@@ -13,9 +12,6 @@ app:
   storedObjects:
     localFilesystem:
       serializeUpgradesImage: registry.example.com/mirror/k8s:1.34.9
-
-langevals:
-  enabled: true
 
 piiRedactionModel:
   enabled: true

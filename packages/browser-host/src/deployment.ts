@@ -16,7 +16,6 @@ export type UiDeploymentSlices = Readonly<{
   publicUrl?: string;
   demoProjectSlug?: string;
   licensePaymentUrl?: string;
-  hasLangevals: boolean;
   hasEmailProvider: boolean;
   authProvider?: string;
   passkeysEnabled: boolean;
@@ -34,7 +33,6 @@ export function deriveUiDeployment({
   publicUrl,
   demoProjectSlug,
   licensePaymentUrl,
-  hasLangevals,
   hasEmailProvider,
   authProvider,
   passkeysEnabled,
@@ -52,7 +50,6 @@ export function deriveUiDeployment({
     ...(demoProjectSlug ? { demoProjectSlug } : {}),
     ...(licensePaymentUrl ? { licensePaymentUrl } : {}),
     hasNlpService: process.nlp,
-    hasLangevals,
     hasEmailProvider,
     ...(authProvider ? { authProvider } : {}),
     passkeysEnabled,

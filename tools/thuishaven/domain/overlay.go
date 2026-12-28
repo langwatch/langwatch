@@ -162,11 +162,6 @@ func (s Stack) OverlayEnv() []string {
 	// Haven serves the mail studio rendered at build time (the mail-room lane), so
 	// the ui lane never starts its dev server, whatever the UI mode.
 	env = append(env, "LANGWATCH_SKIP_MAIL_PREVIEW=1")
-	// The evaluator service, when this stack runs one (or falls back to a
-	// baseline's). Without it the app keeps .env's value, where nothing listens.
-	if lev := s.svc(LangevalsService); lev.Port != 0 {
-		env = append(env, fmt.Sprintf("LANGEVALS_ENDPOINT=http://127.0.0.1:%d", lev.Port))
-	}
 	// A stable local API key so the seed always mints the same credential and any
 	// agent can authenticate without rediscovering it per worktree. Emitted as
 	// HAVEN_SEED_LANGWATCH_API_KEY, never LANGWATCH_API_KEY: the latter is the langwatch

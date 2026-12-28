@@ -130,7 +130,6 @@ type selectionFields struct {
 	DesignSystem *bool `json:"design-system"`
 	MailRoom     *bool `json:"mail-room"`
 	Docs         *bool `json:"docs"`
-	Langevals    *bool `json:"langevals"`
 	Storage      *bool `json:"storage"`
 	Voice        *bool `json:"voice"`
 	LLM          *bool `json:"llm"`
@@ -166,7 +165,6 @@ func (f selectionFields) applyTo(sel *domain.Selection) {
 		{f.DesignSystem, f.LegacyDesignSystem, &sel.DesignSystem},
 		{f.MailRoom, nil, &sel.MailRoom},
 		{f.Docs, nil, &sel.Docs},
-		{f.Langevals, nil, &sel.Langevals},
 		{f.Storage, nil, &sel.Storage},
 		{f.Voice, nil, &sel.Voice},
 		{f.LLM, nil, &sel.LLM},
@@ -230,7 +228,6 @@ func (s *Store) WriteSelection(worktreeDir string, sel domain.Selection) error {
 		DesignSystem: &sel.DesignSystem,
 		MailRoom:     &sel.MailRoom,
 		Docs:         &sel.Docs,
-		Langevals:    &sel.Langevals,
 		Storage:      &sel.Storage,
 		Voice:        &sel.Voice,
 		LLM:          &sel.LLM,

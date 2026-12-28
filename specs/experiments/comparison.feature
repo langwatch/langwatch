@@ -234,17 +234,6 @@ Feature: Comparison evaluator (pairwise or multi-candidate preference judging)
     When a row is evaluated
     Then the judge picks a winning candidate based on how well it matches the golden answer
 
-  # The config form decides whether a prompt is still a shipped default by
-  # comparing it against its own copies of the four templates. If those
-  # copies drift from the judge's, the form stops recognizing an untouched
-  # prompt, silently turns off the adaptation above, and a golden-free
-  # comparison ships a prompt framed around a reference answer that isn't
-  # there. Nothing about that failure is visible, so the copies are pinned.
-  @unit
-  Scenario: The shipped judge prompts are identical wherever they are written down
-    Then every default judge prompt the config form knows is byte-identical
-      to the judge's own
-
   # The judge also adapts to whether the row itself carries task context: a
   # row that hands the judge a task is framed around it, while a row with no
   # task context is judged without it, so the judge is never handed an empty

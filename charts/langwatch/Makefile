@@ -83,13 +83,12 @@ example-up: deps
 	  echo "Creating Kind cluster: $(KIND_CLUSTER)"; \
 	  kind create cluster --name $(KIND_CLUSTER) --config ../lib/kind-config.yaml --wait 60s; \
 	fi
-	@if ! docker image inspect $(CH_IMAGE) &>/dev/null || ! docker image inspect $(APP_IMAGE) &>/dev/null || ! docker image inspect $(NLP_IMAGE) &>/dev/null || ! docker image inspect $(LANGEVALS_IMAGE) &>/dev/null; then \
+	@if ! docker image inspect $(CH_IMAGE) &>/dev/null || ! docker image inspect $(APP_IMAGE) &>/dev/null || ! docker image inspect $(NLP_IMAGE) &>/dev/null; then \
 	  $(MAKE) images; \
 	fi
 	@kind load docker-image $(CH_IMAGE) --name $(KIND_CLUSTER)
 	@kind load docker-image $(APP_IMAGE) --name $(KIND_CLUSTER)
 	@kind load docker-image $(NLP_IMAGE) --name $(KIND_CLUSTER)
-	@kind load docker-image $(LANGEVALS_IMAGE) --name $(KIND_CLUSTER)
 	$(HELM_SAFE) upgrade --install $(RELEASE) . \
 	  -f $(VALUES) \
 	  --wait --timeout 45m

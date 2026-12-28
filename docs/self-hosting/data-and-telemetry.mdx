@@ -9,7 +9,7 @@ A self-hosted install sends LangWatch one usage report a day, and a licensed ins
 
 Two hosted services do carry content: Instant Evals and managed models. They run only when the license names them, and an administrator can switch either off.
 
-Calls to third parties that libraries inside the images would make on their own (a Cloudflare tunnel, Prisma's version check, RAGAS analytics, price list and tokenizer downloads) are off by default. See [Third-party calls that are off by default](#third-party-calls-that-are-off-by-default).
+Calls to third parties that libraries inside the images would make on their own (a Cloudflare tunnel, Prisma's version check, tokenizer downloads) are off by default. See [Third-party calls that are off by default](#third-party-calls-that-are-off-by-default).
 
 This page lists every outbound connection the install can make, what each carries, and which switch stops it. You can read the exact usage report on **Settings, Checkup**.
 
@@ -178,11 +178,11 @@ With a license that names hosted services, the install also runs the daily licen
 | How to stop it | Do not configure them |
 
 
-Presidio runs inside LangEvals, in the cluster. Strict PII redaction stays in the cluster unless the Google DLP fallback above is set up.
+Presidio runs in the cluster. Strict PII redaction stays in the cluster unless the Google DLP fallback above is set up.
 
 ### Third-party calls that are off by default
 
-Libraries inside the images can call third parties on their own. A self-hosted install switches each of these off by default: the code, the images and the `npx @langwatch/server` launcher set the defaults below, and the Helm chart sets them again in a ConfigMap. The images carry the tokenizer files and the model prices they need.
+Libraries inside the images can call third parties on their own. A self-hosted install switches each of these off by default: the code, the images and the `npx @langwatch/server` launcher set the defaults below, and the Helm chart sets them again in a ConfigMap. The app image carries the tokenizer files it needs.
 
 #### `api.trycloudflare.com` and the Cloudflare tunnel edge; `cloudflare-dns.com`, `dns.google`
 

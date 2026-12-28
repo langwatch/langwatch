@@ -1,5 +1,4 @@
-import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { basename, join } from "node:path";
 
@@ -23,29 +22,18 @@ export const FORCED_ENV = {
   pnpm_config_verify_deps_before_run: "false",
 } as const;
 
-type OfflineCachePaths = {
-  /** Every tiktoken encoding file, read by the app through TIKTOKENS_PATH. */
-  tiktokenEncodings: string;
-  /** tiktoken's Python cache for LangEvals (TIKTOKEN_CACHE_DIR). */
-  tiktokenCache: string;
-};
-
 /** Where dev/scripts/build-app-archive.sh puts the tokenizer files inside the prebuilt app. */
 const SHIPPED_ENCODINGS_DIR = "tiktoken";
-const SHIPPED_LANGEVALS_CACHE_DIR = "tiktoken-python";
 
 type OfflineCacheInput = { paths: Pick<LangwatchPaths, "root">; appRootDir: string };
 
-/** The prebuilt app ships both tokenizer directories (ADR-180); a checkout fills the cache. */
-function offlineCachePaths({ paths, appRootDir }: OfflineCacheInput): OfflineCachePaths {
-  const shipped = (dir: string, fallback: string) => {
-    const inApp = join(appRootDir, dir);
-    return existsSync(inApp) ? inApp : join(paths.root, "cache", fallback);
-  };
-  return {
-    tiktokenEncodings: shipped(SHIPPED_ENCODINGS_DIR, "tiktoken-encodings"),
-    tiktokenCache: shipped(SHIPPED_LANGEVALS_CACHE_DIR, "tiktoken"),
-  };
+/**
+ * Every tiktoken encoding file, read by the app through TIKTOKENS_PATH. The prebuilt app ships
+ * them (ADR-180); a checkout fills the cache.
+ */
+function tiktokenEncodingsDir({ paths, appRootDir }: OfflineCacheInput): string {
+  const inApp = join(appRootDir, SHIPPED_ENCODINGS_DIR);
+  return existsSync(inApp) ? inApp : join(paths.root, "cache", "tiktoken-encodings");
 }
 
 /**
@@ -54,35 +42,25 @@ function offlineCachePaths({ paths, appRootDir }: OfflineCacheInput): OfflineCac
  */
 export function appOfflineEnv(input: OfflineCacheInput): Record<string, string> {
   return {
-    TIKTOKENS_PATH: offlineCachePaths(input).tiktokenEncodings,
+    TIKTOKENS_PATH: tiktokenEncodingsDir(input),
     NODE_COMPILE_CACHE: join(input.paths.root, "cache", "node-compile"),
   };
 }
 
-/** The model catalog the app ships with, which LangEvals and nlpgo both read. */
-function modelCatalogDir({ appRootDir }: { appRootDir: string }): string {
-  return join(appRootDir, "modules", "model-provider", "contract", "src", "catalog");
-}
-
-/** Defaults for nlpgo: the catalog decides the name each model takes its output limit as. */
-export function nlpgoOfflineEnv({ appRootDir }: { appRootDir: string }): Record<string, string> {
-  return { LANGWATCH_MODEL_CATALOG_DIR: modelCatalogDir({ appRootDir }) };
-}
-
 /**
- * Defaults for LangEvals. LiteLLM points tiktoken at CUSTOM_TIKTOKEN_CACHE_DIR
- * when it is imported, so both cache variables carry the same directory.
+ * Defaults for nlpgo: the model catalog the app ships with decides the name each model takes
+ * its output limit as.
  */
-export function langevalsOfflineEnv({
-  paths,
-  appRootDir,
-}: OfflineCacheInput): Record<string, string> {
-  const cache = offlineCachePaths({ paths, appRootDir }).tiktokenCache;
+export function nlpgoOfflineEnv({ appRootDir }: { appRootDir: string }): Record<string, string> {
   return {
-    RAGAS_DO_NOT_TRACK: "true",
-    LANGWATCH_MODEL_PRICING_DIR: modelCatalogDir({ appRootDir }),
-    TIKTOKEN_CACHE_DIR: cache,
-    CUSTOM_TIKTOKEN_CACHE_DIR: cache,
+    LANGWATCH_MODEL_CATALOG_DIR: join(
+      appRootDir,
+      "modules",
+      "model-provider",
+      "contract",
+      "src",
+      "catalog",
+    ),
   };
 }
 
@@ -132,7 +110,7 @@ export async function ensureTiktokenEncodings({
   appRootDir: string;
 }): Promise<void> {
   const service = "prepare:langwatch";
-  const dir = offlineCachePaths({ paths, appRootDir }).tiktokenEncodings;
+  const dir = tiktokenEncodingsDir({ paths, appRootDir });
   // The prebuilt app ships the files; only a checkout fills its own cache.
   if (dir.startsWith(appRootDir)) return;
   // The package that depends on tiktoken, where the image runs the same script.
@@ -164,69 +142,4 @@ export async function ensureTiktokenEncodings({
 
 function firstLine(err: unknown): string {
   return (err instanceof Error ? err.message : String(err)).split("\n")[0] ?? "";
-}
-
-/**
- * Fills LangEvals' tiktoken cache once per lockfile (a marker keyed on the lockfile hash),
- * unless the prebuilt app shipped it. A failed fill does not fail the install.
- */
-export async function ensureLangevalsTiktokenCache({
-  paths,
-  appRootDir,
-  bus,
-  uvBin,
-  projectDir,
-  venvDir,
-  lockFile,
-}: OfflineCacheInput & {
-  bus: EventBus;
-  uvBin: string;
-  projectDir: string;
-  venvDir: string;
-  lockFile: string;
-}): Promise<void> {
-  const service = "prepare:langevals";
-  if (existsSync(join(appRootDir, SHIPPED_LANGEVALS_CACHE_DIR))) return;
-  const cache = offlineCachePaths({ paths, appRootDir }).tiktokenCache;
-  const marker = join(cache, ".filled");
-  const expected = existsSync(lockFile)
-    ? createHash("sha256").update(readFileSync(lockFile)).digest("hex")
-    : "missing";
-  const filled = existsSync(marker) ? readFileSync(marker, "utf8").trim() : "";
-  if (filled === expected) return;
-  try {
-    mkdirSync(cache, { recursive: true });
-    await execAndPipe({
-      bus,
-      service,
-      bin: uvBin,
-      logsDir: join(paths.root, "logs"),
-      args: [
-        "run",
-        "--project",
-        projectDir,
-        "--no-sync",
-        "python",
-        "-c",
-        "import tiktoken; [tiktoken.get_encoding(n) for n in tiktoken.list_encoding_names()]",
-      ],
-      options: {
-        env: {
-          ...process.env,
-          UV_PROJECT_ENVIRONMENT: venvDir,
-          TIKTOKEN_CACHE_DIR: cache,
-        },
-        timeout: PREPARE_TIMEOUT_MS,
-      },
-    });
-    writeFileSync(marker, expected);
-  } catch (err) {
-    bus.emit({
-      type: "log",
-      service,
-      stream: "stderr",
-      isNotice: true,
-      line: `could not pre-fill the tokenizer cache, encodings will be fetched on first use: ${err instanceof Error ? err.message : String(err)}`,
-    });
-  }
 }

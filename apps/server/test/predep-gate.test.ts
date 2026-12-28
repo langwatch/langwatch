@@ -31,11 +31,11 @@ describe("waiting on predeps while the rest install", () => {
     /** @scenario "The stores start while the app is still arriving" */
     it("fails the wait naming what did not install", async () => {
       const gate = predepGate({ predeps: {} });
-      const waiting = gate.ready(["uv"]);
+      const waiting = gate.ready(["goose"]);
 
       gate.finish();
 
-      await expect(waiting).rejects.toThrow("uv did not install");
+      await expect(waiting).rejects.toThrow("goose did not install");
     });
   });
 

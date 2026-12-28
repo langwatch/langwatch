@@ -70,7 +70,6 @@ var (
 		"tools/ecrtag",
 		"tools/docsdeploy",
 		"tools/chartheap",
-		"tools/lambdaboot",
 		"tools/charts3region",
 		"tools/chartdeps",
 		"tools/newestimage",
@@ -86,8 +85,8 @@ var (
 		"infra/clickhouse-serverless",
 	}
 	pythonTestRoots = []string{
-		"services/langevals",
 		"sdks/python",
+		"services/nlpgo",
 	}
 	legacyUnbound = []string{
 		"specs/home/home-views.feature",

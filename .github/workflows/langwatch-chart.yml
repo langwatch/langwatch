@@ -26,11 +26,11 @@ on:
       - "cmd/chartdeps/**"
       - ".github/actions/helm-subchart-cache/**"
       # The sizing and install pages quote each profile's rendered requests;
-      # the behavioral suite helm-langevals-memory checks them against the render.
+      # the behavioral suite helm-documented-sizes checks them against the render.
       - "docs/self-hosting/configuration/sizing-and-scaling.mdx"
       - "docs/self-hosting/deployment/kubernetes-helm.mdx"
       - "docs/self-hosting/overview.mdx"
-      - "modules/evaluation/process/src/__tests__/helm-langevals-memory.unit.test.ts"
+      - "modules/evaluation/process/src/__tests__/helm-documented-sizes.unit.test.ts"
       # Where the processes declare what they read. The shutdown deadline must
       # agree with the pod's grace period (workers-shutdown.sh), and every
       # variable the chart sets must still be declared somewhere
@@ -79,11 +79,11 @@ on:
       - "cmd/chartdeps/**"
       - ".github/actions/helm-subchart-cache/**"
       # The sizing and install pages quote each profile's rendered requests;
-      # the behavioral suite helm-langevals-memory checks them against the render.
+      # the behavioral suite helm-documented-sizes checks them against the render.
       - "docs/self-hosting/configuration/sizing-and-scaling.mdx"
       - "docs/self-hosting/deployment/kubernetes-helm.mdx"
       - "docs/self-hosting/overview.mdx"
-      - "modules/evaluation/process/src/__tests__/helm-langevals-memory.unit.test.ts"
+      - "modules/evaluation/process/src/__tests__/helm-documented-sizes.unit.test.ts"
       # Where the processes declare what they read. The shutdown deadline must
       # agree with the pod's grace period (workers-shutdown.sh), and every
       # variable the chart sets must still be declared somewhere
@@ -200,7 +200,7 @@ jobs:
               - "docs/self-hosting/configuration/sizing-and-scaling.mdx"
               - "docs/self-hosting/deployment/kubernetes-helm.mdx"
               - "docs/self-hosting/overview.mdx"
-              - "modules/evaluation/process/src/__tests__/helm-langevals-memory.unit.test.ts"
+              - "modules/evaluation/process/src/__tests__/helm-documented-sizes.unit.test.ts"
               - ".github/workflows/langwatch-chart.yml"
               - "pnpm-lock.yaml"
       - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5
@@ -280,17 +280,6 @@ jobs:
             echo "presets that failed to render: ${failed[*]}"
             exit 1
           fi
-
-      # The render step above only proves the YAML parses. This asserts the
-      # numbers that reach the pod: the worker count the chart computed from
-      # the CPU allowance, and a memory ceiling that count can live within.
-      - name: "assert rendered worker count and memory ceiling"
-        if: "!cancelled()"
-        run: ./tests/langevals-sizing.sh
-
-      - name: "assert the evaluations service's outbound policy"
-        if: "!cancelled()"
-        run: ./tests/langevals-egress.sh
 
       - name: "assert every image can come from a private registry"
         if: "!cancelled()"
@@ -513,10 +502,9 @@ jobs:
 
       # A default install calls LangWatch only for the license sync and the
       # usage report. The offline defaults that switch off library calls to
-      # third parties (Prisma checkpoint, the voice quick tunnel, RAGAS
-      # analytics) sit in a ConfigMap listed first in envFrom, so the
-      # operator's extraEnvs and extraEnvFrom win; that order is only visible
-      # in the render.
+      # third parties (Prisma checkpoint, the voice quick tunnel) sit in
+      # a ConfigMap listed first in envFrom, so the operator's extraEnvs and
+      # extraEnvFrom win; that order is only visible in the render.
       - name: "assert third-party calls are off by default and overridable"
         if: "!cancelled()"
         run: ./tests/privacy-defaults.sh
@@ -585,7 +573,7 @@ jobs:
             src/__tests__/stored-object-helm-and-docs-shape.unit.test.ts \
             src/__tests__/stored-object-helm-azure-identity.integration.test.ts
           pnpm --filter @langwatch/evaluation-process exec vitest run \
-            src/__tests__/helm-langevals-memory.unit.test.ts
+            src/__tests__/helm-documented-sizes.unit.test.ts
           pnpm --filter @langwatch/auth-process exec vitest run \
             src/transport/__tests__/helm-auth-base-url.unit.test.ts
 

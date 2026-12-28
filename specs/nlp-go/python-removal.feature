@@ -53,11 +53,10 @@ Feature: Python langwatch_nlp removed — nlpgo is the sole NLP engine
     And no request is sent to a Python LiteLLM proxy
 
   @integration @v1 @unimplemented
-  Scenario: topic clustering always runs on langevals
+  Scenario: topic clustering always runs in the LangWatch worker
     When the topic-clustering worker runs for any project
-    Then it POSTs to "${LANGEVALS_ENDPOINT}/topics/batch_clustering" or "/topics/incremental_clustering"
-    And it never targets langwatch_nlp
-    And if LANGEVALS_ENDPOINT is unset the worker warns and skips (no langwatch_nlp fallback)
+    Then the worker groups the traces itself
+    And it never targets langwatch_nlp or a separate Python service
 
   @integration @v1 @unimplemented
   Scenario: a non-/go path returns a clear go-only error instead of proxying

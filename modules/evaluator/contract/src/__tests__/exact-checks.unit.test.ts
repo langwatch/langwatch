@@ -1,8 +1,7 @@
 /**
  * @vitest-environment node
  * The program of each exact check against the verdict langevals gave on the same input (ADR-287).
- * test_exact_check_programs.py and test_context_check_programs.py in services/langevals check the
- * recorded verdicts, and run the programs that need a library, beside the real evaluators.
+ * test_exact_check_programs.py beside the sandbox runs the programs that need a library.
  * @see modules/evaluation/specs/exact-checks-on-code-engine.feature
  */
 import { spawnSync } from "node:child_process";

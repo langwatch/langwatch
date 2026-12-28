@@ -3,7 +3,6 @@ import type { SupportedPlatform } from "../shared/platform.ts";
 
 export type PredepId =
   | "pnpm"
-  | "uv"
   | "postgres"
   | "redis"
   | "clickhouse"

@@ -286,8 +286,8 @@ test_gateway_pdb_under_the_umbrella() {
 # @scenario "a PodDisruptionBudget over a single pod is not rendered"
 test_pass_through_pdb_over_one_pod_is_skipped() {
   local component
-  for component in app workers langwatch_nlp langevals; do
-    render "single-$component" --set langevals.enabled=true --set "$component.podDisruptionBudget.minAvailable=1"
+  for component in app workers langwatch_nlp; do
+    render "single-$component" --set "$component.podDisruptionBudget.minAvailable=1"
     if [ -s "$tmp/single-$component.err" ]; then
       fail "single $component" "render failed: $(cat "$tmp/single-$component.err")"
     elif grep -q "# Source: langwatch/templates/$component/pdb.yaml" "$tmp/single-$component.yaml"; then

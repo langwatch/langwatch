@@ -22,7 +22,6 @@ describe("browser feature configuration", () => {
         authz: {},
         automation: { allowInsecureLocalUrls: false },
         billing: {},
-        evaluator: { hasLangevals: true },
         gateway: { gatewayBaseUrl: "https://gateway.langwatch.test" },
         notification: { hasEmailProvider: true },
         ops: { cloudOps: false, browserTracing: true, sampleRatio: 0.1 },
@@ -36,7 +35,6 @@ describe("browser feature configuration", () => {
         isSaaS: true,
         appBaseUrl: "https://app.langwatch.test",
         hasNlpService: false,
-        hasLangevals: true,
         hasEmailProvider: true,
         authProvider: "auth0",
         passkeysEnabled: true,
@@ -88,8 +86,8 @@ describe("browser feature configuration", () => {
     /** @scenario "The browser validates its configuration before the first render" */
     it("refuses naming the module that claims it", async () => {
       await expect(
-        uiFeatureConfigFrom({ ...servedConfig, evaluation: { langevals: "yes" } }),
-      ).rejects.toMatchObject({ code: "browser_config_refused", module: "evaluator" });
+        uiFeatureConfigFrom({ ...servedConfig, notification: { email: "yes" } }),
+      ).rejects.toMatchObject({ code: "browser_config_refused", module: "notification" });
     });
 
     it("refuses a slice one module claims beside its own, naming that module", async () => {

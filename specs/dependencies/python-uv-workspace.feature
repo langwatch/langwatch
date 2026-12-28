@@ -1,6 +1,5 @@
 # See ../../dev/docs/adr/145-python-uv-workspace.md — the Python counterpart
-# of ../setup/single-pnpm-workspace.feature. services/langevals is deliberately
-# not a member; it keeps its own workspace and lock.
+# of ../setup/single-pnpm-workspace.feature.
 
 Feature: Python uv workspace
   As a platform maintainer

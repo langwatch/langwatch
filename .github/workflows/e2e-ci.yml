@@ -81,7 +81,6 @@ jobs:
       # same database only when both are told which one it is.
       REDIS_DB_INDEX: "0"
       LANGWATCH_NLP_SERVICE: "http://localhost:5563"
-      LANGEVALS_ENDPOINT: "http://localhost:5564"
       NEXTAUTH_SECRET: "test-secret-for-e2e-testing"
       NEXTAUTH_URL: "http://localhost:5570"
       # The hosted MCP module refuses to install without a public base URL.
@@ -129,7 +128,7 @@ jobs:
       # datastores pull first. No nlpgo runs here, so a scenario run is only queued.
       # Postgres is checked over TCP and ClickHouse gets no CLICKHOUSE_DB: either init
       # server answers a check inside the container before the published port is up.
-      - name: Start the datastores and langevals in the background
+      - name: Start the datastores in the background
         timeout-minutes: 1
         run: |
           {
@@ -151,10 +150,6 @@ jobs:
               -e cluster.routing.allocation.disk.threshold_enabled=false -e bootstrap.memory_lock=false -e node.store.allow_mmap=false \
               --health-cmd "curl -s http://localhost:9200 || exit 1" --health-interval 5s --health-timeout 30s --health-retries 60 \
               langwatch/opensearch-lite:latest &
-            docker run -d --name langevals -p 5564:5562 -e DISABLE_EVALUATORS_PRELOAD=true \
-              --health-cmd "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:5562/healthcheck')\" || exit 1" \
-              --health-interval 5s --health-timeout 10s --health-retries 60 --health-start-period 30s \
-              langwatch/langevals:latest &
             wait
           } > "$RUNNER_TEMP/datastores.log" 2>&1 < /dev/null &
 
@@ -257,9 +252,9 @@ jobs:
       - name: Unit-test the e2e guard
         run: pnpm --filter langwatch-e2e-tests test:unit
 
-      - name: Wait for OpenSearch and langevals
+      - name: Wait for OpenSearch
         timeout-minutes: 6
-        run: go run ./cmd/waitcontainers -start-log "$RUNNER_TEMP/datastores.log" -timeout 300s opensearch langevals
+        run: go run ./cmd/waitcontainers -start-log "$RUNNER_TEMP/datastores.log" -timeout 300s opensearch
 
       - name: Run E2E tests
         env:

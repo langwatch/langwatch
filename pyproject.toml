@@ -1,8 +1,7 @@
 # The Python workspace root — the uv counterpart of pnpm-workspace.yaml
 # (ADR-076 for JavaScript, ADR-145 for Python). Virtual on purpose: nothing
 # builds or publishes from here, it only names the members that share one
-# uv.lock and one .venv. services/langevals stays out — its evaluator
-# dependency zoo needs its own resolution (see the ADR).
+# uv.lock and one .venv.
 
 [tool.uv.workspace]
 members = ["sdks/python", "packages/ksuid-python"]

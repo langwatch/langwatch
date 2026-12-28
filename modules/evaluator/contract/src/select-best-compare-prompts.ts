@@ -1,7 +1,6 @@
 /**
  * The four default judge prompts for the `select_best_compare` (Comparison) evaluator, one per
- * (golden × input) presence combo. Byte-identical with the `DEFAULT_SELECT_BEST_PROMPT*`
- * constants in `select_best_compare.py`, the source of truth — a parity test guards it.
+ * (golden × input) presence combo. A saved prompt equal to one of these counts as not customised.
  */
 export const JUDGE_PROMPT_GOLDEN_INPUT =
   'Pick the best of N candidate replies to the task.\n\nTask:       {input}\nReference:  {golden}\n\nCandidates:\n{candidates}\n\nLook across the candidates and decide which one is the best reply.\nBriefly explain WHY it\'s better than the others, then pick the winning\nslot label. Use "tie" only when no candidate is clearly better.\n';

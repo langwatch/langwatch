@@ -1,5 +1,5 @@
 {{- /*
-  Offline defaults for app, workers and langevals. See
+  Offline defaults for app and workers. See
   langwatch.envFromWithOfflineDefaults in _helpers.tpl: every workload lists
   this ConfigMap first in envFrom, so extraEnvs and extraEnvFrom override it.
   Each key is read only by the component that would make the call; the others
@@ -10,7 +10,6 @@
     prisma.config.ts sets it too, so the check stays off whatever this holds.
   - VOICE_TUNNEL: the cloudflared quick tunnel the workers would open for
     voice phone calls. Set "true", or VOICE_PUBLIC_BASE_URL, to run them.
-  - RAGAS_DO_NOT_TRACK: RAGAS usage analytics from langevals.
 */ -}}
 apiVersion: v1
 kind: ConfigMap
@@ -21,4 +20,3 @@ metadata:
 data:
   CHECKPOINT_DISABLE: "1"
   VOICE_TUNNEL: "false"
-  RAGAS_DO_NOT_TRACK: "true"

@@ -55,7 +55,6 @@ Feature: CI smoke + publish for `@langwatch/server`
       | workflow_dispatch | manual                                                                    |
       | workflow_call     | from the nightly suite, .github/workflows/nightly.yml (01:00 UTC)        |
       | push paths        | package.json, pnpm-workspace.yaml, apps/server/**                         |
-      | push paths        | langwatch_nlp/pyproject.toml, services/langevals/**/pyproject.toml        |
       | push paths        | services/aigateway/**, cmd/service/**                                     |
       | push paths        | apps/api/package.json, apps/worker/package.json                           |
 
@@ -105,7 +104,6 @@ Feature: CI smoke + publish for `@langwatch/server`
     And "/bin/cli.py" does not exist
     And "/uv.lock" does not exist
     But "/langwatch_nlp/uv.lock" still exists
-    And "/langevals/langevals_core/uv.lock" still exists
 
   Scenario: Makefile no longer references python-build / python-install / start
     Then "make python-build" prints "no rule"
