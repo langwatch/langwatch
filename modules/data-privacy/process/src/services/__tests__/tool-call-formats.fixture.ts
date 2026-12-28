@@ -344,6 +344,15 @@ export const TOOL_CALL_FORMATS: readonly ToolCallFormat[] = [
     hasResult: false,
   },
   {
+    name: "Messages on an event of its own (gen_ai.input.messages)",
+    spanName: "chat",
+    attributes: {},
+    events: [
+      { name: "app.request", attributes: { "gen_ai.input.messages": json(openAiMessages) } },
+    ],
+    hasText: true,
+  },
+  {
     name: "Strands model step events (Bedrock blocks)",
     spanName: "chat",
     attributes: { "gen_ai.operation.name": "chat" },
@@ -513,6 +522,22 @@ export const OWN_DATA_SPANS: readonly ToolCallFormat[] = [
         { name: "Ana", role: "user" },
       ]),
     },
+    hasText: false,
+  },
+  {
+    name: "Own value on a message event (app.meta)",
+    spanName: "chat gpt-5",
+    attributes: { "gen_ai.request.model": "gpt-5" },
+    events: [
+      {
+        name: "gen_ai.choice",
+        attributes: {
+          "app.meta": json({
+            tool_calls: [{ name: "search", parameters: { q: OWN_DATA_MARKER } }],
+          }),
+        },
+      },
+    ],
     hasText: false,
   },
   {

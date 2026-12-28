@@ -277,7 +277,7 @@ export class OtlpSpanContentDropService {
       const reading =
         context.eventName === undefined
           ? toolCallReadingOf({ key: attr.key, step: context.step })
-          : eventReadingOf(context.eventName);
+          : eventReadingOf({ eventName: context.eventName, key: attr.key, step: context.step });
       if (reading === "unread" || typeof json !== "string") return attr;
 
       const result = stripToolCallsFromConversationJson({ json, reading });

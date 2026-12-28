@@ -152,7 +152,17 @@ export function isToolEventKey({
   return eventName === TOOL_MESSAGE_EVENT || step === "tool";
 }
 
-/** How a message event's content is read for tool parts when it stays: as one model message. */
-export function eventReadingOf(eventName: string): ToolCallReading | "unread" {
-  return MESSAGE_EVENTS.has(eventName) ? "message" : "unread";
+/** How an event attribute is read: a message event's content as one message, others by key. */
+export function eventReadingOf({
+  eventName,
+  key,
+  step,
+}: {
+  eventName: string;
+  key: string;
+  step: StepKind;
+}): ToolCallReading | "unread" {
+  const isMessageContent = MESSAGE_EVENTS.has(eventName) && MESSAGE_EVENT_CONTENT_KEYS.has(key);
+
+  return isMessageContent ? "message" : toolCallReadingOf({ key, step });
 }

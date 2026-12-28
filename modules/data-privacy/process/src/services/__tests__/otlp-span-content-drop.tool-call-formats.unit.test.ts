@@ -76,10 +76,13 @@ describe("OtlpSpanContentDropService tool call formats", () => {
           const span = spanOf(format);
           service.stripSpanContent({ span, policy: toolsSetTo("drop") });
 
+          const arrived = spanOf(format);
+
           expect(span.attributes.filter(({ key }) => key in format.attributes)).toEqual(
-            spanOf(format).attributes,
+            arrived.attributes,
           );
-          expect(JSON.stringify(span.attributes)).toContain(OWN_DATA_MARKER);
+          expect(span.events).toEqual(arrived.events);
+          expect(JSON.stringify(span)).toContain(OWN_DATA_MARKER);
         });
       },
     );

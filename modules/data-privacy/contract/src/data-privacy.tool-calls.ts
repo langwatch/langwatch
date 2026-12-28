@@ -245,7 +245,7 @@ function stripPayload(value: unknown, depth = 0): Stripped {
     : stripModelObject(value);
 }
 
-/** Only a LangWatch wrapper that declares its value a conversation. */
+/** An entry with a chat role and a field that holds a message's content. */
 function isChatMessage(entry: unknown): boolean {
   return (
     isRecord(entry) &&
@@ -284,9 +284,9 @@ const READINGS: Readonly<Record<ToolCallReading, (value: unknown) => Stripped>> 
 };
 
 /**
- * Removes the tool calls and results of a JSON conversation at its convention's places: every
- * entry of a declared conversation, or of a model's request or answer for `payload`. Text stays;
- * a value that is not JSON, or holds no tool part there, is `unchanged`.
+ * Removes the tool calls and results of a JSON value at its convention's places: a chat list for
+ * `declared`, a model's request or answer for `payload`, one event message for `message`. Text
+ * stays; a value that is not JSON, or holds no tool part there, is `unchanged`.
  */
 export function stripToolCallsFromConversationJson({
   json,
