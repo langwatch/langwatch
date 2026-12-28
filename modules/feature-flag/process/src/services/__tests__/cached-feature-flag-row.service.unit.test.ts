@@ -32,6 +32,8 @@ function createHarness() {
     cache,
     repository,
     store,
+    find: (key: string, { isKeptRowAccepted = true } = {}) =>
+      store.findRow({ key, isKeptRowAccepted }),
     advanceBy: (durationMs: number) => {
       now += durationMs;
     },
@@ -52,13 +54,13 @@ describe("CachedFeatureFlagRowService", () => {
     await writeRow(harness.repository, "flag", false);
     const find = vi.spyOn(harness.repository, "findByKey");
 
-    await expect(harness.store.findRow("flag")).resolves.toMatchObject({ enabled: false });
+    await expect(harness.find("flag")).resolves.toMatchObject({ enabled: false });
     await writeRow(harness.repository, "flag", true);
     harness.cache.values.clear();
-    await expect(harness.store.findRow("flag")).resolves.toMatchObject({ enabled: false });
+    await expect(harness.find("flag")).resolves.toMatchObject({ enabled: false });
 
     harness.advanceBy(5_000);
-    await expect(harness.store.findRow("flag")).resolves.toMatchObject({ enabled: true });
+    await expect(harness.find("flag")).resolves.toMatchObject({ enabled: true });
     expect(find).toHaveBeenCalledTimes(2);
   });
 
@@ -67,7 +69,7 @@ describe("CachedFeatureFlagRowService", () => {
     harness.cache.values.set("flag", { row: { enabled: true, rules: [] } });
     const find = vi.spyOn(harness.repository, "findByKey");
 
-    await expect(harness.store.findRow("flag")).resolves.toMatchObject({ enabled: true });
+    await expect(harness.find("flag")).resolves.toMatchObject({ enabled: true });
     expect(find).not.toHaveBeenCalled();
   });
 
@@ -75,35 +77,96 @@ describe("CachedFeatureFlagRowService", () => {
     const harness = createHarness();
     vi.spyOn(harness.repository, "findByKey").mockRejectedValueOnce(new Error("offline"));
 
-    await expect(harness.store.findRow("flag")).resolves.toBe(UNREADABLE_ROW);
+    await expect(harness.find("flag")).resolves.toBe(UNREADABLE_ROW);
   });
 
-  it("rests the repository for the local window after a failed read, for every key", async () => {
+  it("rests only the key whose read failed, for the local window", async () => {
     const harness = createHarness();
     await writeRow(harness.repository, "other", true);
     const find = vi
       .spyOn(harness.repository, "findByKey")
       .mockRejectedValueOnce(new Error("The table `public.FeatureFlag` does not exist"));
 
-    await expect(harness.store.findRow("flag")).resolves.toBe(UNREADABLE_ROW);
-    await expect(harness.store.findRow("other")).resolves.toBe(UNREADABLE_ROW);
-    expect(find).toHaveBeenCalledOnce();
+    await expect(harness.find("flag")).resolves.toBe(UNREADABLE_ROW);
+    await expect(harness.find("flag")).resolves.toBe(UNREADABLE_ROW);
+    await expect(harness.find("other")).resolves.toMatchObject({ enabled: true });
+    expect(find.mock.calls.map(([key]) => key)).toEqual(["flag", "other"]);
 
     harness.advanceBy(5_000);
-    await expect(harness.store.findRow("other")).resolves.toMatchObject({ enabled: true });
+    await expect(harness.find("flag")).resolves.toBeNull();
+  });
+
+  /** @scenario "A failed read answers the row this process last read, for five minutes" */
+  it("answers the last read row, an absent one too, while its read fails or rests", async () => {
+    const harness = createHarness();
+    await writeRow(harness.repository, "flag", false);
+    await harness.find("flag");
+    await harness.find("absent");
+    harness.cache.values.clear();
+    harness.advanceBy(5_000);
+    const find = vi.spyOn(harness.repository, "findByKey").mockRejectedValue(new Error("offline"));
+
+    await expect(harness.find("flag")).resolves.toMatchObject({ enabled: false });
+    await expect(harness.find("absent")).resolves.toBeNull();
+    harness.advanceBy(4_999);
+    await expect(harness.find("flag")).resolves.toMatchObject({ enabled: false });
+    expect(find).toHaveBeenCalledTimes(2);
+  });
+
+  /** @scenario "A failed read answers the row this process last read, for five minutes" */
+  it("answers unreadable once the last read is five minutes old", async () => {
+    const harness = createHarness();
+    await harness.find("flag");
+    harness.cache.values.clear();
+    harness.advanceBy(5 * 60_000);
+    vi.spyOn(harness.repository, "findByKey").mockRejectedValue(new Error("offline"));
+
+    await expect(harness.find("flag")).resolves.toBe(UNREADABLE_ROW);
+  });
+
+  /** @scenario "A flag marked off when unreadable resolves to off when the store cannot be read" */
+  it("answers unreadable to a reader that does not accept the kept row", async () => {
+    const harness = createHarness();
+    await writeRow(harness.repository, "flag", true);
+    await harness.find("flag");
+    harness.cache.values.clear();
+    harness.advanceBy(5_000);
+    vi.spyOn(harness.repository, "findByKey").mockRejectedValue(new Error("offline"));
+
+    await expect(harness.find("flag", { isKeptRowAccepted: false })).resolves.toBe(UNREADABLE_ROW);
+    await expect(harness.find("flag")).resolves.toMatchObject({ enabled: true });
   });
 
   /** @scenario "An operator write is visible to the next resolution" */
   it("invalidates both cache tiers before the next read", async () => {
     const harness = createHarness();
     await writeRow(harness.repository, "flag", false);
-    await harness.store.findRow("flag");
+    await harness.find("flag");
     await writeRow(harness.repository, "flag", true);
 
     await harness.store.invalidate("flag");
 
-    await expect(harness.store.findRow("flag")).resolves.toMatchObject({ enabled: true });
+    await expect(harness.find("flag")).resolves.toMatchObject({ enabled: true });
     expect(harness.cache.deleted).toEqual(["flag"]);
+  });
+
+  /** @scenario "An operator write is visible to the next resolution" */
+  it("drops the kept row and the rest on invalidate", async () => {
+    const harness = createHarness();
+    await writeRow(harness.repository, "flag", false);
+    await harness.find("flag");
+    harness.cache.values.clear();
+    harness.advanceBy(5_000);
+    const find = vi
+      .spyOn(harness.repository, "findByKey")
+      .mockRejectedValueOnce(new Error("offline"));
+    await harness.find("flag");
+
+    await harness.store.invalidate("flag");
+    find.mockRejectedValueOnce(new Error("offline"));
+
+    await expect(harness.find("flag")).resolves.toBe(UNREADABLE_ROW);
+    expect(find).toHaveBeenCalledTimes(2);
   });
 
   it("prunes the oldest local row when the process cache exceeds its bound", async () => {
@@ -113,13 +176,13 @@ describe("CachedFeatureFlagRowService", () => {
     for (let index = 0; index <= 5_000; index += 1) {
       const key = `flag-${index}`;
       await writeRow(harness.repository, key, true);
-      await harness.store.findRow(key);
+      await harness.find(key);
     }
     harness.cache.values.clear();
     find.mockClear();
 
-    await harness.store.findRow("flag-5000");
-    await harness.store.findRow("flag-0");
+    await harness.find("flag-5000");
+    await harness.find("flag-0");
 
     expect(find).toHaveBeenCalledOnce();
     expect(find).toHaveBeenCalledWith("flag-0");
