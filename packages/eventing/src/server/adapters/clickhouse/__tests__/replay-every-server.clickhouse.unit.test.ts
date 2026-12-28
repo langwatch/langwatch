@@ -9,6 +9,8 @@ import { describe, expect, it, vi } from "vitest";
 
 import { EventingClickHouseReplayEventSource } from "../replay-event-source.clickhouse.ts";
 
+type Variables = Record<string, string>;
+
 const PLACEMENT = "placement_free1";
 const MANAGED_URL = "http://managed.test/free1";
 const LISTING = { eventTypes: ["lw.test.thing_happened"], sinceMs: 0 };
@@ -121,7 +123,7 @@ describe("given a process with private routes", () => {
 
 describe("given a staged route that a switch turns on while a replay reads", () => {
   /** @scenario "A replay asks the server that a switch brought while it read" */
-  it.each<{ before: string; privateRoutes: Record<string, string> }>([
+  it.each<{ before: string; privateRoutes: Variables }>([
     { before: "no private route", privateRoutes: {} },
     { before: "another private route", privateRoutes: { organization_own: "http://own.test/own" } },
   ])("lists the tenant on that server, from $before", async ({ privateRoutes: before }) => {

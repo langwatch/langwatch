@@ -15,6 +15,8 @@ import type { QueryDriver } from "../query.ts";
 import { createTenantRouter, parseRoutingTable, privateServersOf } from "../tenancy.ts";
 import { TenantGuard } from "../tenantGuard.ts";
 
+type Variables = Record<string, string>;
+
 const PLACEMENT = "placement_free1";
 const VARIABLE = "CLICKHOUSE_URL__free1__placement_free1";
 const PLACEMENT_URL = "https://placement.test:8443/langwatch_free1";
@@ -161,7 +163,7 @@ describe("given organizations recorded on a placement whose route is set", () =>
 
 describe("given an organization on a placement this process cannot reach", () => {
   /** @scenario "One answer says which organizations another server serves" */
-  it.each<{ environment: Record<string, string> }>([
+  it.each<{ environment: Variables }>([
     { environment: {} },
     { environment: { [VARIABLE]: "no url" } },
     { environment: { CLICKHOUSE_URL__free2__placement_free2: "https://other.test:8443/free2" } },
@@ -205,7 +207,7 @@ describe("given an organization on a placement this process cannot reach", () =>
   });
 
   /** @scenario "An organization on a placement this process cannot reach is refused" */
-  it.each<{ problem: string; environment: Record<string, string> }>([
+  it.each<{ problem: string; environment: Variables }>([
     { problem: "missing", environment: {} },
     { problem: "malformed", environment: { [VARIABLE]: "no url" } },
     {
