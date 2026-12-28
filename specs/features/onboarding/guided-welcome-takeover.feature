@@ -462,3 +462,26 @@ Feature: Guided welcome flow and takeover screens
     When I sign up with a new account and create my organization
     Then the classic "What do you want to do?" step follows
     And no Langy takeover screen is shown
+
+  @integration
+  Scenario: Retrying a failed model assignment reuses the saved credential
+    Given the provider credential has been saved
+    When assigning the picked model fails
+    Then the form does not report Connected
+    When the user presses Connect again
+    Then the same model is assigned without saving the credential again
+
+  @integration
+  Scenario: Retrying the onboarding record preserves a newer Langy assignment
+    Given Langy's model was assigned but recording the provider failed
+    And another administrator changes the organization model
+    When the user retries the connection
+    Then onboarding records the original selection without writing the model assignment again
+
+  @integration
+  Scenario: Retrying after Codex sign-in completes the connection without another sign-in
+    Given the user has signed in to Codex
+    When assigning the chosen model fails
+    Then the form offers Connect again
+    When the user presses Connect
+    Then the form reports Connected without asking the user to sign in again

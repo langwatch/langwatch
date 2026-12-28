@@ -26,6 +26,7 @@ import type { ScopeAssignment } from "../../model/scope-assignment.ts";
  */
 export function CodexSignIn({
   guided = false,
+  guidedConnected = false,
   modelProviderId,
   projectId,
   scopes,
@@ -35,6 +36,7 @@ export function CodexSignIn({
 }: {
   /** Onboarding's wording: the account is named ChatGPT, as the plan it runs on. */
   guided?: boolean;
+  guidedConnected?: boolean;
   /** The stored row this drawer edits: re-authenticating updates it rather than adding one. */
   modelProviderId?: string;
   projectId: string;
@@ -72,6 +74,9 @@ export function CodexSignIn({
         onDisconnect={signIn.disconnect}
       />
     );
+  }
+  if (guided && guidedConnected) {
+    return <GuidedSignInButton connected disabled onStart={signIn.begin} />;
   }
   if (guided) {
     return <GuidedCodexActions signIn={signIn} disabled={!projectId} />;

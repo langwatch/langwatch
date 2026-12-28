@@ -10,7 +10,7 @@ export type EditModelProviderFormProps = {
   organizationId?: string | undefined;
   projectId?: string | undefined;
   /** What "the credential is saved" means to a surface that is not the settings drawer. */
-  onSaved?: (saved: { chatModel?: string }) => void;
+  onSaved?: (saved: { chatModel?: string }) => void | Promise<void>;
   /** Onboarding's presentation: Connect wording, model pills, no settings chrome. */
   guided?: boolean;
   /** A surface's first-model setup (Langy's panel): credentials, default chat model and Save. */

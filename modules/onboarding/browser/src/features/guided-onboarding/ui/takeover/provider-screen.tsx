@@ -126,14 +126,7 @@ export function ProviderScreen({
               projectId={projectId}
               guided
               onFailed={(failure) => emit("failed", "provider", failure)}
-              onSaved={(saved) =>
-                onSaved(selected, saved).catch(() =>
-                  emit("failed", "provider", {
-                    provider: selected.registryKey,
-                    code: "save_failed",
-                  }),
-                )
-              }
+              onSaved={(saved) => onSaved(selected, saved)}
             />
           </Card>
         </Box>

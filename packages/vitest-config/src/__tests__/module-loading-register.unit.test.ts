@@ -34,17 +34,36 @@ function workspace() {
     writeFileSync(join(pkg, "package.json"), JSON.stringify({ name: "left-pad", main }));
   pointPackageAt("one.js");
   cpSync(HOOKS_DIR, join(root, "hooks"), { recursive: true });
+  const esm = join(root, "node_modules", "esm-pkg");
+  const cjs = join(root, "node_modules", "cjs-pkg");
+  mkdirSync(esm, { recursive: true });
+  mkdirSync(cjs, { recursive: true });
+  writeFileSync(
+    join(esm, "package.json"),
+    '{"name":"esm-pkg","type":"module","exports":"./index.js"}',
+  );
+  writeFileSync(
+    join(esm, "index.js"),
+    'import { two } from "./two.js";\nexport const three = 1 + two;\n',
+  );
+  writeFileSync(join(esm, "two.js"), "export const two = 2;\n");
+  writeFileSync(join(cjs, "package.json"), '{"name":"cjs-pkg","main":"index.js"}');
+  writeFileSync(join(cjs, "index.js"), 'module.exports = require("esm-pkg").three;\n');
+  const cjsRequiringEsm = join(root, "cjs-requiring-esm.mjs");
+  writeFileSync(cjsRequiringEsm, 'import three from "cjs-pkg";\nconsole.log(three);\n');
   const entry = join(root, "main.mjs");
-  writeFileSync(entry, 'import pad from "left-pad";\nconsole.log(pad);\n');
+  // esm-pkg gives the sources file an entry: Node reads imported CommonJS again itself.
+  writeFileSync(entry, 'import "esm-pkg";\nimport pad from "left-pad";\nconsole.log(pad);\n');
   const exitOnSigterm = join(root, "sigterm.mjs");
   writeFileSync(
     exitOnSigterm,
-    'import "left-pad";\nprocess.kill(process.pid, "SIGTERM");\nsetTimeout(() => {}, 5000);\n',
+    'import "esm-pkg";\nimport "left-pad";\nprocess.kill(process.pid, "SIGTERM");\nsetTimeout(() => {}, 5000);\n',
   );
   const register = pathToFileURL(join(root, "hooks", "register.ts")).href;
   return {
     root,
     entry,
+    cjsRequiringEsm,
     exitOnSigterm,
     register,
     pointPackageAt,
@@ -52,8 +71,8 @@ function workspace() {
       const dir = join(root, "node_modules", ".cache", "vitest-module-loading");
       return existsSync(dir) ? readdirSync(dir) : [];
     },
-    run: (withCache: boolean) =>
-      execFileSync(process.execPath, [...(withCache ? ["--import", register] : []), entry], {
+    run: (withCache: boolean, script = entry) =>
+      execFileSync(process.execPath, [...(withCache ? ["--import", register] : []), script], {
         cwd: root,
         encoding: "utf8",
         // CI sets FORCE_COLOR, which makes console.log colour the printed number.
@@ -75,6 +94,17 @@ describe("register.ts", () => {
       pointPackageAt("two.js");
       expect(run(true)).toBe("1");
       expect(run(false)).toBe("2");
+    });
+  });
+
+  describe("when an imported CommonJS package requires an ES module", () => {
+    /** @scenario "An imported CommonJS file that requires an ES module loads from a warm cache" */
+    it("loads it again in a later process that starts with the saved cache", () => {
+      const { run, cjsRequiringEsm, cacheFiles } = workspace();
+
+      expect(run(true, cjsRequiringEsm)).toBe("3");
+      expect(cacheFiles()).toHaveLength(2);
+      expect(run(true, cjsRequiringEsm)).toBe("3");
     });
   });
 
