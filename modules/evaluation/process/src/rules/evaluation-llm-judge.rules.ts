@@ -185,7 +185,7 @@ const CONTENT_KEYS = ["input", "output", "contexts"] as const;
 type ContentKey = (typeof CONTENT_KEYS)[number];
 
 /** The content fields the prompt names: their text goes into the task instead of a section. */
-function namedContentOf(prompt: string): Set<ContentKey> {
+export function namedContentOf(prompt: string): Set<ContentKey> {
   const names = new Set([...prompt.matchAll(PLACEHOLDER)].map((match) => match[1]));
   return new Set(CONTENT_KEYS.filter((key) => names.has(key)));
 }

@@ -10,6 +10,9 @@ import { toLangevalsContexts } from "./langevals-contexts.rules.ts";
 
 type Fields = Readonly<Record<string, unknown>>;
 
+/** The variable that holds the turns of a conversation, which may arrive as their JSON. */
+const CONVERSATION = "conversation";
+
 /** The fields that hold a list of texts, which may arrive as its JSON. */
 export const LIST_FIELDS: ReadonlySet<string> = new Set(["contexts", "expected_contexts"]);
 
@@ -21,10 +24,26 @@ function hasText(value: unknown): boolean {
   return typeof value !== "object" || Object.keys(value).length > 0;
 }
 
+/** Whether a conversation holds a turn with text: a call that has none carries the text `[]`. */
+function hasTurn(value: unknown): boolean {
+  if (typeof value !== "string") {
+    if (typeof value !== "object" || value === null) return hasText(value);
+    return Object.values(value).some(hasTurn);
+  }
+  if (!value.trim().startsWith("[")) return hasText(value);
+  try {
+    return hasTurn(JSON.parse(value));
+  } catch {
+    // A transcript may open with a bracket of its own.
+    return true;
+  }
+}
+
 /** Whether the run gives the prompt a value of that name. */
 export function hasPromptValue({ name, data }: { name: string; data: Fields }): boolean {
   if (!Object.hasOwn(data, name)) return false;
   const value = data[name];
+  if (name === CONVERSATION) return hasTurn(value);
   return LIST_FIELDS.has(name) ? hasText(toLangevalsContexts(value)) : hasText(value);
 }
 

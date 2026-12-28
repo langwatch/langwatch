@@ -20,6 +20,22 @@ Feature: A judge's prompt can hold a section only when its variable has a value
     And 0 and false count as values
 
   @unit
+  Scenario: A condition is settled on every value the judge is given
+    Given a prompt with {% if policy %} Follow {{policy}}. {% endif %}
+    When a call sends a policy, a variable no evaluator declares, to an LLM judge
+    Then the judge is asked to follow that policy
+    And a condition in one of the judge's messages is settled the same way
+    But a judge that is never given that variable is asked without the section
+
+  @unit
+  Scenario: A conversation without a turn is no value
+    Given a prompt with {% if conversation %} and {% else %}
+    When a call has no conversation, which it carries as an empty list
+    Then the judge reads the other side
+    When the conversation has a turn with text
+    Then the judge reads the first side
+
+  @unit
   Scenario: A file counts as a value only for the field it is sent with
     Given a trace whose input is an image, with text beside it
     When a run's input is blank and is not that captured text

@@ -16,7 +16,6 @@ import { defaultJudgeModelOf, type ModelProviderApi } from "@langwatch/model-pro
 
 import { OPENAI_MODERATION_NOT_SET_UP } from "../../../rules/evaluation-guardrail.rules.ts";
 import { failOnApplied } from "../../../rules/evaluation-llm-judge.rules.ts";
-import { settledRunOf } from "../../../rules/evaluation-settled-run.rules.ts";
 import type { EvaluatorModelEnvService } from "../../evaluators/services/evaluator-model-env.service.ts";
 import type { RunEvaluationParams } from "./evaluation-execution.service.ts";
 import type { EvaluationModelCascadeService } from "./evaluation-model-cascade.service.ts";
@@ -72,7 +71,7 @@ export class EvaluationRetiredEvaluatorService {
     const [skipped] = await this.findSkips(run);
     if (skipped) return skipped;
     const [judge] = await this.judgesOf(run);
-    if (!judge) return runEvaluator(settledRunOf(run));
+    if (!judge) return runEvaluator(run);
     const { evaluatorType, settings, engine } = judge;
     const reading = this.readingOf({ judge, data: run.data.data });
     if (reading.kind === "unasked") return reading.result;
@@ -80,7 +79,7 @@ export class EvaluationRetiredEvaluatorService {
     const context = { systemInstructions: "", variables: undefined };
     const monitor = run.monitor && { ...run.monitor, engine };
     const data = { ...run.data, data: reading.data };
-    const asked = settledRunOf({ ...run, ...context, evaluatorType, settings, monitor, data });
+    const asked = { ...run, ...context, evaluatorType, settings, monitor, data };
     return this.resultOf({ judge, result: await runEvaluator(asked) });
   }
 

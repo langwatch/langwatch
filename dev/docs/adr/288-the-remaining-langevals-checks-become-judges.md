@@ -28,6 +28,7 @@
 - The score is 1 on a pass and 0 on a fail. Content safety gave a severity, moderation a probability and similarity a distance, so a chart or an automation on those scores needs a look. Sentiment gives a label and no score.
 - A question names a text that may be missing inside `{% if name %}`, so a check of the input or the output still runs with one of the two.
 - The AI Gateway runs a judge only on a decision model. A gateway guardrail on an Azure check, moderation or similarity is refused after the upgrade where the project has no decision model, and its failure mode decides. The upgrade guide says to set one first.
+- A decision model never checks streamed chunks, so a gateway guardrail that ran one of these checks on them stops checking, also with a decision model set. The upgrade guide says to move it to the response direction first.
 - A chart grouped by the label shows the judge's answer from the upgrade on.
 - An online evaluation of a check that never judged is off after the upgrade. It can be switched on again once its keys are there, or replaced by a judge.
 
