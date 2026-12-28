@@ -16,7 +16,7 @@
 #   make quickstart                # interactive: asks what you're working on
 #   make quickstart frontend-only  # no compose, fastest
 #   make quickstart backend-shared # postgres + redis + clickhouse + app
-#   make quickstart nlp            # + NLP + langevals
+#   make quickstart nlp            # + NLP
 #   make quickstart full-local     # everything
 #   make quickstart-help           # full mode reference (non-interactive)
 #
@@ -48,7 +48,7 @@ x-common-env: &common-env
   # Customer-egress policy is sourced from .env. Do not override it
   # here: local/self-hosted setups may intentionally use private HTTP endpoints.
   # NOTE: infrastructure URLs (DATABASE_URL, REDIS_URL, CLICKHOUSE_URL,
-  # LANGWATCH_NLP_SERVICE, LANGEVALS_ENDPOINT) are NOT set here. The
+  # LANGWATCH_NLP_SERVICE) are NOT set here. The
   # contributor's `.env` is the source of truth — `quickstart`
   # writes a per-mode overlay at `.env.dev-up` that overrides
   # only the URLs whose services are starting locally for that mode
@@ -161,7 +161,6 @@ services:
       - mcp_server_modules:/mcp/typescript/node_modules
       - ./skills/package.json:/skills/package.json:ro
       - ./dev/tests/agentic-e2e/package.json:/dev/tests/agentic-e2e/package.json:ro
-      - ./services/langevals:/services/langevals
       - ./sdks/typescript:/sdks/typescript:ro
       - ./sdks/python:/sdks/python:ro
       # node_modules overlays: the STORE lives at the workspace root
@@ -221,7 +220,6 @@ services:
       - mcp_server_modules:/mcp/typescript/node_modules
       - ./skills/package.json:/skills/package.json:ro
       - ./dev/tests/agentic-e2e/package.json:/dev/tests/agentic-e2e/package.json:ro
-      - ./services/langevals:/services/langevals
       - ./sdks/typescript:/sdks/typescript:ro
       - ./sdks/python:/sdks/python:ro
       - root_modules:/node_modules
@@ -292,7 +290,6 @@ services:
       - mcp_server_modules:/mcp/typescript/node_modules
       - ./skills/package.json:/skills/package.json:ro
       - ./dev/tests/agentic-e2e/package.json:/dev/tests/agentic-e2e/package.json:ro
-      - ./services/langevals:/services/langevals
       - ./sdks/typescript:/sdks/typescript:ro
       - ./sdks/python:/sdks/python:ro
       - root_modules:/node_modules
@@ -366,7 +363,6 @@ services:
       - mcp_server_modules:/mcp/typescript/node_modules
       - ./skills/package.json:/skills/package.json:ro
       - ./dev/tests/agentic-e2e/package.json:/dev/tests/agentic-e2e/package.json:ro
-      - ./services/langevals:/services/langevals
       - ./sdks/typescript:/sdks/typescript:ro
       - ./sdks/python:/sdks/python:ro
       - root_modules:/node_modules
@@ -431,30 +427,6 @@ services:
       resources:
         limits:
           memory: 1024m
-          cpus: "0.5"
-
-  langevals:
-    # Build from local ./langevals source (via Dockerfile.langevals) instead
-    # of the published langwatch/langevals:latest image, which lags the
-    # source. Newer evaluators present in this checkout 404 against :latest;
-    # building from source guarantees the container serves exactly the
-    # evaluators in this checkout. See #5151.
-    build:
-      context: .
-      dockerfile: infra/docker/Dockerfile.langevals
-    profiles: [nlp, full]
-    # No host port - accessed via docker network as "langevals:5562"
-    environment:
-      DISABLE_EVALUATORS_PRELOAD: "true"
-      LANGWATCH_NLP_SERVICE: http://langwatch_nlp:5561
-    deploy:
-      resources:
-        limits:
-          # langevals imports ragas/langchain at boot and OOM-kills at 256m
-          # before it can serve a single request — even with preload disabled.
-          # Production (charts/langwatch) requests 6Gi/limits 8Gi; 4g is enough
-          # for the dev import footprint plus LLM-judge evaluators.
-          memory: 4g
           cpus: "0.5"
 
   # =============================================================================

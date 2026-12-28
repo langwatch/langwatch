@@ -50,13 +50,13 @@ describe("CLI doctor command", () => {
     });
 
     it("lists every predep regardless of install status", () => {
-      for (const id of ["uv", "postgres", "redis", "clickhouse", "aigateway"]) {
+      for (const id of ["postgres", "redis", "clickhouse", "aigateway"]) {
         expect(stdout).toContain(id);
       }
     });
 
     it("reports the aigateway as missing because no GH release artifact exists yet", () => {
-      // We don't assert pass/fail on uv/postgres/redis/clickhouse — the dev
+      // We don't assert pass/fail on postgres/redis/clickhouse — the dev
       // host happens to have them. We DO assert aigateway is missing in any
       // sandboxed run because the CLI looks under LANGWATCH_HOME/bin.
       expect(stdout).toMatch(/aigateway[\s\S]*ai-gateway monobinary not in/);

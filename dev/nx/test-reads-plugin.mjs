@@ -207,9 +207,6 @@ export const reads = {
   ],
   "@langwatch/instant-eval-process": ["docs/pricing.mdx"],
   "@langwatch/langyworker": ["skills/guided-onboarding/SKILL.mdx"],
-  "@langwatch/experiment-browser": [
-    "services/langevals/evaluators/langevals/langevals_langevals/select_best_compare.py",
-  ],
   "@langwatch/enterprise-governance-process": ["enterprise/modules/governance/browser/src/**/*"],
   // The whole-tree policies read every source area and the root configuration they police.
   "@langwatch/architecture-enforcer": [
@@ -289,6 +286,9 @@ export const reads = {
     "infra/docker/Dockerfile",
     "infra/docker/prune-runtime-tree.sh",
     "infra/docker/check-links.mjs",
+    "docs/self-hosting/upgrade.mdx",
+    "infra/docker/Dockerfile.go-services",
+    "services/nlpgo/app/engine/blocks/codeblock/sandbox-requirements.txt",
   ],
   "@langwatch/user-browser": ["docs/coding-agents/explore-your-usage-with-your-own-agent.mdx"],
   "@langwatch/gateway-contract": [".env.example"],

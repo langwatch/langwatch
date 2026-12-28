@@ -169,7 +169,6 @@ jobs:
               # Read by .github/scripts/pr-workflow-filters.test.ts.
               - '.github/workflows/e2e-ci.yml'
               - '.github/workflows/langwatch-nlp-ci.yml'
-              - '.github/workflows/langevals-ci.yml'
               - '.github/workflows/mcp-javascript-ci.yml'
               - '.github/workflows/sdk-go-ci.yml'
               - '.github/workflows/sdk-javascript-ci.yml'
@@ -237,7 +236,6 @@ jobs:
               - 'sdks/go/**'
               - 'services/**'
               - 'pkg/**'
-              - 'services/langevals/**'
               - 'dev/scripts/**'
               - 'dev/nx/**'
               - '.github/scripts/**'

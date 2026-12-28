@@ -67,10 +67,8 @@ vi.mock("../../src/services/node-deps.ts", async (importOriginal) => ({
 }));
 
 const { startLangwatch } = await import("../../src/services/langwatch.ts");
-const { startLangevals } = await import("../../src/services/langevals.ts");
 const { startNlpgo } = await import("../../src/services/nlpgo.ts");
-const { ensureTiktokenEncodings, ensureLangevalsTiktokenCache } =
-  await import("../../src/services/offline-defaults.ts");
+const { ensureTiktokenEncodings } = await import("../../src/services/offline-defaults.ts");
 
 const bus = { emit: () => {} } as never;
 let home: string;
@@ -79,7 +77,6 @@ function ctx() {
   return {
     ports: {
       langwatch: 5560,
-      langevals: 5562,
       workerHealth: 5565,
       backend: 5566,
       nlp: 5561,
@@ -88,7 +85,6 @@ function ctx() {
     },
     paths: { root: home, bin: join(home, "bin"), logs: join(home, "logs") },
     predeps: {
-      uv: { resolvedPath: "/usr/bin/uv", version: "x", preInstalled: false },
       aigateway: { resolvedPath: "/usr/bin/service", version: "x", preInstalled: false },
     },
     envFile: join(home, ".env"),
@@ -97,15 +93,7 @@ function ctx() {
   } as never;
 }
 
-const OVERRIDABLE_KEYS = [
-  "CHECKPOINT_DISABLE",
-  "TIKTOKENS_PATH",
-  "RAGAS_DO_NOT_TRACK",
-  "LANGWATCH_MODEL_PRICING_DIR",
-  "LANGWATCH_MODEL_CATALOG_DIR",
-  "TIKTOKEN_CACHE_DIR",
-  "CUSTOM_TIKTOKEN_CACHE_DIR",
-];
+const OVERRIDABLE_KEYS = ["CHECKPOINT_DISABLE", "TIKTOKENS_PATH", "LANGWATCH_MODEL_CATALOG_DIR"];
 
 beforeEach(() => {
   execCalls.length = 0;
@@ -117,8 +105,6 @@ beforeEach(() => {
       recursive: true,
     });
   }
-  mkdirSync(join(appRootDir, "services", "langevals"), { recursive: true });
-  writeFileSync(join(appRootDir, "services", "langevals", "pyproject.toml"), "");
   // An ambient export on a dev shell or CI runner would mask the defaults.
   for (const key of OVERRIDABLE_KEYS) delete process.env[key];
 });
@@ -145,21 +131,6 @@ describe("outbound defaults in the service env", () => {
     });
   });
 
-  describe("when the launcher starts LangEvals", () => {
-    /** @scenario LangEvals prices from the LangWatch catalog and tokenizes from a local cache */
-    it("prices from the app catalog, tokenizes from the cache and turns RAGAS analytics off", async () => {
-      await startLangevals(ctx(), bus, {});
-
-      const env = spawnedEnvs.langevals;
-      expect(env?.LANGWATCH_MODEL_PRICING_DIR).toBe(
-        join(appRootDir, "modules", "model-provider", "contract", "src", "catalog"),
-      );
-      expect(env?.TIKTOKEN_CACHE_DIR).toBe(join(home, "cache", "tiktoken"));
-      expect(env?.CUSTOM_TIKTOKEN_CACHE_DIR).toBe(join(home, "cache", "tiktoken"));
-      expect(env?.RAGAS_DO_NOT_TRACK).toBe("true");
-    });
-  });
-
   describe("when the launcher starts nlpgo", () => {
     /** @scenario nlpgo reads the model catalog the app ships with */
     it("points nlpgo at the app's model catalog", async () => {
@@ -173,18 +144,12 @@ describe("outbound defaults in the service env", () => {
 
   describe("when the prebuilt app shipped the tokenizer files", () => {
     /** @scenario "The tokenizer files arrive with the app" */
-    it("points the backend and LangEvals at the app's own copies", async () => {
+    it("points the backend at the app's own copies", async () => {
       mkdirSync(join(appRootDir, "tiktoken"), { recursive: true });
-      mkdirSync(join(appRootDir, "tiktoken-python"), { recursive: true });
 
       await startLangwatch(ctx(), bus, {});
-      await startLangevals(ctx(), bus, {});
 
       expect(spawnedEnvs.langwatch?.TIKTOKENS_PATH).toBe(join(appRootDir, "tiktoken"));
-      expect(spawnedEnvs.langevals?.TIKTOKEN_CACHE_DIR).toBe(join(appRootDir, "tiktoken-python"));
-      expect(spawnedEnvs.langevals?.CUSTOM_TIKTOKEN_CACHE_DIR).toBe(
-        join(appRootDir, "tiktoken-python"),
-      );
     });
   });
 
@@ -193,13 +158,13 @@ describe("outbound defaults in the service env", () => {
     it("passes the user's value through", async () => {
       const userEnv = {
         TIKTOKENS_PATH: "/srv/tiktoken",
-        RAGAS_DO_NOT_TRACK: "false",
+        LANGWATCH_MODEL_CATALOG_DIR: "/srv/catalog",
       };
       await startLangwatch(ctx(), bus, userEnv);
-      await startLangevals(ctx(), bus, userEnv);
+      await startNlpgo(ctx(), bus, userEnv);
 
       expect(spawnedEnvs.langwatch?.TIKTOKENS_PATH).toBe("/srv/tiktoken");
-      expect(spawnedEnvs.langevals?.RAGAS_DO_NOT_TRACK).toBe("false");
+      expect(spawnedEnvs.nlpgo?.LANGWATCH_MODEL_CATALOG_DIR).toBe("/srv/catalog");
     });
 
     /** @scenario Prisma's version check stays off whatever the user's .env says */
@@ -270,9 +235,9 @@ describe("tokenizer files for the app", () => {
 });
 
 describe("tokenizer files shipped with the prebuilt app", () => {
-  describe("when the app tree holds both tokenizer directories", () => {
+  describe("when the app tree holds the tokenizer directory", () => {
     /** @scenario "The tokenizer files arrive with the app" */
-    it("downloads nothing at first start, for the app or for LangEvals", async () => {
+    it("downloads nothing at first start", async () => {
       const traceDir = join(appRootDir, "modules", "trace", "process");
       const tiktoken = join(traceDir, "node_modules", "tiktoken");
       mkdirSync(tiktoken, { recursive: true });
@@ -284,51 +249,10 @@ describe("tokenizer files shipped with the prebuilt app", () => {
       );
       mkdirSync(join(appRootDir, "tiktoken"), { recursive: true });
       writeFileSync(join(appRootDir, "tiktoken", "a.tiktoken"), "x");
-      mkdirSync(join(appRootDir, "tiktoken-python"), { recursive: true });
-      const lockFile = join(appRootDir, "services", "langevals", "uv.lock");
-      writeFileSync(lockFile, "lock-v1");
 
       await ensureTiktokenEncodings({ paths: { root: home }, bus, appRootDir });
-      await ensureLangevalsTiktokenCache({
-        paths: { root: home },
-        appRootDir,
-        bus,
-        uvBin: "/usr/bin/uv",
-        projectDir: join(appRootDir, "services", "langevals"),
-        venvDir: join(home, "venvs", "langevals"),
-        lockFile,
-      });
 
       expect(execCalls).toEqual([]);
-    });
-  });
-});
-
-describe("tokenizer cache for LangEvals", () => {
-  function fill() {
-    const lockFile = join(appRootDir, "services", "langevals", "uv.lock");
-    writeFileSync(lockFile, "lock-v1");
-    return ensureLangevalsTiktokenCache({
-      paths: { root: home },
-      appRootDir,
-      bus,
-      uvBin: "/usr/bin/uv",
-      projectDir: join(appRootDir, "services", "langevals"),
-      venvDir: join(home, "venvs", "langevals"),
-      lockFile,
-    });
-  }
-
-  describe("when the cache was filled for the current lockfile", () => {
-    /** @scenario LangEvals' tokenizer cache is filled once per lockfile */
-    it("does not fill it again", async () => {
-      await fill();
-      expect(execCalls).toHaveLength(1);
-      expect(execCalls[0]?.env?.TIKTOKEN_CACHE_DIR).toBe(join(home, "cache", "tiktoken"));
-      expect(execCalls[0]?.timeout).toBe(300_000);
-
-      await fill();
-      expect(execCalls).toHaveLength(1);
     });
   });
 });

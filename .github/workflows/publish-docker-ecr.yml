@@ -24,13 +24,12 @@ name: publish-docker-ecr
 #     both arches for the community — that flow is untouched.
 #
 # Two shapes of image:
-#   - Service images (app, nlp-service, langevals, gateway, langy-agent,
+#   - Service images (app, nlp-service, gateway, langy-agent,
 #     clickhouse-serverless): the bare tag is a one-entry image index over a
 #     `-arm64` manifest, written last by create-manifest.
-#   - Lambda images (langwatch-nlp-lambda and the seven langwatch-eval-<pkg>
-#     evaluator functions): the bare tag is a plain single-platform manifest,
-#     because a Lambda function image cannot be an index. They have no `-arm64`
-#     child. A consumer must not read a Lambda tag until this workflow's run for
+#   - Lambda image (langwatch-nlp-lambda): the bare tag is a plain
+#     single-platform manifest, because a Lambda function image cannot be an
+#     index. It has no `-arm64` child. A consumer must not read a Lambda tag until this workflow's run for
 #     the commit has completed successfully.
 #
 # Not signed. The Docker Hub release images are signed keyless through Sigstore,
@@ -253,7 +252,6 @@ jobs:
           [
             {"image":"langwatch-app",         "dockerfile":"infra/docker/Dockerfile",              "arch":"arm64","platform":"linux/arm64/v8","runner":"ubuntu-24.04-arm"},
             {"image":"langwatch-nlp-service", "dockerfile":"infra/docker/Dockerfile.go-services","target":"nlp","cache":"go","arch":"arm64","platform":"linux/arm64/v8","runner":"ubuntu-24.04-arm"},
-            {"image":"langwatch-langevals",   "dockerfile":"infra/docker/Dockerfile.langevals",    "arch":"arm64","platform":"linux/arm64/v8","runner":"ubuntu-24.04-arm"},
             {"image":"langwatch-gateway",     "dockerfile":"infra/docker/Dockerfile.go-services","target":"gateway","cache":"go","arch":"arm64","platform":"linux/arm64/v8","runner":"ubuntu-24.04-arm"},
             {"image":"langwatch-langy-agent", "dockerfile":"infra/docker/Dockerfile.langyagent",   "arch":"arm64","platform":"linux/arm64/v8","runner":"ubuntu-24.04-arm"},
             {"image":"langwatch-clickhouse-serverless", "dockerfile":"infra/clickhouse-serverless/Dockerfile","context":"infra/clickhouse-serverless","arch":"arm64","platform":"linux/arm64/v8","runner":"ubuntu-24.04-arm"}
@@ -262,17 +260,10 @@ jobs:
           )
 
           # Lambda function images: pushed as plain manifests, never wrapped in
-          # an index (see the header). `evaluator` is the langevals extra the
-          # evaluator Dockerfile installs; empty for the NLP function.
+          # an index (see the header).
           LAMBDAS=$(cat <<'JSON'
           [
-            {"image":"langwatch-nlp-lambda",          "dockerfile":"infra/docker/Dockerfile.go-services","target":"lambda","cache":"go","evaluator":""},
-            {"image":"langwatch-eval-azure",            "dockerfile":"infra/docker/Dockerfile.langevals.lambda",    "evaluator":"azure"},
-            {"image":"langwatch-eval-langevals",        "dockerfile":"infra/docker/Dockerfile.langevals.lambda",    "evaluator":"langevals"},
-            {"image":"langwatch-eval-openai",           "dockerfile":"infra/docker/Dockerfile.langevals.lambda",    "evaluator":"openai"},
-            {"image":"langwatch-eval-presidio",         "dockerfile":"infra/docker/Dockerfile.langevals.lambda",    "evaluator":"presidio"},
-            {"image":"langwatch-eval-ragas",            "dockerfile":"infra/docker/Dockerfile.langevals.lambda",    "evaluator":"ragas"},
-            {"image":"langwatch-eval-topic_clustering", "dockerfile":"infra/docker/Dockerfile.langevals.lambda",    "evaluator":"topic_clustering"}
+            {"image":"langwatch-nlp-lambda",          "dockerfile":"infra/docker/Dockerfile.go-services","target":"lambda","cache":"go"}
           ]
           JSON
           )
@@ -609,7 +600,6 @@ jobs:
           cache-to: type=gha,mode=max,ignore-error=true,scope=ecr-${{ matrix.cache || matrix.image }}-arm64
           build-args: |
             VERSION=${{ needs.meta.outputs.image_tag }}
-            EVALUATOR=${{ matrix.evaluator }}
           labels: |
             org.opencontainers.image.revision=${{ github.sha }}
             org.langwatch.inputs=${{ matrix.inputs }}
@@ -846,17 +836,16 @@ jobs:
           }
 
           FAILED=()
-          for IMAGE in langwatch-app langwatch-nlp-service langwatch-langevals langwatch-gateway langwatch-langy-agent \
+          for IMAGE in langwatch-app langwatch-nlp-service langwatch-gateway langwatch-langy-agent \
               langwatch-clickhouse-serverless \
-              langwatch-nlp-lambda langwatch-eval-azure langwatch-eval-langevals \
-              langwatch-eval-openai langwatch-eval-presidio langwatch-eval-ragas langwatch-eval-topic_clustering; do
+              langwatch-nlp-lambda; do
             echo "::group::${IMAGE}"
             # Not `if ! ( ... )`: bash ignores `set -e` inside a subshell whose
             # status a condition tests, so a failed command would not stop it.
             set +e
             case "${IMAGE}" in
               # Single manifests: see tools/ecrtag/lambda.go.
-              langwatch-nlp-lambda | langwatch-eval-*)
+              langwatch-nlp-lambda)
                 if printf '%s' "${BUILT}" | jq -e --arg i "${IMAGE}" 'index($i)' >/dev/null; then
                   LAMBDA_BUILT=true
                 else

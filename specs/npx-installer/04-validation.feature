@@ -61,11 +61,10 @@ Feature: End-to-end validation after `npx @langwatch/server` boots
     And ~/.langwatch/logs/langwatch_nlp.log contains "POST /workflow"
     And the trace appears in /api/traces within 5 seconds
 
-  Scenario: An evaluator hits langevals end-to-end
+  Scenario: An evaluator runs end-to-end
     Given I am signed in with project "p1"
-    When I POST to /api/evaluations/run with evaluator "langevals/ragas/answer_relevancy"
+    When I POST to /api/evaluations/run with evaluator "langevals/exact_match"
     Then the response status is 200
-    And ~/.langwatch/logs/langevals.log contains "POST /evaluations/ragas"
     And the result is persisted to clickhouse
 
   Scenario: A chat completion through the AI Gateway records a trace

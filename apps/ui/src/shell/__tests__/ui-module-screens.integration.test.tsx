@@ -165,7 +165,6 @@ describe("given the installed web modules", () => {
         authz: {},
         automation: { allowInsecureLocalUrls: false },
         billing: {},
-        evaluator: { hasLangevals: true },
         gateway: { gatewayBaseUrl: "https://gateway.langwatch.test" },
         notification: { hasEmailProvider: true },
         ops: { cloudOps: false, browserTracing: true, sampleRatio: 0.1 },

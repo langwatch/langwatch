@@ -73,7 +73,6 @@ function renderWith(grant: { permission: boolean; rolledOut: boolean }) {
       isSaaS: true,
       appBaseUrl: "https://app.langwatch.test",
       hasNlpService: true,
-      hasLangevals: true,
       hasEmailProvider: false,
       emailPasswordEnabled: true,
       hasCloudOps: false,

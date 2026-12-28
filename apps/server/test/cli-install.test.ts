@@ -8,11 +8,11 @@ import type * as PredepRunner from "../src/predeps/runner.ts";
 import type { RuntimeContext } from "../src/shared/runtime-contract.ts";
 
 // `install` once threw away what the predeps resolved, so every service step after it found no
-// uv, no app and no binaries ("uv predep not resolved — run install first").
+// app and no binaries.
 
 const resolved = vi.hoisted(() => ({
   predeps: {
-    uv: { version: "0.9.0", resolvedPath: "/opt/uv", preInstalled: true },
+    pnpm: { version: "12.0.0", resolvedPath: "/opt/pnpm", preInstalled: true },
     app: { version: "3.21.0", resolvedPath: "/home/u/.langwatch/app/3.21.0", preInstalled: false },
   },
   home: "",

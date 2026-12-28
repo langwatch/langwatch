@@ -41,7 +41,7 @@ describe("the predeps phase", () => {
       });
       const config = resolveLocalOrchestratorConfig({ CI: "true" });
 
-      const run = await runPredeps({ config, yes: true, version: "3.21.0" });
+      const run = await runPredeps({ config, version: "3.21.0" });
 
       expect(run).toEqual({
         outcome: "aborted",

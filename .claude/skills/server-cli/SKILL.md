@@ -30,13 +30,12 @@ Entry: `apps/server/src/cli.ts` (commander). The published bin is `langwatch-ser
 
 ## What it manages
 
-`src/predeps/` installs what the machine lacks (the prebuilt app, Postgres, Redis, ClickHouse, uv,
+`src/predeps/` installs what the machine lacks (the prebuilt app, Postgres, Redis, ClickHouse,
 pnpm, goose, the AI gateway binary, opencode for langyagent); `src/services/` starts and supervises them
 (`runtime.ts`). Each service starts once what it needs is there (`RuntimeContext.predepsReady`):
 the stores on their own binaries while the app still downloads, the Go services and langyagent
-after the stores, the backend once the app and the stores are in place, and langevals once its
-uv environment is ready; nothing waits on langevals, but a service failing its first boot still
-takes the stack down. The backend is one Node process, `pnpm run start` in `apps/backend`
+after the stores, and the backend once the app and the stores are in place. A service failing its
+first boot takes the stack down. The backend is one Node process, `pnpm run start` in `apps/backend`
 (`resolvePnpm`: the bundled pnpm first), running the api and the worker
 (`services/langwatch.ts`, ADR-168); doctor's upgrade status is `pnpm run task upgrade status`. There is no migration phase: the worker half runs the upgrade
 in-process when the installation is behind while the api serves every route and reports not ready
@@ -64,7 +63,7 @@ else warn (`src/shared/log-level.ts` maps it to each service's own knob). Every 
 a service's JSON error records as one line, and a crash with the last 20 lines of that log
 (`terminalRenderer` in `animation/log-tee.ts`). `--verbose` or LOG_LEVEL shows every line.
 
-- Ports (`src/shared/ports.ts`): app tier `base` (the public door), `+1` nlp, `+2` langevals, `+3`
+- Ports (`src/shared/ports.ts`): app tier `base` (the public door), `+1` nlp, `+2` free, `+3`
   gateway, `+4` langyagent, `+5` the worker half's health door, `+6` the backend's internal port;
   infra tier `base+1000` (Postgres), `+1001` Redis, `+1002` and `+1003` ClickHouse. User-facing URLs
   (`BASE_HOST`) keep the public port; the Go services dial the internal port directly.
@@ -82,8 +81,8 @@ the GitHub release `v<version>` beside the AI gateway binaries (slugs `linux-amd
 downloads it, verifies the checksum, extracts beside `~/.langwatch/app/<version>/`, renames
 it into place, then removes other versions and an older CLI's flat tree; `data/` is never
 touched. A tree without `.langwatch-app-complete` is downloaded again. No pnpm install and
-no build runs on the user's machine; `uv` still prepares the langevals environment. The archive
-carries the tokenizer files (`tiktoken/`, `tiktoken-python/`), so a first start downloads none.
+no build runs on the user's machine. The archive carries the tokenizer files (`tiktoken/`), so a
+first start downloads none.
 
 - `LANGWATCH_APP_ARCHIVE` (a path or URL, with its `.sha256` beside it) installs a local
   archive instead of the release download. The smoke workflow boots through it.

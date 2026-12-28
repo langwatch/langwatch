@@ -55,11 +55,6 @@ type Selection struct {
 	// default for the same reason as DesignSystem: a tool for whoever is
 	// writing the docs. `haven up +docs` once.
 	Docs bool `json:"docs"`
-	// Langevals is the evaluator service monitors and evaluations call. Off by
-	// default like Langy: it is a Python process whose imports alone hold a
-	// few GiB, and most worktrees never run an evaluator. `haven up
-	// +langevals` once, and the overlay points LANGEVALS_ENDPOINT at it.
-	Langevals bool `json:"langevals"`
 	// Storage is the local S3 stand-in (storagesim), on by default like Mail:
 	// one small Go process, and the presigned upload flow works with no S3.
 	// The overlay points the product's S3 config at it unless .env chose one.
@@ -130,13 +125,13 @@ func (s Selection) IsStill() bool { return s.Refresh == RefreshStill }
 
 // DefaultSelection is a fresh worktree's lean default: the two Node lanes,
 // gateway, nlp, the idp, mail, storage, payment and telemetry simulators — no
-// langy, no langevals, and neither developer tool (design-system, mail-room).
+// langy, and neither developer tool (design-system, mail-room).
 func DefaultSelection() Selection {
 	return Selection{Gateway: true, NLP: true, IDP: true, Mail: true, Storage: true, Payment: true, Telemetry: true}
 }
 
 // SelectableServices are the names ±deltas accept, in display order.
-var SelectableServices = []string{AppSelection, "gateway", "nlp", "langy", "idp", "mail", "storage", "voice", "llm", "analytics", "outbound", "payment", "telemetry", "lambda", "github", "mcp", "design-system", "mail-room", "docs", "langevals"}
+var SelectableServices = []string{AppSelection, "gateway", "nlp", "langy", "idp", "mail", "storage", "voice", "llm", "analytics", "outbound", "payment", "telemetry", "lambda", "github", "mcp", "design-system", "mail-room", "docs"}
 
 // AppSelection is the ±name of the LangWatch app: ui, api and worker as one.
 const AppSelection = "app"
@@ -158,6 +153,7 @@ var RetiredSelectionServices = map[string]string{
 	"api":       "is not selectable on its own — the ui, api and worker run together, or the app would serve pages and process no jobs; `haven up -app` stops all three",
 	"backend":   "was renamed — the lane is called api now, and it runs with the ui and worker; `haven up -app` stops all three",
 	"storybook": "was renamed — use +design-system / -design-system",
+	"langevals": "is not a service of this stack: evaluators run inside LangWatch, so there is nothing to switch on",
 }
 
 // MonolithRetiredSelectionServices are the ±names refused on a monolith
@@ -248,8 +244,6 @@ func applySelectionDelta(sel Selection, name string, on bool) (Selection, error)
 		sel.MailRoom = on
 	case DocsService:
 		sel.Docs = on
-	case LangevalsService:
-		sel.Langevals = on
 	case StorageService:
 		sel.Storage = on
 	case VoiceService:
@@ -299,8 +293,6 @@ func SelectionFromStack(st Stack) Selection {
 			sel.MailRoom = local
 		case DocsService:
 			sel.Docs = local
-		case LangevalsService:
-			sel.Langevals = local
 		case StorageService:
 			sel.Storage = local
 		case VoiceService:
@@ -397,7 +389,6 @@ func (s Selection) DescribeForLayout(layout Layout) string {
 	add(s.DesignSystem, "design-system")
 	add(s.MailRoom, "mail-room")
 	add(s.Docs, DocsService)
-	add(s.Langevals, LangevalsService)
 	out := "services: " + strings.Join(on, " · ")
 	if len(off) > 0 {
 		out += "   off: " + strings.Join(off, " · ")

@@ -81,9 +81,7 @@ const program = new Command();
 
 program
   .name("langwatch-server")
-  .description(
-    "Run LangWatch locally — postgres, redis, clickhouse, langwatch app, langevals, ai-gateway",
-  )
+  .description("Run LangWatch locally: postgres, redis, clickhouse, langwatch app, ai-gateway")
   .version(VERSION, "-v, --version");
 
 program
@@ -154,7 +152,6 @@ program
     // An abort ends through `shutdown`, so the stores already started are stopped too.
     const predepsDone = runPredeps({
       config: orchestrator,
-      yes: opts.yes,
       version: VERSION,
       skip: ownStores,
       onReady: (ready) => predepArrived({ ready, gate, door }),
@@ -267,7 +264,7 @@ async function settleDatabases({
 }
 
 /**
- * First-run signpost: cold start can take a few minutes (the downloads, the uv environment);
+ * First-run signpost: cold start can take a few minutes (the downloads);
  * warm starts are under 30s. Shown only when neither paths.bin nor install-manifest.json exist.
  */
 function printFirstRunSignpost(): void {
@@ -292,8 +289,8 @@ function shouldOpenBrowser({
 }
 
 /**
- * Feeds every event to the boot page. Ready is the backend healthy, whatever LangEvals is
- * doing: the door forwards to it once, and every later event goes to `onEventAfterReady`.
+ * Feeds every event to the boot page. Ready is the backend healthy: the door forwards to it
+ * once, and every later event goes to `onEventAfterReady`.
  */
 function watchForReady({
   door,
@@ -421,7 +418,6 @@ program
     const ports = allocatePorts(installedPortBase({ env }));
     const run = await runPredeps({
       config: orchestrator,
-      yes: opts.yes,
       version: VERSION,
       // A database the .env already points elsewhere is not downloaded.
       skip: ownDatabases({ env, ports }),

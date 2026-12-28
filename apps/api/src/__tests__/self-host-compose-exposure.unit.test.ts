@@ -49,9 +49,14 @@ describe("the self-hosted compose stack", () => {
       expect(publishedPorts({ text, name: "app" })).toEqual(["5560:5560"]);
       expect(publishedPorts({ text, name: "postgres" })).toEqual(["127.0.0.1:5432:5432"]);
       expect(publishedPorts({ text, name: "clickhouse" })).toEqual(["127.0.0.1:8123:8123"]);
-      for (const name of ["langevals", "langwatch_nlp", "redis", "workers"]) {
+      for (const name of ["langwatch_nlp", "redis", "workers"]) {
         expect({ name, ports: publishedPorts({ text, name }) }).toEqual({ name, ports: [] });
       }
+    });
+
+    /** @scenario "The stack runs no langevals" */
+    it("starts no langevals and sets no address for it", () => {
+      expect(text.toLowerCase()).not.toContain("langevals");
     });
 
     /** @scenario "The Postgres password comes from POSTGRES_PASSWORD" */
@@ -77,13 +82,7 @@ describe("the self-hosted compose stack", () => {
       const files: Record<string, string[]> = {
         "dev/compose.dev.yml": ["redis"],
         "dev/compose.dev.migration.yml": ["postgres", "clickhouse"],
-        "dev/tests/agentic-e2e/compose.yml": [
-          "langwatch_nlp",
-          "langevals",
-          "postgres",
-          "redis",
-          "opensearch",
-        ],
+        "dev/tests/agentic-e2e/compose.yml": ["langwatch_nlp", "postgres", "redis", "opensearch"],
       };
       for (const [file, services] of Object.entries(files)) {
         const text = readFromRoot(file);

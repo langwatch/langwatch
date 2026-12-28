@@ -18,7 +18,7 @@ sync-api-spec:
 
 .PHONY: generate-openapi-evals
 generate-openapi-evals:
-	@echo "Generating OpenAPI spec for evaluators from langevals..."
+	@echo "Generating OpenAPI spec for evaluators from the evaluator catalogue..."
 	@node scripts/generate-openapi-evals.ts
 	@echo "✅ Evaluators OpenAPI spec generated successfully"
 

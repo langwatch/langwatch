@@ -78,7 +78,6 @@ const SELF_HOSTED_PRODUCTION: NavigationDeployment = {
   hasCloudOps: false,
   isDevelopment: false,
   hasNlpService: true,
-  hasLangevals: true,
 };
 
 const FREE_PLAN: NavigationPlanReading = {

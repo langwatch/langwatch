@@ -871,7 +871,7 @@ func EnsurePlayCheckout(ctx context.Context, repoRoot string, number int, checko
 // playEnvDirs mirrors the directories .githooks/post-checkout copies .env files
 // into. The workspace root is the first of them: it is where the applications
 // in apps/ resolve .env from.
-var playEnvDirs = []string{".", "services/langevals", "sdks/python", "sdks/typescript", "mcp/typescript"}
+var playEnvDirs = []string{".", "sdks/python", "sdks/typescript", "mcp/typescript"}
 
 // StripInheritedEnvFiles removes every untracked .env* file from a play checkout.
 //

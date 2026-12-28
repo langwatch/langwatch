@@ -322,9 +322,9 @@ Feature: haven db seed fills a stack with every kind of data, at any size, witho
 
   @integration @unimplemented
   Scenario: Under strict mode a missing optional service fails the run
-    Given langevals is not running
+    Given nlpgo is not running
     When I run "haven db seed --strict"
-    Then the seed exits 1 naming the evaluator kinds that could not run and langevals
+    Then the seed exits 1 naming the workflow kinds that could not run and nlpgo
 
   # --- Snapshot cache --------------------------------------------------------------------
 

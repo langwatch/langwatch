@@ -11,7 +11,7 @@ const UPLOAD_ARTIFACT_REFUSED = /["*:<>?|\r\n]/;
 
 describe("logFileName", () => {
   it("turns the colon of a prepare step into a dash", () => {
-    expect(logFileName("prepare:langevals")).toBe("prepare-langevals.log");
+    expect(logFileName("prepare:langwatch")).toBe("prepare-langwatch.log");
   });
 
   it("keeps a plain service name as it is", () => {
@@ -34,11 +34,11 @@ describe("execAndPipe", () => {
     const bus = new EventBus();
     await execAndPipe({
       bus,
-      service: "prepare:langevals",
+      service: "prepare:langwatch",
       bin: process.execPath,
       args: ["-e", "console.log('ok')"],
       logsDir: dir,
     });
-    expect(readdirSync(dir)).toEqual(["prepare-langevals.log"]);
+    expect(readdirSync(dir)).toEqual(["prepare-langwatch.log"]);
   });
 });

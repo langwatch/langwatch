@@ -106,7 +106,7 @@ See [Editions and licensing](/self-hosting/licensing#two-forms-of-license) for w
 
 ## Low-Resources Deployment
 
-The default install requests ~5 CPU and ~17 Gi RAM. For smaller clusters or evaluation purposes, use the dev overlay which requests approximately **~2.8 CPU and ~7.1 Gi RAM**:
+The default install requests ~4 CPU and ~11 Gi RAM. For smaller clusters or evaluation purposes, use the dev overlay which requests approximately **~2.7 CPU and ~6.4 Gi RAM**:
 
 ```bash
 helm pull langwatch/langwatch --untar
@@ -120,7 +120,7 @@ helm install langwatch ./langwatch \
 
 The overlay comes from the chart you pulled, so it always matches the chart version you install.
 
-This configures smaller resource limits, single replicas, and disables evaluator preloading to reduce memory usage. Suitable for development, demos, and small teams.
+This configures smaller resource limits and single replicas. Suitable for development, demos, and small teams.
 
 ## Production Deployment
 
@@ -379,11 +379,6 @@ langwatch_nlp:
   podDisruptionBudget:
     minAvailable: 1
 
-langevals:
-  replicaCount: 2
-  podDisruptionBudget:
-    minAvailable: 1
-
 # 3-node replicated ClickHouse with Keeper
 clickhouse:
   replicas: 3
@@ -441,11 +436,11 @@ The chart ships with composable overlay files in `examples/overlays/`. Combine t
 
 | Overlay                 | Use Case                      | Approx Resources (requests) |
 | ----------------------- | ----------------------------- | --------------------------- |
-| _(default, no overlay)_ | Quick start, small production | ~5 CPU, ~17 Gi              |
-| `size-minimal.yaml`     | CI smoke tests, tiny demos    | ~2.6 CPU, ~5.2 Gi           |
-| `size-dev.yaml`         | Local dev, small teams        | ~2.8 CPU, ~7.1 Gi           |
-| `size-prod.yaml`        | Production, single-node CH    | ~9.1 CPU, ~23.8 Gi          |
-| `size-ha.yaml`          | HA production, replicated CH  | ~23.1 CPU, ~85.5 Gi         |
+| _(default, no overlay)_ | Quick start, small production | ~4 CPU, ~11 Gi              |
+| `size-minimal.yaml`     | CI smoke tests, tiny demos    | ~2.5 CPU, ~4.4 Gi           |
+| `size-dev.yaml`         | Local dev, small teams        | ~2.7 CPU, ~6.4 Gi           |
+| `size-prod.yaml`        | Production, single-node CH    | ~8.1 CPU, ~19.8 Gi          |
+| `size-ha.yaml`          | HA production, replicated CH  | ~21.1 CPU, ~77.5 Gi         |
 
 `size-prod.yaml` and `size-ha.yaml` run more than one replica, so they need `app.dataplane` (S3 or Azure Blob) for stored objects. `cold-storage-s3.yaml` covers ClickHouse only.
 
@@ -643,6 +638,6 @@ redis:
 For clusters without internet access:
 
 1. Push LangWatch images to your private registry
-2. Update `images.app.repository`, `images.langwatch_nlp.repository`, `images.langevals.repository`, `images.pii_redaction_model.repository` (when `piiRedactionModel.enabled`), plus the bundled services listed in [Docker Images](/self-hosting/deployment/docker-images#private-registries)
+2. Update `images.app.repository`, `images.langwatch_nlp.repository`, `images.pii_redaction_model.repository` (when `piiRedactionModel.enabled`), plus the bundled services listed in [Docker Images](/self-hosting/deployment/docker-images#private-registries)
 3. If your registry requires authentication, attach the pull secret to the ServiceAccount the pods use. The chart has no chart-wide `imagePullSecrets` value; see [Private Registries](/self-hosting/deployment/docker-images#private-registries)
 4. License with a signed license key in `app.license.key`, not an activation code: redeeming a code needs outbound access to `connect.langwatch.ai`

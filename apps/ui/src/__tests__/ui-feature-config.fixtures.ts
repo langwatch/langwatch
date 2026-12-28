@@ -25,7 +25,6 @@ export const servedConfig = {
   authz: {},
   automation: { allowInsecureLocalUrls: false },
   billing: {},
-  evaluation: { langevals: true },
   gateway: { gatewayBaseUrl: "https://gateway.langwatch.test" },
   notification: { email: true },
   ops: { cloudOps: false },

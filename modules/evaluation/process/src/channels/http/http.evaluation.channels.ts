@@ -1,6 +1,7 @@
 import type { EvaluationServerConfig } from "@langwatch/evaluation-contract";
 import { GatewayApi } from "@langwatch/gateway-contract";
 import { InstantEvalApi } from "@langwatch/instant-eval-contract";
+import { createLogger } from "@langwatch/observability";
 import type { BoundApis } from "@langwatch/process";
 import { TopicApi } from "@langwatch/topic-contract";
 
@@ -8,6 +9,8 @@ import type { EvaluationChannels } from "../evaluation.channels.ts";
 import { NullLangevalsChannel } from "../null.langevals.channel.ts";
 import { HttpEvaluationMediaLinkChannel } from "./http.evaluation-media-link.channel.ts";
 import { HttpLangevalsChannel } from "./http.langevals.channel.ts";
+
+const logger = createLogger("langwatch:evaluation:channels");
 
 /**
  * langevals is posted to over HTTP when the deployment names its endpoint. The spend ledger and
@@ -29,6 +32,11 @@ export class HttpEvaluationChannels {
     config: EvaluationServerConfig;
     bound: BoundApis<typeof HttpEvaluationChannels.binds>;
   }): EvaluationChannels {
+    if (config.langevalsEndpoint) {
+      logger.warn(
+        "LANGEVALS_ENDPOINT is set, but LangWatch no longer needs langevals: remove the variable and stop the langevals service",
+      );
+    }
     return {
       langevals: config.langevalsEndpoint
         ? HttpLangevalsChannel.create({ config })

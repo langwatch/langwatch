@@ -26,7 +26,6 @@ var PRCalls = []PRCall{
 	{Key: "app", File: "langwatch-app-ci.yml"},
 	{Key: "e2e", File: "e2e-ci.yml"},
 	{Key: "nlp", File: "langwatch-nlp-ci.yml"},
-	{Key: "langevals", File: "langevals-ci.yml"},
 	{Key: "mcp", File: "mcp-javascript-ci.yml"},
 	{Key: "sdk-go", File: "sdk-go-ci.yml"},
 	{Key: "sdk-javascript", File: "sdk-javascript-ci.yml"},
@@ -50,7 +49,7 @@ var PRAlways = []string{PRWorkflowFile, PRFiltersFile}
 // (2026-10-23) that ci-complete posts until the ruleset requires it instead.
 var PRRequired = []string{
 	"langwatch-app-complete", "typecheck", "build", "e2e-complete", "langwatch-nlp-complete",
-	"langevals-complete", "mcp-javascript-complete", "sdk-go-complete", "sdk-javascript-complete",
+	"mcp-javascript-complete", "sdk-go-complete", "sdk-javascript-complete",
 	"docs-complete", "codeql-complete", "clickhouse-serverless-complete",
 }
 

@@ -17,12 +17,9 @@ Feature: Evaluator generation parameters reach the judge the same way on every p
   # one colleague (workbench) and failed for another (scenario run).
   #
   # The app forwards what was configured and nothing more. Whether a model
-  # accepts a value, or a pair of values, is the evaluator engine's concern:
-  # see specs/evaluators/langevals-anthropic-sampling-compatibility.feature
-  # and specs/evaluators/langevals-gpt5-temperature-compatibility.feature.
+  # accepts a value, or a pair of values, is the evaluator engine's concern.
   #
   # Bindings:
-  #   services/langevals/langevals_core (the Claude temperature/top_p rule)
   #   modules/evaluation/process/src/rules/evaluator-settings.rules.ts (the API route parse)
   #   modules/model-provider/process/src/services/model-provider-evaluator-model-env.service.ts (X_LITELLM_* build)
 

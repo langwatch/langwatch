@@ -159,9 +159,6 @@ func (o *Orchestrator) planChildren(st domain.Stack, opts PlanOptions, repoDir s
 		out = append(out, uiWatchChild(repoDir, p.nodeEnv("ui"), p.logPath("ui"), p.o.cfg.UIWatchArgv))
 	}
 	out = append(out, p.goLanes(mono)...)
-	if opts.Selection.Langevals {
-		out = append(out, p.langevalsChild())
-	}
 	if opts.Selection.DesignSystem && !st.Layout.IsMonolith() && p.port(domain.DesignSystemService) != 0 {
 		out = append(out, p.designSystemChild())
 	}

@@ -12,7 +12,6 @@ import { EventBus } from "../src/services/event-bus.ts";
 import {
   clickhouseLogLevel,
   postgresLogLevel,
-  pythonLogLevel,
   redisLogLevel,
   resolveLogSettings,
 } from "../src/shared/log-level.ts";
@@ -63,7 +62,6 @@ describe("the log level services start at", () => {
       expect(clickhouseLogLevel(level)).toBe("warning");
       expect(postgresLogLevel(level)).toBe("warning");
       expect(redisLogLevel(level)).toBe("warning");
-      expect(pythonLogLevel(level)).toBe("WARN");
     });
   });
 
@@ -75,13 +73,13 @@ describe("the log level services start at", () => {
 
       await execAndPipe({
         bus,
-        service: "prepare:langevals",
+        service: "prepare:langwatch",
         bin: process.execPath,
         args: ["-e", "console.log('Resolved 212 packages'); console.error('Installed 3')"],
         logsDir,
       });
 
-      const file = join(logsDir, "prepare-langevals.log");
+      const file = join(logsDir, "prepare-langwatch.log");
       await expect
         .poll(() => readFileSync(file, "utf8"))
         .toBe("Resolved 212 packages\nInstalled 3\n");
@@ -106,7 +104,6 @@ describe("the log level services start at", () => {
       expect(settings).toEqual({ level: "debug", showsServiceOutput: true });
       expect(clickhouseLogLevel(settings.level)).toBe("debug");
       expect(postgresLogLevel(settings.level)).toBe("debug1");
-      expect(pythonLogLevel(settings.level)).toBe("DEBUG");
     });
   });
 });
@@ -160,15 +157,15 @@ describe("the terminal", () => {
   describe("when a service crashes", () => {
     /** @scenario "A crash shows the end of that service's log" */
     it("shows the crash, its log file's path and the last 20 lines of its log", () => {
-      const output = Array.from({ length: 25 }, (_, index) => log("langevals", `line ${index}`));
+      const output = Array.from({ length: 25 }, (_, index) => log("nlpgo", `line ${index}`));
 
       const lines = renderAll({
         showsServiceOutput: false,
-        events: [...output, { type: "crashed", service: "langevals", code: 1 }],
+        events: [...output, { type: "crashed", service: "nlpgo", code: 1 }],
       });
       const report = lines.join("\n").split("\n");
 
-      expect(report[0]).toMatch(/^✗ langevals\s+crashed \(code 1\), see .*langevals\.log$/);
+      expect(report[0]).toMatch(/^✗ nlpgo\s+crashed \(code 1\), see .*nlpgo\.log$/);
       expect(report.slice(1)).toEqual(
         Array.from({ length: 20 }, (_, index) => `  │ line ${index + 5}`),
       );
@@ -181,15 +178,15 @@ describe("the terminal", () => {
       const lines = renderAll({
         showsServiceOutput: false,
         events: [
-          { type: "starting", service: "prepare:langevals" },
-          log("prepare:langevals", "Resolved 212 packages in 1.2s"),
-          log("prepare:langevals", " + litellm==1.74.0"),
-          { type: "healthy", service: "prepare:langevals", durationMs: 4100 },
+          { type: "starting", service: "prepare:langwatch" },
+          log("prepare:langwatch", "Resolved 212 packages in 1.2s"),
+          log("prepare:langwatch", " + tiktoken==1.0.21"),
+          { type: "healthy", service: "prepare:langwatch", durationMs: 4100 },
         ],
       });
 
       expect(lines).toHaveLength(2);
-      expect(lines.join("\n")).not.toContain("litellm");
+      expect(lines.join("\n")).not.toContain("tiktoken");
     });
   });
 

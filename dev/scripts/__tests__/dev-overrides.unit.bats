@@ -46,21 +46,19 @@ teardown() {
   [[ "$result" == *"REDIS_URL=redis://redis:6379"* ]]
   [[ "$result" == *"CLICKHOUSE_URL=http://default:langwatch@clickhouse:8123/langwatch"* ]]
   [[ "$result" != *"LANGWATCH_NLP_SERVICE"* ]]
-  [[ "$result" != *"LANGEVALS_ENDPOINT"* ]]
   [[ "$result" != *"S3_BUCKET_NAME"* ]]
 }
 
 # --- all-local-nlp ---
 
-# @scenario "all-local-nlp adds LANGWATCH_NLP_SERVICE and LANGEVALS_ENDPOINT on top of all-local"
-@test "all-local-nlp adds LANGWATCH_NLP_SERVICE and LANGEVALS_ENDPOINT on top of all-local" {
+# @scenario "all-local-nlp adds LANGWATCH_NLP_SERVICE on top of all-local"
+@test "all-local-nlp adds LANGWATCH_NLP_SERVICE on top of all-local" {
   write_dev_overrides all-local-nlp "$OUT"
   result=$(cat "$OUT")
   [[ "$result" == *"DATABASE_URL=postgresql://prisma:prisma@postgres:5432"* ]]
   [[ "$result" == *"REDIS_URL=redis://redis:6379"* ]]
   [[ "$result" == *"CLICKHOUSE_URL=http://default:langwatch@clickhouse:8123"* ]]
   [[ "$result" == *"LANGWATCH_NLP_SERVICE=http://langwatch_nlp:5561"* ]]
-  [[ "$result" == *"LANGEVALS_ENDPOINT=http://langevals:5562"* ]]
   [[ "$result" != *"S3_BUCKET_NAME"* ]]
 }
 
@@ -92,7 +90,6 @@ teardown() {
   write_dev_overrides dev-storage "$OUT"
   result=$(cat "$OUT")
   [[ "$result" != *"LANGWATCH_NLP_SERVICE"* ]]
-  [[ "$result" != *"LANGEVALS_ENDPOINT"* ]]
 }
 
 # --- dev-infra ---
@@ -180,14 +177,13 @@ teardown() {
 # --- full-local ---
 
 # @scenario "full-local overrides every infrastructure URL"
-@test "full-local writes all five infrastructure URLs" {
+@test "full-local writes all four infrastructure URLs" {
   write_dev_overrides full-local "$OUT"
   result=$(cat "$OUT")
   [[ "$result" == *"DATABASE_URL"* ]]
   [[ "$result" == *"REDIS_URL"* ]]
   [[ "$result" == *"CLICKHOUSE_URL"* ]]
   [[ "$result" == *"LANGWATCH_NLP_SERVICE"* ]]
-  [[ "$result" == *"LANGEVALS_ENDPOINT"* ]]
 }
 
 @test "full-local does not add storage env vars (uses local-FS fallback)" {

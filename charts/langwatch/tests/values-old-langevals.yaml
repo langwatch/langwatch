@@ -1,0 +1,23 @@
+# Values written for a chart that deployed langevals. A release upgraded with
+# --reuse-values carries the same keys. Rendered by tests/e2e-overlays.sh.
+
+images:
+  langevals: { repository: langwatch/langevals, tag: 3.35.0, pullPolicy: Always }
+
+app:
+  upstreams:
+    langevals: { scheme: https, name: external-langevals, port: 5562 }
+
+langevals:
+  enabled: true
+  replicaCount: 2
+  service: { type: ClusterIP, port: 5562 }
+  resources:
+    requests: { cpu: 1000m, memory: 6Gi }
+    limits: { cpu: 2000m, memory: 8Gi }
+  security:
+    blockLocalHTTPCalls: true
+    allowedProxyHosts: [ollama.example.com]
+  podDisruptionBudget: { minAvailable: 1 }
+  extraEnvs:
+    - { name: DISABLE_EVALUATORS_PRELOAD, value: "true" }

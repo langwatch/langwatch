@@ -64,8 +64,7 @@ export const pnpmPredep: Predep = {
       };
     }
     // Fall through to a system pnpm 10+: each honours the `packageManager: pnpm@12.10.1`
-    // pin, fetching that version into its own cache and running with it. The same
-    // pattern uv.ts uses for the host's uv.
+    // pin, fetching that version into its own cache and running with it.
     const sysVersion = await resolveVersion("pnpm");
     if (sysVersion && Number(sysVersion.split(".")[0]) >= 10) {
       return { installed: true, version: sysVersion, resolvedPath: "pnpm" };

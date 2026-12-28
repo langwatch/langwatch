@@ -90,10 +90,6 @@ export function portBoundEnv(ports: PortAllocation) {
       expected: `http://localhost:${ports.nlp}`,
       scaffoldShape: LOCALHOST_URL_SHAPE,
     },
-    LANGEVALS_ENDPOINT: {
-      expected: `http://localhost:${ports.langevals}`,
-      scaffoldShape: LOCALHOST_URL_SHAPE,
-    },
     LANGWATCH_ENDPOINT: { expected: host, scaffoldShape: LOCALHOST_URL_SHAPE },
     LW_GATEWAY_BASE_URL: {
       expected: `http://localhost:${ports.aigateway}`,
@@ -152,7 +148,6 @@ export function buildEnv({ ports, baseHost, overrides = {} }: EnvScaffoldInput):
   const privateEndpoints = ed25519Pair();
   set("LANGWATCH_PRIVATE_ENDPOINTS_SIGNING_KEY", privateEndpoints.signingKey);
   set("LANGWATCH_PRIVATE_ENDPOINTS_VERIFY_KEY", privateEndpoints.verifyKey);
-  set("LANGEVALS_ENDPOINT", portBound.LANGEVALS_ENDPOINT.expected);
   // LANGWATCH_ENDPOINT is where the engine POSTs evaluator runs and dataset
   // uploads; the default is the cloud app, which 401s for self-host. Pin it
   // to the local app so those calls hit the running stack.
@@ -181,10 +176,6 @@ export function buildEnv({ ports, baseHost, overrides = {} }: EnvScaffoldInput):
   // These are read by the installer AND by the app, so the same line decides
   // what gets downloaded and what the product says about it.
   set("LANGWATCH_ENABLE_LANGY", "true");
-  // The PII detection evaluator ships a ~670MB language model — larger than
-  // the rest of the evaluator environment put together. Off by default; the
-  // product points anyone who reaches for that evaluator back at this line.
-  set("LANGWATCH_ENABLE_PRESIDIO", "false");
 
   sectionBreak("ENVIRONMENT");
   set("ENVIRONMENT", "local");

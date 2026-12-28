@@ -20,20 +20,13 @@ Feature: An npx install makes no outbound calls beyond license sync and usage re
     Then the process env points TIKTOKENS_PATH at the launcher's tokenizer cache
 
   @unit
-  Scenario: LangEvals prices from the LangWatch catalog and tokenizes from a local cache
-    When the launcher starts LangEvals
-    Then the process env points LANGWATCH_MODEL_PRICING_DIR at the app's model catalog
-    And TIKTOKEN_CACHE_DIR and CUSTOM_TIKTOKEN_CACHE_DIR point at the launcher's tokenizer cache
-    And RAGAS analytics are off
-
-  @unit
   Scenario: nlpgo reads the model catalog the app ships with
     When the launcher starts nlpgo
     Then the process env points LANGWATCH_MODEL_CATALOG_DIR at the app's model catalog
 
   @unit
   Scenario: A value in the user's .env overrides a default
-    Given the user's .env sets TIKTOKENS_PATH or RAGAS_DO_NOT_TRACK
+    Given the user's .env sets TIKTOKENS_PATH or LANGWATCH_MODEL_CATALOG_DIR
     When the launcher starts the service
     Then the process env carries the user's value
 
@@ -48,9 +41,3 @@ Feature: An npx install makes no outbound calls beyond license sync and usage re
     Given the tokenizer cache misses a file tiktoken's registry names
     When the install step runs
     Then the app's download script fills the cache
-
-  @unit
-  Scenario: LangEvals' tokenizer cache is filled once per lockfile
-    Given LangEvals' tokenizer cache was filled for the current lockfile
-    When the install step runs
-    Then the cache is not filled again

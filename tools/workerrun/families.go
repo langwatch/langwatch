@@ -315,13 +315,9 @@ func (run *run) evaluationItem(index, variant int) *item {
 }
 
 // monitorItems set up an evaluator and a monitor on the project, then prove every
-// collector trace gets an evaluation from it in a terminal status. langevals runs it.
+// collector trace gets an evaluation from it in a terminal status.
 func (run *run) monitorItems(ctx context.Context, collectors []*item) []*item {
 	if !run.families["monitor"] {
-		return nil
-	}
-	if run.langevals == "down" {
-		run.skipped["monitor"] = "langevals is not running on " + run.slug + " (start the stack with +langevals)"
 		return nil
 	}
 	refs, ok := run.createMonitor(ctx)

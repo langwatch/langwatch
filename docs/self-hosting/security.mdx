@@ -125,7 +125,7 @@ When `API_KEY_PEPPER` is set, API key hashes use it instead of `CREDENTIALS_SECR
 | App to PostgreSQL | TLS (configure via connection string: `?sslmode=require`) |
 | App to ClickHouse | HTTPS (configure ClickHouse with TLS certificates) |
 | App to Redis | TLS (configure via connection string: `rediss://...`) |
-| Inter-service (App, Workers, NLP, LangEvals) | Plain HTTP within cluster (use a service mesh for mTLS). App and workers authenticate to NLP with `LANGWATCH_NLP_INTERNAL_SECRET` |
+| Inter-service (App, Workers, NLP) | Plain HTTP within cluster (use a service mesh for mTLS). App and workers authenticate to NLP with `LANGWATCH_NLP_INTERNAL_SECRET` |
 
 <Tip>
   For inter-service encryption, deploy a service mesh like Istio or Linkerd. This adds mTLS between
@@ -186,7 +186,7 @@ The Helm chart's `secretKeyRef` pattern works with any Kubernetes Secret, regard
 ### Recommended Network Architecture
 
 - **Only the LangWatch App should be exposed externally** via Ingress or Load Balancer
-- All other components (Workers, NLP, LangEvals, PostgreSQL, ClickHouse, Redis) should be on internal networks only (ClusterIP services)
+- All other components (Workers, NLP, PostgreSQL, ClickHouse, Redis) should be on internal networks only (ClusterIP services)
 - Place databases in private subnets with no internet access
 - Use VPC endpoints, PrivateLink for S3 access
 
@@ -288,13 +288,12 @@ spec:
 | App, Workers | ClickHouse | 8123 | HTTP |
 | App, Workers | Redis | 6379 | TCP |
 | App, Workers | NLP | 5561 | HTTP |
-| App, Workers | LangEvals | 5562 | HTTP |
-| NLP, LangEvals | External LLMs | 443 | HTTPS |
+| App, Workers, NLP | External LLMs | 443 | HTTPS |
 | CronJobs you add under `cronjobs.jobs` | App | 5560 | HTTP |
 
 ## Pod Security
 
-Every LangWatch pod (app, workers, NLP, LangEvals, gateway, and the cron pods) and every bundled datastore (PostgreSQL, Redis, ClickHouse, Keeper) runs hardened. The defaults the first-party services inherit:
+Every LangWatch pod (app, workers, NLP, gateway, and the cron pods) and every bundled datastore (PostgreSQL, Redis, ClickHouse, Keeper) runs hardened. The defaults the first-party services inherit:
 
 ```yaml
 # Pod-level (global.podSecurityContext)
@@ -352,7 +351,7 @@ In-cluster datastores satisfy read-only-root policies, but managed databases (th
 LangWatch includes a built-in PII redaction pipeline step that automatically detects and masks personally identifiable information in traces before storage.
 
 - **On by default** at the essential level (secrets and common identifiers), configurable per project
-- The strict level adds a pass through the Presidio analysis service in LangEvals
+- The strict level adds a pass through the Presidio analysis service
 - `app.features.disableStrictPiiRedaction: true` skips only that strict pass. Secrets and essential PII redaction still run (not recommended)
 - Runs as part of the event sourcing pipeline in workers
 
@@ -371,7 +370,7 @@ LangWatch container images and CLI packages are published with verifiable supply
 
 ### Container images (Docker Hub)
 
-Every release of `langwatch/langwatch`, `langwatch/langwatch_nlp`, `langwatch/langevals`, `langwatch/ai-gateway`, `langwatch/langyagent` and `langwatch/pii-redaction-model` is signed with [Sigstore](https://www.sigstore.dev/) cosign using keyless OIDC. Both the multi-arch index manifest and each per-platform manifest (linux/amd64, linux/arm64) are signed by digest. A CycloneDX SBOM is generated per platform and attached as a cosign attestation against the matching platform manifest digest, so the SBOM you verify always corresponds to the architecture you actually pulled.
+Every release of `langwatch/langwatch`, `langwatch/langwatch_nlp`, `langwatch/ai-gateway`, `langwatch/langyagent` and `langwatch/pii-redaction-model` is signed with [Sigstore](https://www.sigstore.dev/) cosign using keyless OIDC. Both the multi-arch index manifest and each per-platform manifest (linux/amd64, linux/arm64) are signed by digest. A CycloneDX SBOM is generated per platform and attached as a cosign attestation against the matching platform manifest digest, so the SBOM you verify always corresponds to the architecture you actually pulled.
 
 Verify a signature with [cosign](https://github.com/sigstore/cosign):
 

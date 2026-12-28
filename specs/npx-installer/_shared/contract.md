@@ -51,25 +51,24 @@ The app — `@langwatch/web` since ADR-076, a Vite app in `langwatch/` — ships
 
 The CLI shows a multi-select that **lists every pre-dep but does not allow de-selection**. User confirms with Enter.
 
-| Pre-dep    | Why                              | Install method                                   | Where                                    |
-| ---------- | -------------------------------- | ------------------------------------------------ | ---------------------------------------- |
-| uv         | drives langwatch_nlp + langevals | `curl -LsSf https://astral.sh/uv/install.sh`     | `~/.cargo/bin/uv` (uv's default)         |
-| postgres   | Prisma data store                | `embedded-postgres` npm package (binary embed)   | `~/.langwatch/postgres/` (data + binary) |
-| redis      | queues, caches                   | official binary build via `redis-server.zip`     | `~/.langwatch/redis/`                    |
-| clickhouse | analytics + traces               | langwatch/clickhouse-serverless tarball (~100MB) | `~/.langwatch/clickhouse/`               |
-| go-gateway | AI Gateway (data plane)          | prebuilt monobinary from GH Releases             | `~/.langwatch/bin/aigateway-{os}-{arch}` |
+| Pre-dep    | Why                     | Install method                                   | Where                                    |
+| ---------- | ----------------------- | ------------------------------------------------ | ---------------------------------------- |
+| postgres   | Prisma data store       | `embedded-postgres` npm package (binary embed)   | `~/.langwatch/postgres/` (data + binary) |
+| redis      | queues, caches          | official binary build via `redis-server.zip`     | `~/.langwatch/redis/`                    |
+| clickhouse | analytics + traces      | langwatch/clickhouse-serverless tarball (~100MB) | `~/.langwatch/clickhouse/`               |
+| go-gateway | AI Gateway (data plane) | prebuilt monobinary from GH Releases             | `~/.langwatch/bin/aigateway-{os}-{arch}` |
 
 **Skipped:** Go toolchain (we ship monobinaries built per platform — same matrix the helm/release pipeline already builds). Pnpm (npm/pnpm workspace install handles it transitively when `npx` resolves the package).
 
 **Platform matrix** the CLI must handle:
 
-| OS    | arch  | uv  | postgres | redis | clickhouse | go-gateway |
-| ----- | ----- | --- | -------- | ----- | ---------- | ---------- |
-| macOS | arm64 | ✓   | ✓        | ✓     | ✓          | ✓          |
-| macOS | x86   | ✓   | ✓        | ✓     | ✓          | ✓          |
-| linux | arm64 | ✓   | ✓        | ✓     | ✓          | ✓          |
-| linux | x86   | ✓   | ✓        | ✓     | ✓          | ✓          |
-| win   | —     | —   | —        | —     | —          | —          |
+| OS    | arch  | postgres | redis | clickhouse | go-gateway |
+| ----- | ----- | -------- | ----- | ---------- | ---------- |
+| macOS | arm64 | ✓        | ✓     | ✓          | ✓          |
+| macOS | x86   | ✓        | ✓     | ✓          | ✓          |
+| linux | arm64 | ✓        | ✓     | ✓          | ✓          |
+| linux | x86   | ✓        | ✓     | ✓          | ✓          |
+| win   | —     | —        | —     | —          | —          |
 
 Windows: out of scope for v1. Tracked separately.
 
@@ -86,7 +85,6 @@ Authoritative in code: `apps/server/src/shared/paths.ts`.
   .env                             # generated env (§6)
   install-manifest.json            # versions + checksums of every installed predep + last-run timestamp
   bin/                             # all predep binaries
-    uv
     redis-server
     clickhouse
     aigateway
@@ -98,9 +96,6 @@ Authoritative in code: `apps/server/src/shared/paths.ts`.
     postgres/                      # PGDATA (initdb target)
     redis/                         # appendonly + dump.rdb
     clickhouse/                    # user_files, store, metadata
-  venvs/
-    langwatch_nlp/                 # uv-managed .venv (julia)
-    langevals/                     # uv-managed .venv (julia)
   logs/                            # per-service log files: <service>.log
   run/
     langwatch.pid                  # supervisor pidfile
@@ -124,8 +119,8 @@ Two **blocks** with a fixed +1000 offset, leaving room for future services witho
 | --------------------- | ----------------- | ------- | -------- |
 | langwatch (Hono prod) | base + 0          | 5560    | services |
 | langwatch_nlp         | base + 1          | 5561    | services |
-| langevals             | base + 2          | 5562    | services |
 | ai-gateway (Go)       | base + 3          | 5563    | services |
+| _reserved_            | base + 2          |         | services |
 | _reserved_            | base + 4..7       |         | services |
 | _reserved_            | base + 9          |         | services |
 | postgres              | base + 1000       | 6560    | infra    |
@@ -170,7 +165,6 @@ Static (computed from port-base — code in `buildEnv`):
 | `REDIS_URL`             | `redis://localhost:${ports.redis}/0`                                                                     |
 | `CLICKHOUSE_URL`        | `http://localhost:${ports.clickhouseHttp}/langwatch`                                                     |
 | `LANGWATCH_NLP_SERVICE` | `http://localhost:${ports.nlp}`                                                                          |
-| `LANGEVALS_ENDPOINT`    | `http://localhost:${ports.langevals}`                                                                    |
 | `LW_GATEWAY_BASE_URL`   | `http://localhost:${ports.langwatch}`                                                                    |
 | `ENVIRONMENT`           | `local`                                                                                                  |
 
@@ -193,7 +187,7 @@ const runtime = await loadRuntime(); // dynamic import of services/runtime.ts, f
 const ctx: RuntimeContext = { ports, paths, predeps, envFile, version };
 
 await runtime.scaffoldEnv(ctx); // (1) write ~/.langwatch/.env if missing
-await runtime.installServices(ctx); // (2) uv sync for langwatch_nlp + langevals (parallel)
+await runtime.installServices(ctx); // (2) a checkout's tokenizer cache and the assistant's CLI
 const handles = await runtime.startAll(ctx); // (3) spawn every service, return handles
 await runtime.waitForHealth(ctx, { timeoutMs: 60_000 }); // (4) block until every health check passes
 // CLI listens on runtime.events(ctx) throughout, renders listr2 + tees logs
@@ -205,11 +199,11 @@ process.on("SIGINT", async () => {
 
 Inside `startAll(ctx)`:
 
-| Phase | Services started concurrently                   | Wait for                                                                |
-| ----- | ----------------------------------------------- | ----------------------------------------------------------------------- |
-| 1     | postgres, redis, clickhouse                     | `pg_isready`, `redis-cli ping`, `curl /ping`                            |
-| 2     | (run prisma migrate + clickhouse goose)         | exits 0                                                                 |
-| 3     | langwatch_nlp, langevals, ai-gateway, langwatch | `curl /health` (or `/healthz` for gateway), `/api/health` for langwatch |
+| Phase | Services started concurrently           | Wait for                                                                |
+| ----- | --------------------------------------- | ----------------------------------------------------------------------- |
+| 1     | postgres, redis, clickhouse             | `pg_isready`, `redis-cli ping`, `curl /ping`                            |
+| 2     | (run prisma migrate + clickhouse goose) | exits 0                                                                 |
+| 3     | langwatch_nlp, ai-gateway, langwatch    | `curl /health` (or `/healthz` for gateway), `/api/health` for langwatch |
 
 Each child writes stdout+stderr to `~/.langwatch/logs/<service>.log`. The runtime emits `RuntimeEvent`s via `events(ctx)`:
 
@@ -246,25 +240,18 @@ $ npx @langwatch/server
 ▌ LangWatch v3.1.0
 
   Pre-dependencies (all required):
-  > [x] uv          (Python package manager)
-    [x] postgres    (data store)
+  > [x] postgres    (data store)
     [x] redis       (queues)
     [x] clickhouse  (analytics)
     [x] go-gateway  (AI Gateway)
   ↵ confirm
 
   ↓ Downloading pre-dependencies
-    ✔ uv          12.4 MB · 0.8s
     ✔ postgres    61.2 MB · 4.1s
     ✔ redis        2.1 MB · 0.3s
     ✔ clickhouse  98.7 MB · 6.2s
     ✔ go-gateway  18.3 MB · 1.4s
   ✔ Pre-dependencies ready · 12.8s
-
-  ↓ Installing service dependencies (parallel)
-    ✔ langwatch_nlp  uv sync · 124 packages · 41s
-    ✔ langevals      uv sync · 38 packages  · 9s
-  ✔ Service dependencies ready · 41s
 
   ↓ Generating secrets and .env
   ✔ ~/.langwatch/langwatch.env
@@ -274,7 +261,6 @@ $ npx @langwatch/server
     ✔ redis          127.0.0.1:6379 · 0.4s
     ✔ clickhouse     127.0.0.1:8123 · 3.1s
     ✔ langwatch_nlp  127.0.0.1:5561 · 2.4s
-    ✔ langevals      127.0.0.1:5562 · 1.8s
     ✔ ai-gateway     127.0.0.1:5563 · 0.3s
     ✔ langwatch      127.0.0.1:5560 · 8.2s
   ✔ All services healthy · 8.2s
@@ -283,7 +269,6 @@ $ npx @langwatch/server
 
   [langwatch    ] Listening on :5560
   [nlp          ] Uvicorn running on :5561
-  [langevals    ] Uvicorn running on :5562
   [gateway      ] Listening on :5563
   ...
 ```
@@ -302,7 +287,7 @@ Triggers:
 
 - `workflow_dispatch` (manual)
 - `workflow_call` from the nightly suite (`.github/workflows/nightly.yml`, 01:00 UTC); it has no schedule of its own
-- `push` paths: `package.json`, `pnpm-workspace.yaml`, `apps/server/**`, `langwatch_nlp/pyproject.toml`, `services/langevals/**/pyproject.toml`, `services/aigateway/**`, `platform/app/package.json`, `platform/app/scripts/**`
+- `push` paths: `package.json`, `pnpm-workspace.yaml`, `apps/server/**`, `services/aigateway/**`, `platform/app/package.json`, `platform/app/scripts/**`
 
 Matrix:
 
@@ -321,7 +306,7 @@ Each job:
 7. `npx /path/to/tarball.tgz --no-open --port 5560` in the sandbox with `CI=1`
 8. wait up to 5 minutes for `curl localhost:5560/api/health` → 200
 9. POST a workflow execution → assert 200 and trace recorded
-10. POST an evaluator (langevals path) → assert 200
+10. POST an evaluator → assert 200
 11. tear down (`SIGTERM` → wait → SIGKILL)
 
 A failure on any step uploads `~/.langwatch/logs/` as a workflow artifact.
@@ -360,7 +345,7 @@ Version is read from `platform/app/package.json`. The `@langwatch/server` packag
 | `Makefile` targets `python-build`, `python-install`, `start` | uv/pip flow gone; `start` redundant with new CLI |
 
 **Keep** the `.python-version` pin (used by the Python projects). It now lives in each
-one — `sdks/python/`, `services/langevals/`, `mcp/typescript/` — rather than at the repo
+one — `sdks/python/`, `mcp/typescript/` — rather than at the repo
 root, because `uv` resolves it by walking up from its working directory and the repo root
 holds no Python of its own.
 
@@ -383,7 +368,7 @@ A CI job on every supported OS+arch:
 2. waits for all services to be healthy
 3. logs into the UI, creates a project (`POST /api/auth/...`)
 4. submits a workflow execution that hits langwatch_nlp
-5. submits an evaluator that hits langevals
+5. submits an evaluator
 6. submits a chat completion through the AI Gateway
 
 …and the human-driven QA (julia, browser-qa skill) does the same flow plus visual checks, with screenshots embedded in the PR.

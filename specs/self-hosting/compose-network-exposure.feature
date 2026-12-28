@@ -13,7 +13,14 @@ Feature: The self-hosted Docker Compose stack publishes only the app to the netw
     When its published ports are read
     Then the app publishes 5560 on every interface
     And postgres and clickhouse publish their ports on 127.0.0.1 only
-    And langevals, langwatch_nlp, redis and the workers publish no port
+    And langwatch_nlp, redis and the workers publish no port
+
+  @unit
+  Scenario: The stack runs no langevals
+    Given the self-hosted compose file
+    When its services are read
+    Then there is no langevals service
+    And the app and the workers get no LANGEVALS_ENDPOINT
 
   @unit
   Scenario: The Postgres password comes from POSTGRES_PASSWORD

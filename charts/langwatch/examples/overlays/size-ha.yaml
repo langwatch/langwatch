@@ -1,6 +1,6 @@
 # size-ha.yaml — High-availability production. 3-node replicated ClickHouse.
 #
-# 3 app replicas, 3 workers, 2 NLP/langevals, replicated CH with Keeper.
+# 3 app replicas, 3 workers, 2 NLP, replicated CH with Keeper.
 # Combine with access, external database, and cold storage overlays.
 # Requires app.dataplane (S3 or Azure Blob) for stored objects; the
 # cold-storage-s3.yaml overlay configures ClickHouse cold storage and
@@ -42,12 +42,6 @@ langwatch_nlp:
   resources:
     requests: { cpu: 250m, memory: 256Mi }
     limits: { cpu: 1, memory: 1Gi }
-
-langevals:
-  replicaCount: 2
-  resources:
-    requests: { cpu: 1, memory: 4Gi }
-    limits: { cpu: 2, memory: 8Gi }
 
 piiRedactionModel:
   # Off by default (see the chart README); two replicas when turned on.

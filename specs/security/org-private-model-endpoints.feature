@@ -278,20 +278,6 @@ Feature: Private model endpoints for one organization
       And the body, which may be staged in a customer's bucket, holds neither
 
     @unit
-    Scenario: langevals sends the engine credential only to the engine proxy
-      Given the app named nlpgo's proxy and the internal secret in the request headers
-      When a model call in that request goes anywhere else
-      Then the call carries no internal secret
-
-    @unit
-    Scenario: A bound evaluator call reaches nlpgo's proxy when local calls are blocked
-      Given langevals refuses private and loopback destinations
-      And the app named nlpgo's proxy in the request headers
-      When an evaluator's model call goes to that proxy
-      Then the call reaches nlpgo
-      And the same proxy URL from a request env alone is refused
-
-    @unit
     Scenario: An agent test turn carries the organization's signed bindings
       When an agent test turn for a workflow agent in "acme-prod" posts straight to nlpgo
       Then it carries Acme's envelope signed for "acme-prod"

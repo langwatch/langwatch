@@ -33,7 +33,7 @@ Feature: The terminal stays quiet unless something is wrong
 
   @unit
   Scenario: Install output shows as progress only
-    Given a first start that installs the app and the Python environment
+    Given a first start that installs the app and its tokenizer files
     Then the terminal shows each step starting and finishing
     And not the package lists the installers print, which go to that step's log file
 

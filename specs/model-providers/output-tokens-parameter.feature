@@ -21,7 +21,6 @@ Feature: The model catalog says how each model takes its output token limit
   #
   # Bindings:
   #   modules/model-provider/process/src/rules/__tests__/output-tokens-parameter.rules.unit.test.ts
-  #   services/langevals/langevals_core/tests/test_output_tokens_parameter.py
   #   services/nlpgo/adapters/modelcatalog/catalog_test.go
   #   services/nlpgo/adapters/litellm/translator_test.go
   #   services/nlpgo/adapters/httpapi/playground_proxy_test.go
@@ -62,35 +61,10 @@ Feature: The model catalog says how each model takes its output token limit
   Rule: An evaluator sends its output limit under the name the catalog records
 
     @unit
-    Scenario: A judge on a model that takes max_completion_tokens reaches the model
-      Given an evaluator with an output token limit on a model the catalog marks
-      When the evaluator asks that model to judge
-      Then the limit is sent as max_completion_tokens
-      And max_tokens is not sent
-
-    @unit
-    Scenario: An Azure deployment of a marked model is sent the name its model takes
-      Given an Azure deployment of a model the catalog marks, under a deployment name of its own
-      When the evaluator asks that deployment to judge
-      Then the limit is sent as max_completion_tokens
-
-    @unit
-    Scenario: A model that takes max_tokens keeps getting max_tokens
-      Given an evaluator with an output token limit on a model the catalog does not mark
-      When the evaluator asks that model to judge
-      Then the limit is sent as max_tokens
-
-    @unit
     Scenario: A model the catalog does not know keeps the request it gets today
       Given an evaluator with an output token limit on a model the catalog does not carry
       When the evaluator asks that model to judge
       Then the limit is sent the way it is sent today
-
-    @unit
-    Scenario: A limit the caller already named max_completion_tokens is kept
-      Given an evaluator that already sends max_completion_tokens
-      When the evaluator asks a model to judge
-      Then the limit it chose is the one the model receives
 
   Rule: A workflow sends its output limit under the name the catalog records
 

@@ -47,8 +47,7 @@ Ingestion families take their setup from `WORKERRUN_*` env (see `families_ingest
 
 The first half fires as fast as `-concurrency` allows (burst), the rest at `-steady-rate`
 a second. Read-back runs alongside, a round at most every 2 s, so lag has that resolution.
-An item unproven `-deadline` after it was fired fails by its id. `monitor` is skipped, and
-says so, when haven reports langevals not running.
+An item unproven `-deadline` after it was fired fails by its id.
 Setups (evaluator, monitor, dataset, trigger) are deleted at the end.
 
 ## Drain, health, logs
