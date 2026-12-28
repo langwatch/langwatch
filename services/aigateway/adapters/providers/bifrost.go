@@ -523,6 +523,7 @@ func (r *BifrostRouter) Dispatch(ctx context.Context, req *domain.Request, cred 
 			// from the raw bytes, and on Anthropic-native responses the struct
 			// reports no writes at all.
 			usage.CacheCreation1hTokens = anthropicCacheCreation1h(rawBody)
+			usage.WebSearchRequests = webSearchRequestsFromRawJSON(rawBody, webSearchStepsOf(cred.ProviderID))
 			usage = usage.ReconcileCacheWrites()
 			return &domain.Response{
 				Body:       rawBody,

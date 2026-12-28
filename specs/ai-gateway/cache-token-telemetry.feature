@@ -88,6 +88,20 @@ Feature: AI Gateway — prompt-cache token telemetry and cache-aware cost
     When the stream completes
     Then the prompt count is the one from the last report
 
+  # Anthropic bills each server-side web search on top of the tokens. Every
+  # /v1/messages lane reads usage.server_tool_use.web_search_requests, whether
+  # the answer arrives whole or streamed, and whether the caller set an effort.
+  # The count prices the call and debits budgets the same on both lanes.
+
+  @bdd @gateway @cache-telemetry @unit
+  Scenario: A non-streamed /v1/messages answer records the provider's web searches
+    Given a Claude model answers /v1/messages without streaming
+    And the provider reports three web searches
+    When the gateway records usage, with and without an effort setting
+    Then both records show three web searches
+    And a streamed answer with the same usage shows the same three searches
+    And the searches are billed the same and count against budgets
+
   # A cache write is priced by how long its entry lives: Anthropic charges twice
   # the input rate for an hour-long entry against 1.25 times for a five-minute
   # one, and states which is which only in its own `usage.cache_creation`
