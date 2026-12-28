@@ -5,7 +5,7 @@
  */
 import type { ClickHouseClient, ClickHouseSettings } from "@clickhouse/client";
 import { isMoveFenceRefusal } from "@langwatch/clickhouse-client";
-import { type Instant, nowInstant } from "@langwatch/time";
+import { type Instant, nowInstant, Temporal } from "@langwatch/time";
 
 import { CLUSTER_HOSTS } from "./cluster-replicas.ts";
 import { eachAtOnce } from "./each-at-once.ts";
@@ -143,6 +143,7 @@ export class OrganizationMoveServer {
       "system.databases": () => this.databasesStartingWith({ prefix: "" }),
       "system.parts": () => this.changedSince({ since }),
       "system.mutations": () => this.mutationsSince({ since, tenantIds: [] }),
+      "system.one": () => this.clock(),
       "the open rows of system.mutations": () => this.pendingOf({ mutations: [mutation] }),
       "system.replicas and system.replication_queue": () =>
         assertReplicasAnswer({ server: this, tables }),
@@ -357,6 +358,18 @@ export class OrganizationMoveServer {
       mutations: mutations.filter(isMoved),
       incomplete: incomplete.filter(isMoved).map(({ table }) => table),
     };
+  }
+
+  /** What the clock of the replica that is furthest behind says, in whole seconds. */
+  async clock(): Promise<Instant> {
+    // now() is one value for the whole query, of the replica that was asked.
+    const [row] = await rowsOf<{ at: number }>({
+      client: this.client,
+      query: `SELECT min(toUnixTimestamp(nowInBlock())) AS at FROM ${this.everywhere("system.one")}`,
+      params: {},
+    });
+    if (row === undefined) throw new Error(`The server of ${this.database} did not tell its time`);
+    return Temporal.Instant.fromEpochMilliseconds(row.at * 1_000);
   }
 
   /** The tables where some of `mutations` have not ended on every replica. */

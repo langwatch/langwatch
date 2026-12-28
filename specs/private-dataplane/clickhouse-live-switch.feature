@@ -936,6 +936,14 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     When the staged server deletes one of them just before the driver adds both
     Then the staged server has the other one only
 
+  # Such a delete is of the earlier stay: the row stored after it is the one that counts.
+  @integration
+  Scenario: A row stored again before the organization left is kept on the way back
+    Given a row of "org_1" that the shared server deleted and stored again
+    And "org_1" was switched to "acme" right after that
+    When "org_1" moves back at once and a late row of the same table comes over
+    Then the shared server has both rows
+
   @integration
   Scenario: A deleted row that came back is deleted again after a failure
     Given "org_1" was switched to "acme" and two of its rows reached the shared server after that

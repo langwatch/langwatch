@@ -107,6 +107,32 @@ describe.skipIf(!HAS_CLICKHOUSE)("given an organization that leaves the shared s
     180_000,
   );
 
+  /** @scenario "A row stored again before the organization left is kept on the way back" */
+  it.each([{ dies: false }, { dies: true }])(
+    "keeps a row that was stored again after a delete, where the driver dies: $dies",
+    async ({ dies }) => {
+      const { shared, own } = harness;
+      await harness.remove({ from: shared, trace: "t1" });
+      await harness.add({ into: shared, trace: "t1" });
+      await (await harness.driver({ direction: "out" })).run();
+      if (dies) {
+        await harness.dieAfter({ direction: "back", step: "switched" });
+        await harness.add({ into: own, trace: "late 1" });
+      }
+      const driver = await harness.driver({
+        direction: "back",
+        timing: LATE_WATCHED,
+        afterStep: async (step) => {
+          if (step === "switched") await harness.add({ into: own, trace: "late 1" });
+        },
+      });
+      await driver.run();
+
+      expect(await harness.tracesOn(shared)).toEqual(["g1", "late 1", "t1", "t2"]);
+    },
+    180_000,
+  );
+
   /** @scenario "Deletes the old server no longer remembers are not passed over" */
   it("names a table that forgot deletes in a second run", async () => {
     const { shared } = harness;

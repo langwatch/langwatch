@@ -1321,10 +1321,9 @@ export class OrganizationMove {
     const watchedMs = now.epochMilliseconds - switchedAt.epochMilliseconds;
     await this.watchFor({ ms: this.timing.watchLateMs - watchedMs });
     // What the old server held at the switch is not known here, and a merge looks like a change.
-    const since = earlier(switchedAt);
-    const changed = await this.options.source.changedSince({ since });
+    const changed = await this.options.source.changedSince({ since: earlier(switchedAt) });
     const partitions = together(changed, await this.unprovenAnew());
-    const { refused } = await this.bringOver({ partitions, since });
+    const { refused } = await this.bringOver({ partitions, switchedAt });
     const unchecked = new Set([...refused.keys(), ...(await this.changedLate({ switchedAt }))]);
     return { late: [], unchecked: [...unchecked], isLateWatched: true };
   }
@@ -1392,7 +1391,7 @@ export class OrganizationMove {
     }
     const { arrived, unproven, among } = await this.unseen();
     const partitions = together(namedIn(late), arrived, unproven);
-    const { added, refused } = await this.bringOver({ partitions, since, among });
+    const { added, refused } = await this.bringOver({ partitions, switchedAt, among });
     const unknown = [...together(arrived, unproven).keys()].filter((table) => refused.has(table));
     const unchecked = [...new Set([...changedLate, ...unknown])].filter(
       (table) => !names.has(table),
@@ -1430,19 +1429,34 @@ export class OrganizationMove {
     return new Set([...own.map(({ table }) => table), ...incomplete]);
   }
 
+  /**
+   * The switch by the clock that stamps the new server's deletes, or a little before. A margin of
+   * minutes takes in deletes of an earlier stay there, whose rows may be stored again since.
+   */
+  private async switchedByTheTargetsClock({ switchedAt }: { switchedAt: Instant }) {
+    const { ledger, target } = this.options;
+    const recorded = await ledger.read();
+    const clock = await target.clock();
+    const now = await ledger.now();
+    return (recorded.switchedAt ?? switchedAt).add({
+      milliseconds: clock.epochMilliseconds - now.epochMilliseconds,
+    });
+  }
+
   /** Adds the late rows of these partitions, and names what it added and what it could not. */
   private async bringOver({
     partitions,
-    since,
+    switchedAt,
     among = new Map(),
   }: {
     partitions: ReadonlyMap<string, readonly string[]>;
-    since: Instant;
+    switchedAt: Instant;
     /** The rows that can be late, as a condition, by table. */
     among?: ReadonlyMap<string, string>;
   }): Promise<LateRows> {
     const { contents, target, copyOf } = this.options;
     const tenantIds = [...this.tenants];
+    const since = await this.switchedByTheTargetsClock({ switchedAt });
     const { added, refused } = await this.whileLeased((signal) =>
       bringLateRows({
         target,
