@@ -49,7 +49,7 @@ const statusCollection = createListCollection({
     { label: "Confirmed", value: "confirmed" },
     { label: "Failed", value: "failed" },
     { label: "Admitted", value: "admitted" },
-    { label: "Usage not reported", value: "settled" },
+    { label: "Cost not known", value: "settled" },
   ],
 });
 

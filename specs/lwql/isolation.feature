@@ -227,6 +227,43 @@ Feature: LangWatchQL never answers across a tenant or an instance
     Then the other tenant's rows become visible to it
     And mounting the rendered file again hides them
 
+  # --- Many organisations on one placement --------------------------------
+  # A placement is one managed database that many organisations share, named by the label each
+  # organisation is stored with. Its PostgreSQL login holds the role of the placement, and every
+  # scoped copy admits the rows of the organisations with that label. Which of those rows one run
+  # reads is decided on ClickHouse, by the key hash.
+
+  @integration
+  Scenario: Organisations on one placement each read only their own PostgreSQL rows
+    Given two organisations on a placement and a third elsewhere, each with rows in a PostgreSQL dataset
+    When each organisation's project runs a LangWatchQL query over the dataset
+    Then each sees only its own rows
+    And an aggregate counts only its own rows
+    And with no key hash, the third organisation's or an unknown one it sees none
+    And naming the other organisation's project shows nothing
+
+  @integration
+  Scenario: A placement's PostgreSQL login sees the organisations on it and no other
+    Given two organisations on a placement and a third elsewhere
+    When the placement's login reads every scoped copy in PostgreSQL directly
+    Then it sees the rows of both organisations on the placement and none of the third
+    And a login of another placement sees none of them
+    And a login of one organisation sees that organisation's rows alone, as before
+
+  @integration
+  Scenario: Joining or leaving a placement counts on the next query
+    Given a placement's login that sees an organisation's rows
+    When the organisation's label is taken away
+    Then the login's next query sees none of its rows
+    And it sees them again once the label is back
+
+  @unit
+  Scenario: A placement is judged by the key of an organisation on it
+    Given a placement whose key map comes from PostgreSQL
+    When the gate asks whether its access model is in place
+    Then a project of the run's own organisation is looked for in the key map
+    And the placement is refused where that project has no key row
+
   # --- A key map pushed to a customer-run ClickHouse ----------------------
   # ADR-200. A customer-run server cannot reach LangWatch's PostgreSQL, so an organisation marked
   # LWQL_PRIVATE_KEY_MAP__<label>__<organizationId>=pushed has its key rows (a project id and an
@@ -255,6 +292,12 @@ Feature: LangWatchQL never answers across a tenant or an instance
     When the upgrade, a reconcile and a query run for that organisation
     Then no statement runs on its server, no reconcile writes anything, the query is refused lwql_unavailable
     And a warning names both variables, never their values, and every other organisation is unaffected
+
+  @unit
+  Scenario: A placement of many organisations cannot have a pushed key map
+    Given a placement's key map variable is "pushed", so no push would find a project of its own to write
+    When the upgrade and a query run
+    Then no statement runs on its server, the query is refused lwql_unavailable, and a warning names the variable
 
   @unit
   Scenario: A key map variable naming no organisation, or one with no route, is ignored with a warning

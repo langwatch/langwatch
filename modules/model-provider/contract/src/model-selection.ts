@@ -38,6 +38,12 @@ export type ModelOptionGroup = {
 export type BuiltInModel = { value: string; label: string; description?: string };
 
 /**
+ * A decision model a project may be offered. `onlyIfPicked`: its provider is set up in a way that
+ * does not say the model answers there, so a person may pick it and nothing chooses it by itself.
+ */
+export type DecisionModelChoice = BuiltInModel & { onlyIfPicked?: true };
+
+/**
  * The heading built-in models are listed under. Not "LangWatch": an own decision model in it
  * runs on the project's provider, which its icon names, as a chat model's does.
  */
