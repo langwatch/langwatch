@@ -131,7 +131,7 @@ export async function organizationsThatMovedTo({
   return idsSchema.parse(rows);
 }
 
-/** Those of these organizations with no record of a switch between this placement and the shared. */
+/** Those of these organizations without a record of a switch to or from this placement. */
 export async function organizationsWithoutSwitch({
   client,
   placementId,
