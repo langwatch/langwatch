@@ -273,9 +273,11 @@ here so the broader story is visible.
 
 The current branch (PR #3524) implements Tier 1 end-to-end:
 
-- ✅ **CLI** (`langwatch login --device`, `langwatch claude/codex/
-cursor/gemini`, `langwatch instrument <tool>`, `langwatch whoami`,
-  `langwatch me`, `langwatch logout`).
+- ✅ **CLI** (`langwatch login --device`, `langwatch whoami`,
+  `langwatch open` and `langwatch logout`). Run an assistant through the
+  gateway with `langwatch claude`, `langwatch codex`, `langwatch cursor`
+  or `langwatch gemini`. To configure telemetry without starting the assistant,
+  use `langwatch instrument <tool>`.
 - ✅ **Personal Workspace** (Team + Project with `isPersonal` flag).
 - ✅ **Personal Virtual Keys** (issued on the first gateway call, not at
   device approval).
@@ -374,7 +376,7 @@ Governance sits behind a single fence on each surface:
 - For per-tool CLI config (env vars, dialect notes):
   [Coding CLI Integrations](/coding-agents/overview).
 - For the read-only CLI checks on ingestion sources
-  (`langwatch governance status`, `langwatch ingest list | health |
-tail`): [CLI ingest debug](/ai-governance/cli-debug).
+  (`langwatch governance status`, `langwatch ingest list`,
+  `langwatch ingest health <sourceId>` and `langwatch ingest tail <sourceId>`): [CLI ingest debug](/ai-governance/cli-debug).
 - For the architecture deep-dive once published:
   `architecture.md` (in flight on this branch).
