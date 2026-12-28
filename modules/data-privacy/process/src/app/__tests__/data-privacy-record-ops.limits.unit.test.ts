@@ -66,6 +66,24 @@ describe("given an application whose names resemble a coding agent's", () => {
     expect(record).toEqual(line());
   });
 
+  /** @scenario "Records are untouched where nothing is dropped" */
+  it.each([
+    ["captures everything", dropping([])],
+    ["drops only an attribute the log does not carry", dropping([], ["app.internal.*"])],
+  ])("keeps its text whole when the project %s", async (_, rule) => {
+    const line = (): LogRecord => ({
+      body: otlp("Order 4711 paid"),
+      attributes: attributesOf({ message: "Order 4711 paid", input: "3 items", error: "none" }),
+    });
+    const [record] = await afterDrop({
+      config: rule,
+      scopeName: "app.services.gemini_client",
+      records: [line()],
+    });
+
+    expect(record).toEqual(line());
+  });
+
   /** @scenario "An application's own input and output fields are kept" */
   it("keeps plain input and output fields, and drops the namespaced ones", async () => {
     const [record] = await afterDrop({
