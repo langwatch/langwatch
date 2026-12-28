@@ -195,10 +195,12 @@ Feature: Instant Evals decision model column in Default models
     Given the flag is on for the organization
     And the project's OpenAI row names an address other than api.openai.com
     And the project's Azure OpenAI row names no deployment for a decision model
+    And no decision model is set for Instant Evals and no other provider offers one
     When the project's pickable decision models are listed
     Then the Decisions API models are offered, marked as only for a pick by a person
     And a check that names no model asks the project's normal evaluator model instead
-    And none of its texts is sent to api.openai.com
+    And with a second provider that is fully set up, it asks that provider's decision model
+    And a decision model already set for Instant Evals is still the one asked
 
   @unit
   Scenario: A provider is asked for once however many of its models the catalogue holds

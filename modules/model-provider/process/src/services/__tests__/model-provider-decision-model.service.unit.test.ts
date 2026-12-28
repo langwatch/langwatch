@@ -376,6 +376,36 @@ describe("ModelProviderDecisionModelService.listPickable", () => {
       ).toEqual({ kind: "project_model" });
     });
 
+    /** @scenario "A check chooses no model that may not answer where the provider is set up" */
+    it("chooses the model of a second provider that is set up, or the one set for Instant Evals", async () => {
+      const { service } = harness({
+        stored: OPENAI_DECISIONS,
+        rowsByProvider: {
+          openai: rowOf({
+            provider: "openai",
+            customKeys: { OPENAI_API_KEY: "k", OPENAI_BASE_URL: "https://llm.acme.test/v1" },
+          }),
+          azure: rowOf({
+            provider: "azure",
+            customKeys: { ...azure, AZURE_OPENAI_DECISIONS_DEPLOYMENT: "luna" },
+          }),
+        },
+      });
+
+      const available = await service.listPickable({ projectId: "proj_1" });
+
+      expect(
+        defaultJudgeModelOf({ isSaas: false, column: { kind: "langwatch" }, available }),
+      ).toEqual({ kind: "decision", model: "azure/decisions:gpt-6-luna" });
+      expect(
+        defaultJudgeModelOf({
+          isSaas: false,
+          column: { kind: "own", model: OPENAI_DECISIONS },
+          available,
+        }),
+      ).toEqual({ kind: "decision", model: OPENAI_DECISIONS });
+    });
+
     it.each([
       ["openai", { OPENAI_API_KEY: "k" }, OPENAI_DECISIONS],
       ["openai", { OPENAI_API_KEY: "k", OPENAI_BASE_URL: " " }, OPENAI_DECISIONS],
