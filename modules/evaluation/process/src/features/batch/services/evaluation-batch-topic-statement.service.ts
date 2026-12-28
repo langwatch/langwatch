@@ -1,9 +1,14 @@
-import { classifyLangWatchQLRunRefusal, type AnalyticsApi } from "@langwatch/analytics-contract";
+import {
+  classifyLangWatchQLRunRefusal,
+  type AnalyticsApi,
+  type LangWatchQLRunCaller,
+} from "@langwatch/analytics-contract";
 import type { MonitorMatchPlan, MonitorWithEvaluator } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
-import { TOPIC_TRACE_INPUT, TOPIC_TRACE_STATEMENT } from "@langwatch/topic-contract";
 
 import { batchItemIsSystemCreated } from "../../../rules/evaluation-batch.rules.ts";
+import { topicTraceReadOf } from "../../../rules/evaluation-topic-clustering.rules.ts";
+import { EvaluationRunCallerService } from "../../../services/evaluation-run-caller.service.ts";
 
 const logger = createLogger("langwatch:evaluation:batch-topic-statement");
 
@@ -13,18 +18,33 @@ export type BatchStatement = Readonly<{
   query: string;
   plan: MonitorMatchPlan;
   byConversation: boolean;
-  /** Whether the query is LangWatch's own text, read as the system rather than the project. */
-  isSystemStatement: boolean;
 }>;
+
+/** The batch as its windows run it and who they read as, or that they wait for a later tick. */
+type BatchReading<Batch> =
+  | Readonly<{ kind: "reads"; batch: Batch; callerOf: () => Promise<LangWatchQLRunCaller> }>
+  | Readonly<{ kind: "waits" }>;
 
 type EvaluationBatchTopicStatementDeps = Readonly<{
-  analytics: Pick<AnalyticsApi, "resolveProjectProtections" | "validateLangWatchQL">;
+  analytics: Pick<
+    AnalyticsApi,
+    | "resolveApiKeyRunCaller"
+    | "resolveSavedBackgroundQueryProtections"
+    | "resolveSystemStatementProtections"
+    | "validateLangWatchQL"
+  >;
 }>;
 
+/** Resolved on the first call and kept for the run. */
+function once<Value>(resolve: () => Promise<Value>): () => Promise<Value> {
+  let held: Promise<Value> | undefined;
+  return () => (held ??= resolve());
+}
+
 /**
- * Which statement a topic evaluation LangWatch made reads with. Where a Data privacy rule stops
- * the project reading the saved one, it reads each trace's input with LangWatch's own statement, as
- * the daily clustering does, so a rule never stops a project's topics (ADR-266).
+ * Which statement a batch run reads with, and as whom. A topic evaluation LangWatch made reads
+ * each trace's input, as the daily clustering does, only where a Data privacy rule would refuse
+ * its saved statement in the run itself (ADR-266).
  * @see modules/evaluation/specs/online-evaluation-topic-clustering.feature
  */
 export class EvaluationBatchTopicStatementService {
@@ -32,49 +52,42 @@ export class EvaluationBatchTopicStatementService {
     return new EvaluationBatchTopicStatementService(deps);
   }
 
-  private constructor(private readonly deps: EvaluationBatchTopicStatementDeps) {}
+  private readonly callers: EvaluationRunCallerService;
 
-  /** The batch with the statement it runs on; it waits while the privacy policy cannot be read. */
-  async read<Batch extends BatchStatement>(
-    batch: Batch,
-  ): Promise<{ kind: "reads"; batch: Batch } | { kind: "waits" }> {
+  private constructor(private readonly deps: EvaluationBatchTopicStatementDeps) {
+    this.callers = EvaluationRunCallerService.create(deps);
+  }
+
+  async read<Batch extends BatchStatement>(batch: Batch): Promise<BatchReading<Batch>> {
     const { monitor, query: sql } = batch;
-    if (!batchItemIsSystemCreated(monitor)) return { kind: "reads", batch };
     const { projectId, id: monitorId } = monitor;
-    const protections = await this.deps.analytics.resolveProjectProtections({ projectId });
+    const asProject = once(() => this.callers.asProject({ projectId }));
+    const saved = { kind: "reads", batch, callerOf: asProject } as const;
+    if (!batchItemIsSystemCreated(monitor)) return saved;
+    let caller: LangWatchQLRunCaller;
     try {
-      this.deps.analytics.validateLangWatchQL({
-        projectId,
-        protections,
-        sql,
-        isInstantEvalsEnabled: false,
-      });
-      return { kind: "reads", batch };
+      caller = await asProject();
+    } catch (error) {
+      logger.warn({ projectId, monitorId, error }, "The topic windows wait: no caller resolved");
+      return { kind: "waits" };
+    }
+    const { project, protections } = caller;
+    try {
+      const statement = { projectId, protections, sql, isInstantEvalsEnabled: false };
+      this.deps.analytics.validateLangWatchQL(statement);
+      return saved;
     } catch (error) {
       const refusal = classifyLangWatchQLRunRefusal({ error, protections });
-      if (refusal.kind === "other") return { kind: "reads", batch };
+      if (refusal.kind === "other") return saved;
       if (refusal.kind === "unverified") {
-        logger.warn(
-          { projectId, monitorId },
-          "The privacy policy could not be read; the topic windows run on a later tick",
-        );
+        logger.warn({ projectId, monitorId }, "The topic windows wait: privacy policy unreadable");
         return { kind: "waits" };
       }
-      const own = {
-        ...batch,
-        query: TOPIC_TRACE_STATEMENT,
-        plan: { ...batch.plan, variables: [TRACE_INPUT_VARIABLE] },
-        byConversation: false,
-        isSystemStatement: true,
+      return {
+        kind: "reads",
+        batch: { ...batch, ...topicTraceReadOf(batch.plan), byConversation: false },
+        callerOf: once(() => this.callers.asSystem({ project })),
       };
-      return { kind: "reads", batch: own };
     }
   }
 }
-
-const TRACE_INPUT_VARIABLE: MonitorMatchPlan["variables"][number] = {
-  name: TOPIC_TRACE_INPUT.name,
-  appFunction: null,
-  text: TOPIC_TRACE_INPUT.column,
-  source: null,
-};

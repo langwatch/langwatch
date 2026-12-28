@@ -67,10 +67,29 @@ Feature: A topic clustering online evaluation writes each item's topic as its re
 
   @unit
   Scenario: LangWatch's topic evaluation goes on under a rule that restricts its statement
-    Given the topic evaluation LangWatch made, and a rule that restricts input, output or tool calls from the project
+    Given the topic evaluation LangWatch made, and a rule on input or output that refuses its saved statement
     When its window runs, with the rule set before the move or after it
     Then it groups each trace's input, read with LangWatch's own statement, and nothing else
     And once the rule is removed the next window reads the saved statement again
+
+  @unit
+  Scenario: A rule on tool calls alone leaves the topics per conversation
+    Given the topic evaluation LangWatch made, and a rule that restricts tool calls alone from the project
+    When its window runs
+    Then it groups each conversation with the saved statement, as a saved query's background run may
+
+  @unit
+  Scenario: A topic item's inputs are read again with the statement its window used
+    Given a window of LangWatch's topic evaluation that read each trace's input under a rule on output
+    When an automation's dataset row or the trace drawer reads an item's inputs again
+    Then they are that trace's input, while the rule stands and once it is removed
+    And an item of a window that read conversations gives its conversation
+
+  @unit
+  Scenario: A topic item whose inputs a rule withholds gives a dataset row no variables
+    Given an item of LangWatch's topic evaluation in a project whose rule withholds input
+    When an automation's dataset row reads its inputs
+    Then the row is written with no variables, and the read is not tried again
 
   @unit
   Scenario: LangWatch's topic evaluation waits while the privacy policy cannot be read
@@ -78,6 +97,7 @@ Feature: A topic clustering online evaluation writes each item's topic as its re
     When its window comes due
     Then no window is claimed and nothing is grouped
     And the window runs once the policy can be read
+    And a run asks the policy once, so one lost during it fails no window
 
   @unit
   Scenario: A topic evaluation a member made or changed keeps the project's own reading

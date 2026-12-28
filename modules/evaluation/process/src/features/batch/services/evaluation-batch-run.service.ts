@@ -84,7 +84,6 @@ type EvaluationBatchRunDeps = Readonly<{
   analytics: Pick<
     AnalyticsApi,
     | "resolveApiKeyRunCaller"
-    | "resolveProjectProtections"
     | "resolveSavedBackgroundQueryProtections"
     | "resolveSystemStatementProtections"
     | "assertLangWatchQLWithinBounds"
@@ -164,16 +163,14 @@ export class EvaluationBatchRunService {
     if (due.length === 0) return;
     const reading = await this.topicStatements.read(saved);
     if (reading.kind === "waits") return;
-    const { batch } = reading;
-    let caller: Promise<LangWatchQLRunCaller> | undefined;
-    const callerOf = () => (caller ??= this.callerOf(batch));
+    const { batch, callerOf } = reading;
     let late: Promise<void> | undefined;
     const lateRun = { batch, latestEndMs, callerOf };
     const judgeLate = () => (late ??= this.judgeLateTraces(lateRun));
     for (const window of due) {
       const key = { projectId, monitorId, periodEndMs: window.endMs };
-      const { byConversation } = batch;
-      if (!(await this.claimWindow({ key, window, byConversation }))) continue;
+      const claim = { key, window, byConversation: batch.byConversation };
+      if (!(await this.claimWindow(claim))) continue;
       const progress: WindowProgress = { matched: 0, sent: 0, read: false, waitedMs: 0 };
       try {
         await judgeLate();
@@ -212,13 +209,12 @@ export class EvaluationBatchRunService {
 
   /** The windows to run, oldest first, and where the last recorded one ended. */
   private async dueWindowsOf({ batch, nowMs }: { batch: BatchMonitor; nowMs: number }) {
-    const { schedule, monitor } = batch;
-    const [latest] = await this.deps.windows.findLatestEnds({ monitorIds: [monitor.id] });
+    const [latest] = await this.deps.windows.findLatestEnds({ monitorIds: [batch.monitor.id] });
     const due = dueBatchWindows({
-      schedule,
+      schedule: batch.schedule,
       nowMs,
       lastEndMs: latest?.periodEndMs ?? null,
-      firstStartMs: monitor.batchStartsAt?.getTime() ?? null,
+      firstStartMs: batch.monitor.batchStartsAt?.getTime() ?? null,
       first: latest ? batchFirstWindowOf(latest.earliest) : null,
     });
     return { due, latestEndMs: latest?.periodEndMs };
@@ -268,22 +264,7 @@ export class EvaluationBatchRunService {
       plan: monitor.matchPlan,
       schedule: schedule.data,
       byConversation: readsConversationsView(monitor.query),
-      isSystemStatement: false,
     };
-  }
-
-  private async callerOf({
-    monitor: { projectId },
-    isSystemStatement,
-  }: BatchMonitor): Promise<LangWatchQLRunCaller> {
-    const { analytics } = this.deps;
-    const [project, protections] = await Promise.all([
-      analytics.resolveApiKeyRunCaller({ projectId }),
-      isSystemStatement
-        ? analytics.resolveSystemStatementProtections({ projectId })
-        : analytics.resolveSavedBackgroundQueryProtections({ projectId }),
-    ]);
-    return { project, protections };
   }
 
   /** The late traces of the windows before this run, once its first window is claimed. */

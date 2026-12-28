@@ -258,12 +258,12 @@ export class MonitorMoveService {
     return evaluatorTypeOr({ version, fallback: monitor.checkType });
   }
 
-  /** The moved columns, or that the statement was refused, which holds only this monitor. */
+  /** The moved columns, or the statement's refusal, which holds only this monitor. */
   private async columnsOrRefusal(input: Parameters<MonitorQueryService["movedQueryColumns"]>[0]) {
     try {
       return await this.deps.queries.movedQueryColumns(input);
     } catch (error) {
-      if (error instanceof MonitorQueryInvalidError) return "refused" as const;
+      if (error instanceof MonitorQueryInvalidError) return error;
       throw error;
     }
   }
@@ -297,8 +297,12 @@ export class MonitorMoveService {
       query: decision.statement,
       endRule: decision.endRule,
     });
-    if (columns === "refused") {
-      logger.warn({ projectId, monitorId: id }, "An online evaluation's moved query was refused");
+    if (columns instanceof MonitorQueryInvalidError) {
+      const codes = [...new Set(columns.issues.map(({ code }) => code))];
+      logger.warn(
+        { projectId, monitorId: id, codes },
+        "An online evaluation's moved query was refused",
+      );
       const { statement } = decision;
       const report = { outcome: "held", reason: "statement_refused", statement, notes } as const;
       return { outcome: report.outcome, report };

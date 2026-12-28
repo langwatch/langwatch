@@ -242,7 +242,9 @@ its centroid, so the previous release's incremental clustering can use it.
 - A Data privacy rule stops neither the move nor the moved evaluation. The daily clustering read
   each trace's input without asking the policy, and topic names are read by the same members
   before and after. LangWatch's own statement is saved as the system; the same text saved by a
-  member is judged by the project's rules. Where a rule restricts the saved statement from the
-  project, each window reads the fixed one-item-per-trace statement as the system: inputs only,
-  never a transcript, output or tool call. Results, inputs and previews keep following each
+  member is judged by the project's rules. Where a rule on input or output refuses the saved
+  statement in the run, each window reads the fixed one-item-per-trace statement as the system:
+  inputs only, never a transcript, output or tool call. A rule on tool calls alone refuses no
+  background run, so topics stay per conversation. An item's inputs are read again with the
+  statement its window used; one a rule withholds gives a dataset row no variables. Results, inputs and previews keep following each
   reader's own access, and an evaluation a member repurposed is judged as theirs.
