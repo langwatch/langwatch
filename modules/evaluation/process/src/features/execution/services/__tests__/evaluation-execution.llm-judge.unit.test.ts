@@ -466,6 +466,31 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
       });
     });
 
+    describe("when the server does not allow the model provider's host", () => {
+      /** @scenario "An LLM judge whose model host the server does not allow says who can allow it" */
+      it("records an error that sends the member to the administrator", async () => {
+        const answer = async () => {
+          throw new AiCallFailedError({
+            featureKey: "evaluator.create_default",
+            role: "DEFAULT",
+            featureDisplayName: "New evaluator model",
+            originalErrorMessage:
+              "This server does not allow the model provider's address. Ask the server's administrator to allow it.",
+            retryable: false,
+          });
+        };
+        const { service } = buildService({ answer });
+
+        const result = await service.execute(judgeRun);
+
+        expect(result.reason).toBe("evaluator_cannot_run");
+        expect(result.error).toMatch(
+          /^This LangWatch server does not allow the address .* administrator to allow it\./,
+        );
+        expect(result.error).not.toContain("ALLOWED_PROXY_HOSTS");
+      });
+    });
+
     describe("when a judge with no model of its own fails", () => {
       /** @scenario "The native judge's failure names the provider and what to do" */
       it("names the provider of the model that ran", async () => {

@@ -62,6 +62,13 @@ Feature: Every evaluator failure is filed under its own cause with a plain messa
     And the text and the hint say what is missing
 
   @unit
+  Scenario: A model host the server does not allow is filed as a check the server cannot run
+    Given a judge whose model provider has an address the server's outbound policy refuses
+    When its error is stored or shown
+    Then it is filed under evaluator_cannot_run
+    And the text says to ask the server's administrator, without the host or a setting's name
+
+  @unit
   Scenario: An unnamed failure keeps one plain line of its own message
     Given a code evaluator that raises ValueError("boom") from a request to http://langevals.svc.cluster.local:5562
     When its error is stored

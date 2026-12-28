@@ -357,6 +357,14 @@ Feature: SSRF blocking via BLOCK_LOCAL_HTTP_CALLS toggle (TS + Go parity)
       Then the call is refused and nothing on loopback sees it
 
     @unit
+    Scenario: A refused provider host is named to the administrator only
+      Given BLOCK_LOCAL_HTTP_CALLS is "true"
+      When a model call is dispatched to a provider at a private address
+      Then the caller reads that the server does not allow the address and to ask the administrator
+      And the caller reads neither the host nor ALLOWED_PROXY_HOSTS
+      And the server's log names the host and ALLOWED_PROXY_HOSTS
+
+    @unit
     Scenario: A workflow HTTP call whose name resolves to loopback only at connect time is not reached
       Given BLOCK_LOCAL_HTTP_CALLS is "false"
       And a workflow HTTP call whose host resolves to a public address for the check and 127.0.0.1 for the connection

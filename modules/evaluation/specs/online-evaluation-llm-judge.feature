@@ -58,6 +58,13 @@ Feature: An online evaluation's LLM judge runs in TypeScript
     And a queued run is tried again, and ends with the same text
 
   @unit
+  Scenario: An LLM judge whose model host the server does not allow says who can allow it
+    Given a judge whose model provider has an address the server's outbound policy refuses
+    When the judge evaluates a trace
+    Then the evaluation is an error that says this server does not allow the address, and to ask the administrator
+    And it names neither the host nor the setting
+
+  @unit
   Scenario: The online run hands the execution the engine of the version it resolved
     Given a monitor whose label points at an LLM judge version
     When an evaluation runs for a trace

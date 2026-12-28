@@ -115,6 +115,21 @@ describe("evaluatorFailureOf", () => {
     expect(stored).not.toMatch(/—/);
   });
 
+  /** @scenario "A model host the server does not allow is filed as a check the server cannot run" */
+  it("sends the member of a server that refuses the model's host to its administrator", () => {
+    const raw =
+      "This server does not allow the model provider's address. Ask the server's administrator to allow it.";
+    const stored = evaluatorErrorTextOf(raw);
+
+    expect(evaluatorFailureOf(raw).cause).toBe("evaluator_cannot_run");
+    expect(stored).toContain("does not allow the address of the evaluator's model provider");
+    expect(evaluatorFailureOf(stored)).toMatchObject({
+      cause: "evaluator_cannot_run",
+      hint: stored,
+    });
+    expect(parseEvaluatorFailureHint(stored)).toBe("evaluator_cannot_run");
+  });
+
   /** @scenario "A stored plain message reads back as the same cause, and storing it again changes nothing" */
   it.each(CASES)("reads the stored text of %j back as %s", (raw, cause) => {
     const stored = evaluatorErrorTextOf(raw);
