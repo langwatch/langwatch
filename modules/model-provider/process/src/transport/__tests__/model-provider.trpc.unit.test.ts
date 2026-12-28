@@ -405,6 +405,22 @@ describe("the modelProvider tRPC namespace", () => {
     });
   });
 
+  describe("when the browser lists the project's decision models", () => {
+    it("says which models are only for a pick by a person", async () => {
+      const models = [
+        { value: "openai/decisions:gpt-6-luna", label: "OpenAI Decisions", onlyIfPicked: true },
+        { value: "azure/decisions:gpt-6-luna", label: "Azure Decisions" },
+      ];
+      const { caller } = mount({
+        modelProviders: { listDecisionModelsForProject: (async () => models) as never },
+      });
+
+      await expect(caller.listDecisionModelsForProject({ projectId: PROJECT_A })).resolves.toEqual(
+        models,
+      );
+    });
+  });
+
   describe("when a write names neither a project nor an organization", () => {
     it("refuses before the gateway is reached", async () => {
       const upsert = vi.fn();
