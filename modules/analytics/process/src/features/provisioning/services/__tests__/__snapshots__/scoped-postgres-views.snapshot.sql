@@ -23,7 +23,7 @@ SELECT
   "m"."createdAt" AS "CreatedAt",
   "m"."updatedAt" AS "UpdatedAt"
 FROM "public"."Agent" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_agents";
@@ -45,7 +45,7 @@ SELECT
   "m"."createdAt" AS "CreatedAt",
   "m"."updatedAt" AS "UpdatedAt"
 FROM "public"."Agent" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_agents" TO "lwql_scoped_reader";
     END IF;
@@ -80,7 +80,7 @@ SELECT
 FROM "public"."AiToolEntry" AS "m"
 JOIN "public"."Team" AS "t" ON "m"."organizationId" = "t"."organizationId"
 JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_ai_tool_entries";
@@ -105,7 +105,7 @@ SELECT
 FROM "public"."AiToolEntry" AS "m"
 JOIN "public"."Team" AS "t" ON "m"."organizationId" = "t"."organizationId"
 JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_ai_tool_entries" TO "lwql_scoped_reader";
     END IF;
@@ -129,7 +129,7 @@ FROM "public"."AiToolEntryDepartment" AS "m"
 JOIN "public"."AiToolEntry" AS "j0" ON "m"."entryId" = "j0"."id"
 JOIN "public"."Team" AS "t" ON "j0"."organizationId" = "t"."organizationId"
 JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_ai_tool_entry_departments";
@@ -143,7 +143,7 @@ FROM "public"."AiToolEntryDepartment" AS "m"
 JOIN "public"."AiToolEntry" AS "j0" ON "m"."entryId" = "j0"."id"
 JOIN "public"."Team" AS "t" ON "j0"."organizationId" = "t"."organizationId"
 JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_ai_tool_entry_departments" TO "lwql_scoped_reader";
     END IF;
@@ -164,7 +164,7 @@ SELECT
   "m"."entryId" AS "EntryId"
 FROM "public"."AiToolEntryTeam" AS "m"
 JOIN "public"."Project" AS "p" ON "m"."teamId" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_ai_tool_entry_teams";
@@ -175,7 +175,7 @@ SELECT
   "m"."entryId" AS "EntryId"
 FROM "public"."AiToolEntryTeam" AS "m"
 JOIN "public"."Project" AS "p" ON "m"."teamId" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_ai_tool_entry_teams" TO "lwql_scoped_reader";
     END IF;
@@ -199,7 +199,7 @@ SELECT
   "m"."boolValue" AS "BoolValue",
   "m"."createdAt" AS "CreatedAt"
 FROM "public"."Analytics" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_analytics";
@@ -213,7 +213,7 @@ SELECT
   "m"."boolValue" AS "BoolValue",
   "m"."createdAt" AS "CreatedAt"
 FROM "public"."Analytics" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_analytics" TO "lwql_scoped_reader";
     END IF;
@@ -240,7 +240,7 @@ SELECT
   "m"."doneAt" AS "DoneAt",
   "m"."markedForDatasetAt" AS "MarkedForDatasetAt"
 FROM "public"."AnnotationQueueItem" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_annotation_queue_items";
@@ -257,7 +257,7 @@ SELECT
   "m"."doneAt" AS "DoneAt",
   "m"."markedForDatasetAt" AS "MarkedForDatasetAt"
 FROM "public"."AnnotationQueueItem" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_annotation_queue_items" TO "lwql_scoped_reader";
     END IF;
@@ -278,7 +278,7 @@ SELECT
   "m"."annotationScoreId" AS "AnnotationScoreId"
 FROM "public"."AnnotationQueueScores" AS "m"
 JOIN "public"."AnnotationQueue" AS "j0" ON "m"."annotationQueueId" = "j0"."id"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "j0"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "j0"."projectId");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_annotation_queue_scores";
@@ -289,7 +289,7 @@ SELECT
   "m"."annotationScoreId" AS "AnnotationScoreId"
 FROM "public"."AnnotationQueueScores" AS "m"
 JOIN "public"."AnnotationQueue" AS "j0" ON "m"."annotationQueueId" = "j0"."id"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "j0"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "j0"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_annotation_queue_scores" TO "lwql_scoped_reader";
     END IF;
@@ -313,7 +313,7 @@ SELECT
   "m"."createdAt" AS "CreatedAt",
   "m"."updatedAt" AS "UpdatedAt"
 FROM "public"."AnnotationQueue" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_annotation_queues";
@@ -327,7 +327,7 @@ SELECT
   "m"."createdAt" AS "CreatedAt",
   "m"."updatedAt" AS "UpdatedAt"
 FROM "public"."AnnotationQueue" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_annotation_queues" TO "lwql_scoped_reader";
     END IF;
@@ -356,7 +356,7 @@ SELECT
   "m"."defaultValue" AS "DefaultValue",
   "m"."global" AS "Global"
 FROM "public"."AnnotationScore" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_annotation_scores";
@@ -375,7 +375,7 @@ SELECT
   "m"."defaultValue" AS "DefaultValue",
   "m"."global" AS "Global"
 FROM "public"."AnnotationScore" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_annotation_scores" TO "lwql_scoped_reader";
     END IF;
@@ -405,7 +405,7 @@ SELECT
   "m"."anchorId" AS "AnchorId",
   "m"."anchorPath" AS "AnchorPath"
 FROM "public"."Annotation" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_annotations";
@@ -425,7 +425,7 @@ SELECT
   "m"."anchorId" AS "AnchorId",
   "m"."anchorPath" AS "AnchorPath"
 FROM "public"."Annotation" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_annotations" TO "lwql_scoped_reader";
     END IF;
@@ -460,7 +460,7 @@ SELECT
 FROM "public"."AnomalyAlert" AS "m"
 JOIN "public"."Team" AS "t" ON "m"."organizationId" = "t"."organizationId"
 JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_anomaly_alerts";
@@ -485,7 +485,7 @@ SELECT
 FROM "public"."AnomalyAlert" AS "m"
 JOIN "public"."Team" AS "t" ON "m"."organizationId" = "t"."organizationId"
 JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_anomaly_alerts" TO "lwql_scoped_reader";
     END IF;
@@ -518,7 +518,7 @@ SELECT
 FROM "public"."AnomalyRule" AS "m"
 JOIN "public"."Team" AS "t" ON "m"."organizationId" = "t"."organizationId"
 JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_anomaly_rules";
@@ -541,7 +541,7 @@ SELECT
 FROM "public"."AnomalyRule" AS "m"
 JOIN "public"."Team" AS "t" ON "m"."organizationId" = "t"."organizationId"
 JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_anomaly_rules" TO "lwql_scoped_reader";
     END IF;
@@ -573,7 +573,7 @@ SELECT
   "m"."createdAt" AS "CreatedAt",
   "m"."updatedAt" AS "UpdatedAt"
 FROM "public"."BatchEvaluation" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_batch_evaluations";
@@ -595,7 +595,7 @@ SELECT
   "m"."createdAt" AS "CreatedAt",
   "m"."updatedAt" AS "UpdatedAt"
 FROM "public"."BatchEvaluation" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_batch_evaluations" TO "lwql_scoped_reader";
     END IF;
@@ -623,7 +623,7 @@ SELECT
   "m"."updatedAt" AS "UpdatedAt",
   "m"."extraInfo" AS "ExtraInfo"
 FROM "public"."Cost" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_costs";
@@ -641,7 +641,7 @@ SELECT
   "m"."updatedAt" AS "UpdatedAt",
   "m"."extraInfo" AS "ExtraInfo"
 FROM "public"."Cost" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_costs" TO "lwql_scoped_reader";
     END IF;
@@ -677,7 +677,7 @@ WHERE (("m"."kind" <> 'dashboard_srcdoc') AND ("m"."dashboardId" IS NULL OR NOT 
     AND "d"."projectId" = "m"."projectId"
     AND "d"."scope" = 'PRIVATE'
 )))
-AND EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+AND EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_custom_graphs";
@@ -703,7 +703,7 @@ WHERE (("m"."kind" <> 'dashboard_srcdoc') AND ("m"."dashboardId" IS NULL OR NOT 
     AND "d"."projectId" = "m"."projectId"
     AND "d"."scope" = 'PRIVATE'
 )))
-AND EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+AND EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_custom_graphs" TO "lwql_scoped_reader";
     END IF;
@@ -729,7 +729,7 @@ SELECT
   "m"."createdAt" AS "CreatedAt",
   "m"."updatedAt" AS "UpdatedAt"
 FROM "public"."CustomLLMModelCost" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_custom_llm_model_costs";
@@ -745,7 +745,7 @@ SELECT
   "m"."createdAt" AS "CreatedAt",
   "m"."updatedAt" AS "UpdatedAt"
 FROM "public"."CustomLLMModelCost" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_custom_llm_model_costs" TO "lwql_scoped_reader";
     END IF;
@@ -779,7 +779,7 @@ WHERE ("m"."dashboardId" IS NULL OR NOT EXISTS (
     AND "d"."projectId" = "m"."projectId"
     AND "d"."scope" = 'PRIVATE'
 ))
-AND EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+AND EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_dashboard_widgets";
@@ -803,7 +803,7 @@ WHERE ("m"."dashboardId" IS NULL OR NOT EXISTS (
     AND "d"."projectId" = "m"."projectId"
     AND "d"."scope" = 'PRIVATE'
 ))
-AND EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+AND EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_dashboard_widgets" TO "lwql_scoped_reader";
     END IF;
@@ -838,7 +838,7 @@ WHERE (("m"."scope" <> 'PRIVATE') AND (NOT EXISTS (
     AND "g"."projectId" = "m"."projectId"
     AND "g"."kind" <> 'dashboard_srcdoc'
 )))
-AND EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+AND EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_dashboards";
@@ -863,7 +863,7 @@ WHERE (("m"."scope" <> 'PRIVATE') AND (NOT EXISTS (
     AND "g"."projectId" = "m"."projectId"
     AND "g"."kind" <> 'dashboard_srcdoc'
 )))
-AND EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+AND EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_dashboards" TO "lwql_scoped_reader";
     END IF;
@@ -889,7 +889,7 @@ SELECT
   "m"."updatedAt" AS "UpdatedAt"
 FROM "public"."DashboardsV2" AS "m"
 WHERE ("m"."scope" <> 'PRIVATE')
-AND EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+AND EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_dashboards_v2";
@@ -905,7 +905,7 @@ SELECT
   "m"."updatedAt" AS "UpdatedAt"
 FROM "public"."DashboardsV2" AS "m"
 WHERE ("m"."scope" <> 'PRIVATE')
-AND EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+AND EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_dashboards_v2" TO "lwql_scoped_reader";
     END IF;
@@ -932,7 +932,7 @@ SELECT
 FROM "public"."DataPrivacyPolicy" AS "m"
 JOIN "public"."Team" AS "t" ON "m"."organizationId" = "t"."organizationId"
 JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_data_privacy_policies";
@@ -949,7 +949,7 @@ SELECT
 FROM "public"."DataPrivacyPolicy" AS "m"
 JOIN "public"."Team" AS "t" ON "m"."organizationId" = "t"."organizationId"
 JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_data_privacy_policies" TO "lwql_scoped_reader";
     END IF;
@@ -972,7 +972,7 @@ SELECT
   "m"."createdAt" AS "CreatedAt",
   "m"."updatedAt" AS "UpdatedAt"
 FROM "public"."DatasetRecord" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_dataset_records";
@@ -985,7 +985,7 @@ SELECT
   "m"."createdAt" AS "CreatedAt",
   "m"."updatedAt" AS "UpdatedAt"
 FROM "public"."DatasetRecord" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_dataset_records" TO "lwql_scoped_reader";
     END IF;
@@ -1022,7 +1022,7 @@ SELECT
   "m"."chunkCount" AS "ChunkCount",
   "m"."chunkOffsets" AS "ChunkOffsets"
 FROM "public"."Dataset" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_datasets";
@@ -1049,7 +1049,7 @@ SELECT
   "m"."chunkCount" AS "ChunkCount",
   "m"."chunkOffsets" AS "ChunkOffsets"
 FROM "public"."Dataset" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_datasets" TO "lwql_scoped_reader";
     END IF;
@@ -1075,7 +1075,7 @@ SELECT
 FROM "public"."DepartmentMembershipHistory" AS "m"
 JOIN "public"."Team" AS "t" ON "m"."organizationId" = "t"."organizationId"
 JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_department_membership_histories";
@@ -1091,7 +1091,7 @@ SELECT
 FROM "public"."DepartmentMembershipHistory" AS "m"
 JOIN "public"."Team" AS "t" ON "m"."organizationId" = "t"."organizationId"
 JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_department_membership_histories" TO "lwql_scoped_reader";
     END IF;
@@ -1116,7 +1116,7 @@ SELECT
 FROM "public"."Department" AS "m"
 JOIN "public"."Team" AS "t" ON "m"."organizationId" = "t"."organizationId"
 JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_departments";
@@ -1131,7 +1131,7 @@ SELECT
 FROM "public"."Department" AS "m"
 JOIN "public"."Team" AS "t" ON "m"."organizationId" = "t"."organizationId"
 JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_departments" TO "lwql_scoped_reader";
     END IF;
@@ -1160,7 +1160,7 @@ SELECT
 FROM "public"."DiscoveredAgent" AS "m"
 JOIN "public"."Team" AS "t" ON "m"."organizationId" = "t"."organizationId"
 JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_discovered_agents";
@@ -1179,7 +1179,7 @@ SELECT
 FROM "public"."DiscoveredAgent" AS "m"
 JOIN "public"."Team" AS "t" ON "m"."organizationId" = "t"."organizationId"
 JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_discovered_agents" TO "lwql_scoped_reader";
     END IF;
@@ -1212,7 +1212,7 @@ SELECT
 FROM "public"."DiscoveredPerson" AS "m"
 JOIN "public"."Team" AS "t" ON "m"."organizationId" = "t"."organizationId"
 JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_discovered_persons";
@@ -1235,7 +1235,7 @@ SELECT
 FROM "public"."DiscoveredPerson" AS "m"
 JOIN "public"."Team" AS "t" ON "m"."organizationId" = "t"."organizationId"
 JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_discovered_persons" TO "lwql_scoped_reader";
     END IF;
@@ -1257,7 +1257,7 @@ SELECT
   "m"."reason" AS "Reason",
   "m"."createdAt" AS "CreatedAt"
 FROM "public"."EmailSuppression" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_email_suppressions";
@@ -1269,7 +1269,7 @@ SELECT
   "m"."reason" AS "Reason",
   "m"."createdAt" AS "CreatedAt"
 FROM "public"."EmailSuppression" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_email_suppressions" TO "lwql_scoped_reader";
     END IF;
@@ -1292,7 +1292,7 @@ SELECT
 FROM "public"."ErasedIdentifierSuppression" AS "m"
 JOIN "public"."Team" AS "t" ON "m"."organizationId" = "t"."organizationId"
 JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_erased_identifier_suppressions";
@@ -1305,7 +1305,7 @@ SELECT
 FROM "public"."ErasedIdentifierSuppression" AS "m"
 JOIN "public"."Team" AS "t" ON "m"."organizationId" = "t"."organizationId"
 JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_erased_identifier_suppressions" TO "lwql_scoped_reader";
     END IF;
@@ -1337,7 +1337,7 @@ SELECT
   "m"."createdAt" AS "CreatedAt",
   "m"."updatedAt" AS "UpdatedAt"
 FROM "public"."Evaluator" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_evaluators";
@@ -1359,7 +1359,7 @@ SELECT
   "m"."createdAt" AS "CreatedAt",
   "m"."updatedAt" AS "UpdatedAt"
 FROM "public"."Evaluator" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_evaluators" TO "lwql_scoped_reader";
     END IF;
@@ -1390,7 +1390,7 @@ SELECT
   "m"."createdAt" AS "CreatedAt",
   "m"."updatedAt" AS "UpdatedAt"
 FROM "public"."ExperimentVersion" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_experiment_versions";
@@ -1411,7 +1411,7 @@ SELECT
   "m"."createdAt" AS "CreatedAt",
   "m"."updatedAt" AS "UpdatedAt"
 FROM "public"."ExperimentVersion" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_experiment_versions" TO "lwql_scoped_reader";
     END IF;
@@ -1439,7 +1439,7 @@ SELECT
   "m"."workbenchState" AS "WorkbenchState",
   "m"."workbenchVersion" AS "WorkbenchVersion"
 FROM "public"."Experiment" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_experiments";
@@ -1457,7 +1457,7 @@ SELECT
   "m"."workbenchState" AS "WorkbenchState",
   "m"."workbenchVersion" AS "WorkbenchVersion"
 FROM "public"."Experiment" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_experiments" TO "lwql_scoped_reader";
     END IF;
@@ -1483,7 +1483,7 @@ SELECT
 FROM "public"."GatewayBudgetBucketBoundary" AS "m"
 JOIN "public"."Team" AS "t" ON "m"."organizationId" = "t"."organizationId"
 JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_gateway_budget_bucket_boundaries";
@@ -1499,7 +1499,7 @@ SELECT
 FROM "public"."GatewayBudgetBucketBoundary" AS "m"
 JOIN "public"."Team" AS "t" ON "m"."organizationId" = "t"."organizationId"
 JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_gateway_budget_bucket_boundaries" TO "lwql_scoped_reader";
     END IF;
@@ -1534,7 +1534,7 @@ FROM "public"."GatewayBudgetLedger" AS "m"
 JOIN "public"."GatewayBudget" AS "j0" ON "m"."budgetId" = "j0"."id"
 JOIN "public"."Team" AS "t" ON "j0"."organizationId" = "t"."organizationId"
 JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_gateway_budget_ledgers";
@@ -1559,7 +1559,7 @@ FROM "public"."GatewayBudgetLedger" AS "m"
 JOIN "public"."GatewayBudget" AS "j0" ON "m"."budgetId" = "j0"."id"
 JOIN "public"."Team" AS "t" ON "j0"."organizationId" = "t"."organizationId"
 JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_gateway_budget_ledgers" TO "lwql_scoped_reader";
     END IF;
@@ -1600,7 +1600,7 @@ SELECT
 FROM "public"."GatewayBudget" AS "m"
 JOIN "public"."Team" AS "t" ON "m"."organizationId" = "t"."organizationId"
 JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_gateway_budgets";
@@ -1631,7 +1631,7 @@ SELECT
 FROM "public"."GatewayBudget" AS "m"
 JOIN "public"."Team" AS "t" ON "m"."organizationId" = "t"."organizationId"
 JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_gateway_budgets" TO "lwql_scoped_reader";
     END IF;
@@ -1663,7 +1663,7 @@ SELECT
 FROM "public"."GatewayCacheRule" AS "m"
 JOIN "public"."Team" AS "t" ON "m"."organizationId" = "t"."organizationId"
 JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_gateway_cache_rules";
@@ -1685,7 +1685,7 @@ SELECT
 FROM "public"."GatewayCacheRule" AS "m"
 JOIN "public"."Team" AS "t" ON "m"."organizationId" = "t"."organizationId"
 JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_gateway_cache_rules" TO "lwql_scoped_reader";
     END IF;
@@ -1711,7 +1711,7 @@ SELECT
   "m"."payload" AS "Payload",
   "m"."createdAt" AS "CreatedAt"
 FROM "public"."GatewayChangeEvent" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_gateway_change_events";
@@ -1727,7 +1727,7 @@ SELECT
   "m"."payload" AS "Payload",
   "m"."createdAt" AS "CreatedAt"
 FROM "public"."GatewayChangeEvent" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_gateway_change_events" TO "lwql_scoped_reader";
     END IF;
@@ -1756,7 +1756,7 @@ SELECT
   "m"."createdById" AS "CreatedById",
   "m"."updatedById" AS "UpdatedById"
 FROM "public"."GatewayGuardrail" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_gateway_guardrails";
@@ -1775,7 +1775,7 @@ SELECT
   "m"."createdById" AS "CreatedById",
   "m"."updatedById" AS "UpdatedById"
 FROM "public"."GatewayGuardrail" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_gateway_guardrails" TO "lwql_scoped_reader";
     END IF;
@@ -1816,7 +1816,7 @@ SELECT
   "m"."createdAt" AS "CreatedAt",
   "m"."updatedAt" AS "UpdatedAt"
 FROM "public"."GatewayRealtimeSession" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_gateway_realtime_sessions";
@@ -1847,7 +1847,7 @@ SELECT
   "m"."createdAt" AS "CreatedAt",
   "m"."updatedAt" AS "UpdatedAt"
 FROM "public"."GatewayRealtimeSession" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_gateway_realtime_sessions" TO "lwql_scoped_reader";
     END IF;
@@ -1879,7 +1879,7 @@ SELECT
 FROM "public"."GithubBranchPullRequestCheck" AS "m"
 JOIN "public"."Team" AS "t" ON "m"."organizationId" = "t"."organizationId"
 JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_github_branch_pull_request_checks";
@@ -1901,7 +1901,7 @@ SELECT
 FROM "public"."GithubBranchPullRequestCheck" AS "m"
 JOIN "public"."Team" AS "t" ON "m"."organizationId" = "t"."organizationId"
 JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_github_branch_pull_request_checks" TO "lwql_scoped_reader";
     END IF;
@@ -1930,7 +1930,7 @@ SELECT
 FROM "public"."GithubInstallation" AS "m"
 JOIN "public"."Team" AS "t" ON "m"."organizationId" = "t"."organizationId"
 JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_github_installations";
@@ -1949,7 +1949,7 @@ SELECT
 FROM "public"."GithubInstallation" AS "m"
 JOIN "public"."Team" AS "t" ON "m"."organizationId" = "t"."organizationId"
 JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_github_installations" TO "lwql_scoped_reader";
     END IF;
@@ -1986,7 +1986,7 @@ SELECT
 FROM "public"."GithubPullRequest" AS "m"
 JOIN "public"."Team" AS "t" ON "m"."organizationId" = "t"."organizationId"
 JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_github_pull_requests";
@@ -2013,7 +2013,7 @@ SELECT
 FROM "public"."GithubPullRequest" AS "m"
 JOIN "public"."Team" AS "t" ON "m"."organizationId" = "t"."organizationId"
 JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_github_pull_requests" TO "lwql_scoped_reader";
     END IF;
@@ -2036,7 +2036,7 @@ SELECT
 FROM "public"."GovernanceTenantHistory" AS "m"
 JOIN "public"."Team" AS "t" ON "m"."organizationId" = "t"."organizationId"
 JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_governance_tenant_histories";
@@ -2049,7 +2049,7 @@ SELECT
 FROM "public"."GovernanceTenantHistory" AS "m"
 JOIN "public"."Team" AS "t" ON "m"."organizationId" = "t"."organizationId"
 JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_governance_tenant_histories" TO "lwql_scoped_reader";
     END IF;
@@ -2074,7 +2074,7 @@ SELECT
 FROM "public"."IdentityMatchSuggestion" AS "m"
 JOIN "public"."Team" AS "t" ON "m"."organizationId" = "t"."organizationId"
 JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_identity_match_suggestions";
@@ -2089,7 +2089,7 @@ SELECT
 FROM "public"."IdentityMatchSuggestion" AS "m"
 JOIN "public"."Team" AS "t" ON "m"."organizationId" = "t"."organizationId"
 JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_identity_match_suggestions" TO "lwql_scoped_reader";
     END IF;
@@ -2116,7 +2116,7 @@ SELECT
 FROM "public"."IdentityMatch" AS "m"
 JOIN "public"."Team" AS "t" ON "m"."organizationId" = "t"."organizationId"
 JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_identity_matches";
@@ -2133,7 +2133,7 @@ SELECT
 FROM "public"."IdentityMatch" AS "m"
 JOIN "public"."Team" AS "t" ON "m"."organizationId" = "t"."organizationId"
 JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_identity_matches" TO "lwql_scoped_reader";
     END IF;
@@ -2183,7 +2183,7 @@ SELECT
   "m"."lastEventId" AS "LastEventId",
   "m"."projectionVersion" AS "ProjectionVersion"
 FROM "public"."IngestionPullRunProjection" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_ingestion_pull_run_projections";
@@ -2223,7 +2223,7 @@ SELECT
   "m"."lastEventId" AS "LastEventId",
   "m"."projectionVersion" AS "ProjectionVersion"
 FROM "public"."IngestionPullRunProjection" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_ingestion_pull_run_projections" TO "lwql_scoped_reader";
     END IF;
@@ -2262,7 +2262,7 @@ SELECT
   "m"."createdById" AS "CreatedById"
 FROM "public"."IngestionSource" AS "m"
 JOIN "public"."Project" AS "p" ON "m"."teamId" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_ingestion_sources";
@@ -2291,7 +2291,7 @@ SELECT
   "m"."createdById" AS "CreatedById"
 FROM "public"."IngestionSource" AS "m"
 JOIN "public"."Project" AS "p" ON "m"."teamId" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_ingestion_sources" TO "lwql_scoped_reader";
     END IF;
@@ -2325,7 +2325,7 @@ SELECT
 FROM "public"."IngestionTemplate" AS "m"
 JOIN "public"."Team" AS "t" ON "m"."organizationId" = "t"."organizationId"
 JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_ingestion_templates";
@@ -2349,7 +2349,7 @@ SELECT
 FROM "public"."IngestionTemplate" AS "m"
 JOIN "public"."Team" AS "t" ON "m"."organizationId" = "t"."organizationId"
 JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_ingestion_templates" TO "lwql_scoped_reader";
     END IF;
@@ -2384,7 +2384,7 @@ WHERE (EXISTS (
     AND "c"."isShared" = true
     AND "c"."visibility" IS DISTINCT FROM 'team'
 ))
-AND EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+AND EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_langy_active_turns";
@@ -2409,7 +2409,7 @@ WHERE (EXISTS (
     AND "c"."isShared" = true
     AND "c"."visibility" IS DISTINCT FROM 'team'
 ))
-AND EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+AND EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_langy_active_turns" TO "lwql_scoped_reader";
     END IF;
@@ -2454,7 +2454,7 @@ SELECT
   "m"."projectionVersion" AS "ProjectionVersion"
 FROM "public"."LangyConversationProjection" AS "m"
 WHERE ("m"."isShared" = true AND "m"."visibility" IS DISTINCT FROM 'team')
-AND EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+AND EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_langy_conversation_projections";
@@ -2489,7 +2489,7 @@ SELECT
   "m"."projectionVersion" AS "ProjectionVersion"
 FROM "public"."LangyConversationProjection" AS "m"
 WHERE ("m"."isShared" = true AND "m"."visibility" IS DISTINCT FROM 'team')
-AND EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+AND EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_langy_conversation_projections" TO "lwql_scoped_reader";
     END IF;
@@ -2531,7 +2531,7 @@ WHERE (EXISTS (
     AND "c"."isShared" = true
     AND "c"."visibility" IS DISTINCT FROM 'team'
 ))
-AND EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+AND EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_langy_conversation_turn_projections";
@@ -2563,7 +2563,7 @@ WHERE (EXISTS (
     AND "c"."isShared" = true
     AND "c"."visibility" IS DISTINCT FROM 'team'
 ))
-AND EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+AND EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_langy_conversation_turn_projections" TO "lwql_scoped_reader";
     END IF;
@@ -2598,7 +2598,7 @@ WHERE (EXISTS (
     AND "c"."isShared" = true
     AND "c"."visibility" IS DISTINCT FROM 'team'
 ))
-AND EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+AND EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_langy_message_projections";
@@ -2623,7 +2623,7 @@ WHERE (EXISTS (
     AND "c"."isShared" = true
     AND "c"."visibility" IS DISTINCT FROM 'team'
 ))
-AND EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+AND EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_langy_message_projections" TO "lwql_scoped_reader";
     END IF;
@@ -2658,7 +2658,7 @@ WHERE (EXISTS (
     AND "c"."isShared" = true
     AND "c"."visibility" IS DISTINCT FROM 'team'
 ))
-AND EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+AND EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_langy_turn_requests";
@@ -2683,7 +2683,7 @@ WHERE (EXISTS (
     AND "c"."isShared" = true
     AND "c"."visibility" IS DISTINCT FROM 'team'
 ))
-AND EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+AND EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_langy_turn_requests" TO "lwql_scoped_reader";
     END IF;
@@ -2709,7 +2709,7 @@ FROM "public"."ModelDefaultConfigScope" AS "m"
 JOIN "public"."ModelDefaultConfig" AS "j0" ON "m"."configId" = "j0"."id"
 JOIN "public"."Team" AS "t" ON "j0"."organizationId" = "t"."organizationId"
 JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_model_default_config_scopes";
@@ -2725,7 +2725,7 @@ FROM "public"."ModelDefaultConfigScope" AS "m"
 JOIN "public"."ModelDefaultConfig" AS "j0" ON "m"."configId" = "j0"."id"
 JOIN "public"."Team" AS "t" ON "j0"."organizationId" = "t"."organizationId"
 JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_model_default_config_scopes" TO "lwql_scoped_reader";
     END IF;
@@ -2750,7 +2750,7 @@ SELECT
 FROM "public"."ModelDefaultConfig" AS "m"
 JOIN "public"."Team" AS "t" ON "m"."organizationId" = "t"."organizationId"
 JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_model_default_configs";
@@ -2765,7 +2765,7 @@ SELECT
 FROM "public"."ModelDefaultConfig" AS "m"
 JOIN "public"."Team" AS "t" ON "m"."organizationId" = "t"."organizationId"
 JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_model_default_configs" TO "lwql_scoped_reader";
     END IF;
@@ -2791,7 +2791,7 @@ FROM "public"."ModelProviderScope" AS "m"
 JOIN "public"."ModelProvider" AS "j0" ON "m"."modelProviderId" = "j0"."id"
 JOIN "public"."Team" AS "t" ON "j0"."organizationId" = "t"."organizationId"
 JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_model_provider_scopes";
@@ -2807,7 +2807,7 @@ FROM "public"."ModelProviderScope" AS "m"
 JOIN "public"."ModelProvider" AS "j0" ON "m"."modelProviderId" = "j0"."id"
 JOIN "public"."Team" AS "t" ON "j0"."organizationId" = "t"."organizationId"
 JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_model_provider_scopes" TO "lwql_scoped_reader";
     END IF;
@@ -2848,7 +2848,7 @@ SELECT
 FROM "public"."ModelProvider" AS "m"
 JOIN "public"."Team" AS "t" ON "m"."organizationId" = "t"."organizationId"
 JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_model_providers";
@@ -2879,7 +2879,7 @@ SELECT
 FROM "public"."ModelProvider" AS "m"
 JOIN "public"."Team" AS "t" ON "m"."organizationId" = "t"."organizationId"
 JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_model_providers" TO "lwql_scoped_reader";
     END IF;
@@ -2918,7 +2918,7 @@ SELECT
   "m"."createdById" AS "CreatedById",
   "m"."updatedById" AS "UpdatedById"
 FROM "public"."Monitor" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_monitors";
@@ -2947,7 +2947,7 @@ SELECT
   "m"."createdById" AS "CreatedById",
   "m"."updatedById" AS "UpdatedById"
 FROM "public"."Monitor" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_monitors" TO "lwql_scoped_reader";
     END IF;
@@ -2971,7 +2971,7 @@ SELECT
   "m"."updatedAt" AS "UpdatedAt",
   "m"."sentAt" AS "SentAt"
 FROM "public"."Notification" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_notifications";
@@ -2985,7 +2985,7 @@ SELECT
   "m"."updatedAt" AS "UpdatedAt",
   "m"."sentAt" AS "SentAt"
 FROM "public"."Notification" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_notifications" TO "lwql_scoped_reader";
     END IF;
@@ -3009,7 +3009,7 @@ SELECT
   "m"."reason" AS "Reason",
   "m"."createdAt" AS "CreatedAt"
 FROM "public"."PinnedTrace" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_pinned_traces";
@@ -3023,7 +3023,7 @@ SELECT
   "m"."reason" AS "Reason",
   "m"."createdAt" AS "CreatedAt"
 FROM "public"."PinnedTrace" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_pinned_traces" TO "lwql_scoped_reader";
     END IF;
@@ -3045,7 +3045,7 @@ SELECT
   "m"."sourceEventId" AS "SourceEventId",
   "m"."consumedAt" AS "ConsumedAt"
 FROM "public"."ProcessManagerInbox" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_process_manager_inboxes";
@@ -3057,7 +3057,7 @@ SELECT
   "m"."sourceEventId" AS "SourceEventId",
   "m"."consumedAt" AS "ConsumedAt"
 FROM "public"."ProcessManagerInbox" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_process_manager_inboxes" TO "lwql_scoped_reader";
     END IF;
@@ -3082,7 +3082,7 @@ SELECT
   "m"."nextWakeAt" AS "NextWakeAt",
   "m"."updatedAt" AS "UpdatedAt"
 FROM "public"."ProcessManagerInstance" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_process_manager_instances";
@@ -3097,7 +3097,7 @@ SELECT
   "m"."nextWakeAt" AS "NextWakeAt",
   "m"."updatedAt" AS "UpdatedAt"
 FROM "public"."ProcessManagerInstance" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_process_manager_instances" TO "lwql_scoped_reader";
     END IF;
@@ -3123,7 +3123,7 @@ SELECT
   "m"."errorMessage" AS "ErrorMessage",
   "m"."retryAfterMs" AS "RetryAfterMs"
 FROM "public"."ProcessManagerOutboxAttempt" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_process_manager_outbox_attempts";
@@ -3139,7 +3139,7 @@ SELECT
   "m"."errorMessage" AS "ErrorMessage",
   "m"."retryAfterMs" AS "RetryAfterMs"
 FROM "public"."ProcessManagerOutboxAttempt" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_process_manager_outbox_attempts" TO "lwql_scoped_reader";
     END IF;
@@ -3171,7 +3171,7 @@ SELECT
   "m"."createdAt" AS "CreatedAt",
   "m"."updatedAt" AS "UpdatedAt"
 FROM "public"."ProcessManagerOutbox" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_process_manager_outboxes";
@@ -3193,7 +3193,7 @@ SELECT
   "m"."createdAt" AS "CreatedAt",
   "m"."updatedAt" AS "UpdatedAt"
 FROM "public"."ProcessManagerOutbox" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_process_manager_outboxes" TO "lwql_scoped_reader";
     END IF;
@@ -3234,7 +3234,7 @@ SELECT
   "m"."lastCodingAgentSessionAt" AS "LastCodingAgentSessionAt",
   "m"."lastCodingAgentPullRequestAt" AS "LastCodingAgentPullRequestAt"
 FROM "public"."Project" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."id");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_projects";
@@ -3265,7 +3265,7 @@ SELECT
   "m"."lastCodingAgentSessionAt" AS "LastCodingAgentSessionAt",
   "m"."lastCodingAgentPullRequestAt" AS "LastCodingAgentPullRequestAt"
 FROM "public"."Project" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."id");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_projects" TO "lwql_scoped_reader";
     END IF;
@@ -3291,7 +3291,7 @@ SELECT
   "m"."createdById" AS "CreatedById",
   "m"."updatedById" AS "UpdatedById"
 FROM "public"."PromptTagAssignment" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_prompt_tag_assignments";
@@ -3307,7 +3307,7 @@ SELECT
   "m"."createdById" AS "CreatedById",
   "m"."updatedById" AS "UpdatedById"
 FROM "public"."PromptTagAssignment" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_prompt_tag_assignments" TO "lwql_scoped_reader";
     END IF;
@@ -3333,7 +3333,7 @@ SELECT
 FROM "public"."PromptTag" AS "m"
 JOIN "public"."Team" AS "t" ON "m"."organizationId" = "t"."organizationId"
 JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_prompt_tags";
@@ -3349,7 +3349,7 @@ SELECT
 FROM "public"."PromptTag" AS "m"
 JOIN "public"."Team" AS "t" ON "m"."organizationId" = "t"."organizationId"
 JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_prompt_tags" TO "lwql_scoped_reader";
     END IF;
@@ -3376,7 +3376,7 @@ SELECT
   "m"."runtimeParameters" AS "RuntimeParameters",
   "m"."createdAt" AS "CreatedAt"
 FROM "public"."LlmPromptConfigVersion" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_prompt_versions";
@@ -3393,7 +3393,7 @@ SELECT
   "m"."runtimeParameters" AS "RuntimeParameters",
   "m"."createdAt" AS "CreatedAt"
 FROM "public"."LlmPromptConfigVersion" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_prompt_versions" TO "lwql_scoped_reader";
     END IF;
@@ -3420,7 +3420,7 @@ SELECT
   "m"."scope" AS "Scope",
   "m"."copiedFromPromptId" AS "CopiedFromPromptId"
 FROM "public"."LlmPromptConfig" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_prompts";
@@ -3437,7 +3437,7 @@ SELECT
   "m"."scope" AS "Scope",
   "m"."copiedFromPromptId" AS "CopiedFromPromptId"
 FROM "public"."LlmPromptConfig" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_prompts" TO "lwql_scoped_reader";
     END IF;
@@ -3464,7 +3464,7 @@ SELECT
 FROM "public"."RetentionPolicy" AS "m"
 JOIN "public"."Team" AS "t" ON "m"."organizationId" = "t"."organizationId"
 JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_retention_policies";
@@ -3481,7 +3481,7 @@ SELECT
 FROM "public"."RetentionPolicy" AS "m"
 JOIN "public"."Team" AS "t" ON "m"."organizationId" = "t"."organizationId"
 JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_retention_policies" TO "lwql_scoped_reader";
     END IF;
@@ -3513,7 +3513,7 @@ SELECT
 FROM "public"."RoutingPolicy" AS "m"
 JOIN "public"."Team" AS "t" ON "m"."organizationId" = "t"."organizationId"
 JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_routing_policies";
@@ -3535,7 +3535,7 @@ SELECT
 FROM "public"."RoutingPolicy" AS "m"
 JOIN "public"."Team" AS "t" ON "m"."organizationId" = "t"."organizationId"
 JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_routing_policies" TO "lwql_scoped_reader";
     END IF;
@@ -3561,7 +3561,7 @@ FROM "public"."RoutingPolicyScope" AS "m"
 JOIN "public"."RoutingPolicy" AS "j0" ON "m"."routingPolicyId" = "j0"."id"
 JOIN "public"."Team" AS "t" ON "j0"."organizationId" = "t"."organizationId"
 JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_routing_policy_scopes";
@@ -3577,7 +3577,7 @@ FROM "public"."RoutingPolicyScope" AS "m"
 JOIN "public"."RoutingPolicy" AS "j0" ON "m"."routingPolicyId" = "j0"."id"
 JOIN "public"."Team" AS "t" ON "j0"."organizationId" = "t"."organizationId"
 JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_routing_policy_scopes" TO "lwql_scoped_reader";
     END IF;
@@ -3605,7 +3605,7 @@ SELECT
   "m"."createdAt" AS "CreatedAt",
   "m"."updatedAt" AS "UpdatedAt"
 FROM "public"."SavedView" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_saved_views";
@@ -3623,7 +3623,7 @@ SELECT
   "m"."createdAt" AS "CreatedAt",
   "m"."updatedAt" AS "UpdatedAt"
 FROM "public"."SavedView" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_saved_views" TO "lwql_scoped_reader";
     END IF;
@@ -3650,7 +3650,7 @@ SELECT
   "m"."schemaVersion" AS "SchemaVersion",
   "m"."createdAt" AS "CreatedAt"
 FROM "public"."ScenarioVersion" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_scenario_versions";
@@ -3667,7 +3667,7 @@ SELECT
   "m"."schemaVersion" AS "SchemaVersion",
   "m"."createdAt" AS "CreatedAt"
 FROM "public"."ScenarioVersion" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_scenario_versions" TO "lwql_scoped_reader";
     END IF;
@@ -3707,7 +3707,7 @@ SELECT
   "m"."createdAt" AS "CreatedAt",
   "m"."updatedAt" AS "UpdatedAt"
 FROM "public"."Scenario" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_scenarios";
@@ -3737,7 +3737,7 @@ SELECT
   "m"."createdAt" AS "CreatedAt",
   "m"."updatedAt" AS "UpdatedAt"
 FROM "public"."Scenario" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_scenarios" TO "lwql_scoped_reader";
     END IF;
@@ -3768,7 +3768,7 @@ SELECT
   "m"."createdAt" AS "CreatedAt",
   "m"."updatedAt" AS "UpdatedAt"
 FROM "public"."ScheduledJob" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_scheduled_jobs";
@@ -3789,7 +3789,7 @@ SELECT
   "m"."createdAt" AS "CreatedAt",
   "m"."updatedAt" AS "UpdatedAt"
 FROM "public"."ScheduledJob" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_scheduled_jobs" TO "lwql_scoped_reader";
     END IF;
@@ -3818,7 +3818,7 @@ SELECT
   "m"."createdAt" AS "CreatedAt",
   "m"."updatedAt" AS "UpdatedAt"
 FROM "public"."ShareLink" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_share_links";
@@ -3837,7 +3837,7 @@ SELECT
   "m"."createdAt" AS "CreatedAt",
   "m"."updatedAt" AS "UpdatedAt"
 FROM "public"."ShareLink" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_share_links" TO "lwql_scoped_reader";
     END IF;
@@ -3877,7 +3877,7 @@ SELECT
   "m"."createdAt" AS "CreatedAt",
   "m"."updatedAt" AS "UpdatedAt"
 FROM "public"."SimulationSuite" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_simulation_suites";
@@ -3907,7 +3907,7 @@ SELECT
   "m"."createdAt" AS "CreatedAt",
   "m"."updatedAt" AS "UpdatedAt"
 FROM "public"."SimulationSuite" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_simulation_suites" TO "lwql_scoped_reader";
     END IF;
@@ -3933,7 +3933,7 @@ SELECT
   "m"."lastEventId" AS "LastEventId",
   "m"."projectionVersion" AS "ProjectionVersion"
 FROM "public"."TopicClusteringRunHistoryProjection" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_topic_clustering_run_history_projections";
@@ -3949,7 +3949,7 @@ SELECT
   "m"."lastEventId" AS "LastEventId",
   "m"."projectionVersion" AS "ProjectionVersion"
 FROM "public"."TopicClusteringRunHistoryProjection" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_topic_clustering_run_history_projections" TO "lwql_scoped_reader";
     END IF;
@@ -3991,7 +3991,7 @@ SELECT
   "m"."lastEventId" AS "LastEventId",
   "m"."projectionVersion" AS "ProjectionVersion"
 FROM "public"."TopicClusteringRunProjection" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_topic_clustering_run_projections";
@@ -4023,7 +4023,7 @@ SELECT
   "m"."lastEventId" AS "LastEventId",
   "m"."projectionVersion" AS "ProjectionVersion"
 FROM "public"."TopicClusteringRunProjection" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_topic_clustering_run_projections" TO "lwql_scoped_reader";
     END IF;
@@ -4048,7 +4048,7 @@ SELECT
   "m"."lastEventId" AS "LastEventId",
   "m"."projectionVersion" AS "ProjectionVersion"
 FROM "public"."TopicModelProjection" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_topic_model_projections";
@@ -4063,7 +4063,7 @@ SELECT
   "m"."lastEventId" AS "LastEventId",
   "m"."projectionVersion" AS "ProjectionVersion"
 FROM "public"."TopicModelProjection" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_topic_model_projections" TO "lwql_scoped_reader";
     END IF;
@@ -4087,7 +4087,7 @@ SELECT
   "m"."createdAt" AS "CreatedAt",
   "m"."updatedAt" AS "UpdatedAt"
 FROM "public"."Topic" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_topics";
@@ -4101,7 +4101,7 @@ SELECT
   "m"."createdAt" AS "CreatedAt",
   "m"."updatedAt" AS "UpdatedAt"
 FROM "public"."Topic" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_topics" TO "lwql_scoped_reader";
     END IF;
@@ -4126,7 +4126,7 @@ SELECT
   "m"."createdAt" AS "CreatedAt",
   "m"."updatedAt" AS "UpdatedAt"
 FROM "public"."TraceEditOverlay" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_trace_edit_overlays";
@@ -4141,7 +4141,7 @@ SELECT
   "m"."createdAt" AS "CreatedAt",
   "m"."updatedAt" AS "UpdatedAt"
 FROM "public"."TraceEditOverlay" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_trace_edit_overlays" TO "lwql_scoped_reader";
     END IF;
@@ -4166,7 +4166,7 @@ SELECT
   "m"."createdAt" AS "CreatedAt",
   "m"."updatedAt" AS "UpdatedAt"
 FROM "public"."TriggerSent" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_trigger_sents";
@@ -4181,7 +4181,7 @@ SELECT
   "m"."createdAt" AS "CreatedAt",
   "m"."updatedAt" AS "UpdatedAt"
 FROM "public"."TriggerSent" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_trigger_sents" TO "lwql_scoped_reader";
     END IF;
@@ -4219,7 +4219,7 @@ SELECT
   "m"."traceDebounceMs" AS "TraceDebounceMs",
   "m"."customGraphId" AS "CustomGraphId"
 FROM "public"."Trigger" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_triggers";
@@ -4247,7 +4247,7 @@ SELECT
   "m"."traceDebounceMs" AS "TraceDebounceMs",
   "m"."customGraphId" AS "CustomGraphId"
 FROM "public"."Trigger" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_triggers" TO "lwql_scoped_reader";
     END IF;
@@ -4273,7 +4273,7 @@ FROM "public"."VirtualKeyScope" AS "m"
 JOIN "public"."VirtualKey" AS "j0" ON "m"."virtualKeyId" = "j0"."id"
 JOIN "public"."Team" AS "t" ON "j0"."organizationId" = "t"."organizationId"
 JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_virtual_key_scopes";
@@ -4289,7 +4289,7 @@ FROM "public"."VirtualKeyScope" AS "m"
 JOIN "public"."VirtualKey" AS "j0" ON "m"."virtualKeyId" = "j0"."id"
 JOIN "public"."Team" AS "t" ON "j0"."organizationId" = "t"."organizationId"
 JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_virtual_key_scopes" TO "lwql_scoped_reader";
     END IF;
@@ -4335,7 +4335,7 @@ SELECT
 FROM "public"."VirtualKey" AS "m"
 JOIN "public"."Team" AS "t" ON "m"."organizationId" = "t"."organizationId"
 JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_virtual_keys";
@@ -4371,7 +4371,7 @@ SELECT
 FROM "public"."VirtualKey" AS "m"
 JOIN "public"."Team" AS "t" ON "m"."organizationId" = "t"."organizationId"
 JOIN "public"."Project" AS "p" ON "t"."id" = "p"."teamId"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "p"."id");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_virtual_keys" TO "lwql_scoped_reader";
     END IF;
@@ -4404,7 +4404,7 @@ SELECT
   "m"."firedAt" AS "FiredAt",
   "m"."createdAt" AS "CreatedAt"
 FROM "public"."WebhookEndpointDelivery" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_webhook_endpoint_deliveries";
@@ -4427,7 +4427,7 @@ SELECT
   "m"."firedAt" AS "FiredAt",
   "m"."createdAt" AS "CreatedAt"
 FROM "public"."WebhookEndpointDelivery" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_webhook_endpoint_deliveries" TO "lwql_scoped_reader";
     END IF;
@@ -4455,7 +4455,7 @@ SELECT
   "m"."updatedAt" AS "UpdatedAt",
   "m"."dsl" AS "Dsl"
 FROM "public"."WorkflowVersion" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_workflow_versions";
@@ -4473,7 +4473,7 @@ SELECT
   "m"."updatedAt" AS "UpdatedAt",
   "m"."dsl" AS "Dsl"
 FROM "public"."WorkflowVersion" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_workflow_versions" TO "lwql_scoped_reader";
     END IF;
@@ -4505,7 +4505,7 @@ SELECT
   "m"."isComponent" AS "IsComponent",
   "m"."copiedFromWorkflowId" AS "CopiedFromWorkflowId"
 FROM "public"."Workflow" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "lwql_scoped"."lwql_workflows";
@@ -4527,7 +4527,7 @@ SELECT
   "m"."isComponent" AS "IsComponent",
   "m"."copiedFromWorkflowId" AS "CopiedFromWorkflowId"
 FROM "public"."Workflow" AS "m"
-WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN pg_roles lwql_g ON lwql_g.rolname = 'lwql_org_'::text || md5(lwql_t."organizationId") JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
+WHERE EXISTS (SELECT 1 FROM "public"."Project" lwql_p JOIN "public"."Team" lwql_t ON lwql_t.id = lwql_p."teamId" JOIN "public"."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" JOIN pg_roles lwql_g ON lwql_g.rolname IN ('lwql_org_'::text || md5(lwql_o.id), 'lwql_placement_'::text || md5(lwql_o."privateClickHouseLabel")) JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user WHERE lwql_p.id = "m"."projectId");
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'lwql_scoped_reader') THEN
       GRANT SELECT ON "lwql_scoped"."lwql_workflows" TO "lwql_scoped_reader";
     END IF;
