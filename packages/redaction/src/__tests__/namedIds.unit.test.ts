@@ -87,6 +87,8 @@ describe("findNamedIds", () => {
     '{"id":"0d3c8a51-6b7e-4f20-9a14-5e8f1b2c7d60","tool_call_id":"call_73091552"}',
     "passport number: 0d3c8a51-6b7e-4f20-9a14-5e8f1b2c7d60",
     "passport number: 2025-03-14",
+    "passport number: 14-Mar-2025",
+    "passport number: onlyLetters_here",
     "passport number: [PHONE_NUMBER]",
     "passport number: unknown",
   ])("finds nothing in %s", (text) => {
@@ -113,6 +115,11 @@ describe("findNamedIds", () => {
       "AT61 1904 3002 3457 3201",
       "DE89 3704 0044 0532 0130 00",
     ]);
+  });
+
+  /** @scenario "A number straight after the words that name it is hidden" */
+  it.each(["Ab1234567", "EMP_123456", "Emp-00412x"])("finds %s, which mixes its letters", (id) => {
+    expect(found(`passport number: ${id}, employee id: ${id}`)).toEqual([id, id]);
   });
 
   /** @scenario "A number straight after the words that name it is hidden" */

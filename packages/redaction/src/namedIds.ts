@@ -20,9 +20,10 @@ const NAMED_BANK_CODE = new RegExp(
 
 /** Capitals and digits, where a part after a space or a full stop holds a digit; or one word. */
 const ID_VALUE =
-  /(?:[A-Z\d](?:[A-Z\d]|[-/](?=[A-Z\d])|[. ](?=[A-Z\d]{0,12}\d)){4,23}|[a-z\d](?:[a-z\d]|[-_/](?=[a-z\d])){4,23})(?![-_/]?[\p{L}\d])/uy;
+  /(?:[A-Z\d](?:[A-Z\d]|[-/](?=[A-Z\d])|[. ](?=[A-Z\d]{0,12}\d)){4,23}|[A-Za-z\d](?:[A-Za-z\d]|[-_/](?=[A-Za-z\d])){4,23})(?![-_/]?[\p{L}\d])/uy;
 const BANK_CODE = /[A-Z]{6}[A-Z\d]{2}(?:[A-Z\d]{3})?(?![-_/]?[\p{L}\d])/uy;
-const DATE = /^(?:\d{4}[-/. ]\d{1,2}[-/. ]\d{1,2}|\d{1,2}[-/. ]\d{1,2}[-/. ]\d{2,4})$/;
+const DATE =
+  /^(?:\d{1,2}[-/. ]?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]{0,6}[-/. ]?\d{2,4}|\d{4}[-/. ]\d{1,2}[-/. ]\d{1,2}|\d{1,2}[-/. ]\d{1,2}[-/. ]\d{2,4})$/i;
 
 const PLATE_NAME = /plate|placa|targa|kenteken|kennzeichen|nummernschild|immatriculation/i;
 
