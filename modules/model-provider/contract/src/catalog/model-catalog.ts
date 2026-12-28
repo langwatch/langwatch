@@ -275,6 +275,7 @@ const SERVED_UNDER_ANOTHER_ID: Readonly<Record<string, string>> = {
   "mistralai/mistral-medium-3": "mistral-medium-2505",
   "mistralai/mistral-medium-3.1": "mistral-medium-2508",
   "mistralai/mistral-nemo": "open-mistral-nemo",
+  "mistralai/mistral-nemo:tee": "open-mistral-nemo",
   "mistralai/mistral-saba": "mistral-saba-2502",
   "mistralai/mistral-small-24b-instruct-2501": "mistral-small-2501",
   "mistralai/mistral-small-3.1-24b-instruct": "mistral-small-2503",

@@ -1,6 +1,6 @@
 {
   "updatedAt": "2026-12-28T02:13:49.429Z",
-  "modelCount": 659,
+  "modelCount": 664,
   "models": {
     "minimax/minimax-m4": {
       "id": "minimax/minimax-m4",
@@ -538,9 +538,9 @@
       "name": "Thinking Machines: Inkling 2 Mini",
       "provider": "thinkingmachines",
       "pricing": {
-        "inputCostPerToken": 2.475e-8,
-        "outputCostPerToken": 9.9e-8,
-        "inputCacheReadPerToken": 1.176e-8
+        "inputCostPerToken": 6e-8,
+        "outputCostPerToken": 2.4e-7,
+        "inputCacheReadPerToken": 1.2e-8
       },
       "contextLength": 1048576,
       "maxCompletionTokens": 65536,
@@ -1081,9 +1081,9 @@
       "name": "Tencent: Hy4 flash",
       "provider": "tencent",
       "pricing": {
-        "inputCostPerToken": 3.5e-8,
-        "outputCostPerToken": 1.405e-7,
-        "inputCacheReadPerToken": 1.5e-9
+        "inputCostPerToken": 7e-8,
+        "outputCostPerToken": 2.81e-7,
+        "inputCacheReadPerToken": 3e-9
       },
       "contextLength": 1048576,
       "maxCompletionTokens": 471859,
@@ -4941,9 +4941,9 @@
       "name": "DeepSeek: DeepSeek V4.1 Flash",
       "provider": "deepseek",
       "pricing": {
-        "inputCostPerToken": 5e-8,
-        "outputCostPerToken": 2.4e-7,
-        "inputCacheReadPerToken": 1.8e-8
+        "inputCostPerToken": 1.3e-7,
+        "outputCostPerToken": 5.9e-7,
+        "inputCacheReadPerToken": 2e-9
       },
       "contextLength": 1048576,
       "maxCompletionTokens": 943718,
@@ -6007,8 +6007,8 @@
       "name": "Z.ai: GLM 5.3",
       "provider": "z-ai",
       "pricing": {
-        "inputCostPerToken": 4.5e-7,
-        "outputCostPerToken": 0.000002,
+        "inputCostPerToken": 7.74e-8,
+        "outputCostPerToken": 0.000001554,
         "inputCacheReadPerToken": 7.65e-8
       },
       "contextLength": 1048576,
@@ -6495,9 +6495,9 @@
       "name": "NVIDIA: Nemotron 3.5 Lightning",
       "provider": "nvidia",
       "pricing": {
-        "inputCostPerToken": 5e-8,
-        "outputCostPerToken": 1.6e-7,
-        "inputCacheReadPerToken": 1e-8
+        "inputCostPerToken": 2.5e-8,
+        "outputCostPerToken": 1e-7,
+        "inputCacheReadPerToken": 5e-9
       },
       "contextLength": 262144,
       "maxCompletionTokens": 235929,
@@ -9687,11 +9687,9 @@
             "promptTokensAbove": 256000,
             "inputCostPerToken": 3.75e-7,
             "outputCostPerToken": 0.00000225,
-            "inputCacheWritePerToken": 4.6875e-7,
-            "inputCacheReadPerToken": 3.75e-8
+            "inputCacheWritePerToken": 4.6875e-7
           }
-        ],
-        "inputCacheReadPerToken": 3e-8
+        ]
       },
       "contextLength": 1000000,
       "maxCompletionTokens": 65536,
@@ -9736,11 +9734,9 @@
             "promptTokensAbove": 256000,
             "inputCostPerToken": 7.5e-7,
             "outputCostPerToken": 0.000003,
-            "inputCacheWritePerToken": 9.375e-7,
-            "inputCacheReadPerToken": 7.5e-8
+            "inputCacheWritePerToken": 9.375e-7
           }
-        ],
-        "inputCacheReadPerToken": 1.875e-8
+        ]
       },
       "contextLength": 1000000,
       "maxCompletionTokens": 65536,
@@ -10231,9 +10227,9 @@
       "name": "Z.ai: GLM 5.1",
       "provider": "z-ai",
       "pricing": {
-        "inputCostPerToken": 0.00000195,
-        "outputCostPerToken": 0.0000062,
-        "inputCacheReadPerToken": 3.12e-7
+        "inputCostPerToken": 0.00000125,
+        "outputCostPerToken": 0.000004,
+        "inputCacheReadPerToken": 2e-7
       },
       "contextLength": 204800,
       "maxCompletionTokens": 65535,
@@ -10275,9 +10271,9 @@
       "name": "Google: Gemma 4 26B A4B ",
       "provider": "gemini",
       "pricing": {
-        "inputCostPerToken": 5.625e-8,
-        "outputCostPerToken": 1.6875e-7,
-        "inputCacheReadPerToken": 2.8125e-8
+        "inputCostPerToken": 7.5e-8,
+        "outputCostPerToken": 2.25e-7,
+        "inputCacheReadPerToken": 3.75e-8
       },
       "contextLength": 262144,
       "maxCompletionTokens": 235929,
@@ -10321,9 +10317,8 @@
       "name": "Google: Gemma 4 31B",
       "provider": "gemini",
       "pricing": {
-        "inputCostPerToken": 6.9e-8,
-        "outputCostPerToken": 1.16e-7,
-        "inputCacheReadPerToken": 3.4e-8
+        "inputCostPerToken": 2e-7,
+        "outputCostPerToken": 4e-7
       },
       "contextLength": 262144,
       "maxCompletionTokens": 16384,
@@ -10376,11 +10371,9 @@
             "promptTokensAbove": 256000,
             "inputCostPerToken": 0.0000013,
             "outputCostPerToken": 0.0000039,
-            "inputCacheWritePerToken": 0.000001625,
-            "inputCacheReadPerToken": 1.3e-7
+            "inputCacheWritePerToken": 0.000001625
           }
-        ],
-        "inputCacheReadPerToken": 3.25e-8
+        ]
       },
       "contextLength": 1000000,
       "maxCompletionTokens": 65536,
@@ -11775,9 +11768,9 @@
       "name": "Qwen: Qwen3.5 397B A17B",
       "provider": "qwen",
       "pricing": {
-        "inputCostPerToken": 5e-7,
-        "outputCostPerToken": 0.0000036,
-        "inputCacheReadPerToken": 3e-7
+        "inputCostPerToken": 4.5e-7,
+        "outputCostPerToken": 0.000003,
+        "inputCacheReadPerToken": 2.2e-7
       },
       "contextLength": 262144,
       "maxCompletionTokens": 235929,
@@ -15720,7 +15713,7 @@
       "provider": "gemini",
       "pricing": {
         "inputCostPerToken": 8e-8,
-        "outputCostPerToken": 4.5e-7,
+        "outputCostPerToken": 1.6e-7,
         "inputCacheReadPerToken": 4e-8
       },
       "contextLength": 131072,
@@ -16719,8 +16712,8 @@
       "name": "Meta: Llama 3.1 8B Instruct",
       "provider": "meta-llama",
       "pricing": {
-        "inputCostPerToken": 2e-8,
-        "outputCostPerToken": 4e-8,
+        "inputCostPerToken": 5e-8,
+        "outputCostPerToken": 8e-8,
         "inputCacheReadPerToken": 2.5e-8
       },
       "contextLength": 131072,
@@ -18945,6 +18938,111 @@
       "supportsImageOutput": false,
       "supportsAudioOutput": false
     },
+    "doubleword/meta/muse-spark-open": {
+      "id": "doubleword/meta/muse-spark-open",
+      "name": "Doubleword: Muse Spark Open",
+      "provider": "doubleword",
+      "pricing": {
+        "inputCostPerToken": 0.00000125,
+        "outputCostPerToken": 0.00000425,
+        "inputCacheReadPerToken": 1.5e-7,
+        "inputCacheWritePerToken": 0.00000125,
+        "inputCacheWrite1hPerToken": 0.00000125
+      },
+      "contextLength": 1048576,
+      "maxCompletionTokens": null,
+      "supportedParameters": [
+        "frequency_penalty",
+        "max_tokens",
+        "presence_penalty",
+        "response_format",
+        "seed",
+        "stop",
+        "temperature",
+        "tool_choice",
+        "tools",
+        "top_p",
+        "reasoning"
+      ],
+      "defaultParameters": null,
+      "modality": "text->text",
+      "mode": "chat",
+      "description": "Meta's open-weight reasoning model for coding, tool use, and long-running agentic workflows, with a one-million-token context.",
+      "supportsImageInput": false,
+      "supportsAudioInput": false,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": false
+    },
+    "doubleword/deepseek-ai/DeepSeek-V4.1-Flash": {
+      "id": "doubleword/deepseek-ai/DeepSeek-V4.1-Flash",
+      "name": "Doubleword: DeepSeek V4.1 Flash",
+      "provider": "doubleword",
+      "pricing": {
+        "inputCostPerToken": 1.5e-7,
+        "outputCostPerToken": 6e-7,
+        "inputCacheReadPerToken": 3e-9,
+        "inputCacheWritePerToken": 1.875e-7,
+        "inputCacheWrite1hPerToken": 3e-7
+      },
+      "contextLength": 1048576,
+      "maxCompletionTokens": null,
+      "supportedParameters": [
+        "frequency_penalty",
+        "max_tokens",
+        "presence_penalty",
+        "response_format",
+        "seed",
+        "stop",
+        "temperature",
+        "tool_choice",
+        "tools",
+        "top_p",
+        "reasoning"
+      ],
+      "defaultParameters": null,
+      "modality": "text+image->text",
+      "mode": "chat",
+      "description": "September Flash release for coding agents, tool use and long-context analysis.",
+      "supportsImageInput": true,
+      "supportsAudioInput": false,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": false
+    },
+    "doubleword/deepseek-ai/DeepSeek-V4-Pro-0813": {
+      "id": "doubleword/deepseek-ai/DeepSeek-V4-Pro-0813",
+      "name": "Doubleword: DeepSeek V4 Pro 0813",
+      "provider": "doubleword",
+      "pricing": {
+        "inputCostPerToken": 0.00000132,
+        "outputCostPerToken": 0.00000396,
+        "inputCacheReadPerToken": 1.32e-7,
+        "inputCacheWritePerToken": 0.00000165,
+        "inputCacheWrite1hPerToken": 0.00000264
+      },
+      "contextLength": 1048576,
+      "maxCompletionTokens": null,
+      "supportedParameters": [
+        "frequency_penalty",
+        "max_tokens",
+        "presence_penalty",
+        "response_format",
+        "seed",
+        "stop",
+        "temperature",
+        "tool_choice",
+        "tools",
+        "top_p",
+        "reasoning"
+      ],
+      "defaultParameters": null,
+      "modality": "text->text",
+      "mode": "chat",
+      "description": "DeepSeek’s flagship open-weight model for coding, tool use, and long-context agentic work.",
+      "supportsImageInput": false,
+      "supportsAudioInput": false,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": false
+    },
     "doubleword/zai-org/GLM-5.3": {
       "id": "doubleword/zai-org/GLM-5.3",
       "name": "Doubleword: GLM 5.3",
@@ -19050,6 +19148,41 @@
       "supportsImageOutput": false,
       "supportsAudioOutput": false
     },
+    "doubleword/meta-models/Muse-Glimmer-30B": {
+      "id": "doubleword/meta-models/Muse-Glimmer-30B",
+      "name": "Doubleword: Muse Glimmer 30B",
+      "provider": "doubleword",
+      "pricing": {
+        "inputCostPerToken": 1.1e-7,
+        "outputCostPerToken": 3.2e-7,
+        "inputCacheReadPerToken": 1.32e-8,
+        "inputCacheWritePerToken": 1.375e-7,
+        "inputCacheWrite1hPerToken": 2.2e-7
+      },
+      "contextLength": 131072,
+      "maxCompletionTokens": null,
+      "supportedParameters": [
+        "frequency_penalty",
+        "max_tokens",
+        "presence_penalty",
+        "response_format",
+        "seed",
+        "stop",
+        "temperature",
+        "tool_choice",
+        "tools",
+        "top_p",
+        "reasoning"
+      ],
+      "defaultParameters": null,
+      "modality": "text+image->text",
+      "mode": "chat",
+      "description": "Muse Glimmer is a 30-billion-parameter language model with a dedicated image encoder, distilled from Muse Spark and purpose-built for autonomous agentic tasks on consumer hardware. The model integrates multi-step reasoning, reliable tool use, multimodal understanding, and failure recovery into a small model.\n\n----\n**Reasoning:** Set reasoning depth per request with `reasoning_effort` (`low`, `medium`, `high`, or `xhigh`), or via `Reasoning strength: <value>` in the system prompt. Use `high` or `xhigh` for complex problem solving, coding, and agentic tasks, and `low` for latency-sensitive work.",
+      "supportsImageInput": true,
+      "supportsAudioInput": false,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": false
+    },
     "doubleword/deepseek-ai/DeepSeek-V4-Flash-0731": {
       "id": "doubleword/deepseek-ai/DeepSeek-V4-Flash-0731",
       "name": "Doubleword: DeepSeek V4 Flash 0731",
@@ -19081,6 +19214,41 @@
       "mode": "chat",
       "description": "The latest open-weight MoE model in DeepSeek’s V4 family, matching Gemini 3.6 Flash and performing in the same class as GLM-5.2.",
       "supportsImageInput": false,
+      "supportsAudioInput": false,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": false
+    },
+    "doubleword/moonshotai/kimi-k3": {
+      "id": "doubleword/moonshotai/kimi-k3",
+      "name": "Doubleword: Kimi K3",
+      "provider": "doubleword",
+      "pricing": {
+        "inputCostPerToken": 0.000003,
+        "outputCostPerToken": 0.000015,
+        "inputCacheReadPerToken": 3e-7,
+        "inputCacheWritePerToken": 0.00000375,
+        "inputCacheWrite1hPerToken": 0.000006
+      },
+      "contextLength": 1000000,
+      "maxCompletionTokens": null,
+      "supportedParameters": [
+        "frequency_penalty",
+        "max_tokens",
+        "presence_penalty",
+        "response_format",
+        "seed",
+        "stop",
+        "temperature",
+        "tool_choice",
+        "tools",
+        "top_p",
+        "reasoning"
+      ],
+      "defaultParameters": null,
+      "modality": "text+image->text",
+      "mode": "chat",
+      "description": "Kimi K3 is a 2.8T parameter open-weight multimodal reasoning model from Moonshot AI. It is suited for complex coding, knowledge work, and long-horizon agentic workflows, and is particularly strong at navigating large repositories, using tools, debugging, and iterating against images, logs, tests, and runtime feedback. Its architecture uses KDA and Attention Residuals for computational efficiency.",
+      "supportsImageInput": true,
       "supportsAudioInput": false,
       "supportsImageOutput": false,
       "supportsAudioOutput": false
@@ -25116,9 +25284,9 @@
       "name": "Tencent: Hy4.1 flash",
       "provider": "tencent",
       "pricing": {
-        "inputCostPerToken": 3.5e-8,
-        "outputCostPerToken": 1.405e-7,
-        "inputCacheReadPerToken": 1.5e-9
+        "inputCostPerToken": 7e-8,
+        "outputCostPerToken": 2.81e-7,
+        "inputCacheReadPerToken": 3e-9
       },
       "contextLength": 1048576,
       "maxCompletionTokens": 65536,
