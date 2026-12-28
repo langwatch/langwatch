@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`InstantEvalApi`)
 
-Peers call these through the token, declared at `../contract/src/instant-eval.api.ts:157`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/instant-eval.api.ts:158`; nothing else in this package is public.
 
 #### `isEnabled`
 
@@ -60,6 +60,22 @@ Throws the project's organization's switch; refused where the popover offers us 
 
 ```typescript
 optIn(input: { projectId: string; userId: string }): Promise<InstantEvalOptInAccess>;
+```
+
+#### `optOut`
+
+Switches the organization's Instant Evals back off from Settings; the hosted service only.
+
+```typescript
+optOut(input: { projectId: string; userId: string }): Promise<InstantEvalOptInAccess>;
+```
+
+#### `getAccessStatus`
+
+Released or not, and the organization's own switch, as a credential reads it: no member.
+
+```typescript
+getAccessStatus(input: { projectId: string }): Promise<InstantEvalAccessStatus>;
 ```
 
 #### `createRun`
@@ -210,7 +226,7 @@ findDailyRunCounts(input: { projectIds: readonly string[]; since: number; until:
 
 |             |                                         |
 | ----------- | --------------------------------------- |
-| Declared at | `src/transport/instant-eval.rest.ts:60` |
+| Declared at | `src/transport/instant-eval.rest.ts:64` |
 | Base URL    | `/api/v1/instant-evals`                 |
 | Addressing  | v1-only                                 |
 | Credential  | project                                 |
@@ -219,7 +235,7 @@ findDailyRunCounts(input: { projectIds: readonly string[]; since: number; until:
 
 Start a run. The statement is accepted, its questions are derived from the eval functions it projects, and the judging happens on the queue: the answer is the queued run, and its progress is read back from the run endpoint. A statement the query policy refuses, one that projects no TraceId, one that projects no eval function, and a row limit past what the plan allows are all refused before anything is judged. Instead of a statement you may send a target and your questions, and the statement is written for you and handed back on the run; sending both is refused.
 
-Permission `analytics:manage`. Declared at `src/transport/instant-eval.rest.ts:65`.
+Permission `analytics:manage`. Declared at `src/transport/instant-eval.rest.ts:69`.
 
 Answers at `/api/v1/instant-evals`.
 
@@ -232,7 +248,7 @@ type Response = z.infer<typeof instantEvalRunSchema>; // ../contract/src/instant
 
 Estimate a run
 
-Permission `analytics:manage`. Declared at `src/transport/instant-eval.rest.ts:86`.
+Permission `analytics:manage`. Declared at `src/transport/instant-eval.rest.ts:90`.
 
 Answers at `/api/v1/instant-evals/estimate`.
 
@@ -255,7 +271,7 @@ interface Response {
 
 List the project's runs, newest first. The project comes from the credential, so a run of another project is never listed. Page through them with before, which takes the created time of the oldest run the previous page carried.
 
-Permission `analytics:view`. Declared at `src/transport/instant-eval.rest.ts:106`.
+Permission `analytics:view`. Declared at `src/transport/instant-eval.rest.ts:110`.
 
 Answers at `/api/v1/instant-evals`.
 
@@ -269,11 +285,28 @@ interface Query {
 type Response = z.infer<typeof instantEvalRunListSchema>; // ../contract/src/instant-eval.schemas.ts:518
 ```
 
+#### `GET /access` · `getInstantEvalAccess`
+
+Read the project's Instant Evals access
+
+Permission `analytics:view`. Declared at `src/transport/instant-eval.rest.ts:128`.
+
+Answers at `/api/v1/instant-evals/access`.
+
+```typescript
+// Response: instantEvalAccessStatusSchema, ../contract/src/instant-eval.schemas.ts:687
+interface Response {
+  released: boolean;
+  hostedReleased: boolean;
+  organizationSwitch: "on" | "off" | "not_offered";
+}
+```
+
 #### `GET /:id` · `getInstantEvalRun`
 
 Read one run: its status, how many rows it found and judged, how many matched in total and per question, what it could not answer, and the tokens, cost and price the judging came to. An id this project does not hold answers 404 instant_eval_not_found.
 
-Permission `analytics:view`. Declared at `src/transport/instant-eval.rest.ts:123`.
+Permission `analytics:view`. Declared at `src/transport/instant-eval.rest.ts:138`.
 
 Answers at `/api/v1/instant-evals/:id`.
 
@@ -289,7 +322,7 @@ type Response = z.infer<typeof instantEvalRunSchema>; // ../contract/src/instant
 
 Cancel a run
 
-Permission `analytics:manage`. Declared at `src/transport/instant-eval.rest.ts:134`.
+Permission `analytics:manage`. Declared at `src/transport/instant-eval.rest.ts:149`.
 
 Answers at `/api/v1/instant-evals/:id/cancel`.
 
@@ -304,7 +337,7 @@ type Response = z.infer<typeof instantEvalRunSchema>; // ../contract/src/instant
 
 Read a run's results
 
-Permission `analytics:view`. Declared at `src/transport/instant-eval.rest.ts:158`.
+Permission `analytics:view`. Declared at `src/transport/instant-eval.rest.ts:173`.
 
 Answers at `/api/v1/instant-evals/:id/results`.
 
@@ -325,7 +358,7 @@ type Response = z.infer<typeof instantEvalResultsSchema>; // ../contract/src/ins
 
 Sample a run
 
-Permission `analytics:view`. Declared at `src/transport/instant-eval.rest.ts:183`.
+Permission `analytics:view`. Declared at `src/transport/instant-eval.rest.ts:198`.
 
 Answers at `/api/v1/instant-evals/:id/sample`.
 
@@ -353,6 +386,7 @@ Contract `../contract/src/instant-eval.trpc.ts:26`, router `src/transport/instan
 | `instantEval.access`         | query    | Permission `analytics:view`                     | `explorerInstantEvalProjectSchema`        | `instantEvalOptInAccessSchema`       |
 | `instantEval.freeAllowance`  | query    | Permission `organization:view`                  | inline                                    | `instantEvalFreeAllowanceSchema`     |
 | `instantEval.enable`         | mutation | Permission `organization:manage, via projectId` | `explorerInstantEvalProjectSchema`        | `instantEvalOptInAccessSchema`       |
+| `instantEval.disable`        | mutation | Permission `organization:manage, via projectId` | `explorerInstantEvalProjectSchema`        | `instantEvalOptInAccessSchema`       |
 | `instantEval.classifySearch` | mutation | Permission `analytics:view`                     | `explorerSearchClassificationInputSchema` | `explorerSearchClassificationSchema` |
 
 ```typescript
@@ -409,6 +443,10 @@ interface Output {
 }
 
 // instantEval.enable
+type Input = z.infer<typeof explorerInstantEvalProjectSchema>; // ../contract/src/instant-eval-explorer.schemas.ts:51
+type Output = z.infer<typeof instantEvalOptInAccessSchema>; // ../contract/src/instant-eval.schemas.ts:663
+
+// instantEval.disable
 type Input = z.infer<typeof explorerInstantEvalProjectSchema>; // ../contract/src/instant-eval-explorer.schemas.ts:51
 type Output = z.infer<typeof instantEvalOptInAccessSchema>; // ../contract/src/instant-eval.schemas.ts:663
 

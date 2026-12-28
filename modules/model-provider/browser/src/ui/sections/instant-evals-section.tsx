@@ -1,8 +1,7 @@
 /**
- * Instant Evals: the organization's own switch, beside the Default models it runs on. An admin
- * reads where the judged text goes and turns it on or off; anyone else sees the state and who
- * decides. It throws the same `instantEval.enable` the search bar's popover throws (bug B8: the
- * popover was the only door, and only an `eval:` chip opened it).
+ * Instant Evals: the organization's own switch, beside the Default models it runs on. It throws
+ * the search bar popover's own `instantEval.enable` (bug B8: that popover was the only door).
+ * Anyone who may not throw it sees the state and who decides.
  * @see modules/instant-eval/specs/instant-eval-opt-in.feature
  */
 import { Link as RoutedLink } from "@langwatch/browser-host/link";

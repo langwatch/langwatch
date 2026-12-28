@@ -28,8 +28,7 @@ function isSwitchOffer(offer: string | undefined): offer is keyof typeof NEXT_ST
 
 /**
  * The strip under the bar after a sentence that would have been an Instant Eval was searched
- * because they are off (bug B8): the search ran, and this says why it was not judged and where
- * the switch is, rather than leaving the search to stand for the judgement.
+ * because they are off (bug B8): why it was not judged, and where the switch is.
  * Spec: specs/traces-v2/instant-eval-search.feature
  */
 export const InstantEvalOffNotice: React.FC = () => {

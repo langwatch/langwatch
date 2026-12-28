@@ -321,7 +321,7 @@ describe("given a credential reads the project's Instant Evals status", () => {
       "not_offered",
     ],
     ["a self-hosted install", { isSaas: () => false }, true, "not_offered"],
-  ] as const)("for %s", (_case, overrides, hostedReleased, organizationSwitch) => {
+  ] as const)("when it is %s", (_case, overrides, hostedReleased, organizationSwitch) => {
     /** @scenario "The API reads the project's Instant Evals status without a member" */
     it(`names the organization's switch ${organizationSwitch}, and never asks about a member`, async () => {
       const mayManageOrganization = async () => {

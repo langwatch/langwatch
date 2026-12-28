@@ -26072,6 +26072,15 @@ openapi: "GET /api/v1/instant-evals/{id}/results"
 
 ---
 
+# FILE: ./api-reference/instant-evals/read-the-project-s-instant-evals-access.mdx
+
+---
+title: "Read the project's Instant Evals access"
+openapi: "GET /api/v1/instant-evals/access"
+---
+
+---
+
 # FILE: ./api-reference/instant-evals/running-an-instant-eval.mdx
 
 ---

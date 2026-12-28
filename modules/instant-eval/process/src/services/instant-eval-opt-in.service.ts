@@ -91,10 +91,9 @@ export class InstantEvalOptInService {
   }
 
   /**
-   * The switch thrown back from Settings: the organization's consent is withdrawn, so LangWatch's
-   * model stops judging for it until a member switches it on again. Only the hosted service has the
-   * switch; a self-hosted install is refused and nothing is cleared. The answer is the access read
-   * again, so Settings shows what the member is now offered.
+   * The switch thrown back from Settings: the consent is withdrawn until a member switches it on
+   * again. A self-hosted install has no switch, so it is refused and nothing is cleared. The answer
+   * is the access read again, so Settings shows what the member is now offered.
    */
   async optOut({
     projectId,
@@ -122,9 +121,9 @@ export class InstantEvalOptInService {
       this.peers.isHostedReleased({ projectId }),
       this.offersSwitchTo({ projectId, organizationId }),
     ]);
+    if (!switchOffered) return { released, hostedReleased, organizationSwitch: "not_offered" };
     // Where the switch is offered, LangWatch's model is released by the switch alone.
-    const organizationSwitch = !switchOffered ? "not_offered" : hostedReleased ? "on" : "off";
-    return { released, hostedReleased, organizationSwitch };
+    return { released, hostedReleased, organizationSwitch: hostedReleased ? "on" : "off" };
   }
 
   /**

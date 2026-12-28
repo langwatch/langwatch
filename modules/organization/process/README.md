@@ -352,6 +352,14 @@ The organization's own Instant Evals consent; a second call keeps the first reco
 recordInstantEvalsOptIn(input: { organizationId: string; userId: string }): Promise<void>;
 ```
 
+#### `clearInstantEvalsOptIn`
+
+An admin's withdrawal of that consent from Settings; a later switch-on records anew.
+
+```typescript
+clearInstantEvalsOptIn(input: { organizationId: string }): Promise<void>;
+```
+
 #### `isPiiRedactionModelAccepted`
 
 Whether an organization admin accepted the PII Redaction Model's price (ADR-201).
