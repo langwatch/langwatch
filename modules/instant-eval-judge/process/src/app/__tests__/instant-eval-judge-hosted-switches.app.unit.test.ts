@@ -271,9 +271,10 @@ describe("given an organization whose switches cannot be read", () => {
         outcome: "refused",
         code: "instant_eval_hosted_unreadable",
       });
-      expect((await unread.app.classify(CALL)).skippedReason).toBe(
-        "classifier_provider_unavailable",
-      );
+      expect(await unread.app.classify(CALL)).toMatchObject({
+        skippedReason: "classifier_provider_unavailable",
+        isUnsent: true,
+      });
       expectNothingSent(unread);
     },
   );

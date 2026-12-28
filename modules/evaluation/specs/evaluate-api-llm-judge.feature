@@ -140,3 +140,44 @@ Feature: The evaluate API and guardrails run the same LLM judge as online evalua
     Given a guardrail whose caller stops waiting
     When its judge call is still running
     Then the judge call is told to stop
+
+  # --- A judge written as messages ---
+
+  @unit
+  Scenario: A judge written as messages sends its turns over the evaluate API and as a guardrail
+    Given a project with release_online_evaluations_editor on
+    And an online evaluation whose LLM judge is a system message, a user example, an assistant answer and a user message reading {{output}}
+    When it is called by its slug over the evaluate API, then as a guardrail
+    Then the judge gets the system message as its instructions
+    And the user example, the assistant answer and the filled user message as turns, in that order, as an online run sends them
+
+  @unit
+  Scenario: A judge written as messages keeps only the role and text of each message
+    Given an online evaluation whose saved messages carry a field beside role and text, a tool message and a plain string
+    When it is called over the evaluate API
+    Then the judge gets the role and text of each system, user or assistant message and nothing else
+
+  @unit
+  Scenario: A judge with only a prompt is judged as before
+    Given an online evaluation whose LLM judge is a prompt with no messages
+    When it is called by its slug over the evaluate API
+    Then the judge is asked exactly as for a call that sends that prompt
+
+  @unit
+  Scenario: A caller's prompt replaces the saved messages, as it replaces the saved prompt
+    Given an online evaluation whose LLM judge is written as messages
+    When a call sends its own prompt and no messages
+    Then the judge is asked with the prompt the call sent, and none of the saved messages
+
+  @unit
+  Scenario: A call that stays on langevals sends the joined prompt and no messages
+    Given a project with release_online_evaluations_editor off
+    And an online evaluation whose LLM judge is written as messages
+    When it is called over the evaluate API or as a guardrail
+    Then langevals gets the saved prompt, the messages joined as one text, and no messages field
+
+  @unit
+  Scenario: A judge on a decision model keeps reading its prompt, not its messages
+    Given an LLM judge written as messages whose model is a decision model
+    When it is called over the evaluate API or as a guardrail
+    Then its settings keep the prompt and no messages, so the variables checked are the prompt's
