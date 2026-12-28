@@ -42,7 +42,8 @@ module code reads no environment.
 
 ## Errors
 
-Every refusal is a `rum_*` handled error; nothing is forwarded on a refusal.
+Every refusal is a handled error: `rum_*`, or the shared `cross_origin_refused` for a report
+from another site. Nothing is forwarded on a refusal.
 
 ## Contracts and validation
 
@@ -105,7 +106,7 @@ same-origin`; else, on a plain-HTTP deployment where browsers send no `Sec-Fetch
 | path             | reversible         | blast radius          | gate                                                                                |
 | ---------------- | ------------------ | --------------------- | ----------------------------------------------------------------------------------- |
 | origin rule      | yes (code only)    | every browser report  | integration tests per signal, a real browser on a shell with the production headers |
-| id rule and caps | yes                | every browser report  | unit tests on the exporter's own encoding                                           |
+| id rule and caps | yes                | every browser report  | unit tests per id and cap, a real browser's exporter and boot report landing        |
 | per-address key  | yes (60 s buckets) | one address's reports | unit test of a header rotation and an office-sized burst                            |
 
 ### Rejected alternatives
