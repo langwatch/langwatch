@@ -8,7 +8,9 @@ import { z } from "zod";
 import { OWN_ROW, SWITCHED } from "./organization-move-ledger.ts";
 import type { OrganizationMoveRows } from "./organization-move-records.ts";
 
-const idsSchema = z.array(z.object({ id: z.string() })).transform((rows) => rows.map(({ id }) => id));
+const idsSchema = z
+  .array(z.object({ id: z.string() }))
+  .transform((rows) => rows.map(({ id }) => id));
 const countSchema = z.tuple([z.object({ count: z.number() })]);
 
 /**

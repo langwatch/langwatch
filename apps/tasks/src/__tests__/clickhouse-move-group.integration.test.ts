@@ -1,0 +1,353 @@
+/**
+ * Groups of organizations move to a placement and back, over a real Postgres and a real
+ * ClickHouse. Requires LANGWATCH_TEST_DATABASE_URL and LANGWATCH_TEST_CLICKHOUSE_URL.
+ * Spec: specs/private-dataplane/clickhouse-placement-moves.feature
+ * @vitest-environment node
+ */
+import { type ClickHouseClient, createClient } from "@clickhouse/client";
+import { fenceLabelOf } from "@langwatch/clickhouse-migrations";
+import { startMigratedTestClickHouses } from "@langwatch/clickhouse-migrations/testing";
+import { PlacementMoveLedger } from "@langwatch/process-stores/placement-move-ledger";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { clickhouseMoveGroup, type GroupStep } from "../clickhouse-move-group.ts";
+import type { LeasedRun } from "../migration-lock.ts";
+import { openPlacementPostgres, type PlacementPostgres } from "./support/placement-postgres.ts";
+
+const DB_URL = process.env.LANGWATCH_TEST_DATABASE_URL;
+const CH_URL = process.env.LANGWATCH_TEST_CLICKHOUSE_URL;
+const RUN = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+const PLACEMENT = `placement_t${RUN}`;
+const TIMEOUT_MS = 280_000;
+
+describe.skipIf(!DB_URL || !CH_URL)("given organizations on the shared server", () => {
+  let postgres: PlacementPostgres;
+  let shared: ClickHouseClient;
+  let placement: ClickHouseClient;
+  let environment: Record<string, string>;
+  let dropServers: () => Promise<void>;
+  /** The ids of one test: its organizations sort by their letter. */
+  let org: (letter: string) => string;
+  let sequence = 0;
+  const said: string[] = [];
+
+  const input = () => ({
+    environment,
+    connections: {
+      database: {
+        client: postgres.client,
+        sql: postgres.pool,
+        hold: (run: LeasedRun) => run({ signal: new AbortController().signal }),
+      },
+    },
+  });
+
+  const move = ({
+    args = [],
+    afterStep,
+  }: {
+    args?: readonly string[];
+    afterStep?: (input: GroupStep) => Promise<void>;
+  } = {}) =>
+    clickhouseMoveGroup({
+      input: input(),
+      // The free disk of the machine that runs the test is not under test.
+      args: [
+        "--placement",
+        PLACEMENT,
+        "--dry-run=false",
+        "--min-free-disk-percent=1",
+        "--max-server-memory-percent=0",
+        ...args,
+      ],
+      timing: { watchLateMs: 0 },
+      ...(afterStep === undefined ? {} : { afterStep }),
+    });
+
+  const write = async ({
+    server,
+    tenantId,
+    trace,
+  }: {
+    server: ClickHouseClient;
+    tenantId: string;
+    trace: string;
+  }) => {
+    await server.command({
+      query: `INSERT INTO trace_summaries (TenantId, TraceId, OccurredAt, CreatedAt, UpdatedAt)
+        SELECT {tenantId:String}, {trace:String}, at, at, now64(3)
+        FROM (SELECT now64(3) - toIntervalHour(2) AS at)`,
+      query_params: { tenantId, trace },
+    });
+  };
+
+  /** What a server holds of this test's organizations, as `tenant trace`. */
+  const tracesOn = async (server: ClickHouseClient): Promise<string[]> => {
+    const found = await server.query({
+      query: `SELECT DISTINCT concat(TenantId, ' ', TraceId) AS row FROM trace_summaries
+        WHERE endsWith(TenantId, {suffix:String}) ORDER BY row`,
+      query_params: { suffix: org("").slice(1) },
+      format: "JSONEachRow",
+    });
+    return (await found.json<{ row: string }>()).map(({ row }) => row);
+  };
+
+  const projectOf = (letter: string) => org(`p${letter}`);
+
+  /** Organizations by letter, each with a trace of its own and one of its project. */
+  const addOrganizations = async (letters: string) => {
+    for (const letter of letters) {
+      await postgres.add({ [org(letter)]: projectOf(letter) });
+      await write({ server: shared, tenantId: org(letter), trace: "1" });
+      await write({ server: shared, tenantId: projectOf(letter), trace: "2" });
+    }
+  };
+
+  const recordOf = () =>
+    postgres.client.clickHouseServerMove.findUniqueOrThrow({
+      where: { organizationId: PLACEMENT },
+    });
+
+  /** A step that fails for every group with one of these organizations. */
+  const failingFor =
+    (letters: string) =>
+    async ({ step, members }: GroupStep) => {
+      const isAmong = letters.split("").some((letter) => members.includes(org(letter)));
+      if (step === "prepared" && isAmong) throw new Error("its move failed");
+    };
+
+  beforeAll(async () => {
+    const [from, to] = await startMigratedTestClickHouses({
+      suite: "move-group",
+      names: [`shared_${RUN}`, `placement_${RUN}`],
+      environment: process.env,
+    });
+    if (!from || !to || !DB_URL) throw new Error("No migrated test databases");
+    [shared, placement] = [createClient({ url: from.url }), createClient({ url: to.url })];
+    const port = await shared.query({
+      query: "SELECT getServerPort('tcp_port') AS port",
+      format: "JSONEachRow",
+    });
+    const [native] = await port.json<{ port: number }>();
+    environment = {
+      CLICKHOUSE_URL: from.url,
+      [`CLICKHOUSE_URL__t${RUN}__${PLACEMENT}`]: to.url,
+      CLICKHOUSE_COPY_SOURCE_ADDRESS: `127.0.0.1:${native?.port}`,
+    };
+    dropServers = async () => {
+      const admin = createClient({ url: new URL("/", from.url).toString() });
+      for (const { database } of [from, to]) {
+        await admin.command({ query: `DROP DATABASE ${database} SYNC` });
+      }
+      await Promise.all([admin.close(), shared.close(), placement.close()]);
+    };
+    postgres = await openPlacementPostgres({ url: DB_URL, name: `move_group_${RUN}` });
+  }, TIMEOUT_MS);
+
+  beforeEach(async () => {
+    const suffix = `_${RUN}_${sequence++}`;
+    org = (letter) => `${letter}${suffix}`;
+    said.length = 0;
+    vi.spyOn(process.stdout, "write").mockImplementation((line) => said.push(String(line)) > 0);
+    // Another organization that stays, so the list is not empty.
+    await postgres.hold("organization_on_a_plan");
+  });
+
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await postgres.clear();
+  });
+
+  afterAll(async () => {
+    await postgres?.close();
+    await dropServers?.();
+  });
+
+  /** @scenario "A group moves to a placement and the old server keeps its rows" */
+  /** @scenario "A group moves back with what was written on the placement" */
+  it(
+    "moves a group out and back, and deletes nothing on the server it leaves",
+    async () => {
+      await addOrganizations("ab");
+      const before = await tracesOn(shared);
+
+      await move();
+      const moved = await postgres.labels();
+      const there = await tracesOn(placement);
+      const left = await tracesOn(shared);
+      // `n` signed up on the placement, and `a` wrote there since.
+      await postgres.add({ [org("n")]: projectOf("n") });
+      await postgres.client.organization.update({
+        where: { id: org("n") },
+        data: { privateClickHouseLabel: PLACEMENT },
+      });
+      await write({ server: placement, tenantId: org("n"), trace: "3" });
+      await write({ server: placement, tenantId: projectOf("a"), trace: "4" });
+      await move({ args: ["--to=shared"] });
+
+      expect(before).toHaveLength(4);
+      expect(moved).toEqual({ [org("a")]: PLACEMENT, [org("b")]: PLACEMENT });
+      expect([there, left]).toEqual([before, before]);
+      expect(await postgres.labels()).toEqual({
+        [org("a")]: null,
+        [org("b")]: null,
+        [org("n")]: PLACEMENT,
+      });
+      const written = `${projectOf("a")} 4`;
+      expect(await tracesOn(shared)).toEqual([...before, written].toSorted());
+      expect(await tracesOn(placement)).toEqual([...before, written, `${org("n")} 3`].toSorted());
+      expect(await recordOf()).toMatchObject({
+        phase: "open",
+        writeDatabase: null,
+        writeRole: null,
+      });
+    },
+    TIMEOUT_MS,
+  );
+
+  /** @scenario "One organization that fails stops only itself" */
+  it(
+    "moves the rest of a group in parts, and names the one that stayed",
+    async () => {
+      await addOrganizations("abc");
+      const before = await tracesOn(shared);
+
+      const moving = move({ afterStep: failingFor("b") });
+
+      await expect(moving).rejects.toMatchObject({
+        code: "placement_move_incomplete",
+        message: `${org("b")} stayed where it was: its move failed`,
+      });
+      expect(await postgres.labels()).toEqual({
+        [org("a")]: PLACEMENT,
+        [org("b")]: null,
+        [org("c")]: PLACEMENT,
+      });
+      expect(await tracesOn(shared)).toEqual(before);
+      expect(await recordOf()).toMatchObject({ phase: "open", writeDatabase: null });
+      const ofTheMoved = before.filter((row) => /^p?[ac]_/.test(row));
+      expect(await tracesOn(placement)).toEqual(expect.arrayContaining(ofTheMoved));
+      expect(said.join("")).toContain("Moved 2 organizations");
+    },
+    TIMEOUT_MS,
+  );
+
+  /** @scenario "The task stops when too many organizations fail" */
+  it(
+    "tries no other organization once as many failed as it takes",
+    async () => {
+      await addOrganizations("abcd");
+
+      const moving = move({ args: ["--most-failures=1"], afterStep: failingFor("abcd") });
+
+      await expect(moving).rejects.toThrow(
+        new RegExp(`^${org("a")} stayed where it was: .*\\n3 organizations were not tried again$`),
+      );
+      expect(new Set(Object.values(await postgres.labels()))).toEqual(new Set([null]));
+    },
+    TIMEOUT_MS,
+  );
+
+  /** @scenario "An organization on the list of those that stay is refused by name" */
+  it("refuses a group with an organization that stays, and moves none of it", async () => {
+    await addOrganizations("ab");
+    await postgres.hold(org("b"));
+
+    const moving = move({ args: [`--orgs=${org("a")},${org("b")}`] });
+
+    await expect(moving).rejects.toMatchObject({
+      code: "placement_group_changed",
+      message: `these organizations may not move to a placement: ${org("b")}`,
+    });
+    expect(await postgres.labels()).toEqual({ [org("a")]: null, [org("b")]: null });
+    expect(await tracesOn(placement)).toEqual([]);
+  }, 60_000);
+
+  /** @scenario "No group moves while the list of those that stay is empty" */
+  it("moves nothing while no organization is on the list of those that stay", async () => {
+    await postgres.clear();
+    await addOrganizations("a");
+
+    await expect(move()).rejects.toThrow(/list of organizations that stay .* is empty/);
+    expect(await postgres.labels()).toEqual({ [org("a")]: null });
+  }, 60_000);
+
+  /** @scenario "The group is read again right before it moves" */
+  it(
+    "leaves out an organization that got a plan while the group before it moved",
+    async () => {
+      await addOrganizations("abc");
+
+      await move({
+        args: ["--group-size=1", "--groups=2"],
+        afterStep: async ({ step, members }) => {
+          if (step !== "switched" || !members.includes(org("a"))) return;
+          await postgres.subscribe({ organizationId: org("b"), status: "ACTIVE" });
+        },
+      });
+
+      expect(await postgres.labels()).toEqual({
+        [org("a")]: PLACEMENT,
+        [org("b")]: null,
+        [org("c")]: PLACEMENT,
+      });
+    },
+    TIMEOUT_MS,
+  );
+
+  /** @scenario "An organization that may no longer move stops the switch of its group" */
+  it(
+    "does not switch an organization that was held while its rows were copied",
+    async () => {
+      await addOrganizations("a");
+
+      const moving = move({
+        args: [`--orgs=${org("a")}`],
+        afterStep: async ({ step }) => {
+          if (step === "copied") await postgres.hold(org("a"));
+        },
+      });
+
+      await expect(moving).rejects.toThrow(
+        `${org("a")} stayed where it was: these organizations may not move to a placement: ${org("a")}`,
+      );
+      expect(await postgres.labels()).toEqual({ [org("a")]: null });
+      expect(await recordOf()).toMatchObject({ phase: "open", writeDatabase: null });
+    },
+    TIMEOUT_MS,
+  );
+
+  /** @scenario "An operator undoes a group's move" */
+  it(
+    "opens the writes again after a driver that died, and drops what it made",
+    async () => {
+      await addOrganizations("a");
+      const ledger = PlacementMoveLedger.forGroup({
+        prisma: postgres.client,
+        placementId: PLACEMENT,
+        members: [org("a")],
+        rosterTable: '"unused"',
+      });
+      const label = fenceLabelOf({ label: PLACEMENT, organizationId: PLACEMENT });
+      const way = `langwatch_move_${label}_1`;
+      await shared.command({ query: `CREATE DATABASE ${way}` });
+      await ledger.prepare({
+        from: await ledger.read(),
+        direction: "out",
+        way: { writeDatabase: way, writeRole: null, returnRole: null },
+      });
+
+      await clickhouseMoveGroup({ input: input(), args: ["--placement", PLACEMENT, "--undo"] });
+      const databases = await shared.query({
+        query: "SELECT name FROM system.databases WHERE name = {way:String}",
+        query_params: { way },
+        format: "JSONEachRow",
+      });
+
+      expect(await databases.json()).toEqual([]);
+      expect(await recordOf()).toMatchObject({ phase: "open", writeDatabase: null });
+      expect(await postgres.labels()).toEqual({ [org("a")]: null });
+    },
+    TIMEOUT_MS,
+  );
+});

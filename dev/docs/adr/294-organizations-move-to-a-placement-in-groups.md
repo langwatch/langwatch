@@ -1,0 +1,44 @@
+# ADR-294: Organizations move to a placement in groups
+
+**Date:** 2026-12-28
+
+**Status:** Proposed
+
+> One line: `clickhouse-move-group` moves up to 500 organizations at a time between the shared ClickHouse server and a placement, with one record that names them, while every organization keeps working.
+
+## Context
+
+- A placement is one database on a managed server that many organizations share ([ADR-293](./293-many-organizations-share-one-placement-on-a-managed-server.md)). New organizations can start there. The existing ones are on the shared server.
+- `clickhouse-move-organization` moves one organization to a server of its own while it writes: a copy, deltas, a hold of 15 seconds at most, a comparison of both servers and one switch. Thousands of organizations, one after the other, would take weeks.
+- On the way back from a managed server that move takes the write rights away from the app's one user there. On a placement the other organizations write with the same user.
+- Some organizations have to stay: those with a plan, a licence or a server of their own, and those that an operator is not sure of.
+
+## Decision
+
+1. **A group is one move.** The driver, the copy, the comparison and the times are those of a single organization's move. It gets the members and all of their projects as its tenants. The full comparison of every row stays.
+2. **One record names the members.** The move's row in Postgres has the placement's id and a `members` list, so each process learns who moves, how they write and when they are held in one read. Processes read the record of every placement they have a route to.
+3. **A group switches as a whole.** One transaction sets the label of every member. It changes nothing when one of them is no longer where the copy began, or may no longer move.
+4. **The list of those that stay is in Postgres.** `ClickHousePlacementHold` names them. The task does not start while the list is empty, refuses an organization on it by name, and the switch checks it again. A subscription that is not cancelled, a licence, a storage or a server of its own keep an organization out too. The task reads the next group right before it moves it.
+5. **One organization that fails stops only itself.** A group that fails is tried again in halves, down to the one organization that fails. That one stays on the shared server, takes writes there, and the task names it at its end. The task stops after `--most-failures` of them.
+6. **Nothing is deleted on the server a group leaves.** The rows there are what the way back starts from: only what changed since the switch is copied.
+7. **Others keep writing while a group leaves a placement.** Members name a role that the hold takes away. Every other organization on the placement names a second role that stays, until the server takes writes without a role again.
+8. **A label is read again at each step.** A process remembers where an organization is. It forgets that whenever the record of a placement changes, before a write that waited runs.
+9. **A process that cannot read the record holds writes after 5 minutes.** It cannot know which organizations were added to a group since. This holds for organizations without a server of their own, on processes with a route to a placement.
+
+## Alternatives
+
+- **One record for each member.** A process would read hundreds of rows each second, and could see half of a group held.
+- **A copy per organization, and one switch for many.** The copies would have to be kept in step with each other. One copy of a tenant list is what the driver has already.
+- **A script beside the task that calls the move for each organization.** The checks of the list, the failures and the way back would live where no test runs them.
+
+## Consequences
+
+- Every process must run this release, with the placement's variables, before the first group moves. The driver sees one that does not follow and switches nothing.
+- With Postgres away for more than 5 minutes, a process with a route to a placement holds the writes of every organization without a server of its own. An API request then waits 18 seconds and answers 503, and a worker's job is tried again.
+- A copy takes rows with it that expired and that the shared server has not deleted yet. The placement deletes them by the same rule.
+- The switch writes no LangWatchQL project keys. The placement has to read them from Postgres (`LWQL_PRIVATE_KEY_MAP` at `postgres`, its default).
+
+## References
+
+- [`specs/private-dataplane/clickhouse-placement-moves.feature`](../../../specs/private-dataplane/clickhouse-placement-moves.feature)
+- [`specs/private-dataplane/clickhouse-live-switch.feature`](../../../specs/private-dataplane/clickhouse-live-switch.feature)

@@ -32,7 +32,7 @@ export interface OrganizationMoveState {
   readonly writeDatabase: string | null;
   /** The role its writes name on a managed server; null writes with the user's default role. */
   readonly writeRole: string | null;
-  /** The role kept for writes that the hold does not close, while the default role has no rights. */
+  /** The role of writes that the hold does not close, while the default role has no rights. */
   readonly returnRole?: string | null;
   /** The label recorded on the organization; its staged server serves it when they are equal. */
   readonly recordedLabel: string | null;
@@ -115,7 +115,7 @@ type WriteWay = Pick<OrganizationMoveState, "writeDatabase" | "writeRole">;
 
 const DIRECT: WriteWay = { writeDatabase: null, writeRole: null };
 
-/** One write's admission: the way it takes, the record that decides it, and the call that ends it. */
+/** One write's admission: its way, the record that decides it, and the call that ends it. */
 interface Admission {
   readonly way: WriteWay;
   readonly entry: Followed;

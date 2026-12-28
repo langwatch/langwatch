@@ -78,11 +78,9 @@ export function isModuleTaskName(name: string): boolean {
 /** Unknown names, or `upgrade` beside a leased task, which would wait on its own lease. */
 function refuseUnrunnable(argv: readonly string[]): void {
   if (argv.length === 0 || argv.some((name) => !tasks.has(name))) {
-    const available = [
-      ...tasks.keys(),
-      ...COPY_ORGANIZATION_TASKS.keys(),
-      ...MOVE_TASKS,
-    ].join(", ");
+    const available = [...tasks.keys(), ...COPY_ORGANIZATION_TASKS.keys(), ...MOVE_TASKS].join(
+      ", ",
+    );
     throw new Error(`Pass task names in order. Available tasks: ${available}`);
   }
   const leased = argv.some((name) => !LOCK_FREE_TASKS.has(name));

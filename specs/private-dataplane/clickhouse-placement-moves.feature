@@ -116,7 +116,7 @@ Feature: Moving groups of organizations to a placement while the platform runs
 
   @integration
   Scenario: One organization that fails stops only itself
-    Given a group in which the rows of one organization cannot be compared
+    Given a group in which the move of one organization fails
     When the group moves
     Then every other organization of the group has moved
     And the one that failed is served by the shared server, with its rows, and takes writes

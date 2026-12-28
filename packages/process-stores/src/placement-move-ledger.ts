@@ -20,11 +20,12 @@ import {
 import { DATABASE_NOW, type OrganizationMoveRows } from "./organization-move-records.ts";
 import { refusedToMove } from "./placement-group.ts";
 
-const whereSchema = z.object({ id: z.string(), label: z.string().nullable() });
+const servedSchema = z.array(z.object({ id: z.string(), label: z.string().nullable() }));
 const switchedSchema = z.tuple([
   z.object({ count: z.number(), at: z.date().transform(fromDate).nullable() }),
 ]);
-const rowSchema = recordSchema.omit({ recordedLabel: true, switchedAt: true }).extend({
+const rowSchema = z.object({
+  ...recordSchema.omit({ recordedLabel: true, switchedAt: true }).shape,
   members: z.array(z.string()),
 });
 
@@ -49,39 +50,18 @@ export class PlacementGroupChangedError extends Error {
   }
 }
 
-export class PlacementMoveLedger {
-  private readonly row: OrganizationMoveLedger;
-  private readonly prisma: OrganizationMoveClient;
-  private readonly placementId: string;
-  private readonly members: readonly string[];
-
-  private constructor(options: {
+export class PlacementMoveLedger extends OrganizationMoveLedger {
+  /** The ledger of the organizations that move together; none, to read or undo an earlier run. */
+  static forGroup({
+    placementId,
+    ...options
+  }: {
     prisma: OrganizationMoveClient;
     placementId: string;
-    members: readonly string[];
-    rosterTable: string;
-  }) {
-    const { prisma, placementId, members, rosterTable } = options;
-    this.prisma = prisma;
-    this.placementId = placementId;
-    this.members = members;
-    this.row = OrganizationMoveLedger.create({
-      prisma,
-      organizationId: placementId,
-      label: placementId,
-      rosterTable,
-      members,
-    });
-  }
-
-  static create(options: {
-    prisma: OrganizationMoveClient;
-    placementId: string;
-    /** The organizations that move together; none, to read or undo what an earlier run left. */
     members: readonly string[];
     rosterTable: string;
   }): PlacementMoveLedger {
-    return new PlacementMoveLedger(options);
+    return new PlacementMoveLedger({ ...options, organizationId: placementId, label: placementId });
   }
 
   /** The members of a group whose full copy to the placement ended and that did not switch. */
@@ -94,10 +74,10 @@ export class PlacementMoveLedger {
    * The move of this group. A copy that an earlier run recorded serves it where every member was
    * in that run's group, which is how a part of a group builds on the copy of the whole.
    */
-  async read(): Promise<OrganizationMoveRecord> {
+  override async read(): Promise<OrganizationMoveRecord> {
     const { members, ...row } = await this.readRow();
     const copied = new Set(members);
-    const isCopied = row.copiedSince !== null && this.members.every((id) => copied.has(id));
+    const isCopied = row.copiedSince !== null && this.options.members.every((id) => copied.has(id));
     const recordedLabel = await this.oneLabel();
     if (isCopied) return { ...row, recordedLabel, switchedAt: null };
     const switchedAt = await this.switchedAt();
@@ -105,22 +85,24 @@ export class PlacementMoveLedger {
   }
 
   private async readRow(): Promise<z.output<typeof rowSchema>> {
-    const rows = await this.prisma.$queryRaw<unknown[]>(Prisma.sql`
+    const rows = await this.options.prisma.$queryRaw<unknown[]>(Prisma.sql`
       SELECT "number", "phase", "writeDatabase", "writeRole", "direction", "copiedSince", "note",
              "members"
-      FROM "ClickHouseServerMove" WHERE "organizationId" = ${this.placementId}
+      FROM "ClickHouseServerMove" WHERE "organizationId" = ${this.options.organizationId}
     `);
     return rows.length === 0 ? NEVER_MOVED : rowSchema.parse(rows[0]);
   }
 
   /** The server all members are on; a group on two servers cannot be one move. */
   private async oneLabel(): Promise<string | null> {
-    if (this.members.length === 0) return null;
-    const found = await this.labelsOf({ client: this.prisma });
+    if (this.options.members.length === 0) return null;
+    const found = await this.labelsOf({ client: this.options.prisma });
     const [first = null, ...others] = new Set(found.map(({ label }) => label));
-    if (others.length > 0 || found.length !== this.members.length) {
+    if (others.length > 0 || found.length !== this.options.members.length) {
       const served = new Map(found.map(({ id, label }) => [id, label]));
-      const apart = this.members.filter((id) => !served.has(id) || served.get(id) !== first);
+      const apart = this.options.members.filter(
+        (id) => !served.has(id) || served.get(id) !== first,
+      );
       throw new PlacementGroupChangedError({
         reason: "these organizations are not on the server the others of their group are on",
         organizationIds: apart,
@@ -129,46 +111,44 @@ export class PlacementMoveLedger {
     return first;
   }
 
-  private async labelsOf({ client, lock = false }: { client: OrganizationMoveRows; lock?: boolean }) {
+  private async labelsOf({
+    client,
+    lock = false,
+  }: {
+    client: OrganizationMoveRows;
+    lock?: boolean;
+  }) {
     const rows = await client.$queryRaw<unknown[]>(Prisma.sql`
       ${OWN_ROW}
       SELECT "id", "privateClickHouseLabel" AS "label" FROM "Organization"
-      WHERE "id" = ANY (${[...this.members]}::text[]) ORDER BY "id"
+      WHERE "id" = ANY (${[...this.options.members]}::text[]) ORDER BY "id"
       ${lock ? Prisma.sql`FOR NO KEY UPDATE` : Prisma.empty}
     `);
-    return z.array(whereSchema).parse(rows);
+    return servedSchema.parse(rows);
   }
 
   /** When the first of the members switched; null unless each moved between these two servers. */
   private async switchedAt() {
-    if (this.members.length === 0) return null;
-    const rows = await this.prisma.$queryRaw<unknown[]>(Prisma.sql`
+    if (this.options.members.length === 0) return null;
+    const rows = await this.options.prisma.$queryRaw<unknown[]>(Prisma.sql`
       SELECT count(*)::int AS "count", min("updatedAt") AS "at" FROM "ClickHouseServerMove"
-      WHERE "organizationId" = ANY (${[...this.members]}::text[])
-        AND "label" = ${this.placementId} AND "note" = ${SWITCHED}
+      WHERE "organizationId" IN (${Prisma.join([...this.options.members])})
+        AND "label" = ${this.options.organizationId} AND "note" = ${SWITCHED}
     `);
     const [{ count, at }] = switchedSchema.parse(rows);
-    return count === this.members.length ? at : null;
+    return count === this.options.members.length ? at : null;
   }
-
-  now: OrganizationMoveLedger["now"] = () => this.row.now();
-  prepare: OrganizationMoveLedger["prepare"] = (asked) => this.row.prepare(asked);
-  recordCopied: OrganizationMoveLedger["recordCopied"] = (asked) => this.row.recordCopied(asked);
-  hold: OrganizationMoveLedger["hold"] = (asked) => this.row.hold(asked);
-  renew: OrganizationMoveLedger["renew"] = (asked) => this.row.renew(asked);
-  undo: OrganizationMoveLedger["undo"] = (asked) => this.row.undo(asked);
-  followers: OrganizationMoveLedger["followers"] = (asked) => this.row.followers(asked);
 
   /**
    * The switch of every member in one transaction. Each must still be on the server the move
    * began on and, to leave the shared server, still be allowed to: otherwise nothing changes.
    */
-  flip({ label, ...asked }: FlipRequest): Promise<Flipped> {
-    return this.row.flipWith({
+  override flip({ label, ...asked }: FlipRequest): Promise<Flipped> {
+    return this.flipWith({
       ...asked,
       othersKeepRole: true,
       recordLabel: async (client) => {
-        const from = label === null ? this.placementId : null;
+        const from = label === null ? this.options.organizationId : null;
         await this.assertMayMove({ client, from });
         await this.recordSwitch({ client, label });
       },
@@ -184,7 +164,7 @@ export class PlacementMoveLedger {
   }): Promise<void> {
     const found = await this.labelsOf({ client, lock: true });
     const there = new Set(found.filter(({ label }) => label === from).map(({ id }) => id));
-    const elsewhere = this.members.filter((id) => !there.has(id));
+    const elsewhere = this.options.members.filter((id) => !there.has(id));
     if (elsewhere.length > 0) {
       throw new PlacementGroupChangedError({
         reason: "these organizations are no longer on the server they were on",
@@ -192,7 +172,7 @@ export class PlacementMoveLedger {
       });
     }
     if (from !== null) return;
-    const refused = await refusedToMove({ client, organizationIds: this.members });
+    const refused = await refusedToMove({ client, organizationIds: this.options.members });
     if (refused.length === 0) return;
     throw new PlacementGroupChangedError({
       reason: "these organizations may not move to a placement",
@@ -208,15 +188,17 @@ export class PlacementMoveLedger {
     client: OrganizationMoveRows;
     label: string | null;
   }): Promise<void> {
-    const members = Prisma.sql`${[...this.members]}::text[]`;
+    const members = Prisma.sql`${[...this.options.members]}::text[]`;
     await client.$executeRaw(Prisma.sql`
       ${OWN_ROW}
       UPDATE "Organization" SET "privateClickHouseLabel" = ${label} WHERE "id" = ANY (${members})
     `);
+    // One row for each member, by its own id.
     await client.$executeRaw(Prisma.sql`
+      ${OWN_ROW}
       INSERT INTO "ClickHouseServerMove"
         ("organizationId", "label", "number", "phase", "note", "createdAt", "updatedAt")
-      SELECT member, ${this.placementId}, 1, 'open', ${SWITCHED}, ${DATABASE_NOW}, ${DATABASE_NOW}
+      SELECT member, ${this.options.organizationId}, 1, 'open', ${SWITCHED}, ${DATABASE_NOW}, ${DATABASE_NOW}
       FROM unnest(${members}) AS moved(member)
       ON CONFLICT ("organizationId") DO UPDATE
       SET "label" = EXCLUDED."label", "number" = "ClickHouseServerMove"."number" + 1,

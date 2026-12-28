@@ -5,7 +5,7 @@
  */
 import { PLATFORM_TENANT } from "@langwatch/clickhouse-client";
 import { SCHEDULED_SINGLETON_PROJECT_ID } from "@langwatch/eventing";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   cachedTenantDirectory,
@@ -233,6 +233,38 @@ describe("given an organization whose record was asked for before its row existe
       clickhouseLabel: "placement_free1",
       s3Label: null,
     });
+  });
+});
+
+describe("given a process that remembers where an organization is", () => {
+  /** @scenario "A process asks again where organizations are at each change of a group's move" */
+  it("asks Postgres again once told to forget, also where an answer was on its way", async () => {
+    const recorded: Record<string, { clickhouse?: string }> = { org_1: {} };
+    const { directory } = directoryOver({ organizations: ["org_1"], recorded });
+    const onItsWay: (() => void)[] = [];
+    let isSlow = false;
+    const cached = cachedTenantDirectory({
+      ...directory,
+      recordedPrivateDataplaneOf: async (organizationId) => {
+        const answer = await directory.recordedPrivateDataplaneOf?.(organizationId);
+        if (isSlow) await new Promise<void>((resolve) => onItsWay.push(resolve));
+        return answer ?? { clickhouseLabel: null, s3Label: null };
+      },
+    });
+    const labelOf = async () =>
+      (await cached.recordedPrivateDataplaneOf?.("org_1"))?.clickhouseLabel;
+    const first = await labelOf();
+    cached.forgetRecorded?.();
+    isSlow = true;
+    const late = labelOf();
+    await vi.waitFor(() => expect(onItsWay).toHaveLength(1));
+    recorded.org_1 = { clickhouse: "placement_free1" };
+    cached.forgetRecorded?.();
+    isSlow = false;
+    onItsWay[0]?.();
+
+    expect([first, await late]).toEqual([null, null]);
+    expect(await labelOf()).toBe("placement_free1");
   });
 });
 

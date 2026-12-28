@@ -302,7 +302,7 @@ export interface TenantDirectory {
    * (organization module). Absent: nothing is recorded, as before.
    */
   recordedPrivateDataplaneOf?(organizationId: string): Promise<RecordedPrivateDataplane>;
-  /** Drops every recorded label it remembers, so the next statement reads where its organization is. */
+  /** Drops every recorded label it remembers: the next statement reads them again. */
   forgetRecorded?(): void;
 }
 

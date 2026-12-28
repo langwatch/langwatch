@@ -110,8 +110,8 @@ export class OrganizationMoveLostError extends Error {
 }
 
 export class OrganizationMoveLedger {
-  private constructor(
-    private readonly options: {
+  protected constructor(
+    protected readonly options: {
       prisma: OrganizationMoveClient;
       organizationId: string;
       label: string;

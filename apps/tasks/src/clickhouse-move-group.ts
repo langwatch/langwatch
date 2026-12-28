@@ -32,7 +32,10 @@ import {
 import { ledgerTables } from "@langwatch/upgrade";
 
 import { databaseOf, sharedPasswordOf } from "./clickhouse-copy-organization.ts";
-import { type MoveGroupArguments, parseMoveGroupArguments } from "./clickhouse-move-group.arguments.ts";
+import {
+  type MoveGroupArguments,
+  parseMoveGroupArguments,
+} from "./clickhouse-move-group.arguments.ts";
 import { type MoveOrganizationInput, runMove } from "./clickhouse-move-organization.ts";
 import { type OpenSides, openMoveDriver, withMoveSides } from "./clickhouse-move-servers.ts";
 
@@ -123,7 +126,7 @@ async function withGroup({
     direction,
     sharedPassword,
   });
-  const ledger = PlacementMoveLedger.create({
+  const ledger = PlacementMoveLedger.forGroup({
     prisma: database.client,
     placementId,
     members,
@@ -177,36 +180,32 @@ async function planGroup(task: GroupTask): Promise<void> {
   say(`dry run: nothing was written; ${parsed.groups} groups would run`);
 }
 
+/** What a run of the task has done, and the parts of a failed group it still has to try. */
+interface GroupRun {
+  moved: number;
+  begun: number;
+  readonly stayed: Map<string, string>;
+  readonly unfinished: Map<string, string>;
+  readonly parts: (readonly string[])[];
+}
+
 /** Moves each group, and a group that failed in halves, until one organization alone fails. */
 async function runGroups(task: GroupTask): Promise<void> {
-  const { input, parsed } = task;
-  const { hold } = leasedDatabaseOf(input);
-  const run = { moved: 0, begun: 0, stayed: new Map<string, string>() };
-  const unfinished = new Map<string, string>();
-  const parts: (readonly string[])[] = [];
-  for (;;) {
-    const part = parts.shift();
-    const isOver = part === undefined && run.begun >= parsed.groups;
-    if (isOver || run.stayed.size >= parsed.mostFailures) break;
-    if (part === undefined) run.begun += 1;
-    let members: readonly string[] = [];
-    let outcome: Outcome = { state: "moved" };
-    // The lease is taken for each group, so a deploy runs between two of them.
-    await hold(async ({ signal }) => {
-      const except = [...run.stayed.keys(), ...unfinished.keys()];
-      members = await nextGroup({ task, except, part });
-      if (members.length > 0) outcome = await moveGroup({ task, members, signal });
-    });
-    if (members.length === 0 && part === undefined) break;
-    const { state, reason } = { reason: "", ...outcome };
-    if (state === "moved") run.moved += members.length;
-    else if (state === "unfinished") for (const id of members) unfinished.set(id, reason);
-    else if (members.length > 1) parts.unshift(...halvesOf(members));
-    else for (const id of members) run.stayed.set(id, reason);
+  const run: GroupRun = {
+    moved: 0,
+    begun: 0,
+    stayed: new Map(),
+    unfinished: new Map(),
+    parts: [],
+  };
+  let isOver = false;
+  while (!isOver && run.stayed.size < task.parsed.mostFailures) {
+    isOver = await moveNext({ task, run });
   }
+  const { stayed, unfinished, parts } = run;
   say(`Moved ${run.moved} organizations`);
   const lines = [
-    ...describeAll({ what: "stayed where it was", reasons: run.stayed }),
+    ...describeAll({ what: "stayed where it was", reasons: stayed }),
     ...describeAll({
       what: "moved, and needs another run that names it to bring late rows over",
       reasons: unfinished,
@@ -214,6 +213,48 @@ async function runGroups(task: GroupTask): Promise<void> {
     ...(parts.length === 0 ? [] : [`${parts.flat().length} organizations were not tried again`]),
   ];
   if (lines.length > 0) throw new PlacementMoveError(lines);
+}
+
+/** Moves the next part of a failed group, or the next group; true once there is none left. */
+async function moveNext({ task, run }: { task: GroupTask; run: GroupRun }): Promise<boolean> {
+  // What an operator named is one group.
+  const groups = task.parsed.organizationIds.length > 0 ? 1 : task.parsed.groups;
+  const part = run.parts.shift();
+  if (part === undefined) {
+    if (run.begun >= groups) return true;
+    run.begun += 1;
+  }
+  let members: readonly string[] = [];
+  let outcome: Outcome = { state: "moved" };
+  // The lease is taken for each group, so a deploy runs between two of them.
+  await leasedDatabaseOf(task.input).hold(async ({ signal }) => {
+    const except = [...run.stayed.keys(), ...run.unfinished.keys()];
+    members = await nextGroup({ task, except, part });
+    if (members.length > 0) outcome = await moveGroup({ task, members, signal });
+  });
+  record({ run, members, outcome });
+  return members.length === 0 && part === undefined;
+}
+
+function record({
+  run,
+  members,
+  outcome,
+}: {
+  run: GroupRun;
+  members: readonly string[];
+  outcome: Outcome;
+}): void {
+  if (outcome.state === "moved") {
+    run.moved += members.length;
+    return;
+  }
+  if (outcome.state === "stayed" && members.length > 1) {
+    run.parts.unshift(...halvesOf(members));
+    return;
+  }
+  const reasons = outcome.state === "stayed" ? run.stayed : run.unfinished;
+  for (const id of members) reasons.set(id, outcome.reason);
 }
 
 function halvesOf(members: readonly string[]): (readonly string[])[] {
@@ -267,7 +308,12 @@ async function nextGroup({
   };
   if (part !== undefined) return mayMove(part);
   if (organizationIds.length > 0) {
-    return namedGroup({ client, placementId, organizationIds, may: await mayMove(organizationIds) });
+    return namedGroup({
+      client,
+      placementId,
+      organizationIds,
+      may: await mayMove(organizationIds),
+    });
   }
   // A group whose copy ended in a run that then died goes on first: its rows are there already.
   const begun = await mayMove(await copiedBefore({ input, placementId }));
@@ -308,7 +354,7 @@ async function copiedBefore({
   const { client, sql } = leasedDatabaseOf(input);
   const { roster } = await ledgerTables({ postgres: sql });
   const options = { prisma: client, placementId, members: [], rosterTable: roster };
-  return PlacementMoveLedger.create(options).copiedMembers();
+  return PlacementMoveLedger.forGroup(options).copiedMembers();
 }
 
 /** Every organization a variable names a server of its own for, whatever its state. */
@@ -336,7 +382,9 @@ async function moveGroup({
   const { direction, placementId } = task.parsed;
   const destination = direction === "out" ? placementId : null;
   let outcome: Outcome = { state: "moved" };
-  say(`Moving ${members.length} organizations ${direction === "out" ? "to" : "back from"} ${placementId}`);
+  say(
+    `Moving ${members.length} organizations ${direction === "out" ? "to" : "back from"} ${placementId}`,
+  );
   await withGroup({
     task,
     members,

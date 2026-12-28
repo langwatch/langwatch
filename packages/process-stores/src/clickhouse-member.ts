@@ -698,10 +698,9 @@ interface MovingMember {
 }
 
 /**
- * Follows the staged routes of a process that holds the system identity alone. One that also
- * holds a reader or a writer has no staged credential for it, so it follows none and reports
- * nothing: the driver of a move then stops and names it. Any organization may move to or from a
- * placement, so a process with a route to one follows that placement's record.
+ * Follows the staged routes, and the placements' records, of a process that holds the system
+ * identity alone. One that also holds a reader or a writer has no staged credential for it, so it
+ * follows none and reports nothing: the driver of a move then stops and names it.
  */
 function movingMemberOf({
   config,
