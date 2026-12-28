@@ -10,6 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
   LWQL_PROJECT_KEYS_VIEW,
+  LWQL_SCOPED_READER_GROUP,
   LWQL_SCOPED_SCHEMA,
 } from "../../features/provisioning/rules/lwql-scoped-view.rules.ts";
 import {
@@ -165,12 +166,12 @@ describe("given a placement of two organizations on a managed server and a third
 
   describe("when the upgrade runs a second time", () => {
     /** @scenario "A managed server reads the PostgreSQL datasets as its own login" */
-    it("leaves every engine table and every row a member reads as they were", async () => {
+    it("holds the same engine tables, and a member reads the same rows", async () => {
       const hash = hashes[PROJECT_A] ?? "";
       const tables = () =>
-        selectRows<{ name: string; uuid: string }>(
+        selectRows<{ name: string }>(
           clickHouse.admin,
-          `SELECT name, toString(uuid) AS uuid FROM system.tables ` +
+          `SELECT name FROM system.tables ` +
             `WHERE database = '${database}' AND engine = 'PostgreSQL' ORDER BY name`,
         );
       const before = { tables: await tables(), rows: await run({ sql: ALL_TENANTS, hash }) };
@@ -178,10 +179,26 @@ describe("given a placement of two organizations on a managed server and a third
       await converge();
 
       expect(before.tables).toHaveLength(VIEWS.length + 1);
-      expect((await tables()).map(({ name }) => name)).toEqual(
-        before.tables.map(({ name }) => name),
-      );
+      expect(await tables()).toEqual(before.tables);
       expect(await run({ sql: ALL_TENANTS, hash })).toEqual(before.rows);
+    });
+  });
+
+  describe("when the upgrade gets a login that lacks the placement's role", () => {
+    /** @scenario "A PostgreSQL login without the role of its server is refused" */
+    it("refuses it, and the login the server holds still answers", async () => {
+      const roleless = { ...login, user: `${LOGIN}_roleless` };
+      await scope.applyAll([
+        `CREATE ROLE ${roleless.user} LOGIN PASSWORD '${LOGIN_PASSWORD}'`,
+        `GRANT ${LWQL_SCOPED_READER_GROUP} TO ${roleless.user}`,
+      ]);
+
+      const upgrade = placement.converge({ keyMapMode: "postgres", login: roleless });
+
+      await expect(upgrade).rejects.toMatchObject({ gap: "roleless" });
+      expect(await run({ sql: ALL_TENANTS, hash: hashes[PROJECT_A] ?? "" })).toEqual([
+        { TenantId: PROJECT_A },
+      ]);
     });
   });
 

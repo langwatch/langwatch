@@ -1675,9 +1675,10 @@ Feature: LangWatchQL analytics SQL API — read-only native ClickHouse SQL over 
   # Scoped readers read copies of the approved views in schema lwql_scoped, under
   # the same names. Each copy reads the base tables directly and carries a
   # per-reader row scope: a login sees only the projects of the organizations
-  # whose lwql_org_<md5(organizationId)> role it is a member of, or whose
-  # placement's lwql_placement_<md5(placement id)> role, and no login is exempt. The shared lwql_* views keep main's definition; the shared reader
-  # reads those and keeps every row.
+  # whose lwql_org_<md5(organizationId)> role it is a member of, or whose label's
+  # lwql_placement_<md5(Organization.privateClickHouseLabel)> role, and no login is
+  # exempt. The shared lwql_* views keep main's definition; the shared reader reads
+  # those and keeps every row.
   @integration
   Scenario: Each Postgres reader login sees only its own organizations' projects
     Given two logins in the scoped-reader group, each holding one organization's role

@@ -7,7 +7,10 @@
 import type { ClickHouseServerKind } from "@langwatch/clickhouse-client";
 import { createLogger } from "@langwatch/observability";
 
-import { LWQL_PROJECT_KEYS_VIEW } from "../features/provisioning/rules/lwql-scoped-view.rules.ts";
+import {
+  LWQL_PROJECT_KEYS_VIEW,
+  lwqlPrivateLoginRole,
+} from "../features/provisioning/rules/lwql-scoped-view.rules.ts";
 import { LwqlManagedPostgresLoginError } from "../features/provisioning/services/langwatch-ql-managed-postgres-login.service.ts";
 import {
   LangWatchQLSelfProvisioningService,
@@ -289,6 +292,9 @@ export function privatePlanOf({
     keyMapMode,
     serverKind,
     ...(postgresLogin === undefined ? {} : { postgresLogin }),
+    ...(endpoint.organizationId === undefined
+      ? {}
+      : { postgresRole: lwqlPrivateLoginRole({ organizationId: endpoint.organizationId }) }),
     settings,
     sourceDatabase: () => database,
     openRepository: () =>
@@ -376,6 +382,8 @@ const POSTGRES_LOGIN_MESSAGES: Record<LwqlManagedPostgresLoginError["gap"], stri
     "LangWatchQL private provisioning stopped: the organisation's managed ClickHouse holds no working PostgreSQL login and the variable for one is not set; nothing was written and its queries stay refused until it is",
   refused:
     "LangWatchQL private provisioning stopped: the PostgreSQL login in the variable did not work from every replica of the organisation's managed ClickHouse; nothing was written and the login the server holds is unchanged",
+  roleless:
+    "LangWatchQL private provisioning stopped: the PostgreSQL login of the organisation's managed ClickHouse is no direct member of the named role, so it would read no row; grant it that role and run the upgrade again. Nothing was written and the login the server holds is unchanged",
   unwritten:
     "LangWatchQL private provisioning stopped: the configuration of the organisation's ClickHouse defines the PostgreSQL login itself, so the one in the variable was not written; no table was written on it",
   unproven:
@@ -394,6 +402,7 @@ function warnPostgresLoginGap({
       organizationId,
       variable: privatePostgresUrlVariableOf({ organizationId }),
       collection: error.collection,
+      role: error.role,
       cause: clickHouseErrorSummary(error.cause),
     },
     POSTGRES_LOGIN_MESSAGES[error.gap],

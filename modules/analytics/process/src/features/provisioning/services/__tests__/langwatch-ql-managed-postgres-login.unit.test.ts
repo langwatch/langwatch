@@ -6,7 +6,10 @@
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
-import type { SkippedProvisioningStatement } from "../../../../repositories/langwatch-ql-provisioning.repository.ts";
+import type {
+  LwqlPostgresLoginReading,
+  SkippedProvisioningStatement,
+} from "../../../../repositories/langwatch-ql-provisioning.repository.ts";
 import {
   LangWatchQLManagedPostgresLoginService,
   type ManagedPostgresLoginTarget,
@@ -19,69 +22,118 @@ const LOGIN = {
   user: "placed",
   password: "placed-secret",
 };
-const REFUSED = "too many connections for role";
+const ROLE = "lwql_org_0123";
+const PROVEN = { kind: "read", replicas: 3, members: 3 } as const;
+const BUSY = { kind: "busy", cause: new Error("too many connections for role") } as const;
+/** One replica still reads through the login the server held before. */
+const LATE = { kind: "read", replicas: 3, members: 2 } as const;
 
-/** A server that refuses the first `refusals` reads of each kind, and records what it is sent. */
-function serverRefusing({
-  credentials = 0,
-  collection = 0,
+/** Each answer of a kind in turn, the last one from then on; an Error is thrown. */
+type Answers = readonly (LwqlPostgresLoginReading | Error)[];
+
+/** A server that answers each read by how the login was named, and records what it is sent. */
+function serverAnswering({
+  credentials = [PROVEN],
+  collection = [PROVEN],
   skipped = [],
 }: {
-  credentials?: number;
-  collection?: number;
+  credentials?: Answers;
+  collection?: Answers;
   /** The statements the server's own configuration kept it from running. */
   skipped?: SkippedProvisioningStatement[];
 } = {}) {
   const calls: string[] = [];
   const statements: string[] = [];
-  const answer = (kind: string, refusals: number) => async () => {
-    calls.push(kind);
-    if (calls.filter((call) => call === kind).length <= refusals) throw new Error(REFUSED);
-  };
+  const members: (string | undefined)[] = [];
   const repository = createApiFixture<ManagedPostgresLoginTarget["repository"]>({
-    probePostgresCredentials: answer("credentials", credentials),
-    probePostgresCollection: answer("collection", collection),
+    readPostgresLogin: async ({ source, member }) => {
+      const kind = "collection" in source ? "collection" : "credentials";
+      const answers = kind === "collection" ? collection : credentials;
+      const asked = calls.filter((call) => call === kind).length;
+      calls.push(kind);
+      members.push(member);
+      const answer = answers[Math.min(asked, answers.length - 1)] ?? PROVEN;
+      if (answer instanceof Error) throw answer;
+      return answer;
+    },
     runStatements: async (input) => {
       calls.push("write");
       statements.push(...input.statements);
       return { skipped };
     },
   });
-  const target = { repository, collection: "lwql_postgres_acme", cluster: "default" };
-  return { calls, statements, target };
+  const target = { repository, collection: "lwql_postgres_acme", role: ROLE, cluster: "default" };
+  return { calls, statements, members, target };
 }
 
-const service = () => LangWatchQLManagedPostgresLoginService.create({ sleep: async () => {} });
+/** On a clock that only its own pauses move. */
+function service() {
+  let clock = 0;
+  return LangWatchQLManagedPostgresLoginService.create({
+    sleep: async (ms) => {
+      clock += ms;
+    },
+    now: () => clock,
+  });
+}
 
 describe("given a managed server and a PostgreSQL login to give it", () => {
-  describe("when PostgreSQL refuses the login on every attempt", () => {
+  describe("when PostgreSQL refuses the login", () => {
     /** @scenario "A PostgreSQL login is tried on every replica before it replaces the one in use" */
-    it("stops as refused and writes nothing", async () => {
-      const { calls, target } = serverRefusing({ credentials: Infinity });
+    it("stops as refused after one attempt and writes nothing", async () => {
+      const refused = new Error("password authentication failed");
+      const { calls, target } = serverAnswering({ credentials: [refused] });
 
       await expect(service().assertAccepted({ ...target, login: LOGIN })).rejects.toMatchObject({
         gap: "refused",
         collection: "lwql_postgres_acme",
-        cause: { message: REFUSED },
+        cause: refused,
       });
-      expect(new Set(calls)).toEqual(new Set(["credentials"]));
+      expect(calls).toEqual(["credentials"]);
+    });
+
+    /** @scenario "A PostgreSQL login without the role of its server is refused" */
+    it("stops as roleless when the login works and is no member of the role", async () => {
+      const { calls, members, target } = serverAnswering({
+        credentials: [{ kind: "read", replicas: 3, members: 0 }],
+      });
+
+      await expect(service().assertAccepted({ ...target, login: LOGIN })).rejects.toMatchObject({
+        gap: "roleless",
+        role: ROLE,
+      });
+      expect([calls, members]).toEqual([["credentials"], [LOGIN.user]]);
     });
   });
 
-  describe("when PostgreSQL refuses the login once", () => {
+  describe("when every connection of the login is in use", () => {
     /** @scenario "A PostgreSQL login that is busy for a moment is tried again" */
     it("tries again and accepts it", async () => {
-      const { calls, target } = serverRefusing({ credentials: 1 });
+      const { calls, target } = serverAnswering({ credentials: [BUSY, PROVEN] });
 
       await expect(service().assertAccepted({ ...target, login: LOGIN })).resolves.toBeUndefined();
       expect(calls).toEqual(["credentials", "credentials"]);
+    });
+
+    /** @scenario "A PostgreSQL login that is busy for a moment is tried again" */
+    it("stops as refused once 20 seconds are over", async () => {
+      const { calls, target } = serverAnswering({ credentials: [BUSY] });
+
+      await expect(service().assertAccepted({ ...target, login: LOGIN })).rejects.toMatchObject({
+        gap: "refused",
+        cause: BUSY.cause,
+      });
+      expect(calls).toHaveLength(81);
     });
   });
 
   describe("when a replica takes the login late", () => {
     /** @scenario "The PostgreSQL tables wait until every replica reads through the login" */
     it("writes the login once and returns when every replica reads through it", async () => {
-      const { calls, statements, target } = serverRefusing({ collection: 2 });
+      const missing = new Error("There is no named collection");
+      const { calls, statements, target } = serverAnswering({
+        collection: [missing, LATE, PROVEN],
+      });
 
       await service().install({ ...target, login: LOGIN });
 
@@ -95,10 +147,11 @@ describe("given a managed server and a PostgreSQL login to give it", () => {
 
     /** @scenario "The PostgreSQL tables wait until every replica reads through the login" */
     it("stops as unproven when it never does, so no table is written after it", async () => {
-      const { target } = serverRefusing({ collection: Infinity });
+      const { target } = serverAnswering({ collection: [LATE] });
 
       await expect(service().install({ ...target, login: LOGIN })).rejects.toMatchObject({
         gap: "unproven",
+        cause: { message: "2 of 3 replicas read as a member" },
       });
     });
   });
@@ -108,7 +161,7 @@ describe("given a managed server whose configuration defines the collection itse
   /** @scenario "A PostgreSQL login that the server does not take is never reported as set" */
   it("stops as unwritten, although the login it holds still works", async () => {
     const skipped = [{ index: 2, code: 671, kind: "ALTER NAMED COLLECTION" }];
-    const { calls, target } = serverRefusing({ skipped });
+    const { calls, target } = serverAnswering({ skipped });
 
     await expect(service().install({ ...target, login: LOGIN })).rejects.toMatchObject({
       gap: "unwritten",
@@ -122,7 +175,8 @@ describe("given a managed server and no PostgreSQL login in its variable", () =>
   describe("when the server holds none either", () => {
     /** @scenario "A managed server without a PostgreSQL login is refused before anything is written" */
     it("stops as absent and writes nothing", async () => {
-      const { statements, target } = serverRefusing({ collection: Infinity });
+      const missing = new Error("There is no named collection");
+      const { statements, target } = serverAnswering({ collection: [missing] });
 
       await expect(service().assertAccepted({ ...target, login: undefined })).rejects.toMatchObject(
         { gap: "absent" },
@@ -134,12 +188,12 @@ describe("given a managed server and no PostgreSQL login in its variable", () =>
   describe("when the server holds a login that works", () => {
     /** @scenario "A managed server without a PostgreSQL login is refused before anything is written" */
     it("keeps it and writes nothing over it", async () => {
-      const { calls, target } = serverRefusing();
+      const { calls, target } = serverAnswering();
 
       await service().assertAccepted({ ...target, login: undefined });
       await service().install({ ...target, login: undefined });
 
-      expect(calls).toEqual(["collection", "collection"]);
+      expect(calls).toEqual(["collection"]);
     });
   });
 });

@@ -28,6 +28,10 @@ export interface LwqlPrivateKeyMapModes {
 /** How the id of a placement starts: one database that many organisations share. */
 const PLACEMENT_ID_PREFIX = "placement_";
 
+export function isPlacementId({ organizationId }: { organizationId: string }): boolean {
+  return organizationId.startsWith(PLACEMENT_ID_PREFIX);
+}
+
 /**
  * Case-sensitive on purpose: `Pushed` is a typo to surface, not a mode to guess. A push writes the
  * projects an organisation owns and a placement owns none, so `pushed` is refused there.
@@ -40,7 +44,7 @@ function readMode({
   value: string;
 }): { kind: "mode"; mode: LwqlKeyMapMode } | { kind: "unreadable" } {
   if (value === "postgres") return { kind: "mode", mode: value };
-  const isPlacement = organizationId.startsWith(PLACEMENT_ID_PREFIX);
+  const isPlacement = isPlacementId({ organizationId });
   if (value === "pushed" && !isPlacement) return { kind: "mode", mode: value };
   return { kind: "unreadable" };
 }

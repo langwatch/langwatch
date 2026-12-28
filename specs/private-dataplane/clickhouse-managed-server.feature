@@ -525,6 +525,12 @@ Feature: Keeping one organization's ClickHouse data on a managed ClickHouse serv
     Then it names each variable and changes nothing
 
   @unit
+  Scenario: The move of one organization reports no other organization's variables
+    Given a PostgreSQL login and a key map for an organization on the move and for another one
+    When the staged server of the one on the move is provisioned
+    Then only its own variables are read, and none of the other's is reported as unused
+
+  @unit
   Scenario: A managed server without a PostgreSQL login is refused before anything is written
     Given a managed server whose key map comes from PostgreSQL, with no login set for it
     When LangWatchQL is provisioned there and the server holds no login either
@@ -537,11 +543,21 @@ Feature: Keeping one organization's ClickHouse data on a managed ClickHouse serv
     When LangWatchQL is provisioned on the managed server
     Then the login the server holds is not changed and no table is written
 
+  # A login reads no row, and no error, unless it is a direct member of lwql_org_<md5 of the
+  # organization id>, or for a placement of lwql_placement_<md5 of the placement's whole id>.
+  @unit @integration
+  Scenario: A PostgreSQL login without the role of its server is refused
+    Given a managed server that answers through a PostgreSQL login
+    When LangWatchQL is provisioned with another login that works and is no member of the role
+    Then it stops, and the warning names the variable and the role
+    And the login the server holds is not changed and its queries still answer
+
   @unit
   Scenario: A PostgreSQL login that is busy for a moment is tried again
-    Given a PostgreSQL login that is refused once because its connections are in use
+    Given a PostgreSQL login that is refused because its connections are in use
     When LangWatchQL is provisioned on the managed server
-    Then the login is tried again and the tables are written
+    Then the login is tried again for up to 20 seconds and the tables are written
+    And a login refused for another reason is tried once
 
   @unit
   Scenario: A PostgreSQL login that the server does not take is never reported as set
@@ -554,6 +570,7 @@ Feature: Keeping one organization's ClickHouse data on a managed ClickHouse serv
     Given a managed server of three replicas where one takes the new login late
     When LangWatchQL is provisioned there
     Then the tables are written once a read through the login works on every replica
+    And a replica that still reads through the login it held before does not count
     And they are not written when it never does
 
   @integration

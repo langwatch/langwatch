@@ -21,7 +21,11 @@ import {
   type LwqlPrivateEndpoint,
   provisionLwqlPrivateTargets,
 } from "./lwql-private-targets.task.ts";
-import { privateTargetInputsOf, sharedLwqlPlanOf } from "./lwql-provision-plan.task.ts";
+import {
+  privateTargetInputsOf,
+  sharedLwqlPlanOf,
+  stagedTargetInputsOf,
+} from "./lwql-provision-plan.task.ts";
 import { convergeLwqlPrivateClickHouse } from "./lwql-provision.task.ts";
 
 /** Bounds each request to the staged server. */
@@ -88,7 +92,7 @@ export class LwqlStagedServer {
     const { source, plan } = this.shared;
     const provisioned = await provisionLwqlPrivateTargets({
       endpoints: [this.endpoint],
-      ...privateTargetInputsOf({ source, plan }),
+      ...stagedTargetInputsOf({ source, plan, organizationId }),
       converge: (privatePlan) => convergeLwqlPrivateClickHouse({ database, plan: privatePlan }),
     });
     if (!provisioned.includes(organizationId)) {

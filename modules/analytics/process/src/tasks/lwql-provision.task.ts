@@ -643,6 +643,8 @@ export interface LwqlConvergencePlan {
   readonly serverKind?: ClickHouseServerKind;
   /** The PostgreSQL login to write on a managed server; absent keeps the one it holds. */
   readonly postgresLogin?: LwqlPostgresCredentials;
+  /** The PostgreSQL role a private server's login must be a direct member of. */
+  readonly postgresRole?: string;
   /** `LWQL_ACCESS_MODEL_MODE`, `LWQL_ACCESS_MODEL_SQL_SINGLE_NODE` and `CLICKHOUSE_CLUSTER`. */
   readonly settings: Readonly<Record<string, string | undefined>>;
   readonly openRepository: () => LangWatchQLProvisioningRepository;
@@ -1839,11 +1841,11 @@ async function privatePostgresSourceOf({
   repository: LangWatchQLProvisioningRepository;
   plan: LwqlConvergencePlan;
 }): Promise<PrivatePostgresSource> {
-  const { names, postgresLogin: login } = plan;
+  const { names, postgresLogin: login, postgresRole: role = "" } = plan;
   if (plan.serverKind === "managed") {
     const collection = collectionBinding.namedCollection({ names, mode: "sql" });
     const { cluster } = await clusterOfEveryReplica({ repository });
-    const target = { repository, collection, login, cluster };
+    const target = { repository, collection, login, role, cluster };
     await managedPostgresLogin.assertAccepted(target);
     return { collection, install: () => managedPostgresLogin.install(target) };
   }

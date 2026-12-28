@@ -340,11 +340,16 @@ GRANT lwql_org_<hash> TO <login>;                 -- once per organization it ma
 ALTER ROLE <login> SET search_path = lwql_scoped;
 ```
 
-**One role for a placement.** Organizations that share a ClickHouse server carry the same label in
-`Organization.privateClickHouseLabel`. A direct member of `lwql_placement_<md5 of that label>` reads
-the rows of every organization that carries it, so an organization that joins or leaves the
-placement needs no grant: the next query follows the label. Create the role and grant it as above,
-with `md5('<label>')`. Give such a login a `CONNECTION LIMIT`, because every statement of that server
+**One role for a placement.** A placement is a ClickHouse server that several organizations share.
+Its organizations carry its whole id in `Organization.privateClickHouseLabel`, for example
+`placement_free1`, not `free1`. A direct member of `lwql_placement_<md5 of that label>` reads the
+rows of every organization that carries it. Create the role and grant it as above, with
+`md5('placement_free1')`. This release does not route an organization to a placement yet, so the
+role only prepares one. The login follows the label, not the route. The app records an
+organization's label when it first sees a private route and then keeps it. After a move that only
+changes variables, `CLICKHOUSE_RETIRED_URL__...` included, set the label by hand to the server the
+organization is on now, or to NULL on the shared one: until then the login of the server it left
+still reads its PostgreSQL rows. Give such a login a `CONNECTION LIMIT`, because every statement of that server
 opens PostgreSQL connections: 30 for a placement, 15 for a server of one organization.
 
 **Before a rollback to a release that does not know the placement role,** grant such a login the
