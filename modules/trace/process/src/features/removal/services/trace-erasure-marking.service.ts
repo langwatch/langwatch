@@ -20,6 +20,8 @@ import {
   isShortfallGone,
   type MarkingCheck,
   markingShortfallReason,
+  SAME_PERSON_REQUEST_LIMIT,
+  samePersonRequestIds,
 } from "../rules/trace-erasure-marking.rules.ts";
 import { markedTraceCountOf } from "../rules/trace-erasure-request.rules.ts";
 import { erasureFloorOf } from "../rules/trace-removal.rules.ts";
@@ -213,7 +215,7 @@ export class TraceErasureMarkingService {
             tenantId: projectId,
             fromOccurredAt: shortfall.window.fromOccurredAt,
             toOccurredAt: shortfall.window.toOccurredAt,
-            skipMarkedBy: requestId,
+            skipMarkedBy: await this.samePersonRequests({ subject }),
           })
         : 0;
       if (!isShortfallGone({ shortfall, tracesInWindow })) {
@@ -236,6 +238,18 @@ export class TraceErasureMarkingService {
       projectId,
       chunkCount: nextChunkIndex,
     });
+  }
+
+  private async samePersonRequests({
+    subject: { organizationId, userId, requestId },
+  }: {
+    subject: MarkingSubject;
+  }): Promise<string[]> {
+    const requests = await this.deps.requests.findByOrganization({
+      organizationId,
+      limit: SAME_PERSON_REQUEST_LIMIT,
+    });
+    return samePersonRequestIds({ requests, userId, requestId });
   }
 
   private async recordFailed({

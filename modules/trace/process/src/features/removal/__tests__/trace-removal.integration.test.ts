@@ -957,7 +957,11 @@ describe.skipIf(!DB_URL || !testClickHouseConfigured()).each(["postgres", "memor
         const between = { fromOccurredAt, toOccurredAt };
         const window = {
           ...between,
-          traceCount: await removals.countTracesBetween({ tenantId: SUPPORT, ...between }),
+          traceCount: await removals.countTracesBetween({
+            tenantId: SUPPORT,
+            ...between,
+            skipMarkedBy: [],
+          }),
         };
         const filing = {
           userId,
@@ -1088,6 +1092,34 @@ describe.skipIf(!DB_URL || !testClickHouseConfigured()).each(["postgres", "memor
         expect(filedTraceCountOf(record)).toEqual(filed5);
       }, 60_000);
 
+      /** @scenario Marking that keeps finding fewer traces than were filed reads Failed with the difference */
+      it("reads failed when another person's traces in the same window are erased meanwhile", async () => {
+        const { deletePerson, settle, recordOf } = compose();
+        const { filing, traceIds } = await filePerson();
+        const [project] = filing.filed;
+        if (!project) throw new Error("no filed project");
+        const otherUserId = `Cust_${nanoid(6)}`;
+        const others = Array.from({ length: 5 }, () => trace("other")).toSorted();
+        await storage.seedTraces({
+          projectId: SUPPORT,
+          traceIds: others,
+          userId: otherUserId,
+          occurredAt: project.window.fromOccurredAt,
+        });
+        const window = { ...project.window, traceCount: project.window.traceCount + 5 };
+        const measured = { ...filing, filed: [{ ...project, window }] };
+        await deletePerson({ userId: otherUserId, projectIds: [SUPPORT], traceCount: 5 });
+        await settle();
+        expect(await summariesLeft(others)).toBe(0);
+
+        const requestId = await deletePerson(measured);
+        await setUserId({ traceIds, userId: "" });
+        await settle();
+
+        expect(await recordOf(requestId)).toMatchObject({ status: "failed", erasedTraceCount: 0 });
+        expect(await storage.readable(inSupport(traceIds))).toHaveLength(5);
+      }, 60_000);
+
       /** @scenario Traces retention erased in between are not missing */
       it("finishes when the traces left the store after filing, as retention erases them", async () => {
         const { deletePerson, settle, recordOf } = compose();
@@ -1116,7 +1148,11 @@ describe.skipIf(!DB_URL || !testClickHouseConfigured()).each(["postgres", "memor
           throw new Error(`the seeded traces in ${projectId} are not readable`);
         }
         const between = { fromOccurredAt, toOccurredAt };
-        const traceCount = await removals.countTracesBetween({ tenantId: projectId, ...between });
+        const traceCount = await removals.countTracesBetween({
+          tenantId: projectId,
+          ...between,
+          skipMarkedBy: [],
+        });
         return { projectId, traceCount: held.count, window: { ...between, traceCount } };
       }
       async function fileBoth({ inSupport, inTriage }: { inSupport: number; inTriage: number }) {

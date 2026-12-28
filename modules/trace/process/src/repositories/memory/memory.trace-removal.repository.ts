@@ -150,17 +150,25 @@ export class MemoryTraceRemovalRepository extends TraceRemovalRepository {
     tenantId: string;
     fromOccurredAt: number;
     toOccurredAt: number;
-    skipMarkedBy?: string | undefined;
+    skipMarkedBy: readonly string[];
   }): Promise<number> {
-    const skipped = this.markedBy({ tenantId, requestId: skipMarkedBy });
-    const within = this.traces.filter(
-      (trace) =>
-        trace.tenantId === tenantId &&
-        trace.occurredAt >= fromOccurredAt &&
-        trace.occurredAt <= toOccurredAt &&
-        !skipped.has(trace.traceId),
+    const skipped = new Set(
+      skipMarkedBy.flatMap((requestId) => [...this.markedBy({ tenantId, requestId })]),
     );
-    return new Set(within.map((trace) => trace.traceId)).size;
+    const inWindow = (entry: { tenantId: string; occurredAt: number }) =>
+      entry.tenantId === tenantId &&
+      entry.occurredAt >= fromOccurredAt &&
+      entry.occurredAt <= toOccurredAt;
+    const ids = [
+      ...this.traces.filter(inWindow).map((trace) => trace.traceId),
+      ...this.rows
+        .filter(
+          (row) =>
+            row.tenantId === tenantId && row.state === "deleted" && row.removedAt >= fromOccurredAt,
+        )
+        .map((row) => row.traceId),
+    ];
+    return new Set(ids.filter((traceId) => !skipped.has(traceId))).size;
   }
 
   async findTraceIdsByUserId({

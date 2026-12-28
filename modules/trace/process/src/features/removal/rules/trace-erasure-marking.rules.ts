@@ -51,3 +51,22 @@ export function isShortfallGone({
 export function markingShortfallReason({ filed, marked }: MarkingShortfall): string {
   return `Marking found ${marked} of the ${filed} traces filed in this project`;
 }
+
+/** How many requests a window count looks back over for the same person's marks. */
+export const SAME_PERSON_REQUEST_LIMIT = 500;
+
+/** The requests for this person, whose marks a window count leaves out: theirs are explained. */
+export function samePersonRequestIds({
+  requests,
+  userId,
+  requestId,
+}: {
+  requests: readonly { requestId: string; subjectKind: string; subjectUserId: string | null }[];
+  userId: string;
+  requestId?: string | undefined;
+}): string[] {
+  const same = requests
+    .filter((request) => request.subjectKind === "user_id" && request.subjectUserId === userId)
+    .map((request) => request.requestId);
+  return requestId === undefined || same.includes(requestId) ? same : [...same, requestId];
+}

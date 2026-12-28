@@ -268,33 +268,40 @@ export class ClickHouseTraceRemovalRepository extends TraceRemovalRepository {
     tenantId,
     fromOccurredAt,
     toOccurredAt,
-    skipMarkedBy = "",
+    skipMarkedBy,
   }: {
     tenantId: string;
     fromOccurredAt: number;
     toOccurredAt: number;
-    skipMarkedBy?: string | undefined;
+    skipMarkedBy: readonly string[];
   }): Promise<number> {
     const result = await this.#clickhouse.query<{ total: string | number }>({
       tenantId,
       table: SUMMARIES,
       sql: `
         SELECT toString(uniqExact(TraceId)) AS total
-        FROM ${SUMMARIES}
-        WHERE TenantId = {tenantId:String}
-          AND OccurredAt BETWEEN {fromOccurredAt:DateTime64(3)} AND {toOccurredAt:DateTime64(3)}
-          AND TraceId NOT IN (
-            SELECT TraceId FROM ${TABLE}
-            WHERE TenantId = {tenantId:String}
-              AND RequestId = {skipMarkedBy:String}
-              AND State = 'deleted'
-          )
+        FROM (
+          SELECT TraceId FROM ${SUMMARIES}
+          WHERE TenantId = {tenantId:String}
+            AND OccurredAt BETWEEN {fromOccurredAt:DateTime64(3)} AND {toOccurredAt:DateTime64(3)}
+          UNION ALL
+          SELECT TraceId FROM ${TABLE}
+          WHERE TenantId = {tenantId:String}
+            AND State = 'deleted'
+            AND RemovedAt >= {fromOccurredAt:DateTime64(3)}
+        )
+        WHERE TraceId NOT IN (
+          SELECT TraceId FROM ${TABLE}
+          WHERE TenantId = {tenantId:String}
+            AND State = 'deleted'
+            AND RequestId IN {skipMarkedBy:Array(String)}
+        )
       `,
       params: {
         tenantId,
         fromOccurredAt: chDateTime(fromOccurredAt),
         toOccurredAt: chDateTime(toOccurredAt),
-        skipMarkedBy,
+        skipMarkedBy: [...skipMarkedBy],
       },
     });
     return Number(result.rows[0]?.total ?? 0);

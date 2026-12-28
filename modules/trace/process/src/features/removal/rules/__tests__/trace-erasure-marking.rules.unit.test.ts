@@ -9,6 +9,7 @@ import {
   checkMarking,
   isShortfallGone,
   markingShortfallReason,
+  samePersonRequestIds,
 } from "../trace-erasure-marking.rules.ts";
 
 describe("checkMarking", () => {
@@ -42,5 +43,21 @@ describe("isShortfallGone", () => {
       isShortfallGone({ shortfall: { filed: 5, marked: 2, window }, tracesInWindow: 36 }),
     ).toBe(false);
     expect(isShortfallGone({ shortfall: { filed: 5, marked: 0 }, tracesInWindow: 0 })).toBe(false);
+  });
+});
+
+describe("samePersonRequestIds", () => {
+  it("keeps the requests for this person's user ID, and this request", () => {
+    const requests = [
+      { requestId: "r1", subjectKind: "user_id", subjectUserId: "ana" },
+      { requestId: "r2", subjectKind: "user_id", subjectUserId: "ben" },
+      { requestId: "r3", subjectKind: "traces", subjectUserId: null },
+    ];
+    expect(samePersonRequestIds({ requests, userId: "ana" })).toEqual(["r1"]);
+    expect(samePersonRequestIds({ requests, userId: "ana", requestId: "r9" })).toEqual([
+      "r1",
+      "r9",
+    ]);
+    expect(samePersonRequestIds({ requests, userId: "ana", requestId: "r1" })).toEqual(["r1"]);
   });
 });
