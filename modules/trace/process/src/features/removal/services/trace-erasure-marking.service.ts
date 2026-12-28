@@ -10,7 +10,10 @@ import {
   traceErasureFailureReason,
 } from "@langwatch/trace-contract";
 
-import type { TraceErasureRequestReader } from "../repositories/trace-erasure-request.repository.ts";
+import type {
+  TraceErasureRequestReader,
+  TraceErasureRequestRecord,
+} from "../repositories/trace-erasure-request.repository.ts";
 import type { TraceRemovalRepository } from "../repositories/trace-removal.repository.ts";
 import {
   checkMarking,
@@ -150,7 +153,12 @@ export class TraceErasureMarkingService {
   }): Promise<void> {
     const { requestId, organizationId, requestedByUserId, userId } = subject;
     const { projectId, nextChunkIndex, afterTraceId } = cursor;
-    const { removals, commands } = this.deps;
+    const { removals, commands, requests } = this.deps;
+    // A step that runs again leaves a project to its own chain once this page is recorded.
+    const record = await requests.findById({ organizationId, requestId });
+    if (!record) throw new Error("The request's record is not readable yet");
+    const project = record.progress[projectId];
+    if (project && (project.chunkCount !== null || project.chunks[String(nextChunkIndex)])) return;
     const traceIds = await removals.findTraceIdsByUserId({
       tenantId: projectId,
       userId,
@@ -159,7 +167,7 @@ export class TraceErasureMarkingService {
       requestId,
     });
     if (traceIds.length === 0) {
-      await this.finish({ subject, cursor, delivery });
+      await this.finish({ subject, cursor, delivery, record });
       return;
     }
     // Read before the mark: the erase deletes the rows that hold these times.
@@ -186,16 +194,16 @@ export class TraceErasureMarkingService {
     subject,
     cursor,
     delivery,
+    record,
   }: {
     subject: MarkingSubject;
     cursor: TraceErasureMarkingCursor;
     delivery: MarkingDelivery;
+    record: TraceErasureRequestRecord;
   }): Promise<void> {
     const { requestId, organizationId } = subject;
     const { projectId, nextChunkIndex } = cursor;
-    const record = await this.deps.requests.findById({ organizationId, requestId });
-    if (typeof record?.progress[projectId]?.chunkCount === "number") return;
-    const check = await this.checkOf({ subject, cursor });
+    const check = checkOf({ filed: subject.filed, cursor, record });
     if (check.outcome === "short") {
       const { shortfall } = check;
       const error = new Error(markingShortfallReason(shortfall));
@@ -230,24 +238,6 @@ export class TraceErasureMarkingService {
     });
   }
 
-  /** What filing counted against what the request marked here; a record not yet readable waits. */
-  private async checkOf({
-    subject: { requestId, organizationId, filed },
-    cursor: { projectId, nextChunkIndex },
-  }: {
-    subject: MarkingSubject;
-    cursor: TraceErasureMarkingCursor;
-  }): Promise<MarkingCheck> {
-    const fromEvent = filed?.find((project) => project.projectId === projectId);
-    if (fromEvent && nextChunkIndex === 0) {
-      return checkMarking({ filed: fromEvent, marked: 0 });
-    }
-    const record = await this.deps.requests.findById({ organizationId, requestId });
-    if (!record) throw new Error("The request's record is not readable yet");
-    const marked = markedTraceCountOf({ state: record, projectId, beforeChunk: nextChunkIndex });
-    return checkMarking({ filed: fromEvent ?? record.progress[projectId]?.filed, marked });
-  }
-
   private async recordFailed({
     subject: { requestId, organizationId },
     cursor,
@@ -271,4 +261,19 @@ export class TraceErasureMarkingService {
       causeEventId: delivery.causeEventId,
     });
   }
+}
+
+/** What filing counted against what the request marked here, from the event or the record. */
+function checkOf({
+  filed,
+  cursor: { projectId, nextChunkIndex },
+  record,
+}: {
+  filed: readonly FiledProject[] | undefined;
+  cursor: TraceErasureMarkingCursor;
+  record: TraceErasureRequestRecord;
+}): MarkingCheck {
+  const fromEvent = filed?.find((project) => project.projectId === projectId);
+  const marked = markedTraceCountOf({ state: record, projectId, beforeChunk: nextChunkIndex });
+  return checkMarking({ filed: fromEvent ?? record.progress[projectId]?.filed, marked });
 }

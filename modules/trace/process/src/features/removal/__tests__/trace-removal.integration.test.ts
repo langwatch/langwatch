@@ -1107,6 +1107,91 @@ describe.skipIf(!DB_URL || !testClickHouseConfigured()).each(["postgres", "memor
       }, 60_000);
     });
 
+    describe("given a person's erasure filed in two projects", () => {
+      async function windowOf({ projectId, userId }: { projectId: string; userId: string }) {
+        const [held] = await removals.countByUserId({ tenantIds: [projectId], userId });
+        const fromOccurredAt = held?.firstOccurredAt ?? null;
+        const toOccurredAt = held?.lastOccurredAt ?? null;
+        if (!held || fromOccurredAt === null || toOccurredAt === null) {
+          throw new Error(`the seeded traces in ${projectId} are not readable`);
+        }
+        const between = { fromOccurredAt, toOccurredAt };
+        const traceCount = await removals.countTracesBetween({ tenantId: projectId, ...between });
+        return { projectId, traceCount: held.count, window: { ...between, traceCount } };
+      }
+      async function fileBoth({ inSupport, inTriage }: { inSupport: number; inTriage: number }) {
+        const userId = `Cust_${nanoid(6)}`;
+        const support = Array.from({ length: inSupport }, () => trace("big")).toSorted();
+        const triage = Array.from({ length: inTriage }, () => trace("small")).toSorted();
+        await storage.seedTraces({ projectId: SUPPORT, traceIds: support, userId });
+        await storage.seedTraces({ projectId: TRIAGE, traceIds: triage, userId });
+        const filed = [
+          await windowOf({ projectId: SUPPORT, userId }),
+          await windowOf({ projectId: TRIAGE, userId }),
+        ];
+        const filing = {
+          userId,
+          projectIds: [SUPPORT, TRIAGE],
+          traceCount: inSupport + inTriage,
+          filed,
+        };
+        return { filing, support, triage };
+      }
+      const left = (projectId: string, traceIds: readonly string[]) =>
+        storage.countRows({ table: "trace_summaries", projectId, traceIds });
+
+      /** @scenario A project read again while another is short keeps every page counted once */
+      it("counts every trace of a project with more than a page when the other's first read is empty", async () => {
+        const { deletePerson, settle, recordOf, faults } = compose();
+        const { filing, support, triage } = await fileBoth({ inSupport: 1_200, inTriage: 5 });
+        faults.emptyFirstPageIn[TRIAGE] = 1;
+        faults.laterPageIn[SUPPORT] = 2;
+
+        const requestId = await deletePerson(filing);
+        await settle();
+
+        const record = await recordOf(requestId);
+        expect(record).toMatchObject({
+          status: "done",
+          traceCount: 1_205,
+          erasedTraceCount: 1_205,
+        });
+        expect(record.progress[SUPPORT]).toMatchObject({ chunkCount: 2 });
+        expect(Object.keys(record.progress[SUPPORT]?.chunks ?? {}).toSorted()).toEqual(["0", "1"]);
+        expect(await left(SUPPORT, support)).toBe(0);
+        expect(await left(TRIAGE, triage)).toBe(0);
+      }, 120_000);
+
+      /** @scenario A project read again while another is short keeps every page counted once */
+      it("keeps a finished project's count and its later trace while the other project is short", async () => {
+        const { deletePerson, settle, recordOf, faults } = compose();
+        const { filing, support, triage } = await fileBoth({ inSupport: 5, inTriage: 5 });
+        const arrived = trace("later");
+        let triageReads = 0;
+        faults.emptyFirstPageIn[TRIAGE] = 3;
+        faults.beforeFirstPage = async ({ tenantId }) => {
+          if (tenantId !== TRIAGE || ++triageReads !== 2) return;
+          await storage.seedTraces({
+            projectId: SUPPORT,
+            traceIds: [arrived],
+            userId: filing.userId,
+          });
+        };
+
+        const requestId = await deletePerson(filing);
+        await settle();
+
+        const record = await recordOf(requestId);
+        expect(record).toMatchObject({ status: "done", traceCount: 10, erasedTraceCount: 10 });
+        expect(record.progress[SUPPORT]?.chunks).toEqual({
+          "0": expect.objectContaining({ traceCount: 5 }),
+        });
+        expect(await left(SUPPORT, support)).toBe(0);
+        expect(await left(TRIAGE, triage)).toBe(0);
+        expect(await storage.readable(inSupport([arrived]))).toEqual([arrived]);
+      }, 120_000);
+    });
+
     describe("given a finished erasure request for a person", () => {
       /** @scenario Traces that arrive later with the same user ID are kept */
       it("keeps a trace that arrives with that user ID afterwards", async () => {

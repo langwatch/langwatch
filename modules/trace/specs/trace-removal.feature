@@ -450,6 +450,14 @@ Feature: Archive traces and delete them forever (GDPR)
     Then the history reads "3 of 5 erased" and the record reads 5 traces filed and 3 erased
 
   @integration
+  Scenario: A project read again while another is short keeps every page counted once
+    Given a person's erasure filed in "support-agent" with 1,200 traces and in "triage" with 5
+    And triage's first marking read finds nothing, so the step runs again
+    When the step runs again before support-agent's own second page is marked
+    Then every trace in both projects is erased and counted once, with no chunk number used twice
+    And a project that already finished keeps its count, and a trace that arrived since is kept
+
+  @integration
   Scenario: A request filed before the filed count was recorded shows only what is known
     Given a request filed before the filed count was recorded, with 3 traces erased
     When Ana opens Data deletion, the request's record and its CSV

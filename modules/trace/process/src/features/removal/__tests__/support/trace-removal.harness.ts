@@ -53,6 +53,11 @@ type TraceRemovalFaults = {
   emptyFirstPage: number;
   /** Traces the next read of a person's first page leaves out, from its start. */
   missedOnFirstPage: number;
+  /** Per project: first-page reads that find nothing, and later-page reads that fail. */
+  emptyFirstPageIn: Record<string, number>;
+  laterPageIn: Record<string, number>;
+  /** Runs before each read of a person's first page, to change the store in between. */
+  beforeFirstPage?: ((input: { tenantId: string }) => Promise<void>) | undefined;
   owners: Partial<Record<PeerTraceErasureOwner, number>>;
 };
 
@@ -64,6 +69,8 @@ export function traceRemovalHarness({ removals, requests, storage }: TraceRemova
     userPage: 0,
     emptyFirstPage: 0,
     missedOnFirstPage: 0,
+    emptyFirstPageIn: {},
+    laterPageIn: {},
     owners: {},
   };
   /** Trace's own deletes that went through, and the owners each marking asked. */
@@ -94,6 +101,16 @@ export function traceRemovalHarness({ removals, requests, storage }: TraceRemova
     removals: {
       findFirstSeen: (query) => removals.findFirstSeen(query),
       findTraceIdsByUserId: async (query) => {
+        const { tenantId } = query;
+        if (query.afterTraceId === "") await faults.beforeFirstPage?.({ tenantId });
+        if ((faults.laterPageIn[tenantId] ?? 0) > 0 && query.afterTraceId !== "") {
+          faults.laterPageIn[tenantId] = (faults.laterPageIn[tenantId] ?? 0) - 1;
+          throw new Error("ClickHouse refused the read");
+        }
+        if ((faults.emptyFirstPageIn[tenantId] ?? 0) > 0 && query.afterTraceId === "") {
+          faults.emptyFirstPageIn[tenantId] = (faults.emptyFirstPageIn[tenantId] ?? 0) - 1;
+          return [];
+        }
         if (faults.userPage > 0 && query.afterTraceId !== "") {
           faults.userPage -= 1;
           throw new Error("ClickHouse refused the read");
