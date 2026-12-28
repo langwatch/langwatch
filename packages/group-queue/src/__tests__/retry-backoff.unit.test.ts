@@ -1,6 +1,23 @@
 import { describe, expect, it } from "vitest";
 
-import { getBackoffMs, JOB_RETRY_CONFIG } from "../groupQueue.ts";
+import {
+  attemptBudgetOf,
+  getBackoffMs,
+  JOB_RETRY_CONFIG,
+  longestRetryChainMs,
+} from "../groupQueue.ts";
+
+describe("attemptBudgetOf", () => {
+  describe("given a failure that names a wait of 30 seconds, as a refused fold cache write does", () => {
+    /** @scenario a long refusal does not use up the runs of a fold's batch */
+    it("covers a refusal of 30 minutes", () => {
+      const waits =
+        attemptBudgetOf({ decision: { retryAfterMs: 30_000 }, overloadAttempts: 0 }) - 1;
+
+      expect(waits * 30_000).toBeGreaterThanOrEqual(30 * 60_000);
+    });
+  });
+});
 
 describe("getBackoffMs", () => {
   describe("given the jitter's lowest draw", () => {
@@ -41,6 +58,18 @@ describe("getBackoffMs", () => {
         expect(wait).toBeGreaterThanOrEqual(0);
         expect(wait).toBeLessThan(JOB_RETRY_CONFIG.backoffBaseMs * 2 ** 3);
       }
+    });
+  });
+});
+
+describe("longestRetryChainMs", () => {
+  describe("given every wait drawn at the top of its rung", () => {
+    it("sums the 60 waits of the overload budget: 11 doubling rungs, then 49 at the cap", () => {
+      const doubling = JOB_RETRY_CONFIG.backoffBaseMs * (2 ** 11 - 1);
+      const capped = 49 * JOB_RETRY_CONFIG.maxBackoffMs;
+
+      expect(longestRetryChainMs()).toBe(doubling + capped);
+      expect(longestRetryChainMs()).toBe(30_423_500);
     });
   });
 });

@@ -4,87 +4,40 @@
  * The worker booted as main.ts boots it, wholly live over the local Postgres, Redis and a
  * migrated ClickHouse (ARCHITECTURE.md §7: one tier per process). Secrets are synthetic.
  */
+import { AnnotationApi } from "@langwatch/annotation-contract";
 import { AutomationApi } from "@langwatch/automation-contract";
-import { startTestClickHouseEndpoints } from "@langwatch/clickhouse-client/testing";
-import { ClickHouseMigrateTask } from "@langwatch/clickhouse-migrations";
-import { classifyEventLogRowRetention } from "@langwatch/data-retention-contract/event-log-retention-policy";
 import { EvaluationApi } from "@langwatch/evaluation-contract";
 import { generate } from "@langwatch/ksuid";
 import { OrganizationApi } from "@langwatch/organization-contract";
-import { processConfig, Server } from "@langwatch/process";
 import { ProjectApi } from "@langwatch/project-contract";
 import { TraceApi } from "@langwatch/trace-contract";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { processModules } from "../process-modules.generated.ts";
+import {
+  bootIsolatedLiveWorker,
+  liveStoresConfigured,
+  type LiveWorker,
+} from "./worker-live.fixture.ts";
 
-const clickHouseUrl = process.env.LANGWATCH_TEST_CLICKHOUSE_URL;
-const databaseUrl = process.env.LANGWATCH_TEST_DATABASE_URL;
-const redisUrl = process.env.LANGWATCH_TEST_REDIS_URL;
+/** This suite's own Redis database, so no other process takes its jobs. */
+const REDIS_DB_INDEX = "9";
 
+const USER_ID = "user-dispatch-recheck";
 const FAILING_MONITOR = "monitor-failing";
 const PASSING_MONITOR = "monitor-passing";
 const REWRITTEN_MONITOR = "monitor-rewritten";
 /** Two settlement wake scans: a dropped match dispatches alongside its confirmed siblings. */
 const DROP_MARGIN_MS = 10_000;
 
-/** Migrates this suite's endpoint database; `CLICKHOUSE_CLUSTER` would demand a Keeper. */
-async function migratedClickHouse(): Promise<string> {
-  const [endpoint] = await startTestClickHouseEndpoints({
-    suite: "worker-dispatch-recheck",
-    names: ["schema"],
-    environment: process.env,
-  });
-  if (!endpoint) throw new Error("No ClickHouse endpoint was provisioned");
-  const previousCluster = process.env.CLICKHOUSE_CLUSTER;
-  delete process.env.CLICKHOUSE_CLUSTER;
-  try {
-    await ClickHouseMigrateTask.createFromConfig({
-      config: { buildTime: false, sharedUrl: endpoint.url, privateEndpoints: [] },
-    }).execute();
-  } finally {
-    if (previousCluster !== undefined) process.env.CLICKHOUSE_CLUSTER = previousCluster;
-  }
-  return endpoint.url;
-}
-
-/** Boots and runs the worker; its own Redis database keeps its jobs from other processes. */
-async function bootWorker({ clickhouse }: { clickhouse: string }) {
-  const server = await Server.create("langwatch-worker")
-    .withEnvironment({
-      NODE_ENV: "test",
-      // No quick tunnel from a test process: it would open a real one where cloudflared is on PATH.
-      VOICE_TUNNEL: "false",
-      VOICE_WS_PORT: "0",
-      WORKER_METRICS_PORT: "0",
-      BASE_HOST: "http://langwatch.test",
-      API_KEY_PEPPER: "synthetic-api-key-pepper",
-      CREDENTIALS_SECRET: "0".repeat(64),
-      DATABASE_URL: databaseUrl,
-      REDIS_URL: redisUrl,
-      REDIS_DB_INDEX: "9",
-      CLICKHOUSE_URL: clickhouse,
-    })
-    .withConfig(processConfig(processModules, "worker"))
-    .withProcessOwnership(false)
-    .withSecrets((_config, secrets) => secrets.withEnv())
-    .start();
-  const application = await server
-    .container("worker")
-    .boot({ classifyEventLogRetention: classifyEventLogRowRetention });
-  await server.run(application);
-  return { server, application };
-}
-
-type Worker = Awaited<ReturnType<typeof bootWorker>>;
-
-describe.skipIf(!clickHouseUrl || !databaseUrl || !redisUrl)(
+describe.skipIf(!liveStoresConfigured)(
   "given the worker settles evaluation-filtered automations",
   () => {
-    let worker: Worker;
+    let worker: LiveWorker;
     let projectId: string;
     const traceId = `trace-${generate("test").toString()}`;
     const triggers: Record<string, string> = {};
+    /** Each automation's own annotation queue: where its action stores the trace. */
+    const queues: Record<string, string> = {};
 
     /** What the automation spent of its daily ceiling: a slot is taken only once confirmed. */
     const spend = async (name: string): Promise<number> => {
@@ -94,8 +47,16 @@ describe.skipIf(!clickHouseUrl || !databaseUrl || !redisUrl)(
       return status.counts[triggers[name]!]?.count ?? 0;
     };
 
+    /** The traces the automation's action put on its queue. */
+    const queued = async (name: string): Promise<string[]> => {
+      const items = await worker.application.service(AnnotationApi).listQueueItems({ projectId });
+      return items
+        .filter(({ annotationQueueId }) => annotationQueueId === queues[name])
+        .map((item) => item.traceId);
+    };
+
     beforeAll(async () => {
-      worker = await bootWorker({ clickhouse: await migratedClickHouse() });
+      worker = await bootIsolatedLiveWorker({ redisDbIndex: REDIS_DB_INDEX });
       const { organization, team } = await worker.application
         .service(OrganizationApi)
         .createForProvisioning({ name: `Dispatch Recheck ${generate("test").toString()}` });
@@ -107,7 +68,7 @@ describe.skipIf(!clickHouseUrl || !databaseUrl || !redisUrl)(
           language: "python",
           framework: "openai",
         },
-        { id: "user-dispatch-recheck" },
+        { id: USER_ID },
       );
       projectId = project.id;
 
@@ -155,11 +116,22 @@ describe.skipIf(!clickHouseUrl || !databaseUrl || !redisUrl)(
         hasEval: { filterQuery: "has:eval" },
       };
       for (const [name, condition] of Object.entries(conditions)) {
+        const queue = await worker.application.service(AnnotationApi).configure({
+          projectId,
+          name,
+          description: "",
+          userIds: [],
+          scoreTypeIds: [],
+        });
+        queues[name] = queue.id;
         const trigger = await automations.create({
           projectId,
           name,
           action: "ADD_TO_ANNOTATION_QUEUE",
-          actionParams: { annotators: [{ id: "queue-dispatch-recheck", name: "Recheck" }] },
+          actionParams: {
+            annotators: [{ id: `queue-${queue.id}`, name }],
+            createdByUserId: USER_ID,
+          },
           notificationCadence: "immediate",
           traceDebounceMs: 0,
           ...condition,
@@ -216,7 +188,8 @@ describe.skipIf(!clickHouseUrl || !databaseUrl || !redisUrl)(
       await vi.waitFor(
         async () => {
           for (const name of ["matchingVerdict", "evaluatorOnly", "laterVerdict", "hasEval"]) {
-            if ((await spend(name)) !== 1) throw new Error(`${name} has not dispatched yet`);
+            if ((await queued(name)).length === 0)
+              throw new Error(`${name} has not stored its result yet`);
           }
         },
         { timeout: 120_000, interval: 1000 },
@@ -225,18 +198,20 @@ describe.skipIf(!clickHouseUrl || !databaseUrl || !redisUrl)(
     }, 400_000);
 
     afterAll(async () => {
-      await worker?.server.close();
+      await worker?.close();
     });
 
     describe("when the trace holds the verdict the filter asks for", () => {
       /** @scenario "An evaluation-filtered automation is confirmed at dispatch" */
-      it("confirms the match, spending one of the automation's daily ceiling", async () => {
+      it("confirms the match with one of the daily ceiling and stores its result", async () => {
         expect(await spend("matchingVerdict")).toBe(1);
+        expect(await queued("matchingVerdict")).toEqual([traceId]);
       });
 
       /** @scenario "An evaluation-filtered automation is confirmed at dispatch" */
       it("confirms a filter that only names the evaluator", async () => {
         expect(await spend("evaluatorOnly")).toBe(1);
+        expect(await queued("evaluatorOnly")).toEqual([traceId]);
       });
     });
 
@@ -244,6 +219,7 @@ describe.skipIf(!clickHouseUrl || !databaseUrl || !redisUrl)(
       /** @scenario "An evaluation-filtered automation is confirmed at dispatch" */
       it("drops the match", async () => {
         expect(await spend("oppositeVerdict")).toBe(0);
+        expect(await queued("oppositeVerdict")).toEqual([]);
       });
     });
 
@@ -251,11 +227,13 @@ describe.skipIf(!clickHouseUrl || !databaseUrl || !redisUrl)(
       /** @scenario "An evaluation-filtered automation is confirmed at dispatch" */
       it("confirms a filter asking for the later verdict", async () => {
         expect(await spend("laterVerdict")).toBe(1);
+        expect(await queued("laterVerdict")).toEqual([traceId]);
       });
 
       /** @scenario "An evaluation-filtered automation is confirmed at dispatch" */
       it("drops a filter asking for the earlier verdict", async () => {
         expect(await spend("earlierVerdict")).toBe(0);
+        expect(await queued("earlierVerdict")).toEqual([]);
       });
     });
 
@@ -263,6 +241,7 @@ describe.skipIf(!clickHouseUrl || !databaseUrl || !redisUrl)(
       /** @scenario "An evaluation-filtered automation is confirmed at dispatch" */
       it("confirms has:eval on a trace with evaluation runs", async () => {
         expect(await spend("hasEval")).toBe(1);
+        expect(await queued("hasEval")).toEqual([traceId]);
       });
     });
   },

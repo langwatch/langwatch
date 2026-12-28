@@ -28,6 +28,7 @@ const store = vi.hoisted(() => ({
   writes: [] as { procedure: string; input: Record<string, unknown> }[],
   saved: undefined as unknown,
   preview: undefined as unknown,
+  tested: undefined as unknown,
 }));
 
 /** The selections between SELECT and FROM, split on the commas outside parentheses. */
@@ -51,6 +52,18 @@ function selectionsOf(select: string): PlanInput["selections"] {
   }));
 }
 
+/** The ids the server needs as columns of their own; it refuses a statement without one. */
+function missingIdIssues({ select, columns }: { select: string; columns: readonly string[] }) {
+  const selected = selectionsOf(select).map(({ text, alias }) => alias ?? text);
+  return columns
+    .filter((column) => !selected.includes(column))
+    .map((column) => ({
+      field: "query" as const,
+      code: column === "TraceId" ? "query_trace_id_missing" : "query_conversation_id_missing",
+      message: `Select ${column} as its own column: each run finds its conversation by it.`,
+    }));
+}
+
 /** Describe as the server answers: the view each level reads, the end condition, the plan. */
 function describeStatement({ level, query, endRule }: DescribeInput) {
   const isConversation = level === "conversation" || level === "thread";
@@ -68,6 +81,22 @@ function describeStatement({ level, query, endRule }: DescribeInput) {
       ],
     };
   }
+  if (level === "trace" && view === "conversations") {
+    return {
+      valid: false as const,
+      issues: [
+        {
+          field: "query" as const,
+          code: "query_view_unsupported",
+          message: "A trace-level online evaluation reads FROM traces.",
+        },
+      ],
+    };
+  }
+  const issues = isConversation
+    ? missingIdIssues({ select, columns: ["TraceId", "ConversationId"] })
+    : [];
+  if (issues.length > 0) return { valid: false as const, issues };
   if (endRule?.alsoEndsWhen?.includes("Bogus")) {
     return {
       valid: false as const,
@@ -121,11 +150,13 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
       {
         useUtils: (() => ({
           monitors: { getAllForProject: invalidate, getById: invalidate },
-          evaluators: { listVersions: invalidate },
+          evaluators: { listVersions: invalidate, getCreationAllowance: invalidate },
         })) as never,
         monitors: createApiFixture(
           {
             getAllForProject: { useQuery: () => answered([]) },
+            getPiiCheckTerms: { useQuery: () => ({ data: undefined, isError: false }) },
+            rewriteQuery: { useMutation: () => ({ isPending: false, isError: false }) },
             describeQuery: {
               useQuery: (input: DescribeInput, options: { enabled: boolean }) =>
                 answered(options.enabled ? describeStatement(input) : undefined),
@@ -139,24 +170,37 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         evaluators: createApiFixture(
           {
             create: mutation("evaluators.create", () => ({ id: "evaluator_1" })),
+            checkUpdate: mutation("evaluators.checkUpdate", () => undefined),
             update: mutation("evaluators.update", () => ({ id: "evaluator_1", version: 2 })),
             assignLabel: mutation("evaluators.assignLabel", () => ({})),
+            getCreationAllowance: { useQuery: () => answered(undefined) },
             listVersions: {
               useQuery: () => answered({ versions: [], labels: [], availableLabels: [] }),
             },
           } as never,
           "monitorApi.evaluators",
         ),
+        evaluationReviews: createApiFixture(
+          { getCorrections: { useQuery: () => answered(undefined) } } as never,
+          "monitorApi.evaluationReviews",
+        ),
         evaluations: createApiFixture(
           {
             availableEvaluators: { useQuery: () => answered(undefined) },
             listOnlineEvaluationSummaries: { useQuery: () => answered(undefined) },
             estimateOnlineEvaluationCost: { useQuery: () => answered(undefined) },
-            testOnlineEvaluation: mutation("evaluations.testOnlineEvaluation", () => ({})),
+            testOnlineEvaluation: mutation(
+              "evaluations.testOnlineEvaluation",
+              () => store.tested ?? {},
+            ),
             previewOnlineEvaluationTest: {
               useQuery: (input: Record<string, unknown>, options: { enabled: boolean }) => {
                 if (options.enabled) store.writes.push({ procedure: "preview", input });
-                return answered(options.enabled ? store.preview : undefined);
+                const preview =
+                  typeof store.preview === "function"
+                    ? (store.preview(input.query) as unknown)
+                    : store.preview;
+                return answered(options.enabled ? preview : undefined);
               },
             },
           } as never,
@@ -164,6 +208,10 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         ),
         modelProvider: {
           listDecisionModelsForProject: { useQuery: () => answered([]) },
+          getResolvedDefault: { useQuery: () => answered(null) },
+          listAllForProjectForFrontend: {
+            useQuery: () => answered([{ provider: "openai", enabled: true }]),
+          },
         } as never,
         instantEval: { access: { useQuery: () => answered({ hostedReleased: true }) } } as never,
         traces: { getFieldNames: { useQuery: () => answered(undefined) } } as never,
@@ -177,6 +225,10 @@ const GRANTS = new Set(["evaluations:view", "evaluations:manage", "analytics:vie
 
 const CONVERSATION_STATEMENT =
   "SELECT TraceId,\n  ConversationId,\n  conversation(ConversationId) AS conversation\nFROM conversations";
+
+/** A query over conversations whose judge reads their last output under a trace's own name. */
+const OUTPUT_OVER_CONVERSATIONS =
+  "SELECT TraceId, ConversationId, LastOutput AS output FROM conversations -- all";
 
 /** The statement a new evaluation gets: its live application's conversations. */
 const NEW_CONVERSATION_STATEMENT = `${CONVERSATION_STATEMENT}\nWHERE ${applicationTrafficConditionOf("conversation")}`;
@@ -287,15 +339,12 @@ describe("given a new online evaluation", () => {
   });
 
   /** @scenario "The end settings say they are all about when a conversation ends" */
-  it("titles the end settings and explains them in one line", async () => {
+  it("titles the end settings and lists the ways to end", async () => {
     renderNew();
     await user().click(screen.getByTestId("plain-level"));
     const settings = await screen.findByTestId("level-settings");
     await user().click(within(settings).getByText("Conversation"));
     expect(within(settings).getByText("When a conversation ends")).toBeInTheDocument();
-    expect(within(settings).getByTestId("end-rule-intro")).toHaveTextContent(
-      "Each conversation is judged once, when it ends. It ends at the first of these:",
-    );
     expect(within(settings).getByLabelText("Ends when a trace marks it ended")).toBeInTheDocument();
     expect(within(settings).getByLabelText("Ends after quiet minutes")).toBeInTheDocument();
     const quiet = within(settings).getByTestId("end-rule-quiet");
@@ -310,7 +359,7 @@ describe("given a new online evaluation", () => {
     await openTab("Query");
     const traceStatement = (screen.getByTestId("query-statement") as HTMLTextAreaElement).value;
     await pickLevel("Conversation");
-    await openTab("Plain words");
+    await openTab("Simple");
     expect(screen.getByTestId("plain-words-sentence")).toHaveTextContent(
       "Every ended conversation from your live application, not tests or simulations, the judge reads the conversation.",
     );
@@ -438,32 +487,106 @@ describe("given a new online evaluation", () => {
     expect(screen.queryByText(/Save the evaluation to judge ended conversations/)).toBeNull();
   });
 
-  /** @scenario "A Test it row at conversation level is named by its conversation and turns" */
-  it("names a listed conversation by its id and turns, not its transcript", async () => {
-    const transcript = "# Conversation `qa-run4`\n\n- **Turns:** 3\n\n## Turn 1\n**User:** hi";
-    store.preview = {
+  /** @scenario "Test it says when traces carry no conversation id" */
+  it("names the missing attribute only when no trace has a conversation id", async () => {
+    const listOf = (count: number) => ({
       window: { from: "2026-12-11T00:00:00.000Z", to: "2026-12-18T00:00:00.000Z" },
       hasMore: false,
-      traces: [
-        {
-          traceId: "d4e5f60718293a4b5c6d7e8f7f3a91c2",
-          conversationId: "qa-run4",
-          variables: { conversation: transcript },
-        },
-      ],
+      traces: Array.from({ length: count }, () => ({
+        traceId: "d4e5f60718293a4b5c6d7e8f7f3a91c2",
+        variables: {},
+      })),
+    });
+    let conversationsInProject = 0;
+    store.preview = (query: string) => {
+      if (!/ AS \w+/.test(query))
+        throw new Error("The preview refuses a statement with no variable");
+      if (query.includes("FROM traces")) return listOf(1);
+      return listOf(query.includes("WHERE") ? 0 : conversationsInProject);
     };
-    try {
+    const view = renderNew();
+    await pickLevel("Conversation");
+    await pause();
+    expect(screen.getByTestId("test-empty")).toHaveTextContent(
+      "Your traces have no conversation id. Set gen_ai.conversation.id on your spans.",
+    );
+
+    view.unmount();
+    conversationsInProject = 1;
+    renderNew();
+    await pickLevel("Conversation");
+    await pause();
+    expect(screen.getByTestId("test-empty")).toHaveTextContent(
+      "No trace in this window matches the query.",
+    );
+    store.preview = undefined;
+  });
+
+  describe("when Test it lists a conversation of 3 turns", () => {
+    const TRACE_ID = "d4e5f60718293a4b5c6d7e8f7f3a91c2";
+    const transcript =
+      "# Conversation `qa-run4`\n\n- **Turns:** 3\n\n## Turn 1\n**User:** hi\n**Assistant:** hello";
+    beforeEach(() => {
+      store.preview = {
+        window: { from: "2026-12-11T00:00:00.000Z", to: "2026-12-18T00:00:00.000Z" },
+        hasMore: false,
+        traces: [
+          {
+            traceId: TRACE_ID,
+            conversationId: "qa-run4",
+            variables: { conversation: transcript },
+          },
+        ],
+      };
+      return () => {
+        store.preview = undefined;
+        store.tested = undefined;
+      };
+    });
+
+    /** @scenario "A Test it row at conversation level reads its turns and last user message" */
+    it("shows its turns and last user message on the trace row", async () => {
       renderNew();
       await pause();
       await pickLevel("Conversation");
       await pause();
-      const row = await screen.findByTestId("test-row-d4e5f60718293a4b5c6d7e8f7f3a91c2");
-      expect(row).toHaveTextContent("Conversation qa-run4 · 3 turns");
-      expect(row).toHaveTextContent("trace 7f3a91c2");
-      expect(row).not.toHaveTextContent("**Turns:**");
-    } finally {
-      store.preview = undefined;
-    }
+      const row = await screen.findByTestId(`trace-list-row-${TRACE_ID}`);
+      expect(row).toHaveTextContent("3 turns");
+      expect(row).toHaveAttribute("data-opens", "conversation");
+      expect(screen.getByTestId(`trace-list-input-${TRACE_ID}`)).toHaveTextContent(/^hi$/);
+      expect(row).not.toHaveTextContent("**");
+    });
+
+    /** @scenario "Test it judges a listed conversation that has not ended yet" */
+    it("judges the listed conversation without sending the end rule", async () => {
+      store.saved = savedMonitor();
+      store.tested = {
+        window: { from: "2026-12-11T00:00:00.000Z", to: "2026-12-18T00:00:00.000Z" },
+        hasMore: false,
+        hasLateCosts: false,
+        totalCostUsd: 0,
+        traces: [
+          {
+            traceId: TRACE_ID,
+            conversationId: "qa-run4",
+            variables: { conversation: transcript },
+            status: "processed",
+            passed: true,
+            score: null,
+            label: null,
+            details: null,
+            costUsd: 0,
+          },
+        ],
+      };
+      renderEdit();
+      await pause();
+      await user().click(screen.getByTestId("run-test"));
+      expect(await screen.findByTestId("test-verdict")).toHaveTextContent("pass");
+      const [sent] = wrote("evaluations.testOnlineEvaluation");
+      expect(sent).toMatchObject({ traceIds: [TRACE_ID], conversationIds: ["qa-run4"] });
+      expect(JSON.stringify(sent)).not.toContain("endRule");
+    });
   });
 });
 
@@ -501,6 +624,7 @@ describe("given a saved conversation-level evaluation", () => {
     );
 
     await pickLevel("Conversation");
+    await pause();
     expect(screen.getByTestId("judge-prompt")).toHaveValue("Was {{conversation}} resolved?");
   });
 
@@ -509,14 +633,160 @@ describe("given a saved conversation-level evaluation", () => {
     renderNew();
     await user().click(screen.getByTestId("engine-llm_judge"));
     const own = "Question: {{input}} / Answer: {{output}}";
-    fireEvent.change(screen.getByTestId("judge-prompt"), { target: { value: own } });
+    fireEvent.change(await screen.findByTestId("judge-prompt"), { target: { value: own } });
 
     await pickLevel("Conversation");
     expect(screen.getByTestId("judge-prompt")).toHaveValue(
       "Question: {{conversation}} / Answer: {{conversation}}",
     );
     await pickLevel("Trace");
+    await pause();
     expect(screen.getByTestId("judge-prompt")).toHaveValue(own);
+  });
+
+  /** Types one character at the end of the prompt, then deletes it. */
+  function typeAndUndo() {
+    const shown = (screen.getByTestId("judge-prompt") as HTMLTextAreaElement).value;
+    for (const value of [`${shown}x`, shown]) {
+      fireEvent.change(screen.getByTestId("judge-prompt"), { target: { value } });
+    }
+  }
+
+  /** @scenario "An edit typed and taken back leaves the question's own words" */
+  it("gives the member's own question back after an edit undone at Conversation", async () => {
+    renderNew();
+    await user().click(screen.getByTestId("engine-llm_judge"));
+    const own = "Question: {{input}} / Answer: {{output}}";
+    fireEvent.change(await screen.findByTestId("judge-prompt"), { target: { value: own } });
+
+    await pickLevel("Conversation");
+    typeAndUndo();
+    await pickLevel("Trace");
+    await pause();
+    expect(screen.getByTestId("judge-prompt")).toHaveValue(own);
+  });
+
+  describe("given a trace-level query and question that Simple cannot show in full", () => {
+    beforeEach(() => {
+      const settings = { model: "openai/gpt-5", prompt: "Is {{output}} polite?" };
+      store.saved = savedMonitor({
+        level: "trace",
+        endRule: null,
+        query: "SELECT TraceId, CapturedOutput AS output\nFROM traces -- all traffic",
+        evaluator: { ...SAVED_JUDGE, config: { ...SAVED_JUDGE.config, settings } },
+      });
+    });
+
+    async function writeByHand(statement = `${CONVERSATION_STATEMENT} -- all of them`) {
+      await openTab("Query");
+      fireEvent.change(screen.getByTestId("query-statement"), { target: { value: statement } });
+      await pause();
+    }
+
+    /** @scenario "The judge question follows a query written by hand for the new level" */
+    it("keeps the question until a query over conversations is accepted", async () => {
+      renderEdit();
+      await pause();
+      await pickLevel("Conversation");
+      await pause();
+      expect(screen.getByTestId("judge-prompt")).toHaveValue("Is {{output}} polite?");
+
+      await writeByHand();
+      expect(screen.getByTestId("judge-prompt")).toHaveValue("Is {{conversation}} polite?");
+    });
+
+    /** @scenario "The judge question follows a query written by hand for the new level" */
+    it("moves the question for a query the trace level had refused", async () => {
+      renderEdit();
+      await pause();
+      await writeByHand();
+      expect(screen.getByTestId("judge-prompt")).toHaveValue("Is {{output}} polite?");
+
+      await pickLevel("Conversation");
+      await pause();
+      expect(screen.getByTestId("judge-prompt")).toHaveValue("Is {{conversation}} polite?");
+    });
+
+    /** @scenario "A question whose variables the new query selects stays as written" */
+    it("keeps the question while the query over conversations still selects output", async () => {
+      renderEdit();
+      await pause();
+      await pickLevel("Conversation");
+      await writeByHand(OUTPUT_OVER_CONVERSATIONS);
+      expect(screen.getByTestId("judge-prompt")).toHaveValue("Is {{output}} polite?");
+
+      await writeByHand();
+      expect(screen.getByTestId("judge-prompt")).toHaveValue("Is {{conversation}} polite?");
+    });
+
+    /** @scenario "Going back to a query the level had refused brings its question back" */
+    it("gives the question back with the query Conversation had refused", async () => {
+      renderEdit();
+      await pause();
+      await openTab("Query");
+      const first = (screen.getByTestId("query-statement") as HTMLTextAreaElement).value;
+      await pickLevel("Conversation");
+      await pause();
+      await writeByHand();
+      expect(screen.getByTestId("judge-prompt")).toHaveValue("Is {{conversation}} polite?");
+
+      await writeByHand(first);
+      expect(
+        screen.getByText("A conversation-level online evaluation reads FROM conversations."),
+      ).toBeInTheDocument();
+      expect(screen.getByTestId("judge-prompt")).toHaveValue("Is {{conversation}} polite?");
+
+      await pickLevel("Trace");
+      await pause();
+      expect(screen.getByTestId("judge-prompt")).toHaveValue("Is {{output}} polite?");
+    });
+
+    /** @scenario "Putting a variable back in the query brings the question's own words back" */
+    it("gives the first question back after two queries over conversations", async () => {
+      renderEdit();
+      await pause();
+      await openTab("Query");
+      const first = (screen.getByTestId("query-statement") as HTMLTextAreaElement).value;
+      await pickLevel("Conversation");
+      await writeByHand(OUTPUT_OVER_CONVERSATIONS);
+      await writeByHand();
+      expect(screen.getByTestId("judge-prompt")).toHaveValue("Is {{conversation}} polite?");
+
+      await pickLevel("Trace");
+      await writeByHand(first);
+      expect(screen.getByTestId("judge-prompt")).toHaveValue("Is {{output}} polite?");
+
+      await user().click(screen.getByTestId("save-evaluation"));
+      await pause();
+      await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
+      expect(wrote("evaluators.update")).toEqual([]);
+    });
+  });
+
+  /** @scenario "Putting a variable back in the query brings the question's own words back" */
+  it("gives the question back when the variable it lost is selected again", async () => {
+    const both = `SELECT TraceId, ConversationId, LastOutput AS output, conversation(ConversationId) AS conversation
+FROM conversations`;
+    const prompt = "Compare {{output}} with {{conversation}}.";
+    const settings = { model: "openai/gpt-5", prompt };
+    store.saved = savedMonitor({
+      query: both,
+      evaluator: { ...SAVED_JUDGE, config: { ...SAVED_JUDGE.config, settings } },
+    });
+    renderEdit();
+    await pause();
+    await openTab("Query");
+    const write = async (statement: string) => {
+      fireEvent.change(screen.getByTestId("query-statement"), { target: { value: statement } });
+      await pause();
+    };
+    await write(CONVERSATION_STATEMENT);
+    expect(screen.getByTestId("judge-prompt")).toHaveValue(
+      "Compare {{conversation}} with {{conversation}}.",
+    );
+    typeAndUndo();
+    await write(both);
+    expect(screen.getByTestId("judge-prompt")).toHaveValue(prompt);
   });
 
   /** @scenario "A statement over traces at conversation level shows the server's refusal" */

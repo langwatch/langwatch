@@ -1,4 +1,8 @@
-import type { ModelDefaultConfig, ModelDefaultScope } from "@langwatch/model-provider-contract";
+import type {
+  ModelDefaultConfig,
+  ModelDefaultModelCount,
+  ModelDefaultScope,
+} from "@langwatch/model-provider-contract";
 import type { Instant } from "@langwatch/time";
 
 /** One default-models config and the scopes it is attached to, as written. */
@@ -30,4 +34,6 @@ export interface ModelDefaultRepository {
   }): Promise<void>;
   delete(id: string): Promise<void>;
   findForOrganization(organizationId: string): Promise<ModelDefaultConfig[]>;
+  /** Configs that name one of the models in any role, per model and organization. */
+  countByModel(input: { models: readonly string[] }): Promise<ModelDefaultModelCount[]>;
 }

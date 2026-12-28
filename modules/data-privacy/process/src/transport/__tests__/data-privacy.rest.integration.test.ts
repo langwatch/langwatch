@@ -98,7 +98,7 @@ async function world({
         // Only the seeding organization admin asks this; the key's own writes pass `userId: null`.
         hasPermission: async () => true,
       }),
-      featureFlags: createApiFixture<FeatureFlagApi>(),
+      featureFlags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => false }),
       entitlements: createApiFixture<EntitlementApi>(),
     },
     placements: projects

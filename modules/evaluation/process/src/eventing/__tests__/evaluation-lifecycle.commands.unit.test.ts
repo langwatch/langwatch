@@ -8,12 +8,15 @@ import { describe, expect, it } from "vitest";
 
 import {
   RecordEvaluationLifecycleCompletedCommand,
+  RecordMonitorQueryRefusedCommand,
   RecordOnlineEvaluationCappedCommand,
 } from "../evaluation-lifecycle.commands.ts";
 import {
   RECORD_EVALUATION_LIFECYCLE_COMPLETED_COMMAND_TYPE,
+  RECORD_MONITOR_QUERY_REFUSED_COMMAND_TYPE,
   RECORD_ONLINE_EVALUATION_CAPPED_COMMAND_TYPE,
   type RecordEvaluationLifecycleCompletedCommandData,
+  type RecordMonitorQueryRefusedCommandData,
   type RecordOnlineEvaluationCappedCommandData,
 } from "../evaluation-lifecycle.events.ts";
 
@@ -48,6 +51,39 @@ describe("RecordEvaluationLifecycleCompletedCommand", () => {
 
       expect(event?.data.projectId).toBe("project-1");
     });
+  });
+});
+
+describe("RecordMonitorQueryRefusedCommand", () => {
+  const TICK = Date.UTC(2026, 11, 24, 9, 16);
+
+  const keyOf = (refusal: Partial<RecordMonitorQueryRefusedCommandData>) => {
+    const data: RecordMonitorQueryRefusedCommandData = {
+      tenantId: "project-1",
+      projectId: "project-1",
+      monitorId: "monitor-1",
+      monitorRevision: 7,
+      gates: ["output"],
+      stoppedAt: TICK - 120_000,
+      occurredAt: TICK,
+      ...refusal,
+    };
+    const [event] = new RecordMonitorQueryRefusedCommand().handle({
+      tenantId: createTenantId(data.tenantId),
+      aggregateId: RecordMonitorQueryRefusedCommand.getAggregateId(data),
+      type: RECORD_MONITOR_QUERY_REFUSED_COMMAND_TYPE,
+      data,
+    });
+    return event?.idempotencyKey;
+  };
+
+  /** @scenario "A refusal is recorded once for each saved revision" */
+  it("keys a refusal by the monitor and its revision, not by its tick", () => {
+    const first = keyOf({});
+
+    expect(keyOf({ occurredAt: TICK + 60_000, stoppedAt: TICK })).toBe(first);
+    expect(keyOf({ monitorRevision: 8 })).not.toBe(first);
+    expect(keyOf({ monitorId: "monitor-2" })).not.toBe(first);
   });
 });
 

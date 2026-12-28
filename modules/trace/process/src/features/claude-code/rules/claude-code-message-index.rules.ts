@@ -11,6 +11,12 @@ import type {
   TraceCanonicalisationService,
 } from "@langwatch/trace-contract";
 
+import {
+  holdMixedTurn,
+  readSentMessage,
+  replaceSentMessage,
+} from "./claude-code-mixed-turn.rules.ts";
+
 /** A claude_code content log record, normalized by the caller. */
 export interface ClaudeContentLog {
   /** `api_request_body` | `api_response_body` | `user_prompt` | `assistant_response` */
@@ -225,8 +231,9 @@ function dedupeRepeatedSystemMessages({
     callNumber++;
     const messages = input.value as ChatMessage[];
     for (const [i, message] of messages.entries()) {
+      const sent = readSentMessage(message);
       const seenAtCall = pickFirstSystemCall({
-        message,
+        message: sent,
         callNumber,
         firstCallByContent,
       });
@@ -234,7 +241,10 @@ function dedupeRepeatedSystemMessages({
         continue;
       }
 
-      messages[i] = repeatedSystemPlaceholder(message.content as string, seenAtCall);
+      messages[i] = replaceSentMessage({
+        message,
+        sent: repeatedSystemPlaceholder(sent.content as string, seenAtCall),
+      });
     }
   }
 }
@@ -297,10 +307,11 @@ function buildSpanInput({
         }).messages
       : null;
   if (messages !== null && messages.length > 0) {
-    const value: ChatMessage[] = messages.map((m) => ({
-      role: normalizeRole(m.role),
-      content: capPayloadString(m.content, undefined, "input_message"),
-    }));
+    const value = messages.map(({ role, content, mixed }) => {
+      const whole = toChatMessage({ role: mixed?.role ?? role, content });
+
+      return mixed ? holdMixedTurn({ whole, parts: mixed.parts.map(toChatMessage) }) : whole;
+    });
 
     return { type: "chat_messages", value };
   }
@@ -317,6 +328,13 @@ function buildSpanInput({
   }
 
   return null;
+}
+
+function toChatMessage({ role, content }: { role: string; content: string }): ChatMessage {
+  return {
+    role: normalizeRole(role),
+    content: capPayloadString(content, undefined, "input_message"),
+  };
 }
 
 /**

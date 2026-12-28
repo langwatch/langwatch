@@ -272,7 +272,7 @@ Feature: Organization-wide Dashboards area
     Then Enter saves the name in place in its own project and says "Dashboard renamed", and Escape saves nothing
     And a board of a project where I may not edit offers no Rename
     When I duplicate a board
-    Then the copy, "<name> copy", is stored in my store project at the board's scope and opens
+    Then the copy, "<name> copy", is stored in my store project and opens
     # Evidence: the quoted delete, update and create answers, and screenshots of the toasts
 
   # Request from the dashboards team, 2026-11-26: "a better design and search / filtering setup
@@ -344,9 +344,17 @@ Feature: Organization-wide Dashboards area
 
   @integration
   Scenario: A copy from the library keeps the board's product and scope
-    When I duplicate an Organization board homed in Gateway
+    When I duplicate an Organization board homed in Gateway, owned by my store project
     Then the copy is homed in Gateway, at Organization, stored in my store project, and it opens at "/dashboards/<copy id>"
+    And its product and scope are the board's own now, also when it moved after the library listed it
     # Evidence: the quoted boards.createAtScope input and the address after the copy
+
+  @integration
+  Scenario: A copy from the library stored in another project is Only me
+    Given a Project or Organization board owned by "Shop", and another store project
+    When I duplicate it from the library
+    Then the copy is Only me, stored in my store project
+    # Evidence: the quoted boards.createAtScope input
 
   # Next PR: the copy stored in the board's own project, a Project copy opening at its project
   # address, Duplicate disabled without create rights, and the dashboard_last_in_product refusal.
@@ -355,7 +363,7 @@ Feature: Organization-wide Dashboards area
     When I duplicate my Organization board homed in Gateway, owned by "Shop" where I may create
     Then a toast says "Duplicated as "<name> copy"", and the copy is homed in Gateway, Organization, mine, stored in "Shop", and it opens
     When I duplicate an Organization board of "Ops" where I may not create
-    Then the copy is Organization, stored in my store project
+    Then the copy is Only me, stored in my store project
     When I duplicate an LLM Ops Project board of "Shop" where I may create
     Then the copy is Project, stored in "Shop", and it opens at "/shop/dashboards/<copy id>"
     And on a Project board of a project where I may not create, Duplicate is disabled, saying "You can't make dashboards in <project>."

@@ -31,7 +31,7 @@ const (
 	// and is not in Bifrost's ModelProvider enum either. It takes the same
 	// vLLM (openai-compat) route as DeepSeek, defaulting to Doubleword's
 	// public endpoint. Its model ids carry the vendor's own slash
-	// ("deepseek-ai/DeepSeek-V4.1-Flash"), so only the first segment of
+	// ("deepseek-ai/DeepSeek-V4.1-Flash-1017"), so only the first segment of
 	// "doubleword/<model>" is the provider.
 	ProviderDoubleword ProviderID = "doubleword"
 	// ProviderVoyage is direct-API only. Bifrost has no Voyage ModelProvider

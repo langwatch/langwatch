@@ -1,5 +1,6 @@
 import {
   INSTANT_EVAL_PRICING,
+  INSTANT_EVALS_HOSTED_CLASSIFIER_ONLY_FLAG,
   type InstantEvalJudgeRoutePricing,
   type InstantEvalJudgeRouteTable,
   type InstantEvalJudgeSpendPricedEventData,
@@ -8,9 +9,11 @@ import {
   SEARCH_ROUTE,
 } from "@langwatch/instant-eval-judge-contract";
 import { createTestLogger } from "@langwatch/test-harness";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
 import { vi } from "vitest";
 
+import { MemoryInstantEvalHostedSwitchesChannel } from "../../channels/memory/memory.instant-eval-hosted-switches.channel.ts";
 import type { InstantEvalJudgeHoldRepository } from "../../repositories/instant-eval-judge-hold.repository.ts";
 import { MemoryInstantEvalJudgeHoldRepository } from "../../repositories/memory/memory.instant-eval-judge-hold.repository.ts";
 import {
@@ -21,6 +24,7 @@ import { instantEvalJudgeHeldPriceNanoUsdOf } from "../../rules/instant-eval-jud
 import { instantEvalJudgeUnroutedWorstCaseNanoUsd } from "../../rules/instant-eval-judge-route-cost.rules.ts";
 import { InstantEvalJudgeFactsService } from "../../services/instant-eval-judge-facts.service.ts";
 import { InstantEvalJudgeRouterService } from "../../services/instant-eval-judge-router.service.ts";
+import type { InstantEvalJudgeSpendOutbox } from "../../services/instant-eval-judge-spend-append.service.ts";
 import { InstantEvalJudgeService } from "../../services/instant-eval-judge.service.ts";
 import { MemoryInstantEvalClassifierChannel } from "./instant-eval-classifier.test-fakes.ts";
 import { ScriptedInstantEvalDecisionModelChannel } from "./instant-eval-decision-model.test-fakes.ts";
@@ -105,6 +109,8 @@ export function routedHoldHarness({
   usageBilled,
   searchCeilingNanoUsd = WORST_CASE_NANO,
   hasClassifier = true,
+  isDefaultRouted = false,
+  isKeptOnClassifier = false,
   holds,
   clock = { now: 0 },
   isSpendRowLate = false,
@@ -115,6 +121,10 @@ export function routedHoldHarness({
   /** Null is a call the leaf names no worst case for. */
   searchCeilingNanoUsd?: number | null;
   hasClassifier?: boolean;
+  /** A call that carries no route takes the search route, as where no hosted classifier is. */
+  isDefaultRouted?: boolean;
+  /** The organization's switch that keeps it on the hosted classifier is on. */
+  isKeptOnClassifier?: boolean;
   holds?: (store: MemoryInstantEvalJudgeHoldRepository) => InstantEvalJudgeHoldRepository;
   clock?: { now: number };
   /** Leaves each priced fact unprojected until `landRows`, as a lagging spend pipeline does. */
@@ -168,7 +178,16 @@ export function routedHoldHarness({
       });
     }
   };
+  const flags = MemoryInstantEvalHostedSwitchesChannel.create();
+  if (isKeptOnClassifier) {
+    flags.set({
+      flag: INSTANT_EVALS_HOSTED_CLASSIFIER_ONLY_FLAG,
+      organizationId: ORGANIZATION_ID,
+      state: "on",
+    });
+  }
   const service = InstantEvalJudgeService.create({
+    flags,
     decisionModels: ScriptedInstantEvalDecisionModelChannel.create({ answer: () => answered() }),
     repositories,
     classifier,
@@ -176,12 +195,14 @@ export function routedHoldHarness({
     routePricing,
     limiter,
     isCloud: true,
+    defaultRoute: isDefaultRouted ? SEARCH_ROUTE : undefined,
     routedSearchCeilingNanoUsd: () => searchCeilingNanoUsd ?? undefined,
     recordSpendPriced: async (fact) => {
       unprojected.push(fact);
       charged.push(fact.priceNanoUsd);
       if (!isSpendRowLate) await landRows();
     },
+    spendOutbox: createApiFixture<InstantEvalJudgeSpendOutbox>(),
     mintRequestId: () => `minted-${++minted}`,
     now,
     logger,

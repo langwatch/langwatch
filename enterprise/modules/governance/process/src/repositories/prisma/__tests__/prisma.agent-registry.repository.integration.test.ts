@@ -3,6 +3,7 @@
  * @vitest-environment node
  * @see specs/agent-registry.feature
  */
+import type { AuthzApi } from "@langwatch/authz-contract";
 import type {
   AgentStopView,
   AgentStopWebhookEventType,
@@ -548,6 +549,9 @@ describe.skipIf(!connection)("PrismaAgentRegistryRepository", () => {
       if (!alpha) throw new Error("no seeded entry");
       const processStore = InMemoryProcessStore.createForTesting();
       const registry = AgentRegistryService.create({
+        standing: createApiFixture<AuthzApi>({
+          getStanding: async () => ({ person: true, organization: true }),
+        }),
         registry: repository(),
         settings: MemoryAgentRegistrySettingsRepository.create(),
         discoveredAgents: MemoryGovernanceRepositories.create().discoveredAgents,

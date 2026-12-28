@@ -42,6 +42,8 @@ function claimsWhoseReleaseFails(): NurturingClaimRepository {
   const memory = MemoryNurturingClaimRepository.create();
   return {
     claim: (key, ttlSeconds) => memory.claim(key, ttlSeconds),
+    exists: async () => false,
+    confirm: (key, ttlSeconds) => memory.confirm(key, ttlSeconds),
     release: () => Promise.reject(new Error("redis unavailable")),
   };
 }
@@ -139,6 +141,8 @@ describe("NurturingGuidedOnboardingBackfillService", () => {
           onClaim.run();
           return memory.claim(key, ttlSeconds);
         },
+        exists: (key) => memory.exists(key),
+        confirm: (key, ttlSeconds) => memory.confirm(key, ttlSeconds),
         release: (key) => memory.release(key),
       };
       const { channel, backfill, guided } = await backfillOver(

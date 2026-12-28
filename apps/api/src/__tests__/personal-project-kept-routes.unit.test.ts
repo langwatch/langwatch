@@ -151,6 +151,8 @@ const STORES_NOTHING = [
   "POST analytics-legacy.postApiAnalytics",
   "POST analytics.postApiAnalyticsTimeseries",
   "POST export-traces.downloadTraceExport",
+  "POST monitors.postApiMonitorsDescribeQuery",
+  "POST monitors.postApiMonitorsEstimate",
   "POST scenario-run-export.downloadScenarioRunExport",
   "POST trace-legacy.searchLegacyTraces",
   "POST traces.searchTraces",
@@ -235,9 +237,10 @@ type DeclaredRoute = Readonly<{
 function routesOf(transports: readonly DeclaredTransport[]): DeclaredRoute[] {
   const found: DeclaredRoute[] = [];
   const record = (request: TrpcProcedureRequest<object>) => {
-    const { procedure: name, member, access, furtherPermissions } = request;
+    const { procedure: name, member, access, furtherPermissions, permissionsWhenPresent } = request;
     const changes = member.kind === "mutation";
-    found.push({ name, changes, asked: [access, ...(furtherPermissions ?? [])] });
+    const asked = [access, ...(furtherPermissions ?? [])];
+    found.push({ name, changes, asked, askedOfSome: permissionsWhenPresent });
     return request;
   };
   for (const transport of transports) {

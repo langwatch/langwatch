@@ -74,6 +74,7 @@ Feature: An organization's admins ask for overseer access
       Given this installation has no staff Slack
       When Ada asks
       Then the request is stored, marked as not told to staff
+      And she is told that this installation has no way to tell them
 
   Rule: The card in Settings shows an admin where the request stands
 
@@ -90,6 +91,13 @@ Feature: An organization's admins ask for overseer access
       When she reads the card
       Then it says who asked and when, that LangWatch's team was not reached, and offers to try again
       And once staff were told, it says LangWatch will get back to her and offers nothing more
+
+    @integration
+    Scenario: The card on an installation without the staff Slack says who to ask
+      Given this installation has no staff Slack
+      When Ada asks from the card
+      Then it says who asked and when, that the request is saved, and to ask whoever runs the installation
+      And it does not offer to try again
 
     @integration
     Scenario: The card says when overseer access is on

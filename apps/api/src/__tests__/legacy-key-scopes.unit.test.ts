@@ -61,6 +61,7 @@ describe("the routes each legacy project key scope flag opens", () => {
           "GET evaluators /templates",
           "POST evaluations-legacy /api/evaluations/:evaluator/:subpath/evaluate",
           "POST evaluations-legacy /api/evaluations/:evaluator/evaluate",
+          "POST evaluations-legacy /api/guardrails/:evaluator/:subpath/evaluate",
           "POST evaluations-legacy /api/guardrails/:evaluator/evaluate",
         ],
         "legacy_project_key_experiments": [

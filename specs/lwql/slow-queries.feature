@@ -26,9 +26,9 @@ Feature: A slow LangWatchQL query gets a minute, spills to disk, and says it is 
     Then its loading skeleton says "Slow query, still running…"
 
   @unit
-  Scenario: A widget whose query runs out of time says it took longer than 60 seconds
+  Scenario: A widget whose query runs out of time says it took longer than LangWatch allows
     Given a widget whose query fails with "query_timeout"
-    Then the card says "Nothing is broken. This widget took longer than the 60 s LangWatch allows."
+    Then the card says "Nothing is broken. This widget took longer than LangWatch allows."
     And it adds "Pick a shorter time range or add a filter." on a widget its reader can edit, and "Pick a shorter time range." on a built-in widget or for a reader who cannot edit
 
   @integration
@@ -72,6 +72,20 @@ Feature: A slow LangWatchQL query gets a minute, spills to disk, and says it is 
     Then the answer's diagnostics hold an UNBOUNDED_TIME_RANGE note for traces
     And the SLOW_QUERY note says it reads traces with no time range its scan can use
     And a fix says "Add a range on traces.OccurredAt"
+
+  @unit
+  Scenario: A slow read of a view no filter makes cheaper is not told to add a time range
+    Given a slow run over prompt_versions, whose rows PostgreSQL holds, that reads ConfigData
+    Then the answer's diagnostics hold no UNBOUNDED_TIME_RANGE note
+    And the SLOW_QUERY note says to read fewer columns and leave out ConfigData
+    And no fix asks for a time range or a filter
+
+  @unit
+  Scenario: A slow read of both kinds of view keeps the ClickHouse steps first
+    Given a slow run that joins traces with prompts, whose rows PostgreSQL holds
+    Then a fix asks for a shorter time range, or for a range on traces.OccurredAt when it has none
+    And a fix asks for a filter
+    And the step for prompts, to choose only the columns needed, comes last
 
   @unit
   Scenario: A slow read of spans that touches no attribute map is pointed at span_metrics

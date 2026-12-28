@@ -8,14 +8,12 @@
  */
 import { type ClickHouseClient, createClient } from "@clickhouse/client";
 import type { CompiledWhere } from "@langwatch/authorization";
-import { ClickHouseContainer, type StartedClickHouseContainer } from "@testcontainers/clickhouse";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { type ReaderScope, tenantScope } from "../builder/scope.ts";
 import {
-  TEST_CLICKHOUSE_IMAGE,
-  TEST_CLICKHOUSE_TUNING,
-  testClickHouseProfilePins,
+  startTestClickHouseServer,
+  type TestClickHouseServer,
 } from "../clickhouse-test-endpoints.ts";
 import { TENANT_IDS_SETTING } from "../identity/tenantSetting.ts";
 import { CLICKHOUSE_COLUMNS_QUERY, ClickHouseColumns } from "../present-columns.ts";
@@ -172,7 +170,7 @@ const braidOf = (fromAgo: number) => ({
   untilMs: NOW,
 });
 
-let container: StartedClickHouseContainer | undefined;
+let server: TestClickHouseServer | undefined;
 let admin: ClickHouseClient;
 const readers: Record<string, ClickHouseClient> = {};
 
@@ -227,19 +225,13 @@ const single: ReaderScope = tenantScope.single({ tenantId: A });
 
 describe("given trace's built reads sent as a reader under a row policy on ClickHouse 26.8", () => {
   beforeAll(async () => {
-    const pins = testClickHouseProfilePins();
-    container = await new ClickHouseContainer(TEST_CLICKHOUSE_IMAGE)
-      .withName(`trace-reads-${process.pid}-ch`)
-      .withResourcesQuota({ memory: 3 })
-      .withEnvironment({ CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1" })
-      .withCopyContentToContainer([TEST_CLICKHOUSE_TUNING, pins.file])
-      .withStartupTimeout(120_000)
-      .start();
-    const url = container.getHttpUrl();
+    server = await startTestClickHouseServer({ name: "trace-reads", environment: process.env });
+    const { url, settings } = server;
     admin = createClient({
       url,
-      username: container.getUsername(),
-      password: container.getPassword(),
+      username: server.username,
+      password: server.password,
+      clickhouse_settings: settings,
     });
     const evaluationsDdl = (database: string, attempts: string) =>
       `CREATE TABLE ${database}.evaluation_runs (TenantId String, EvaluationId String,
@@ -314,6 +306,7 @@ describe("given trace's built reads sent as a reader under a row policy on Click
         username: READER,
         password: READER_PASSWORD,
         database,
+        clickhouse_settings: settings,
       });
     }
   }, 300_000);
@@ -321,7 +314,7 @@ describe("given trace's built reads sent as a reader under a row policy on Click
   afterAll(async () => {
     for (const reader of Object.values(readers)) await reader.close();
     await admin?.close();
-    await container?.stop();
+    await server?.release({ databases: [DATABASE, BARE], users: [READER] });
   }, 60_000);
 
   describe("when session-groups' count is built with a two-argument uniqExact", () => {

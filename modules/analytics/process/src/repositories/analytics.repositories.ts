@@ -28,6 +28,12 @@ export type LangWatchQlSupply = Readonly<{
         target: Readonly<{ url: string; database: string }>;
         statements: ClickHouseAdminStatements;
       }
+    // A reader-only process (ADR-272 Decided 3): the target to connect to, no statements to send.
+    | {
+        configured: true;
+        target: Readonly<{ url: string; database: string }>;
+        statements: null;
+      }
   >;
   /** The PostgreSQL endpoint the named collection dials, without credentials. */
   postgres: Readonly<

@@ -103,7 +103,7 @@ func TestLiveDelegatedResponseIsReportedOnceUnderItsModel(t *testing.T) {
 
 	completed := `{"type":"response.event","delegation_id":"item_1","event":{"type":"response.completed","response":{` +
 		`"id":"resp_9","model":"gpt-5.5","output":[],"usage":{"input_tokens":120,"output_tokens":40,` +
-		`"input_tokens_details":{"cached_tokens":80},"output_tokens_details":{"reasoning_tokens":16}}}}}`
+		`"input_tokens_details":{"cached_tokens":80,"cache_write_tokens":24},"output_tokens_details":{"reasoning_tokens":16}}}}}`
 	r.vendor.send(conn, `{"type":"response.event","event":{"type":"response.output_text.delta","delta":"hi"}}`)
 	r.vendor.send(conn, completed)
 	r.vendor.send(conn, completed)
@@ -118,6 +118,7 @@ func TestLiveDelegatedResponseIsReportedOnceUnderItsModel(t *testing.T) {
 	assert.Equal(t, 120, delegated.Usage.PromptTokens)
 	assert.Equal(t, 40, delegated.Usage.CompletionTokens)
 	assert.Equal(t, 80, delegated.Usage.CacheReadTokens)
+	assert.Equal(t, 24, delegated.Usage.CacheCreationTokens)
 	assert.Equal(t, 16, delegated.Usage.ReasoningTokens)
 	assert.True(t, reports[1].Final)
 	assert.Nil(t, reports[1].Usage, "a session with no duration left closes bare")

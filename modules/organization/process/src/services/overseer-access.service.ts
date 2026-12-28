@@ -35,7 +35,7 @@ export class OverseerAccessService {
   private constructor(private readonly dependencies: Dependencies) {}
 
   async status({ organizationId }: { organizationId: string }): Promise<OverseerAccessStatus> {
-    const { requests, users } = this.dependencies;
+    const { requests, users, staffSlack } = this.dependencies;
     if (await this.closeRequestIfOn({ organizationId })) return { status: "on" };
     const [request] = await requests.find({ organizationId });
     if (!request) return { status: "none" };
@@ -45,6 +45,7 @@ export class OverseerAccessService {
       requestedBy: person?.name?.trim() || person?.email || null,
       requestedAt: request.requestedAt,
       isStaffTold: request.staffNotifiedAt !== null,
+      hasStaffChannel: staffSlack !== undefined,
     };
   }
 

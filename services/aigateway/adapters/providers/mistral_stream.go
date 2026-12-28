@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/bytedance/sonic"
-	bfopenai "github.com/maximhq/bifrost/core/providers/openai"
 	bfschemas "github.com/maximhq/bifrost/core/schemas"
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/sjson"
@@ -25,16 +24,16 @@ import (
 )
 
 // Mistral's reasoning models stream delta.content as a list of thinking and
-// text parts before it turns to plain strings. Bifrost v1.5.17 types that
+// text parts before it turns to plain strings. Bifrost types that
 // field as a string and drops every such chunk, the first words of the reply
 // with it (#10880). This lane reads Mistral's stream itself, folds the lists
 // into content and reasoning, and hands Bifrost-shaped chunks to the iterator.
 
-// usesMistralStreamLane reports whether a chat stream goes through this lane:
-// the stock Mistral provider only, so base-URL and private-endpoint
-// credentials keep their own routes.
+// usesMistralStreamLane reports whether a Mistral stream goes through this
+// lane: the stock provider, or a saved base URL (Bifrost's vLLM provider).
+// A private-endpoint binding pins its own provider key and stays on Bifrost.
 func usesMistralStreamLane(cred domain.Credential, provider bfschemas.ModelProvider) bool {
-	return cred.ProviderID == domain.ProviderMistral && provider == bfschemas.Mistral
+	return cred.ProviderID == domain.ProviderMistral && (provider == bfschemas.Mistral || provider == bfschemas.VLLM)
 }
 
 // mistralStreamCall is one chat stream for the Mistral lane: the request as
@@ -44,33 +43,65 @@ type mistralStreamCall struct {
 	bfReq   *bfschemas.BifrostChatRequest
 	cred    domain.Credential
 	dropped []string
+	// inbound is the caller's chat body, nil for a converted request.
+	inbound []byte
+	// asked is the caller's body in its own API.
+	asked []byte
 }
 
 // dispatchMistralChatStream sends the request Bifrost would have built to
 // Mistral and streams the answer back through bifrostStreamIterator, so role
 // repair, usage and the params_dropped signal stay as for every other chat.
 func (r *BifrostRouter) dispatchMistralChatStream(ctx context.Context, call mistralStreamCall) (domain.StreamIterator, error) {
+	ch, cancel, err := r.startMistralChat(ctx, call)
+	if err != nil {
+		return nil, err
+	}
+	return &bifrostStreamIterator{ch: ch, paramsDropped: call.dropped, cancel: cancel}, nil
+}
+
+// startMistralChat opens the stream and returns its chunks with the function
+// that ends it. /v1/responses reads the same chunks.
+func (r *BifrostRouter) startMistralChat(ctx context.Context, call mistralStreamCall) (chan *bfschemas.BifrostStreamChunk, context.CancelFunc, error) {
 	laneCtx, cancel := context.WithCancel(ctx)
 	req, err := r.mistralStreamRequest(laneCtx, call)
 	if err != nil {
 		cancel()
-		return nil, err
+		return nil, nil, err
 	}
-	body, err := r.openMistralStream(ctx, req)
+	return r.pumpChatStream(ctx, laneStream{req: req, provider: bfschemas.Mistral, model: call.bfReq.Model, laneCtx: laneCtx, cancel: cancel})
+}
+
+// laneStream is one chat stream the gateway reads itself: the request, built
+// on laneCtx, and the function that ends that context.
+type laneStream struct {
+	req      *http.Request
+	provider bfschemas.ModelProvider
+	model    string
+	laneCtx  context.Context
+	cancel   context.CancelFunc
+	// afterFinish: see mistralPump.
+	afterFinish time.Duration
+}
+
+// pumpChatStream opens the stream and hands its chunks to the iterator until
+// its end, the provider's [DONE] or the caller going away.
+func (r *BifrostRouter) pumpChatStream(ctx context.Context, s laneStream) (chan *bfschemas.BifrostStreamChunk, context.CancelFunc, error) {
+	body, err := r.openMistralStream(ctx, s.req, s.provider)
 	if err != nil {
-		cancel()
-		return nil, err
+		s.cancel()
+		return nil, nil, err
 	}
 	ch := make(chan *bfschemas.BifrostStreamChunk, bfschemas.DefaultStreamBufferSize)
-	pump := &mistralPump{ctx: laneCtx, ch: ch, model: call.bfReq.Model, started: time.Now()}
+	pump := &mistralPump{ctx: s.laneCtx, ch: ch, model: s.model, provider: s.provider, started: time.Now(), afterFinish: s.afterFinish}
 	go pump.run(body)
-	return &bifrostStreamIterator{ch: ch, paramsDropped: call.dropped, cancel: cancel}, nil
+	return ch, s.cancel, nil
 }
 
 // openMistralStream sends the request and returns the event-stream body,
 // wrapped so a silence longer than the idle limit ends it. Anything else
-// Mistral answers comes back as an error, as Bifrost's handler reports it.
-func (r *BifrostRouter) openMistralStream(ctx context.Context, req *http.Request) (io.ReadCloser, error) {
+// the provider answers comes back as an error, as Bifrost's handler reports it.
+func (r *BifrostRouter) openMistralStream(ctx context.Context, req *http.Request, provider bfschemas.ModelProvider) (io.ReadCloser, error) {
 	resp, err := r.mistralClient.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -79,19 +110,20 @@ func (r *BifrostRouter) openMistralStream(ctx context.Context, req *http.Request
 			})
 		}
 		return nil, herr.New(ctx, domain.ErrProviderConnectionFailed, herr.M{
-			"reason": fmt.Sprintf("mistral stream dispatch: %v", err),
-			"fault":  "provider",
+			"message": "the gateway could not connect to the provider",
+			"reason":  fmt.Sprintf("%s stream dispatch: %v", provider, err),
+			"fault":   "provider",
 		})
 	}
 	resp.Body = newIdleLimitedBody(resp.Body, r.mistralIdleTimeout)
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, mistralUpstreamError(resp)
+		return nil, mistralUpstreamError(resp, provider)
 	}
 	if mediaType, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type")); err != nil || mediaType != "text/event-stream" {
 		_ = resp.Body.Close()
 		return nil, herr.New(ctx, domain.ErrProviderError, herr.M{
-			"message":  "mistral answered a stream request without an event stream",
-			"provider": string(bfschemas.Mistral),
+			"message":  string(provider) + " answered a stream request without an event stream",
+			"provider": string(provider),
 			"fault":    "provider",
 		})
 	}
@@ -108,7 +140,7 @@ type idleLimitedBody struct {
 	timedOut atomic.Bool
 }
 
-var errMistralStreamIdle = errors.New("mistral sent no data within the stream idle limit")
+var errMistralStreamIdle = errors.New("the provider sent no data within the stream idle limit")
 
 func newIdleLimitedBody(body io.ReadCloser, limit time.Duration) *idleLimitedBody {
 	b := &idleLimitedBody{ReadCloser: body, limit: limit}
@@ -135,9 +167,9 @@ func (b *idleLimitedBody) Close() error {
 	return b.ReadCloser.Close()
 }
 
-// mistralUpstreamError keeps Mistral's status, body, message and retry
+// mistralUpstreamError keeps the provider's status, body, message and retry
 // headers, as errFromBifrost does on the Bifrost path (bifrost_error.go).
-func mistralUpstreamError(resp *http.Response) *domain.UpstreamError {
+func mistralUpstreamError(resp *http.Response, provider bfschemas.ModelProvider) *domain.UpstreamError {
 	defer func() { _ = resp.Body.Close() }()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 	headers := make(map[string]string, len(resp.Header))
@@ -146,12 +178,13 @@ func mistralUpstreamError(resp *http.Response) *domain.UpstreamError {
 	}
 	message := mistralErrorField(raw, "error.message", "message", "detail")
 	if message == "" {
-		message = fmt.Sprintf("mistral HTTP %d", resp.StatusCode)
+		message = fmt.Sprintf("%s HTTP %d", provider, resp.StatusCode)
 	}
 	return &domain.UpstreamError{
 		StatusCode: resp.StatusCode,
 		Body:       raw,
 		Message:    message,
+		Provider:   string(provider),
 		ErrorType:  mistralErrorField(raw, "error.type", "type"),
 		ErrorCode:  mistralErrorField(raw, "error.code", "code"),
 		Headers:    forwardableUpstreamHeaders(headers),
@@ -177,6 +210,7 @@ func newMistralStreamClient(policy customerEndpointPolicy) *http.Client {
 	client.Timeout = 0
 	if transport, ok := client.Transport.(*http.Transport); ok {
 		transport.ResponseHeaderTimeout = ProviderRequestTimeoutSeconds * time.Second
+		transport.TLSHandshakeTimeout = mistralTLSHandshakeTimeout
 		if proxy, err := url.Parse(outboundDebugProxy()); err == nil && proxy.Host != "" {
 			transport.Proxy = http.ProxyURL(proxy)
 		}
@@ -184,30 +218,36 @@ func newMistralStreamClient(policy customerEndpointPolicy) *http.Client {
 	return client
 }
 
-// mistralStreamRequest builds the outbound request from Bifrost's own OpenAI
-// conversion, so parameter handling matches the non-streaming call.
+// mistralTLSHandshakeTimeout bounds a host that accepts the connection but
+// never completes TLS, as the a2a proxy bounds its upstreams.
+const mistralTLSHandshakeTimeout = 10 * time.Second
+
+// mistralStreamRequest builds the outbound request with the body a whole call
+// sends, so parameters and messages are handled alike.
 func (r *BifrostRouter) mistralStreamRequest(ctx context.Context, call mistralStreamCall) (*http.Request, error) {
-	wire := bfopenai.ToOpenAIChatRequest(call.bfCtx, call.bfReq)
-	if wire == nil {
-		return nil, herr.New(ctx, domain.ErrBadRequest, herr.M{"reason": "chat request could not be converted for mistral"})
-	}
-	wire.Stream = bfschemas.Ptr(true)
-	wire.StreamOptions = &bfschemas.ChatStreamOptions{IncludeUsage: bfschemas.Ptr(true)}
-	body, err := sonic.Marshal(wire)
+	chat := mistralChat{bfCtx: call.bfCtx, bfReq: call.bfReq, cred: call.cred, stream: true, inbound: call.inbound, asked: call.asked}
+	body, _, err := chat.body(ctx)
 	if err != nil {
-		return nil, herr.New(ctx, domain.ErrBadRequest, herr.M{"reason": err.Error()})
+		return nil, err
 	}
 	base := mistralEUBaseURL
-	if r.mistralBaseURL != "" {
+	if own := credBaseURL(call.cred); own != "" {
+		base = normalizeOpenAICompatBaseURL(own)
+	} else if r.mistralBaseURL != "" {
 		base = r.mistralBaseURL
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/v1/chat/completions", bytes.NewReader(body))
 	if err != nil {
-		return nil, herr.New(ctx, domain.ErrProviderConnectionFailed, herr.M{"reason": err.Error()})
+		return nil, herr.New(ctx, domain.ErrProviderConnectionFailed, herr.M{
+			"message": "the gateway could not build a request to the provider's address",
+			"reason":  err.Error(),
+		})
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "text/event-stream")
-	req.Header.Set("Authorization", "Bearer "+call.cred.APIKey)
+	if call.cred.APIKey != "" {
+		req.Header.Set("Authorization", "Bearer "+call.cred.APIKey)
+	}
 	return req, nil
 }
 
@@ -220,6 +260,9 @@ func (p *mistralPump) run(body io.ReadCloser) {
 	scanner.Buffer(make([]byte, 0, 64*1024), 8<<20)
 	for scanner.Scan() {
 		chunk, done := mistralChunkFromLine(scanner.Text())
+		if chunk != nil {
+			p.settle(chunk, body)
+		}
 		if chunk != nil && !p.emit(chunk) {
 			return
 		}
@@ -227,31 +270,68 @@ func (p *mistralPump) run(body io.ReadCloser) {
 			return
 		}
 	}
-	if err := scanner.Err(); err != nil && p.ctx.Err() == nil {
-		p.emit(mistralStreamError(fmt.Sprintf("mistral stream read: %v", err)))
+	if err := scanner.Err(); err != nil && p.ctx.Err() == nil && !p.finished {
+		p.emit(mistralStreamError(fmt.Sprintf("%s stream read: %v", p.provider, err)))
 	}
+}
+
+// settle applies the finish_reason lane's rules to one chunk. Once the answer
+// has finished, the stream waits only briefly for its usage, and a break
+// then ends it normally. A usage-only chunk gets one empty choice, as
+// Bifrost's own last chunk has, so clients that read choices[0] keep working.
+func (p *mistralPump) settle(chunk *bfschemas.BifrostStreamChunk, body io.ReadCloser) {
+	resp := chunk.BifrostChatResponse
+	if p.afterFinish == 0 || resp == nil {
+		return
+	}
+	if len(resp.Choices) == 0 && resp.Usage != nil {
+		resp.Choices = []bfschemas.BifrostResponseChoice{{ChatStreamResponseChoice: &bfschemas.ChatStreamResponseChoice{Delta: &bfschemas.ChatStreamResponseChoiceDelta{}}}}
+	}
+	if !p.finished && chatFinished(resp) {
+		p.finished = true
+		if idle, ok := body.(*idleLimitedBody); ok {
+			idle.limit = p.afterFinish
+		}
+	}
+}
+
+// chatFinished reports whether a chat chunk carries a finish_reason.
+func chatFinished(resp *bfschemas.BifrostChatResponse) bool {
+	for _, choice := range resp.Choices {
+		if choice.FinishReason != nil && *choice.FinishReason != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // mistralPump stamps each chunk the way Bifrost's handler does and hands it
 // to the iterator, giving up when the caller has gone.
 type mistralPump struct {
-	ctx     context.Context
-	ch      chan<- *bfschemas.BifrostStreamChunk
-	model   string
-	started time.Time
-	index   int
+	ctx      context.Context
+	ch       chan<- *bfschemas.BifrostStreamChunk
+	model    string
+	provider bfschemas.ModelProvider
+	started  time.Time
+	index    int
+	// afterFinish is how long the finish_reason lane waits for the usage once
+	// the answer has finished; zero keeps the Mistral lane's reading.
+	afterFinish time.Duration
+	finished    bool
 }
 
 func (p *mistralPump) emit(chunk *bfschemas.BifrostStreamChunk) bool {
+	if chunk.BifrostError != nil {
+		chunk.BifrostError.ExtraFields.RoutingInfo.Provider = p.provider
+	}
 	if resp := chunk.BifrostChatResponse; resp != nil {
 		resp.ExtraFields = bfschemas.BifrostResponseExtraFields{
-			RequestType:            bfschemas.ChatCompletionStreamRequest,
-			Provider:               bfschemas.Mistral,
-			OriginalModelRequested: p.model,
-			ResolvedModelUsed:      p.model,
-			ChunkIndex:             p.index,
-			Latency:                time.Since(p.started).Milliseconds(),
+			RequestType: bfschemas.ChatCompletionStreamRequest,
+			ChunkIndex:  p.index,
+			Latency:     time.Since(p.started).Milliseconds(),
 		}
+		stamped := bfschemas.BifrostResponse{ChatResponse: resp}
+		stamped.PopulateRoutingInfo(bfschemas.RoutingInfo{Provider: p.provider, Model: p.model})
 		p.index++
 	}
 	select {
@@ -279,7 +359,7 @@ func mistralChunkFromLine(line string) (chunk *bfschemas.BifrostStreamChunk, don
 	}
 	var resp bfschemas.BifrostChatResponse
 	if err := sonic.UnmarshalString(foldMistralContentParts(payload), &resp); err != nil {
-		return mistralStreamError(fmt.Sprintf("unreadable mistral stream chunk: %v", err)), true
+		return mistralStreamError(fmt.Sprintf("unreadable provider stream chunk: %v", err)), true
 	}
 	return &bfschemas.BifrostStreamChunk{BifrostChatResponse: &resp}, false
 }
@@ -303,7 +383,7 @@ func mistralInBandError(errField gjson.Result) *bfschemas.BifrostStreamChunk {
 func mistralStreamError(message string) *bfschemas.BifrostStreamChunk {
 	return &bfschemas.BifrostStreamChunk{BifrostError: &bfschemas.BifrostError{
 		Error:       &bfschemas.ErrorField{Message: message},
-		ExtraFields: bfschemas.BifrostErrorExtraFields{Provider: bfschemas.Mistral},
+		ExtraFields: bfschemas.BifrostErrorExtraFields{RoutingInfo: bfschemas.RoutingInfo{Provider: bfschemas.Mistral}},
 	}}
 }
 
@@ -311,17 +391,22 @@ func mistralStreamError(message string) *bfschemas.BifrostStreamChunk {
 // chunk into a content string and, when there is thinking, a reasoning
 // string. A chunk whose content is already a string is returned unchanged.
 func foldMistralContentParts(payload string) string {
-	for i, choice := range gjson.Get(payload, "choices").Array() {
-		parts := choice.Get("delta.content")
-		if !parts.IsArray() {
-			continue
-		}
-		text, thinking := splitMistralParts(parts)
-		prefix := fmt.Sprintf("choices.%d.delta.", i)
-		payload, _ = sjson.Set(payload, prefix+"content", text)
-		if thinking != "" {
-			payload, _ = sjson.Set(payload, prefix+"reasoning", thinking)
-		}
+	for i := range gjson.Get(payload, "choices").Array() {
+		payload = foldMistralParts(payload, fmt.Sprintf("choices.%d.delta.", i))
+	}
+	return payload
+}
+
+// foldMistralParts folds the content list of the message found at the prefix.
+func foldMistralParts(payload, prefix string) string {
+	parts := gjson.Get(payload, prefix+"content")
+	if !parts.IsArray() {
+		return payload
+	}
+	text, thinking := splitMistralParts(parts)
+	payload, _ = sjson.Set(payload, prefix+"content", text)
+	if thinking != "" {
+		payload, _ = sjson.Set(payload, prefix+"reasoning", thinking)
 	}
 	return payload
 }

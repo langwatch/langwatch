@@ -7,13 +7,12 @@
  * @see specs/clickhouse/typed-query-builder.feature
  */
 import { type ClickHouseClient, createClient } from "@clickhouse/client";
-import { ClickHouseContainer, type StartedClickHouseContainer } from "@testcontainers/clickhouse";
 import { afterAll, beforeAll, describe, expect, expectTypeOf, it } from "vitest";
 
 import {
-  TEST_CLICKHOUSE_IMAGE,
-  TEST_CLICKHOUSE_TUNING,
-  testClickHouseProfilePins,
+  partsAfterPartitionPruning,
+  startTestClickHouseServer,
+  type TestClickHouseServer,
 } from "../../clickhouse-test-endpoints.ts";
 import { TENANT_IDS_SETTING } from "../../identity/tenantSetting.ts";
 import { column } from "../expression.ts";
@@ -52,17 +51,26 @@ const probes = defineClickHouseTable({
     Cost: column.nullable(column.float64()),
     At: column.dateTime(),
     At64: column.dateTime64({ precision: 3 }),
+    At9: column.dateTime64({ precision: 9 }),
   },
 });
 
-/** r1 has no parent, r2 an empty one, r3 a real one; no row has a cost. */
+/**
+ * r1 has no parent, r2 an empty one, r3 a real one; no row has a cost; r1's At9 is 500 ns
+ * past noon.
+ */
 const ROWS = [
   { Id: "r1", A: 1, B: 2, Flag: true, Parent: null, At: second(NOON), At64: at(NOON + 5) },
   { Id: "r2", A: 1, B: 0, Flag: false, Parent: "", At: second(NOON + 1000), At64: at(NOON) },
   { Id: "r3", A: 0, B: 0, Flag: true, Parent: "p", At: second(NOON + 2000), At64: at(NOON) },
-].map((row) => ({ TenantId: A, Cost: null, ...row }));
+].map((row) => ({
+  TenantId: A,
+  Cost: null,
+  At9: row.Id === "r1" ? `${at(NOON)}000500` : `${at(NOON)}000000`,
+  ...row,
+}));
 
-let container: StartedClickHouseContainer | undefined;
+let server: TestClickHouseServer | undefined;
 let admin: ClickHouseClient;
 let reader: ClickHouseClient;
 
@@ -85,6 +93,22 @@ async function rowsOf(statement: Sendable): Promise<Record<string, unknown>[]> {
 const idsOf = async (statement: Sendable) =>
   (await rowsOf(statement)).map((row) => String(row.Id)).toSorted();
 
+/** One row a month, partitioned by month: a pruned date membership reads one part of two. */
+const datedRows = defineClickHouseTable({
+  name: "dated_rows",
+  tenantColumn: "TenantId",
+  sortKey: ["TenantId", "At64"],
+  columns: { TenantId: column.string(), At64: column.dateTime64({ precision: 3 }) },
+});
+const MONTH_BEFORE = Date.UTC(2026, 10, 23, 12, 0, 0);
+/** Past DateTime64(9)'s last instant (2262-04-11), still inside DateTime64(3)'s range. */
+const FAR = Date.UTC(2290, 0, 1);
+
+const datedRead = () =>
+  clickhouseRead({ scope: tenantScope.single({ tenantId: A }) })
+    .from(datedRows)
+    .select({ At64: datedRows.At64 });
+
 const read = () =>
   clickhouseRead({ scope: tenantScope.single({ tenantId: A }) })
     .from(probes)
@@ -92,25 +116,22 @@ const read = () =>
 
 describe("given the expression layer's reads sent as a reader on ClickHouse 26.8", () => {
   beforeAll(async () => {
-    const pins = testClickHouseProfilePins();
-    container = await new ClickHouseContainer(TEST_CLICKHOUSE_IMAGE)
-      .withName(`review-expressions-${process.pid}-ch`)
-      .withResourcesQuota({ memory: 3 })
-      .withEnvironment({ CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1" })
-      .withCopyContentToContainer([TEST_CLICKHOUSE_TUNING, pins.file])
-      .withStartupTimeout(120_000)
-      .start();
-    const url = container.getHttpUrl();
+    server = await startTestClickHouseServer({
+      name: "review-expressions",
+      environment: process.env,
+    });
+    const { url, settings } = server;
     admin = createClient({
       url,
-      username: container.getUsername(),
-      password: container.getPassword(),
+      username: server.username,
+      password: server.password,
+      clickhouse_settings: settings,
     });
     for (const query of [
       `CREATE DATABASE IF NOT EXISTS ${DATABASE}`,
       `CREATE TABLE ${DATABASE}.probe_rows (TenantId String, Id String, A UInt8, B UInt8,
          Flag Bool, Parent Nullable(String), Cost Nullable(Float64), At DateTime('UTC'),
-         At64 DateTime64(3, 'UTC')) ENGINE = MergeTree ORDER BY (TenantId, Id)`,
+         At64 DateTime64(3, 'UTC'), At9 DateTime64(9, 'UTC')) ENGINE = MergeTree ORDER BY (TenantId, Id)`,
       `CREATE USER ${READER} IDENTIFIED WITH plaintext_password BY '${READER_PASSWORD}'`,
       `CREATE SETTINGS PROFILE ${READER}_profile SETTINGS ${TENANT_IDS_SETTING} = '' TO ${READER}`,
       `GRANT SELECT ON ${DATABASE}.* TO ${READER}`,
@@ -119,13 +140,31 @@ describe("given the expression layer's reads sent as a reader on ClickHouse 26.8
       await admin.command({ query });
     }
     await admin.insert({ table: `${DATABASE}.probe_rows`, values: ROWS, format: "JSONEachRow" });
-    reader = createClient({ url, username: READER, password: READER_PASSWORD, database: DATABASE });
+    await admin.command({
+      query: `CREATE TABLE ${DATABASE}.dated_rows (TenantId String, At64 DateTime64(3, 'UTC'))
+        ENGINE = MergeTree PARTITION BY toYYYYMM(At64) ORDER BY (TenantId, At64)`,
+    });
+    await admin.command({
+      query: `CREATE ROW POLICY ${READER}_dated ON ${DATABASE}.dated_rows USING ${POLICY} TO ${READER}`,
+    });
+    await admin.insert({
+      table: `${DATABASE}.dated_rows`,
+      values: [NOON, MONTH_BEFORE, FAR].map((ms) => ({ TenantId: A, At64: at(ms) })),
+      format: "JSONEachRow",
+    });
+    reader = createClient({
+      url,
+      username: READER,
+      password: READER_PASSWORD,
+      database: DATABASE,
+      clickhouse_settings: settings,
+    });
   }, 300_000);
 
   afterAll(async () => {
     await reader?.close();
     await admin?.close();
-    await container?.stop();
+    await server?.release({ databases: [DATABASE], users: [READER] });
   }, 60_000);
 
   describe("when an OR of an empty list of alternatives filters the read", () => {
@@ -187,6 +226,51 @@ describe("given the expression layer's reads sent as a reader on ClickHouse 26.8
         .where(({ oneOf }) => oneOf(fn.toStartOfDay(probes.At64), [DAY]))
         .build();
       expect(await idsOf(built)).toEqual(["r1", "r2", "r3"]);
+    });
+
+    /** @scenario "A date's membership and equality agree below the millisecond" */
+    it("agrees with eq on a DateTime64(9) value past the millisecond", async () => {
+      const listed = read()
+        .where(({ oneOf }) => oneOf(probes.At9, [NOON]))
+        .build();
+      const equal = read()
+        .where(({ eq }) => eq(probes.At9, NOON))
+        .build();
+      expect(await idsOf(listed)).toEqual(["r2", "r3"]);
+      expect(await idsOf(equal)).toEqual(["r2", "r3"]);
+    });
+
+    /** @scenario "A date's membership keeps partition pruning" */
+    it("reads only the partition holding the listed dates", async () => {
+      const built = clickhouseRead({ scope: tenantScope.single({ tenantId: A }) })
+        .from(datedRows)
+        .select({ At64: datedRows.At64 })
+        .where(({ oneOf }) => oneOf(datedRows.At64, [NOON]))
+        .build();
+      const query = async (sql: string, params?: Record<string, unknown>) => {
+        const result = await reader.query({
+          query: sql,
+          query_params: params,
+          clickhouse_settings: built.settings as Record<string, string | number>,
+          format: "JSONEachRow",
+        });
+        return result.json();
+      };
+      const request = { sql: built.sql, params: { ...built.params } };
+      expect(await partsAfterPartitionPruning({ query, request })).toBe(1);
+      expect(await query(built.sql, request.params)).toHaveLength(1);
+    });
+
+    /** @scenario "A date's membership and equality agree below the millisecond" */
+    it("matches a DateTime64(3) date past the nanosecond range, as eq does", async () => {
+      const listed = datedRead()
+        .where(({ oneOf }) => oneOf(datedRows.At64, [FAR]))
+        .build();
+      const equal = datedRead()
+        .where(({ eq }) => eq(datedRows.At64, FAR))
+        .build();
+      expect(await rowsOf(listed)).toHaveLength(1);
+      expect(await rowsOf(equal)).toHaveLength(1);
     });
 
     it("still matches a DateTime64 column to the millisecond", async () => {

@@ -1,6 +1,6 @@
 /**
- * The quiet line over the inbox for each board whose daily run filed nothing because it failed:
- * one sentence of what happened and when it runs again. Nothing to act on, so no button.
+ * The quiet line over the inbox for each board whose newest daily run failed or never
+ * finished: one sentence of what happened and when it runs again. Nothing to act on, so no button.
  */
 
 import { Box, HStack, Text, VStack } from "@langwatch/design-system/primitives";
@@ -13,7 +13,7 @@ export function DailyRunNotices({ notices }: { notices: readonly DailyRunNotice[
   return (
     <VStack
       as="ul"
-      aria-label="Daily runs that filed nothing"
+      aria-label="Daily runs that failed or never finished"
       align="stretch"
       gap={1.5}
       marginBottom={4}

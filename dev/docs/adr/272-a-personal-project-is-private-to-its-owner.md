@@ -83,8 +83,10 @@ offboarding, erasure requests.
    its own: a person with `organization:manage`, signed in as themselves, with overseer access on. A
    request says who gives it in person, and one that says nothing is refused. Anyone with
    `organization:manage`, keys and the directory included, can take it away, also once overseer
-   access is off. Editing a role that somebody holds never adds or removes it. Giving and
-   taking each write an audit row: `personal_project.right_given` and `personal_project.right_taken`.
+   access is off. Editing a role never adds or removes it: a role carries it from its creation or
+   never. Giving a role and editing one then need no lock, no wait, and leave no stuck state. Giving
+   and taking each write an audit row: `personal_project.right_given` and
+   `personal_project.right_taken`.
 4. **An admin works from outside, and changes none of its settings.** These permissions keep working
    on somebody else's personal project, with overseer access on or off: `team:view`, `team:manage`,
    `auditLog:view`, `virtualKeys:view`, `virtualKeys:viewOtherPersonal`, `virtualKeys:rotate`,

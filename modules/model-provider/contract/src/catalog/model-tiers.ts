@@ -4,7 +4,7 @@
  * by the latest-alias resolver and every "recommended model" surface.
  */
 
-import { normalizeBedrockModelId } from "../model-cost.ts";
+import { normalizeBedrockModelId, normalizeBedrockArn } from "../model-cost.ts";
 import { isShutDownModel } from "./model-shutdowns.ts";
 
 /** Newest-first sort key. `rank` breaks ties inside one generation. */
@@ -117,6 +117,7 @@ export const MODEL_PINS: Readonly<Record<string, Readonly<Record<ModelVariant, s
   anthropic: { main: "anthropic/claude-opus-5-5", fast: "anthropic/claude-sonnet-5-5" },
   gemini: { main: "gemini/gemini-3.8-flash", fast: "gemini/gemini-3.5-flash-lite" },
   deepseek: { main: "deepseek/deepseek-v4-pro", fast: "deepseek/deepseek-v4.1-flash" },
+  mistral: { main: "mistralai/mistral-5-flash", fast: "mistralai/mistral-5-nano" },
 };
 
 /** The model a provider's tier is pinned to, or null without a pin or once it is shut down. */
@@ -159,12 +160,9 @@ export function deriveChatModelRank({
 
 const VARIANTS_BEST_FIRST: readonly ModelVariant[] = ["main", "fast"];
 
-/** An ARN's resource path, e.g. `arn:aws:bedrock:<region>:<account>:inference-profile/`. */
-const BEDROCK_ARN_PATH = /^bedrock\/arn:aws[\w-]*:bedrock:[^/]*\//i;
-
 /** A served id as the grammar reads it: Bedrock's envelope, ARN and release date gone. */
 function rankableModelId(model: string): string {
-  const id = model.replace(BEDROCK_ARN_PATH, "bedrock/");
+  const id = normalizeBedrockArn(model) ?? model;
   const unwrapped = /^bedrock\//i.test(id) ? normalizeBedrockModelId(id) : id;
   return unwrapped.replace(/-\d{8}$/, "");
 }

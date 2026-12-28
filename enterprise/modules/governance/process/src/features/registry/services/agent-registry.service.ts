@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
+import type { AuthzApi } from "@langwatch/authz-contract";
 import type {
   AgentRegistryEvent,
   AgentStopMilestoneEvent,
@@ -63,6 +64,8 @@ type AgentRegistryDependencies = {
   webhooks: Pick<WebhookApi, "getAll">;
   /** Nobody in particular reads a webhook, so it carries no details of a closed personal project. */
   personalProjects: Pick<GovernancePersonalProjectsService, "findClosedTo">;
+  /** Asked by the scheduled passes, which leave a suspended organisation untouched (ADR-209). */
+  standing: Pick<AuthzApi, "getStanding">;
   /** The registry is an Enterprise feature: an organisation without the plan is never reconciled. */
   entitlements: { hasEnterprisePlan: (organizationId: string) => Promise<boolean> };
   /** Present in the worker, where the delivery process runs; the api records no fan-out. */
@@ -121,6 +124,14 @@ export class AgentRegistryService {
     organizationId: string;
   }): Promise<{ events: number }> {
     if (!(await this.deps.entitlements.hasEnterprisePlan(organizationId))) return { events: 0 };
+    return this.reconcileEntries({ organizationId });
+  }
+
+  private async reconcileEntries({
+    organizationId,
+  }: {
+    organizationId: string;
+  }): Promise<{ events: number }> {
     let events = 0;
     for (let attempt = 1; attempt <= RECONCILE_ATTEMPTS; attempt++) {
       const readAt = this.deps.now();
@@ -335,10 +346,16 @@ export class AgentRegistryService {
     return withoutClosedDetails({ events, closed });
   }
 
-  /** Reconciles one organisation, logging a failure instead of throwing so the caller's loop goes on. */
+  /**
+   * One organisation of a scheduled pass: a failure is logged, so the caller's loop goes on. The
+   * standing is read after the plan, so a walk reads it for Enterprise organisations only.
+   */
   private async reconcileLogged({ organizationId }: { organizationId: string }): Promise<void> {
     try {
-      await this.reconcileOrganization({ organizationId });
+      if (!(await this.deps.entitlements.hasEnterprisePlan(organizationId))) return;
+      const standing = await this.deps.standing.getStanding({ organizationId, userId: null });
+      if (!standing.organization) return;
+      await this.reconcileEntries({ organizationId });
     } catch (error) {
       this.deps.logger.warn(
         { organizationId, error },

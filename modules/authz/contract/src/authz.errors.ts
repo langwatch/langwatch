@@ -48,6 +48,19 @@ export class GrantValidationError extends HandledError {
   }
 }
 
+/** An edit would add or remove the right to look inside personal projects (ADR-272). */
+export class RoleViewerRightFixedError extends GrantValidationError {
+  constructor({ roleId }: { roleId: string }) {
+    super(
+      "The right to look inside personal projects is set when a role is created. " +
+        "To change it, create a new role. " +
+        "To take the right from somebody, remove this role from them.",
+      { roleId, reason: "viewer-right-fixed" },
+    );
+    this.name = "RoleViewerRightFixedError";
+  }
+}
+
 export class DuplicateGrantError extends HandledError {
   declare readonly code: "role_binding_already_exists";
 

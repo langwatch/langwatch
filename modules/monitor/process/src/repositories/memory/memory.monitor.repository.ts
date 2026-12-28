@@ -24,21 +24,37 @@ import {
   type MonitorEndRule,
   type MonitorMatchPlan,
   type MonitorBatchSchedule,
+  type MonitorPlace,
   type MonitorSummary,
   type MonitorToggleInput,
   type MonitorUpdateInput,
   type MonitorWithEvaluator,
+  type MonitorsOfEvaluatorInput,
+  type MonitorModelRunQuery,
+  type MonitorPromptConditionsQuery,
   type MonitorUsageCount,
   type MonitorStoredQuerySetting,
 } from "@langwatch/monitor-contract";
 import { type Instant, nowInstant, toDate } from "@langwatch/time";
 
 import { compareMonitorsForList } from "../../rules/monitor-list-order.rules.ts";
+import {
+  type MonitorModelRunRow,
+  type MonitorOwnModelRow,
+  namesOwnModel,
+} from "../../rules/monitor-model-count.rules.ts";
+import { piiSwitchOf, type PiiSwitch, switchOffRevisionOf } from "../../rules/monitor-pii.rules.ts";
+import type { MonitorPromptRow } from "../../rules/monitor-prompt-conditions.rules.ts";
 import { unreadableQuerySettings } from "../../rules/monitor-query.rules.ts";
+import { markColumnsOf } from "../../rules/monitor-write-marks.rules.ts";
 import type { MonitorRead, MonitorRepository } from "../monitor.repository.ts";
 
 /** Switching a monitor on or off by hand replaces a pause it recorded itself. */
-const NOT_AUTO_PAUSED = { autoPausedAt: null, autoPausedReason: null } as const;
+const NOT_AUTO_PAUSED = {
+  autoPausedAt: null,
+  autoPausedReason: null,
+  autoPausedCause: null,
+} as const;
 
 function clearedWhenSwitched(enabled: boolean | undefined) {
   return enabled === undefined ? {} : NOT_AUTO_PAUSED;
@@ -47,12 +63,12 @@ function clearedWhenSwitched(enabled: boolean | undefined) {
 /** A stored row: the monitor, plus the evaluator name a listing reads off it. */
 type StoredMonitor = Monitor & { evaluator: MonitorWithEvaluator["evaluator"] };
 
-/** The marks a write sets: the system-created mark cleared, preconditions after the query set. */
-function writtenMarks(input: { systemCreated?: false; preconditionsAfterQuery?: true }) {
-  return {
-    ...(input.systemCreated === false ? { systemCreated: false } : {}),
-    ...(input.preconditionsAfterQuery ? { preconditionsAfterQuery: true } : {}),
-  };
+/** Oldest first, the order that decides which guardrail monitor the gateway runs. */
+function compareMonitorsByAge(left: StoredMonitor, right: StoredMonitor): number {
+  return (
+    left.createdAt.getTime() - right.createdAt.getTime() ||
+    Number(left.id > right.id) - Number(left.id < right.id)
+  );
 }
 
 export class MemoryMonitorRepository implements MonitorRepository {
@@ -90,10 +106,96 @@ export class MemoryMonitorRepository implements MonitorRepository {
     };
   }
 
+  async findNamingModels({ models }: { models: readonly string[] }): Promise<MonitorOwnModelRow[]> {
+    return this.#rows
+      .filter(({ parameters }) => namesOwnModel({ parameters, models }))
+      .map((row) => this.#withEvaluator(row))
+      .map(({ projectId, parameters, evaluator, evaluatorId, evaluatorLabel = null }) => ({
+        projectId,
+        parameters,
+        evaluatorId,
+        evaluatorLabel,
+        evaluator: evaluator ? { type: evaluator.type, config: evaluator.config } : null,
+      }));
+  }
+
+  async findWithPromptTags({
+    afterMonitorId = "",
+    limit,
+  }: MonitorPromptConditionsQuery): Promise<MonitorPromptRow[]> {
+    return this.#rows
+      .filter(({ id }) => id > afterMonitorId)
+      .filter(({ parameters }) => JSON.stringify(parameters ?? null).includes("{%"))
+      .toSorted((a, b) => (a.id < b.id ? -1 : 1))
+      .slice(0, limit)
+      .map((row) => this.#withEvaluator(row))
+      .map((row) => ({
+        monitorId: row.id,
+        projectId: row.projectId,
+        enabled: row.enabled,
+        checkType: row.checkType,
+        parameters: row.parameters,
+        evaluatorId: row.evaluatorId ?? null,
+        evaluatorLabel: row.evaluatorLabel ?? null,
+        evaluator: row.evaluator ?? null,
+      }));
+  }
+
+  async findEnabledOnModels({
+    models,
+    evaluatorIds,
+  }: MonitorModelRunQuery): Promise<MonitorModelRunRow[]> {
+    return this.#rows
+      .filter(
+        (row) =>
+          row.enabled &&
+          (row.executionMode === "ON_MESSAGE" ||
+            (row.executionMode === "AS_GUARDRAIL" && row.level !== "batch")),
+      )
+      .toSorted(compareMonitorsByAge)
+      .map((row) => this.#withEvaluator(row))
+      .flatMap((row) => {
+        const { projectId, executionMode, parameters, evaluatorLabel = null, evaluator } = row;
+        const evaluatorId = row.evaluatorId ?? null;
+        const isAsked = evaluatorId !== null && evaluatorIds.includes(evaluatorId);
+        if (!isAsked && !namesOwnModel({ parameters, models })) return [];
+        const saved = evaluator ? { type: evaluator.type, config: evaluator.config } : null;
+        return [
+          {
+            projectId,
+            evaluatorId,
+            evaluatorLabel,
+            executionMode,
+            parameters,
+            evaluator: saved,
+          },
+        ];
+      });
+  }
+
   async findAll(input: { projectId: string }): Promise<MonitorWithEvaluator[]> {
     return this.#rows
       .filter((row) => row.projectId === input.projectId)
       .toSorted(compareMonitorsForList)
+      .map((row) => this.#withEvaluator(row));
+  }
+
+  async findByEvaluator(input: MonitorsOfEvaluatorInput): Promise<Pick<Monitor, "id" | "name">[]> {
+    const { projectId, evaluatorId } = input;
+    return this.#rows
+      .filter((row) => row.projectId === projectId && row.evaluatorId === evaluatorId)
+      .map(({ id, name }) => ({ id, name }))
+      .toSorted((a, b) => (a.id < b.id ? -1 : 1));
+  }
+
+  async findGuardrailsByEvaluator(
+    input: MonitorsOfEvaluatorInput,
+  ): Promise<MonitorWithEvaluator[]> {
+    const { projectId, evaluatorId } = input;
+    return this.#rows
+      .filter((row) => row.projectId === projectId && row.evaluatorId === evaluatorId)
+      .filter((row) => row.executionMode === "AS_GUARDRAIL")
+      .toSorted((a, b) => (a.id < b.id ? -1 : 1))
       .map((row) => this.#withEvaluator(row));
   }
 
@@ -125,6 +227,15 @@ export class MemoryMonitorRepository implements MonitorRepository {
         ];
       })
       .slice(0, input.limit);
+  }
+
+  async findOnMessagePlaces(input: { afterId?: string; limit: number }): Promise<MonitorPlace[]> {
+    return this.#rows
+      .filter((row) => row.enabled && row.executionMode === "ON_MESSAGE" && row.level !== "batch")
+      .filter((row) => input.afterId === undefined || row.id > input.afterId)
+      .toSorted((left, right) => (left.id < right.id ? -1 : 1))
+      .slice(0, input.limit)
+      .map(({ id, projectId }) => ({ id, projectId }));
   }
 
   async findEnabledOnMessage(projectId: string): Promise<MonitorSummary[]> {
@@ -164,11 +275,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
           row.evaluatorId !== null &&
           input.evaluatorIds.includes(row.evaluatorId),
       )
-      .toSorted(
-        (left, right) =>
-          left.createdAt.getTime() - right.createdAt.getTime() ||
-          Number(left.id > right.id) - Number(left.id < right.id),
-      )
+      .toSorted(compareMonitorsByAge)
       .map((row) =>
         enabledGuardrailMonitorSchema.parse({
           id: row.id,
@@ -226,9 +333,13 @@ export class MemoryMonitorRepository implements MonitorRepository {
       ?.id;
   }
 
-  async setEnabled(input: MonitorToggleInput): Promise<void> {
+  async setEnabled(input: MonitorToggleInput & PiiSwitch): Promise<void> {
     const row = this.#require(input);
-    Object.assign(row, { enabled: input.enabled, ...clearedWhenSwitched(input.enabled) });
+    Object.assign(row, {
+      enabled: input.enabled,
+      ...clearedWhenSwitched(input.enabled),
+      ...piiSwitchOf(input),
+    });
     row.updatedAt = toDate(nowInstant());
   }
 
@@ -238,6 +349,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
     revision: Instant;
     pausedAt: Instant;
     reason: string;
+    cause: string | null;
   }): Promise<boolean> {
     const row = this.#find(input);
     if (!row?.enabled || row.updatedAt.getTime() !== input.revision.epochMilliseconds) return false;
@@ -245,6 +357,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
       enabled: false,
       autoPausedAt: toDate(input.pausedAt),
       autoPausedReason: input.reason,
+      autoPausedCause: input.cause,
       updatedAt: toDate(nowInstant()),
     });
     return true;
@@ -257,6 +370,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
       mappings: MonitorMappingState;
       matchPlan?: MonitorMatchPlan | null;
       preconditionsAfterQuery?: true;
+      piiEnabledAt?: Instant;
     },
   ): Promise<Monitor> {
     const now = toDate(nowInstant());
@@ -288,6 +402,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
       systemCreated: input.systemCreated ?? false,
       batchStartsAt: input.batchStartsAt ?? null,
       preconditionsAfterQuery: input.preconditionsAfterQuery ?? false,
+      ...piiSwitchOf(input),
       createdAt: now,
       updatedAt: now,
     });
@@ -301,6 +416,8 @@ export class MemoryMonitorRepository implements MonitorRepository {
       ...NOT_AUTO_PAUSED,
       systemCreated: false,
       batchStartsAt: null,
+      evaluatorSince: null,
+      piiEnabledAt: null,
       updatedById: input.createdById ?? null,
       createdAt: now,
       updatedAt: now,
@@ -347,6 +464,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
     }>;
     /** Preconditions for a row that keeps its own query, so the old path judges nothing for it. */
     queryOnlyPreconditions?: Monitor["preconditions"];
+    switchOff?: true;
   }): Promise<boolean> {
     const row = this.#find(input);
     if (row?.updatedAt.getTime() !== input.revision.epochMilliseconds) return false;
@@ -354,6 +472,10 @@ export class MemoryMonitorRepository implements MonitorRepository {
     if (input.query && row.query != null) return false;
     if (input.queryOnlyPreconditions && row.query == null) return false;
     row.checkType = input.checkType;
+    if (input.switchOff) {
+      const updatedAt = toDate(switchOffRevisionOf(input.revision));
+      Object.assign(row, { enabled: false, updatedAt });
+    }
     if (input.queryOnlyPreconditions) {
       row.preconditions = structuredClone(input.queryOnlyPreconditions);
     }
@@ -384,8 +506,10 @@ export class MemoryMonitorRepository implements MonitorRepository {
       matchPlan?: MonitorMatchPlan | null;
       cappedUntil?: null;
       systemCreated?: false;
+      evaluatorSince?: Instant;
       preconditionsAfterQuery?: true;
       keepsCheckType?: true;
+      piiEnabledAt?: Instant;
       read?: MonitorRead;
     },
   ): Promise<Monitor> {
@@ -417,7 +541,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
         : { threadIdleTimeout: input.threadIdleTimeout }),
       ...(input.evaluatorLabel === undefined ? {} : { evaluatorLabel: input.evaluatorLabel }),
       ...(input.actorId === undefined ? {} : { updatedById: input.actorId }),
-      ...writtenMarks(input),
+      ...markColumnsOf(input),
       ...(input.query === undefined ? {} : { query: input.query }),
       ...(input.endRule === undefined ? {} : { endRule: input.endRule }),
       ...(input.schedule === undefined ? {} : { schedule: input.schedule }),
@@ -454,6 +578,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
       id: string;
       mappings: MonitorMappingState;
       executionMode: MonitorExecutionMode;
+      piiEnabledAt?: Instant;
       read?: MonitorRead;
     },
   ): Promise<Monitor> {
@@ -467,6 +592,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
       enabled: input.enabled,
       executionMode: input.executionMode,
       ...clearedWhenSwitched(input.enabled),
+      ...piiSwitchOf(input),
     };
 
     const existing = this.#rows.find(

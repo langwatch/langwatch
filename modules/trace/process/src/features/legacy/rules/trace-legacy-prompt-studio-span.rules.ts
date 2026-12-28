@@ -3,13 +3,26 @@ import {
   LLM_PARAMETER_MAP,
   parsePromptTraceReference,
 } from "@langwatch/prompt-contract";
-import type { PromptStudioSpanResult } from "@langwatch/trace-contract";
+import {
+  canReadCapturedContent,
+  type PromptStudioSpanResult,
+  type Protections,
+} from "@langwatch/trace-contract";
 
 import type { StoredTraceSpan } from "../../../repositories/span-storage.repository.ts";
+import {
+  hiddenCategoryAudience,
+  redactedPlaceholder,
+} from "../../../rules/trace-attribute-redaction.rules.ts";
 import {
   parseLLMSpanMessages,
   systemPromptFieldOfLlmSpan,
 } from "../../conversation/rules/trace-llm-span-messages.rules.ts";
+import {
+  createSpanAttributeRedactor,
+  isToolCallSpan,
+} from "../../read/rules/trace-read-redaction.rules.ts";
+import { hideToolTurns } from "../../read/rules/trace-tool-turn-redaction.rules.ts";
 
 /**
  * One span of a trace as the prompt playground reads it: the stored row's
@@ -48,15 +61,17 @@ export function promptStudioRowFromStoredSpan(span: StoredTraceSpan): PromptStud
 }
 
 /**
- * The playground's view of one span, given every span of its trace. Undefined when
- * the span is not in the trace, or is not llm and the trace holds no llm span.
+ * The playground's view of one span, given every span of its trace, as this viewer may read it.
+ * Undefined when the span is not in the trace, or is not llm and the trace holds no llm span.
  */
 export function derivePromptStudioSpan({
   rows,
   spanId,
+  protections,
 }: {
   rows: PromptStudioSpanRow[];
   spanId: string;
+  protections: Protections;
 }): PromptStudioSpanResult | undefined {
   const requestedRow = rows.find((r) => r.SpanId === spanId);
   if (!requestedRow) {
@@ -70,14 +85,87 @@ export function derivePromptStudioSpan({
     return undefined;
   }
 
-  const result = extractPromptStudioData(row);
+  const result = extractPromptStudioData({ row, redact: messageRedactorFor({ row, protections }) });
 
   // The SDK sets the prompt reference on sibling spans (Prompt.compile, PromptApiService.get)
   if (!result.promptHandle) {
     applyAncestorPromptReference({ result, row, rows });
   }
 
-  return result;
+  return protectPromptStudioSpan({ span: result, protections });
+}
+
+type RedactAttributes = (attributes: Record<string, unknown>) => Record<string, unknown>;
+
+/** How this viewer reads the messages of a model's row: as the span detail shows them. */
+function messageRedactorFor({
+  row,
+  protections,
+}: {
+  row: PromptStudioSpanRow;
+  protections: Protections;
+}): RedactAttributes {
+  if (!hiddenCategoryAudience({ protections, category: "tools" }).hidden) return (same) => same;
+
+  return createSpanAttributeRedactor({
+    protections,
+    showsMessages: !isToolCallSpan({
+      type: row.SpanAttributes["langwatch.span.type"] as string | undefined,
+      name: row.SpanName,
+      params: row.SpanAttributes,
+    }),
+    isModelStep: true,
+  });
+}
+
+/**
+ * The span as the viewer may read it. Messages, system prompt, prompt variables and error text
+ * quote the conversation, so they need both input and output; with tool calls hidden, the error
+ * text and each variable (whose words nothing names) read the audience placeholder.
+ */
+function protectPromptStudioSpan({
+  span,
+  protections,
+}: {
+  span: PromptStudioSpanResult;
+  protections: Protections;
+}): PromptStudioSpanResult {
+  if (!canReadCapturedContent(protections)) {
+    const { systemPrompt: _systemPrompt, ...llmConfig } = span.llmConfig;
+    return {
+      ...span,
+      messages: [],
+      llmConfig,
+      promptVariables: null,
+      error: withheldError({ error: span.error, placeholder: "[REDACTED]" }),
+    };
+  }
+  const tools = hiddenCategoryAudience({ protections, category: "tools" });
+  if (!tools.hidden) return span;
+  const placeholder = redactedPlaceholder(tools.visibleTo);
+  const { systemPrompt } = span.llmConfig;
+  const shownPrompt = hideToolTurns({ value: systemPrompt, placeholder, place: "content" });
+  return {
+    ...span,
+    llmConfig: {
+      ...span.llmConfig,
+      ...(systemPrompt ? { systemPrompt: shownPrompt as typeof systemPrompt } : {}),
+    },
+    promptVariables:
+      span.promptVariables &&
+      Object.fromEntries(Object.keys(span.promptVariables).map((name) => [name, placeholder])),
+    error: withheldError({ error: span.error, placeholder }),
+  };
+}
+
+function withheldError({
+  error,
+  placeholder,
+}: {
+  error: PromptStudioSpanResult["error"];
+  placeholder: string;
+}): PromptStudioSpanResult["error"] {
+  return error ? { ...error, message: placeholder, stacktrace: [] } : error;
 }
 
 /** The prompt reference keys the ancestor walk reads off each span. */
@@ -128,10 +216,16 @@ function promptReferenceAttributesOf(row: PromptStudioSpanRow): Record<string, u
   return attributes;
 }
 
-/** The playground data one llm span's stored attributes carry. */
-function extractPromptStudioData(row: PromptStudioSpanRow): PromptStudioSpanResult {
+/** The playground data one llm span's stored attributes carry, its messages through `redact`. */
+function extractPromptStudioData({
+  row,
+  redact,
+}: {
+  row: PromptStudioSpanRow;
+  redact: RedactAttributes;
+}): PromptStudioSpanResult {
   const attrs = row.SpanAttributes;
-  const messages: PromptStudioSpanResult["messages"] = parseLLMSpanMessages(attrs);
+  const messages: PromptStudioSpanResult["messages"] = parseLLMSpanMessages(attrs, redact);
   const promptRef = parsePromptTraceReference(attrs);
 
   return {

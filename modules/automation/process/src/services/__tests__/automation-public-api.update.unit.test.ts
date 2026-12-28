@@ -25,6 +25,7 @@ const update = (
     projectId: "project_1",
     triggerId: "trigger_query",
     actorId: "user_1",
+    saver: { userId: "user_1" },
     input,
   });
 
@@ -87,6 +88,7 @@ describe("AutomationPublicApiService.update()", () => {
         projectId: "project_1",
         triggerId: "trigger_query",
         active: true,
+        saver: { userId: "user_1" },
       });
       expect(saved.active).toBe(true);
       expect(rig.removeReportSchedule).toHaveBeenCalled();
@@ -101,6 +103,7 @@ describe("AutomationPublicApiService.create()", () => {
       rig.service.create({
         projectId: "project_1",
         actorId: "user_1",
+        saver: { userId: "user_1" },
         input: {
           name: "Failing judge",
           action: "SEND_EMAIL",
@@ -117,6 +120,7 @@ describe("AutomationPublicApiService.create()", () => {
     const created = await rig.service.create({
       projectId: "project_1",
       actorId: "user_1",
+      saver: { userId: "user_1" },
       input: {
         name: "Errors",
         action: "SEND_EMAIL",
@@ -133,6 +137,7 @@ describe("AutomationPublicApiService.create()", () => {
       createPublicApiRig().service.create({
         projectId: "project_1",
         actorId: "user_1",
+        saver: { userId: "user_1" },
         input: {
           name: "Old",
           action: "SEND_EMAIL",
@@ -192,7 +197,12 @@ describe("AutomationPublicApiService.create() with a webhook destination", () =>
     filters: { "traces.error": ["true"] },
   } as Parameters<ReturnType<typeof createPublicApiRig>["service"]["create"]>[0]["input"];
   const create = (rig: ReturnType<typeof createPublicApiRig>) =>
-    rig.service.create({ projectId: "project_1", actorId: "user_1", input });
+    rig.service.create({
+      projectId: "project_1",
+      actorId: "user_1",
+      saver: { userId: "user_1" },
+      input,
+    });
 
   /** @scenario "A webhook automation refuses any URL but https on port 443 in production" */
   it("refuses a non-https URL when the dev switch is off", async () => {

@@ -297,6 +297,22 @@ Feature: Agent registry with ARD discovery and change events
     When a traffic pass walks every organisation
     Then only the Enterprise organisation is reconciled
 
+  @unit
+  Scenario: Traffic passes and walks skip an organisation nobody stands in
+    Given two Enterprise organisations, one of whose only member is suspended
+    When a traffic pass runs, and a pass that walks every organisation
+    Then only the other organisation is reconciled
+    When the suspension is lifted and the next traffic pass runs
+    Then both are reconciled
+
+  @unit
+  Scenario: Traffic passes leave an organisation whose standing cannot be read to the next pass
+    Given two Enterprise organisations, the standing of one of which cannot be read
+    When a pass walks every organisation
+    Then only the other organisation is reconciled
+    When its standing can be read and the next pass runs
+    Then both are reconciled
+
   @integration
   Scenario: An organisation below the Enterprise plan is never reconciled
     Given an organisation on another plan

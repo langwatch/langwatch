@@ -25,7 +25,7 @@ import {
 
 import { authzApi } from "../../behavior/authz-api.ts";
 import { useAuthzHost } from "../../model/authz-host.ts";
-import { withheldResources } from "../../model/role-permissions.ts";
+import { fixedPermissions, withheldResources } from "../../model/creation-set-permissions.ts";
 import { RoleEffectPreview } from "../blocks/role-effect-preview.tsx";
 import { RolePermissionComposer } from "../blocks/role-permission-composer.tsx";
 
@@ -205,9 +205,10 @@ function RoleFormBody({
   );
   const arePersonalProjectsOpen = viewing.data?.isOpen ?? false;
   const withheld = useMemo(
-    () => withheldResources({ arePersonalProjectsOpen, stored: editing?.permissions ?? [] }),
+    () => withheldResources({ arePersonalProjectsOpen, stored: editing?.permissions }),
     [arePersonalProjectsOpen, editing],
   );
+  const fixed = useMemo(() => fixedPermissions({ stored: editing?.permissions }), [editing]);
 
   return (
     <form id={ROLE_FORM_ID} onSubmit={submit}>
@@ -239,6 +240,7 @@ function RoleFormBody({
             onChange={setPermissions}
             searchRef={searchRef}
             withheld={withheld}
+            fixed={fixed}
           />
         </VStack>
 

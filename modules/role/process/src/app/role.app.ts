@@ -16,6 +16,7 @@ import {
   builtInRoleIdSchema,
   builtinRolePermissions,
   newAuthzGrantId,
+  RoleViewerRightFixedError,
   type AuthzPrincipalRef,
   type AuthzScopeRef,
   type BuiltInRoleId,
@@ -330,23 +331,12 @@ export class RoleModule implements RoleApi {
     if (missing.length > 0) throw new RoleExceedsCallerPermissionsError(missing);
   }
 
-  /**
-   * Editing a role somebody holds never moves the right to look inside personal projects (ADR-272):
-   * that would give or take it with no grant naming the person.
-   */
-  async #assertViewerRightStays(input: { current: Role; permissions: string[] }): Promise<void> {
-    const { current, permissions } = input;
-    const [before, after] = [current.permissions, permissions].map((held) =>
+  /** A role carries the right to look inside personal projects from its creation, or never. */
+  #assertViewerRightStays(input: { current: Role; permissions: string[] }): void {
+    const [before, after] = [input.current.permissions, input.permissions].map((held) =>
       held.includes(PERSONAL_PROJECTS_VIEW_PERMISSION),
     );
-    if (before === after) return;
-    const held = await this.#countHolders({
-      roleId: current.id,
-      organizationId: current.organizationId,
-    });
-    if (held.userCount > 0 || held.bindingCount > 0) {
-      throw new RoleInUseError({ ...held, attempted: "edit" });
-    }
+    if (before !== after) throw new RoleViewerRightFixedError({ roleId: input.current.id });
   }
 
   /** The organization decision an input could not name, run where the row is. */
@@ -372,10 +362,12 @@ export class RoleModule implements RoleApi {
 
   async #write(current: Role, changes: RoleUpdate, by: RoleCaller): Promise<Role> {
     this.#roles.assertNameAllowed(changes.name);
+    const permissions = changes.permissions ?? current.permissions;
+    this.#assertViewerRightStays({ current, permissions });
     const kept = new Set(current.permissions);
     await this.#assertWithinCaller({
       organizationId: current.organizationId,
-      added: (changes.permissions ?? []).filter((permission) => !kept.has(permission)),
+      added: permissions.filter((permission) => !kept.has(permission)),
       by,
     });
     const name = changes.name ?? current.name;
@@ -388,8 +380,6 @@ export class RoleModule implements RoleApi {
     }
 
     const description = changes.description === void 0 ? current.description : changes.description;
-    const permissions = changes.permissions ?? current.permissions;
-    await this.#assertViewerRightStays({ current, permissions });
     await this.#permissions.defineRole({
       organizationId: current.organizationId,
       roleId: current.id,

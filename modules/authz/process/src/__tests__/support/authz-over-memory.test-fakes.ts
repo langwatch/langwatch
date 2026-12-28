@@ -94,6 +94,12 @@ export function authzOverMemory(): AuthzOverMemory {
           await repositories.auditTrail.insert(row);
         },
       },
+      lookRecords: {
+        insertOnce: async (look) => {
+          if (isAuditTrailBroken) throw new Error("the audit trail is down");
+          return repositories.lookRecords.insertOnce(look);
+        },
+      },
     },
   });
   return {

@@ -8,6 +8,7 @@ import {
 import type {
   MonitorErrorRateRepository,
   MonitorRevisionKey,
+  MonitorTopError,
 } from "../monitor-error-rate.repository.ts";
 
 const KEY_PREFIX = "evaluation:monitor_error_rate";
@@ -28,6 +29,8 @@ function keysOf({ projectId, monitorId, monitorRevision }: MonitorRevisionKey) {
   return {
     counts: `${base}:counts`,
     messagesAt: (bucket: number) => `${base}:messages:${bucket}`,
+    /** Each counted message's cause, beside the tallies so an older release reads those alone. */
+    causesAt: (bucket: number) => `${base}:causes:${bucket}`,
     report: `${base}:reported`,
   };
 }
@@ -63,6 +66,7 @@ export class RedisMonitorErrorRateRepository implements MonitorErrorRateReposito
     input: MonitorRevisionKey & {
       outcome: "processed" | "error";
       errorMessage?: string;
+      errorCause?: string | undefined;
       isSetupError?: boolean;
       now: number;
     },
@@ -88,7 +92,12 @@ export class RedisMonitorErrorRateRepository implements MonitorErrorRateReposito
     const sumOfPart = (part: number) =>
       sumOf(values.slice(part * buckets.length, (part + 1) * buckets.length));
     if (isError && input.errorMessage) {
-      await this.tally({ key: keys.messagesAt(newest), message: input.errorMessage });
+      await this.tally({
+        key: keys.messagesAt(newest),
+        causesKey: keys.causesAt(newest),
+        message: input.errorMessage,
+        cause: input.errorCause,
+      });
     }
     return { runs: sumOfPart(0), errors: sumOfPart(1), setupErrors: sumOfPart(2) };
   }
@@ -98,18 +107,29 @@ export class RedisMonitorErrorRateRepository implements MonitorErrorRateReposito
     return sumOf(await this.redis.hmget(keysOf(input).counts, ...fields));
   }
 
-  async findTopErrors(input: MonitorRevisionKey & { now: number }): Promise<string[]> {
+  async findTopErrors(input: MonitorRevisionKey & { now: number }): Promise<MonitorTopError[]> {
     const keys = keysOf(input);
     const pipe = this.redis.pipeline();
-    for (const bucket of monitorErrorRateBuckets(input.now)) pipe.hgetall(keys.messagesAt(bucket));
+    const buckets = monitorErrorRateBuckets(input.now);
+    for (const bucket of buckets) pipe.hgetall(keys.messagesAt(bucket));
+    for (const bucket of buckets) pipe.hgetall(keys.causesAt(bucket));
     const results = (await pipe.exec()) ?? [];
     const totals = new Map<string, number>();
-    for (const [, tallies] of results) {
+    const causes = new Map<string, string>();
+    // Oldest first, so the newest cause a message was counted with stands.
+    for (const [, read] of results.slice(buckets.length).toReversed()) {
+      for (const [message, cause] of Object.entries((read ?? {}) as Record<string, string>)) {
+        causes.set(message, cause);
+      }
+    }
+    for (const [, tallies] of results.slice(0, buckets.length)) {
       for (const [message, value] of Object.entries((tallies ?? {}) as Record<string, string>)) {
         totals.set(message, (totals.get(message) ?? 0) + (Number.parseInt(value, 10) || 0));
       }
     }
-    return [...totals].toSorted(([, left], [, right]) => right - left).map(([message]) => message);
+    return [...totals]
+      .toSorted(([, left], [, right]) => right - left)
+      .map(([message]) => ({ message, cause: causes.get(message) ?? null }));
   }
 
   async claimReport(input: MonitorRevisionKey): Promise<boolean> {
@@ -149,12 +169,24 @@ export class RedisMonitorErrorRateRepository implements MonitorErrorRateReposito
     );
   }
 
-  private async tally({ key, message }: { key: string; message: string }): Promise<void> {
+  private async tally({
+    key,
+    causesKey,
+    message,
+    cause,
+  }: {
+    key: string;
+    causesKey: string;
+    message: string;
+    cause: string | undefined;
+  }): Promise<void> {
     const [known, distinct] = await Promise.all([
       this.redis.hexists(key, message),
       this.redis.hlen(key),
     ]);
     if (!known && distinct >= MAX_DISTINCT_MESSAGES) return;
-    await this.redis.pipeline().hincrby(key, message, 1).expire(key, TTL_SECONDS).exec();
+    const pipe = this.redis.pipeline().hincrby(key, message, 1).expire(key, TTL_SECONDS);
+    if (cause) pipe.hset(causesKey, message, cause).expire(causesKey, TTL_SECONDS);
+    await pipe.exec();
   }
 }

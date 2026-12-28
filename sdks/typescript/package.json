@@ -1,6 +1,6 @@
 {
   "name": "langwatch",
-  "version": "3.3.0",
+  "version": "3.5.0",
   "description": "LangWatch TypeScript/JavaScript SDK. Interact with the full LangWatch API and use the LangWatch OpenTelemetry SDK to instrument your application. For more information, see https://docs.langwatch.ai/integration/typescript/guide",
   "license": "MIT",
   "author": "LangWatch",
@@ -62,6 +62,8 @@
     "lint": "eslint .",
     "pretest": "pnpm run generate",
     "test": "vitest run --exclude '**/*.integration.test.ts'",
+    "pretest:integration": "pnpm run generate",
+    "test:integration": "vitest run .integration.test.ts",
     "test:e2e": "dotenv -- vitest run -c ./vitest.e2e.config.mts",
     "test:governance-e2e": "vitest run -c ./vitest.governance-e2e.config.mts",
     "test:seed": "dotenv -e .env.test -- pnpm -w run prisma:seed",

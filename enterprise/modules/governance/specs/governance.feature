@@ -271,6 +271,20 @@ Feature: Enterprise governance package boundary
       Then the next evaluation fires one anomaly alert
 
     @unit
+    Scenario: A suspended organization's spend spike rules are passed over
+      Given active spend_spike rules of an organization nobody stands in and of one somebody stands in
+      When the evaluation runs
+      Then no spend is read and no alert is fired for the first
+      And the second is evaluated in the same pass
+
+    @unit
+    Scenario: Spend spike rules wait when their organization's standing cannot be read
+      Given active spend_spike rules of an organization whose standing cannot be read and of another
+      When the evaluation runs
+      Then no spend is read and no alert is fired for the first until a later pass can read it
+      And the second is evaluated in the same pass
+
+    @unit
     Scenario: Spend spike rules are evaluated every five minutes
       Given the worker hosts the governance activity monitor
       When its five-minute schedule wakes

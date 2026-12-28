@@ -146,3 +146,34 @@ Feature: Data Privacy service
       When its PII redaction level is set
       Then the write is refused as a missing project
       And no policy row is written
+
+  Rule: A rule another release stored is read as far as this one understands it
+
+    @unit
+    Scenario: A stored rule with an option of a later release keeps every part this one knows
+      Given a stored rule that drops input, redacts secrets and carries a PII option this release does not know
+      When the rule is read
+      Then it still drops input, redacts secrets and redacts PII at its level
+      And the option is named in the answer without its value
+
+    @unit
+    Scenario: A part of a stored rule this release cannot read takes the stricter reading
+      Given a stored rule with a part this release cannot read
+      When the rule is read
+      Then unknown content handling drops the content and an unknown PII level is strict
+      And a setting that turns protection off under an unknown condition leaves it on
+      And a reader this release does not know sees nothing
+      And content restricted under an unknown condition is not open to all members
+
+    @unit
+    Scenario: The settings page shows a rule read in part as it is enforced
+      Given a rule of a later release with more and longer attribute patterns than this one writes
+      When an admin opens the privacy settings
+      Then the rule is listed with every pattern that is enforced
+
+    @integration
+    Scenario: One stored rule of a later release leaves the project its other rules
+      Given a team rule this release knows and a project rule with an option it does not
+      When the project's rules are read
+      Then both rules are answered, the project's without the option
+      And a change that keeps the rest of the project's rule is refused, and the stored rule stays whole

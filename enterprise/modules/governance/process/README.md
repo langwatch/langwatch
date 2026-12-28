@@ -14,14 +14,14 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 The ingestion-template operations the governance REST family calls.
 
-Peers call these through the token, declared at `../contract/src/governance.api.ts:229`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/governance.api.ts:231`; nothing else in this package is public.
 
 #### `registerMcpTools`
 
 Installs the governance MCP tools on one hosted MCP session (Alex, 2026-09-27).
 
 ```typescript
-registerMcpTools(input: GovernanceMcpSessionTools): void;
+registerMcpTools(input: GovernanceMcpSessionTools): Promise<void>;
 ```
 
 #### `cliBudgetStatus`
@@ -3079,13 +3079,13 @@ Declared at `src/eventing/governance-activity-monitor.pipeline.ts:164`.
 
 ### Pipeline `governance_trace_erasure` (aggregate `governance_trace_erasure`)
 
-Declared at `src/eventing/governance-trace-erasure.pipeline.ts:169`. Events: `governanceTraceRowsErasedEventSchema`, `governanceTraceRowsEraseFailedEventSchema`.
+Declared at `src/eventing/governance-trace-erasure.pipeline.ts:170`. Events: `governanceTraceRowsErasedEventSchema`, `governanceTraceRowsEraseFailedEventSchema`.
 
 | Kind            | Name                         | Handles                                                                            | Declared at                                             |
 | --------------- | ---------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| command         | `recordTraceRowsErased`      | –                                                                                  | `src/eventing/governance-trace-erasure.pipeline.ts:174` |
-| command         | `recordTraceRowsEraseFailed` | –                                                                                  | `src/eventing/governance-trace-erasure.pipeline.ts:175` |
-| peer subscriber | `eraseTraceRows`             | `lw.trace_erasure.traces_marked` from [trace](../../../../modules/trace/README.md) | `src/eventing/governance-trace-erasure.pipeline.ts:176` |
+| command         | `recordTraceRowsErased`      | –                                                                                  | `src/eventing/governance-trace-erasure.pipeline.ts:175` |
+| command         | `recordTraceRowsEraseFailed` | –                                                                                  | `src/eventing/governance-trace-erasure.pipeline.ts:176` |
+| peer subscriber | `eraseTraceRows`             | `lw.trace_erasure.traces_marked` from [trace](../../../../modules/trace/README.md) | `src/eventing/governance-trace-erasure.pipeline.ts:177` |
 
 ### Pipeline `ingestion_pull_reconcile` (aggregate `global`)
 
@@ -3097,23 +3097,24 @@ Declared at `src/eventing/ingestion-pull-reconcile.pipeline.ts:37`.
 
 ### Pipeline `ingestion_pull_processing` (aggregate `ingestion_pull`)
 
-Declared at `src/eventing/ingestion-pull.pipeline.ts:105`. Events: `ingestionPullConfiguredEventSchema`, `ingestionPullDisabledEventSchema`, `ingestionPullRunCompletedEventSchema`, `ingestionPullRunFailedEventSchema`, `ingestionPullAgentsListingRequestedEventSchema`, `ingestionPullAgentsListedEventSchema`, `ingestionPullAgentsListingRefusedEventSchema`, `ingestionPullPeopleListingRequestedEventSchema`, `ingestionPullPeopleListedEventSchema`, `ingestionPullPeopleListingRefusedEventSchema`.
+Declared at `src/eventing/ingestion-pull.pipeline.ts:109`. Events: `ingestionPullConfiguredEventSchema`, `ingestionPullDisabledEventSchema`, `ingestionPullRunCompletedEventSchema`, `ingestionPullRunFailedEventSchema`, `ingestionPullRunSkippedEventSchema`, `ingestionPullAgentsListingRequestedEventSchema`, `ingestionPullAgentsListedEventSchema`, `ingestionPullAgentsListingRefusedEventSchema`, `ingestionPullPeopleListingRequestedEventSchema`, `ingestionPullPeopleListedEventSchema`, `ingestionPullPeopleListingRefusedEventSchema`.
 
 | Kind                | Name                                                                             | Handles                                           | Declared at                                   |
 | ------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------- | --------------------------------------------- |
-| command             | `configure`                                                                      | –                                                 | `src/eventing/ingestion-pull.pipeline.ts:126` |
-| command             | `disable`                                                                        | –                                                 | `src/eventing/ingestion-pull.pipeline.ts:127` |
-| command             | `recordRunCompleted`                                                             | –                                                 | `src/eventing/ingestion-pull.pipeline.ts:128` |
-| command             | `recordRunFailed`                                                                | –                                                 | `src/eventing/ingestion-pull.pipeline.ts:129` |
-| command             | `requestAgentsListing`                                                           | –                                                 | `src/eventing/ingestion-pull.pipeline.ts:130` |
-| command             | `recordAgentsListed`                                                             | –                                                 | `src/eventing/ingestion-pull.pipeline.ts:131` |
-| command             | `recordAgentsListingRefused`                                                     | –                                                 | `src/eventing/ingestion-pull.pipeline.ts:132` |
-| command             | `requestPeopleListing`                                                           | –                                                 | `src/eventing/ingestion-pull.pipeline.ts:133` |
-| command             | `recordPeopleListed`                                                             | –                                                 | `src/eventing/ingestion-pull.pipeline.ts:134` |
-| command             | `recordPeopleListingRefused`                                                     | –                                                 | `src/eventing/ingestion-pull.pipeline.ts:135` |
-| process manager     | `ingestionPull`                                                                  | ≈ applier `this.options.process.processManager()` | `src/eventing/ingestion-pull.pipeline.ts:138` |
-| Postgres projection | `≈ IngestionPullRunStatusEventingProjection.create(this.options.runStatusStore)` | –                                                 | `src/eventing/ingestion-pull.pipeline.ts:123` |
-| retention           | `≈ this.options.retention`                                                       | –                                                 | `src/eventing/ingestion-pull.pipeline.ts:136` |
+| command             | `configure`                                                                      | –                                                 | `src/eventing/ingestion-pull.pipeline.ts:131` |
+| command             | `disable`                                                                        | –                                                 | `src/eventing/ingestion-pull.pipeline.ts:132` |
+| command             | `recordRunCompleted`                                                             | –                                                 | `src/eventing/ingestion-pull.pipeline.ts:133` |
+| command             | `recordRunFailed`                                                                | –                                                 | `src/eventing/ingestion-pull.pipeline.ts:134` |
+| command             | `recordRunSkipped`                                                               | –                                                 | `src/eventing/ingestion-pull.pipeline.ts:135` |
+| command             | `requestAgentsListing`                                                           | –                                                 | `src/eventing/ingestion-pull.pipeline.ts:136` |
+| command             | `recordAgentsListed`                                                             | –                                                 | `src/eventing/ingestion-pull.pipeline.ts:137` |
+| command             | `recordAgentsListingRefused`                                                     | –                                                 | `src/eventing/ingestion-pull.pipeline.ts:138` |
+| command             | `requestPeopleListing`                                                           | –                                                 | `src/eventing/ingestion-pull.pipeline.ts:139` |
+| command             | `recordPeopleListed`                                                             | –                                                 | `src/eventing/ingestion-pull.pipeline.ts:140` |
+| command             | `recordPeopleListingRefused`                                                     | –                                                 | `src/eventing/ingestion-pull.pipeline.ts:141` |
+| process manager     | `ingestionPull`                                                                  | ≈ applier `this.options.process.processManager()` | `src/eventing/ingestion-pull.pipeline.ts:144` |
+| Postgres projection | `≈ IngestionPullRunStatusEventingProjection.create(this.options.runStatusStore)` | –                                                 | `src/eventing/ingestion-pull.pipeline.ts:128` |
+| retention           | `≈ this.options.retention`                                                       | –                                                 | `src/eventing/ingestion-pull.pipeline.ts:142` |
 
 ### Pipeline `governance_ingestion_source` (aggregate `governance_ingestion_source`)
 
@@ -3182,7 +3183,7 @@ Declared at `src/features/registry/eventing/agent-registry.pipeline.ts:92`.
 
 | Kind   | Leaf                              | Environment variable                  | Declared at                               |
 | ------ | --------------------------------- | ------------------------------------- | ----------------------------------------- |
-| secret | `–`                               | `GOVERNANCE_ERASURE_PSEUDONYM_SECRET` | `src/app/governance.app.ts:620`           |
+| secret | `–`                               | `GOVERNANCE_ERASURE_PSEUDONYM_SECRET` | `src/app/governance.app.ts:625`           |
 | config | `gatewayPublicUrl`                | `LW_GATEWAY_PUBLIC_URL`               | `../contract/src/governance.config.ts:41` |
 | config | `gatewayInternalUrl`              | `LW_GATEWAY_INTERNAL_URL`             | `../contract/src/governance.config.ts:42` |
 | config | `gatewayLegacyUrl`                | `LW_GATEWAY_BASE_URL`                 | `../contract/src/governance.config.ts:43` |

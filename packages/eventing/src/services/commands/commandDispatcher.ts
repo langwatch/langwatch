@@ -114,15 +114,8 @@ function validateHandlerEvents<E>(
 
     if (!EventUtils.isValidEvent(event)) {
       const parseResult = EventSchema.safeParse(event);
-      const validationError =
-        parseResult.success === false
-          ? `Validation errors: ${parseResult.error.issues
-              .map((issue) => `${issue.path.join(".")}: ${issue.message}`)
-              .join(", ")}`
-          : "Unknown validation error";
-
       throw new ValidationError({
-        reason: `Command handler for "${commandType}" returned an invalid event at index ${i}. Event must have id, aggregateId, timestamp, type, and data. ${validationError}.`,
+        reason: `Command handler for "${commandType}" returned an invalid event at index ${i}. Event must have id, aggregateId, timestamp, type, and data.`,
         field: "events",
         context: {
           commandType,
@@ -130,6 +123,7 @@ function validateHandlerEvents<E>(
           zodIssues:
             parseResult.success === false ? mapValidationIssues(parseResult.error.issues) : void 0,
         },
+        cause: parseResult.error,
       });
     }
   }
@@ -234,7 +228,7 @@ export async function processCommand<EventType extends Event, Payload extends Te
         } catch (err) {
           log?.warn(
             {
-              error: err instanceof Error ? err.message : String(err),
+              error: err,
               commandType,
             },
             "Post-store cleanup failed (best-effort) — event is durable, cleanup skipped",
@@ -400,7 +394,7 @@ async function persistBatch<EventType extends Event, Payload extends TenantScope
       } catch (err) {
         log?.warn(
           {
-            error: err instanceof Error ? err.message : String(err),
+            error: err,
             commandType,
           },
           "Post-store cleanup failed (best-effort) — event is durable, cleanup skipped",

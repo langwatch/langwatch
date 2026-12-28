@@ -439,23 +439,6 @@ export function offeredAreas({ withheld = [] }: { withheld?: readonly OfferedRes
   })).filter((group) => group.resources.length > 0);
 }
 
-/**
- * Looking inside personal projects is offered while overseer access is on (ADR-272), and on a role
- * that already carries it, so it can be taken away.
- */
-export function withheldResources({
-  arePersonalProjectsOpen,
-  stored,
-}: {
-  arePersonalProjectsOpen: boolean;
-  /** What the role being edited held when it was opened. */
-  stored: readonly string[];
-}): readonly OfferedResource[] {
-  return arePersonalProjectsOpen || stored.includes(PERSONAL_PROJECTS_VIEW_PERMISSION)
-    ? []
-    : ["personalProjects"];
-}
-
 /** How much of a resource a role holds: the picker's three answers, or custom actions. */
 export type AccessLevel = "none" | "read" | "full" | "custom";
 

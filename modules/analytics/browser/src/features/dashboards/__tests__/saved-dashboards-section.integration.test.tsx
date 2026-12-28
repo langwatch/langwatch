@@ -2,10 +2,11 @@
  * @vitest-environment jsdom
  * @see modules/dashboard/specs/dashboards-v1.feature
  * @see modules/dashboard/specs/dashboards-v2.feature
+ * @see modules/dashboard/specs/dashboards-v4.feature
  */
 
 import { type UiProcedureCall, UiProcedureRefusal } from "@langwatch/browser/testing-transport";
-import type { DashboardScope } from "@langwatch/dashboard-contract";
+import type { DashboardDataFrom, DashboardScope } from "@langwatch/dashboard-contract";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
@@ -88,10 +89,15 @@ function project({
   stars = STARS,
   listFails = false,
   boards = BOARDS,
+  dataFrom = null,
+  widgets = STORED_WIDGETS,
 }: {
   stars?: Star[];
   listFails?: boolean;
   boards?: ReturnType<typeof board>[];
+  /** Where a board read on its own says its widgets read. */
+  dataFrom?: DashboardDataFrom | null;
+  widgets?: readonly unknown[];
 }) {
   const calls: UiProcedureCall[] = [];
   let stored = [...boards];
@@ -108,10 +114,14 @@ function project({
         : Promise.resolve(stars);
     }
     if (call.path === "boards.getAll") return Promise.resolve(stored);
-    if (call.path === "boards.create") {
+    if (call.path === "boards.getById") {
+      const { dashboardId } = call.input as { dashboardId: string };
+      return Promise.resolve({ ...stored.find(({ id }) => id === dashboardId), dataFrom });
+    }
+    if (call.path === "boards.create" || call.path === "boards.createAtScope") {
       return Promise.resolve({ ...board({ id: "board-new", name: "Untitled" }) });
     }
-    if (call.path === "dashboardWidgets.list") return Promise.resolve(STORED_WIDGETS);
+    if (call.path === "dashboardWidgets.list") return Promise.resolve(widgets);
     if (call.path === "dashboardWidgets.create")
       return Promise.resolve({ id: `copy-${calls.length}` });
     if (ACK_PATHS.includes(call.path)) return Promise.resolve({ success: true });
@@ -128,6 +138,8 @@ function renderSection({
   stars?: Star[];
   listFails?: boolean;
   boards?: ReturnType<typeof board>[];
+  dataFrom?: DashboardDataFrom | null;
+  widgets?: readonly unknown[];
   permissions?: readonly string[];
 } = {}) {
   const host = new StubAnalyticsHost({
@@ -600,13 +612,51 @@ describe("the Dashboards sidebar", () => {
       await user.click(await screen.findByRole("menuitem", { name: "Duplicate" }));
 
       await waitFor(() => expect(host.navigations).toEqual(["/test-project/dashboards/board-new"]));
-      expect(inputsTo(calls, "boards.create")).toEqual([
-        { projectId: "proj-1", name: "Latency copy" },
+      expect(inputsTo(calls, "boards.createAtScope")).toEqual([
+        { projectId: "proj-1", name: "Latency copy", scope: "PROJECT" },
       ]);
       expect(
         inputsTo(calls, "dashboardWidgets.create").map((input) => (input as { name: string }).name),
       ).toEqual(["Traffic", "Cost"]);
       expect(inputsTo(calls, "boards.star")).toEqual([]);
+    });
+
+    /** @scenario "A copy of a board keeps its Data from" */
+    it("gives the copy the Data from the board has now", async () => {
+      const dataFrom = { kind: "project", projectId: "proj-ops" } as const;
+      const { user, host, calls } = renderSection({ dataFrom });
+
+      await user.click(await screen.findByRole("button", { name: "Actions for Latency" }));
+      await user.click(await screen.findByRole("menuitem", { name: "Duplicate" }));
+
+      await waitFor(() => expect(host.navigations).toHaveLength(1));
+      expect(inputsTo(calls, "boards.getById")).toEqual([
+        { projectId: "proj-1", dashboardId: "board-2" },
+      ]);
+      expect(inputsTo(calls, "boards.createAtScope")).toEqual([
+        { projectId: "proj-1", name: "Latency copy", scope: "PROJECT", dataFrom },
+      ]);
+    });
+
+    /** @scenario "A copy of a board keeps its Data from" */
+    it("makes another member's coding agents an Only me copy that names no projects", async () => {
+      const query = { name: "main", sql: "SELECT 1" };
+      const [traffic] = STORED_WIDGETS;
+      const { user, host, calls } = renderSection({
+        dataFrom: { kind: "coding-agents", userId: "user-2" },
+        widgets: [{ ...traffic, graph: { ...graph, queries: [{ ...query, projects: ["ops"] }] } }],
+      });
+
+      await user.click(await screen.findByRole("button", { name: "Actions for Latency" }));
+      await user.click(await screen.findByRole("menuitem", { name: "Duplicate" }));
+
+      await waitFor(() => expect(host.navigations).toHaveLength(1));
+      expect(inputsTo(calls, "dashboardWidgets.create")).toEqual([
+        expect.objectContaining({ queries: [query] }),
+      ]);
+      expect(inputsTo(calls, "boards.createAtScope")).toEqual([
+        expect.objectContaining({ scope: "PRIVATE" }),
+      ]);
     });
 
     /** @scenario "From LangWatch: Duplicate to edit makes an own board named after the template" */
@@ -619,8 +669,8 @@ describe("the Dashboards sidebar", () => {
       await user.click(await screen.findByRole("menuitem", { name: "Duplicate to edit" }));
 
       await waitFor(() =>
-        expect(inputsTo(calls, "boards.create")).toEqual([
-          { projectId: "proj-1", name: "Errors and failures (copy)" },
+        expect(inputsTo(calls, "boards.createAtScope")).toEqual([
+          { projectId: "proj-1", name: "Errors and failures (copy)", scope: "PROJECT" },
         ]),
       );
     });

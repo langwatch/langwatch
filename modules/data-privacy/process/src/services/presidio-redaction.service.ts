@@ -1,5 +1,6 @@
 import { LangevalsPiiDetectionError } from "@langwatch/evaluation-contract";
 import type { BatchEvaluationResult } from "@langwatch/evaluator-contract";
+import { markForeignText } from "@langwatch/observability";
 import type { PIIRedactionLevel } from "@langwatch/trace-contract";
 
 import { canSplit, type PresidioChannel } from "../channels/presidio.channel.ts";
@@ -136,7 +137,8 @@ export class PresidioRedactionService {
       }
       this.deps.metrics.analysisFinished(result.status, this.deps.method);
       if (result.status === "error") {
-        throw withErrorDetail({ error: new Error(result.details), detail: "result_error" });
+        const error = markForeignText(new Error(result.details));
+        throw withErrorDetail({ error, detail: "result_error" });
       }
       if (result.status !== "processed") return null;
       findings += findingsIn(result.raw_response);
@@ -176,7 +178,7 @@ export class PresidioRedactionService {
     const result = outcome.results[0];
     if (!result) throw new Error("the model returned no result for the evaluator text");
     this.deps.metrics.analysisFinished(result.status, this.deps.method);
-    if (result.status === "error") throw new Error(result.details);
+    if (result.status === "error") throw markForeignText(new Error(result.details));
     if (result.status !== "processed") throw new Error("the model skipped the evaluator text");
     const response =
       typeof result.raw_response === "object" && result.raw_response !== null
@@ -248,7 +250,8 @@ export class PresidioRedactionService {
       }
       this.deps.metrics.analysisFinished(result.status, this.deps.method);
       if (result.status === "error") {
-        throw withErrorDetail({ error: new Error(result.details), detail: "result_error" });
+        const error = markForeignText(new Error(result.details));
+        throw withErrorDetail({ error, detail: "result_error" });
       }
       return {
         piece,
@@ -274,7 +277,9 @@ export class PresidioRedactionService {
     const result = outcome.results[0];
     if (!result) throw new LangevalsPiiDetectionError("the model returned no result");
     this.deps.metrics.analysisFinished(result.status, this.deps.method);
-    if (result.status === "error") throw new LangevalsPiiDetectionError(result.details);
+    if (result.status === "error") {
+      throw markForeignText(new LangevalsPiiDetectionError(result.details));
+    }
     const response =
       result.status === "processed" && typeof result.raw_response === "object"
         ? (result.raw_response ?? {})

@@ -6,7 +6,8 @@ import { compareEventLogPagePositions, type EventLogPageCursor } from "../event-
 import {
   type EventEraseScope,
   eventEraseScope,
-  payloadStringAt,
+  isErasedBy,
+  payloadStringsAt,
   type ResolvedEventEraseScope,
 } from "../eventEraseScope.ts";
 import { parseEventPayload } from "../eventStoreUtils.ts";
@@ -134,14 +135,17 @@ export class EventRepositoryMemory implements EventRepository {
     receivedAtFromMs?: number | undefined;
   }): Promise<string[]> {
     const prefix = `${tenantId}:${aggregateType}:`;
-    const scope = { kind: "traces", traceIdPath, traceIds } as const;
+    const namesOne = (record: EventRecord) =>
+      payloadStringsAt({
+        payload: parseEventPayload(record.EventPayload),
+        path: traceIdPath,
+      }).some((traceId) => traceIds.includes(traceId));
     return [...this.eventsByKey]
       .filter(
         ([key, records]) =>
           key.startsWith(prefix) &&
           records.some(
-            (record) =>
-              record.EventTimestamp >= (receivedAtFromMs ?? 0) && isInScope({ record, scope }),
+            (record) => record.EventTimestamp >= (receivedAtFromMs ?? 0) && namesOne(record),
           ),
       )
       .map(([key]) => key.slice(prefix.length));
@@ -403,7 +407,6 @@ function withinOccurredAt({
 }
 
 /** Whether a trace- or id-scoped erase deletes this record, matched as ClickHouse does. */
-/** Whether the bound keeps the record, as the SQL does: an unknown occurred time always stays. */
 function isInScope({
   record,
   scope,
@@ -411,10 +414,11 @@ function isInScope({
   record: EventRecord;
   scope: Exclude<ResolvedEventEraseScope, { kind: "aggregates" }>;
 }): boolean {
+  // An erase by id reads no payload, so a record whose payload cannot be parsed stops none.
   if (scope.kind === "events") return scope.eventIds.includes(record.EventId);
-  const traceId = payloadStringAt({
+  return isErasedBy({
+    scope,
+    eventId: record.EventId,
     payload: parseEventPayload(record.EventPayload),
-    path: scope.traceIdPath,
   });
-  return traceId !== undefined && scope.traceIds.includes(traceId);
 }

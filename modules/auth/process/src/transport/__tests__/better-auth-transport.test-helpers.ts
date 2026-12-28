@@ -94,6 +94,7 @@ export function betterAuthTransportFor(
       reportError: () => undefined,
       ssoAutoAddNurturing: () => undefined,
       sessionNurturing: () => undefined,
+      sessionRenewalNurturing: () => undefined,
     } as never,
     shadow: {
       mode: () => "off",

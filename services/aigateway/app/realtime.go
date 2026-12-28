@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"go.uber.org/zap"
@@ -49,6 +50,9 @@ func (a *App) dispatchRealtimeSession(ctx context.Context, call *pipeline.Call) 
 			"fault":   "gateway",
 		})
 	}
+	if err := refuseUnmeteredGeminiModel(ctx, call.Request); err != nil {
+		return nil, err
+	}
 	session.SessionID = call.Meta.GatewayRequestID()
 
 	slot, err := a.admitBrokeredCall(ctx, call, session)
@@ -70,13 +74,16 @@ func (a *App) dispatchRealtimeSession(ctx context.Context, call *pipeline.Call) 
 		ModelProviderID: cred.ID,
 		Vendor:          session.Vendor,
 		AgentID:         session.AgentID,
-		Model:           resolvedModelID(call.Request),
+		Model:           realtimeBilledModel(cred, resolvedModelID(call.Request)),
 		RequestedModel:  call.Request.Model,
 		TraceID:         customerTraceID(ctx),
 		Kind:            session.Kind(),
 		EndUserID:       customertracebridge.EndUserID(ctx),
 	}
-	meterRealtimeReservation(&reservation, session, call.Request.Body)
+	if session.Vendor == domain.RealtimeVendorOpenAI {
+		reservation.TranscriptionModel = domain.RealtimeTranscriptionModel(cred, call.Request.Body)
+	}
+	meterRealtimeReservation(&reservation, session)
 	if err := a.reserveRealtimeSession(ctx, reservation); err != nil {
 		return nil, err
 	}
@@ -100,7 +107,7 @@ func (a *App) dispatchRealtimeSession(ctx context.Context, call *pipeline.Call) 
 	if err != nil {
 		a.releaseRealtimeSession(ctx, reservation, "mint_failed")
 		a.metrics.RecordRealtimeMint(string(session.Vendor), "provider_error")
-		return nil, stampUpstreamProvider(err, cred)
+		return nil, stampUpstream(err, call.Request, cred)
 	}
 
 	brokered := brokeredCall(call, cred, resp)
@@ -122,9 +129,13 @@ func (a *App) dispatchRealtimeSession(ctx context.Context, call *pipeline.Call) 
 // This lane takes the head of it, so it has to say what an empty chain means
 // itself rather than panicking on the request thread.
 func (a *App) realtimeCredential(ctx context.Context, call *pipeline.Call) (domain.Credential, error) {
+	preferOpenAIForBareRealtimeModel(call)
 	creds, err := a.candidateChain(ctx, call)
 	if err != nil {
 		return domain.Credential{}, err
+	}
+	if session := call.Request.RealtimeSession; session != nil && session.Vendor == domain.RealtimeVendorGemini {
+		creds = geminiAPICredentials(creds)
 	}
 	if len(creds) == 0 {
 		return domain.Credential{}, herr.New(ctx, domain.ErrProviderNotBound, herr.M{
@@ -132,7 +143,57 @@ func (a *App) realtimeCredential(ctx context.Context, call *pipeline.Call) (doma
 			"fault":   "customer",
 		})
 	}
-	return creds[0], nil
+	return creds[0], domain.CheckRealtimeCredential(ctx, creds[0])
+}
+
+// preferOpenAIForBareRealtimeModel keeps a model named without a provider on
+// the key's OpenAI credential, when it has one. OpenAI and Azure serve the same
+// model ids on these routes, so a key holding both reaches Azure only by name.
+func preferOpenAIForBareRealtimeModel(call *pipeline.Call) {
+	surface, resolved := call.Request.Surface, call.Request.Resolved
+	if !slices.Contains(surface.Providers, domain.ProviderOpenAI) || len(surface.Providers) == 1 {
+		return
+	}
+	if resolved != nil && (resolved.ProviderID != "" || resolved.CredentialID != "") {
+		return
+	}
+	if slices.ContainsFunc(call.Bundle.Credentials, func(c domain.Credential) bool { return c.ProviderID == domain.ProviderOpenAI }) {
+		call.Request.Surface.Providers = []domain.ProviderID{domain.ProviderOpenAI}
+	}
+}
+
+// realtimeBilledModel is the id a session bills under. Azure charges its own
+// rates for the same models, so its sessions are booked under its prefix.
+func realtimeBilledModel(cred domain.Credential, model string) string {
+	if cred.ProviderID != domain.ProviderAzure {
+		return model
+	}
+	return domain.RealtimeCatalogModel(cred, model)
+}
+
+// geminiAPICredentials keeps the keys of Google's Gemini API. A key that names
+// a Google Cloud project and region is refused there, and Google Cloud does
+// not serve Live Interactions.
+func geminiAPICredentials(creds []domain.Credential) []domain.Credential {
+	kept := creds[:0:0]
+	for i := range creds {
+		if creds[i].Extra["project_id"] == "" || creds[i].Extra["region"] == "" {
+			kept = append(kept, creds[i])
+		}
+	}
+	return kept
+}
+
+// refuseUnmeteredGeminiModel refuses a Live Interactions session on a model
+// Google does not bill by the second, which this relay could not price.
+func refuseUnmeteredGeminiModel(ctx context.Context, req *domain.Request) error {
+	if req.RealtimeSession.Vendor != domain.RealtimeVendorGemini || domain.IsGeminiLiveDuplexModel(resolvedModelID(req)) {
+		return nil
+	}
+	return herr.New(ctx, domain.ErrBadRequest, herr.M{
+		"message": "this route serves Google's gemini-live-duplex-1 only, and the request resolved to " + resolvedModelID(req),
+		"fault":   "customer",
+	})
 }
 
 // refuseUncorrelatedMint discards a credential the vendor issued but nothing
@@ -188,14 +249,12 @@ func (a *App) reserveRealtimeSession(ctx context.Context, reservation domain.Rea
 //
 // A hosted agent is left unmetered: the vendor reports its cost after the
 // call. Every other session is reported by the client that holds the socket.
-func meterRealtimeReservation(reservation *domain.RealtimeReservation, session *domain.RealtimeSessionRequest, body []byte) {
+func meterRealtimeReservation(reservation *domain.RealtimeReservation, session *domain.RealtimeSessionRequest) {
 	switch {
 	case session.Broker != "":
 		reservation.Metering = domain.RealtimeMeteringGateway
-		reservation.TranscriptionModel = domain.RealtimeTranscriptionModel(body)
 	case session.Vendor == domain.RealtimeVendorOpenAI:
 		reservation.Metering = domain.RealtimeMeteringClient
-		reservation.TranscriptionModel = domain.RealtimeTranscriptionModel(body)
 	case session.TokenType != "":
 		reservation.Metering = domain.RealtimeMeteringClient
 		reservation.CredentialExpiresAt = time.Now().Add(domain.ElevenLabsSingleUseTokenLifetime)

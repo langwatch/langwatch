@@ -18,7 +18,7 @@ import {
 import { RawSegmentGroup as SegmentGroup } from "@langwatch/design-system/segmented-control";
 import { Tooltip } from "@langwatch/design-system/tooltip";
 import { ChevronDown, ChevronRight, Search } from "lucide-react";
-import { type Ref, useMemo, useState } from "react";
+import { type Ref, useId, useMemo, useState } from "react";
 
 import type { AuthzResource as OfferedResource } from "../../model/permission-catalogue.ts";
 import {
@@ -50,11 +50,15 @@ export function RolePermissionComposer({
   onChange,
   searchRef,
   withheld,
+  fixed,
 }: Selection & {
   searchRef?: Ref<HTMLInputElement>;
   /** Resources this organization or role is not offered. */
   withheld: readonly OfferedResource[];
+  /** What the role keeps through every change here, "Clear all" included. */
+  fixed: readonly AuthzPermission[];
 }) {
+  const change = (next: AuthzPermission[]) => onChange([...new Set([...fixed, ...next])]);
   const [search, setSearch] = useState("");
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   // Groups holding grants start open, so an editor sees what the role already says.
@@ -80,7 +84,9 @@ export function RolePermissionComposer({
         search={search}
         onSearchChange={setSearch}
         {...(searchRef ? { searchRef } : {})}
-        {...(selected.length > 0 ? { onClear: () => onChange([]) } : {})}
+        {...(selected.some((permission) => !fixed.includes(permission))
+          ? { onClear: () => change([]) }
+          : {})}
       />
 
       {visibleAreas.length === 0 ? (
@@ -95,7 +101,8 @@ export function RolePermissionComposer({
             area={group.area}
             resources={group.resources}
             selected={selected}
-            onChange={onChange}
+            fixed={fixed}
+            onChange={change}
             // A search opens every group it touches: the reader asked to see these rows.
             open={searching || openAreas.has(group.area)}
             onToggle={() => setOpenAreas((current) => toggled(current, group.area))}
@@ -132,6 +139,7 @@ function AreaGroup({
   area,
   resources,
   selected,
+  fixed,
   onChange,
   open,
   onToggle,
@@ -140,6 +148,7 @@ function AreaGroup({
 }: Selection & {
   area: string;
   resources: OfferedResource[];
+  fixed: readonly AuthzPermission[];
   open: boolean;
   onToggle: () => void;
   expandedResources: ReadonlySet<string>;
@@ -199,6 +208,7 @@ function AreaGroup({
               key={resource}
               resource={resource}
               selected={selected}
+              fixed={offeredPermissions(resource).some((held) => fixed.includes(held))}
               onChange={onChange}
               expanded={expandedResources.has(resource)}
               onToggleExpanded={() => onToggleResource(resource)}
@@ -283,14 +293,18 @@ function PermissionSearchField({
 function ResourceRow({
   resource,
   selected,
+  fixed,
   onChange,
   expanded,
   onToggleExpanded,
 }: Selection & {
   resource: OfferedResource;
+  /** Shown at its level, not changed here. */
+  fixed: boolean;
   expanded: boolean;
   onToggleExpanded: () => void;
 }) {
+  const fixedNoteId = useId();
   const copy = resourceCopy(resource);
   const level = levelOf({ resource, selected });
   const held = offeredPermissions(resource).filter((permission) => selected.includes(permission));
@@ -307,11 +321,18 @@ function ResourceRow({
           <Text fontSize="xs" color="fg.muted">
             {copy.blurb}
           </Text>
+          {fixed && (
+            <Text id={fixedNoteId} fontSize="xs" fontWeight="medium">
+              Set when the role was created.
+            </Text>
+          )}
         </VStack>
         <HStack gap={2} flexShrink={0}>
           <SegmentGroup.Root
             size="xs"
             aria-label={`Access to ${copy.label}`}
+            aria-describedby={fixed ? fixedNoteId : void 0}
+            disabled={fixed}
             value={level === "custom" ? null : level}
             onValueChange={(event) => {
               const next = PICKABLE_LEVELS.find((candidate) => candidate === event.value) ?? "none";

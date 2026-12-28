@@ -41,6 +41,8 @@ export type EvaluatorOutcomeRowQuery = {
   limitPerTenant: number;
 };
 
+export type ProjectLastRunRow = { tenantId: string; lastRunAt: number };
+
 /** A read over several projects stopped at its time or memory limit; a smaller set may answer. */
 export class EvaluatorOutcomeReadOverLimitError extends Error {
   constructor({ tenantCount, cause }: { tenantCount: number; cause: unknown }) {
@@ -105,6 +107,25 @@ export type EvaluatorProjectUsageRowQuery = {
   evaluatorsPerRow: number;
 };
 
+/** One project's settled online runs by the engine they recorded and their evaluator type. */
+export type OnlineRunTallyRow = {
+  /** Null where the run recorded none: an older run, or a customer's own workflow. */
+  engine: string | null;
+  evaluatorType: string;
+  /** Answered or failed. */
+  runs: number;
+  errors: number;
+  /** Beside `runs`, not part of it. */
+  skipped: number;
+};
+
+export type OnlineRunTallyQuery = {
+  tenantId: string;
+  /** The project's online evaluations: a run without an origin counts only under one of them. */
+  evaluatorIds: string[];
+  since: number;
+};
+
 /** Private ClickHouse read model for monitor performance. */
 export abstract class MonitorPerformanceRepository {
   abstract findBuckets(input: MonitorPerformanceBucketQuery): Promise<MonitorPerformanceBucket[]>;
@@ -113,6 +134,10 @@ export abstract class MonitorPerformanceRepository {
    * code; refuses with {@link EvaluatorOutcomeReadOverLimitError} when a set is too large.
    */
   abstract findOutcomeRows(input: EvaluatorOutcomeRowQuery): Promise<EvaluatorOutcomeRow[]>;
+  /** When each project's newest run in `[since, until)` was scheduled; none for one without. */
+  abstract findLastRunRows(
+    input: Omit<EvaluatorOutcomeRowQuery, "limitPerTenant">,
+  ): Promise<ProjectLastRunRow[]>;
   /** Every tenant's runs scheduled in `[since, until)` at their latest revision, per type. */
   abstract findTypeUsageRows(input: EvaluatorTypeUsageRowQuery): Promise<EvaluatorTypeUsageRow[]>;
   /**
@@ -126,4 +151,9 @@ export abstract class MonitorPerformanceRepository {
   abstract findTypeProjectRows(
     input: EvaluatorProjectUsageRowQuery,
   ): Promise<EvaluatorProjectUsageRow[]>;
+  /**
+   * One project's online runs scheduled from `since` on whose latest revision answered,
+   * failed or was skipped; waiting runs are left out.
+   */
+  abstract findOnlineRunTallies(input: OnlineRunTallyQuery): Promise<OnlineRunTallyRow[]>;
 }

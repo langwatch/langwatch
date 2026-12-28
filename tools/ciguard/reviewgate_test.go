@@ -22,6 +22,7 @@ on:
 permissions: {}
 jobs:
   review-event:
+    if: github.event.review.state != 'commented'
     runs-on: ubuntu-latest
     steps:
       - run: echo "A review changed."
@@ -33,8 +34,12 @@ on:
     workflows: [review gate]
     types: [completed]
 permissions: {}
+concurrency:
+  group: review-check-${{ github.event.workflow_run.head_sha }}-${{ github.event.workflow_run.conclusion == 'skipped' }}
+  cancel-in-progress: false
 jobs:
   verdict:
+    if: github.event.workflow_run.conclusion != 'skipped'
     runs-on: ubuntu-latest
     permissions:
       checks: write
@@ -127,7 +132,7 @@ func TestReviewGateReportsAReviewJob(t *testing.T) {
 	twoSteps := replaced(t, goodReviewEvent, `      - run: echo "A review changed."`, "      - run: echo \"A review changed.\"\n      - run: echo \"again\"")
 	onlyProblem(t, map[string]string{ReviewEventFile: twoSteps}, "must be one step that only echoes a plain string")
 
-	for _, extra := range []string{"    if: always()\n", "    env:\n      X: y\n", "    container: alpine\n", "    defaults:\n      run:\n        shell: python\n"} {
+	for _, extra := range []string{"    env:\n      X: y\n", "    concurrency: one\n", "    needs: other\n", "    container: alpine\n", "    defaults:\n      run:\n        shell: python\n"} {
 		withExtra := replaced(t, goodReviewEvent, "    runs-on: ubuntu-latest\n", "    runs-on: ubuntu-latest\n"+extra)
 		onlyProblem(t, map[string]string{ReviewEventFile: withExtra}, "job review-event sets")
 	}
@@ -137,9 +142,57 @@ func TestReviewGateReportsAReviewJob(t *testing.T) {
 	}
 	workflowEnv := replaced(t, goodReviewEvent, "permissions: {}\n", "permissions: {}\nenv:\n  X: y\n")
 	onlyProblem(t, map[string]string{ReviewEventFile: workflowEnv}, "the workflow sets env")
+	workflowConcurrency := replaced(t, goodReviewEvent, "permissions: {}\n", "permissions: {}\nconcurrency: one\n")
+	onlyProblem(t, map[string]string{ReviewEventFile: workflowConcurrency}, "the workflow sets concurrency")
 
 	token := replaced(t, goodReviewEvent, "permissions: {}\n", "permissions:\n  pull-requests: read\n")
 	onlyProblem(t, map[string]string{ReviewEventFile: token}, "job review-event must have permissions: {}")
+}
+
+// @scenario "A review workflow that could skip or displace a verdict is reported"
+func TestReviewGateReportsASkippedOrDisplacedVerdict(t *testing.T) {
+	eventIf := "    if: github.event.review.state != 'commented'\n"
+	for _, other := range []string{
+		"",
+		"    if: always()\n",
+		"    if: false\n",
+		"    if: github.event.review.state == 'approved'\n",
+		"    if: github.event.review.state != 'dismissed'\n",
+		"    if: github.event.review.state != 'commented' && github.event.action == 'submitted'\n",
+	} {
+		changed := replaced(t, goodReviewEvent, eventIf, other)
+		onlyProblem(t, map[string]string{ReviewEventFile: changed}, "job review-event's if must be exactly github.event.review.state != 'commented'")
+	}
+
+	checkIf := "    if: github.event.workflow_run.conclusion != 'skipped'\n"
+	for _, other := range []string{
+		"",
+		"    if: false\n",
+		"    if: github.event.workflow_run.conclusion == 'success'\n",
+		"    if: github.event.workflow_run.conclusion != 'cancelled'\n",
+	} {
+		changed := replaced(t, goodReviewCheck, checkIf, other)
+		onlyProblem(t, map[string]string{ReviewCheckFile: changed}, "job verdict's if must be exactly github.event.workflow_run.conclusion != 'skipped'")
+	}
+	skippedStep := replaced(t, goodReviewCheck, "      - env:\n", "      - if: false\n        env:\n")
+	onlyProblem(t, map[string]string{ReviewCheckFile: skippedStep}, "needs a run step with no if")
+
+	earlier := replaced(t, goodReviewCheck, "      - env:\n", "      - run: exit 1\n      - env:\n")
+	onlyProblem(t, map[string]string{ReviewCheckFile: earlier}, "needs a run step with no if, first in its job")
+
+	runsOn := "    runs-on: ubuntu-latest\n"
+	jobGroup := replaced(t, goodReviewCheck, runsOn, runsOn+"    concurrency:\n      group: verdict\n      cancel-in-progress: true\n")
+	onlyProblem(t, map[string]string{ReviewCheckFile: jobGroup}, "job verdict must have no concurrency")
+
+	needing := replaced(t, goodReviewCheck, runsOn, runsOn+"    needs: other\n")
+	onlyProblem(t, map[string]string{ReviewCheckFile: needing}, "job verdict must have no needs")
+
+	shared := replaced(t, goodReviewCheck, "-${{ github.event.workflow_run.conclusion == 'skipped' }}", "")
+	onlyProblem(t, map[string]string{ReviewCheckFile: shared}, "concurrency must be exactly group")
+	for _, cancel := range []string{"true", "${{ true }}"} {
+		canceling := replaced(t, goodReviewCheck, "cancel-in-progress: false", "cancel-in-progress: "+cancel)
+		onlyProblem(t, map[string]string{ReviewCheckFile: canceling}, "concurrency must be exactly group")
+	}
 }
 
 // @scenario "A missing or unchained review workflow is reported"
@@ -155,7 +208,7 @@ func TestReviewGateReportsAMissingOrUnchainedWorkflow(t *testing.T) {
 	unchained := replaced(t, goodReviewCheck, "[review gate]", "[ci]")
 	onlyProblem(t, map[string]string{ReviewCheckFile: unchained}, "must list workflows [review gate] and types [completed]")
 
-	unpinned := replaced(t, goodReviewCheck, "github.event.workflow_run.head_sha", "github.sha")
+	unpinned := replaced(t, goodReviewCheck, "HEAD_SHA: ${{ github.event.workflow_run.head_sha }}", "HEAD_SHA: ${{ github.sha }}")
 	onlyProblem(t, map[string]string{ReviewCheckFile: unpinned}, "HEAD_SHA to ${{ github.event.workflow_run.head_sha }}")
 
 	otherBot := replaced(t, goodReviewCheck, "BOT: laze-agents[bot]", "BOT: someone-else[bot]")
@@ -171,11 +224,10 @@ func TestReviewGateReportsAMissingOrUnchainedWorkflow(t *testing.T) {
 
 // @scenario "A review workflow that checks out code, uses an action, reads a secret or holds more access is reported"
 func TestReviewGateReportsAnUnsafeWorkflow(t *testing.T) {
-	steps := "    steps:\n"
-	checkout := replaced(t, goodReviewCheck, steps, steps+"      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6\n")
+	checkout := goodReviewCheck + "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6\n"
 	onlyProblem(t, map[string]string{ReviewCheckFile: checkout}, "job verdict uses actions/checkout@")
 
-	action := replaced(t, goodReviewCheck, steps, steps+"      - uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8\n")
+	action := goodReviewCheck + "      - uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8\n"
 	onlyProblem(t, map[string]string{ReviewCheckFile: action}, "job verdict uses actions/github-script@")
 
 	ghCheckout := replaced(t, goodReviewCheck, "set -euo pipefail\n", "set -euo pipefail\n          gh pr checkout \"$HEAD_SHA\"\n")

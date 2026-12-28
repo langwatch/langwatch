@@ -16,11 +16,13 @@ class KeyMap extends LangWatchQLProvisioningRepository {
   findRowPolicies = vi.fn();
   holdsSelectGrant = vi.fn();
   holdsFillMark = vi.fn();
+  getThreadCap = vi.fn();
   findViewsNaming = vi.fn();
   readInventory = vi.fn();
   readCollectionState = vi.fn();
   probePostgresCollection = vi.fn();
   probePostgresCredentials = vi.fn();
+  readPostgresLogin = vi.fn();
   close = vi.fn(async () => undefined);
 
   async findKeyMapHashes({ tenantId }: { table: string; tenantId: string }): Promise<string[]> {

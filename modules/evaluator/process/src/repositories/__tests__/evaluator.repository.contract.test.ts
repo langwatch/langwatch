@@ -20,7 +20,7 @@ import type { PrismaClient } from "@langwatch/prisma-client/generated";
 import { cleanupTestRows } from "@langwatch/test-harness/prisma";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import type { EvaluatorRepository } from "../evaluator.repository.ts";
+import { EvaluatorReadStaleError, type EvaluatorRepository } from "../evaluator.repository.ts";
 import { MemoryEvaluatorRepository } from "../memory/memory.evaluator.repository.ts";
 import { PrismaEvaluatorRepository } from "../prisma/prisma.evaluator.repository.ts";
 
@@ -44,6 +44,284 @@ function contractCases(backend: Backend): void {
       config: { evaluatorType: "langevals/exact_match" },
       ...overrides,
     });
+
+  describe("when staff count the evaluators saved on a model", () => {
+    /** @scenario "Saved models are counted across every project from what still runs" */
+    it("counts what still runs per project, a labelled version included, and no archived one", async () => {
+      const repository = backend.repository();
+      const model = `openai/${randomUUID()}`;
+      const onModel = (suffix: string, projectId = backend.projectId()) =>
+        create({
+          id: backend.id(suffix),
+          projectId,
+          name: suffix,
+          config: { evaluatorType: "langevals/llm_boolean", settings: { model } },
+        });
+      await onModel("kept");
+      await onModel("elsewhere", backend.otherProjectId());
+      await create({ id: backend.id("no-model") });
+      await create({ id: backend.id("old-shape"), config: { model } });
+      await create({ id: backend.id("old-embeddings"), config: { embeddings_model: model } });
+      const moved = await onModel("moved-on");
+      const labelled = await onModel("labelled");
+      const [first] = await repository.findVersions({
+        projectId: backend.projectId(),
+        evaluatorId: labelled.id,
+      });
+      for (const label of ["production", "staging"]) {
+        await repository.assignLabel({
+          projectId: backend.projectId(),
+          evaluatorId: labelled.id,
+          label,
+          versionId: first?.id ?? "",
+          actorId: null,
+        });
+      }
+      for (const { id } of [moved, labelled]) {
+        await repository.update({
+          id,
+          projectId: backend.projectId(),
+          data: { config: { settings: { model: "openai/gpt-6-luna" } } },
+        });
+      }
+      const archived = await onModel("archived");
+      await repository.archive({ id: archived.id, projectId: backend.projectId() });
+
+      const counts = await repository.countByModel({ models: [model] });
+
+      expect(counts).toHaveLength(2);
+      expect(counts).toEqual(
+        expect.arrayContaining([
+          { model, projectId: backend.projectId(), evaluators: 4 },
+          { model, projectId: backend.otherProjectId(), evaluators: 1 },
+        ]),
+      );
+    });
+
+    /** @scenario "What runs by itself on a model is read across every project" */
+    it("names each evaluator on the model with the labels that run it and those that do not", async () => {
+      const repository = backend.repository();
+      const model = `openai/${randomUUID()}`;
+      const onModel = (suffix: string, projectId = backend.projectId()) =>
+        create({
+          id: backend.id(suffix),
+          projectId,
+          name: suffix,
+          config: { evaluatorType: "langevals/llm_boolean", settings: { model } },
+        });
+      const elsewhere = await onModel("use-elsewhere", backend.otherProjectId());
+      const labelled = await onModel("use-labelled");
+      const move = (settings: { model: string }) =>
+        repository.update({
+          id: labelled.id,
+          projectId: backend.projectId(),
+          data: { config: { settings } },
+        });
+      const versionIds = async () =>
+        (
+          await repository.findVersions({
+            projectId: backend.projectId(),
+            evaluatorId: labelled.id,
+          })
+        ).map((version) => version.id);
+      const label = async (name: string, versionId: string | undefined) =>
+        repository.assignLabel({
+          projectId: backend.projectId(),
+          evaluatorId: labelled.id,
+          label: name,
+          versionId: versionId ?? "",
+          actorId: null,
+        });
+      const [first] = await versionIds();
+      await label("production", first);
+      await move({ model: "openai/gpt-6-luna" });
+      const [second] = (await versionIds()).filter((versionId) => versionId !== first);
+      await label("staging", second);
+      const archived = await onModel("use-archived");
+      const [archivedVersion] = await repository.findVersions({
+        projectId: backend.projectId(),
+        evaluatorId: archived.id,
+      });
+      await repository.assignLabel({
+        projectId: backend.projectId(),
+        evaluatorId: archived.id,
+        label: "production",
+        versionId: archivedVersion?.id ?? "",
+        actorId: null,
+      });
+      await repository.archive({ id: archived.id, projectId: backend.projectId() });
+
+      const uses = await repository.findModelUses({ models: [model] });
+
+      expect(uses).toHaveLength(3);
+      expect(uses).toEqual(
+        expect.arrayContaining([
+          {
+            model,
+            projectId: backend.projectId(),
+            evaluatorId: labelled.id,
+            isLatest: false,
+            labels: ["production"],
+            otherLabels: ["staging"],
+          },
+          {
+            model,
+            projectId: backend.otherProjectId(),
+            evaluatorId: elsewhere.id,
+            isLatest: true,
+            labels: [],
+            otherLabels: [],
+          },
+          // An archived evaluator runs its row whatever the label, so its labels are not answered.
+          {
+            model,
+            projectId: backend.projectId(),
+            evaluatorId: archived.id,
+            isLatest: true,
+            labels: [],
+            otherLabels: [],
+          },
+        ]),
+      );
+    });
+
+    /** @scenario "Saved judges with tags are found across every project, by version" */
+    it("finds the judges with tags in their latest or an older version, and no other check", async () => {
+      const repository = backend.repository();
+      const closed = "{% if input %}Asked {{input}}{% endif %}";
+      const judge = (suffix: string, settings: Record<string, unknown>, projectId?: string) =>
+        create({
+          id: backend.id(suffix),
+          name: suffix,
+          config: { evaluatorType: "langevals/llm_boolean", settings },
+          ...(projectId === undefined ? {} : { projectId }),
+        });
+      const save = (id: string, prompt: string) =>
+        repository.update({
+          id,
+          projectId: backend.projectId(),
+          data: { config: { evaluatorType: "langevals/llm_boolean", settings: { prompt } } },
+        });
+      const edited = await judge("tags-edited", { prompt: closed });
+      await save(edited.id, closed + "{% for a in b %}{% endfor %}");
+      await save(edited.id, "{% if input %}Asked");
+      const elsewhere = await judge(
+        "tags-messages",
+        { messages: [{ role: "system", content: closed + closed }] },
+        backend.otherProjectId(),
+      );
+      const archived = await judge("tags-archived", { prompt: closed });
+      await repository.archive({ id: archived.id, projectId: backend.projectId() });
+      await judge("tags-none", { prompt: "Is {{output}} right?" });
+      await create({
+        id: backend.id("tags-other-check"),
+        name: "tags-other-check",
+        config: { evaluatorType: "langevals/exact_match", settings: { prompt: closed } },
+      });
+
+      const found = (await repository.findPromptConditions({})).filter(({ projectId }) =>
+        [backend.projectId(), backend.otherProjectId()].includes(projectId),
+      );
+
+      const none = { closedConditions: 0, unclosedConditions: 0, otherTags: 0 };
+      expect(found).toHaveLength(3);
+      expect(found).toEqual(
+        expect.arrayContaining([
+          {
+            projectId: backend.projectId(),
+            evaluatorId: edited.id,
+            isArchived: false,
+            latest: { ...none, unclosedConditions: 1 },
+            olderVersions: { ...none, closedConditions: 2, otherTags: 1 },
+          },
+          {
+            projectId: backend.otherProjectId(),
+            evaluatorId: elsewhere.id,
+            isArchived: false,
+            latest: { ...none, closedConditions: 2 },
+            olderVersions: none,
+          },
+          {
+            projectId: backend.projectId(),
+            evaluatorId: archived.id,
+            isArchived: true,
+            latest: { ...none, closedConditions: 1 },
+            olderVersions: none,
+          },
+        ]),
+      );
+    });
+
+    /** @scenario "Saved judges with tags are read from one evaluator on, up to a limit" */
+    it("reads the judges after an evaluator, up to a limit", async () => {
+      const repository = backend.repository();
+      const ids = ["tags-page-1", "tags-page-2", "tags-page-3"].map((suffix) => backend.id(suffix));
+      for (const id of ids) {
+        const settings = { prompt: "{% if input %}Asked{% endif %}" };
+        const config = { evaluatorType: "langevals/llm_boolean", settings };
+        await create({ id, name: id, config });
+      }
+      const read = async (query: { afterEvaluatorId?: string; limit?: number }) =>
+        (await repository.findPromptConditions(query)).map(({ evaluatorId }) => evaluatorId);
+      const all = await read({});
+      const [first = "", ...others] = all.filter((id) => ids.includes(id));
+
+      const rest = await read({ afterEvaluatorId: first });
+
+      expect(others).toHaveLength(2);
+      expect(rest).not.toContain(first);
+      expect(rest.filter((id) => ids.includes(id))).toEqual(others);
+      await expect(read({ afterEvaluatorId: first, limit: 1 })).resolves.toHaveLength(1);
+    });
+
+    /** @scenario "Saved models are counted across every project from what still runs" */
+    it("names the workflow versions evaluators and labelled versions are pinned to", async () => {
+      const repository = backend.repository();
+      const pin = (suffix: string) => backend.id(`version-${suffix}`);
+      const pinned = (suffix: string, projectId = backend.projectId()) =>
+        create({
+          id: backend.id(suffix),
+          projectId,
+          name: suffix,
+          type: "workflow",
+          workflowId: backend.id("workflow"),
+          workflowVersionId: pin(suffix),
+        });
+      await pinned("pinned");
+      await pinned("pinned-elsewhere", backend.otherProjectId());
+      const labelled = await pinned("pinned-label");
+      const unpinned = await pinned("unpinned");
+      const [first] = await repository.findVersions({
+        projectId: backend.projectId(),
+        evaluatorId: labelled.id,
+      });
+      await repository.assignLabel({
+        projectId: backend.projectId(),
+        evaluatorId: labelled.id,
+        label: "production",
+        versionId: first?.id ?? "",
+        actorId: null,
+      });
+      for (const { id } of [labelled, unpinned]) {
+        await repository.update({
+          id,
+          projectId: backend.projectId(),
+          data: {},
+          workflowVersionId: null,
+        });
+      }
+      const archived = await pinned("pinned-archived");
+      await repository.archive({ id: archived.id, projectId: backend.projectId() });
+
+      const ids = await repository.findPinnedWorkflowVersionIds();
+
+      expect(ids.filter((id) => id.startsWith(pin(""))).toSorted()).toEqual([
+        pin("pinned"),
+        pin("pinned-elsewhere"),
+        pin("pinned-label"),
+      ]);
+    });
+  });
 
   describe("when the project holds no evaluator", () => {
     /** @scenario "The memory and Postgres evaluator repositories answer alike" */
@@ -149,7 +427,34 @@ function contractCases(backend: Backend): void {
       ).resolves.toMatchObject({ workflowId: "wf_2" });
     });
 
-    it("pushes a name and config onto a replica without answering a row", async () => {
+    it("refuses an update or a push made from a config that moved on since", async () => {
+      const created = await create();
+      const scope = { id: created.id, projectId: backend.projectId() };
+      const stale = { config: created.config, engine: created.engine ?? null };
+      const moved = { evaluatorType: "langevals/exact_match", cased: true };
+      await backend.repository().update({ ...scope, data: { config: moved }, onRead: stale });
+
+      const config = { evaluatorType: "langevals/exact_match" };
+      const late = await Promise.allSettled([
+        backend.repository().update({ ...scope, data: { config }, onRead: stale }),
+        backend.repository().updateNameAndConfig({
+          ...scope,
+          name: "Late",
+          type: "evaluator",
+          config,
+          onRead: stale,
+        }),
+      ]);
+      for (const write of late) {
+        expect(write).toMatchObject({ reason: expect.any(EvaluatorReadStaleError) });
+      }
+      await expect(backend.repository().findById(scope)).resolves.toMatchObject({
+        name: created.name,
+        config: moved,
+      });
+    });
+
+    it("pushes a name, type and config onto a replica without answering a row", async () => {
       const created = await create();
 
       await expect(
@@ -157,12 +462,13 @@ function contractCases(backend: Backend): void {
           id: created.id,
           projectId: backend.projectId(),
           name: "Pushed",
-          config: { evaluatorType: "langevals/exact_match" },
+          type: "code",
+          config: { code: "class Code: ..." },
         }),
       ).resolves.toBeUndefined();
       await expect(
         backend.repository().findById({ id: created.id, projectId: backend.projectId() }),
-      ).resolves.toMatchObject({ name: "Pushed" });
+      ).resolves.toMatchObject({ name: "Pushed", type: "code" });
     });
   });
 
@@ -360,6 +666,46 @@ function contractCases(backend: Backend): void {
         .findById({ id: created.id, projectId: backend.projectId() });
       expect(stored?.updatedAt.getTime()).toBe(updated.updatedAt.getTime());
       expect(updated.updatedAt.getTime()).toBeGreaterThanOrEqual(created.updatedAt.getTime());
+    });
+  });
+
+  describe("when an older version is restored", () => {
+    const restore = (input: { id: string; name: string; workflowId?: string }) =>
+      backend.repository().update({
+        id: input.id,
+        projectId: backend.projectId(),
+        data: { name: input.name, workflowId: input.workflowId ?? null },
+        author: { authorId: null, authorKind: "api_key" },
+        isRestore: true,
+      });
+
+    /** @scenario "Restoring the version an evaluator already is saves nothing" */
+    it("keeps the last editor and time of a row that already holds it", async () => {
+      const created = await create({ author: { authorId: "user_ada", authorKind: "user" } });
+
+      const restored = await restore({ id: created.id, name: created.name });
+
+      expect(restored.version).toBeNull();
+      const stored = await backend
+        .repository()
+        .findById({ id: created.id, projectId: backend.projectId() });
+      expect(stored).toMatchObject({ updatedAt: created.updatedAt, updatedById: "user_ada" });
+    });
+
+    /** @scenario "A restore that would take another evaluator's workflow is refused" */
+    it("gives a workflow to one of two evaluators restored at the same moment", async () => {
+      const workflowId = backend.id("workflow");
+      const first = await create({ id: backend.id("first"), type: "workflow" });
+      const second = await create({ id: backend.id("second"), type: "workflow" });
+
+      const settled = await Promise.allSettled(
+        [first, second].map(({ id, name }) => restore({ id, name, workflowId })),
+      );
+
+      expect(settled.map(({ status }) => status).toSorted()).toEqual(["fulfilled", "rejected"]);
+      expect(settled.find(({ status }) => status === "rejected")).toMatchObject({
+        reason: { code: "evaluator_workflow_already_assigned" },
+      });
     });
   });
 

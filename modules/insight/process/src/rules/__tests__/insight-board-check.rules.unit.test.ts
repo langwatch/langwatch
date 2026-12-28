@@ -1,6 +1,6 @@
 /**
  * @vitest-environment node
- * Which failures mean a broken widget, what each card says, and how a run's end counts them.
+ * Which failures mean a broken widget, and what each card says.
  * @see modules/insight/specs/insight-daily-run-hardening.feature
  */
 
@@ -23,7 +23,6 @@ import {
   isEmptyResult,
   missingAttributeFault,
   readQueryFailure,
-  withBoardCheckFiled,
 } from "../insight-board-check.rules.ts";
 
 class Refusal extends HandledError {}
@@ -121,6 +120,28 @@ describe("readQueryFailure", () => {
 
     expect(fault?.reason).toBe("not-allowed");
     expect(fault?.words).toMatch(/^Its query .+\.$/);
+  });
+
+  const NO_TIME_RANGE = { code: "TIME_RANGE_REQUIRED", view: "traces" };
+  const NO_LIMIT = { code: "LIMIT_REQUIRED_PER_BRANCH" };
+  const NEEDS_TIME_RANGE = "Its query needs a time range.";
+  const NEEDS_LIMIT = "Each part of its query needs its own row limit.";
+  const NOT_ALLOWED = "Its query uses something that widgets are not allowed to use.";
+
+  /** @scenario "A query refused for something it lacks gets a card that says what to add" */
+  it.each([
+    ["no time range", [NO_TIME_RANGE], NEEDS_TIME_RANGE],
+    ["no time range on two views", [NO_TIME_RANGE, NO_TIME_RANGE], NEEDS_TIME_RANGE],
+    ["a UNION part with no limit", [NO_LIMIT], NEEDS_LIMIT],
+    ["both", [NO_TIME_RANGE, NO_LIMIT], `${NEEDS_TIME_RANGE} ${NEEDS_LIMIT}`],
+    ["no time range and a view they may not see", [HIDDEN_VIEW, NO_TIME_RANGE], NEEDS_TIME_RANGE],
+    ["no time range and what no widget may use", [NO_TIME_RANGE, FORBIDDEN], NOT_ALLOWED],
+    ["what no widget may use and no limit", [FORBIDDEN, NO_LIMIT], NOT_ALLOWED],
+  ])("says what to add to a query refused for %s, under one reason", (_, violations, words) => {
+    expect(faultIn(refusal({ code: "lwql_not_permitted", meta: { violations } }))).toEqual({
+      reason: "not-allowed",
+      words,
+    });
   });
 
   /** @scenario "A widget whose query is broken gets a card that says why" */
@@ -322,32 +343,6 @@ describe("isBoardCheckCard", () => {
     expect(isBoardCheckCard({ findingKey: "board-check:no-traffic" })).toBe(true);
     expect(isBoardCheckCard({ findingKey: "board-check-no-traffic" })).toBe(false);
     expect(isBoardCheckCard({ findingKey: null })).toBe(false);
-  });
-});
-
-describe("withBoardCheckFiled", () => {
-  /** @scenario "The board check's cards are counted however the run ends" */
-  it("turns a quiet end into filed, and only counts on any other", () => {
-    const counted = (end: Parameters<typeof withBoardCheckFiled>[0]["end"]) =>
-      withBoardCheckFiled({ end, checkFiled: 2 });
-
-    expect(counted({ outcome: "nothing", reason: "no_new_traces", filedCount: 0 })).toEqual({
-      outcome: "filed",
-      reason: null,
-      filedCount: 2,
-    });
-    expect(counted({ outcome: "filed", reason: null, filedCount: 1 }).filedCount).toBe(3);
-    expect(counted({ outcome: "failed", reason: "timeout", filedCount: 0 })).toEqual({
-      outcome: "failed",
-      reason: "timeout",
-      filedCount: 2,
-    });
-  });
-
-  it("leaves the end alone when the check filed nothing", () => {
-    const end = { outcome: "nothing", reason: "no_new_traces", filedCount: 0 } as const;
-
-    expect(withBoardCheckFiled({ end, checkFiled: 0 })).toBe(end);
   });
 });
 

@@ -14,6 +14,7 @@ import { MockAgent, getGlobalDispatcher, setGlobalDispatcher, type Dispatcher } 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { HttpInstantEvalJudgeChannels } from "../../channels/http/http.instant-eval-judge.channels.ts";
+import { MemoryInstantEvalHostedSwitchesChannel } from "../../channels/memory/memory.instant-eval-hosted-switches.channel.ts";
 import { MemoryInstantEvalJudgeRepositories } from "../../repositories/memory/memory.instant-eval-judge.repositories.ts";
 import { InstantEvalJudgeModule } from "../instant-eval-judge.app.ts";
 
@@ -132,7 +133,10 @@ async function boot(
   const channels = await HttpInstantEvalJudgeChannels.create({
     config,
     secrets,
-    bound: { spend: apis.reference(GatewayApi) },
+    bound: {
+      spend: apis.reference(GatewayApi),
+      flags: MemoryInstantEvalHostedSwitchesChannel.create(),
+    },
   });
   await InstantEvalJudgeModule.create({
     dependencies: {},

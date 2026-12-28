@@ -131,7 +131,7 @@ export const THROUGHPUT_CODE = widgetCode({
   const maxRate = Math.max(0.01, ...points.map((point) => point.errorRate ?? 0));
   const formats = { Requests: count, "Slowest 1 in 20": ms, "Share with an error": pct };
   const tip = (value, name) => [known(value) ? formats[name](value) : "No data", name];
-  const rose = (key, by) => known(earliest(points, key)) &&
+  const rose = (key, by) => comparable(points, key) &&
     latest(points, key) > by(earliest(points, key));
   signalProblem(rose("errorRate", (first) => first + 0.01) || rose("p95", (first) => first * 1.2));
   const onDay = (state) => {
@@ -196,7 +196,8 @@ export const QUALITY_CODE = widgetCode({
     passRate: num(row.pass_rate),
     errorRate: errors.get(row.bucket) ?? null,
   }));
-  signalProblem(latest(points, "passRate") < earliest(points, "passRate"));
+  signalProblem(comparable(points, "passRate") &&
+    latest(points, "passRate") < earliest(points, "passRate"));
   return (
     <Panel>
       <Legend items={[[C.teal, "Checks passed"], [C.red, "Requests with an error", true]]} />
@@ -236,7 +237,8 @@ export const FEEDBACK_CODE = widgetCode({
     x: bucketLabel(row.bucket), at: bucketStart(row.bucket),
     positive: num(row.positive_rate),
   }));
-  signalProblem(latest(points, "positive") < earliest(points, "positive"));
+  signalProblem(comparable(points, "positive") &&
+    latest(points, "positive") < earliest(points, "positive"));
   const tally = (color) => ({ display: "flex", alignItems: "center", gap: 4, fontSize: 12, color });
   return (
     <Panel>

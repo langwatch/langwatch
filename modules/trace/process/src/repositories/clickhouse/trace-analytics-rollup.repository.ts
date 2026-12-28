@@ -110,7 +110,7 @@ export class TraceAnalyticsRollupClickHouseRepository extends TraceAnalyticsRoll
       logger.warn(
         {
           tenantId: row.tenantId,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Failed to insert trace_analytics_rollup row into ClickHouse",
       );
@@ -161,7 +161,7 @@ export class TraceAnalyticsRollupClickHouseRepository extends TraceAnalyticsRoll
       logger.warn(
         {
           count: rows.length,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Failed to bulk insert trace_analytics_rollup rows into ClickHouse",
       );

@@ -14,6 +14,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it, vi } from "vitest";
 
 import { MemoryMonitorRepository } from "../../repositories/memory/memory.monitor.repository.ts";
+import { assertMonitorCheckRunnable } from "../../rules/monitor-check.rules.ts";
 import {
   createMonitorTestApp,
   createMonitorTestRepositories,
@@ -142,6 +143,24 @@ describe("MonitorModule", () => {
     });
   });
 
+  describe("when a partial update names only the check type", () => {
+    /** @scenario "A new check type is held to the settings the monitor keeps" */
+    it("refuses a type the stored settings do not fit and keeps the monitor", async () => {
+      const { app, repository } = harness();
+
+      await expect(
+        app.patch({
+          id: "monitor-1",
+          projectId: "project-1",
+          changes: { checkType: "openai/moderation" },
+        }),
+      ).rejects.toMatchObject({ code: "monitor_check_settings_invalid" });
+      await expect(
+        repository.findById({ id: "monitor-1", projectId: "project-1" }),
+      ).resolves.toMatchObject({ checkType: "langevals/llm_boolean" });
+    });
+  });
+
   describe("when the project has no such monitor", () => {
     it("refuses a partial update by name and writes nothing", async () => {
       const { app, repository } = harness();
@@ -198,57 +217,69 @@ describe("MonitorModule", () => {
   });
 
   describe("when a check names something that cannot run", () => {
-    it("names the check type as the reason", async () => {
-      const { app } = harness();
+    const update = {
+      id: existing.id,
+      projectId: existing.projectId,
+      name: existing.name,
+      executionMode: "ON_MESSAGE" as const,
+      preconditions: [],
+      mappings: null,
+      sample: 1,
+    };
 
-      await expect(
-        app.assertCheckRunnable({ checkType: "langevals/not_a_thing", parameters: {} }),
-      ).rejects.toMatchObject({ code: "monitor_check_type_unknown" });
+    it("names the check type as the reason", () => {
+      expect(() =>
+        assertMonitorCheckRunnable({ checkType: "langevals/not_a_thing", parameters: {} }),
+      ).toThrow(expect.objectContaining({ code: "monitor_check_type_unknown" }));
     });
 
-    it("names the settings when they do not match the evaluator's schema", async () => {
-      const { app } = harness();
+    it("names the settings when they do not match the evaluator's schema", () => {
+      expect(() =>
+        assertMonitorCheckRunnable({
+          checkType: "langevals/llm_boolean",
+          parameters: { model: 42 },
+        }),
+      ).toThrow(expect.objectContaining({ code: "monitor_check_settings_invalid" }));
+    });
+
+    /** @scenario "A check no run can use is refused by every save" */
+    it("refuses a full save with it and keeps the monitor as it was", async () => {
+      const { app, repository } = harness();
 
       await expect(
-        app.assertCheckRunnable({ checkType: "langevals/llm_boolean", parameters: { model: 42 } }),
-      ).rejects.toMatchObject({ code: "monitor_check_settings_invalid" });
+        app.update({ ...update, checkType: "langevals/not_a_thing", parameters: {} }),
+      ).rejects.toMatchObject({ code: "monitor_check_type_unknown" });
+      await expect(
+        repository.findById({ id: existing.id, projectId: existing.projectId }),
+      ).resolves.toMatchObject({ checkType: existing.checkType });
     });
   });
 
   describe("when a check carries its settings elsewhere", () => {
-    it("accepts a workflow, code or custom evaluator on its type alone", async () => {
-      const { app } = harness();
-
-      await expect(
-        app.assertCheckRunnable({ checkType: "workflow", parameters: undefined }),
-      ).resolves.toBeUndefined();
-      await expect(
-        app.assertCheckRunnable({ checkType: "code/my-check", parameters: undefined }),
-      ).resolves.toBeUndefined();
-      await expect(
-        app.assertCheckRunnable({ checkType: "custom/my-check", parameters: undefined }),
-      ).resolves.toBeUndefined();
-    });
+    it.each(["workflow", "code/my-check", "custom/my-check"])(
+      "accepts %s on its type alone",
+      (checkType) => {
+        expect(() =>
+          assertMonitorCheckRunnable({ checkType, parameters: undefined }),
+        ).not.toThrow();
+      },
+    );
 
     /** @scenario "A deterministic evaluation saves with the check type langwatch/query" */
-    it("accepts the deterministic query engine on its type alone", async () => {
-      const { app } = harness();
-
-      await expect(
-        app.assertCheckRunnable({
+    it("accepts the deterministic query engine on its type alone", () => {
+      expect(() =>
+        assertMonitorCheckRunnable({
           checkType: "langwatch/query",
           parameters: { resultType: "matched", column: "matched", failOnMatch: true },
         }),
-      ).resolves.toBeUndefined();
+      ).not.toThrow();
     });
 
     /** @scenario "A deterministic evaluation saves with the check type langwatch/query" */
-    it("accepts the empty parameters the editor saves, the settings being on the evaluator", async () => {
-      const { app } = harness();
-
-      await expect(
-        app.assertCheckRunnable({ checkType: "langwatch/query", parameters: {} }),
-      ).resolves.toBeUndefined();
+    it("accepts the empty parameters the editor saves, the settings being on the evaluator", () => {
+      expect(() =>
+        assertMonitorCheckRunnable({ checkType: "langwatch/query", parameters: {} }),
+      ).not.toThrow();
     });
   });
 

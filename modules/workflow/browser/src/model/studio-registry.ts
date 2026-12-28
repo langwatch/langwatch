@@ -113,7 +113,6 @@ const ALLOWED_EVALUATORS = [
   "langevals/exact_match",
   "langevals/llm_answer_match",
   "ragas/factual_correctness",
-  "lingua/language_detection",
   "langevals/llm_boolean",
   "langevals/llm_score",
   "langevals/llm_category",

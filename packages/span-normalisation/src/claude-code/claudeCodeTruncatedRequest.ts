@@ -2,7 +2,8 @@ import { isRecord } from "../canonicalGuard.ts";
 import {
   buildToolDefinitionsMessage,
   contentToText,
-  requestMessageRole,
+  type RequestTurnMessage,
+  requestTurnToMessage,
 } from "./claudeCodeContent.ts";
 
 /** claude appends this marker where it cut an oversized inline body. */
@@ -122,27 +123,22 @@ export class ClaudeCodeTruncatedRequestService {
   }
 
   /** Every message that closed before the cut, in order. */
-  private salvagedHistoryMessages(
-    messages: SalvagedValue | null,
-  ): { role: string; content: string }[] {
+  private salvagedHistoryMessages(messages: SalvagedValue | null): RequestTurnMessage[] {
     const parsed = this.salvagedArray(messages);
     if (!Array.isArray(parsed)) {
       return [];
     }
 
-    const out: { role: string; content: string }[] = [];
+    const out: RequestTurnMessage[] = [];
     for (const entry of parsed) {
       if (!isRecord(entry)) {
         continue;
       }
 
-      const { role, content } = entry;
-      const text = contentToText(content);
-      if (text.length === 0) {
-        continue;
+      const turn = requestTurnToMessage({ role: entry.role, content: entry.content });
+      if (turn !== null) {
+        out.push(turn);
       }
-
-      out.push({ role: requestMessageRole({ role, content }), content: text });
     }
 
     return out;
@@ -328,7 +324,7 @@ export class ClaudeCodeTruncatedRequestService {
    * system/tools values, keeps partial system text that identifies session context.
    * @internal exported for unit testing
    */
-  parseTruncatedMessages(raw: string): { role: string; content: string }[] | null {
+  parseTruncatedMessages(raw: string): RequestTurnMessage[] | null {
     const trimmed = raw.replace(CLAUDE_TRUNCATION_MARKER, "");
 
     const system = this.salvageTopLevelValue(trimmed, "system");
@@ -339,7 +335,7 @@ export class ClaudeCodeTruncatedRequestService {
       this.salvagedSystemMessage(system),
       buildToolDefinitionsMessage(this.salvagedArray(tools)),
       ...this.salvagedHistoryMessages(messages),
-    ].filter((m): m is { role: string; content: string } => m !== null);
+    ].filter((m): m is RequestTurnMessage => m !== null);
 
     if (out.length === 0) {
       return null;

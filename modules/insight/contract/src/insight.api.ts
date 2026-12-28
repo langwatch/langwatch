@@ -99,7 +99,7 @@ export interface InsightApi {
   findDailyRuns(input: { projectId: string } & Reader): Promise<InsightDailyRun[]>;
   /**
    * The reader's own daily run on every board they have one on in the project, each with its
-   * setting as {@link getDailyRunSetting} reads it: the inbox names a run that filed nothing.
+   * setting as {@link getDailyRunSetting} reads it: the inbox names a run that did not end well.
    */
   findDailyRunSettings(input: { projectId: string } & Reader): Promise<InsightBoardDailyRun[]>;
   /** The reader's own daily run on one board: `undecided` until they turned it on or off. */

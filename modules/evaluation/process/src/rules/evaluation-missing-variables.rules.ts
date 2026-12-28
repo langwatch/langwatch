@@ -6,11 +6,11 @@
 import {
   type EvaluatorEngine,
   PII_DETECTION_EVALUATOR,
+  promptVariablesOf,
   type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
 import type { MonitorMatchPlan } from "@langwatch/monitor-contract";
 
-import { promptVariablesOf } from "./evaluation-llm-judge.rules.ts";
 import { TRACE_SYSTEM_INSTRUCTIONS_VARIABLE } from "./evaluation-prompt-cache.rules.ts";
 
 const PII_FIELDS = ["input", "output"] as const;

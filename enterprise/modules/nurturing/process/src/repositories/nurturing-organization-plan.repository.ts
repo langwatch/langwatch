@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
-import type { FoldProjectionStore } from "@langwatch/eventing";
+import type {
+  FoldProjectionStore,
+  FoldStateRead,
+  ProjectionStoreContext,
+} from "@langwatch/eventing";
 
 import type { NurturingPlanFoldState } from "../rules/nurturing-organization-plan.rules.ts";
 
@@ -12,4 +16,12 @@ import type { NurturingPlanFoldState } from "../rules/nurturing-organization-pla
 export interface NurturingOrganizationPlanRepository extends FoldProjectionStore<NurturingPlanFoldState> {
   /** Required here: the fold dedupes a redelivered fact by the ids it stored. */
   getWithApplied: NonNullable<FoldProjectionStore<NurturingPlanFoldState>["getWithApplied"]>;
+}
+
+/** The read over the plan copy, for a service: it takes no write. */
+export interface NurturingOrganizationPlanReadRepository {
+  get(
+    organizationId: string,
+    context: ProjectionStoreContext,
+  ): Promise<FoldStateRead<NurturingPlanFoldState>>;
 }

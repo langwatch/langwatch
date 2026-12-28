@@ -1,3 +1,5 @@
+import { type ClickHouseClient, createClient } from "@clickhouse/client";
+import type { AnalyticsApi, LangWatchQLProtections } from "@langwatch/analytics-contract";
 /**
  * @vitest-environment node
  * @see modules/evaluation/specs/online-evaluation-conversation-level.feature
@@ -5,8 +7,7 @@
  * and the conversation page pass on ClickHouse against scratch `traces` and `spans` tables and a
  * `conversations` view grouped from them, read inside the page wrapper. ADR-260.
  */
-import { type ClickHouseClient, createClient } from "@clickhouse/client";
-import type { AnalyticsApi, LangWatchQLProtections } from "@langwatch/analytics-contract";
+import type { AuthzApi } from "@langwatch/authz-contract";
 import type { ExecuteEvaluationCommandData } from "@langwatch/evaluation-contract";
 import { applicationTrafficConditionOf } from "@langwatch/evaluator-contract";
 import { generate } from "@langwatch/ksuid";
@@ -16,6 +17,7 @@ import type {
   MonitorMatchPlan,
   MonitorWithEvaluator,
 } from "@langwatch/monitor-contract";
+import type { ProjectApi } from "@langwatch/project-contract";
 import { type RedisConnection, RedisConnectionService } from "@langwatch/redis-client";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { TraceApi } from "@langwatch/trace-contract";
@@ -142,7 +144,7 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("a conversation-level micro-batch r
   /** Analytics answering each page pass from ClickHouse, as the page wrapper reads it. */
   const analytics = createApiFixture<AnalyticsApi>({
     resolveApiKeyRunCaller: async ({ projectId }) => ({ id: projectId, lwqlKey: "microbatch-key" }),
-    resolveProjectProtections: async () => PROTECTIONS,
+    resolveSavedBackgroundQueryProtections: async () => PROTECTIONS,
     assertLangWatchQLWithinBounds: async () => undefined,
     validateLangWatchQL: () => ({ parameters: [], appFunctions: [] }),
     hydrateLangWatchQLTextPage: async ({ sql, traceIds, conversationIds }) => {
@@ -183,8 +185,13 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("a conversation-level micro-batch r
       queue,
       flag: { isOnStrictly: async () => true },
       monitors: createApiFixture<MonitorApi>({ findById: async () => monitor }),
+      projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
+      authz: createApiFixture<AuthzApi>({
+        getStanding: async () => ({ person: true, organization: true }),
+      }),
       analytics,
       traces,
+      lifecycle: { monitorQueryRefused: async () => undefined },
       dispatch: async (data) => {
         sent.push(data);
       },

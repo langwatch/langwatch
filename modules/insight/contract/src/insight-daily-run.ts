@@ -70,8 +70,8 @@ export const INSIGHT_RUN_SKIP_REASONS = [
 export type InsightRunSkipReason = (typeof INSIGHT_RUN_SKIP_REASONS)[number];
 
 /**
- * Why a run that reached Langy filed nothing it could trust. `finding_has_url`: a finding
- * held a web address, which a run never files.
+ * Why a run failed; it may have filed some before it did. `finding_has_url`: a finding held a
+ * web address, which a run never files.
  */
 export const INSIGHT_RUN_FAILURE_REASONS = [
   "turn_failed",
@@ -158,7 +158,8 @@ const insightLastRunSchema = z.object({
   at: z.number(),
   outcome: insightRunOutcomeSchema,
   reason: insightRunReasonSchema.nullable(),
-  filedCount: z.number().int().nonnegative(),
+  /** Null when the run could not read what it filed: then nothing is claimed of it. */
+  filedCount: z.number().int().nonnegative().nullable(),
   /** How many insights the run found still true and renewed; they are not new. */
   renewedCount: z.number().int().nonnegative(),
   conversationId: z.string().nullable(),

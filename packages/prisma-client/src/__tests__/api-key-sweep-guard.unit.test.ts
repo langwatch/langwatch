@@ -18,6 +18,15 @@ describe("a cross-tenant sweep of API keys through the model API", () => {
       { name: "Workflow run", revokedAt: null, expiresAt: elapsed, isSystemManaged: true },
     ],
     ["updateMany", { name: "Langy session", revokedAt: null, expiresAt: elapsed }],
+    [
+      "updateMany",
+      {
+        name: "Langy team conversation",
+        revokedAt: null,
+        expiresAt: elapsed,
+        isSystemManaged: true,
+      },
+    ],
     ["findMany", { name: { startsWith: "CLI login - " }, revokedAt: null, expiresAt: elapsed }],
   ])("refuses a %s with no organization", async (action, where) => {
     const { swept, next } = guarded(action, where);

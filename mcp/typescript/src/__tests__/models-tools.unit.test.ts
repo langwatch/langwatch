@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { initConfig } from "../config.ts";
+import { initConfig, runWithConfig } from "../config.ts";
 import { handleGetCredits } from "../tools/get-credits.ts";
 import { handleListLangWatchModels } from "../tools/list-langwatch-models.ts";
 
@@ -198,6 +198,119 @@ describe("LangWatch models MCP tools", () => {
         status: 400,
         code: "project_required",
       });
+    });
+  });
+
+  describe("when a hosted API key session lists LangWatch models", () => {
+    /** @scenario "platform_list_models asks the platform in a hosted session's project" */
+    it("asks the platform's models route with the key and the session's project", async () => {
+      mockFetch.mockResolvedValueOnce(json({ object: "list", data: MODELS }));
+      const hosted = {
+        apiKey: "sk-lw-several",
+        endpoint: "https://app.langwatch.ai",
+        projectId: "project_support",
+        hosted: true,
+      };
+
+      const result = await runWithConfig(hosted, () => handleListLangWatchModels());
+
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+      expect(String(mockFetch.mock.calls[0]![0])).toBe(
+        "https://app.langwatch.ai/api/gateway/v1/langwatch-models",
+      );
+      expect(headersOf(mockFetch.mock.calls[0]!).get("x-auth-token")).toBe("sk-lw-several");
+      expect(headersOf(mockFetch.mock.calls[0]!).get("x-project-id")).toBe("project_support");
+      expect(result).toContain("## langwatch/instant-preview");
+      expect(result).toContain("with an API key bound to one project that holds models:call");
+      expect(result).not.toContain("same API key");
+    });
+  });
+
+  describe("when a signed-in person's agent lists LangWatch models", () => {
+    beforeEach(() => {
+      initConfig({ apiKey: "lw_at_person", endpoint: "https://app.langwatch.ai" });
+    });
+
+    /** @scenario "platform_list_models lists the models to a signed-in person through the platform" */
+    it("asks the platform's models route with the token, never the gateway", async () => {
+      mockFetch.mockResolvedValueOnce(json({ object: "list", data: MODELS }));
+
+      const result = await handleListLangWatchModels();
+
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+      expect(String(mockFetch.mock.calls[0]![0])).toBe(
+        "https://app.langwatch.ai/api/gateway/v1/langwatch-models",
+      );
+      expect(headersOf(mockFetch.mock.calls[0]!).get("x-auth-token")).toBe("lw_at_person");
+      expect(result).toContain("## langwatch/instant-preview");
+      expect(result).toContain("$0.5 per 1M characters");
+      expect(result).toContain("Calling a model needs a LangWatch API key with models:call");
+      expect(result).not.toContain("same API key");
+    });
+
+    it("needs no gateway URL on a self-hosted endpoint", async () => {
+      initConfig({ apiKey: "lw_at_person", endpoint: "https://langwatch.example.com" });
+      mockFetch.mockResolvedValueOnce(json({ data: MODELS }));
+
+      await handleListLangWatchModels();
+
+      expect(String(mockFetch.mock.calls[0]![0])).toBe(
+        "https://langwatch.example.com/api/gateway/v1/langwatch-models",
+      );
+    });
+
+    /** @scenario "platform_list_models explains a caller without models:call" */
+    it("says models:call is needed when the platform refuses the person", async () => {
+      mockFetch.mockResolvedValueOnce(
+        json(
+          {
+            type: "permission_denied",
+            code: "permission_denied",
+            message: "You do not have permission to access this project",
+            meta: { permission: "models:call", scopeType: "project" },
+          },
+          403,
+        ),
+      );
+
+      const result = await handleListLangWatchModels();
+
+      expect(result).toContain("needs the models:call permission there");
+      expect(result).toContain("A signed-in person needs a project role that grants it");
+    });
+
+    it("refuses a platform answer without a model list, by code", async () => {
+      mockFetch.mockResolvedValueOnce(json({ models: [] }));
+
+      await expect(handleListLangWatchModels()).rejects.toMatchObject({
+        code: "unexpected_response",
+      });
+    });
+
+    it("still throws a refusal that is not about the permission", async () => {
+      mockFetch.mockResolvedValueOnce(
+        json({ type: "invalid_credentials", code: "invalid_credentials", message: "no" }, 401),
+      );
+
+      await expect(handleListLangWatchModels()).rejects.toMatchObject({
+        status: 401,
+        code: "invalid_credentials",
+      });
+    });
+  });
+
+  describe("when the gateway refuses an API key without models:call", () => {
+    it("says models:call is needed instead of throwing", async () => {
+      mockFetch.mockResolvedValueOnce(
+        json(
+          { error: { type: "permission_denied", code: "permission_denied", message: "x" } },
+          403,
+        ),
+      );
+
+      const result = await handleListLangWatchModels();
+
+      expect(result).toContain("an API key needs it among its own permissions");
     });
   });
 

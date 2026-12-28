@@ -292,7 +292,11 @@ export const projectIdentitySchema: ProjectIdentitySchema = projectIdentitySchem
 export type ProjectIdentity = z.infer<typeof projectIdentitySchema>;
 
 const projectNamesByIdsInputSchemaDefinition = z
-  .object({ projectIds: z.array(z.string().min(1)) })
+  .object({
+    projectIds: z.array(z.string().min(1)),
+    /** Leaves archived projects out; absent answers them too. */
+    liveOnly: z.boolean().optional(),
+  })
   .strict();
 export interface ProjectNamesByIdsInputSchema extends Named<
   typeof projectNamesByIdsInputSchemaDefinition

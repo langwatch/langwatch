@@ -595,6 +595,9 @@ const noApiKeys = createApiFixture<ApiKeyApi>({ findById: async () => null });
 
 class Defaults implements ModelDefaultRepository {
   configs: ModelDefaultConfig[] = [];
+  countByModel(): Promise<never[]> {
+    return Promise.resolve([]);
+  }
   findForProject(): Promise<ModelDefaultConfig[]> {
     return Promise.resolve(this.configs);
   }

@@ -16,7 +16,6 @@ import {
   sealAuthorization,
   SPAN_BRAID_PERMISSION,
 } from "@langwatch/authorization";
-import { ClickHouseContainer, type StartedClickHouseContainer } from "@testcontainers/clickhouse";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { boundRows } from "../builder/bound-rows.ts";
@@ -34,9 +33,8 @@ import { tenantScope } from "../builder/scope.ts";
 import { systemColumns } from "../builder/system-tables.ts";
 import { defineClickHouseTable } from "../builder/table.ts";
 import {
-  TEST_CLICKHOUSE_IMAGE,
-  TEST_CLICKHOUSE_TUNING,
-  testClickHouseProfilePins,
+  startTestClickHouseServer,
+  type TestClickHouseServer,
 } from "../clickhouse-test-endpoints.ts";
 import { idBoundOf } from "../idBound.ts";
 import { TENANT_IDS_SETTING } from "../identity/tenantSetting.ts";
@@ -355,7 +353,7 @@ const PAGED_SPANS = [
   ...[A, B].flatMap((tenant) => KEYS.map((key) => pagedSpan(tenant, key, "s0", 500))),
 ];
 
-let container: StartedClickHouseContainer | undefined;
+let server: TestClickHouseServer | undefined;
 let admin: ClickHouseClient;
 let reader: ClickHouseClient;
 
@@ -651,6 +649,33 @@ const builtVersioned = () =>
     .select({ SpanId: versionedSpans.SpanId, SpanName: versionedSpans.SpanName })
     .where(({ eq }) => eq(versionedSpans.TraceId, "tv"))
     .latestVersion({ version: versionedSpans.StartTime })
+    .build();
+/** The same table described with a sort key that leaves the tenant out, as a descriptor may. */
+const versionedByKeyAlone = defineClickHouseTable({
+  name: "versioned_spans",
+  tenantColumn: "TenantId",
+  timeColumn: "StartTime",
+  versionColumn: "UpdatedAt",
+  sortKey: ["TraceId", "SpanId"],
+  columns: {
+    TenantId: column.string(),
+    TraceId: column.string(),
+    SpanId: column.string(),
+    SpanName: column.string(),
+    StartTime: column.dateTime64({ precision: 9 }),
+    UpdatedAt: column.dateTime64({ precision: 3 }),
+  },
+});
+const builtVersionedForBoth = () =>
+  clickhouseRead({ scope: tenantScope.set({ tenantIds: [A, B] }) })
+    .from(versionedByKeyAlone)
+    .select({
+      TenantId: versionedByKeyAlone.TenantId,
+      SpanId: versionedByKeyAlone.SpanId,
+      SpanName: versionedByKeyAlone.SpanName,
+    })
+    .where(({ eq }) => eq(versionedByKeyAlone.TraceId, "tv"))
+    .latestVersion({ version: versionedByKeyAlone.StartTime })
     .build();
 /** The columns of stored_spans the signals read touches, in a table no other shape reads. */
 const signalSpans = defineClickHouseTable({
@@ -1168,18 +1193,22 @@ const ID_BOUND_AND_JSON_SHAPES: Record<string, { statement: () => Sendable; rows
 
 describe("given builder statements sent as a reader under a row policy on ClickHouse 26.8", () => {
   beforeAll(async () => {
-    const pins = testClickHouseProfilePins();
-    container = await new ClickHouseContainer(TEST_CLICKHOUSE_IMAGE)
-      .withEnvironment({ CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1" })
-      .withCopyContentToContainer([TEST_CLICKHOUSE_TUNING, pins.file])
-      .withStartupTimeout(120_000)
-      .start();
-    const url = container.getHttpUrl();
+    server = await startTestClickHouseServer({ name: "builder-reads", environment: process.env });
+    const { url, settings } = server;
     admin = createClient({
       url,
-      username: container.getUsername(),
-      password: container.getPassword(),
+      username: server.username,
+      password: server.password,
+      clickhouse_settings: settings,
     });
+    // The image's profile relaxes 26.8's rollup-dimension check; a native server needs it here.
+    const probe = await admin.query({
+      query:
+        "SELECT name FROM system.merge_tree_settings WHERE name = 'allow_dimensions_outside_sorting_key'",
+      format: "JSONEachRow",
+    });
+    const dimensions =
+      (await probe.json()).length > 0 ? " SETTINGS allow_dimensions_outside_sorting_key = 1" : "";
     for (const query of [
       `CREATE DATABASE IF NOT EXISTS ${DATABASE}`,
       `CREATE TABLE ${DATABASE}.stored_spans (TenantId String, TraceId String, SpanId String,
@@ -1206,7 +1235,7 @@ describe("given builder statements sent as a reader under a row policy on ClickH
          HourBucket DateTime, TotalCost AggregateFunction(argMax, Float64, DateTime64(3)),
          RoleCosts AggregateFunction(argMax, Map(String, Float64), DateTime64(3)),
          SpendNano AggregateFunction(sum, Int64), SpanCount SimpleAggregateFunction(sum, UInt64))
-         ENGINE = AggregatingMergeTree ORDER BY (TenantId, TraceId)`,
+         ENGINE = AggregatingMergeTree ORDER BY (TenantId, TraceId)${dimensions}`,
       `CREATE ROW POLICY ${READER}_runs ON ${DATABASE}.simulation_runs USING ${POLICY} TO ${READER}`,
       `CREATE ROW POLICY ${READER}_rollup ON ${DATABASE}.metrics_rollup USING ${POLICY} TO ${READER}`,
       `CREATE TABLE ${DATABASE}.evaluation_runs (TenantId String, EvaluationId String,
@@ -1294,13 +1323,19 @@ describe("given builder statements sent as a reader under a row policy on ClickH
       format: "JSONEachRow",
       clickhouse_settings: { optimize_on_insert: 0 },
     });
-    reader = createClient({ url, username: READER, password: READER_PASSWORD, database: DATABASE });
+    reader = createClient({
+      url,
+      username: READER,
+      password: READER_PASSWORD,
+      database: DATABASE,
+      clickhouse_settings: settings,
+    });
   }, 300_000);
 
   afterAll(async () => {
     await reader?.close();
     await admin?.close();
-    await container?.stop();
+    await server?.release({ databases: [DATABASE], users: [READER] });
   }, 60_000);
 
   for (const [name, shape] of Object.entries(SHAPES)) {
@@ -1458,6 +1493,18 @@ describe("given builder statements sent as a reader under a row policy on ClickH
       expect(await rowsOf({ statement: builtVersioned(), tenants: EVERY_TENANT })).toEqual(
         expected,
       );
+    });
+  });
+
+  describe("when two tenants share a key and the descriptor's sort key leaves the tenant out", () => {
+    /** @scenario "An election under several tenants elects each tenant's own latest version" */
+    it("elects each tenant's latest version, not one across both", async () => {
+      expect(await rowsOf({ statement: builtVersionedForBoth(), tenants: EVERY_TENANT })).toEqual([
+        `${A}|s1|first`,
+        `${A}|s1|second`,
+        `${A}|s2|only`,
+        `${B}|s1|other`,
+      ]);
     });
   });
 

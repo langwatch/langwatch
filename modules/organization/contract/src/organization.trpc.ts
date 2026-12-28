@@ -250,6 +250,8 @@ const overseerAccessStatusSchemaDefinition = z.discriminatedUnion("status", [
     requestedAt: z.number(),
     /** False while LangWatch staff have not had the notice; asking again sends it. */
     isStaffTold: z.boolean(),
+    /** False where this installation has no way to tell LangWatch staff, so asking again cannot. */
+    hasStaffChannel: z.boolean(),
   }),
 ]);
 export interface OverseerAccessStatusSchema extends Named<

@@ -90,6 +90,24 @@ func TestRealtimeBudgetBreachCallsTheHangupRoute(t *testing.T) {
 	assert.Equal(t, "Bearer "+providerKey, r.vendor.hangupAuth[0])
 }
 
+// @scenario "A hangup the vendor fails is tried again"
+func TestAFailedHangupIsTriedAgain(t *testing.T) {
+	t.Parallel()
+	for failures, calls := range map[int]int{2: 3, 10: hangupAttempts} {
+		r := newRig(t, nil)
+		r.vendor.failHangups = failures
+		r.registry.receipt = func(int, domain.RealtimeUsageReport) domain.RealtimeUsageReceipt {
+			return domain.RealtimeUsageReceipt{Status: domain.RealtimeReportRecorded,
+				Budget: domain.RealtimeBudgetState{Exceeded: true, Scope: "virtual_key", BudgetID: "budget_1"}}
+		}
+		r.start(r.realtime())
+		r.vendor.send(r.vendor.awaitAttach(), responseDone("resp_1"))
+
+		assert.Equal(t, ReasonBudgetExceeded, r.metrics.awaitEnded(t))
+		assert.Equal(t, calls, r.vendor.hangupCount())
+	}
+}
+
 // @scenario "A vendor that closes the socket closes the session"
 func TestRealtimeVendorCloseSendsTheFinalClose(t *testing.T) {
 	t.Parallel()

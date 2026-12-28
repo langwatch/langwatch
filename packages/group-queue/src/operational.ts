@@ -64,12 +64,15 @@ export {
 } from "./drainAudit.ts";
 export { RedisJobBlobStore } from "./redisJobBlobStore.ts";
 export {
+  dueOfLimitedScore,
   GROUP_QUEUE_REGISTRY_KEY,
   GroupStagingScripts,
+  limitedEntryOf,
   PARK_HELPER_LUA,
   PENDING_INDEX_HELPER_LUA,
   pendingDriftKey,
   pendingGroupsKey,
+  tenantOfParkedEntry,
   TTL_HELPER_LUA,
 } from "./scripts.ts";
 export {

@@ -18,6 +18,12 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import {
+  LANGY_CHOICE_SELECTION_PART_TYPE,
+  type LangyChoiceSelection,
+  renderLangyChoiceSelectionText,
+} from "@langwatch/langy-contract";
+
 import { APP_BASE, CONFIG } from "./config";
 import { type LangyAdapter, type LangyToolEvent, toolEventOf } from "./langy-agent";
 import { getSessionCookie, trpcMutate, trpcQuery } from "./trpc";
@@ -1354,13 +1360,57 @@ export interface RecordWait {
   [key: string]: unknown;
 }
 
+/** Whether the platform raised this card itself: no call of Langy's is waiting on it. */
+export function isPlatformCard(entry: StreamEntry): boolean {
+  if (entry.type !== "question" && entry.kind !== "question") return false;
+  return !entry.toolCallId || entry.toolCallId === entry.waitId;
+}
+
+/** One click on a platform card, as the panel sends it (README.md "local-control-fixture.ts"). */
+export interface CardFollowUp {
+  conversationId: string;
+  idempotencyKey: string;
+  selection: LangyChoiceSelection;
+  text: string;
+}
+
+/** The message a platform card's answer goes out as, or null when nothing was answered. */
+export function cardFollowUp({
+  conversationId,
+  ask,
+}: {
+  conversationId: string;
+  ask: Pick<QuestionAsk, "waitId" | "questions" | "answered">;
+}): CardFollowUp | null {
+  const answer = ask.answered[0];
+  if (!answer) return null;
+  const labels = (ask.questions[0]?.options ?? []).map((option) => option.label);
+  const optionIds = labels.flatMap((label, index) =>
+    answer.selected.includes(label) ? [`opt-${index + 1}`] : [],
+  );
+  if (optionIds.length === 0 && !answer.other?.trim()) return null;
+  const selection: LangyChoiceSelection = {
+    blockId: `question:${ask.waitId}:0`,
+    optionIds,
+    ...(answer.other ? { otherText: answer.other } : {}),
+  };
+  const text = renderLangyChoiceSelectionText({
+    selection,
+    optionLabelById: new Map(labels.map((label, index) => [`opt-${index + 1}`, label])),
+  });
+  return { conversationId, idempotencyKey: `card:${ask.waitId}`, selection, text };
+}
+
 /** Cards on the record still needing an answer (README.md "local-control-fixture.ts"). */
 export function pendingWaitDispatches({
   waits,
   answered,
+  answersPlatformCards = true,
 }: {
   waits: RecordWait[];
   answered: ReadonlySet<string>;
+  /** False while a turn runs, unless the scenario clicks early. */
+  answersPlatformCards?: boolean;
 }): { entry: StreamEntry; turnId: string; kind: string }[] {
   const dispatches: {
     entry: StreamEntry;
@@ -1371,6 +1421,7 @@ export function pendingWaitDispatches({
     if (!wait.waitId || wait.status !== "pending") continue;
     if (answered.has(wait.waitId)) continue;
     if (!isStreamEntry(wait)) continue;
+    if (!answersPlatformCards && isPlatformCard(wait)) continue;
     dispatches.push({
       entry: wait,
       turnId: wait.turnId,
@@ -1566,6 +1617,14 @@ interface ConversationWatchState {
   stopped: boolean;
   /** The one card the terminal is about to answer, while it is armed. */
   leftToTerminal: RegExp | null;
+  /** Click a platform card as soon as it shows, even while the turn runs. */
+  clicksWhileTurnRuns: boolean;
+  /** Clicks whose follow-up turn has not started yet, in the order they were made. */
+  followUps: CardFollowUp[];
+  /** Platform cards being answered, whose follow-up is not queued yet. */
+  answeringCards: Set<string>;
+  /** Follow-up turns this watcher started that are still streaming. */
+  runningFollowUps: Set<string>;
 }
 
 function decideLangyPermission(
@@ -1662,19 +1721,66 @@ async function answerLangyQuestion(
   };
   state.questions.push(ask);
   state.answerNotes.push(questionAnswerNote(ask));
-  const cookie = await getSessionCookie();
-  await trpcMutate({
-    cookie,
-    path: "langy.answerQuestion",
-    input: {
-      projectId: CONFIG.PROJECT_ID,
-      conversationId: state.adapter.state.conversationId,
-      waitId,
-      answers,
-    },
-  }).catch((error) => {
+  const conversationId = state.adapter.state.conversationId ?? "";
+  const followUp = isPlatformCard(entry) ? cardFollowUp({ conversationId, ask }) : null;
+  if (followUp) state.answeringCards.add(waitId);
+  try {
+    await trpcMutate({
+      cookie: await getSessionCookie(),
+      path: "langy.answerQuestion",
+      input: { projectId: CONFIG.PROJECT_ID, conversationId, waitId, answers },
+    });
+    // No turn is waiting on a platform card, so the panel sends the click as the next message.
+    if (followUp) state.followUps.push(followUp);
+  } catch (error) {
     console.log(`[fixture] question answer refused: ${String(error)}`);
-  });
+  } finally {
+    state.answeringCards.delete(waitId);
+  }
+}
+
+/** The clicks waiting to go out, sent as one turn (README.md "local-control-fixture.ts"). */
+async function sendCardFollowUps(state: ConversationWatchState): Promise<void> {
+  const { conversationId } = state.adapter.state;
+  const sending = state.followUps.filter((click) => click.conversationId === conversationId);
+  const last = sending.at(-1);
+  if (!last) {
+    // A replayed scenario opened a new conversation: the old one's clicks go nowhere.
+    state.followUps = [];
+    return;
+  }
+  try {
+    const { turnId } = await trpcMutate<{ turnId: string }>({
+      cookie: await getSessionCookie(),
+      path: "langy.continueConversation",
+      input: {
+        idempotencyKey: last.idempotencyKey,
+        trigger: "submit-message",
+        messages: [{ role: "user", parts: cardFollowUpParts(sending) }],
+        projectId: CONFIG.PROJECT_ID,
+        conversationId,
+      },
+    });
+    state.runningFollowUps.add(turnId);
+    watchLangyTurn(state, turnId);
+  } catch (error) {
+    // Another turn got in first: the click waits for it to end, as in the panel's queue.
+    if ((error as { domainErrorCode?: string }).domainErrorCode === "langy_turn_in_progress") {
+      return;
+    }
+    console.log(`[fixture] card follow-up refused: ${String(error)}`);
+  }
+  state.followUps = state.followUps.filter((click) => !sending.includes(click));
+}
+
+/** The parts of a follow-up: each click with the card it was on, then the words. */
+export function cardFollowUpParts(
+  clicks: Pick<CardFollowUp, "selection" | "text">[],
+): Record<string, unknown>[] {
+  return [
+    ...clicks.map(({ selection }) => ({ type: LANGY_CHOICE_SELECTION_PART_TYPE, ...selection })),
+    { type: "text", text: clicks.map(({ text }) => text).join("\n\n") },
+  ];
 }
 
 /** One followed turn's stream entry, routed to what the watcher keeps of it. */
@@ -1682,6 +1788,8 @@ function recordTurnEntry(state: ConversationWatchState, entry: StreamEntry, turn
   if (entry.type === "local_permission") {
     void answerLangyPermission(state, entry, turnId);
   } else if (entry.type === "question") {
+    // A platform card shown mid-turn is left to the poll, which answers it once the turn ends.
+    if (isPlatformCard(entry) && !state.clicksWhileTurnRuns) return;
     void answerLangyQuestion(state, entry, turnId);
   } else if (entry.type === "navigate" && typeof entry.href === "string") {
     state.navigateHrefs.push(entry.href);
@@ -1715,6 +1823,8 @@ function watchLangyTurn(state: ConversationWatchState, turnId: string): void {
       if (state.controller.signal.aborted) return;
       state.unreadTurns.push(turnId);
       console.log(`[fixture] turn ${turnId} not read: ${String(error)}`);
+    } finally {
+      state.runningFollowUps.delete(turnId);
     }
   })();
 }
@@ -1750,11 +1860,15 @@ async function readLangyRecordWaits(state: ConversationWatchState): Promise<Reco
 
 // Cards come off the record, not off the stream. The record folds the whole
 // event log per call, so this is one read per poll. It also runs between
-// turns: the platform's own delete/disable card can outlive the turn.
-async function answerLangyRecordWaits(state: ConversationWatchState): Promise<void> {
+// turns, which is when the platform's own delete and disable cards are answered.
+async function answerLangyRecordWaits(
+  state: ConversationWatchState,
+  { isIdle }: { isIdle: boolean },
+): Promise<void> {
   const dispatches = pendingWaitDispatches({
     waits: await readLangyRecordWaits(state),
     answered: state.answeredWaits,
+    answersPlatformCards: isIdle || state.clicksWhileTurnRuns,
   });
   for (const dispatch of dispatches) {
     if (dispatch.kind === "question") {
@@ -1774,7 +1888,9 @@ async function pollLangyConversation(state: ConversationWatchState): Promise<voi
       if (state.adapter.state.currentTurnId) {
         watchLangyTurn(state, state.adapter.state.currentTurnId);
       }
-      await answerLangyRecordWaits(state);
+      const isIdle = snapshot !== null && snapshot.currentTurnId === null;
+      await answerLangyRecordWaits(state, { isIdle });
+      if (isIdle && state.runningFollowUps.size === 0) await sendCardFollowUps(state);
     } catch (error) {
       // The conversation may not exist yet, or the app may be busy.
       console.debug(`[fixture] conversation read retry: ${String(error)}`);
@@ -1822,10 +1938,13 @@ export function watchLangyConversation({
   adapter,
   policy = {},
   answerQuestion,
+  clicksWhileTurnRuns = false,
 }: {
   adapter: LangyAdapter;
   policy?: PermissionPolicy;
   answerQuestion?: QuestionAnswerPicker;
+  /** Click platform cards mid-turn (README.md "local-control-fixture.ts"). */
+  clicksWhileTurnRuns?: boolean;
 }): ConversationWatcher {
   const state: ConversationWatchState = {
     adapter,
@@ -1844,6 +1963,10 @@ export function watchLangyConversation({
     answerNotes: [],
     stopped: false,
     leftToTerminal: null,
+    clicksWhileTurnRuns,
+    followUps: [],
+    answeringCards: new Set<string>(),
+    runningFollowUps: new Set<string>(),
   };
 
   void pollLangyConversation(state);
@@ -1882,9 +2005,14 @@ export function watchLangyConversation({
         read: async () => {
           const snapshot = await readLangyConversation(state);
           if (snapshot === null || snapshot.currentTurnId !== null) return false;
-          // A card left pending is about to start the follow-up turn once answered.
+          // A card left pending, or a click not sent yet, is about to start a follow-up turn.
           const waits = await readLangyRecordWaits(state);
-          return waits.every((wait) => wait.status !== "pending");
+          return (
+            waits.every((wait) => wait.status !== "pending") &&
+            state.answeringCards.size === 0 &&
+            state.followUps.length === 0 &&
+            state.runningFollowUps.size === 0
+          );
         },
       });
     },

@@ -162,7 +162,7 @@ findDailyRuns(input: { projectId: string } & Reader): Promise<InsightDailyRun[]>
 
 #### `findDailyRunSettings`
 
-The reader's own daily run on every board they have one on in the project, each with its setting as {@link getDailyRunSetting} reads it: the inbox names a run that filed nothing.
+The reader's own daily run on every board they have one on in the project, each with its setting as {@link getDailyRunSetting} reads it: the inbox names a run that did not end well.
 
 ```typescript
 findDailyRunSettings(input: { projectId: string } & Reader): Promise<InsightBoardDailyRun[]>;
@@ -378,7 +378,7 @@ interface Input {
 // Output: insightReactionsSchema.array() (inline, ../contract/src/insight.trpc.ts:81)
 
 // insights.getBoardDailyRun
-// Input: insightBoardDailyRunScopeSchema, ../contract/src/insight-daily-run.ts:326
+// Input: insightBoardDailyRunScopeSchema, ../contract/src/insight-daily-run.ts:327
 interface Input {
   projectId: string;
   board: {
@@ -386,25 +386,25 @@ interface Input {
     id: string;
   };
 }
-type Output = z.infer<typeof insightDailyRunSettingSchema>; // ../contract/src/insight-daily-run.ts:276
+type Output = z.infer<typeof insightDailyRunSettingSchema>; // ../contract/src/insight-daily-run.ts:277
 
 // insights.getDailyRuns
 type Input = z.infer<typeof insightProjectScopeSchema>; // ../contract/src/insight.ts:365
 // Output: insightBoardDailyRunSchema.array() (inline, ../contract/src/insight.trpc.ts:91)
 
 // insights.configureBoardDailyRun
-type Input = z.infer<typeof configureInsightDailyRunInputSchema>; // ../contract/src/insight-daily-run.ts:339
+type Input = z.infer<typeof configureInsightDailyRunInputSchema>; // ../contract/src/insight-daily-run.ts:340
 // Output: inline, ../contract/src/insight.trpc.ts:95
 type Output = unknown;
 
 // insights.turnOffBoardDailyRun
-type Input = z.infer<typeof turnOffInsightDailyRunInputSchema>; // ../contract/src/insight-daily-run.ts:351
+type Input = z.infer<typeof turnOffInsightDailyRunInputSchema>; // ../contract/src/insight-daily-run.ts:352
 // Output: inline, ../contract/src/insight.trpc.ts:99
 type Output = unknown;
 
 // insights.runBoardDailyRunNow
-type Input = z.infer<typeof runInsightDailyRunNowInputSchema>; // ../contract/src/insight-daily-run.ts:375
-// Output: insightDailyRunRequestedSchema, ../contract/src/insight-daily-run.ts:390
+type Input = z.infer<typeof runInsightDailyRunNowInputSchema>; // ../contract/src/insight-daily-run.ts:376
+// Output: insightDailyRunRequestedSchema, ../contract/src/insight-daily-run.ts:391
 interface Output {
   requestId: string;
   requestedAt: number;

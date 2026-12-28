@@ -54,6 +54,57 @@ Feature: Dashboards widget quality: template widgets read the completeness repor
     Then it reads the latest or the first bucket that has a value
 
   @unit
+  Scenario: Widget quality: a change over the period compares whole days only
+    Given a card that shows how far a total or a conversation's length moved, such as tokens over time
+    When the window cuts its first or its last day short, as it does today until the reader's midnight
+    Then the change compares the first full day with data with the last full day with data
+    And its label says so: "last full day against the first"
+    And conversation length shows that last full day's value beside the change, never today's
+    And today is left out until it is over, even at 23:30
+    And minute, hourly and weekly charts follow the same rule for their minutes, hours and weeks
+
+  @unit
+  Scenario: Widget quality: a day short by up to an hour still counts as whole
+    Given a daily or weekly chart
+    When its period ended at 23:59
+    Then its last day counts as whole in a change over the period
+    And a day of 23 hours, when the clocks go forward, counts from 01:00 the next day
+    And an hourly chart gives its hours no such slack
+
+  @unit
+  Scenario: Widget quality: rows are judged by the period they were read for
+    Given a card whose last minute, hour, day or week was not over when its rows were read
+    When that one ends while the card still draws those rows, during a refresh or after a failed one
+    Then it still counts as unfinished, so the card's change and its problem flag stay the same
+    And once new rows arrive it counts as whole
+
+  @unit
+  Scenario: Widget quality: a day that is not over is never a quiet one
+    Given a card that flags a day far from the usual one, such as requests or spend over time
+    When today has 8 requests at 00:05 and the usual full day has 1,000
+    Then the card raises no flag for today
+    And a full day under a third of the usual requests still raises one
+    And the usual is the median of the full days only, so with none the card raises no flag
+
+  @unit
+  Scenario: Widget quality: a rate reads its latest day without waiting for it to end
+    Given a card on a rate or a percentile, such as the error rate, and a day that is not over
+    Then its figure and its problem flag read that day
+
+  @unit
+  Scenario: Widget quality: a problem flag needs two whole days to compare
+    Given a card whose problem flag compares the end of the period with its start
+    When the period holds fewer than two whole days with data
+    Then the card raises no flag
+
+  @unit
+  Scenario: Widget quality: with fewer than two whole days a card shows no change
+    Given a period that holds fewer than two whole days with data
+    Then the card shows its figure and no change over the period
+    And tokens over time shows the tokens used in the period
+    And conversation length and the error rate show their latest day
+
+  @unit
   Scenario: Widget quality: a pass rate with nothing judged is a gap, never 0%
     Given a customer, topic or tool with nothing judged or called in the period
     Then its pass rate or error rate reads as a dash

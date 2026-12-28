@@ -21,7 +21,20 @@ Feature: Deploy the docs to their bucket from main
     Then the build, the browser checks, the audit and the deploy wait for its docs-site filter
     And that filter lists the docs, the docs app, every workspace package the site build reads and the deploy tooling
     And it leaves out packages the site build never reads
-    And a push to main is diffed against the commit before it rather than run in full
+    And a push to main is diffed against the commit the site was last published from rather than run in full
+
+  @unit
+  Scenario: A docs merge whose run was cancelled or failed is published by the next run
+    Given a docs merge whose run a newer merge cancelled while it waited, or whose build, checks or deploy failed
+    When the next push to main reaches the change detector
+    Then it is diffed against the head commit of the newest run whose deploy succeeded
+    And so the docs changes of the cancelled or failed runs build and deploy with it
+    And when the newest deploy that ran failed or was cancelled, the push runs in full
+    And when no deploy can be found, the runs cannot be read or the commit cannot be fetched, the push runs in full
+    And a push that changes nothing the site shows since that commit still skips the heavy jobs
+    And a re-run of the newest run, after its own deploy or the one before it failed, runs in full
+    And a re-run of a run older than the newest deploy that ran leaves the newer site alone
+    And the verify job still checks each push on its own, so a change it covers is not checked again on later pushes
 
   @unit
   Scenario: A deploy caches each file by its name and keeps hashed files

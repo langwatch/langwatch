@@ -296,6 +296,12 @@
               "cli": [
                 "monitor list",
                 "monitor get",
+                "monitor results",
+                "monitor batches",
+                "monitor topics",
+                "monitor templates",
+                "monitor apply-template",
+                "monitor check-query",
                 "monitor create",
                 "monitor update",
                 "monitor delete"
@@ -303,7 +309,13 @@
               "hints": {
                 "monitor list": "langwatch monitor list -o json",
                 "monitor get": "langwatch monitor get <id> -o json",
-                "monitor create": "langwatch monitor create \"toxicity guard\" --check-type ragas/toxicity",
+                "monitor results": "langwatch monitor results <id> --days 7 -o json",
+                "monitor batches": "langwatch monitor batches <id> -o json",
+                "monitor topics": "langwatch monitor topics <id> --days 7 -o json",
+                "monitor templates": "langwatch monitor templates -o json",
+                "monitor apply-template": "langwatch monitor apply-template <templateId>",
+                "monitor check-query": "langwatch monitor check-query --level conversation --query-file conversations.sql --evaluator-id <id> -o json",
+                "monitor create": "langwatch monitor create \"Request solved\" --evaluator-id <id> --level conversation --query-file conversations.sql",
                 "monitor update": "langwatch monitor update <id> --enabled false",
                 "monitor delete": "langwatch monitor delete <id>"
               },
@@ -315,6 +327,10 @@
               "mcp": [
                 "platform_list_monitors",
                 "platform_get_monitor",
+                "platform_get_monitor_results",
+                "platform_list_monitor_templates",
+                "platform_apply_monitor_template",
+                "platform_check_monitor_query",
                 "platform_create_monitor",
                 "platform_update_monitor",
                 "platform_delete_monitor"
@@ -822,6 +838,7 @@
                 "evaluator create",
                 "evaluator update",
                 "evaluator versions",
+                "evaluator restore",
                 "evaluator deploy",
                 "evaluator undeploy",
                 "evaluator delete"
@@ -833,6 +850,7 @@
                 "evaluator create": "langwatch evaluator create \"my judge\" --type langevals/llm_boolean",
                 "evaluator update": "langwatch evaluator update <idOrSlug> --settings '{\"model\":\"openai/gpt-6-luna\"}'",
                 "evaluator versions": "langwatch evaluator versions <idOrSlug> -o json",
+                "evaluator restore": "langwatch evaluator restore <idOrSlug> 2",
                 "evaluator deploy": "langwatch evaluator deploy <idOrSlug> production --version 2",
                 "evaluator undeploy": "langwatch evaluator undeploy <idOrSlug> staging",
                 "evaluator delete": "langwatch evaluator delete <idOrSlug>"
@@ -847,6 +865,9 @@
                 "platform_list_evaluators",
                 "platform_get_evaluator",
                 "platform_update_evaluator",
+                "platform_list_evaluator_versions",
+                "platform_restore_evaluator_version",
+                "platform_set_evaluator_label",
                 "platform_delete_evaluator"
               ],
               "skill": "evaluations",
@@ -1774,6 +1795,7 @@
               },
               "cli": [
                 "model-provider list",
+                "model-provider create",
                 "model-provider set"
               ],
               "skill": null,

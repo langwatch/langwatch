@@ -198,8 +198,16 @@ ticked and warned on as "Your coding agents", wherever it is opened.
 `boards.setDataFrom` is an edit (`analytics:update` in the owning project) and changes
 nothing else; `boards.dataFromSources` names what the member may pick. The server refuses
 another member's coding agents, a project the member does not read (personal projects are never
-offered), and Gateway or Governance without `virtualKeys:view` or `governance:view` in the
-organization, with `dashboard_data_from_refused`.
+offered), an aggregate project, and Gateway or Governance without `virtualKeys:view` or
+`governance:view` in the organization, with `dashboard_data_from_refused`.
+
+An aggregate (ADR-177) holds no data of its own, so it cannot be a Data from. It is not
+offered, and the server refuses it by one rule wherever a Data from is written:
+`boards.setDataFrom`, and `boards.createAtScope`, which stores a new board's in the one write that
+makes it, under the same `analytics:update`. A board stored on one before that runs nothing and
+says so: `boards.getAll` names the aggregate (`dataFromAggregateName`) to a reader who reads it, and
+nothing of its members. It offers no widget to add or edit until another source is picked. Reading
+the members' data instead is a separate decision (langwatch/tasks#1459).
 
 R9 takes the narrowing path: a widget naming no projects reads the whole Data from, a widget
 naming projects inside it reads those alone, and one naming any outside it runs nothing and its
@@ -209,13 +217,23 @@ Until the governance-project read of ADR-002 decision 11 is built, "Gateway traf
 below. Coding agents read the member's own personal project; a reader who is not the source's
 member runs nothing and is offered a copy.
 
+A duplicate keeps its source's Data from, read when it is made. Another member's coding agents
+become the copier's own; the copy's widgets then name no projects, so each reads all of it. Who sees
+a copy is ADR-002 decision 13. A source never picked stays unpicked where the copy is stored in the
+project the source is shown in. Stored in another, the copy's Data from is that shown project, or
+the copier's own coding agents where it is their personal project. Where a widget names another
+project, which that Data from would refuse, the copy stays unpicked and its widgets naming none name
+the shown project. Gateway and Governance boards stay unpicked. A source the server refuses the
+copier fails the duplicate before any board is made. Whatever a board says, the query layer
+decides who reads a member's personal project (ADR-272).
+
 ### "All your data" as built (build, 9 Dec 2026)
 
 Stored as `{ kind: "all" }`, with no member in it, and open to every editor to pick. Each reader's
 browser names its runs' projects one by one: the projects `boards.dataFromSources` offers that
-reader (live, non-personal, `analytics:view`) and that reader's own personal project. No board
-ever sends `"all"`: "Gateway traffic", "Governance" and a Gateway or Governance board that never
-picked a Data from name the same list. A widget narrows inside that list (R9), except under
+reader (live, not personal or aggregate, `analytics:view`) and that reader's own personal project.
+No board ever sends `"all"`: "Gateway traffic", "Governance" and a Gateway or Governance board that
+never picked a Data from name the same list. A widget narrows inside that list (R9), except under
 "Gateway traffic". Opening such a board reads the sources and the scope graph once; either
 failing runs nothing and offers Retry. More than 100 projects is the query layer's own refusal on
 the card. Until the governance-project Gateway read is built, "All your data" reads no Gateway

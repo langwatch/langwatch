@@ -920,10 +920,18 @@ describe("createTraceEvaluationTrigger — origin, cutoff and processing-cap dis
         lastSpanAfter: 2 * MINUTE,
         sent: 1,
       },
+      {
+        arrived: "a minute within it, then queued until its last span came past it",
+        early: MINUTE,
+        queuedFor: 2 * MINUTE,
+        lastSpanAfter: 3 * MINUTE,
+        firstArrivalKnown: true,
+        sent: 1,
+      },
       { arrived: "a minute past the limit", early: -MINUTE, queuedFor: 0, sent: 0 },
     ])(
       "sends $sent when it arrived $arrived",
-      async ({ early, queuedFor, lastSpanAfter = 0, sent }) => {
+      async ({ early, queuedFor, lastSpanAfter = 0, firstArrivalKnown = false, sent }) => {
         const now = Date.now();
         const arrivedAt = now - 5 * MINUTE;
         const startedAt = arrivedAt - LIMIT + early;
@@ -934,6 +942,7 @@ describe("createTraceEvaluationTrigger — origin, cutoff and processing-cap dis
           occurredAt: startedAt,
           createdAt: arrivedAt + queuedFor,
           LastEventOccurredAt: arrivedAt + lastSpanAfter,
+          ...(firstArrivalKnown && { firstSpanArrivedAt: arrivedAt }),
         });
         await built.trigger({
           tenantId: "tenant-1",

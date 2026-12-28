@@ -1,4 +1,5 @@
-import { SIGNED_UP_EVENT_TYPE } from "@langwatch/auth-contract";
+import { SESSION_RENEWED_EVENT_TYPE, SIGNED_UP_EVENT_TYPE } from "@langwatch/auth-contract";
+import { PII_CHECKS_MAXIMUM_NOTICED_EVENT_TYPE } from "@langwatch/data-privacy-contract/pii-redaction-spend";
 import type { NurturingSignal } from "@langwatch/enterprise-nurturing-contract";
 import {
   SAAS_USAGE_REPORT_AGGREGATE_TYPE,
@@ -52,6 +53,7 @@ import { describe, expect, it, vi } from "vitest";
 /**
  * @vitest-environment node
  * @see enterprise/modules/nurturing/specs/nurturing.feature
+ * @see specs/features/customer-io-nurturing-integration.feature
  */
 import { HttpCustomerIoChannel } from "../../channels/http/http.customer-io.channel.ts";
 import { MemoryPostHogChannel } from "../../channels/memory/memory.posthog.channel.ts";
@@ -120,6 +122,7 @@ function nurturingOverMemoryPostHog(users: UserApi = peopleWithEmails()) {
     claims: {
       claim: async (key: string) => !seen.has(key) && Boolean(seen.add(key)),
       release: async (key: string) => void seen.delete(key),
+      confirm: async () => undefined,
     },
     customerIo: NurturingService.create({
       users,
@@ -133,6 +136,7 @@ function nurturingOverMemoryPostHog(users: UserApi = peopleWithEmails()) {
   });
   const pipeline = buildNurturingPipeline({
     organizationMembers: async () => ["user-1"],
+    organizationAdmins: async () => ["user-1"],
     projectOrganization: async (projectId) => (projectId === "project-1" ? "org-1" : null),
     deliver: (input) => delivery.deliver(input),
     guidedTurnFailed: (data) => delivery.deliverGuidedTurnFailed(data),
@@ -448,6 +452,42 @@ describe("nurturing's authSignedUp peer subscriber", () => {
       await settle();
 
       expect(posthog.tracked).toEqual([{ userId: "user-1", event: "signed_up", properties: {} }]);
+    });
+  });
+});
+
+/** Auth's renewed-session fact for `userId`, as its auth_lifecycle pipeline records it. */
+function sessionRenewedFact(userId: string): Event {
+  return {
+    id: `evt-session-renewed-${userId}`,
+    aggregateId: userId,
+    aggregateType: "user",
+    tenantId: createTenantId(userId),
+    createdAt: 1_000,
+    occurredAt: 1_000,
+    type: SESSION_RENEWED_EVENT_TYPE,
+    version: "2026-09-29",
+    data: { tenantId: userId, userId, occurredAt: 1_000 },
+    idempotencyKey: `${userId}:session_renewed:1000`,
+  } as Event;
+}
+
+describe("nurturing's sessionRenewed peer subscriber", () => {
+  describe("when auth records a member's renewed session", () => {
+    /** @scenario "A member's renewed session pushes last_active_at to Customer.io" */
+    it("identifies the person in Customer.io with last_active_at", async () => {
+      const { customerIoFetch, deliverFact } = nurturingOverMemoryPostHog();
+
+      await deliverFact(sessionRenewedFact("user-renewing"));
+      await settle();
+
+      const bodies = customerIoFetch.mock.calls.map(([, init]) =>
+        typeof init?.body === "string" ? JSON.parse(init.body) : init?.body,
+      );
+      expect(bodies).toContainEqual({
+        userId: "user-renewing",
+        traits: { last_active_at: expect.any(Number), email: "user-renewing@example.com" },
+      });
     });
   });
 });
@@ -783,7 +823,7 @@ describe("nurturing's usageReportReceived peer subscriber", () => {
       const claim = vi.fn(async () => true);
       const delivery = NurturingDeliveryService.create({
         erasedUsers: MemoryNurturingErasedUserRepository.create(),
-        claims: { claim, release: async () => undefined },
+        claims: { claim, confirm: async () => undefined, release: async () => undefined },
         customerIo: undefined,
         posthog: undefined,
         users: createApiFixture<UserApi>({}),
@@ -1007,6 +1047,73 @@ describe("nurturing's scenarioRunsThresholdReached peer subscriber", () => {
       expect(JSON.stringify(sent).match(/scenario_runs_threshold_reached/g)).toHaveLength(1);
       expect(JSON.stringify(sent)).toContain('"runs":80');
     });
+  });
+});
+
+describe("nurturing's piiChecksMaximumNoticed peer subscriber", () => {
+  /** Data privacy's fact for org-1, as its spend pipeline records it. */
+  const noticedFact = (alert: "warning" | "maximum") =>
+    ({
+      ...userFact(PII_CHECKS_MAXIMUM_NOTICED_EVENT_TYPE),
+      aggregateId: "org-1",
+      tenantId: createTenantId("org-1"),
+      data: {
+        tenantId: "org-1",
+        occurredAt: 1_000,
+        organizationId: "org-1",
+        alert,
+        month: "2026-12",
+        usedNanoUsd: alert === "warning" ? 80_500_000_000 : 100_000_000_000,
+        maximumNanoUsd: 100_000_000_000,
+        charged: true,
+        guardrails: true,
+        resumesAt: Date.UTC(2027, 0, 1),
+      },
+    }) as Event;
+
+  /** @scenario "Nurturing tells the organization's admins about their PII checks maximum" */
+  it("tracks the notice once for the admin in PostHog and Customer.io", async () => {
+    const { posthog, customerIoFetch, deliverFact } = nurturingOverMemoryPostHog(jane());
+
+    await deliverFact(noticedFact("warning"));
+    await deliverFact(noticedFact("warning"));
+    await settle();
+
+    const properties = {
+      organizationId: "org-1",
+      alert: "warning",
+      month: "2026-12",
+      usedUsd: 80.5,
+      maximumUsd: 100,
+      charged: true,
+      guardrails: true,
+      resumesAt: "2027-01-01T00:00:00Z",
+    };
+    expect(posthog.tracked).toEqual([
+      {
+        userId: "user-1",
+        event: "pii_checks_maximum_noticed",
+        properties: { ...properties, $groups: { organization: "org-1" } },
+        uuid: expect.any(String),
+        timestamp: expect.anything(),
+      },
+    ]);
+    const sent = customerIoFetch.mock.calls.map(([, init]) => init?.body);
+    expect(JSON.stringify(sent).match(/pii_checks_maximum_noticed/g)).toHaveLength(1);
+  });
+
+  /** @scenario "The warning and the maximum are told apart" */
+  it("tells the maximum after the warning of the same month", async () => {
+    const { posthog, deliverFact } = nurturingOverMemoryPostHog(jane());
+
+    await deliverFact(noticedFact("warning"));
+    await deliverFact(noticedFact("maximum"));
+    await settle();
+
+    expect(posthog.tracked.map(({ properties }) => properties?.alert)).toEqual([
+      "warning",
+      "maximum",
+    ]);
   });
 });
 

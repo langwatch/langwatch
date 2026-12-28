@@ -93,6 +93,14 @@ Feature: The daily insights run before a wider rollout
       And a query that also uses something no widget may use still gets its card
 
     @unit
+    Scenario: A query refused for something it lacks gets a card that says what to add
+      Given a widget query refused for having no time range, or for a part of a UNION with no limit
+      When the run checks the board
+      Then its card says that the query needs a time range, or that each part of it needs its own row limit
+      And a query that also uses something no widget may use gets a card that says that instead
+      And the card's key is the one it had before, so a card already open is not filed twice
+
+    @unit
     Scenario: A board's only widget that lacks its data gets a card
       Given a board with one widget, on a project whose only new traces are a person's chat with Langy
       And the widget asks for a column that does not exist, shows only a missing attribute, or requires one in its filter
@@ -237,6 +245,7 @@ Feature: The daily insights run before a wider rollout
       Given a run that filed a board problem and then failed or was skipped
       When the member reads how it ended, on the board or in the inbox
       Then it says how many it filed
+      And a skipped run reads "Ended", not that it did not run
 
   Rule: An organisation nobody in has confirmed an address costs no model call
 
@@ -559,7 +568,8 @@ Feature: The daily insights run before a wider rollout
       Given a run that started longer ago than a run may take and recorded no outcome
       When the member reads the board's daily run
       Then the read names the run as lost, with its id and its start, and no run in flight
-      And the last run line reads "Started" with its time, "never finished", and that nothing was filed
+      And the last run line reads "Started" with its time, "never finished", and that the next run tries again
+      And neither that line nor the inbox's notice says what the run filed
 
     @integration
     Scenario: A failed run shows in the Insights inbox
@@ -572,6 +582,12 @@ Feature: The daily insights run before a wider rollout
     Scenario: A failed run's notice goes once a later run succeeds
       Given the inbox shows a notice for a board's failed run
       When a later run on that board files or finds nothing new
+      Then the notice is gone
+
+    @integration
+    Scenario: The Team feed hides the reader's failed run notices
+      Given a member's own feed shows a notice for a board's failed run
+      When they switch the Insights page to Team
       Then the notice is gone
 
     @unit
@@ -647,3 +663,46 @@ Feature: The daily insights run before a wider rollout
       Given a stack that is up with a member and a board
       When the operator task requests one run
       Then the run ends filed or with nothing new, and the test names the outcome and reason when it did not
+
+  # "Nothing was filed" beside new cards in the inbox is untrue, so a run counts its own cards.
+  Rule: A run says how many cards it filed, and claims nothing it does not know
+
+    @unit
+    Scenario: A run that fails part of the way counts the cards it filed
+      Given Langy hands back three findings, and filing the third one fails on the run's last attempt
+      When the run is recorded as failed
+      Then it counts the two cards it filed, though neither can be read back yet
+      And a card it only renewed is not counted
+
+    @unit
+    Scenario: A run that fails before it files anything says nothing was filed
+      Given a run whose every attempt fails before it files a card
+      When the run is recorded as failed
+      Then it counts no card, and the board reads that nothing was filed
+
+    @unit
+    Scenario: A retry counts the cards an earlier attempt filed
+      Given a run whose first attempt filed cards and then died
+      When its retry is refused by its first checks, or its board check cannot make its first reads
+      Then the run is recorded with the cards the first attempt filed, each counted once
+
+    @unit
+    Scenario: A replaced run is recorded with the cards it filed
+      Given a run that filed cards and never recorded an outcome
+      When a newer run replaces it
+      Then the replaced run is recorded as timed out with the cards it filed
+
+    @unit
+    Scenario: A run whose filed cards cannot be read makes no claim about their number
+      Given a run whose stored cards cannot be read as it ends, or as a newer run replaces it
+      When its outcome is recorded
+      Then the outcome marks its count as unknown, and the board's row and the audit line hold no count
+      And neither the board nor the inbox names a number or says that nothing was filed
+      And the outcome's own count is only the cards its last attempt filed
+      And a skipped run reads "Ended", since it may have been refused before it started
+
+    @unit
+    Scenario: An outcome stored before a count could be unknown keeps its count
+      Given a recorded outcome that does not say whether its count is known
+      When it is folded onto the board's row
+      Then the row holds the outcome's count, zero included

@@ -2,7 +2,9 @@ import { ATTR_KEYS } from "@langwatch/span-normalisation";
 
 import type { NormalizedSpan } from "../../trace.spans.ts";
 import type { TraceSummaryData } from "../ingest/trace-projection.ts";
+import { SPAN_MODEL_ATTRIBUTES } from "../span/span-cost-metrics.ts";
 import {
+  extractedAttributeSources,
   extractTraceSpanAttributes,
   RESERVED_CAUSALITY_DEPTH,
 } from "./trace-attribute-extraction.ts";
@@ -31,6 +33,43 @@ export const RESERVED_INPUT_SPAN_START_MS = "langwatch.reserved.input_span_start
 const STAMPED_MODEL_ATTRIBUTE = "metadata.model";
 const STAMPED_MODELS_ATTRIBUTE = "metadata.models";
 const MODEL_METADATA_STAMPED_MARKER = "langwatch.reserved.model_metadata_stamped";
+
+const PROMPT_ID_ATTRIBUTE = "langwatch.prompt.id";
+const PROMPT_IDS_ATTRIBUTE = "langwatch.prompt_ids";
+
+/** The trace attributes the fold itself writes, and the span attributes each is made from. */
+const FOLDED_ATTRIBUTE_SOURCES = new Map<string, readonly string[]>([
+  [PROMPT_IDS_ATTRIBUTE, [PROMPT_ID_ATTRIBUTE]],
+  [STAMPED_MODEL_ATTRIBUTE, SPAN_MODEL_ATTRIBUTES],
+  [STAMPED_MODELS_ATTRIBUTE, SPAN_MODEL_ATTRIBUTES],
+]);
+
+/**
+ * The attributes canonicalisation copies into a trace attribute and leaves on the span or log,
+ * by the harness that sends them. Read for redaction only: extraction never fills from these.
+ */
+const CANONICALISED_ATTRIBUTE_SOURCES = new Map<string, readonly string[]>([
+  [
+    ATTR_KEYS.GEN_AI_CONVERSATION_ID,
+    [
+      ATTR_KEYS.LANGWATCH_SESSION_ID,
+      ATTR_KEYS.OPENINFERENCE_SESSION_ID, // Claude Code
+      "pi.session.id",
+      "gcp.vertex.agent.session_id",
+      "thread.id", // Codex spans
+      "conversation.id", // Codex logs
+    ],
+  ],
+]);
+
+/** Every stored attribute one attribute of the trace summary may have been filled from. */
+export function traceAttributeSources({ attribute }: { attribute: string }): string[] {
+  return [
+    ...extractedAttributeSources({ attribute }),
+    ...(FOLDED_ATTRIBUTE_SOURCES.get(attribute) ?? []),
+    ...(CANONICALISED_ATTRIBUTE_SOURCES.get(attribute) ?? []),
+  ];
+}
 
 /**
  * Extracts per-span attributes and merges them into trace-level attributes,
@@ -121,8 +160,8 @@ function unionPromptIds({
   state: TraceSummaryData;
 }): void {
   // Prompt IDs: union across spans
-  const existingPromptIds = state.attributes["langwatch.prompt_ids"];
-  const newPromptId = spanAttrs["langwatch.prompt.id"];
+  const existingPromptIds = state.attributes[PROMPT_IDS_ATTRIBUTE];
+  const newPromptId = spanAttrs[PROMPT_ID_ATTRIBUTE];
   if (existingPromptIds || newPromptId) {
     const union = [
       ...new Set([
@@ -131,12 +170,12 @@ function unionPromptIds({
       ]),
     ];
     if (union.length > 0) {
-      merged["langwatch.prompt_ids"] = JSON.stringify(union);
+      merged[PROMPT_IDS_ATTRIBUTE] = JSON.stringify(union);
     }
   }
 
   // Remove the per-span key so it doesn't leak into trace-level attributes
-  delete merged["langwatch.prompt.id"];
+  delete merged[PROMPT_ID_ATTRIBUTE];
 }
 
 /**

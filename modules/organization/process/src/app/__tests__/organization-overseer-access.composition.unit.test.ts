@@ -19,6 +19,7 @@ const requestedByAda = {
   requestedBy: "Ada Admin",
   requestedAt: expect.any(Number),
   isStaffTold: true,
+  hasStaffChannel: true,
 };
 const requestedUntold = { ...requestedByAda, isStaffTold: false };
 
@@ -141,12 +142,12 @@ describe("overseer access", () => {
 
   describe("when the installation has no staff Slack", () => {
     /** @scenario "An installation without the staff Slack keeps the request" */
-    it("keeps the request, marked as not told to staff", async () => {
+    it("keeps the request, and says staff cannot be told from here", async () => {
       const { app, stored } = await overseerAccessApplication({ hasStaffSlack: false });
 
       await expect(
         app.requestOverseerAccess({ organizationId: ORGANIZATION_ID }, ADA),
-      ).resolves.toEqual(requestedUntold);
+      ).resolves.toEqual({ ...requestedUntold, hasStaffChannel: false });
 
       await expect(stored()).resolves.toMatchObject([{ reason: null, staffNotifiedAt: null }]);
     });

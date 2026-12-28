@@ -98,6 +98,17 @@ const VISIBLE: Protections = {
   canSeeCapturedOutput: true,
 };
 const INPUT_HIDDEN: Protections = { ...VISIBLE, canSeeCapturedInput: false };
+const withTools = (canSee: boolean): Protections => ({
+  ...VISIBLE,
+  contentCategories: {
+    input: { canSee: true, restrictVisibleTo: null },
+    output: { canSee: true, restrictVisibleTo: null },
+    system: { canSee: true, restrictVisibleTo: null },
+    tools: { canSee, restrictVisibleTo: canSee ? null : "Admins" },
+  },
+});
+const TOOLS_HIDDEN = withTools(false);
+const TOOLS_VISIBLE = withTools(true);
 const INPUTS_QUERY = { projectId: "project_1", evaluationId: "evaluation_1", userId: "user_1" };
 
 function inputsHarness({ protections }: { protections: Protections }) {
@@ -131,6 +142,9 @@ class FakeInputsResolution {
   resolveInputs = vi.fn(
     async (input: { tenantId: string; inputs: Record<string, unknown> }) => input.inputs,
   );
+  resolveInputsForBackgroundJob = vi.fn(
+    async (input: { tenantId: string; inputs: Record<string, unknown> }) => input.inputs,
+  );
 }
 
 class FakeMonitorPerformanceRepository extends MonitorPerformanceRepository {
@@ -140,6 +154,10 @@ class FakeMonitorPerformanceRepository extends MonitorPerformanceRepository {
 
   async findBuckets(): Promise<MonitorPerformanceBucket[]> {
     return this.buckets;
+  }
+
+  async findLastRunRows(): Promise<never[]> {
+    return [];
   }
 
   async findOutcomeRows(): Promise<EvaluatorOutcomeRow[]> {
@@ -152,6 +170,10 @@ class FakeMonitorPerformanceRepository extends MonitorPerformanceRepository {
 
   async findTypeVersionRows() {
     return { rows: [], unreadServers: 0 };
+  }
+
+  async findOnlineRunTallies() {
+    return [];
   }
 
   async findTypeProjectRows(): Promise<EvaluatorProjectUsageRow[]> {
@@ -352,6 +374,38 @@ describe("EvaluationService", () => {
     });
   });
 
+  describe("given a viewer who may read input and output but not tool calls", () => {
+    /** @scenario "A viewer who cannot see tool calls is answered no inputs" */
+    it("answers no inputs without reading or resolving them", async () => {
+      const { evaluation, findInputs, inputResolution } = inputsHarness({
+        protections: TOOLS_HIDDEN,
+      });
+
+      await expect(
+        evaluation.findInputs({
+          ...INPUTS_QUERY,
+          authorization: ownProof({ projectId: "project_1" }),
+        }),
+      ).resolves.toBeNull();
+      expect(findInputs).not.toHaveBeenCalled();
+      expect(inputResolution.resolveInputs).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("given a viewer who may read input, output and tool calls", () => {
+    /** @scenario "A viewer who cannot see tool calls is answered no inputs" */
+    it("answers the resolved inputs", async () => {
+      const { evaluation } = inputsHarness({ protections: TOOLS_VISIBLE });
+
+      await expect(
+        evaluation.findInputs({
+          ...INPUTS_QUERY,
+          authorization: ownProof({ projectId: "project_1" }),
+        }),
+      ).resolves.toEqual({ question: "whole input" });
+    });
+  });
+
   describe("given an aggregate whose drawer is on a member", () => {
     it("narrows the proof to the member for the protections and the read", async () => {
       const { evaluation, findInputs, resolveViewerProtections } = inputsHarness({
@@ -458,7 +512,7 @@ describe("EvaluationService", () => {
       const repository = new FakeRepository();
       await repository.upsert({ data: { ...run, inputs: marker } });
       const inputResolution = new FakeInputsResolution();
-      inputResolution.resolveInputs.mockResolvedValue(resolved);
+      inputResolution.resolveInputsForBackgroundJob.mockResolvedValue(resolved);
       return EvaluationService.create({
         repository,
         execution: new FakeExecution(),

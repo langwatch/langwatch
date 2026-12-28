@@ -34,6 +34,7 @@ import type {
   FullyLoadedOrganization,
   OrganizationAdmission,
   OrganizationFounding,
+  SignUpMembership,
   OrganizationWithMembersAndTheirTeams,
   User,
 } from "@langwatch/organization-contract";
@@ -1502,6 +1503,31 @@ export class PrismaOrganizationMembershipRepository implements OrganizationMembe
         },
       ];
     });
+  }
+
+  /** Asked of Organization, as a membership read bounded only by user spans every tenant. */
+  async findSignUpMemberships(userId: string): Promise<SignUpMembership[]> {
+    const enabled = { userId, disabledAt: null };
+    const organizations = await this.prisma.organization.findMany({
+      where: { members: { some: enabled } },
+      select: {
+        id: true,
+        name: true,
+        signupData: true,
+        primaryIntent: true,
+        members: { where: enabled, select: { role: true } },
+      },
+      orderBy: { createdAt: "asc" },
+    });
+    return organizations.flatMap(({ id, name, signupData, primaryIntent, members }) =>
+      members.map(({ role }) => ({
+        organizationId: id,
+        organizationName: name,
+        role,
+        signUpData: signupData,
+        primaryIntent,
+      })),
+    );
   }
 
   async findRepresentatives(

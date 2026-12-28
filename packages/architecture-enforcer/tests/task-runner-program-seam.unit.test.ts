@@ -17,11 +17,11 @@ const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", ".."
 const INSTALLED_MODULES = join(REPO_ROOT, "apps", "tasks", "src", "process-modules.generated.ts");
 
 /**
- * Measured at 73 when the runner started booting the installed list in the tasks role (the
- * runner's own sources and tests included). A ceiling, not a target. Lower it when earned;
- * never raise it without saying why.
+ * The runner's own sources and tests included. A ceiling, not a target: lower it when earned, never
+ * raise it without saying why. It was 100 until the task that moves an organization to another
+ * ClickHouse server, which adds four files: the task, its arguments, its ledger and its test.
  */
-const CEILING = 100;
+const CEILING = 110;
 
 const workspaceSource = (files: ReadonlySet<string>) =>
   new Set([...files].filter((file) => !file.includes(`${sep}node_modules${sep}`)));

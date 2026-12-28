@@ -166,6 +166,8 @@ export function handleSearchResultSelect({
       id: result.id,
       type: "entity",
       label: result.label,
+      // A prompt's version moves on after it is opened, so Recent names only the kind.
+      description: result.type === "prompt" ? "Prompt" : result.description,
       path: result.path,
       iconName: result.type,
       projectSlug,

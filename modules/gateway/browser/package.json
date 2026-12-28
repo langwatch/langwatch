@@ -36,6 +36,7 @@
     "@langwatch/handled-error": "workspace:*",
     "@langwatch/instant-eval-client": "workspace:*",
     "@langwatch/model-provider-contract": "workspace:*",
+    "@langwatch/monitor-client": "workspace:*",
     "@langwatch/onboarding-client": "workspace:*",
     "@langwatch/onboarding-contract": "workspace:*",
     "@langwatch/project-contract": "workspace:*",

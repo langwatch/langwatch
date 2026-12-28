@@ -1,7 +1,9 @@
 import type { AuthzApi } from "@langwatch/authz-contract";
 import {
   EVALUATION_MONITOR_ERROR_RATE_EXCEEDED_EVENT_TYPE,
+  EVALUATION_MONITOR_QUERY_REFUSED_EVENT_TYPE,
   type EvaluationMonitorErrorRateExceededEventData,
+  type EvaluationMonitorQueryRefusedEventData,
 } from "@langwatch/evaluation-contract";
 /**
  * @vitest-environment node
@@ -20,10 +22,12 @@ import {
   createMonitorTestApp,
   createMonitorTestRepositories,
   FakeMonitorEvaluators,
+  FakeRecoverySwitch,
 } from "../../app/__tests__/monitor.fixture.ts";
 import { MemoryMonitorRepository } from "../../repositories/memory/memory.monitor.repository.ts";
 
 const LANE = "monitor_auto_pause.monitorErrorRateExceeded";
+const REFUSED_LANE = "monitor_auto_pause.monitorQueryRefused";
 const REVISION = new Date("2026-10-25T09:00:00.000Z");
 
 const FACT: EvaluationMonitorErrorRateExceededEventData = {
@@ -36,6 +40,16 @@ const FACT: EvaluationMonitorErrorRateExceededEventData = {
   runs: 120,
   errors: 114,
   topError: "Evaluator timed out",
+};
+
+const REFUSED: EvaluationMonitorQueryRefusedEventData = {
+  tenantId: "project-1",
+  projectId: "project-1",
+  monitorId: "monitor-1",
+  monitorRevision: REVISION.getTime(),
+  occurredAt: REVISION.getTime() + 16 * 60_000,
+  gates: ["output"],
+  stoppedAt: REVISION.getTime() + 14 * 60_000,
 };
 
 function monitorRow(overrides: Partial<MonitorWithEvaluator> = {}): MonitorWithEvaluator {
@@ -86,7 +100,8 @@ function profile(input: {
 function factEvent({
   id = "event-1",
   topError = FACT.topError,
-}: { id?: string; topError?: string | null } = {}): Event {
+  topCause,
+}: { id?: string; topError?: string | null; topCause?: string } = {}): Event {
   return {
     id,
     aggregateId: `monitor:${FACT.monitorId}:${FACT.monitorRevision}`,
@@ -96,7 +111,21 @@ function factEvent({
     occurredAt: FACT.occurredAt,
     type: EVALUATION_MONITOR_ERROR_RATE_EXCEEDED_EVENT_TYPE,
     version: "2026-09-30",
-    data: { ...FACT, topError },
+    data: { ...FACT, topError, ...(topCause === undefined ? {} : { topCause }) },
+  };
+}
+
+function refusedEvent(id = "event-1"): Event {
+  return {
+    id,
+    aggregateId: `monitor:${REFUSED.monitorId}:${REFUSED.monitorRevision}`,
+    aggregateType: "evaluation_lifecycle",
+    tenantId: createTenantId(REFUSED.tenantId),
+    createdAt: REFUSED.occurredAt,
+    occurredAt: REFUSED.occurredAt,
+    type: EVALUATION_MONITOR_QUERY_REFUSED_EVENT_TYPE,
+    version: "2026-09-30",
+    data: REFUSED,
   };
 }
 
@@ -104,13 +133,24 @@ function factEvent({
 type Personal = { ownerUserId: string | null };
 
 function autoPauseLane({
+  lane = LANE,
   seed = [monitorRow()],
   failSends = false,
   personal,
-}: { seed?: MonitorWithEvaluator[]; failSends?: boolean; personal?: Personal } = {}) {
+  hasEditor = false,
+}: {
+  lane?: string;
+  seed?: MonitorWithEvaluator[];
+  failSends?: boolean;
+  personal?: Personal;
+  hasEditor?: boolean;
+} = {}) {
+  const recoverySwitch = new FakeRecoverySwitch();
+  recoverySwitch.onlineEvaluationsEditor = hasEditor;
   const repository = MemoryMonitorRepository.create({ seed });
   const sent: SendEmailCommand[] = [];
   const app = createMonitorTestApp({
+    recoverySwitch,
     repositories: createMonitorTestRepositories(repository),
     evaluators: new FakeMonitorEvaluators(["evaluator-1"]),
     permissions: createApiFixture<AuthzApi>({
@@ -150,7 +190,7 @@ function autoPauseLane({
     registerEventSubscriber: (subscriber) => void lanes.set(subscriber.name, subscriber),
   });
   for (const projection of pipeline.globalProjections ?? []) projection.register(registry);
-  const definition = lanes.get(LANE);
+  const definition = lanes.get(lane);
   if (!definition) throw new Error("no auto-pause lane mounted");
   return { app, definition, repository, sent };
 }
@@ -172,6 +212,31 @@ describe("monitor's auto-pause peer lane", () => {
       expect(monitor?.autoPausedReason).toBe(
         "95% of evaluations failed in the last hour (114 of 120). Most common error: Evaluator timed out",
       );
+    });
+  });
+
+  describe("when evaluation reports the cause of the most common error", () => {
+    /** @scenario "The cause of a pause is stored beside its reason" */
+    it("stores the cause, and clears it once the monitor is turned back on", async () => {
+      const { app, definition, repository } = autoPauseLane();
+      const key = { id: "monitor-1", projectId: "project-1" };
+
+      await definition.handle(factEvent({ topCause: "evaluator_timeout" }), CONTEXT);
+      expect((await repository.findById(key))?.autoPausedCause).toBe("evaluator_timeout");
+
+      await app.toggle({ ...key, enabled: true });
+      expect((await repository.findById(key))?.autoPausedCause ?? null).toBeNull();
+    });
+
+    /** @scenario "The cause of a pause is stored beside its reason" */
+    it("stores none for a fact from a release that names no cause", async () => {
+      const { definition, repository } = autoPauseLane();
+
+      await definition.handle(factEvent(), CONTEXT);
+
+      const monitor = await repository.findById({ id: "monitor-1", projectId: "project-1" });
+      expect(monitor?.enabled).toBe(false);
+      expect(monitor?.autoPausedCause ?? null).toBeNull();
     });
   });
 
@@ -262,6 +327,24 @@ describe("monitor's auto-pause peer lane", () => {
       expect(deduplication.makeId(factEvent())).toBe(
         deduplication.makeId(factEvent({ id: "redelivered" })),
       );
+    });
+  });
+
+  describe("when the monitor has a query", () => {
+    /** @scenario "The email about an evaluation with a query opens a page the project has" */
+    it.each([
+      [true, "/support-agent/online-evaluations/monitor-1"],
+      [
+        false,
+        "/support-agent/online-evaluations?drawer.open=onlineEvaluation&amp;drawer.monitorId=monitor-1",
+      ],
+    ])("links the page the project has with the editor on: %s", async (hasEditor, path) => {
+      const seed = [monitorRow({ query: "SELECT TraceId FROM traces" })];
+      const { definition, sent } = autoPauseLane({ seed, hasEditor });
+
+      await definition.handle(factEvent(), CONTEXT);
+
+      expect(sent[0]?.html).toContain(`https://app.langwatch.test${path}"`);
     });
   });
 
@@ -363,6 +446,57 @@ describe("monitor's auto-pause peer lane", () => {
       expect(monitor?.enabled).toBe(false);
       expect(monitor?.autoPausedAt ?? null).toBeNull();
     });
+  });
+});
+
+describe("monitor's refused-query peer lane", () => {
+  const key = { id: "monitor-1", projectId: "project-1" };
+
+  /** @scenario "A monitor whose query is refused is paused from when it stopped judging" */
+  it("pauses it from when it stopped, says why, and a save turns it back on", async () => {
+    const { app, definition, repository } = autoPauseLane({ lane: REFUSED_LANE });
+
+    await definition.handle(refusedEvent(), CONTEXT);
+
+    expect(await repository.findById(key)).toMatchObject({
+      enabled: false,
+      autoPausedAt: new Date(REFUSED.stoppedAt),
+      autoPausedCause: "monitor_query_refused",
+      autoPausedReason:
+        "This online evaluation reads trace output, which your privacy settings hide from online evaluations.",
+    });
+
+    await app.update(editorSave());
+    expect((await repository.findById(key))?.enabled).toBe(true);
+  });
+
+  /** @scenario "A refusal of an older revision of the monitor is ignored" */
+  it("leaves a monitor saved since on, with no email", async () => {
+    const { definition, repository, sent } = autoPauseLane({
+      lane: REFUSED_LANE,
+      seed: [monitorRow({ updatedAt: new Date(REVISION.getTime() + 5_000) })],
+    });
+
+    await definition.handle(refusedEvent(), CONTEXT);
+
+    expect((await repository.findById(key))?.enabled).toBe(true);
+    expect(sent).toEqual([]);
+  });
+
+  /** @scenario "The admins are emailed once about a refused query" */
+  it("emails each active admin once: what is hidden, since when, and what to do", async () => {
+    const { definition, sent } = autoPauseLane({ lane: REFUSED_LANE });
+
+    await definition.handle(refusedEvent(), CONTEXT);
+    await definition.handle(refusedEvent("redelivered"), CONTEXT);
+
+    expect(sent.map(({ to }) => to)).toEqual(["ada@acme.example", "grace@acme.example"]);
+    expect(sent[0]?.subject).toBe("Online evaluation paused: Answer relevancy");
+    expect(sent[0]?.html).toContain("reads trace output, which your privacy settings hide");
+    expect(sent[0]?.html).toContain(
+      "Traces from around 25 October 2026 at 09:14 UTC on were not judged",
+    );
+    expect(sent[0]?.html).toContain("switch the online evaluation back on");
   });
 });
 
