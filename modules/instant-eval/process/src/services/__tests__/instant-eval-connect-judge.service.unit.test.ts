@@ -91,6 +91,7 @@ describe("the Connect judge", () => {
     const result = await judge.classify(REQUEST);
 
     expect(result.isTextTruncated).toBe(true);
+    expect(result.verdicts).toEqual(ANSWER.verdicts);
     expect(result).not.toHaveProperty("textFitting");
   });
 
