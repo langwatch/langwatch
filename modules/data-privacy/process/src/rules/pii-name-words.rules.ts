@@ -71,8 +71,11 @@ const ELIDED = /^(?:d|l|dell|all|nell|dall|o)['’](.+)$/u;
 const BEYOND_ASCII = /[^\p{ASCII}]/u;
 
 /** The facts of a word in small letters, by itself, without its 's or l', or without its ending. */
-export function nameFactsOf(word: string): NameFacts {
+export function nameFactsOf(written: string): NameFacts {
   const { facts } = lists();
+  const word = written.replaceAll("’", "'");
+  const owner = facts.get(POSSESSIVE.exec(word)?.[1] ?? "");
+  if (owner && isClearName(owner)) return owner;
   const bare = POSSESSIVE.exec(word)?.[1] ?? ELIDED.exec(word)?.[1] ?? word;
   return facts.get(word) ?? facts.get(bare) ?? inflectedFactsOf(word);
 }

@@ -51,7 +51,7 @@ describe("given a text checked for names and places in this process", () => {
     expect(hidden("my name is priya nair, can you change my delivery address?")).toBe(
       "my name is [PERSON], can you change my delivery address?",
     );
-    expect(hidden("my name is john smith")).toBe("my name is john smith");
+    expect(hidden("my name is john smith")).toBe("my name is [PERSON]");
   });
 
   /** @scenario "A name ends where its sentence ends" */

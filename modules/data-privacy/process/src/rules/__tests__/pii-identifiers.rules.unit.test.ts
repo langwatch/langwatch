@@ -56,6 +56,18 @@ describe("given the identifiers a trace holds", () => {
     expect(changed).toEqual([]);
   });
 
+  /** @scenario "A field for the name of a thing keeps its value" */
+  it.each([
+    '{"model":"Claude Sonnet 4.5"}',
+    '{"gen_ai.request.model":"Claude Opus 4.5","temperature":1}',
+    String.raw`{"arguments":"{\"model_name\":\"Claude Sonnet 4.5\"}"}`,
+    '{"tool":"Jenkins"}',
+    '{"company_name":"April Systems"}',
+    '{"file_name":"April"}',
+  ])("leaves the value of %s", (text) => {
+    expect(foundIn(text)).toEqual([]);
+  });
+
   /** @scenario "Identifiers are kept" */
   it("leaves the name of a tool in JSON written over several lines", () => {
     const tool = { type: "function", function: { name: "jasmine" } };

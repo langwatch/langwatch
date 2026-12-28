@@ -30,6 +30,7 @@ import {
   windowEndOf,
 } from "./pii-analysis.rules.ts";
 import { readEscapedCharacters } from "./pii-escaped-letters.rules.ts";
+import { namesOfAttribute } from "./pii-keyed-names.rules.ts";
 import { type LocalName, localNamesIn, withoutOverlaps } from "./pii-local-names.rules.ts";
 import { maskRanges } from "./pii-redaction-split.rules.ts";
 
@@ -103,7 +104,7 @@ export async function locallyMaskedText({
   const text = hasNativeFloor ? item.text : await withFloor({ item, isPolicyUnread });
   const cleared = maskedText({
     item: { ...item, text },
-    findings: await likelyFindingsIn({ text, scope, segmenter }),
+    findings: await likelyFindingsIn({ item: { ...item, text }, scope, segmenter }),
     entities: presidioEntitiesFor(scope.level, scope.entities),
     exceptions: scope.exceptions,
     // A custom rule finds only what it lists; no entry there stands for a number found by its name.
@@ -114,19 +115,23 @@ export async function locallyMaskedText({
 }
 
 async function likelyFindingsIn({
-  text,
+  item: { text, attributeName = "" },
   scope,
   segmenter,
 }: {
-  text: string;
+  item: CheckedText;
   scope: LocalCheckScope;
   segmenter: Intl.Segmenter;
 }): Promise<PresidioFinding[]> {
   if (!asksForNames(scope) || FIXED_WORDS.has(text)) return [];
   const entities = presidioEntitiesFor(scope.level, scope.entities);
-  return (await namesInTurns({ text, segmenter })).filter(({ entity_type }) =>
-    entities.includes(entity_type),
-  );
+  const whole = namesOfAttribute({ text, attributeName }).map((range) => ({
+    ...range,
+    entity_type: "PERSON",
+    score: 1,
+  }));
+  const findings = whole.length > 0 ? whole : await namesInTurns({ text, segmenter });
+  return findings.filter(({ entity_type }) => entities.includes(entity_type));
 }
 
 /** Characters read for names before the event loop gets a turn. */

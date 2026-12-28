@@ -1,18 +1,22 @@
-import { isNamePair } from "./pii-name-code.rules.ts";
 /**
  * The names and places of a whole text, found in this process with word lists and a table of
  * weights, no model and no service.
  * Spec: modules/data-privacy/specs/pii-local-names.feature
  */
+import { overlappingIn } from "./covering-ranges.rules.ts";
+import { fullNamesIn } from "./pii-full-names.rules.ts";
+import { isInValueOf } from "./pii-identifiers.rules.ts";
+import { keyedNamesIn } from "./pii-keyed-names.rules.ts";
+import { isInCode, isNamePair } from "./pii-name-code.rules.ts";
 import {
   HYPHENATED_JOINING_WORDS,
   JOINING_WORDS,
   STREET_ENDINGS,
 } from "./pii-name-cue-words.rules.ts";
-import { nameEvidenceIn, type WordEvidence } from "./pii-name-evidence.rules.ts";
-import { jsonKeysOf } from "./pii-name-json-keys.rules.ts";
+import { isIntroduced, nameEvidenceIn, type WordEvidence } from "./pii-name-evidence.rules.ts";
+import { type JsonPlace, jsonKeysOf } from "./pii-name-json-keys.rules.ts";
 import type { TextRange } from "./pii-name-rule.rules.ts";
-import { isSentenceEnd } from "./pii-name-tokens.rules.ts";
+import { isSentenceEnd, type NameToken, nameTokensOf } from "./pii-name-tokens.rules.ts";
 import { NAME_WEIGHTS } from "./pii-name-weights.generated.ts";
 import { uncasedNamesIn } from "./pii-uncased-names.rules.ts";
 import { chineseNamesIn } from "./pii-unspaced-names.rules.ts";
@@ -43,6 +47,13 @@ const JOINS = new RegExp(
   `^(?: |-|\\. ?|['’]| - | (?:${JOINING_WORDS.join("|")}) |-(?:${HYPHENATED_JOINING_WORDS.join("|")})-)$`,
 );
 
+/** Of those, what stands between a person and where they are: "Julia Brandt in Rotterdam". */
+const BETWEEN_TWO =
+  /^ (?:in|on|upon|of|of the|a|am|an der|op|op den|aan de|aan den|sur|sous|en|y|e|i) $/;
+
+/** A small word that joins two parts of a surname: "Juan de la Cruz". */
+const PARTICLE_GAP = /^ \p{L}/u;
+
 /** How ordinary a word is from which a list that holds it is not enough: "Nice", "Will". */
 const EVERYDAY = 2;
 
@@ -69,7 +80,8 @@ export function localNamesIn({
   /** Splits Chinese into words, which has no spaces. */
   segmenter: Intl.Segmenter;
 }): LocalName[] {
-  const words = nameEvidenceIn(text);
+  const tokens = nameTokensOf(text);
+  const words = nameEvidenceIn({ text, tokens });
   const scores = words.map(({ token, evidence }) => {
     const score = scoreOf(evidence);
     const isTitled = token.cue === "title" || evidence.includes(`cue ${token.kind} title`);
@@ -88,7 +100,51 @@ export function localNamesIn({
   const others = [...uncasedNamesIn(text), ...chinese]
     .toSorted((a, b) => a.start - b.start)
     .filter(({ start }) => !keyAt(start).isKey);
-  return withoutOverlaps([...names, ...others].toSorted((a, b) => a.start - b.start));
+  const keyed = keyedNamesIn(text).map((range) => ({
+    ...range,
+    entity: "PERSON" as const,
+    isSure: true,
+  }));
+  const isInKeyed = overlappingIn(keyed);
+  const read = [...names, ...others, ...wholeNamesIn({ text, tokens })];
+  const kept = read.filter((name) => isInKeyed(name).length === 0);
+  return withoutOverlaps([...kept, ...keyed].toSorted((a, b) => a.start - b.start));
+}
+
+/** The names whose form gives them away, without those in a key or in code. */
+function wholeNamesIn({
+  text,
+  tokens,
+}: {
+  text: string;
+  tokens: readonly NameToken[];
+}): LocalName[] {
+  const keyAt = jsonKeysOf(text);
+  const rows = fullNamesIn({ tokens, isIntroduced: (at) => isIntroduced({ tokens, at }) });
+  return rows.flatMap(({ first, last }) => {
+    const { start = 0 } = tokens[first] ?? {};
+    const { end = start } = tokens[last] ?? {};
+    if (isKeyOrTool({ text, place: keyAt(start), start })) return [];
+    // The "j" of "j.k. rowan" is no name in code.
+    const isInitial = tokens[first]?.word.length === 1;
+    const ends = isInitial ? [last] : [first, last];
+    if (ends.some((at) => isInCode({ text, tokens, at }))) return [];
+    return [{ start, end, entity: "PERSON" as const, isSure: true }];
+  });
+}
+
+/** Whether a place is inside a JSON key, or in the value of one that names a model or a tool. */
+function isKeyOrTool({
+  text,
+  place: { isKey, keyEnd, isIdentifier, isProduct },
+  start,
+}: {
+  text: string;
+  place: JsonPlace;
+  start: number;
+}): boolean {
+  if (isKey) return true;
+  return (isIdentifier || isProduct) && isInValueOf({ text, keyEnd, start });
 }
 
 /** Names in order, with two that share a character as one: the house number of two streets. */
@@ -98,7 +154,8 @@ export function withoutOverlaps(names: readonly LocalName[]): LocalName[] {
     const last = apart.at(-1);
     if (last && name.start < last.end) {
       const end = Math.max(last.end, name.end);
-      apart[apart.length - 1] = { ...last, end, isSure: last.isSure || name.isSure };
+      const entity = name.entity === "PERSON" ? name.entity : last.entity;
+      apart[apart.length - 1] = { ...last, entity, end, isSure: last.isSure || name.isSure };
     } else apart.push(name);
   }
   return apart;
@@ -248,26 +305,55 @@ function joinedNames({
     const score = scores[at]?.value ?? 0;
     const say = sayOf({ word, score });
     const last = names.at(-1);
-    const isBeside = lastAt === at - 1;
-    const gap = isBeside ? gapAfter({ text, words, at: at - 1 }) : text.slice(last?.end, start);
-    const isJoined = JOINS.test(gap) && (isBeside || last?.entity === entity);
-    const pair = pairOf({ left: isJoined && isBeside ? words[at - 1] : undefined, right: word });
+    const left = lastAt === at - 1 ? words[at - 1] : undefined;
+    const gap = left ? gapAfter({ text, words, at: at - 1 }) : text.slice(last?.end, start);
+    const isJoined = isOneName({ gap, isBeside: !!left, isSameKind: last?.entity === entity });
+    const pair = pairOf({ left: isJoined ? left : undefined, right: word });
     const name = {
       entity,
       start,
       end,
       isSure: pair.isFullName || isSureOf({ word, entity, score }),
     };
-    if (last && isJoined) {
-      names[names.length - 1] = withWord({ last, name, pair, isSurer: say > surest });
-      surest = Math.max(surest, say);
-    } else {
-      names.push(name);
-      surest = say;
-    }
+    const joining = isJoined ? { isPerson: pair.isPerson, gap, isSurer: say > surest } : undefined;
+    addName({ names, name, joining });
+    surest = Math.max(isJoined ? surest : 0, say);
     lastAt = at;
   }
   return names;
+}
+
+/** Adds a word as a name of its own, or as one more word of the last name. */
+function addName({
+  names,
+  name,
+  joining,
+}: {
+  names: LocalName[];
+  name: LocalName;
+  joining: Readonly<{ isPerson: boolean; gap: string; isSurer: boolean }> | undefined;
+}): void {
+  const last = joining && names.pop();
+  if (!last) {
+    names.push(name);
+    return;
+  }
+  const isPerson = joining.isPerson || (last.entity === "PERSON" && PARTICLE_GAP.test(joining.gap));
+  names.push(withWord({ last, name, isPerson, isSurer: joining.isSurer }));
+}
+
+/** Whether what stands between two found words joins them: "de" does, "in" only for one kind. */
+function isOneName({
+  gap,
+  isBeside,
+  isSameKind,
+}: {
+  gap: string;
+  isBeside: boolean;
+  isSameKind: boolean;
+}): boolean {
+  if (!JOINS.test(gap)) return false;
+  return isSameKind || (isBeside && !BETWEEN_TWO.test(gap));
 }
 
 /** How much a word says of what its name is: an initial, less than the word it belongs to. */
@@ -279,19 +365,19 @@ function sayOf({ word, score }: { word: WordEvidence; score: number }): number {
 function withWord({
   last,
   name,
-  pair,
+  isPerson,
   isSurer,
 }: {
   last: LocalName;
   name: LocalName;
-  pair: Pair;
+  isPerson: boolean;
   isSurer: boolean;
 }): LocalName {
   const entity = isSurer ? name.entity : last.entity;
   return {
     start: last.start,
     end: name.end,
-    entity: pair.isPerson ? "PERSON" : entity,
+    entity: isPerson ? "PERSON" : entity,
     isSure: last.isSure || name.isSure,
   };
 }

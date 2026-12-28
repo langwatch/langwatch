@@ -77,6 +77,34 @@ describe("given a text checked in this process", () => {
     expect(await masked(text, { entities: ["CREDIT_CARD"] })).toBe(text);
   });
 
+  /** @scenario "A person and a place beside each other are two findings" */
+  it.each([
+    ["Julia Brandt in Hamburg", "[PERSON] in Hamburg"],
+    ["Julia Brandt from Hamburg", "[PERSON] from Hamburg"],
+    ["Marie Dupont à Lyon", "[PERSON] à Lyon"],
+    ["Marco Rossi e Milano", "[PERSON] e Milano"],
+  ])("masks the whole name in %s under a rule with only people", async (text, expected) => {
+    expect(await masked(text, { entities: ["PERSON"] })).toBe(expected);
+  });
+
+  /** @scenario "The value of a field for a person's name is hidden, whatever the word" */
+  it("masks the value of a name field and of an attribute with such a name", async () => {
+    const text = '{"firstName":"April","lastName":"O\'Neill","month":"April"}';
+    const item = { text: "Grace", isNameExempt: false, attributeName: "customer.first_name" };
+
+    const cleared = await locallyMaskedText({
+      item,
+      scope: { level: "STRICT", entities: ["PERSON"] },
+      hasNativeFloor: true,
+      segmenter: new Intl.Segmenter("zh", { granularity: "word" }),
+    });
+
+    expect(await masked(text)).toBe(
+      '{"firstName":"[PERSON]","lastName":"[PERSON]","month":"April"}',
+    );
+    expect(cleared).toBe("[PERSON]");
+  });
+
   /** @scenario "The check in the process keeps what is not a name or must not be hidden" */
   it("keeps people under a custom rule with only places", async () => {
     const text = "my name is Julia Brandt and I live in Rotterdam";

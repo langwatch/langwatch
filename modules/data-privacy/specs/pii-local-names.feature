@@ -19,7 +19,41 @@ Feature: Finding names and places inside the process
     Given the text "my name is" followed by a name in small letters whose words are rarely anything else
     When the process looks for names and places
     Then the name is found
-    And many other names in small letters are missed
+    And so is a first name with a surname after it, though both are ordinary words too, such as "will young"
+    And a name in small letters with no such words before it can be missed
+
+  @unit
+  Scenario: A surname with an apostrophe is found whole
+    Given "Kevin O'Neill" or "Mrs D'Amico", with a straight or a curly apostrophe
+    When the process looks for names and places
+    Then the whole name is found, in capitals too
+    And short forms such as "don't" and "l'équipe" stay
+
+  @unit
+  Scenario: A name is found by its form
+    Given a full name with an initial, a hyphen, small words such as "van der" or "de la", two surnames, or the surname first
+    Or a surname after a title
+    When the process looks for names and places
+    Then the whole name is one finding, a person
+    And a place of several words is no person
+
+  @unit
+  Scenario: A person and a place beside each other are two findings
+    Given a full name and a city with "in", "from", "at" or "and" between them, in several languages
+    When a rule that hides only people checks the text
+    Then the whole name is hidden and the city stays
+
+  @unit
+  Scenario: The value of a field for a person's name is hidden, whatever the word
+    Given a first name, last name, full name or surname field, in camel case, snake case or another language
+    When its value is an ordinary word that is a name too, such as "April", "Mark" or "Grace"
+    Then the whole value is hidden, in JSON, in JSON inside a string, in XML, on a line and as an attribute
+
+  @unit
+  Scenario: A field for the name of a thing keeps its value
+    Given a field for the name of a product, a company, a file or a model, an empty name field or a list of columns
+    When the process looks for names and places
+    Then nothing is found under it, such as "Claude Sonnet 4.5" under "model"
 
   @unit
   Scenario: Ordinary words with a capital stay readable
@@ -73,9 +107,9 @@ Feature: Finding names and places inside the process
 
   @unit
   Scenario: Fields that are no personal number stay readable
-    Given counts, amounts, times, token counts, model ids, and trace, span, request, thread and user ids
+    Given counts, amounts of money, dates, times, token counts, model ids, and trace, span, request, thread and user ids
     When they stand after their field name
-    Then none is hidden
+    Then none is hidden, nor is an id after a number field that is empty
     And the name of a trace's customer id, in its metadata or as an attribute of its own, hides no value, since traces are grouped by it
 
   # The essential patterns read an IBAN only without spaces, and a citizen number only with dots.

@@ -3,7 +3,7 @@
  * beside it and where it stands. Each piece of evidence is a key of the weight table.
  * Spec: modules/data-privacy/specs/pii-local-names.feature
  */
-import { isInIdentifier, isWholeValue } from "./pii-identifiers.rules.ts";
+import { isInIdentifier, isInValueOf, isWholeValue } from "./pii-identifiers.rules.ts";
 import { EVERYDAY, isFullName, isInCode } from "./pii-name-code.rules.ts";
 import {
   BE_WORDS,
@@ -13,13 +13,8 @@ import {
   PLACE_KEY_WORDS,
   SELF_WORDS,
 } from "./pii-name-cue-words.rules.ts";
-import { jsonKeysOf } from "./pii-name-json-keys.rules.ts";
-import {
-  isSentenceEnd,
-  isShortSurname,
-  type NameToken,
-  nameTokensOf,
-} from "./pii-name-tokens.rules.ts";
+import { type JsonPlace, jsonKeysOf } from "./pii-name-json-keys.rules.ts";
+import { isSentenceEnd, isShortSurname, type NameToken } from "./pii-name-tokens.rules.ts";
 import { isPlacePhrase, startsPlacePhrase } from "./pii-name-words.rules.ts";
 
 /** A word and its evidence; none for a word that cannot be a name where it stands. */
@@ -34,6 +29,8 @@ const CUE_GAP = /^[ :"\\'“„«,.\n*-]{0,6}$/;
 const RUN_GAP = /^(?: |-|\. ?)$/;
 const NEIGHBOUR_GAP = /^(?:[ \u00a0]|-|\. ?|, )$/;
 const CONTRACTION = new RegExp(`^(?:${CONTRACTED_WORDS.join("|")})['’]`);
+/** "O'Neill" and "D'ANGELO" are names; "DON'T" and "WE'RE" end in what a contraction ends in. */
+const CAPITAL_AFTER = /^\p{L}+['’]\p{Lu}[\p{L}\p{M}]{2,}(?:['’][sS])?$/u;
 const BE = new RegExp(`^(?:${BE_WORDS.join("|")})$`);
 const SELF = new RegExp(`^(?:${SELF_WORDS.join("|")})$`);
 
@@ -65,8 +62,13 @@ type Reading = Readonly<{
 }>;
 
 /** Every word of the text that could be a name or a place, with its evidence. */
-export function nameEvidenceIn(text: string): WordEvidence[] {
-  const tokens = nameTokensOf(text);
+export function nameEvidenceIn({
+  text,
+  tokens,
+}: {
+  text: string;
+  tokens: readonly NameToken[];
+}): WordEvidence[] {
   const small = new Set(tokens.filter(({ shape }) => shape === "small").map(({ lower }) => lower));
   const reading = { text, tokens, small, runs: runsOf(tokens), phrases: phrasesOf(tokens) };
   const keyAt = jsonKeysOf(text);
@@ -79,7 +81,7 @@ export function nameEvidenceIn(text: string): WordEvidence[] {
     else smallCue = "no name";
     const canBeName = token.shape === "small" ? smallCue !== "no name" : isWrittenAsName(token);
     if (place.isKey || !canBeName || isInCode({ text, tokens, at })) return;
-    const isIdentifier = isPartOfIdentifier({ text, token, isIdentifierValue: place.isIdentifier });
+    const isIdentifier = isPartOfIdentifier({ text, token, place });
     if (isIdentifier && !isFullName({ tokens, at })) return;
     const runCue = smallCue === "no name" ? runCueOf({ reading, at }) : smallCue;
     if (isKnownOtherwise({ reading, at, runCue })) return;
@@ -91,21 +93,22 @@ export function nameEvidenceIn(text: string): WordEvidence[] {
 function isPartOfIdentifier({
   text,
   token: { start, end, shape },
-  isIdentifierValue,
+  place,
 }: {
   text: string;
   token: NameToken;
-  /** Whether the JSON key before the word says its value is an identifier. */
-  isIdentifierValue: boolean;
+  /** What the JSON key before the word says its value is. */
+  place: JsonPlace;
 }): boolean {
   const isSmall = shape === "small";
-  if (isSmall && isIdentifierValue && isWholeValue({ text, start, end })) return true;
+  if (place.isProduct && isInValueOf({ text, keyEnd: place.keyEnd, start })) return true;
+  if (isSmall && place.isIdentifier && isWholeValue({ text, start, end })) return true;
   return isInIdentifier({ text, start, end, isSmall });
 }
 
-function isWrittenAsName({ shape, lower }: NameToken): boolean {
+function isWrittenAsName({ shape, word, lower }: NameToken): boolean {
   if (["number", "inner-capital", "uncased"].includes(shape)) return false;
-  return !CONTRACTION.test(lower);
+  return CAPITAL_AFTER.test(word) || !CONTRACTION.test(lower);
 }
 
 /**
@@ -193,6 +196,20 @@ function saysWhoBefore({ tokens, at }: { tokens: readonly NameToken[]; at: numbe
   const before = tokens[at - 1]?.lower ?? "";
   if (/^it['’]s$/.test(before)) return true;
   return BE.test(before) && SELF.test(tokens[at - 2]?.lower ?? "");
+}
+
+/** "my name is", "this is": whether the words before `at` say that a name follows. */
+export function isIntroduced({
+  tokens,
+  at,
+}: {
+  tokens: readonly NameToken[];
+  at: number;
+}): boolean {
+  if (!CUE_GAP.test(tokens[at]?.gap ?? "")) return false;
+  const { nearest, second } = cuesBefore({ tokens, at });
+  if (nearest === "named" || second === "named") return true;
+  return tokens[at]?.facts.ordinary === 0 && saysWhoBefore({ tokens, at });
 }
 
 type SmallWordCue = CueKind | "no name";

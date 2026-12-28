@@ -17,6 +17,10 @@ const WINDOWS_PATH = /\b[A-Za-z]:\\[^\s"]{0,64}$/;
 const IDENTIFIER_KEY =
   /["_. -](?:model|engine|provider|tool|function|method|type|kind|id|service|package|library|framework|class|format|version|deployment|status)(?:[_ -]?(?:name|id))?\\*"/;
 
+/** A key whose value is a model, a tool, a file or a company: "Claude Sonnet 4.5", "Jenkins". */
+const PRODUCT_KEY =
+  /["_. -](?:(?:model|engine|tool|function|package|library|framework)(?:[_ -]?(?:name|id))?|(?:product|company|organi[sz]ation|brand|project|repo(?:sitory)?|file|app)[_ -]?name)\\*"/;
+
 const NAME_KEY = /^\\*"name\\*"/;
 
 /** What stands before the "name" key of a tool: `"function":{` or `"type":"function",`. */
@@ -54,8 +58,30 @@ export function isInIdentifier({
 
 /** Whether a JSON key says its value is an identifier; `before` is the text up to the key. */
 export function isIdentifierKey({ key, before }: { key: string; before: string }): boolean {
-  if (IDENTIFIER_KEY.test(key)) return true;
+  return IDENTIFIER_KEY.test(key) || isNameOfTool({ key, before });
+}
+
+/** Whether a JSON key says its value is the name of a model, a tool or a package. */
+export function isProductKey({ key, before }: { key: string; before: string }): boolean {
+  return PRODUCT_KEY.test(key) || isNameOfTool({ key, before });
+}
+
+function isNameOfTool({ key, before }: { key: string; before: string }): boolean {
   return NAME_KEY.test(key) && TOOL_BEFORE.test(before.replace(/\s+/g, " "));
+}
+
+/** Whether a word stands in the text between quotes that is the value of the key before it. */
+export function isInValueOf({
+  text,
+  keyEnd,
+  start,
+}: {
+  text: string;
+  keyEnd: number;
+  start: number;
+}): boolean {
+  if (start - keyEnd > REACH) return false;
+  return /^\s*\\*"[^"\n]*$/.test(text.slice(keyEnd, start));
 }
 
 /** Whether a word is all there is between two quotes. */

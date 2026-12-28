@@ -68,10 +68,16 @@ export function nameTokensOf(text: string): NameToken[] {
     const gap = text.slice(end, match.index);
     end = match.index + word.length;
     const kind = kindOf({ shape, facts });
-    const cue = CUES.get(lower) ?? "";
+    const cue = CUES.get(lower) ?? cueAfterApostrophe(lower);
     tokens.push({ start: match.index, end, word, lower, shape, facts, kind, cue, gap });
   }
   return tokens;
+}
+
+/** "m'appelle" says that a name follows, as "appelle" does. */
+function cueAfterApostrophe(lower: string): CueKind {
+  const rest = /^\p{L}['’](.+)$/u.exec(lower)?.[1] ?? "";
+  return CUES.get(rest) === "named" ? "named" : "";
 }
 
 /** "J. Smith" and "St. Moritz" are one name; the full stop of "Brandt. The" ends a sentence. */

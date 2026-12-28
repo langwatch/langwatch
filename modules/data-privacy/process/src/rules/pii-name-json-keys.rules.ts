@@ -2,7 +2,7 @@
  * The JSON keys of a text, which say what the value after them is.
  * Spec: modules/data-privacy/specs/pii-local-names.feature
  */
-import { isIdentifierKey } from "./pii-identifiers.rules.ts";
+import { isIdentifierKey, isProductKey } from "./pii-identifiers.rules.ts";
 
 /** A key stands first in its object or line, or after a comma; other quotes are a value's. */
 const JSON_KEY =
@@ -11,10 +11,20 @@ const JSON_KEY =
 /** Characters read before a key for the object it is in, the indents of its lines included. */
 const KEY_REACH = 160;
 
-/** The JSON key before each place of a text, asked in order, and whether it is inside a key. */
-export function jsonKeysOf(
-  text: string,
-): (at: number) => { isKey: boolean; key: string; isIdentifier: boolean } {
+/** What the JSON key before a place of a text says of it. */
+export type JsonPlace = Readonly<{
+  /** Whether the place is inside a key. */
+  isKey: boolean;
+  key: string;
+  keyEnd: number;
+  /** Whether the key names an identifier: a model, a type, an id. */
+  isIdentifier: boolean;
+  /** Whether it names a model, a tool or a package, which are written with capitals too. */
+  isProduct: boolean;
+}>;
+
+/** The JSON key before each place of a text, asked in order. */
+export function jsonKeysOf(text: string): (at: number) => JsonPlace {
   const keys = Array.from(text.matchAll(JSON_KEY), (match) => ({
     start: match.index,
     end: match.index + match[0].length,
@@ -22,14 +32,19 @@ export function jsonKeysOf(
   }));
   let next = 0;
   let key = "";
+  let keyEnd = 0;
   let isIdentifier = false;
+  let isProduct = false;
   return (at) => {
     for (let found = keys[next]; found && found.end <= at; found = keys[next]) {
       key = found.key;
       const before = text.slice(Math.max(0, found.start - KEY_REACH), found.start);
+      keyEnd = found.end;
       isIdentifier = isIdentifierKey({ key, before });
+      isProduct = isProductKey({ key, before });
       next += 1;
     }
-    return { isKey: (keys[next]?.start ?? Number.POSITIVE_INFINITY) <= at, key, isIdentifier };
+    const isKey = (keys[next]?.start ?? Number.POSITIVE_INFINITY) <= at;
+    return { isKey, key, keyEnd, isIdentifier, isProduct };
   };
 }
