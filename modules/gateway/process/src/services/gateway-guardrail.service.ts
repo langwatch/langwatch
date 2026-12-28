@@ -103,7 +103,15 @@ export class GatewayGuardrailService {
   }
 
   /** One made on a monitor runs the evaluator at that monitor's label, while it has one enabled. */
-  async findStoppedBy({ evaluator }: { evaluator: Evaluator }): Promise<GatewayStoppedGuardrail[]> {
+  async findStoppedBy({
+    evaluator,
+    label,
+    nothingRuns = false,
+  }: {
+    evaluator: Evaluator;
+    label?: string;
+    nothingRuns?: boolean;
+  }): Promise<GatewayStoppedGuardrail[]> {
     const { id: evaluatorId, projectId } = evaluator;
     const saved = (await this.repository.findAll(projectId)).filter(
       (guardrail) => guardrail.evaluatorId === evaluatorId,
@@ -117,7 +125,12 @@ export class GatewayGuardrailService {
       return monitor ? [{ ...guardrail, evaluatorLabel, monitor }] : [];
     });
     if (guardrails.length === 0) return [];
-    const stopped = await this.guardrailEvaluators.findStoppedBy({ evaluator, guardrails });
+    const stopped = await this.guardrailEvaluators.findStoppedBy({
+      evaluator,
+      label,
+      nothingRuns,
+      guardrails,
+    });
     return stopped.map(({ id, name }) => ({ id, name }));
   }
 

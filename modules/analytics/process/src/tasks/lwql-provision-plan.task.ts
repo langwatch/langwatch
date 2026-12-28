@@ -20,6 +20,10 @@ import {
   parsePrivateKeyMapModes,
 } from "../rules/lwql-private-key-map-mode.rules.ts";
 import {
+  type LwqlPrivatePostgresLogins,
+  parsePrivatePostgresLogins,
+} from "../rules/lwql-private-postgres-url.rules.ts";
+import {
   type LwqlPrivateReaderPasswords,
   parsePrivateReaderPasswords,
 } from "../rules/lwql-private-reader.rules.ts";
@@ -71,24 +75,50 @@ export function sharedLwqlPlanOf({
 }
 
 /** What every private server's plan is built from beside its own route. */
+interface PrivateTargetInputs {
+  readonly sharedUrl: string | undefined;
+  readonly keyPepper: string | undefined;
+  readonly readerPasswords: LwqlPrivateReaderPasswords;
+  readonly keyMapModes: LwqlPrivateKeyMapModes;
+  readonly postgresLogins: LwqlPrivatePostgresLogins;
+  readonly shared: LwqlConvergencePlan;
+}
+
+/**
+ * The inputs for one organisation's staged server. A run warns of each variable that no server in
+ * it reads, and the other organisations' servers are not in this one, so theirs are left out.
+ */
+export function stagedTargetInputsOf({
+  organizationId,
+  ...from
+}: {
+  organizationId: string;
+  source: Record<string, string | undefined>;
+  plan: LwqlConvergencePlan;
+}): PrivateTargetInputs {
+  const { keyMapModes, postgresLogins, ...inputs } = privateTargetInputsOf(from);
+  const itsOwn = <V>(all: ReadonlyMap<string, V>) =>
+    new Map([...all].filter(([id]) => id === organizationId));
+  return {
+    ...inputs,
+    keyMapModes: { ...keyMapModes, modes: itsOwn(keyMapModes.modes), ignored: [] },
+    postgresLogins: { byOrganization: itsOwn(postgresLogins.byOrganization), ignored: [] },
+  };
+}
+
 export function privateTargetInputsOf({
   source,
   plan,
 }: {
   source: Record<string, string | undefined>;
   plan: LwqlConvergencePlan;
-}): {
-  sharedUrl: string | undefined;
-  keyPepper: string | undefined;
-  readerPasswords: LwqlPrivateReaderPasswords;
-  keyMapModes: LwqlPrivateKeyMapModes;
-  shared: LwqlConvergencePlan;
-} {
+}): PrivateTargetInputs {
   return {
     sharedUrl: source.CLICKHOUSE_URL,
     keyPepper: findKeyPeppers(source)[0],
     readerPasswords: parsePrivateReaderPasswords({ source, nameOf: privateRouteNameOf }),
     keyMapModes: parsePrivateKeyMapModes({ source, nameOf: privateRouteNameOf }),
+    postgresLogins: parsePrivatePostgresLogins({ source, nameOf: privateRouteNameOf }),
     shared: plan,
   };
 }
