@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`ExperimentApi`)
 
-Peers call these through the token, declared at `../contract/src/experiment.api.ts:201`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/experiment.api.ts:205`; nothing else in this package is public.
 
 #### `getById`
 
@@ -374,6 +374,14 @@ Copies an experiment from a source project the caller may also manage evaluation
 
 ```typescript
 copyToProject(input: ExperimentCopyInput, by: Readonly<{ id: string }>): Promise<ExperimentCopied>;
+```
+
+#### `listStoredErrorLeftovers`
+
+Projects whose stored error texts still hold a key, with counts and why each row is kept.
+
+```typescript
+listStoredErrorLeftovers(input: StoredErrorLeftoversQuery): Promise<StoredErrorLeftoversPage>;
 ```
 
 #### `findWorkflow`
@@ -1326,16 +1334,16 @@ interface Input {
 // Output: experimentRunWithItemsSchema.nullable() (inline, ../contract/src/experiment.trpc.ts:305)
 
 // experiments.listResultFeedback
-// Input: listResultFeedbackInputSchema, ../contract/src/experiment-run.ts:530
+// Input: listResultFeedbackInputSchema, ../contract/src/experiment-run.ts:536
 interface Input {
   projectId: string;
   experimentId: string;
   runId: string;
 }
-type Output = z.infer<typeof resultFeedbackOwnedListSchema>; // ../contract/src/experiment-run.ts:591
+type Output = z.infer<typeof resultFeedbackOwnedListSchema>; // ../contract/src/experiment-run.ts:597
 
 // experiments.setResultFeedback
-// Input: setResultFeedbackInputSchema, ../contract/src/experiment-run.ts:506
+// Input: setResultFeedbackInputSchema, ../contract/src/experiment-run.ts:512
 interface Input {
   projectId: string;
   experimentId: string;
@@ -1347,10 +1355,10 @@ interface Input {
   comment?: string;
   category?: string;
 }
-type Output = z.infer<typeof resultFeedbackSavedSchema>; // ../contract/src/experiment-run.ts:602
+type Output = z.infer<typeof resultFeedbackSavedSchema>; // ../contract/src/experiment-run.ts:608
 
 // experiments.removeResultFeedback
-// Input: removeResultFeedbackInputSchema, ../contract/src/experiment-run.ts:518
+// Input: removeResultFeedbackInputSchema, ../contract/src/experiment-run.ts:524
 interface Input {
   projectId: string;
   experimentId: string;

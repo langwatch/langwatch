@@ -40,6 +40,7 @@ function serverWith({
   rows = [],
   indexes = [SPANS],
   readyIndexes,
+  sourceHoldsId = true,
 }: {
   ready: boolean;
   /** The index tables whose marker row is found; every one when absent. */
@@ -47,11 +48,16 @@ function serverWith({
   index?: { n: number; fromMs: number; toMs: number };
   rows?: unknown[];
   indexes?: readonly IdIndexDeclaration[];
+  /** What a check of the source by key alone answers. */
+  sourceHoldsId?: boolean;
 }) {
   const execute = vi.fn<QueryDriver["execute"]>().mockImplementation(async (request) => {
     if (request.sql.includes("{marker:String}")) {
       const marked = ready && (readyIndexes?.includes(request.table ?? "") ?? true);
       return { rows: marked ? [{ ready: 1 }] : [] };
+    }
+    if (request.sql.includes("{idIndexFromMs:Int64}")) {
+      return { rows: sourceHoldsId ? [{ held: 1 }] : [] };
     }
     if (request.sql.startsWith("SELECT 1 AS found FROM ")) return { rows: [{ found: 1 }] };
     if (request.sql.includes("count() AS n")) {
@@ -71,7 +77,8 @@ function serverWith({
     sent().filter(
       (request) => request.sql.startsWith("SELECT SpanId") || request.sql.includes("count() AS n"),
     );
-  return { client, sent, reads };
+  const keyChecks = () => sent().filter(({ sql }) => sql.includes("{idIndexFromMs:Int64}"));
+  return { client, sent, reads, keyChecks };
 }
 
 let outcomes: { table: string; outcome: WindowedReadOutcome }[];
@@ -187,6 +194,84 @@ describe("a read carrying {{idBound}}", () => {
       });
       expect(server.reads()).toHaveLength(2);
       expect(outcomes).toEqual([{ table: "stored_spans", outcome: "index_miss" }]);
+    });
+
+    /** @scenario "a read of ids that are mostly new checks a miss by key before it reads" */
+    it("asks the recent window by key alone and sends no full read for a new id", async () => {
+      const { signal } = new AbortController();
+      const server = serverWith({ ready: true, sourceHoldsId: false, rows: [{ SpanId: "s1" }] });
+      await server.client
+        .idIndexes()
+        .check({ source: "stored_spans", key: ["TraceId"], target: "shared" });
+
+      const { rows } = await server.client.query({
+        tenantId: "p1",
+        sql: READ,
+        params: { tenantId: "p1", traceId: "t1" },
+        idBound: { checkMissByKey: true },
+        settings: { max_execution_time: 5, max_threads: 4 },
+        signal,
+        retryOnTimeout: false,
+      });
+
+      expect(rows).toEqual([]);
+      const [check] = server.keyChecks();
+      expect(check?.sql).toBe(
+        "SELECT 1 AS held FROM stored_spans WHERE TenantId = {tenantId:String} " +
+          "AND TraceId = {idIndexKey0:String} " +
+          "AND StartTime >= fromUnixTimestamp64Milli({idIndexFromMs:Int64}) " +
+          "AND StartTime <= fromUnixTimestamp64Milli({idIndexToMs:Int64}) LIMIT 1",
+      );
+      expect(check?.params).toMatchObject({
+        tenantId: "p1",
+        idIndexKey0: "t1",
+        idIndexFromMs: NOW - RESOLVER_RECENT_WINDOW_MS,
+        idIndexToMs: NOW + 2 * DAY,
+      });
+      // On one thread, and otherwise under the limits and the cancellation of the read.
+      expect(check?.settings).toMatchObject({ max_execution_time: 5, max_threads: 1 });
+      expect(check).toMatchObject({ signal, retryOnTimeout: false });
+      expect(server.reads().filter(({ sql }) => sql.startsWith("SELECT SpanId"))).toEqual([]);
+      expect(outcomes).toEqual([{ table: "stored_spans", outcome: "index_miss" }]);
+    });
+
+    /** @scenario "a read of ids that are mostly new checks a miss by key before it reads" */
+    it("reads in full when the key check finds a row the index lacks", async () => {
+      const server = serverWith({ ready: true, sourceHoldsId: true, rows: [{ SpanId: "s1" }] });
+      await server.client
+        .idIndexes()
+        .check({ source: "stored_spans", key: ["TraceId"], target: "shared" });
+
+      const { rows } = await server.client.query({
+        tenantId: "p1",
+        sql: READ,
+        params: { tenantId: "p1", traceId: "t1" },
+        idBound: { checkMissByKey: true },
+      });
+
+      expect(rows).toEqual([{ SpanId: "s1" }]);
+      expect(server.keyChecks()).toHaveLength(1);
+      expect(outcomes).toEqual([{ table: "stored_spans", outcome: "index_miss_found" }]);
+    });
+
+    it("sends no key check while the index is not ready, or when the index names a range", async () => {
+      const read = {
+        tenantId: "p1",
+        sql: READ,
+        params: { tenantId: "p1", traceId: "t1" },
+        idBound: { checkMissByKey: true },
+      };
+      const unready = serverWith({ ready: false });
+      const known = serverWith({ ready: true, index: { n: 1, fromMs: NOW, toMs: NOW } });
+      for (const server of [unready, known]) {
+        await server.client
+          .idIndexes()
+          .check({ source: "stored_spans", key: ["TraceId"], target: "shared" });
+        await server.client.query(read);
+        expect(server.keyChecks()).toEqual([]);
+      }
+      expect(unready.reads()).toHaveLength(1);
+      expect(known.reads()).toHaveLength(2);
     });
 
     it("reads a given time first and stops there when it finds rows", async () => {
@@ -320,6 +405,31 @@ describe("a read carrying {{idBound}}", () => {
       expect(lookup?.params).toMatchObject({ idBound_tenants: ["p1", "p2"] });
       expect(lookup?.tenantIds).toEqual(["p1", "p2"]);
       expect(read?.params).toMatchObject({ idBound_fromMs: NOW - ID_INDEX_WIDEN_MS });
+    });
+
+    it("checks a miss by key under the same tenant set", async () => {
+      const server = serverWith({ ready: true, sourceHoldsId: false });
+      await server.client
+        .idIndexes()
+        .check({ source: "stored_spans", key: ["TraceId"], target: "shared" });
+      const reader = new TenantScopedReader({
+        client: async () => server.client,
+        fence: { own: ["p1"], shared: [{ projectId: "p2", from: 0, until: null }] },
+        tenantId: "p1",
+      });
+
+      await reader.query({
+        query:
+          "SELECT SpanId FROM stored_spans WHERE {{tenantScope:StartTime}} " +
+          "AND TraceId = {traceId:String} {{idBound:stored_spans.TraceId:traceId}}",
+        query_params: { traceId: "t1" },
+        idBound: { checkMissByKey: true },
+      });
+
+      const [check] = server.keyChecks();
+      expect(check?.sql).toContain("TenantId IN ({idBound_tenants:Array(String)})");
+      expect(check?.params).toMatchObject({ idBound_tenants: ["p1", "p2"] });
+      expect(check?.tenantIds).toEqual(["p1", "p2"]);
     });
   });
 

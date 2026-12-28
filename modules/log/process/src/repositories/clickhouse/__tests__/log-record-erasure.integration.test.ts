@@ -6,14 +6,8 @@
  */
 import { createHash, randomUUID } from "node:crypto";
 
-import { type ClickHouseClient, createClient } from "@clickhouse/client";
-import { DEFAULT_CLICKHOUSE_SETTINGS } from "@langwatch/clickhouse-client";
-import {
-  migrateTestClickHouseOnce,
-  startTestClickHouseEndpoints,
-  vendorQueryClient,
-} from "@langwatch/clickhouse-client/testing";
-import { ClickHouseMigrateTask } from "@langwatch/clickhouse-migrations";
+import type { ClickHouseClient } from "@clickhouse/client";
+import { vendorQueryClient } from "@langwatch/clickhouse-client/testing";
 import { PipelineEventStore } from "@langwatch/eventing";
 import {
   createEventingRetentionConfiguration,
@@ -24,11 +18,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { LogTraceErasureService } from "../../../services/log-trace-erasure.service.ts";
 import { ClickHouseCanonicalLogRecordAppendRepository } from "../clickhouse.canonical-log-record-append.repository.ts";
-
-const clickHouseUrl =
-  process.env.LANGWATCH_TEST_CLICKHOUSE_URL ??
-  process.env.TEST_CLICKHOUSE_URL ??
-  process.env.CI_CLICKHOUSE_URL;
+import {
+  logTestClickHouseUrl,
+  startMigratedClickHouse,
+} from "./support/migrated-log-clickhouse.support.ts";
 
 const tag = randomUUID();
 const project = `test-log-erasure-${tag}`;
@@ -106,33 +99,6 @@ const eventsOf = (seeded: Seeded) =>
     params: { tenantId: seeded.tenantId, aggregateId: recordIdOf(seeded) },
   });
 
-async function startMigratedClickHouse(): Promise<ClickHouseClient> {
-  const [provisioned] = await startTestClickHouseEndpoints({
-    suite: "analytics-migrated",
-    names: ["schema"],
-    environment: process.env,
-  });
-  if (!provisioned) throw new Error("No ClickHouse endpoint was provisioned for the schema suite");
-  await migrateTestClickHouseOnce({
-    url: provisioned.url,
-    migrate: async () => {
-      const previousCluster = process.env.CLICKHOUSE_CLUSTER;
-      delete process.env.CLICKHOUSE_CLUSTER;
-      try {
-        await ClickHouseMigrateTask.createFromConfig({
-          config: { buildTime: false, sharedUrl: provisioned.url, privateEndpoints: [] },
-        }).execute();
-      } finally {
-        if (previousCluster !== undefined) process.env.CLICKHOUSE_CLUSTER = previousCluster;
-      }
-    },
-  });
-  return createClient({
-    url: provisioned.url,
-    clickhouse_settings: { ...DEFAULT_CLICKHOUSE_SETTINGS, date_time_input_format: "best_effort" },
-  });
-}
-
 /** The erasure service over these rows and the log_processing pipeline's own event store. */
 function erasureService({ client }: { client: VendorClient }): LogTraceErasureService {
   const eventStore = EventingClickHouseEventStore.create({
@@ -176,7 +142,7 @@ const eraseTrace = () =>
     deliveryAttempt: 1,
   });
 
-describe.skipIf(!clickHouseUrl)("erasing log's records of traces (real ClickHouse)", () => {
+describe.skipIf(!logTestClickHouseUrl)("erasing log's records of traces (real ClickHouse)", () => {
   beforeAll(async () => {
     clickHouse = await startMigratedClickHouse();
     const erasureClient = vendorQueryClient({ vendor: clickHouse, indexes: [] });

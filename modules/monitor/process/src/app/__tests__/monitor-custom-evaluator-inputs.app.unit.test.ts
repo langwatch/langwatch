@@ -133,7 +133,15 @@ describe("given a statement-based online evaluation on that code evaluator", () 
         evaluators,
         featureFlags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => false }),
         users: createApiFixture<UserApi>({ getProfiles: async () => [] }),
-        privacy: { getPiiEvaluationAccess: async () => ({ kind: "available" }) },
+        privacy: {
+          getPiiEvaluationAccess: async () => ({ kind: "available" }),
+          getPiiCheckTerms: async () => ({
+            terms: { kind: "charged", by: "checks_price", since: 0 },
+            monthlyMaximumNanoUsd: null,
+            usedNanoUsd: 0,
+            pausedUntil: null,
+          }),
+        },
         generateId: () => "monitor_statement",
       });
 

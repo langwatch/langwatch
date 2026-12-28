@@ -228,6 +228,8 @@ const store = vi.hoisted(() => ({
   provider: "openai",
   allowanceReads: [] as unknown[],
   allowance: undefined as unknown,
+  decisionModels: [] as unknown[],
+  hostedReleased: true,
 }));
 
 function wrote(procedure: string): Record<string, unknown>[] {
@@ -297,6 +299,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
       }),
       monitors: {
         getAllForProject: { useQuery: () => answered(store.monitors) },
+        getPiiCheckTerms: { useQuery: () => ({ data: undefined, isError: false }) },
         rewriteQuery: { useMutation: () => ({ isPending: false, isError: false }) },
         describeQuery: {
           useQuery: (input: { query: string }, options: { enabled: boolean }) =>
@@ -359,6 +362,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
           },
         },
         create: mutation("evaluators.create", () => ({ id: "evaluator_1" })),
+        checkUpdate: mutation("evaluators.checkUpdate", () => undefined),
         update: mutation("evaluators.update", () => ({ id: "evaluator_1", version: 2 })),
         assignLabel: mutation("evaluators.assignLabel", () => ({})),
         getCreationAllowance: { useQuery: () => answered(store.allowance) },
@@ -373,13 +377,15 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         availableEvaluators: { useQuery: () => answered(undefined) },
       },
       modelProvider: {
-        listDecisionModelsForProject: { useQuery: () => answered([]) },
+        listDecisionModelsForProject: { useQuery: () => answered(store.decisionModels) },
         getResolvedDefault: { useQuery: () => answered(null) },
         listAllForProjectForFrontend: {
           useQuery: () => answered([{ provider: store.provider, enabled: true }]),
         },
       },
-      instantEval: { access: { useQuery: () => answered({ hostedReleased: true }) } },
+      instantEval: {
+        access: { useQuery: () => answered({ hostedReleased: store.hostedReleased }) },
+      },
       traces: { getFieldNames: { useQuery: () => answered(undefined) } },
     },
   };
@@ -435,6 +441,8 @@ beforeEach(() => {
   store.monitorCreateFailures = 0;
   store.allowanceReads = [];
   store.allowance = undefined;
+  store.decisionModels = [];
+  store.hostedReleased = true;
 });
 
 const user = () => userEvent.setup({ pointerEventsCheck: 0 });
@@ -612,6 +620,46 @@ describe("given a project with the online evaluation editor on", () => {
           evaluatorType: "langevals/llm_boolean",
           settings: { model: LANGWATCH_WRITTEN_MODEL_ID },
         },
+      });
+    });
+
+    describe("given a self-hosted install whose OpenAI has an address of its own", () => {
+      const PICK_ONLY = {
+        value: "openai/decisions:gpt-6-luna",
+        label: "OpenAI Decisions",
+        onlyIfPicked: true,
+      };
+
+      async function saveLanguageTemplate(decisionModels: unknown[]) {
+        store.hostedReleased = false;
+        store.decisionModels = decisionModels;
+        renderWithMonitorHost(
+          <NewOnlineEvaluationScreen />,
+          new FakeMonitorHost({
+            editorEnabled: true,
+            query: { template: "right-language" },
+            grants: new Set(["evaluations:view", "evaluations:manage", "analytics:view"]),
+          }),
+        );
+        await screen.findByTestId("template-origin");
+        await user().click(screen.getByTestId("save-evaluation"));
+      }
+
+      /** @scenario "A template starts on no decision model that is only for a pick" */
+      it("starts with no model picked, and Save asks for one", async () => {
+        await saveLanguageTemplate([PICK_ONLY]);
+
+        expect(await screen.findByText("Pick a decision model.")).toBeInTheDocument();
+        expect(wrote("evaluators.create")).toEqual([]);
+      });
+
+      /** @scenario "A template starts on no decision model that is only for a pick" */
+      it("starts on the next provider's model, which is fully set up", async () => {
+        const model = "azure/decisions:gpt-6-luna";
+        await saveLanguageTemplate([PICK_ONLY, { value: model, label: "Azure Decisions" }]);
+
+        await waitFor(() => expect(wrote("evaluators.create")).toHaveLength(1));
+        expect(wrote("evaluators.create")[0]).toMatchObject({ config: { settings: { model } } });
       });
     });
 

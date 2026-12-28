@@ -4,7 +4,10 @@
  * @see modules/instant-eval-judge/specs/instant-eval-judge-router.feature
  */
 
-import type { InstantEvalSkipReason } from "@langwatch/instant-eval-judge-contract";
+import type {
+  InstantEvalSkipReason,
+  InstantEvalTextFitting,
+} from "@langwatch/instant-eval-judge-contract";
 import { createLogger, type Logger } from "@langwatch/observability";
 import { type Dispatcher, fetch as undiciFetch } from "undici";
 
@@ -13,6 +16,7 @@ import {
   decisionFailureOf,
   isGatewayBudgetRefusal,
   isKeyRefusal,
+  operatorKeyRefusalLogOf,
 } from "../../rules/instant-eval-decision-wire.rules.ts";
 import {
   INSTANT_EVAL_OPENAI_EU_ORIGIN,
@@ -176,6 +180,7 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
       text,
       budgetTokens: instantEvalLlmContentBudgetTokensOf(wire),
     });
+    this.logFitting({ wire, fitting: fitted.fitting });
     const prompt = instantEvalLlmJudgePromptOf({
       job,
       question,
@@ -218,6 +223,7 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
       ...(statedPercent === undefined ? {} : { statedPercent }),
       inputTokens,
       outputTokens,
+      ...(fitted.fitting ? { textFitting: fitted.fitting } : {}),
     };
   }
 
@@ -234,6 +240,7 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
       text: user,
       budgetTokens: instantEvalLlmContentBudgetTokensOf(wire),
     });
+    this.logFitting({ wire, fitting: fitted.fitting });
     const prompt = { system, user: fitted.text, tools, ...(forcedTool ? { forcedTool } : {}) };
     const body = instantEvalLlmToolCallBodyOf({
       wire,
@@ -257,7 +264,25 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
       return { outcome: "skipped", reason: "classifier_failed", inputTokens, outputTokens };
     }
     const { tool, input } = reading;
-    return { outcome: "answered", tool, input, inputTokens, outputTokens };
+    return {
+      outcome: "answered",
+      tool,
+      input,
+      inputTokens,
+      outputTokens,
+      ...(fitted.fitting ? { textFitting: fitted.fitting } : {}),
+    };
+  }
+
+  private logFitting({
+    wire,
+    fitting,
+  }: {
+    wire: InstantEvalLlmJudgeWire;
+    fitting: InstantEvalTextFitting | undefined;
+  }): void {
+    if (!fitting) return;
+    this.logger.warn({ wire, ...fitting }, "Instant Evals shortened the text to fit the judge");
   }
 
   /**
@@ -403,10 +428,7 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
       isOperatorGatewayKey: isGateway,
     });
     if (isGateway && isKeyRefusal(status)) {
-      this.logger.error(
-        { wire, status },
-        "Instant Evals gateway key was refused by the gateway; every gateway leg skips until it is fixed",
-      );
+      this.logger.error({ wire, status }, operatorKeyRefusalLogOf({ isBudgetExceeded }));
     }
     const refusal = this.skip({ wire, reason, status });
     if (kind !== "retry") return refusal;

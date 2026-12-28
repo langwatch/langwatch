@@ -23,9 +23,10 @@ export type SearchRouteDecidedBy = (typeof SEARCH_ROUTE_DECIDERS)[number];
 
 /**
  * The model a route needed was missing (`no_model`: none configured) or did
- * not answer (`model_failed`). Both are fixed from the model provider settings.
+ * not answer (`model_failed`), or its provider refused the key (`key_refused`). All are fixed
+ * from the model provider settings.
  */
-const MODEL_TROUBLES = ["no_model", "model_failed"] as const;
+const MODEL_TROUBLES = ["no_model", "model_failed", "key_refused"] as const;
 
 export type ModelTrouble = (typeof MODEL_TROUBLES)[number];
 

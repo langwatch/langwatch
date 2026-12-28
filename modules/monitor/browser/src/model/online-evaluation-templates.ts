@@ -15,13 +15,15 @@ import {
 } from "@langwatch/evaluator-contract";
 import {
   ENGINE_CHOICES,
+  engineTileOf,
+  isExactCheck,
   type JudgeBase,
   type JudgeDraft,
   judgeDraftOfTemplate,
   judgeOfEvaluator,
 } from "@langwatch/monitor-contract/draft";
 
-import { HOSTED_DECISION_MODEL } from "./decision-models.ts";
+import { type DecisionModelOption, HOSTED_DECISION_MODEL } from "./decision-models.ts";
 import { engineBadgeOfKind, type EngineBadge } from "./online-evaluation-results-words.ts";
 
 /** The use cases as the gallery names them. */
@@ -165,7 +167,7 @@ export function markedPartsOf({ text, search }: { text: string; search: string }
 
 /** The engine chip, named as the editor's engine picker names it, in the engine's colour. */
 export function engineChipOf(judge: EvaluatorTemplateJudge): EngineBadge {
-  const label = ENGINE_CHOICES.find((choice) => choice.kind === judge.engine)?.label;
+  const label = ENGINE_CHOICES.find(({ kind }) => kind === engineTileOf(judge.engine))?.label;
   const badge = engineBadgeOfKind(judge.engine);
   return { ...badge, name: label ?? badge.name };
 }
@@ -178,10 +180,12 @@ export function galleryTabOf(value: string | undefined): GalleryTab {
   return value === "describe" ? value : "templates";
 }
 
-/** A saved evaluator's engine chip; PII detection and topic clustering read as their own kind. */
+/** A saved evaluator's engine chip; some specialised ones read as their own kind. */
 export function savedEngineChipOf(judge: JudgeDraft): EngineBadge {
   const kind = judge.engine ?? "llm_judge";
-  const label = ENGINE_CHOICES.find((choice) => choice.kind === kind)?.label ?? "Evaluator";
+  const tile = engineTileOf(kind);
+  const label = ENGINE_CHOICES.find((choice) => choice.kind === tile)?.label ?? "Evaluator";
+  if (isExactCheck(kind)) return { ...engineBadgeOfKind("query"), name: label };
   if (kind === "pii") return { kind, name: label, palette: "pink" };
   if (kind === "topics") return { kind, name: label, palette: "cyan" };
   return { ...engineBadgeOfKind(kind), name: label };
@@ -418,8 +422,14 @@ export function withSpanFilled({ statement, span }: { statement: string; span: s
   return filled.kind === "filled" ? filled.query : statement;
 }
 
-/** The decision model a template's judge starts on: LangWatch's hosted one, else the first. */
-export function templateDecisionModelOf(models: readonly Readonly<{ value: string }>[]): string {
+/**
+ * The decision model a template's judge starts on: LangWatch's hosted one, else the first that
+ * may be chosen for a person. Empty when every model is only for a pick, so Save asks for one.
+ */
+export function templateDecisionModelOf(
+  models: readonly Pick<DecisionModelOption, "value" | "onlyIfPicked">[],
+): string {
+  if (models.length === 0) return HOSTED_DECISION_MODEL.value;
   const hosted = models.find((model) => model.value === HOSTED_DECISION_MODEL.value);
-  return (hosted ?? models[0])?.value ?? HOSTED_DECISION_MODEL.value;
+  return (hosted ?? models.find((model) => !model.onlyIfPicked))?.value ?? "";
 }

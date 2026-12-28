@@ -160,6 +160,68 @@ Feature: Hosted MCP answers main's root paths on the api process
     Then the response status is 404 without a WWW-Authenticate challenge
     And an initialize sent under that id opens a new session
 
+  # --- API keys made in Settings: resolved as the REST API resolves them (issue 11024) ---
+
+  @integration
+  Scenario: An API key bound to one project opens a hosted MCP session for that project
+    Given an API key made in Settings, bound to one shared project
+    When an MCP client sends it as the bearer to /mcp
+    Then a session opens for that project and the key is marked used
+
+  @integration
+  Scenario: A personal project's API key opens a hosted MCP session
+    Given its owner's API key for a personal project, whose own project key the server refuses
+    When an MCP client sends the API key as the bearer
+    Then a session opens for the personal project
+
+  @integration
+  Scenario: An API key reaching several projects is told how to name one
+    Given an API key that reaches two projects
+    When an MCP client sends it naming no project
+    Then the answer is 400 project_required, says to send X-Project-Id and lists the two projects
+    And the same key sending one of them in X-Project-Id opens a session for that project
+    And the list leaves out other people's personal projects the key may not look inside
+
+  @integration
+  Scenario: A revoked or unknown API key is refused by the hosted MCP
+    Given a revoked API key, an unknown key, or a key naming a project it does not reach
+    When an MCP client sends it as the bearer
+    Then the answer is 401 and no session opens
+    And a key that only works behind an access gate this server does not run is refused the same way
+
+  @integration
+  Scenario: An API key session keeps the project it opened with
+    Given an MCP session opened with an API key for one project
+    When a later request of that session names another project in X-Project-Id
+    Then the answer is 400 mcp_session_project_mismatch, saying to open a new session for it
+    And a browser client may send X-Project-Id, as the CORS answer allows it
+
+  @unit
+  Scenario: An API key session is offered every tool and each runs as the key in its project
+    Given an MCP session opened with an API key for one project
+    When it lists its tools and one runs
+    Then it is offered the tools a local server run with an API key offers
+    And the tool calls the API with that key and that project, so the API asks the key's permission
+
+  @unit
+  Scenario: Every tool of an API key session relays the API's refusal of a permission the key lacks
+    Given an MCP session opened with a read-only API key
+    When it calls each of its tools and the API refuses the key a permission
+    Then each tool answers with the API's refusal, and none answers as if it had run
+
+  @unit
+  Scenario: Each in-process tool is held to the API key's own permissions
+    Given an MCP session opened with an API key
+    When a governance tool that runs in the server, not through the API, is called
+    Then it first asks whether the key holds the permission the matching API route asks
+    And a key without it is refused by name with a way that works, and a revoked key holds nothing
+    And a key the matching API route would refuse is refused or not offered the tool, as there
+
+  @integration
+  Scenario: The credential census counts an API key as an API key
+    When an MCP request is authenticated with an API key made in Settings
+    Then the census line names it api_key, not legacy_project_key
+
   @integration
   Scenario: A bad credential still asks the client to sign in
     When a request presents a credential that is not valid

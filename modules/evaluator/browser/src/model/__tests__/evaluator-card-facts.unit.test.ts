@@ -22,6 +22,8 @@ describe("what an evaluator's card says", () => {
     { engine: "code", evaluator: { type: "code", config: null } },
     { engine: "workflow", evaluator: { type: "workflow", config: null } },
     { engine: "pii", evaluator: builtIn("presidio/pii_detection") },
+    { engine: "query", evaluator: builtIn("langevals/exact_match") },
+    { engine: "query", evaluator: builtIn("langevals/basic") },
     { engine: "specialised", evaluator: builtIn("ragas/faithfulness") },
     { engine: "specialised", evaluator: builtIn("gone/evaluator") },
   ])("draws $engine", ({ engine, evaluator }) => {

@@ -55,14 +55,14 @@ const STATE_TTL_MS = 60_000;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-type RuleTarget = Readonly<{
+export type RuleTarget = Readonly<{
   organizationId: string;
   scope: DataPrivacyScope;
   personalOnly: boolean;
 }>;
 
 /** A rule's PII settings after a write, given its config before. */
-type PiiAfter = (stored: DataPrivacyConfig | undefined) => DataPrivacyConfig["pii"];
+export type PiiAfter = (stored: DataPrivacyConfig | undefined) => DataPrivacyConfig["pii"];
 
 type FinancingAlert = Readonly<{
   organizationId: string;
@@ -252,7 +252,7 @@ export class PiiModelFinancingService {
         since: now - PII_FINANCING_ESTIMATE_DAYS * DAY_MS,
         until: now + 1,
       }),
-      this.#isOnFreePlan({ organizationId }),
+      this.isOnFreePlan({ organizationId }),
     ]);
     const estimate = estimatedMonthlyPriceNanoUsd({ days, now });
     return {
@@ -281,13 +281,13 @@ export class PiiModelFinancingService {
     return needed && !exempt;
   }
 
-  /** A plan that cannot be read counts as paid: the page still opens. */
-  async #isOnFreePlan({ organizationId }: { organizationId: string }): Promise<boolean> {
+  /** A plan that cannot be read counts as paid: the page opens, no paying customer is refused. */
+  async isOnFreePlan({ organizationId }: { organizationId: string }): Promise<boolean> {
     try {
       const plan = await this.deps.entitlements.getActivePlan({ organizationId });
       return plan.free;
     } catch (error) {
-      logger.warn({ organizationId, error }, "could not read the plan for the PII price note");
+      logger.warn({ organizationId, error }, "could not read the plan; it counts as paid");
       return false;
     }
   }
@@ -323,7 +323,7 @@ export class PiiModelFinancingService {
       return write();
     }
 
-    await this.#charge.assertChargeable({ organizationId });
+    await this.#charge.assertChargeable({ organizationId, by: "admin" });
     const written = await write();
     await this.#acceptAndEnd({ organizationId, userId });
     return written;
@@ -343,7 +343,7 @@ export class PiiModelFinancingService {
     if ((await this.#listedState({ organizationId })) !== "financed") {
       return this.#accept({ organizationId, userId });
     }
-    await this.#charge.assertChargeable({ organizationId });
+    await this.#charge.assertChargeable({ organizationId, by: "admin" });
     await this.#acceptAndEnd({ organizationId, userId });
   }
 

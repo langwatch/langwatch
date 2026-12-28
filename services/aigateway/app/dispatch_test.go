@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"testing"
 	"time"
 
@@ -848,6 +849,27 @@ func TestParameterRefusal_ReleasesTheHalfOpenProbe(t *testing.T) {
 	defer el.Release()
 
 	require.True(t, herr.IsCode(err, domain.ErrUnsupportedParameter), "got %v", err)
+	assert.Len(t, el.Events(), 1, "a refusal never dials the next credential")
+	assert.Equal(t, breaker.HalfOpen, b.State("cred-1"), "the refusal neither closes nor reopens the circuit")
+	assert.True(t, allowed(b, "cred-1"), "a later request can take the half-open probe")
+}
+
+// A refusal the gateway wrote before dialing, such as a request body it could
+// not build, leaves the half-open circuit and the fallback chain alone.
+func TestNotDialedRefusal_ReleasesTheHalfOpenProbe(t *testing.T) {
+	now := time.Now()
+	b := breaker.NewRegistry(breaker.Options{Threshold: 1, OpenDuration: time.Second, Clock: func() time.Time { return now }})
+	b.RecordFailure("cred-1", 0)
+	now = now.Add(2 * time.Second)
+
+	refusal := domain.WithNotDialed(&domain.UpstreamError{StatusCode: http.StatusBadRequest, Message: "messages.0.content.1: the document has no content"})
+	refuse := func(context.Context, string) (string, error) { return "", refusal }
+	_, el, err := retry.Walk(context.Background(), retry.Options{Breaker: b}, []string{"cred-1", "cred-2"}, refuse, classifyProviderError)
+	defer el.Release()
+
+	var upstream *domain.UpstreamError
+	require.ErrorAs(t, err, &upstream, "the caller still gets the 400")
+	assert.Equal(t, http.StatusBadRequest, upstream.StatusCode)
 	assert.Len(t, el.Events(), 1, "a refusal never dials the next credential")
 	assert.Equal(t, breaker.HalfOpen, b.State("cred-1"), "the refusal neither closes nor reopens the circuit")
 	assert.True(t, allowed(b, "cred-1"), "a later request can take the half-open probe")

@@ -47,7 +47,7 @@ func TestReserveCarriesHowTheSessionIsMetered(t *testing.T) {
 	t.Parallel()
 
 	cp, got := registryClient(t, http.StatusOK, `{}`)
-	err := cp.Reserve(context.Background(), domain.RealtimeReservation{
+	unreported, err := cp.Reserve(context.Background(), domain.RealtimeReservation{
 		SessionID: "req_1", ProjectID: "proj_1", OrganizationID: "org_1", VirtualKeyID: "vk_1",
 		ModelProviderID: "mp_1", Vendor: domain.RealtimeVendorElevenLabs,
 		Model: "eleven_multilingual_v2", RequestedModel: "eleven_multilingual_v2",
@@ -56,6 +56,7 @@ func TestReserveCarriesHowTheSessionIsMetered(t *testing.T) {
 		CredentialExpiresAt: time.UnixMilli(1790000900000),
 	})
 	require.NoError(t, err)
+	assert.Zero(t, unreported)
 
 	assert.Equal(t, "/api/internal/gateway/realtime-sessions", got.path)
 	assert.JSONEq(t, `{
@@ -70,14 +71,26 @@ func TestReserveLeavesUnknownMeteringOffTheWire(t *testing.T) {
 	t.Parallel()
 
 	cp, got := registryClient(t, http.StatusOK, `{}`)
-	require.NoError(t, cp.Reserve(context.Background(), domain.RealtimeReservation{
+	_, err := cp.Reserve(context.Background(), domain.RealtimeReservation{
 		SessionID: "req_1", Vendor: domain.RealtimeVendorOpenAI, Model: "gpt-realtime-2.1",
 		Kind: domain.RealtimeKindRealtime, Metering: domain.RealtimeMeteringClient,
-	}))
+	})
+	require.NoError(t, err)
 	assert.NotContains(t, got.body, "credential_expires_at",
 		"a zero would fail the control plane's positive-integer check")
 	assert.NotContains(t, got.body, "transcription_model")
 	assert.NotContains(t, got.body, "end_user_id")
+}
+
+// @scenario "A mint warns of the sessions a blocking budget has no usage for"
+func TestReserveReadsTheKeysUnreportedSessions(t *testing.T) {
+	t.Parallel()
+
+	cp, _ := registryClient(t, http.StatusOK,
+		`{"session_id":"req_1","status":"OPEN","unreported_sessions":{"count":31}}`)
+	unreported, err := cp.Reserve(context.Background(), domain.RealtimeReservation{SessionID: "req_1"})
+	require.NoError(t, err)
+	assert.Equal(t, 31, unreported)
 }
 
 // @scenario "An OpenAI mint books what metering needs"

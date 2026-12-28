@@ -656,7 +656,7 @@ For agents: if anything in these docs is wrong, confusing, or fails when you try
 
 - [Governance REST API](https://langwatch.ai/docs/ai-governance/api.md): Hono-mounted REST/JSON API at /api/v1/governance/* with an auto-generated OpenAPI spec consumed by the TypeScript and Python SDKs. Every governance feature exposes the same CRUD verb set, sharing one service-layer source of truth with the dashboard tRPC procedures, no duplicated business logic, identical RBAC enforcement.
 - [Governance CLI](https://langwatch.ai/docs/ai-governance/cli.md): langwatch governance <resource> <verb>, a thin shell over the governance REST API for agentic workflows. Same auth as the rest of the CLI, same RBAC, same audit-row emission. Tagged with surface=cli for incident response.
-- [Governance MCP server](https://langwatch.ai/docs/ai-governance/mcp.md): Governance tools on LangWatch's MCP server under the governance_ namespace. Ingestion template reads for a project API key, a person's own ingestion keys for a signed-in session, with the same RBAC and audit emission as the REST API and CLI.
+- [Governance MCP server](https://langwatch.ai/docs/ai-governance/mcp.md): Governance tools on LangWatch's MCP server under the governance_ namespace. Ingestion template reads for an API key session, a person's own ingestion keys for a signed-in session, with the same RBAC and audit emission as the REST API and CLI.
 
 # Coding Agents
 

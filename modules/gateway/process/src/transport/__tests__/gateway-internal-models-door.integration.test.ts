@@ -205,7 +205,13 @@ describe("the LangWatch models door", () => {
       expect(await response.json()).toEqual({
         model: "langwatch/instant-preview",
         answers: [{ type: "predicate", name: "polite", probability: 0.9 }],
-        usage: { input_tokens: 600, output_tokens: 0, cost_usd: 0.0000429 },
+        usage: {
+          input_tokens: 600,
+          output_tokens: 0,
+          cost_usd: 0.0000429,
+          escalated: false,
+          fallback: false,
+        },
       });
     });
   });

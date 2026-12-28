@@ -1,4 +1,8 @@
-import { createTrpcRuntime, isAuditLogExempt } from "@langwatch/api/trpc";
+import {
+  createTrpcRuntime,
+  isAuditLogExempt,
+  type TrpcProcedureFactory,
+} from "@langwatch/api/trpc";
 /**
  * @vitest-environment node
  * The `monitors.*` procedures over the real runtime and the real application:
@@ -6,7 +10,11 @@ import { createTrpcRuntime, isAuditLogExempt } from "@langwatch/api/trpc";
  * that reach the wire.
  */
 import type { AuthzApi } from "@langwatch/authz-contract";
-import { type MonitorWithEvaluator, monitorTrpc } from "@langwatch/monitor-contract";
+import {
+  type MonitorApi,
+  type MonitorWithEvaluator,
+  monitorTrpc,
+} from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { trpcTestMembers } from "@langwatch/test-harness/trpc-members";
 import { initTRPC } from "@trpc/server";
@@ -103,6 +111,7 @@ describe("the monitors tRPC namespace", () => {
       const { router } = mount();
 
       expect(Object.keys(router._def.procedures).toSorted()).toEqual([
+        "acceptPiiChecksPrice",
         "applyTemplates",
         "copy",
         "create",
@@ -110,6 +119,7 @@ describe("the monitors tRPC namespace", () => {
         "describeQuery",
         "getAllForProject",
         "getById",
+        "getPiiCheckTerms",
         "isNameAvailable",
         "patch",
         "rewriteQuery",
@@ -348,5 +358,22 @@ describe("auditing monitor changes", () => {
       expect(monitorTrpc.members[name]?.kind).toBe("mutation");
       expect(isAuditLogExempt(`monitors.${name}`)).toBe(false);
     }
+  });
+
+  /** @scenario "Accepting the price of PII checks is audited on the organization" */
+  it("records an accepted price against the project's organization", () => {
+    const audits: Record<string, unknown> = {};
+    const runtime: TrpcProcedureFactory<object> = {
+      procedure: ({ audit, procedure }) => {
+        if (audit) audits[procedure] = audit;
+        return {};
+      },
+      router: (record) => record,
+    };
+    monitorTrpcTransport.router(runtime, () => createApiFixture<MonitorApi>({}));
+
+    expect(audits).toMatchObject({
+      "monitors.acceptPiiChecksPrice": { target: "organization", via: "projectId" },
+    });
   });
 });

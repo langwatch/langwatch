@@ -7,6 +7,16 @@ export const codexAgent: CodingAgentDefinition = {
   id: "codex",
   matches: (signal) => signalSays(signal, "codex"),
   namePrefixes: ["codex."],
+  // The scope is the client that started Codex, so any other client is known by the event's prefix.
+  scopeNames: [
+    "codex",
+    "codex_exec",
+    "codex_cli_rs",
+    "codex-app-server",
+    "codex_otel",
+    "codex_otel.log_only",
+    "com.openai.codex.events",
+  ],
 
   // `turn/start` is a helper thread's app-server request span, admitted at ingestion only once
   // it carries the helper's thread id under `langwatch.thread.id`.

@@ -67,6 +67,13 @@ describe("logContentKeys", () => {
     });
   });
 
+  describe("given the second name an agent sends the request under", () => {
+    it("gates it on input like the first", () => {
+      expect(categoryOf("user_prompt", "prompt_text")).toBe("input");
+      expect(categoryOf("gemini_cli.api_request", "request_text")).toBe("input");
+    });
+  });
+
   describe("given an event the table does not know", () => {
     it("fails closed: its body needs every category, tool calls included", () => {
       expect(categoryOf("something_new", "body")).toBe("all");

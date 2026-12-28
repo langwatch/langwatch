@@ -28,6 +28,9 @@ const (
 	// Conversational AI agent. The agent lives at the vendor and is
 	// addressed by its id.
 	RealtimeVendorElevenLabs RealtimeVendor = "elevenlabs"
+	// RealtimeVendorGemini is Google's Live Interactions socket, which is
+	// only ever relayed: Google bills it by the second of open session.
+	RealtimeVendorGemini RealtimeVendor = "gemini"
 )
 
 // ElevenLabsConvAIModel is the catalog id a brokered ElevenLabs conversation
@@ -80,7 +83,7 @@ func (r RealtimeSessionRequest) Kind() RealtimeSessionKind {
 }
 
 // RealtimeSessionKind is the pricing family of a booked session. The control
-// plane reads it to rate reports and to estimate a session that never reports.
+// plane reads it to rate reports.
 type RealtimeSessionKind string
 
 const (
@@ -182,8 +185,7 @@ type RealtimeReservation struct {
 	// the settlement can write the call's cost back into the same trace.
 	// Empty when the request carried no trace context.
 	TraceID string
-	// Kind is the pricing family, which also picks the estimate a session
-	// that never reports settles at.
+	// Kind is the pricing family the session's reports are rated under.
 	Kind RealtimeSessionKind
 	// Metering names who reports usage. Empty when the vendor does, as on a
 	// hosted agent.

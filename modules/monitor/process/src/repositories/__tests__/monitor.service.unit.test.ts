@@ -57,7 +57,15 @@ function harness(
       evaluators,
       featureFlags: new FakeRecoverySwitch(),
       users: noPeople,
-      privacy: { getPiiEvaluationAccess: async () => ({ kind: "available" }) },
+      privacy: {
+        getPiiEvaluationAccess: async () => ({ kind: "available" }),
+        getPiiCheckTerms: async () => ({
+          terms: { kind: "charged", by: "checks_price", since: 0 },
+          monthlyMaximumNanoUsd: null,
+          usedNanoUsd: 0,
+          pausedUntil: null,
+        }),
+      },
       generateId: () => options.id ?? "monitor_test",
     }),
   };
@@ -143,7 +151,15 @@ describe("MonitorService", () => {
         }),
         featureFlags: recoverySwitch,
         users: noPeople,
-        privacy: { getPiiEvaluationAccess: async () => ({ kind: "available" }) },
+        privacy: {
+          getPiiEvaluationAccess: async () => ({ kind: "available" }),
+          getPiiCheckTerms: async () => ({
+            terms: { kind: "charged", by: "checks_price", since: 0 },
+            monthlyMaximumNanoUsd: null,
+            usedNanoUsd: 0,
+            pausedUntil: null,
+          }),
+        },
         generateId: () => "monitor_test",
       });
 

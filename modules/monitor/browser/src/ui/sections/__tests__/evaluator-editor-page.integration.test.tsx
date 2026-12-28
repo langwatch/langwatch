@@ -69,6 +69,7 @@ const store = vi.hoisted(() => ({
   /** The project's gateway guardrails, or why they could not be read. */
   guardrails: [] as unknown[],
   guardrailsError: null as unknown,
+  piiTerms: "charged",
   versionsRead: "ready" as "ready" | "loading" | "failed",
   versions: { versions: [] as unknown[], labels: [] as unknown[], availableLabels: [] as string[] },
   templates: [] as unknown[],
@@ -244,7 +245,12 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
     monitorApi: createApiFixture<MonitorApiMap & { useUtils: unknown }>(
       {
         useUtils: (() => ({
-          monitors: { getAllForProject: invalidate, getById: invalidate },
+          monitors: {
+            getAllForProject: invalidate,
+            getById: invalidate,
+            getPiiCheckTerms: { ...invalidate, setData: () => {} },
+          },
+          evaluations: { availableEvaluators: invalidate },
           evaluators: { ...invalidate, getAll: invalidate, getCreationAllowance: invalidate },
           evaluationReviews: {
             getCorrections: { invalidate: () => void (store.correctionsReread += 1) },
@@ -269,6 +275,13 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
               },
             },
             templateSpanNames: { useQuery: () => read({ names: [] }) },
+            getPiiCheckTerms: {
+              useQuery: () => read({ kind: store.piiTerms, pausedUntil: null }),
+            },
+            acceptPiiChecksPrice: mutation("monitors.acceptPiiChecksPrice", () => {
+              store.piiTerms = "charged";
+              return {};
+            }),
             rewriteQuery: { useMutation: () => useRewriteDouble(store.rewrite) },
             patch: mutation("monitors.patch", (input) => {
               if (input.revision !== store.revision)
@@ -299,6 +312,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
             },
             listTemplates: { useQuery: () => read(store.templates) },
             create: mutation("evaluators.create", () => ({ id: "evaluator_new" })),
+            checkUpdate: mutation("evaluators.checkUpdate", () => undefined),
             update: mutation("evaluators.update", () => {
               const { updateRefusal } = store;
               store.updateRefusal = undefined;
@@ -494,6 +508,7 @@ beforeEach(() => {
   store.monitors = [];
   store.guardrails = [];
   store.guardrailsError = null;
+  store.piiTerms = "charged";
   store.versionsRead = "ready";
   store.versions = AT_V3;
   store.templates = [];
@@ -607,11 +622,13 @@ describe("given a new evaluator", () => {
     renderNew();
     expect(await screen.findByTestId("judge-prompt")).toHaveDisplayValue(/\{\{input\}\}/);
     expect(screen.getByTestId("judge-prompt")).toHaveDisplayValue(/\{\{output\}\}/);
-    for (const kind of ["llm_judge", "decision", "code", "pii", "specialised"]) {
+    for (const kind of ["llm_judge", "decision", "code", "exact_checks", "pii", "specialised"]) {
       expect(screen.getByTestId(`engine-${kind}`)).toBeEnabled();
     }
-    expect(screen.queryByTestId("engine-query")).not.toBeInTheDocument();
     expect(screen.queryByTestId("engine-topics")).not.toBeInTheDocument();
+    await user().click(screen.getByTestId("engine-exact_checks"));
+    const checks = within(screen.getByTestId("exact-check-picker")).getAllByRole("radio");
+    expect(checks.map((one) => one.getAttribute("value"))).toEqual(["exact_match", "text_rules"]);
   });
 
   /** @scenario "A price shows once a decision model is picked" */
@@ -1421,6 +1438,21 @@ describe("given an online evaluation and a guardrail that use the evaluator", ()
     expect(written("monitors.patch")).toHaveLength(1);
   });
 
+  /** @scenario "A judge the server would refuse leaves the query as it was" */
+  it("asks about the judge before the query is saved", async () => {
+    store.failNext = ["evaluators.checkUpdate"];
+    const { host } = renderSaved();
+    await row("trace_1");
+    await setPrompt(`${PROMPT} Say why.`);
+    await writeStatement(FILTERED);
+    await save();
+    await user().click(await screen.findByTestId("save-version"));
+    await waitFor(() => expect(host.failures).toHaveLength(1));
+    expect(written("monitors.patch")).toEqual([]);
+    expect(written("evaluators.update")).toEqual([]);
+    expect(screen.getByTestId("shared-query-changed")).toBeInTheDocument();
+  });
+
   /** @scenario "Saving a changed judge writes a version" */
   it("asks what changed, says who gets the version and writes it once", async () => {
     const { host } = renderSaved();
@@ -1445,7 +1477,7 @@ describe("given an online evaluation and a guardrail that use the evaluator", ()
   });
 
   /** @scenario "The evaluator page asks the price before a version starts PII detection" */
-  it("asks the price of PII detection before the version, and keeps the yes", async () => {
+  it("asks the price of PII detection before the version", async () => {
     store.monitors = [monitorOf({ enabled: true }), GUARDRAIL];
     renderSaved();
     await user().click(await screen.findByTestId("engine-pii"));
@@ -1455,27 +1487,18 @@ describe("given an online evaluation and a guardrail that use the evaluator", ()
     await screen.findByTestId("pii-price-dialog");
     expect(store.writes).toEqual([]);
     await user().click(await screen.findByTestId("pii-switch-on"));
-    await waitFor(() => expect(written("monitors.toggle")).toHaveLength(1));
-    expect(store.writes.map(({ procedure }) => procedure)).toEqual([
-      "evaluators.update",
-      "monitors.toggle",
-    ]);
+    await waitFor(() => expect(store.writes).toHaveLength(1));
     expect(written("evaluators.update")[0]).toMatchObject({
       config: { evaluatorType: "presidio/pii_detection" },
     });
-    // Without "enabled": the list may be older than a pause.
-    expect(written("monitors.toggle")[0]).toEqual({
-      projectId: "proj-1",
-      id: "monitor_1",
-      confirmsPiiPrice: true,
-    });
   });
 
-  /** @scenario "The evaluator page keeps the yes until the label is moved" */
-  it("keeps the yes of an evaluation at a label once a later Save moves it", async () => {
+  /** @scenario "An accepted price holds when a label could not be moved" */
+  it("accepts the price once when the label is moved by a later Save", async () => {
     store.monitors = [monitorOf({ enabled: true, evaluatorLabel: "production" })];
+    store.piiTerms = "not_accepted";
     store.failNext = ["evaluators.assignLabel"];
-    const { host } = renderSaved();
+    const { host } = renderPage({ evaluatorId: "evaluator_1" }, [...GRANTS, "organization:manage"]);
     await user().click(await screen.findByTestId("engine-pii"));
     await save();
     await user().click(await screen.findByTestId("move-label-production"));
@@ -1485,16 +1508,16 @@ describe("given an online evaluation and a guardrail that use the evaluator", ()
     await waitFor(() =>
       expect(screen.queryByTestId("save-evaluator-dialog")).not.toBeInTheDocument(),
     );
-    expect(written("monitors.toggle")).toEqual([]);
 
     await save();
-    await waitFor(() => expect(written("monitors.toggle")).toHaveLength(1));
-    expect(written("monitors.toggle")[0]).toMatchObject({
-      id: "monitor_1",
-      confirmsPiiPrice: true,
-    });
-    expect(written("evaluators.assignLabel")).toHaveLength(2);
-    expect(written("evaluators.update")).toHaveLength(1);
+    await waitFor(() => expect(written("evaluators.assignLabel")).toHaveLength(2));
+    expect(store.writes.map(({ procedure }) => procedure)).toEqual([
+      "monitors.acceptPiiChecksPrice",
+      "evaluators.update",
+      "evaluators.assignLabel",
+      "evaluators.assignLabel",
+    ]);
+    expect(screen.queryByTestId("pii-price-dialog")).toBeNull();
   });
 
   /** @scenario "The evaluator page writes nothing when the price is declined" */

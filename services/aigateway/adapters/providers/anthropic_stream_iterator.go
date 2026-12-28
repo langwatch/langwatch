@@ -36,6 +36,18 @@ type anthropicTranslatedStreamIterator struct {
 	drained bool
 	// held is a reasoning block waiting for its completed item.
 	held *heldReasoning
+	// gemini marks a Gemini stream and wantsUsage ordinary Bedrock, whose cut
+	// end bifrost makes up; see madeUpFinal.
+	gemini, wantsUsage bool
+	// searches is the search count the provider states on the raw events.
+	searches searchTally
+	// doneSearches counts finished web_search_call items, the count of last
+	// resort when neither the provider nor the final response states one
+	// (the Codex backend completes with an empty output); countStated marks
+	// that the engine stated one, statedMax the largest it stated.
+	doneSearches int
+	countStated  bool
+	statedMax    int
 }
 
 func (it *anthropicTranslatedStreamIterator) RawFraming() bool { return true }
@@ -134,12 +146,13 @@ func (it *anthropicTranslatedStreamIterator) Next(ctx context.Context) bool {
 
 		case chunk, ok := <-it.ch:
 			if !ok {
-				// Upstream closed without a terminal event. finish() supplies
-				// the message_delta + message_stop the client is waiting for
-				// instead of letting the connection stall.
+				// Upstream closed without a terminal event: the answer was cut,
+				// so its open blocks close and the stream ends with an error.
 				it.drained = true
-				it.flushHeldReasoning()
-				it.emit(it.framer.finish())
+				if it.framer.terminated {
+					continue
+				}
+				it.endEarly(anthropicEndedEarly(ctx))
 				continue
 			}
 			if chunk.BifrostError != nil {
@@ -158,10 +171,35 @@ func (it *anthropicTranslatedStreamIterator) Next(ctx context.Context) bool {
 	}
 }
 
+// endEarly closes the open blocks of a cut answer and ends it with cause.
+func (it *anthropicTranslatedStreamIterator) endEarly(cause error) {
+	it.drained = true
+	it.flushHeldReasoning()
+	it.emit(it.framer.closeAllBlocks(nil))
+	it.err = cause
+}
+
+// anthropicEndedEarly is endedEarly in Anthropic's shape.
+func anthropicEndedEarly(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return anthropicUpstreamError(http.StatusBadGateway, streamEndedEarlyMessage)
+}
+
 // consume converts one Bifrost Responses stream event into framed Anthropic
 // events and folds its usage into the running totals.
 func (it *anthropicTranslatedStreamIterator) consume(resp *bfschemas.BifrostResponsesStreamResponse) {
+	if resp.Type == bfschemas.ResponsesStreamResponseTypeOutputItemDone && resp.Item != nil &&
+		resp.Item.Type != nil && *resp.Item.Type == bfschemas.ResponsesMessageTypeWebSearchCall {
+		it.doneSearches++
+	}
 	if resp.Response != nil && resp.Response.Usage != nil {
+		statesCount := false
+		if d := resp.Response.Usage.OutputTokensDetails; d != nil && d.NumSearchQueries != nil {
+			it.countStated, statesCount = true, true
+			it.statedMax = max(it.statedMax, *d.NumSearchQueries)
+		}
 		u := extractResponsesUsage(resp.Response)
 		if u.PromptTokens > 0 {
 			it.usage.PromptTokens = u.PromptTokens
@@ -178,14 +216,33 @@ func (it *anthropicTranslatedStreamIterator) consume(resp *bfschemas.BifrostResp
 		if u.CacheCreation1hTokens > 0 {
 			it.usage.CacheCreation1hTokens = u.CacheCreation1hTokens
 		}
+		switch {
+		case statesCount:
+			// The largest stated count, zero included, replaces an item estimate.
+			it.usage.WebSearchRequests = it.statedMax
+		case u.WebSearchRequests > 0:
+			it.usage.WebSearchRequests = u.WebSearchRequests
+		}
 		if u.TotalTokens > 0 {
 			it.usage.TotalTokens = u.TotalTokens
 		} else {
 			it.usage.TotalTokens = it.usage.PromptTokens + it.usage.CompletionTokens
 		}
 		it.framer.setUsage(bfanthropic.ConvertBifrostUsageToAnthropicUsage(resp.Response.Usage))
+	} else if resp.Response != nil {
+		// A final response with no usage block still lists its searches.
+		it.usage.WebSearchRequests = max(it.usage.WebSearchRequests, countWebSearchCalls(resp.Response.Output))
+	}
+	it.searches.readEvent(resp.ExtraFields.RawResponse)
+	it.usage = it.searches.settle(it.usage)
+	if _, stated := it.searches.stated(); !stated && !it.countStated {
+		it.usage.WebSearchRequests = max(it.usage.WebSearchRequests, it.doneSearches)
 	}
 
+	if madeUpFinal(resp, finalCheck{wantsUsage: it.wantsUsage, stopless: it.gemini, gemini: it.gemini, wrote: it.framer.nextDense > 0}) {
+		it.endEarly(anthropicUpstreamError(http.StatusBadGateway, streamEndedEarlyMessage))
+		return
+	}
 	// Terminal events the vendored converter has no case for. Left to it they
 	// convert to nothing, and the client waits for a message_stop that never
 	// comes. Map them onto a stop reason and close the message here.

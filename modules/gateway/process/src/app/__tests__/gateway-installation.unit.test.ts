@@ -101,11 +101,14 @@ const PRIVATE_SERVER = "http://private-clickhouse.test";
 /** The gateway's pipelines build from the app alone; this argument is never read. */
 const unreadRepositories = MemoryGatewayRepositories.create();
 
-function openAdmission(gatewayRequestId: string): OpenAdmission {
+function openAdmission(
+  gatewayRequestId: string,
+  { organizationId = "org-a" }: { organizationId?: string } = {},
+): OpenAdmission {
   return {
     tenantId: `project-${gatewayRequestId}`,
     gatewayRequestId,
-    organizationId: "org-a",
+    organizationId,
     virtualKeyId: "vk-1",
     principalUserId: "user-1",
     endUserId: "",
@@ -117,6 +120,18 @@ function openAdmission(gatewayRequestId: string): OpenAdmission {
     model: "openai/gpt-5",
     providerKey: "prov-1",
   };
+}
+
+/** The rows ClickHouse keeps for the organizations a sweep's read names or leaves out. */
+function servedRows({ request, rows }: { request: QueryRequest; rows: OpenAdmission[] }) {
+  const { organizationIds = [], onlyListed = false } = (request.params ?? {}) as {
+    organizationIds?: string[];
+    onlyListed?: boolean;
+  };
+  return rows.filter(
+    ({ organizationId }) =>
+      organizationId === "" || organizationIds.includes(organizationId) === onlyListed,
+  );
 }
 
 /** Two organizations on one private server, answering per server as the router would. */
@@ -133,10 +148,22 @@ function routedClickHouse(answer: (request: QueryRequest) => Promise<OpenAdmissi
       // The id indexes' boot check finds no marker, so every read here takes today's path.
       if (isIdIndexReadinessStatement(request)) return { rows: [] };
       reads.push(request);
-      return { rows: await answer(request) };
+      return { rows: servedRows({ request, rows: await answer(request) }) };
     }),
   });
   return { clickhouse, reads };
+}
+
+/** What each server holds open once `org-a` and `org-b` moved off the shared one. */
+async function admissionsAfterMove(request: QueryRequest): Promise<OpenAdmission[]> {
+  if (request.organizationId !== void 0) {
+    return [openAdmission("req-moved", { organizationId: "org-b" })];
+  }
+  return [
+    openAdmission("req-left-behind"),
+    openAdmission("req-shared", { organizationId: "org-shared" }),
+    openAdmission("req-unattributed", { organizationId: "" }),
+  ];
 }
 
 /** Builds the worker's spend pipeline, connects its senders, and runs one settlement sweep. */
@@ -477,12 +504,28 @@ describe("gateway app installation", () => {
     it("still settles the shared server's admission when a private server refuses", async () => {
       const { clickhouse } = routedClickHouse(async (request) => {
         if (request.organizationId !== void 0) throw new Error("private server unreachable");
-        return [openAdmission("req-shared")];
+        return [openAdmission("req-shared", { organizationId: "org-shared" })];
       });
 
       const settled = await sweepOnce(clickhouse);
 
       expect(settled).toEqual([expect.objectContaining({ gateway_request_id: "req-shared" })]);
+    });
+
+    /** @scenario "An admission left behind on the server an organization moved from is not settled" */
+    it("settles only what each organization's own server still holds open", async () => {
+      const { clickhouse } = routedClickHouse(admissionsAfterMove);
+
+      const settled = await sweepOnce(clickhouse);
+
+      expect(settled).toHaveLength(3);
+      expect(settled).toEqual(
+        expect.arrayContaining(
+          ["req-shared", "req-unattributed", "req-moved"].map((id) =>
+            expect.objectContaining({ gateway_request_id: id }),
+          ),
+        ),
+      );
     });
 
     /** @scenario "The worker's spend fold reads through the Redis fold cache under main's keyspace" */

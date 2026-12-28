@@ -57,6 +57,7 @@ import {
 } from "../rules/online-evaluation-estimate.rules.ts";
 import { OnlineEvaluationEstimateCacheService } from "./online-evaluation-estimate-cache.service.ts";
 import { OnlineEvaluationEstimateConditionsService } from "./online-evaluation-estimate-conditions.service.ts";
+import { OnlineEvaluationEstimateLastPriceService } from "./online-evaluation-estimate-last-price.service.ts";
 import {
   OnlineEvaluationEstimatePricingService,
   type OnlineEvaluationEstimatePricingDeps,
@@ -116,11 +117,13 @@ export class OnlineEvaluationEstimateService {
 
   readonly #cache: OnlineEvaluationEstimateCacheService;
   readonly #conditions: OnlineEvaluationEstimateConditionsService;
+  readonly #lastPrices: OnlineEvaluationEstimateLastPriceService;
   readonly #pricing: OnlineEvaluationEstimatePricingService;
   readonly #reads: OnlineEvaluationEstimateReadService;
 
   private constructor(private readonly deps: OnlineEvaluationEstimateDeps) {
     this.#cache = OnlineEvaluationEstimateCacheService.create({ cache: deps.cache });
+    this.#lastPrices = OnlineEvaluationEstimateLastPriceService.create({ cache: this.#cache });
     this.#pricing = OnlineEvaluationEstimatePricingService.create(deps);
     this.#reads = OnlineEvaluationEstimateReadService.create({ analytics: deps.analytics });
     this.#conditions = OnlineEvaluationEstimateConditionsService.create({
@@ -148,11 +151,21 @@ export class OnlineEvaluationEstimateService {
     if (!described.valid) return { valid: false, issues: described.issues };
     const caller = await this.deps.readers.queryCallerOf({ projectId, by });
     try {
-      return await this.#estimatePlan({ input, plan: described.matchPlan, caller });
+      const estimate = await this.#estimatePlan({ input, plan: described.matchPlan, caller });
+      await this.#lastPrices.remember({ input, by, estimate });
+      return estimate;
     } catch (error) {
       if (!isStatementRefusal(error)) throw error;
       return { valid: false, issues: refusalIssuesOf(error) };
     }
+  }
+
+  /** What this asker was quoted for this exact draft in the last 5 minutes; counts nothing. */
+  async findLastPrices(
+    input: OnlineEvaluationEstimateInput,
+    by: Readonly<{ askerId: string }>,
+  ): Promise<{ costPerDayUsd: number; isAtLeast: boolean }[]> {
+    return this.#lastPrices.find({ input, askerId: by.askerId });
   }
 
   async #estimatePlan({

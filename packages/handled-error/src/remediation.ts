@@ -1,7 +1,7 @@
 /**
  * The docs site every remediation link points at.
  */
-const DOCS_BASE_URL = "https://docs.langwatch.ai";
+const DOCS_BASE_URL = "https://langwatch.ai/docs";
 
 function docsUrl(path: string): string {
   return `${DOCS_BASE_URL}${path}`;
@@ -589,6 +589,13 @@ const registry = {
   },
 
   // ---- management API (organization, members, roles, role bindings) ----
+  pii_checks_price_admin_only: {
+    tips: [
+      "Ask an organization admin to accept the price of PII checks: signed in to the app, they switch on a PII check and confirm its price",
+      "An API key cannot accept it; once it is accepted, API keys can switch PII checks on",
+    ],
+    docsPath: "/evaluations/evaluators/built-in-evaluators",
+  },
   pii_model_plan_required: {
     tips: [
       "The PII evaluator and guardrail run on the LangWatch PII model, billed per character on a paid plan",
@@ -1211,8 +1218,8 @@ const registry = {
     tips: [
       "The outbound policy refused the base URL, so nothing was sent to it; a policy refusal reads the same whatever the reason, and the reason is in the server log",
       "A base URL that is not a full http or https address is named as such (meta.refusal is invalid_url); correct the address",
-      "On a self-hosted instance, a private or .local host is lifted by naming the exact host in ALLOWED_PROXY_HOSTS",
-      "A cloud provider internal domain (amazonaws.com, .internal) is never lifted; point a DNS name of your own at the endpoint instead",
+      "On a self-hosted instance, a private, .internal or .local host is lifted by naming the exact host in ALLOWED_PROXY_HOSTS",
+      "A cloud provider's own domain (amazonaws.com, compute.internal) is never lifted; point a DNS name of your own at the endpoint instead",
       "A cloud metadata endpoint is never lifted, whatever name points at it; use the address the provider serves",
     ],
     docsPath: "/self-hosting/configuration/environment-variables",
@@ -1249,6 +1256,22 @@ const registry = {
     tips: [
       "usage.cost_usd in the answer is what the call was charged",
       "The status is 422 so clients do not retry it on their own; a retry is charged again",
+    ],
+  },
+
+  hosted_models_disabled: {
+    tips: [
+      "Pick a model of your own for this evaluator, scenario or call",
+      "Write to support@langwatch.ai to have LangWatch's hosted models switched on for your organization",
+      "Nothing was charged; the same call is refused until then",
+    ],
+  },
+
+  hosted_model_restricted: {
+    tips: [
+      "Call langwatch/instant-preview with yes or no, score or category questions, or use a model of your own",
+      "Write to support@langwatch.ai if langwatch/instant-preview is refused too, or to have the other hosted models switched on for your organization",
+      "Nothing was charged; the same call is refused until then",
     ],
   },
 
@@ -1302,6 +1325,22 @@ const registry = {
     tips: [
       "LangWatch contacts the organization to set up charging; support@langwatch.ai answers sooner",
       "The PII settings were not changed and still apply",
+    ],
+  },
+
+  pii_names_payment_required: {
+    tips: [
+      "Rules that already hide names keep working and can still be edited",
+      "With `meta.reason` `no_credits`, an organization admin adds credits or moves to a paid plan in Settings, then Plan & billing",
+      "With `free_plan`, only a paid plan helps",
+    ],
+  },
+
+  pii_names_price_not_accepted: {
+    tips: [
+      "Rules that already hide names keep working and can still be edited",
+      "An organization admin accepts the price of the LangWatch PII Redaction Model in Settings, then Data privacy; an API key cannot",
+      "The PII rule was not changed; send it again once the price is accepted",
     ],
   },
 

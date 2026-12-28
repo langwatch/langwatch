@@ -36,6 +36,13 @@ Feature: Customer.io guided onboarding traits and campaign triggers
     And no "onboarding_path_governance" event is tracked
 
   @unit
+  Scenario: selecting models fires no campaign trigger and the traits carry it
+    Given a guided onboarding event "paths_selected" for the paths models then llmops
+    Then no "onboarding_path_models" event is tracked
+    And exactly one "onboarding_path_llmops" event is tracked
+    And the onboarding_paths trait is "models,llmops" and the primary path is "models"
+
+  @unit
   Scenario: beginning a path the user never picked fires that path's campaign trigger
     Given a guided onboarding state that lists llmops
     When the user begins the governance path

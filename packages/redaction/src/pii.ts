@@ -5,6 +5,7 @@ export {
   ESSENTIAL_PII_ENTITIES,
   type EssentialPiiFinding,
   findEssentialPii,
+  findEssentialPiiInTurns,
   matchesPiiException,
   type PiiRedactionResult,
   type ProtectedRange,
@@ -12,6 +13,8 @@ export {
   subtractProtectedRanges,
 } from "./essentialPii.ts";
 export { allReadings, applyEdits, mergeRanges, sourceRange, type TextEdit } from "./jsonEscapes.ts";
+export { inTurns, type ScanSteps } from "./scanSteps.ts";
+export { findNamedIds } from "./namedIds.ts";
 export { findStrictOnlyIds } from "./strictOnlyIds.ts";
 export { aadhaarValid, cpfValid } from "./nationalIds.ts";
 export { NATIONAL_ID_VALIDATORS } from "./nationalIdFormats.ts";

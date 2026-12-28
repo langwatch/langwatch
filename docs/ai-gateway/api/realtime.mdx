@@ -18,7 +18,7 @@ A session is admitted at the mint. Its spend is recorded as usage arrives: one r
 
 ### End users
 
-Send `X-LangWatch-End-User-Id` on the request that creates the session (the mint, or the session create of a gateway-metered call). `X-Litellm-End-User-Id` is accepted as an alias. The gateway stores the id on the session, so every usage report, the closing record and an estimated settlement are attributed to that end user and count against a [per-end-user budget](/ai-gateway/budgets). A usage report does not take the header: the session's end user is fixed when it is created.
+Send `X-LangWatch-End-User-Id` on the request that creates the session (the mint, or the session create of a gateway-metered call). `X-Litellm-End-User-Id` is accepted as an alias. The gateway stores the id on the session, so every usage report and the closing record are attributed to that end user and count against a [per-end-user budget](/ai-gateway/budgets). A usage report does not take the header.
 
 A session request has no `user` body field, so the header is the only source. On a key with an active per-end-user budget, a session request without the header answers `400 end_user_required`. When a report takes that end user's allowance to its limit, the usage response answers `budget.exceeded: true` with scope `attributed_user`.
 
@@ -73,13 +73,13 @@ curl -X POST "https://gateway.langwatch.ai/v1/realtime/client_secrets" \
        "expires_after":{"anchor":"created_at","seconds":600}}'
 ```
 
-This is OpenAI's own path and its own body. The gateway reads `session.model` as the model and forwards your declaration as you wrote it, with two edits: the resolved model is written back into `session.model`, and `expires_after.seconds` is held between 10 and 7200. A body that names no expiry is forwarded untouched, so OpenAI's own default applies. The voice, the tools, the turn detection and the audio formats reach OpenAI unchanged. The request body is capped at 256 KiB.
+This is OpenAI's own path and its own body. The gateway reads `session.model` as the model and forwards your declaration as you wrote it, with two edits: the resolved model is written back into `session.model`, and `expires_after.seconds` is held between 10 and 7200. A body that names no expiry is forwarded untouched, so OpenAI's own default applies. The request body is capped at 256 KiB.
 
 The answer is OpenAI's own body plus `langwatch.session_id`, and the same id is on `X-LangWatch-Session-Id`.
 
-If the session declares input transcription at `session.audio.input.transcription.model`, the gateway records that model at the mint. Transcription usage you report later is priced under it.
+If the session declares input transcription at `session.audio.input.transcription.model`, the gateway records that model at the mint. Transcription usage you report later is priced under it. If the mint names none, the cost of that usage is not known.
 
-Open the socket with the returned secret. Which form you use depends on where the code runs, because a browser `WebSocket` takes only a URL and a subprotocol list and cannot set request headers.
+Open the socket with the returned secret. A browser `WebSocket` cannot set request headers, so there it goes in a subprotocol.
 
 From a server, with the `ws` package or any Node websocket client that accepts headers:
 
@@ -143,7 +143,7 @@ Add `"final": true` at the top level of any body to close the session after it i
 
 Only ids and usage counts are read. Transcripts and prompts on a forwarded event are not looked at. The body is capped at 1 MiB.
 
-Audio tokens are taken out of the text totals before pricing, because audio tokens cost several times what text tokens cost. When the usage carries `cached_tokens_details`, cached text tokens are priced at the cache-read rate and cached audio tokens at the model's cached audio rate.
+Audio tokens are taken out of the text totals before pricing. When the usage carries `cached_tokens_details`, cached text tokens are priced at the cache-read rate and cached audio tokens at the model's cached audio rate.
 
 ### The usage response
 
@@ -176,15 +176,13 @@ The body is optional. A close records no usage: what the reports already recorde
 A session past its open window with no close is settled by LangWatch:
 
 - **It sent reports.** It is closed and the reported usage stands.
-- **It sent none.** It is charged an estimate and closed. The assumed duration is the credential's lifetime, or the default below when the lifetime is not known, held between 60 seconds and 60 minutes.
+- **It sent none.** It is closed with its cost not known. No spend, tokens or budget debit are recorded. Its trace shows **Cost: Not known** instead of an amount.
 
-| Session | Estimate | Default duration |
-|---|---|---|
-| OpenAI Realtime | 10 input audio tokens per second, plus 20 output audio tokens per second for half the duration | 600 s |
-| ElevenLabs speech socket | 15 characters per second | 300 s |
-| ElevenLabs transcription socket or batch | Audio for the whole duration | 300 s |
+A session you close with no usage, or with a total of zero, ends the same way. Create a session when the call starts, not in advance.
 
-An ElevenLabs Conversational AI session is not estimated. It settles from the vendor's own report, or as cost unknown.
+You can still report its usage after it closed. The report is priced like any other and counts against the budget period in which it arrives. End with the total, or with `"final": true` on the last report: that post answers `closed`.
+
+A blocking budget cannot stop a session whose usage is never reported. From the 20th in a budget period on, the mint [carries a warning](/ai-gateway/budgets#voice-sessions-with-no-usage-report).
 
 ## OpenAI Live
 
@@ -241,13 +239,13 @@ The gateway records every `response.done` and every input transcription the call
 
 The gateway ends a call it created on either route, without the client, when:
 
-| Reason            | Trigger                                                                                                      |
-| ----------------- | ------------------------------------------------------------------------------------------------------------ |
-| `budget_exceeded` | A budget that applies to the key is over its limit. Checked on every usage report and every 30 seconds.      |
-| `key_revoked`     | The virtual key was revoked, deleted or expired. Noticed within 60 seconds.                                   |
-| `sideband_lost`   | The gateway lost its event socket and could not attach again within 2 minutes, so it can no longer meter.     |
-| `drain`           | The gateway instance is shutting down and the call outlived its drain time.                                   |
-| `session_closed`  | LangWatch already closed the session, for example because it passed the open session window.                  |
+| Reason | Trigger |
+| --- | --- |
+| `budget_exceeded` | A budget that applies to the key is over its limit. Checked on every usage report and every 30 seconds. |
+| `key_revoked` | The virtual key was revoked, deleted or expired. Noticed within 60 seconds. |
+| `sideband_lost` | The gateway lost its event socket and could not attach again within 2 minutes, so it can no longer meter. |
+| `drain` | The gateway instance is shutting down and the call outlived its drain time. |
+| `session_closed` | LangWatch already closed the session, for example because it passed the open session window. |
 
 A Live session is asked to close on its socket, then hung up if OpenAI does not confirm. A Realtime call is hung up on `/v1/realtime/calls/{call_id}/hangup`. The usage recorded up to that point stands. A Live session whose event socket never attached is charged 15 seconds.
 
@@ -308,7 +306,7 @@ The gateway opens `wss://<resource>.openai.azure.com/openai/v1/realtime` with th
 - **Two providers on one key.** A model named without a provider goes to OpenAI when the key has an OpenAI credential. Write `azure/` to send the session to Azure.
 
 | What went wrong | What the client sees |
-| --------------- | -------------------- |
+| --- | --- |
 | No deployment with that name on the resource | `404` before the upgrade, with Azure's error body when it is JSON |
 | The deployment is at its rate limit when the socket opens | `429` with Azure's error body when it is JSON, and `Retry-After` when Azure sends it |
 | No deployment for the transcription model, or a rate limit during the call | Azure's `error` event on the socket. The socket stays open. |
@@ -335,12 +333,45 @@ The gateway reads that one frame, resolves `session.model`, checks `session.dele
 
 Duration is reported from OpenAI's cumulative seconds and delegated responses under their own model, as on the WebRTC route. When the client leaves without `session.close`, the gateway sends it, so the final duration is the one OpenAI states.
 
+### Gemini Live Duplex
+
+`GET /v1beta/interactions/live` with a WebSocket upgrade relays Google's [Live Interactions](https://ai.google.dev/gemini-api/docs/live-api/live-interactions) socket for `gemini-live-duplex-1`. The events are Google's own. The first frame is `interaction.create`, or `interaction.connect` to resume a session:
+
+```bash
+wscat -c "wss://gateway.langwatch.ai/v1beta/interactions/live" \
+  -H "x-goog-api-key: $LANGWATCH_VIRTUAL_KEY"
+> {"event_type":"interaction.create","model":"gemini/gemini-live-duplex-1","store":false,"system_instruction":"Be brief."}
+```
+
+Open the socket with a WebSocket client. The Google GenAI SDK cannot start a session through the gateway: it creates the interaction with an HTTP request the gateway does not serve. The virtual key can also be sent as a bearer token. A browser offers it as a subprotocol next to `realtime`, as on the [Realtime socket](#openai-realtime).
+
+The gateway reads that one frame, resolves `model`, writes the resolved model back and sends the frame to Google. A frame of another type, or one that names no model or a model the key does not allow, gets an `error` event and close `1008`. So does any other Google live model. The client has 15 seconds to send it.
+
+- **Provider key.** The route needs a Gemini row with a Google AI Studio key. A row with `GEMINI_PROJECT` and `GEMINI_LOCATION` answers `model_provider_not_bound`, because Google Cloud does not serve this model.
+- **Region.** Google serves this model from the global Gemini API only. There is no EU endpoint. Google uses the content of unpaid Gemini API keys to improve its products, so use a key on a paid project.
+- **Idle sessions.** Google closes a session after 60 seconds without input. Keep sending audio, silence included.
+- **Reconnecting.** Google sends `interaction.requires_reconnection` before it ends a connection. Open a new socket with the model in the URL, `/v1beta/interactions/live?model=gemini/gemini-live-duplex-1`, and send `{"event_type":"interaction.connect","id":"<interaction id>"}` as the first frame. The new socket is a new voice session in LangWatch and is billed for its own time. Thinking tokens used between Google's last statement on the old socket and its first on the new one are not counted.
+- **Interaction ids.** Virtual keys that share one Google project can resume each other's interactions. Keep an interaction id as private as the key.
+
+A session is billed for every second it is open, silence included:
+
+| What Google reports | Price |
+| --- | --- |
+| Audio | 0.09 USD per minute |
+| Audio with video | 0.105 USD per minute |
+| Standby | 0.02 USD per minute |
+| Thinking tokens | 1.50 USD per 1M input, 0.075 USD cached, 7.50 USD output |
+
+Google states its totals about every 15 seconds and at the end. When it states none for 45 seconds, or the socket drops before the final totals, the gateway bills the time the socket was open. Google Search grounding is billed by Google apart and is not counted.
+
+When the budget is spent the client receives `{"event_type":"error","error":{"code":"budget_exceeded","message":"..."}}` and close `1008`, and the gateway ends the interaction at Google. It also ends it when the client leaves without `interaction.complete`, except after `interaction.requires_reconnection` or the client's own `interaction.disconnect`. When Google states that the interaction has ended, the gateway closes the socket with `1000`.
+
 ### What the relay reads
 
 | Frames | What the gateway does |
-| ------ | --------------------- |
-| Client to vendor | Passed on with the same type and the same bytes. Not parsed. Two exceptions: the `session.start` frame of a Live socket, and on Azure a `session.update` that names a transcription model, when its deployment has another name. |
-| Vendor to client | Passed on with the same type and the same bytes. Text frames are read for the event type, and usage events (`response.done`, input transcription completed, `session.usage.updated`, `session.closed`, a delegated `response.completed`) for their ids and usage numbers. `session.created` and `session.updated` are read for the transcription model. |
+| --- | --- |
+| Client to vendor | Passed on with the same type and the same bytes. Not parsed. Exceptions: the first frame of an OpenAI Live or Gemini socket, `interaction.disconnect`, which is read, and on Azure a `session.update` that names a transcription model whose deployment has another name. |
+| Vendor to client | Passed on with the same type and the same bytes. Text frames are read for the event type, and usage events (`response.done`, input transcription completed, `session.usage.updated`, `session.closed`, a delegated `response.completed`) for their ids and usage numbers. `session.created` and `session.updated` are read for the transcription model. On a Gemini socket Google's status, completed, cancelled, reconnection and error events are read. |
 
 Audio and transcripts are not logged or stored. A message can be up to 16 MiB.
 
@@ -348,19 +379,21 @@ Audio and transcripts are not logged or stored. A message can be up to 16 MiB.
 
 A close from OpenAI reaches the client with OpenAI's code and reason, and a close from the client reaches OpenAI the same way. The gateway closes the socket itself in these cases:
 
-| Close code | Reason             | Meaning                                                                                              | What the client should do                      |
-| ---------- | ------------------ | ---------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
-| `1008`     | `budget_exceeded`  | A budget that applies to the key is over its limit. Checked after every usage report and every 30 seconds. | Stop. A new socket answers `402` until the budget has room. |
-| `1008`     | `key_revoked`      | The virtual key was revoked, disabled, deleted or expired. Noticed within 60 seconds.                 | Stop. The key no longer works.                 |
-| `1008`     | `session_closed`   | LangWatch already closed the session.                                                                  | Open a new socket.                             |
-| `1012`     | `service_restart`  | The gateway instance is being replaced by a deploy.                                                    | Open a new socket at once. Another instance answers. |
-| `1011`     | `provider_connection_lost` | The vendor socket dropped without a close frame.                                              | Open a new socket.                             |
+| Close code | Reason | Meaning | What the client should do |
+| --- | --- | --- | --- |
+| `1008` | `budget_exceeded` | A budget that applies to the key is over its limit. Checked after every usage report and every 30 seconds. | Stop. A new socket answers `402` until the budget has room. |
+| `1008` | `key_revoked` | The virtual key was revoked, disabled, deleted or expired. Noticed within 60 seconds. | Stop. The key no longer works. |
+| `1008` | `session_closed` | LangWatch already closed the session. | Open a new socket. |
+| `1012` | `service_restart` | The gateway instance is being replaced by a deploy. | Open a new socket at once. Another instance answers. |
+| `1011` | `provider_connection_lost` | The vendor socket dropped without a close frame. | Open a new socket. |
 
-Before a budget close the client receives one text frame:
+Before a budget close the client receives one text frame, after any response that was already on its way:
 
 ```json
 {"type":"error","error":{"type":"budget_exceeded","code":"budget_exceeded","message":"The budget on this key is exhausted, so the gateway is closing this session."}}
 ```
+
+The client has two seconds to take these frames and answer the close. After that the gateway drops the connection, and frames the client has not taken yet are lost.
 
 On a deploy the instance stops taking upgrades and answers `503 voice_broker_unavailable` with `Retry-After`. Open sockets keep running for `LW_GATEWAY_VOICE_DRAIN_SECONDS`, then close with `1012`. A voice session does not carry over to another instance, so the client starts a new one and resends its session configuration.
 
@@ -376,23 +409,23 @@ A mint over the cap answers `429 realtime_session_limit`, and the refusal is rec
 
 - **It does not proxy the voice socket of a minted or WebRTC session.** Only the [WebSocket relay](#websocket-relay) carries frames, and it records usage, not content. There is no frame-level tracing. A session minted as a client secret, signed URL or single-use token cannot be ended in progress; a call created on `/v1/live/sessions` or `/v1/realtime/calls` can.
 - **It does not enforce the session's tools.** A hosted agent's tools live at the vendor, and an OpenAI session declares its own.
-- **Guardrails do not run on a mint.** The body is a session declaration, not a prompt, and the conversation never reaches the gateway. The response says so on `X-LangWatch-Guardrails-Not-Applied: realtime_session` instead of reporting a check that could not mean anything.
+- **Guardrails do not run on a voice session.** On a key with guardrails, every voice route says so on `X-LangWatch-Guardrails-Not-Applied: realtime_session` (a socket, on its `101`) and on the span. [Guardrails](/ai-gateway/guardrails#requests-that-skip-guardrails) lists the routes and why.
 
 Turn-level transcripts and latency reach LangWatch through the SDK in your own application.
 
 ## Errors
 
-| Code                            | Status | Cause                                                                                                                        |
-| ------------------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------- |
-| `bad_request`                   | 400    | `agent_id` is missing on the ElevenLabs mint, the token type is unknown, or the usage body is not one of the accepted shapes. |
-| `not_found`                     | 404    | No session with that id belongs to this key.                                                                                 |
-| `model_provider_not_bound`      | 400    | The key has no credential for the vendor this route serves.                                                                  |
-| `budget_exceeded`               | 402    | A budget that applies to the key is over its limit.                                                                          |
-| `realtime_session_limit`        | 429    | The key holds its maximum of open voice sessions. Retry when a call ends.                                                    |
-| `realtime_registry_unavailable` | 503    | LangWatch could not record the session, so no session was minted. Retry.                                                     |
-| `model_not_allowed`             | 400    | The session model, or the model a Live session delegates responses to, is outside the key's allowed models.                  |
-| `voice_broker_unavailable`      | 503    | The gateway instance is full or shutting down. No call was created. Retry after `Retry-After`.                               |
+| Code | Status | Cause |
+| --- | --- | --- |
+| `bad_request` | 400 | `agent_id` is missing on the ElevenLabs mint, the token type is unknown, or the usage body is not one of the accepted shapes. |
+| `not_found` | 404 | No session with that id belongs to this key. |
+| `model_provider_not_bound` | 400 | The key has no credential for the vendor this route serves. |
+| `budget_exceeded` | 402 | A budget that applies to the key is over its limit. |
+| `realtime_session_limit` | 429 | The key holds its maximum of open voice sessions. Retry when a call ends. |
+| `realtime_registry_unavailable` | 503 | LangWatch could not record the session, so no session was minted. Retry. |
+| `model_not_allowed` | 400 | The session model, or the model a Live session delegates responses to, is outside the key's allowed models. |
+| `voice_broker_unavailable` | 503 | The gateway instance is full or shutting down. No call was created. Retry after `Retry-After`. |
 
-Each mint route serves one vendor: `/v1/realtime/client_secrets` needs an OpenAI or Azure OpenAI credential, and `/v1/convai/conversation/get-signed-url` and `/v1/single-use-token/{token_type}` need an ElevenLabs one. A mint never falls back to a second credential, because a session credential is bound to one account and a fallback would sign for an agent that does not exist there.
+`/v1beta/interactions/live` needs a Gemini credential. Each mint route serves one vendor: `/v1/realtime/client_secrets` needs an OpenAI or Azure OpenAI credential, and `/v1/convai/conversation/get-signed-url` and `/v1/single-use-token/{token_type}` need an ElevenLabs one. A mint never falls back to a second credential, because a session credential is bound to one account and a fallback would sign for an agent that does not exist there.
 
 **Also check:** [ElevenLabs](/ai-gateway/api/elevenlabs), [Budgets](/ai-gateway/budgets), [Errors](/ai-gateway/api/errors).

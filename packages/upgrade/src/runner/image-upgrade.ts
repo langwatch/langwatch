@@ -8,12 +8,12 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
 
 import { type ClickHouseClient, ClickHouseError, createClient } from "@clickhouse/client";
 import {
+  BUSY_WAIT_MS,
+  type BusyWait,
   type GooseOptions,
-  isServerBusyError,
   parseConnectionUrl,
   reconcileTTL,
   AdministratorMissingError,
@@ -22,6 +22,7 @@ import {
   managedServersWithoutAdministrator,
   provisionManagedAppUser,
   resolveClickHouseMigrationTaskConfig,
+  retryWhileBusy,
   runMigrations,
 } from "@langwatch/clickhouse-migrations";
 import type { EventUpcastReader } from "@langwatch/eventing";
@@ -97,53 +98,14 @@ export type ImageUpgradeInputs = Readonly<{
   publish?: (channel: string, message: string) => Promise<unknown>;
 }>;
 
-/** How long a read is tried again while ClickHouse has every query slot taken (Code 202). */
-export const BUSY_READ_WAIT_MS = 60_000;
-const BUSY_READ_FIRST_DELAY_MS = 500;
-const BUSY_READ_MAX_DELAY_MS = 5_000;
-
-/** Runs `read` again after a growing pause while ClickHouse refuses it as busy (Code 202). */
-async function readWhileBusy<T>({
-  read,
-  busyWaitMs,
-  wait,
-  now,
-}: {
-  read: () => Promise<T>;
-  busyWaitMs: number;
-  wait: (ms: number) => Promise<unknown>;
-  now: () => number;
-}): Promise<T> {
-  const deadline = now() + busyWaitMs;
-  for (let delayMs = BUSY_READ_FIRST_DELAY_MS; ; delayMs *= 2) {
-    try {
-      return await read();
-    } catch (error) {
-      const leftMs = deadline - now();
-      if (!isServerBusyError(error) || leftMs <= 0) throw error;
-      const waitMs = Math.min(delayMs, BUSY_READ_MAX_DELAY_MS, leftMs);
-      logger.warn({ waitMs, leftMs }, "ClickHouse is too busy to answer a read; asking again");
-      await wait(waitMs);
-    }
-  }
-}
-
 /**
  * Rows as JSON; a database goose has not created yet holds none, and a server refusing the read
  * because it is busy is asked again for up to `busyWaitMs` (upgrade-command.feature).
  */
 export function sqlReader({
   client,
-  busyWaitMs = BUSY_READ_WAIT_MS,
-  wait = (ms, signal) => sleep(ms, undefined, { signal }),
-  now = () => performance.now(),
-}: {
-  client: Pick<ClickHouseClient, "query">;
-  busyWaitMs?: number;
-  /** Injectable for tests; the default ends early once the read's `signal` aborts. */
-  wait?: (ms: number, signal: AbortSignal | undefined) => Promise<unknown>;
-  now?: () => number;
-}): UpgradeClickHouse {
+  ...busy
+}: Omit<BusyWait, "signal"> & { client: Pick<ClickHouseClient, "query"> }): UpgradeClickHouse {
   return {
     async queryRows<Row extends object>(
       sql: string,
@@ -155,7 +117,7 @@ export function sqlReader({
         return result.json<Row>();
       };
       try {
-        return await readWhileBusy({ read, busyWaitMs, wait: (ms) => wait(ms, signal), now });
+        return await retryWhileBusy({ ...busy, run: read, signal });
       } catch (error) {
         if (error instanceof ClickHouseError && error.type === "UNKNOWN_DATABASE") return [];
         throw error;
@@ -624,6 +586,11 @@ function appUsersOf(
   return [...users.values()];
 }
 
+/** A private server gets a short wait, so one busy server does not hold everyone's upgrade. */
+function busyWaitMsOf(target: string): number {
+  return isPrivateTarget({ target }) ? PRIVATE_TARGET_WAIT_SECONDS * 1000 : BUSY_WAIT_MS;
+}
+
 /**
  * Each ClickHouse target's TTL, the app's user of each managed server this run administers, then
  * the module work the entry point hands in. A target only read has none of its own.
@@ -639,7 +606,7 @@ export function imageReconcilers({
     ...changed.map((target) => ({
       name: `clickhouse-ttl:${target.name}`,
       target: target.name,
-      run: () =>
+      run: ({ signal }: { signal: AbortSignal }) =>
         reconcileTTL({
           connectionUrl: target.url,
           clusterName: target.settings?.clusterName,
@@ -647,13 +614,15 @@ export function imageReconcilers({
           hotDayOverrides: target.settings?.hotDayOverrides ?? {},
           managed: target.settings?.managed ?? false,
           verbose: true,
+          busy: { busyWaitMs: busyWaitMsOf(target.name), signal },
         }),
     })),
     ...appUsersOf(config).map(({ target, adminUrl, appUrl }) => ({
       name: `clickhouse-app-user:${target}`,
       target,
-      run: async () => {
-        await provisionManagedAppUser({ adminUrl, appUrl });
+      run: async ({ signal }: { signal: AbortSignal }) => {
+        const busy = { busyWaitMs: busyWaitMsOf(target), signal };
+        await provisionManagedAppUser({ adminUrl, appUrl, busy });
       },
     })),
     ...(inputs.reconcilers ?? []),

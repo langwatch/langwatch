@@ -147,4 +147,19 @@ describe("guardrailSnippetOf", () => {
     expect(snippet("python", ["__debug__"])).toContain("def llm_step(__debug___2):");
     expect(snippet("go", ["body", "type"])).toContain("llmStep(body_2 any, type_2 any)");
   });
+
+  /** @scenario "The Go and curl examples treat an error status as an error, not a failed guardrail" */
+  it("checks the HTTP status in Go before it reads passed", () => {
+    const code = snippet("go", ["input"]);
+    const statusCheck = code.indexOf("if resp.StatusCode < 200 || resp.StatusCode > 299 {");
+
+    expect(statusCheck).toBeGreaterThan(-1);
+    expect(statusCheck).toBeLessThan(code.indexOf("Decode(&guardrail)"));
+    expect(code).toContain('return "", fmt.Errorf(');
+  });
+
+  /** @scenario "The Go and curl examples treat an error status as an error, not a failed guardrail" */
+  it("makes curl fail on an error status and still print the answer", () => {
+    expect(snippet("bash", ["input"])).toContain("curl --fail-with-body -X POST");
+  });
 });

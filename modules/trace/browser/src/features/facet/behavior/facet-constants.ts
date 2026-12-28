@@ -54,7 +54,7 @@ export const METADATA_SECTION_KEY = "__metadata__";
  * learn how to populate it, instead of it silently not rendering.
  */
 export const METADATA_DOCS_URL =
-  "https://docs.langwatch.ai/integration/python/guide#adding-metadata";
+  "https://langwatch.ai/docs/integration/python/guide#adding-metadata";
 
 // Section key for the span-level Attributes block (reads `SpanAttributes`
 // map on `stored_spans`).

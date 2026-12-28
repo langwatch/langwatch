@@ -92,7 +92,11 @@ function billingNeverAsked(): BillingApi {
 function organizationsWithNoAcceptance(): OrganizationApi {
   return createApiFixture<OrganizationApi>({
     isPiiRedactionModelAccepted: async () => false,
-    getPiiPriceAcceptances: async () => ({ organizationAcceptedAt: null, checksAcceptedAt: null }),
+    getPiiPriceAcceptances: async () => ({
+      organizationAcceptedAt: null,
+      checksAcceptedAt: null,
+      checksSetByStaff: false,
+    }),
   });
 }
 
@@ -139,6 +143,7 @@ export async function createDataPrivacyTestApp({
     nodeEnvironment: undefined,
     isSaas: true,
     langevalsEndpoint: undefined,
+    enablePresidio: undefined,
     piiRedactionModelEndpoint: undefined,
     modelDataResidency: "any" as const,
     ...settings,

@@ -121,8 +121,8 @@ Feature: Brokered realtime voice sessions on the AI Gateway
     Scenario: A session with no report is left for the settlement sweeper
       Given a session was minted and no report ever arrived
       Then the mint emitted no confirmation of its own
-      # The spend record stays admitted. A hosted-agent session settles as
-      # cost unknown at the grace; a metered kind settles at its estimate.
+      # The spend record stays admitted and settles as cost unknown at the
+      # grace. Nothing is charged for usage nothing reported.
 
     @integration
     Scenario: A report arriving after the session closed still confirms it
@@ -277,11 +277,32 @@ Feature: Brokered realtime voice sessions on the AI Gateway
       And its own spend record is confirmed, not left to settle as cost unknown
 
     @integration
-    Scenario: An unreported realtime session settles at the estimate
+    Scenario: An unreported realtime session closes with its cost unknown
       Given a client-metered realtime session past the open window that never reported
       When the reconciler runs
-      Then an estimate is confirmed as the session's one report and debited to its budgets
+      Then nothing is confirmed for it and no budget is debited
       And the session is CLOSED for the reason that no usage report arrived
+
+    @integration
+    Scenario: A late report replaces the unknown cost of a session
+      Given a client-metered session that closed with no usage report
+      When the client reports its usage afterwards
+      Then the report is confirmed and debited to every budget on the key's chain
+      And the session's own spend record is confirmed, not left as cost unknown
+
+    # A client that connects straight to the provider can stop reporting, and
+    # the gateway cannot measure what it cannot see. A blocking budget cannot
+    # stop such a session, so the mint says how many of them there are.
+
+    @unit
+    Scenario: A mint warns of the sessions a blocking budget has no usage for
+      Given a key with a blocking budget and 30 sessions with no usage report in its period
+      When the client mints another session
+      Then the session is minted
+      And the response body carries a warning with the count beside the session id
+      And the warning names the usage route to report to
+      And the response carries an X-LangWatch-Usage-Warning header
+      And the mint's trace span carries the same count
 
     @integration
     Scenario: A single report with no report key closes the session as it always did
@@ -371,6 +392,28 @@ Feature: Brokered realtime voice sessions on the AI Gateway
       # The body is a session declaration, not a prompt, and the conversation
       # never passes through the gateway. Running them would report protection
       # that cannot exist.
+
+    @unit
+    Scenario: A live socket's upgrade answer says guardrails were not applied
+      Given the virtual key has a request guardrail that blocks
+      When the client opens GET /v1/live/sessions or GET /v1beta/interactions/live
+      Then the guardrail does not run and the socket opens
+      And the 101 answer carries X-LangWatch-Guardrails-Not-Applied: realtime_session
+      # These sockets take the model in their first frame, so the session is
+      # booked after the upgrade. Whether the key has guardrails is known before.
+
+    @unit
+    Scenario: A live socket on a key without guardrails carries no skip header
+      Given the virtual key has no guardrails
+      When the client opens GET /v1/live/sessions or GET /v1beta/interactions/live
+      Then the 101 answer carries no X-LangWatch-Guardrails-Not-Applied header
+
+    @unit
+    Scenario: The session's span records that guardrails were not applied
+      Given the virtual key has guardrails attached
+      When a voice session is minted or a voice socket is opened
+      Then the session's span carries langwatch.guardrail.not_applied: realtime_session
+      And a span of a key without guardrails carries no such attribute
 
   # ============================================================
   Rule: The vendor's webhook is received on the gateway and verified on the control plane
@@ -495,7 +538,7 @@ Feature: Brokered realtime voice sessions on the AI Gateway
 
     # POST /v1/single-use-token/{token_type} mirrors the vendor's path. The
     # token opens a socket client to vendor, so the session is metered by what
-    # the client reports and estimated when it reports nothing.
+    # the client reports, and its cost is unknown when it reports nothing.
 
     @unit
     Scenario: An ElevenLabs single-use token is minted for each socket type
@@ -569,8 +612,8 @@ Feature: Brokered realtime voice sessions on the AI Gateway
       When the client mints a session that declares an input transcription model
       Then the booking carries kind realtime, client metering and the transcription model as a catalog id
       And the credential expiry the vendor answered is recorded after the mint
-      # The expiry only sizes the estimate for a session that never reports,
-      # so a failure to record it does not refuse the mint.
+      # The expiry only documents the session, so a failure to record it
+      # does not refuse the mint.
 
     @unit
     Scenario: A mint books the end user its request named
@@ -1029,6 +1072,19 @@ Feature: Brokered realtime voice sessions on the AI Gateway
       And the socket closes with code 1008 and a final report is sent
 
     @unit
+    Scenario: A response already on its way reaches the client before the budget error frame
+      Given the relay has a response from the provider that the client has not got yet
+      When the receipt of an earlier response says a budget is exceeded
+      Then the client gets that response, then the error frame, then the close
+      And it has two seconds to take them
+
+    @unit
+    Scenario: A client that stopped reading holds a budget close up for two seconds at most
+      Given the client of a relayed socket takes no more frames
+      When a usage receipt says a budget is exceeded
+      Then the gateway drops the client's connection after two seconds, without what it had not taken yet
+
+    @unit
     Scenario: A relayed socket closes when its key is revoked
       When the virtual key is revoked or disabled during the session
       Then the socket closes with code 1008 and reason key_revoked within the key refresh interval
@@ -1042,6 +1098,108 @@ Feature: Brokered realtime voice sessions on the AI Gateway
     Scenario: A draining gateway closes relayed sockets with 1012
       Given a relayed socket is still open when the drain budget ends
       Then it keeps relaying until then, closes with code 1012 and its final report is sent
+
+  # ============================================================
+  Rule: A Google Live Interactions socket is relayed and billed by the second
+
+    # gemini-live-duplex-1 is priced per second of open session, silence
+    # included, plus the tokens it spends thinking. Google states running
+    # totals about every 15 seconds and when the interaction ends.
+
+    @unit
+    Scenario: A duplex socket is relayed to Google with the provider key
+      When a client opens /v1beta/interactions/live and sends interaction.create with a Gemini alias
+      Then Google's socket is opened with the provider key and the resolved model
+      And every later frame passes with its bytes unchanged
+      And the session is booked for the gemini vendor, priced per second
+
+    @unit
+    Scenario: A duplex client resumes an interaction on a new connection
+      Given a client that names the model in the URL
+      When its first frame is interaction.connect
+      Then the frame reaches Google unchanged and a new session is booked for that model
+
+    @unit
+    Scenario: A duplex first frame the gateway cannot book is refused
+      When the first frame opens nothing, names no model, or names a model the key does not allow
+      Or it names a Google live model that has no price per second
+      Then the client receives an error event in Google's shape and close 1008
+      And nothing is booked and Google is not dialed
+
+    @unit
+    Scenario: A Google Cloud key does not serve the duplex socket
+      Given a key whose Gemini credential names a Google Cloud project and region
+      When a client opens the duplex socket
+      Then the session is refused as model_provider_not_bound
+
+    @unit
+    Scenario: A duplex session is billed by the seconds Google reports
+      When Google reports 15, 30 and finally 42 seconds of audio
+      Then the session's reports add up to 42 seconds
+      And the gateway closes both sockets once Google states the interaction has ended
+
+    @unit
+    Scenario: Video, standby and thinking are billed at their own rates
+      When Google reports seconds with video, seconds on standby and thinking tokens
+      Then each is reported once under a rate id of its own
+      And the tokens of audio output are not billed again
+
+    @unit
+    Scenario: The parts of a duplex session have a price
+      Then a minute of audio costs 0.09 USD, with video 0.105 USD and on standby 0.02 USD
+      And a million thinking tokens cost 1.50 USD in and 7.50 USD out
+
+    @unit
+    Scenario: A duplex session that drops is billed by the gateway's clock
+      When Google's socket drops before the final totals
+      Then the seconds the socket was open and Google had not stated are billed as audio
+
+    @unit
+    Scenario: A session Google refuses is not billed
+      When Google answers the first frame with an error and closes
+      Then the client receives both unchanged and the session closes with no usage
+
+    @unit
+    Scenario: A duplex session is ended by the budget even when Google reports nothing
+      Given a session Google has stated no usage of
+      When the gateway's clock takes the key's budget to its limit
+      Then the client receives a budget_exceeded error event and close 1008
+      And Google is asked to end the interaction
+
+    @unit
+    Scenario: A client that leaves ends the duplex session at Google
+      When the client closes its socket
+      Then the gateway sends interaction.complete and bills the final totals
+
+    @unit
+    Scenario: Leaving for the next connection does not end the interaction
+      Given Google asked the client to reconnect, or the client sent interaction.disconnect
+      When the client closes its socket
+      Then the interaction is not completed
+
+    @unit
+    Scenario: Seconds billed by the clock are not billed again when Google states them
+      Given a duplex session billed by the gateway's clock while Google was silent
+      When Google states those seconds later, as audio or as video
+      Then only the seconds beyond the clock's are added
+
+    @unit
+    Scenario: A duplex session is billed in full when the client's socket breaks
+      Given a duplex client whose socket breaks without a close
+      When the gateway can no longer send it a frame
+      Then the gateway asks Google to end the interaction
+      And the final totals Google states are billed
+
+    @unit
+    Scenario: A resumed duplex session is not billed twice
+      Given an interaction billed on an earlier connection
+      When Google's totals on the new connection include the earlier one
+      Then only the new connection's seconds and tokens are billed
+
+    @unit
+    Scenario: The control plane books a session for Google
+      When the gateway reserves a session with the gemini vendor
+      Then the reservation is accepted
 
   # ============================================================
   Rule: An Azure OpenAI resource serves the Realtime routes too

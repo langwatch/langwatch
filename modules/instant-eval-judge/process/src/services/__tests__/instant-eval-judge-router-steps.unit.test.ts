@@ -163,6 +163,7 @@ function harness({
   const classify = (
     route: InstantEvalJudgeRouteRequest = DIRECT,
     questions: InstantEvalQuestion[] = [Q],
+    signal?: AbortSignal,
   ) =>
     router.classify({
       projectId: "project-1",
@@ -170,6 +171,7 @@ function harness({
       questions,
       route,
       ...(costCeiling ? { costCeiling } : {}),
+      ...(signal ? { signal } : {}),
     });
   const asked = () => [
     ...hostedDecisions.requests.map(({ model }) => model),
@@ -200,7 +202,12 @@ describe("a route of three steps", () => {
 
       expect(judgement.verdicts).toEqual([{ questionId: "q", probability: 0.05 }]);
       expect(judgement.costNanoUsd).toBe(COST.first + COST.second);
-      expect(judgement.routing).toMatchObject({ answeredBy: { "two-b": 1 }, escalated: 1 });
+      // A second decision model settled it: escalated once, but no LLM answered.
+      expect(judgement.routing).toMatchObject({
+        answeredBy: { "two-b": 1 },
+        escalated: 1,
+        isLlmAnswered: false,
+      });
       expect(asked()).toEqual(["model-one", "model-two"]);
     });
   });
@@ -488,6 +495,39 @@ describe("a route of three steps", () => {
     });
 
     /** @scenario "A retry waits as long as the refusal asks" */
+    it("asks a guardrail's next step at once when the wait outlasts its first step's limit", async () => {
+      const { classify, asked } = harness({
+        first: refusedFor(6_000),
+        second: says(0.9),
+        table: stepsTable({ ...slow, retries: 1 }),
+      });
+
+      const judging = classify(GUARDRAIL);
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(asked()).toEqual(["model-one", "model-two"]);
+      expect(await judging).toMatchObject({ verdicts: [{ probability: 0.9 }] });
+    });
+
+    /** @scenario "A retry waits as long as the refusal asks" */
+    it("sends nothing more once the call is stopped during the wait", async () => {
+      const stop = new AbortController();
+      const { classify, asked } = harness({
+        first: refusedFor(600),
+        table: stepsTable({ retries: 1 }),
+      });
+
+      const judging = classify(DIRECT, [Q], stop.signal);
+      const settled = judging.catch((error: unknown) => error);
+      await vi.advanceTimersByTimeAsync(300);
+      stop.abort(new Error("the caller stopped"));
+      await vi.advanceTimersByTimeAsync(5_000);
+
+      expect(await settled).toBeInstanceOf(Error);
+      expect(asked()).toEqual(["model-one"]);
+    });
+
+    /** @scenario "A retry waits as long as the refusal asks" */
     it("sends an LLM call again after the wait, on what is left of its time", async () => {
       let sends = 0;
       const third: Judge = (request) =>
@@ -600,6 +640,11 @@ describe("a guardrail on a route of three steps", () => {
 
     await expect(judgement).resolves.toMatchObject({ verdicts: [{ probability: 1 }] });
     expect(llmJudge.requests).toHaveLength(1);
+    // Each leg's time and the limits it hit go in the routing, for the door's log line.
+    expect((await judgement).routing).toMatchObject({
+      legMs: { "one-a": 5_000, "two-b": 1_000, "three-c": 0 },
+      timedOut: ["one-a", "two-b"],
+    });
   });
 
   /** @scenario "A guardrail takes every step of its route within its 12 seconds" */

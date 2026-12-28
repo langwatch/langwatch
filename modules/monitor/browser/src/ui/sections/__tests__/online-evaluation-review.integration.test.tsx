@@ -5,7 +5,13 @@
  * disagreeing result by result, the agreement number and the judge's examples.
  * @see modules/monitor/specs/online-evaluation-review-screens.feature
  */
-import type { EvaluationReviews, ReviewBatch, ReviewResult } from "@langwatch/evaluation-contract";
+import type {
+  EvaluationChecks,
+  EvaluationRejudge,
+  EvaluationReviews,
+  ReviewBatch,
+  ReviewResult,
+} from "@langwatch/evaluation-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { act, cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -21,6 +27,8 @@ const { held, calls } = vi.hoisted(() => ({
     /** The error of the last read of the reviews, which keeps what it had. */
     reviewsError: null as unknown,
     result: null as unknown,
+    checks: null as unknown,
+    checksError: null as unknown,
     /** When the result was last read; one read before it was opened may be out of date. */
     resultReadAt: Infinity,
     inputsOf: (evaluationId: string): unknown => ({ input: `Question of ${evaluationId}` }),
@@ -35,6 +43,7 @@ const { held, calls } = vi.hoisted(() => ({
     startBatch: vi.fn(),
     agree: vi.fn(),
     finishBatch: vi.fn(),
+    setRejudge: vi.fn(),
     readAgain: vi.fn(),
     getResult: vi.fn(),
     correctionsReread: vi.fn(),
@@ -54,7 +63,7 @@ type Query = {
 /** The slice of the monitor client the page calls on its Review tab. */
 type ReviewClient = {
   useUtils: () => unknown;
-  monitors: { getById: Query; toggle: Mutation };
+  monitors: { getById: Query; toggle: Mutation; getPiiCheckTerms: Query };
   experiments: { getAllByProjectId: Query };
   plan: { getActivePlan: Query };
   evaluations: {
@@ -68,8 +77,14 @@ type ReviewClient = {
     listOnlineEvaluationLatestResults: Query;
     getEvaluationInputs: Query;
   };
-  evaluationReviews: { getReviews: Query; getResult: Query } & Record<
-    "correct" | "addExample" | "removeExample" | "startBatch" | "agree" | "finishBatch",
+  evaluationReviews: { getReviews: Query; getResult: Query; getChecks: Query } & Record<
+    | "correct"
+    | "addExample"
+    | "removeExample"
+    | "startBatch"
+    | "agree"
+    | "finishBatch"
+    | "setRejudge",
     Mutation
   >;
 };
@@ -145,6 +160,12 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
           evaluationReviews: {
             getReviews: { invalidate },
             getResult: readAgain,
+            getChecks: {
+              setData: (_evaluation: unknown, updated: unknown) => {
+                held.checks = updated;
+                for (const listener of held.listeners) listener();
+              },
+            },
             getCorrections: { invalidate: calls.correctionsReread },
           },
           evaluators: { listVersions: { invalidate: calls.versionsReread } },
@@ -153,6 +174,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         monitors: {
           getById: { useQuery: () => answered(monitor) },
           toggle: { useMutation: () => ({ mutate: () => {} }) },
+          getPiiCheckTerms: { useQuery: () => answered(undefined) },
         },
         experiments: { getAllByProjectId: { useQuery: () => answered([]) } },
         plan: { getActivePlan: { useQuery: () => answered(undefined) } },
@@ -187,6 +209,14 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
               };
             },
           },
+          getChecks: {
+            useQuery: () => ({
+              ...answered(useSyncExternalStore(subscribe, () => held.checks)),
+              error: held.checksError,
+              isError: held.checksError !== null,
+            }),
+          },
+          setRejudge: mutation(calls.setRejudge),
           correct: mutation(calls.correct),
           addExample: mutation(calls.addExample),
           removeExample: mutation(calls.removeExample),
@@ -221,6 +251,26 @@ const reviews = (overrides: Partial<EvaluationReviews> = {}): EvaluationReviews 
   maxExamples: 8,
   openBatch: null,
   finishedBatches: [],
+  ...overrides,
+});
+
+const checks = (overrides: Partial<EvaluationChecks> = {}): EvaluationChecks => ({
+  isChecked: true,
+  thumbs: null,
+  rejudge: null,
+  ...overrides,
+});
+
+const rejudge = (overrides: Partial<EvaluationRejudge> = {}): EvaluationRejudge => ({
+  isOn: false,
+  isOffered: true,
+  model: "openai/gpt-6.3-astra",
+  resultsPerDay: 20,
+  costPerDayUsd: 0.16,
+  lastDay: null,
+  stoppedBy: null,
+  compared: 0,
+  agreed: 0,
   ...overrides,
 });
 
@@ -288,6 +338,8 @@ beforeEach(() => {
   held.reviews = reviews();
   held.reviewsError = null;
   held.result = RESULT;
+  held.checks = checks();
+  held.checksError = null;
   held.resultReadAt = Infinity;
   held.inputsOf = (evaluationId) => ({ input: `Question of ${evaluationId}` });
   held.late = null;
@@ -750,5 +802,120 @@ describe("given a judge holding two examples", () => {
     for (const name of [/Remove/, "Finish batch", "Start a review batch", "Agree", "Disagree"]) {
       expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
     }
+  });
+});
+
+describe("given the judge is checked every day", () => {
+  const card = () => within(screen.getByTestId("review-checks"));
+
+  /** @scenario The automatic checks show what the last day found */
+  it("shows how many thumbs down it failed too, and when that was checked", () => {
+    held.checks = checks({ thumbs: { day: "2026-12-25", compared: 34, agreed: 31 } });
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+
+    expect(card().getByText("31 of 34 thumbs down also failed here")).toBeInTheDocument();
+    expect(card().getByText(/Last checked 25 Dec\./)).toBeInTheDocument();
+  });
+
+  /** @scenario Automatic checks that found nothing say so */
+  it("says when nothing was checked yet and when nothing could be compared", () => {
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+    expect(card().getByText("The first check runs within a day.")).toBeInTheDocument();
+    cleanup();
+
+    held.checks = checks({ thumbs: { day: "2026-12-25", compared: 0, agreed: 0 } });
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+    expect(
+      card().getByText("No thumbs down on a result that passed or failed"),
+    ).toBeInTheDocument();
+    cleanup();
+
+    held.checks = checks({ isChecked: false });
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+    expect(screen.queryByTestId("review-checks")).not.toBeInTheDocument();
+  });
+
+  /** @scenario Judging again is switched on with its cost in view */
+  it("names the model, the cost and the cap, and switches this evaluation alone", async () => {
+    held.checks = checks({ rejudge: rejudge() });
+    calls.setRejudge.mockImplementation(() => checks({ rejudge: rejudge({ isOn: true }) }));
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+
+    const words = card().getByText(/^openai\/gpt-6\.3-astra judges up to 20/);
+    expect(words).toHaveTextContent("About $0.16 a day, within this evaluation's daily cap.");
+    await userEvent.click(card().getByRole("button", { name: "Judge again daily" }));
+
+    expect(calls.setRejudge).toHaveBeenCalledWith({
+      projectId: "proj-1",
+      monitorId: "mon_judge",
+      isOn: true,
+    });
+    expect(card().getByRole("button", { name: "Stop judging again" })).toBeInTheDocument();
+  });
+
+  /** @scenario Judging again that is still on can be stopped on an evaluation that is off */
+  it("offers only to stop it, and shows nothing once it is off", async () => {
+    const stuck = rejudge({ isOn: true, isOffered: false, model: null, costPerDayUsd: null });
+    held.checks = checks({ isChecked: false, rejudge: stuck });
+    calls.setRejudge.mockImplementation(() => checks({ isChecked: false }));
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+
+    expect(card().queryByText(/thumbs down/)).not.toBeInTheDocument();
+    expect(card().getByText(/^It judges nothing while this evaluation is off/)).toBeInTheDocument();
+    await userEvent.click(card().getByRole("button", { name: "Stop judging again" }));
+
+    expect(calls.setRejudge).toHaveBeenCalledWith(expect.objectContaining({ isOn: false }));
+    expect(screen.queryByTestId("review-checks")).not.toBeInTheDocument();
+  });
+
+  /** @scenario Checks that cannot be read again stay, with a retry */
+  it("keeps the checks it has beside the error of the last read", () => {
+    held.checks = checks({ thumbs: { day: "2026-12-25", compared: 34, agreed: 31 } });
+    held.checksError = new Error("The checks could not be read");
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+
+    expect(card().getByText("31 of 34 thumbs down also failed here")).toBeInTheDocument();
+    expect(screen.getByText("Couldn't load the automatic checks")).toBeInTheDocument();
+  });
+
+  /** @scenario Judging again shows how often the stronger model agreed */
+  it("shows the share of same answers, and that the last check stopped at the cap", () => {
+    held.checks = checks({
+      rejudge: rejudge({
+        isOn: true,
+        lastDay: "2026-12-25",
+        compared: 130,
+        agreed: 118,
+        stoppedBy: "budget",
+      }),
+    });
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+
+    expect(card().getByText(/Same answer on 118 of 130/)).toHaveTextContent(
+      "The last check stopped at the daily cap or a budget.",
+    );
+  });
+
+  /** @scenario Judging again without a stronger model asks for one */
+  it("asks for a stronger default Judge model and offers no switch", () => {
+    held.checks = checks({ rejudge: rejudge({ model: null, costPerDayUsd: null }) });
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+
+    expect(card().getByText(/^Set a default Judge model stronger/)).toBeInTheDocument();
+    expect(card().queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  /** @scenario Someone who may only view reads the checks without switching them */
+  it("offers no switch to a viewer, nor to someone who cannot see the cost", () => {
+    held.checks = checks({ rejudge: rejudge() });
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host(["evaluations:view"]));
+    expect(card().getByTestId("review-rejudge")).toBeInTheDocument();
+    expect(card().queryByRole("button")).not.toBeInTheDocument();
+    cleanup();
+
+    held.checks = checks({ rejudge: rejudge({ costPerDayUsd: null }) });
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+    expect(card().getByText(/Someone who can see costs has to switch it on\./)).toBeInTheDocument();
+    expect(card().queryByRole("button")).not.toBeInTheDocument();
   });
 });
