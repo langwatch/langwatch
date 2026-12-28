@@ -89,7 +89,7 @@ export class CachedFeatureFlagRowService extends FeatureFlagRowStore {
       if (!isCurrent()) return row;
       await this.cache.set(key, { row });
       if (isCurrent()) this.writeLocal({ key, row, now });
-      else await this.cache.delete(key);
+      else await this.invalidate(key);
       return row;
     } catch (error) {
       this.logger.warn(

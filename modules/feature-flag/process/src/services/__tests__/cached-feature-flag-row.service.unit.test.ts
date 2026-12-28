@@ -251,6 +251,31 @@ describe("CachedFeatureFlagRowService", () => {
     await expect(harness.find("flag")).resolves.toMatchObject({ enabled: true });
   });
 
+  /** @scenario "An operator write is visible to the next resolution" */
+  it("keeps no old row from a read that starts while a crossed shared-cache write lands", async () => {
+    const harness = createHarness();
+    await writeRow(harness.repository, "flag", false);
+    const stored = deferred<void>();
+    let overlapping: Promise<unknown> = Promise.resolve();
+    const set = vi.spyOn(harness.cache, "set").mockImplementationOnce(async (key, slot) => {
+      await stored.promise;
+      harness.cache.values.set(key, slot);
+      overlapping = harness.find("flag");
+    });
+    const read = harness.find("flag");
+    await vi.waitFor(() => expect(set).toHaveBeenCalledOnce());
+
+    await writeRow(harness.repository, "flag", true);
+    await harness.store.invalidate("flag");
+    stored.resolve();
+    await read;
+    await overlapping;
+    harness.advanceBy(5_000);
+    vi.spyOn(harness.repository, "findByKey").mockRejectedValue(new Error("offline"));
+
+    await expect(harness.find("flag")).resolves.not.toMatchObject({ enabled: false });
+  });
+
   /** @scenario "A failed read answers the row this process last read, for five minutes" */
   it("measures the five minutes when a slow read fails, not when it started", async () => {
     const harness = createHarness();
