@@ -63,4 +63,3 @@ An organization that fails again and again stays on the shared server. The task 
 When a group switched and ended with rows missing, the run begins no other group. Do what is said above for `rows_missing_on_the_new_server` first.
 
 To open the writes and leave the organizations where they are, run it with `--undo`.
-
