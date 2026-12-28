@@ -232,6 +232,13 @@ func TestACommandBehindAPrefixIsChecked(t *testing.T) {
 		"`bunx langwatch made-up`",
 		"```bash\nfor id in a b; do langwatch made-up \"$id\"; done\n```",
 		"```bash\nif langwatch made-up; then echo ok; fi\n```",
+		"`env LANGWATCH_NO_DAEMON=1 langwatch made-up`",
+		"`env -i langwatch made-up`",
+		"`cat ids | xargs langwatch made-up`",
+		"`cat ids | xargs -n 1 langwatch made-up`",
+		"`cat ids | xargs -I {} langwatch made-up {}`",
+		"`A=\"x y\" langwatch made-up`",
+		"`A='x y' B=1 langwatch made-up`",
 	} {
 		only(t, page(text), docsscan.UnknownCommand)
 	}

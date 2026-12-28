@@ -89,7 +89,9 @@ var (
 	codeSpanPattern    = regexp.MustCompile("`([^`]+)`")
 	commandPattern     = regexp.MustCompile(`(?s)^(?:-\s+)?(?:run:\s+)?(?:\$\s+)?` +
 		`(?:(?:do|then|else|if|while|until|time|exec|!)\s+)*` + // shell keywords
-		`(?:[A-Za-z_]\w*=\S*\s+)*` + // NAME=value assignments
+		`(?:env\s+(?:-\S+\s+)*)?` + // env and its flags
+		`(?:[A-Za-z_]\w*=(?:"[^"]*"|'[^']*'|[^\s"'])*\s+)*` + // NAME=value assignments, quoted or not
+		`(?:xargs\s+(?:-[A-Za-z]+(?:\s+(?:\{\}|\d+))?\s+)*)?` + // xargs and its flags
 		`(?:(?:npx|bunx)\s+(?:(?:-y|--yes)\s+)?|(?:pnpm|yarn)\s+dlx\s+)?` + // package runners
 		`langwatch(?:@[\w.^~-]+)?\s+(\S.*)$`)
 	toolNamePattern = regexp.MustCompile(`\b[a-z]+(?:_[a-z0-9]+)+\b`)
