@@ -26,15 +26,15 @@ class RecordingCache implements FeatureFlagCache {
   }
 }
 
-type Deferred = {
-  promise: Promise<FeatureFlagRow | null>;
-  resolve: (row: FeatureFlagRow | null) => void;
+type Deferred<T = FeatureFlagRow | null> = {
+  promise: Promise<T>;
+  resolve: (value: T) => void;
   reject: (error: Error) => void;
 };
 
-function deferred(): Deferred {
-  const settle: Pick<Deferred, "resolve" | "reject"> = { resolve: () => {}, reject: () => {} };
-  const promise = new Promise<FeatureFlagRow | null>((resolve, reject) => {
+function deferred<T = FeatureFlagRow | null>(): Deferred<T> {
+  const settle: Pick<Deferred<T>, "resolve" | "reject"> = { resolve: () => {}, reject: () => {} };
+  const promise = new Promise<T>((resolve, reject) => {
     Object.assign(settle, { resolve, reject });
   });
   return { promise, ...settle };
@@ -214,6 +214,57 @@ describe("CachedFeatureFlagRowService", () => {
       expect(find).toHaveBeenCalledTimes(2);
     },
   );
+
+  /** @scenario "An operator write is visible to the next resolution" */
+  it("reads the operator write after a shared-cache read in flight across its invalidate", async () => {
+    const harness = createHarness();
+    harness.cache.values.set("flag", { row: OLD_ROW });
+    const slot = deferred<FeatureFlagCacheSlot | undefined>();
+    vi.spyOn(harness.cache, "findSlot").mockReturnValueOnce(slot.promise);
+    const read = harness.find("flag");
+
+    await writeRow(harness.repository, "flag", true);
+    await harness.store.invalidate("flag");
+    slot.resolve({ row: OLD_ROW });
+    await read;
+
+    await expect(harness.find("flag")).resolves.toMatchObject({ enabled: true });
+  });
+
+  /** @scenario "An operator write is visible to the next resolution" */
+  it("leaves no old row in either tier when a shared-cache write crosses an invalidate", async () => {
+    const harness = createHarness();
+    await writeRow(harness.repository, "flag", false);
+    const stored = deferred<void>();
+    const set = vi.spyOn(harness.cache, "set").mockImplementationOnce(async (key, slot) => {
+      await stored.promise;
+      harness.cache.values.set(key, slot);
+    });
+    const read = harness.find("flag");
+    await vi.waitFor(() => expect(set).toHaveBeenCalledOnce());
+
+    await writeRow(harness.repository, "flag", true);
+    await harness.store.invalidate("flag");
+    stored.resolve();
+    await read;
+
+    await expect(harness.find("flag")).resolves.toMatchObject({ enabled: true });
+  });
+
+  /** @scenario "A failed read answers the row this process last read, for five minutes" */
+  it("measures the five minutes when a slow read fails, not when it started", async () => {
+    const harness = createHarness();
+    await writeRow(harness.repository, "flag", false);
+    await harness.find("flag");
+    harness.cache.values.clear();
+    harness.advanceBy(4 * 60_000);
+    vi.spyOn(harness.repository, "findByKey").mockImplementationOnce(async () => {
+      harness.advanceBy(60_000);
+      throw new Error("connection timed out");
+    });
+
+    await expect(harness.find("flag")).resolves.toBe(UNREADABLE_ROW);
+  });
 
   it("prunes the oldest local row when the process cache exceeds its bound", async () => {
     const harness = createHarness();

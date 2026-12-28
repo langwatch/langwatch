@@ -68,35 +68,45 @@ export class CachedFeatureFlagRowService extends FeatureFlagRowStore {
     return new CachedFeatureFlagRowService(options.repository, options.cache, options.now);
   }
 
+  /** A read that crosses an `invalidate` keeps nothing it read, in either tier. */
   async findRow({ key, isKeptRowAccepted }: FeatureFlagRowQuery): Promise<FeatureFlagRowRead> {
     const now = this.now();
     const invalidations = this.invalidations;
-    const entry = this.local.get(key);
-    if (entry?.readAt !== undefined && now - entry.readAt < LOCAL_TTL_MS) return entry.row;
+    const isCurrent = () => invalidations === this.invalidations;
+    const fresh = this.local.get(key);
+    if (fresh?.readAt !== undefined && now - fresh.readAt < LOCAL_TTL_MS) return fresh.row;
 
     const cached = await this.cache.findSlot(key);
     if (cached !== undefined) {
-      this.writeLocal({ key, row: cached.row, now });
+      if (isCurrent()) this.writeLocal({ key, row: cached.row, now });
       return cached.row;
     }
 
+    const entry = this.local.get(key);
     if (entry && now < entry.pausedUntil) return this.keptRowOf({ entry, now, isKeptRowAccepted });
     try {
       const row = await this.repository.findByKey(key);
-      if (invalidations !== this.invalidations) return row;
+      if (!isCurrent()) return row;
       await this.cache.set(key, { row });
-      this.writeLocal({ key, row, now });
+      if (isCurrent()) this.writeLocal({ key, row, now });
+      else await this.cache.delete(key);
       return row;
     } catch (error) {
       this.logger.warn(
         { key, error },
         "feature flag store read failed, resolving without the stored row",
       );
-      if (invalidations !== this.invalidations) return UNREADABLE_ROW;
+      if (!isCurrent()) return UNREADABLE_ROW;
+      const failedAt = this.now();
       const kept = this.local.get(key);
-      const paused = { row: null, readAt: undefined, ...kept, pausedUntil: now + LOCAL_TTL_MS };
-      this.remember({ key, entry: paused, now });
-      return this.keptRowOf({ entry: paused, now, isKeptRowAccepted });
+      const paused = {
+        row: null,
+        readAt: undefined,
+        ...kept,
+        pausedUntil: failedAt + LOCAL_TTL_MS,
+      };
+      this.remember({ key, entry: paused, now: failedAt });
+      return this.keptRowOf({ entry: paused, now: failedAt, isKeptRowAccepted });
     }
   }
 
