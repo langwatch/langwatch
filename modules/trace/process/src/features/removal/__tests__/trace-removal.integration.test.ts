@@ -1110,6 +1110,22 @@ describe.skipIf(!DB_URL || !testClickHouseConfigured()).each(["postgres", "memor
         expect(await storage.readable(inSupport(traceIds))).toHaveLength(5);
       }, 60_000);
 
+      /** @scenario Marking that keeps finding fewer traces than were filed reads Failed with the difference */
+      it("reads failed for two overlapping requests when the same traces lost the user ID", async () => {
+        const { deletePerson, settle, recordOf } = compose();
+        const { filing, traceIds } = await filePerson();
+        const lost = traceIds.slice(0, 2);
+
+        const first = await deletePerson(filing);
+        const second = await deletePerson(filing);
+        await setUserId({ traceIds: lost, userId: "" });
+        await settle();
+
+        expect((await recordOf(first)).status).toBe("failed");
+        expect((await recordOf(second)).status).toBe("failed");
+        expect(await storage.readable(inSupport(lost))).toEqual(lost);
+      }, 60_000);
+
       /** @scenario Traces retention erased in between are not missing */
       it("finishes when the traces left the store after filing, as retention erases them", async () => {
         const { deletePerson, settle, recordOf } = compose();

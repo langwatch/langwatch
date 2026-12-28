@@ -301,7 +301,6 @@ export class TraceErasureService {
     return permitted;
   }
 
-  /** One command, so the request and its selected traces' marks are recorded together. */
   /** What filing counted in one project, and what tells later whether missing traces left. */
   private async filedProject({
     held,
@@ -320,6 +319,7 @@ export class TraceErasureService {
     return { projectId, traceCount, window: { fromOccurredAt, toOccurredAt }, markedForPerson };
   }
 
+  /** One command, so the request and its selected traces' marks are recorded together. */
   private async file(filing: ErasureFiling): Promise<TraceErasureFiled> {
     const requestId = generate(TRACE_ERASURE_KSUID_RESOURCE).toString();
     await this.deps.commands.erasure.requestErasure.send({

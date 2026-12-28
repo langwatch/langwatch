@@ -413,7 +413,6 @@ export const traceRestoredEventDataSchema: TraceRestoredEventDataSchema =
   traceRestoredEventDataSchemaDefinition;
 export type TraceRestoredEventData = z.infer<typeof traceRestoredEventDataSchema>;
 
-/** One project's traces of the person as filing counted them. */
 /** The time from the person's first to last trace at filing: retention empties it whole. */
 const filedWindowSchema = z.object({
   fromOccurredAt: z.number().int(),
@@ -421,11 +420,12 @@ const filedWindowSchema = z.object({
 });
 export type FiledWindow = z.infer<typeof filedWindowSchema>;
 
+/** One project's traces of the person as filing counted them. */
 const filedProjectSchema = z.object({
   projectId: z.string().min(1),
   traceCount: z.number().int().nonnegative(),
   window: filedWindowSchema.optional(),
-  /** Traces earlier requests for the same person had marked here when filing counted. */
+  /** Distinct traces requests for the same person had marked here when filing counted. */
   markedForPerson: z.number().int().nonnegative().optional(),
 });
 export type FiledProject = z.infer<typeof filedProjectSchema>;

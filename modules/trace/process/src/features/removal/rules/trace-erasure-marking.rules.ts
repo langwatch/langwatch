@@ -1,9 +1,8 @@
 import type { FiledWindow } from "@langwatch/trace-contract";
 
-/**
- * How a project's marking compares with what filing counted there (#11118); the marking service
- * reads again when short, and records failed with the difference once its retries are spent.
- */
+// How a project's marking compares with what filing counted there (#11118); the marking service
+// reads again when short, and records failed with the difference once its retries are spent.
+
 /** What filing counted in one project, and what marking found there. */
 export type MarkingShortfall = {
   filed: number;
@@ -45,12 +44,12 @@ export function checkMarking({
 }
 
 /**
- * Whether the traces marking missed left the store, judged without the user ID: retention left no
- * trace of anyone in the person's window, or requests for the same person marked the rest since
- * filing. A trace still stored without its user ID keeps both false. No window: no.
+ * Whether the missed traces left the store, judged without the user ID: no trace of anyone is left
+ * in the window (retention), or the distinct traces marked for this person, this request included,
+ * grew by every filed trace since filing. A trace stored without its user ID keeps both false.
  */
 export function isShortfallGone({
-  shortfall: { filed, marked, window, markedForPerson = 0 },
+  shortfall: { filed, window, markedForPerson = 0 },
   tracesInWindow,
   markedForPersonNow,
 }: {
@@ -59,7 +58,7 @@ export function isShortfallGone({
   markedForPersonNow: number;
 }): boolean {
   if (window === undefined) return false;
-  return tracesInWindow === 0 || markedForPersonNow - markedForPerson >= filed - marked;
+  return tracesInWindow === 0 || markedForPersonNow - markedForPerson >= filed;
 }
 
 /** The failure a request records when marking stays short: how many it found of those filed. */
@@ -70,7 +69,7 @@ export function markingShortfallReason({ filed, marked }: MarkingShortfall): str
 /** How many of the organisation's latest requests are searched for the same person's. */
 export const SAME_PERSON_REQUEST_LIMIT = 500;
 
-/** The other requests for this person's user ID, whose marks explain traces gone since filing. */
+/** The requests for this person's user ID, this one included once it exists. */
 export function samePersonRequestIds({
   requests,
   userId,
@@ -83,5 +82,5 @@ export function samePersonRequestIds({
   const same = requests
     .filter((request) => request.subjectKind === "user_id" && request.subjectUserId === userId)
     .map((request) => request.requestId);
-  return same.filter((id) => id !== requestId);
+  return requestId === undefined || same.includes(requestId) ? same : [...same, requestId];
 }
