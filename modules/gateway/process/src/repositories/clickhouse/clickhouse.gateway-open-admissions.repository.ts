@@ -3,6 +3,10 @@ import {
   type OpenAdmission,
   type OpenAdmissionQuery,
 } from "../../repositories/gateway-open-admissions.repository.ts";
+import {
+  ALL_ORGANIZATIONS,
+  type ServedOrganizations,
+} from "../../rules/gateway-served-organizations.rules.ts";
 import { MAX_OPEN_ADMISSIONS_PER_SWEEP } from "../../rules/gateway-spend-settlement.rules.ts";
 import type { GatewayClickHouseClient } from "./clickhouse.gateway-session.store.ts";
 
@@ -14,11 +18,17 @@ const TABLE_NAME = "gateway_spend" as const;
  * mandatory per-tenant TenantId filter; each settle command re-scopes itself.
  */
 export class ClickHouseGatewayOpenAdmissionsRepository extends GatewayOpenAdmissionsRepository {
-  static create(client: GatewayClickHouseClient): ClickHouseGatewayOpenAdmissionsRepository {
-    return new ClickHouseGatewayOpenAdmissionsRepository(client);
+  static create(
+    client: GatewayClickHouseClient,
+    served: ServedOrganizations = ALL_ORGANIZATIONS,
+  ): ClickHouseGatewayOpenAdmissionsRepository {
+    return new ClickHouseGatewayOpenAdmissionsRepository(client, served);
   }
 
-  private constructor(private readonly client: GatewayClickHouseClient) {
+  private constructor(
+    private readonly client: GatewayClickHouseClient,
+    private readonly served: ServedOrganizations,
+  ) {
     super();
   }
 
@@ -60,6 +70,9 @@ export class ClickHouseGatewayOpenAdmissionsRepository extends GatewayOpenAdmiss
           AND OccurredAt >= fromUnixTimestamp64Milli({fromMs:Int64})
           AND OccurredAt < fromUnixTimestamp64Milli({openBeforeMs:Int64})
           AND Status = 'admitted'
+          -- isServedHere, before the cap: rows a moved organization left must not fill it.
+          AND (OrganizationId = ''
+            OR has({organizationIds:Array(String)}, OrganizationId) = {onlyListed:Bool})
         ORDER BY OccurredAt ASC
         LIMIT {maxRows:UInt32}
       `,
@@ -67,6 +80,8 @@ export class ClickHouseGatewayOpenAdmissionsRepository extends GatewayOpenAdmiss
         fromMs,
         openBeforeMs,
         maxRows: MAX_OPEN_ADMISSIONS_PER_SWEEP,
+        organizationIds: [...this.served.organizationIds],
+        onlyListed: this.served.kind === "only",
       },
       format: "JSONEachRow",
       // Install-wide settlement sweep: it finds every request left at admitted past its grace on

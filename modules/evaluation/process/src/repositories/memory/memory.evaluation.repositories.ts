@@ -28,7 +28,9 @@ import { MemoryEvaluationBackfillRepository } from "./memory.evaluation-backfill
 import { MemoryEvaluationBatchWindowRepository } from "./memory.evaluation-batch-window.repository.ts";
 import { MemoryEvaluationConversationMarkRepository } from "./memory.evaluation-conversation-mark.repository.ts";
 import { MemoryEvaluationCostRepository } from "./memory.evaluation-cost.repository.ts";
+import { MemoryEvaluationDailyCheckRepository } from "./memory.evaluation-daily-check.repository.ts";
 import { MemoryEvaluationInputRepository } from "./memory.evaluation-input.repository.ts";
+import { MemoryEvaluationLateCallRepository } from "./memory.evaluation-late-call.repository.ts";
 import { MemoryEvaluationMicrobatchQueueRepository } from "./memory.evaluation-microbatch-queue.repository.ts";
 import { MemoryEvaluationReviewBatchRepository } from "./memory.evaluation-review-batch.repository.ts";
 import { MemoryEvaluationRunRepository } from "./memory.evaluation-run.repository.ts";
@@ -284,8 +286,10 @@ export class MemoryEvaluationRepositories {
       monitorErrorRates: MemoryMonitorErrorRateRepository.create(),
       microbatchQueue: MemoryEvaluationMicrobatchQueueRepository.create(),
       conversationMarks: MemoryEvaluationConversationMarkRepository.create(),
+      lateCalls: MemoryEvaluationLateCallRepository.create(),
       batchWindows: MemoryEvaluationBatchWindowRepository.create(),
       reviewBatches: MemoryEvaluationReviewBatchRepository.create(),
+      dailyChecks: MemoryEvaluationDailyCheckRepository.create(),
       backfills: MemoryEvaluationBackfillRepository.create(),
       estimateCache: MemoryOnlineEvaluationEstimateCacheRepository.create(),
       onlineResults: MemoryOnlineEvaluationResultsRepository.create({ runs }),

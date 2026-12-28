@@ -114,6 +114,7 @@ import type {
   ModelSpanSampleRow,
 } from "./features/span/trace-span-read-model.ts";
 import type {
+  ThumbsDownTracesInput,
   TraceCandidate,
   TraceCandidatePageInput,
   TraceCandidateRange,
@@ -612,6 +613,8 @@ export interface TraceApi
   countTraceCandidates(input: TraceCandidateRange): Promise<number>;
   /** A spread of the range's stored traces by the hash of their ids, for an estimate. */
   findTraceCandidateSample(input: TraceCandidateSampleInput): Promise<TraceCandidate[]>;
+  /** The traces whose latest vote in the range is a thumbs down, the latest vote first. */
+  findThumbsDownTraceIds(input: ThumbsDownTracesInput): Promise<string[]>;
   /**
    * Traces that reached the project before `until` more than {@link LATE_TRACE_LIMIT_MS} after
    * they started, counted from each moment of `since` (epoch ms), in the order asked.

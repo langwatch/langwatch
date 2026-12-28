@@ -11,7 +11,7 @@ const logger = createLogger("langwatch:evaluation:redact-stored-errors");
 export class EvaluationRedactStoredErrorsTask extends Task {
   readonly name = "evaluation-redact-stored-errors";
   readonly description =
-    "Redacts keys in stored evaluation run errors of the projects named; a dry run unless --apply.";
+    "Redacts keys in stored evaluation run errors of the projects named; a dry run unless --apply, or --delete-expired.";
 
   private constructor(private readonly sources: StoredErrorProjectSources) {
     super();

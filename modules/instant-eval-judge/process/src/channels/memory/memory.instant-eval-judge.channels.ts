@@ -4,6 +4,7 @@ import type {
   InstantEvalLlmJudgeChannel,
 } from "../instant-eval-llm-judge.channel.ts";
 import { MemoryInstantEvalDecisionModelChannel } from "./memory.instant-eval-decision-model.channel.ts";
+import { MemoryInstantEvalHostedSwitchesChannel } from "./memory.instant-eval-hosted-switches.channel.ts";
 import { MemoryInstantEvalProviderSpendChannel } from "./memory.instant-eval-provider-spend.channel.ts";
 
 /** No classifier: memory-tier processes judge nothing, as before the registry. */
@@ -17,6 +18,7 @@ export class MemoryInstantEvalJudgeChannels {
       hostedDecisions: undefined,
       llmJudge: unavailableLlmJudge,
       spend: MemoryInstantEvalProviderSpendChannel.create(),
+      flags: MemoryInstantEvalHostedSwitchesChannel.create(),
     };
   }
 }

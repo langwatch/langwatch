@@ -24,7 +24,7 @@ describe("given a managed server that does not know every setting the app names"
         response.setHeader("Content-Type", "application/x-ndjson");
         response.end(
           body.includes("system.settings")
-            ? '{"name":"deduplicate_insert"}\n{"name":"output_format_json_quote_64bit_integers"}\n'
+            ? '{"name":"deduplicate_insert"}\n{"name":"output_format_json_quote_64bit_integers"}\n{"name":"compile_expressions"}\n'
             : "",
         );
       });

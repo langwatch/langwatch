@@ -33,4 +33,12 @@ export class OrganizationPiiPriceService {
   recordPiiChecksPriceAcceptance(input: { organizationId: string; userId: string }): Promise<void> {
     return this.repository.recordPiiChecksPriceAcceptance({ ...input, at: nowInstant() });
   }
+
+  recordPiiChecksStaffCharge(input: { organizationId: string }): Promise<void> {
+    return this.repository.recordPiiChecksStaffCharge({ ...input, at: nowInstant() });
+  }
+
+  withdrawPiiChecksStaffCharge(input: { organizationId: string }): Promise<void> {
+    return this.repository.withdrawPiiChecksStaffCharge(input);
+  }
 }

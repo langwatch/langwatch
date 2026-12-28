@@ -164,6 +164,13 @@ Feature: The Instant Evals classifier interface — one judged question, priced 
     And if no attempt is readable the row is skipped with the failed reason, never a parser error
 
   @unit
+  Scenario: A 200 whose usage was lost is told to the caller, once per send
+    Given a caller that asks to be told when a usage is lost
+    When a send is answered 200 and its body is cut off, unreadable, stopped mid-read or names no input tokens
+    Then the caller is told once for that send, whether the call then answers, is skipped or throws
+    And a readable answer, and a send that failed without one, tell it nothing
+
+  @unit
   Scenario: A request gives up after the fifth attempt
     Given a classifier answering 429 to every attempt
     When a question is asked

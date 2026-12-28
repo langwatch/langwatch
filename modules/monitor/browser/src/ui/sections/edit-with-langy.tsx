@@ -17,8 +17,8 @@ import { HandledErrorAlert } from "@langwatch/error-views";
 import { MONITOR_QUERY_REQUEST_MAX, type MonitorQueryRewrite } from "@langwatch/monitor-contract";
 import { Sparkles, X } from "lucide-react";
 
-import type { LangyEdit } from "../../behavior/use-langy-edit.ts";
-import type { LangyRequest } from "../../behavior/use-langy-request.ts";
+import type { LangyEdit, LangyWhatField } from "../../behavior/langy/use-langy-edit.ts";
+import type { LangyRequest } from "../../behavior/langy/use-langy-request.ts";
 import { useProjectFields } from "../../behavior/use-project-fields.ts";
 import { useUpstreamEvaluations } from "../../behavior/use-upstream-evaluations.ts";
 import type { WhatToEvaluate } from "../../behavior/use-what-to-evaluate.ts";
@@ -177,6 +177,26 @@ function AskLangy({
   );
 }
 
+/** What the row says where Langy left the query as it was. */
+const CHANGED_WORDS = {
+  level: "Langy changed what is judged",
+  endRule: "Langy changed when a conversation ends",
+  schedule: "Langy changed when it runs",
+} as const satisfies Record<Exclude<LangyWhatField, "query">, string>;
+
+function changedWordsOf({
+  changed,
+  matched,
+  level,
+}: {
+  changed: LangyWhatField | undefined;
+  matched: MatchedItems | undefined;
+  level: WhatToEvaluate["level"];
+}): ReturnType<typeof matchedWordsOf> {
+  if (changed === undefined || changed === "query") return matchedWordsOf({ matched, level });
+  return { rest: CHANGED_WORDS[changed] };
+}
+
 /** How many match Langy's statement and what it took out, with Keep and Undo. */
 function LangyChanged({
   edit,
@@ -188,7 +208,7 @@ function LangyChanged({
   matched: MatchedItems | undefined;
 }) {
   const { nameOf } = useUpstreamEvaluations();
-  const { amount, rest } = matchedWordsOf({ matched, level: what.level });
+  const { amount, rest } = changedWordsOf({ changed: edit.changed, matched, level: what.level });
   return (
     <HStack gap={2} minHeight={8} data-testid="langy-changed">
       <LangyIcon />

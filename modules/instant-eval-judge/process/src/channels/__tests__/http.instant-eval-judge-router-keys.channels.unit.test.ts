@@ -11,6 +11,7 @@ import { InstantEvalJudgeModule } from "../../app/instant-eval-judge.app.ts";
 import { HttpInstantEvalHostedDecisionsChannel } from "../http/http.instant-eval-hosted-decisions.channel.ts";
 import { HttpInstantEvalJudgeChannels } from "../http/http.instant-eval-judge.channels.ts";
 import { HttpInstantEvalLlmJudgeChannel } from "../http/http.instant-eval-llm-judge.channel.ts";
+import { MemoryInstantEvalHostedSwitchesChannel } from "../memory/memory.instant-eval-hosted-switches.channel.ts";
 import { MemoryInstantEvalProviderSpendChannel } from "../memory/memory.instant-eval-provider-spend.channel.ts";
 
 const PLATFORM_KEYS = {
@@ -54,7 +55,10 @@ async function keysBuiltFrom(
       nodeEnvironment,
     },
     secrets,
-    bound: { spend: MemoryInstantEvalProviderSpendChannel.create() },
+    bound: {
+      spend: MemoryInstantEvalProviderSpendChannel.create(),
+      flags: MemoryInstantEvalHostedSwitchesChannel.create(),
+    },
   });
   return {
     llm: llmJudge.mock.calls[0]?.[0].keys,

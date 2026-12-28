@@ -342,9 +342,12 @@ func realtimeEndpoint(cred domain.Credential, defaultBaseURL, path string) strin
 		base = configured
 	}
 	base = strings.TrimSuffix(base, "/")
-	// An OpenAI base URL is usually stored with its /v1, which the path has too.
-	if strings.HasPrefix(path, "/v1/") {
+	// A base URL is usually stored with its version, which the path has too.
+	switch {
+	case strings.HasPrefix(path, "/v1/"):
 		base = strings.TrimSuffix(base, "/v1")
+	case strings.HasPrefix(path, "/v1beta/"):
+		base = strings.TrimSuffix(strings.TrimSuffix(base, "/v1beta"), "/v1")
 	}
 	return base + path
 }

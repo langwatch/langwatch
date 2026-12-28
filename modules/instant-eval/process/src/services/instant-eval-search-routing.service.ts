@@ -1,13 +1,14 @@
 /**
- * Whether a project's judged queries and runs send the `search` route: its rollout flags, read
- * for the project within its organization (ADR-190 decisions 13, 14 and 18). A routed flag routes
- * only where the leaf says the questions really route; with no hosted classifier none is needed.
+ * Whether a project's judged queries and runs send the `search` route, by its rollout flags
+ * (ADR-190 decisions 13, 14 and 18). A routed flag routes only where the leaf really routes; an
+ * organization kept on the hosted classifier never does.
  * @see specs/lwql/eval-functions.feature
  */
 
 import { INSTANT_EVALS_SEARCH_ROUTER_FLAG } from "@langwatch/instant-eval-contract";
 import {
   estimateInstantEvalRequestTokens,
+  INSTANT_EVALS_HOSTED_CLASSIFIER_ONLY_FLAG,
   INSTANT_EVAL_ROUTING_PROBE_TEXT,
   INSTANT_EVALS_ROUTED_EVERY_CALL_FLAG,
   INSTANT_EVALS_ROUTED_FLAG,
@@ -65,6 +66,7 @@ export class InstantEvalSearchRoutingService {
   /** The queries-only flag, or a routed flag where the leaf says the questions route. */
   async isQueryRouted({ projectId, questions }: RoutedAsk): Promise<boolean> {
     const scope = await this.#scopeOf(projectId);
+    if (await this.#isClassifierOnly(scope)) return false;
     if (await this.#isFlagOn({ flag: INSTANT_EVALS_SEARCH_ROUTER_FLAG, scope })) return true;
     const { isRouted } = await this.#routingOf({ projectId, scope, questions });
     return isRouted;
@@ -112,6 +114,7 @@ export class InstantEvalSearchRoutingService {
    */
   async isRunRouted({ projectId, questions }: RoutedAsk): Promise<boolean> {
     const scope = await this.#scopeOf(projectId);
+    if (await this.#isClassifierOnly(scope)) return false;
     const { isRouted, isOnlyAnswer } = await this.#routingOf({ projectId, scope, questions });
     if (!isRouted) return false;
     try {
@@ -167,6 +170,11 @@ export class InstantEvalSearchRoutingService {
       logger.error({ projectId, error }, "Instant Eval routing could not be read; unrouted");
       return { isRouted: false, isOnlyAnswer: false };
     }
+  }
+
+  /** Unreadable, it is off here: the leaf reads it again on each call and refuses. */
+  #isClassifierOnly(scope: FlagScope | undefined): Promise<boolean> {
+    return this.#isFlagOn({ flag: INSTANT_EVALS_HOSTED_CLASSIFIER_ONLY_FLAG, scope });
   }
 
   /** A flag that cannot be read is off; the leaf is still asked, since it may route anyway. */

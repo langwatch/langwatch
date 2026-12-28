@@ -250,6 +250,8 @@ export interface InstantEvalApi {
    */
   classify(input: {
     projectId: string;
+    /** The caller's organization when it names no project; `projectId` is then its rate share. */
+    organizationId?: string;
     text: string;
     questions: readonly InstantEvalQuestion[];
     /** Aborts the judgement when the caller has gone, as a hosted call's request does. */

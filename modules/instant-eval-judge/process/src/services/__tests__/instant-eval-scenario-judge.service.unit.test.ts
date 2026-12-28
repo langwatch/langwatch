@@ -38,6 +38,7 @@ import type {
   InstantEvalLlmToolCallRequest,
 } from "../../channels/instant-eval-llm-judge.channel.ts";
 import { MemoryInstantEvalDecisionModelChannel } from "../../channels/memory/memory.instant-eval-decision-model.channel.ts";
+import { MemoryInstantEvalHostedSwitchesChannel } from "../../channels/memory/memory.instant-eval-hosted-switches.channel.ts";
 import { MemoryInstantEvalJudgeHoldRepository } from "../../repositories/memory/memory.instant-eval-judge-hold.repository.ts";
 import {
   MemoryInstantEvalJudgeProjectRepository,
@@ -234,6 +235,7 @@ function harness({
   const recorded: InstantEvalJudgeSpendPricedEventData[] = [];
   let minted = 0;
   const judge = InstantEvalJudgeService.create({
+    flags: MemoryInstantEvalHostedSwitchesChannel.create(),
     decisionModels: MemoryInstantEvalDecisionModelChannel.create(),
     repositories,
     classifier,

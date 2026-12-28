@@ -295,6 +295,15 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     Then the call is sent again after that wait, on what is left of its time
     And a refusal that names no wait is sent again at once
     And when the wait takes all the time left, the call is not sent again and the next step is asked at once
+    And the time left for a guardrail's first step is that step's limit, not the backend's timeout
+    And a call stopped during the wait is not sent again
+
+  @unit
+  Scenario: A wait named as a date is read as the time left until then
+    Given a refusal whose `Retry-After` is a date
+    When the wait is read
+    Then it is the time from now until that date, and none for a date already past
+    And a header that names neither seconds nor a date names no wait
 
   @unit
   Scenario: A backend can judge an evaluator's yes or no question with the search prompt
@@ -950,6 +959,13 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     Then the channel marks the skip as usage unread, and a provider's refusal is not
     And its send settles on the ceiling at its whole hold, so the room left for the next send shrinks
     And the customer is billed nothing for that call until its usage is known
+
+  @unit
+  Scenario: A classifier answer whose usage was lost keeps its hold on the ceiling
+    Given a routed call that carries a cost ceiling and is answered by the hosted classifier
+    When a send is answered 200 and its body or its usage is lost
+    Then the send settles on the ceiling at its whole hold, even where a later attempt answers
+    And one whose every answer was read settles at its cost
 
   @unit
   Scenario: A send given up on is left to finish and its tokens are reported late

@@ -131,10 +131,14 @@ class StubRepository extends OrganizationRepository {
   async recordPiiRedactionModelAcceptance(): Promise<void> {}
 
   async getPiiPriceAcceptances(): Promise<PiiPriceAcceptances> {
-    return { organizationAcceptedAt: null, checksAcceptedAt: null };
+    return { organizationAcceptedAt: null, checksAcceptedAt: null, checksSetByStaff: false };
   }
 
   async recordPiiChecksPriceAcceptance(): Promise<void> {}
+
+  async recordPiiChecksStaffCharge(): Promise<void> {}
+
+  async withdrawPiiChecksStaffCharge(): Promise<void> {}
 
   async getGuidedOnboarding(): Promise<GuidedOnboardingRecord> {
     return this.guidedOnboarding;

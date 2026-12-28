@@ -124,9 +124,7 @@ func TestMessagesTranslated_BedrockVPCE_DispatchesThroughPrivateEndpoint(t *test
 }
 
 // Streaming: the routing property is the same, and an upstream that ends
-// without terminal events must still produce a complete Anthropic union
-// (message_start through message_stop), because the framer owns the terminal
-// guarantee on every lane.
+// without any event ends with an error rather than an answer.
 //
 // @scenario "A managed-Bedrock private endpoint is honored on the translated lane"
 func TestMessagesTranslatedStream_BedrockVPCE_DispatchesThroughPrivateEndpoint(t *testing.T) {
@@ -161,16 +159,13 @@ func TestMessagesTranslatedStream_BedrockVPCE_DispatchesThroughPrivateEndpoint(t
 	defer cancel()
 	events, streamErr := collectAnthropicStream(t, ctx, iter)
 	require.NoError(t, ctx.Err(), "the stream must terminate promptly, never stall")
-	_ = streamErr
 
 	require.True(t, captured.hit,
 		"the streaming request must land on the customer's private endpoint")
 	assert.Contains(t, captured.path, "converse-stream")
 
-	require.NotEmpty(t, events, "even an empty upstream stream must produce a complete union")
-	types := eventTypes(events)
-	assert.Equal(t, "message_start", types[0])
-	assert.Equal(t, "message_stop", types[len(types)-1])
+	assert.NotContains(t, eventTypes(events), "message_stop", "an empty stream is not an answer")
+	require.ErrorContains(t, streamErr, streamEndedEarlyMessage)
 }
 
 // Claude Code's thinking request must survive onto the private endpoint. The

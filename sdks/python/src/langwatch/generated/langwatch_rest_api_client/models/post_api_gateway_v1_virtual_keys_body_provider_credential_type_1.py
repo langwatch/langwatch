@@ -16,18 +16,23 @@ class PostApiGatewayV1VirtualKeysBodyProviderCredentialType1:
     Attributes:
         kind (Literal['openai']):
         api_key (str):
+        base_url (str | Unset): The OpenAI address to call, for example https://eu.api.openai.com/v1. Left out,
+            https://api.openai.com.
         models (list[str] | Unset): Models this credential serves. They become the key's allowed models when its config
             names none.
     """
 
     kind: Literal["openai"]
     api_key: str
+    base_url: str | Unset = UNSET
     models: list[str] | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
         kind = self.kind
 
         api_key = self.api_key
+
+        base_url = self.base_url
 
         models: list[str] | Unset = UNSET
         if not isinstance(self.models, Unset):
@@ -41,6 +46,8 @@ class PostApiGatewayV1VirtualKeysBodyProviderCredentialType1:
                 "api_key": api_key,
             }
         )
+        if base_url is not UNSET:
+            field_dict["base_url"] = base_url
         if models is not UNSET:
             field_dict["models"] = models
 
@@ -55,11 +62,14 @@ class PostApiGatewayV1VirtualKeysBodyProviderCredentialType1:
 
         api_key = d.pop("api_key")
 
+        base_url = d.pop("base_url", UNSET)
+
         models = cast(list[str], d.pop("models", UNSET))
 
         post_api_gateway_v1_virtual_keys_body_provider_credential_type_1 = cls(
             kind=kind,
             api_key=api_key,
+            base_url=base_url,
             models=models,
         )
 
