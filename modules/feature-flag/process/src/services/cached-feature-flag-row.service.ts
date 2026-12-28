@@ -78,7 +78,7 @@ export class CachedFeatureFlagRowService extends FeatureFlagRowStore {
 
     const cached = await this.cache.findSlot(key);
     if (cached !== undefined) {
-      if (isCurrent()) this.writeLocal({ key, row: cached.row, now });
+      if (isCurrent()) this.writeLocal({ key, row: cached.row, now: this.now() });
       return cached.row;
     }
 
@@ -86,9 +86,10 @@ export class CachedFeatureFlagRowService extends FeatureFlagRowStore {
     if (entry && now < entry.pausedUntil) return this.keptRowOf({ entry, now, isKeptRowAccepted });
     try {
       const row = await this.repository.findByKey(key);
+      const readAt = this.now();
       if (!isCurrent()) return row;
       await this.cache.set(key, { row });
-      if (isCurrent()) this.writeLocal({ key, row, now });
+      if (isCurrent()) this.writeLocal({ key, row, now: readAt });
       else await this.invalidate(key);
       return row;
     } catch (error) {

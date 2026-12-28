@@ -291,6 +291,22 @@ describe("CachedFeatureFlagRowService", () => {
     await expect(harness.find("flag")).resolves.toBe(UNREADABLE_ROW);
   });
 
+  /** @scenario "A failed read answers the row this process last read, for five minutes" */
+  it("starts the five minutes when a slow read returns, not when it started", async () => {
+    const harness = createHarness();
+    await writeRow(harness.repository, "flag", false);
+    const slow = vi.spyOn(harness.repository, "findByKey").mockImplementationOnce(async () => {
+      harness.advanceBy(60_000);
+      return OLD_ROW;
+    });
+    await harness.find("flag");
+    harness.cache.values.clear();
+    harness.advanceBy(4 * 60_000 + 30_000);
+    slow.mockRejectedValue(new Error("offline"));
+
+    await expect(harness.find("flag")).resolves.toMatchObject({ enabled: false });
+  });
+
   it("prunes the oldest local row when the process cache exceeds its bound", async () => {
     const harness = createHarness();
     const find = vi.spyOn(harness.repository, "findByKey");

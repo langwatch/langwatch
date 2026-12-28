@@ -36,9 +36,9 @@ export interface FeatureFlagDefinition {
    */
   envOverridable?: false;
   /**
-   * What the flag resolves to while its operator row can't be read. Unset, the registry default
-   * answers; `"off"` makes a kill switch fail closed, so an operator's off is never undone by an
-   * outage, and never answers from the row a server last read. Env overrides still win first.
+   * What the flag resolves to while its operator row can't be read. Unset, the row the server
+   * last read answers for up to five minutes, then the registry default; `"off"` makes a kill
+   * switch fail closed and never answers from a last read row. Env overrides still win first.
    */
   whenUnreadable?: "off";
   /**
