@@ -12,6 +12,8 @@ import PlanLimits from "../_shared/plan-limits.mdx";
 
 # Set Up Online Evaluations and Guardrails
 
+**Versions:** `monitor templates`, `monitor apply-template`, `monitor results`, `monitor batches`, `monitor topics`, `evaluator restore` and `monitor list --results` need `langwatch` 3.6.0 or later, and `platform_get_monitor_results` needs `@langwatch/mcp-server` 3.6.0 or later when the server runs locally. Check `langwatch --version`; with an older CLI, use the MCP tools or the LangWatch screens for these steps.
+
 Online evaluations apply reusable evaluators to production traffic:
 
 - An online evaluation measures live traces or threads asynchronously.

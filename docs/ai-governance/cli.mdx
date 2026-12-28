@@ -20,7 +20,7 @@ LangWatch already has top-level CLI commands for trace ingestion (`langwatch ing
 
 - **Discoverability**: `langwatch governance --help` lists every governance resource as a sub-command, so an agent (or a human) can enumerate the surface without prior knowledge.
 - **No collision**: top-level resource names like `members`, `invites`, `sessions` would overlap with non-governance concepts in a flat layout. Namespacing keeps them unambiguous.
-- **One mental model**: every governance verb sits under one prefix; once you know `langwatch governance anomaly-rules list`, you know the shape of every command in the namespace.
+- **One mental model**: every governance verb sits under one prefix; once you know `langwatch governance ingestion-templates admin-list`, you know the shape of every command in the namespace.
 
 ## Availability
 
@@ -34,18 +34,15 @@ langwatch governance --help
 
 ```bash
 langwatch governance --help
-# Manage governance resources (ingestion templates, ingestion keys)
-# from the CLI. Mirrors the public REST surface at /api/v1/governance/*, every
-# mutating call lands an audit row with metadata.surface='cli'.
+# Manage governance resources (ingestion templates). Every change is recorded
+# in the organization's audit log.
 #
 # Commands:
-#   status               Show the org's governance setup-state OR-of-flags.
+#   status               Show how far your organization's governance setup has progressed.
 #   ingestion-templates  CRUD on IngestionTemplate rows.
-#   ingestion-keys       Manage ingestion keys (project-scoped ingest-only ApiKeys).
 
 langwatch governance ingestion-templates --help
 # Verbs:
-#   list                Read enabled templates visible to the caller's org.
 #   admin-list          Read includes ottl_rules and disabled rows (admin shape).
 #   get <id>            Get one template by id.
 #   create              Create a new org-authored template.
@@ -64,7 +61,7 @@ The CLI uses the same `apiKey` resolution as `langwatch projects list`, once you
 langwatch login
 # Browser opens, you sign in, session persisted at ~/.langwatch/sessions/<endpoint>.json
 
-langwatch governance virtual-keys list
+langwatch governance ingestion-templates admin-list
 # Authenticates with the session apiKey; per-record filter applied at the
 # service layer based on the apiKey's RBAC scopes.
 ```
@@ -74,27 +71,26 @@ If your apiKey is scoped narrowly (e.g. `governance:read` only), `list` succeeds
 ## Output formats
 
 ```bash
-langwatch governance ingestion-templates list
+langwatch governance ingestion-templates admin-list
 # Default: human-readable table
 
-langwatch governance ingestion-templates list --json
+langwatch governance ingestion-templates admin-list --json
 # One JSON object per record on stdout, suitable for piping through jq:
-langwatch governance ingestion-templates list --json | jq '.[] | select(.source_type=="claude_code")'
+langwatch governance ingestion-templates admin-list --json | jq '.[] | select(.source_type=="claude_code")'
 ```
 
 Use `--json` in scripts and CI; the human table is for interactive exploration.
 
 ## Resource × verb matrix (v1 preview)
 
-The first preview ships with the two governance resources wired through Hono REST + service-layer + repository (Ask B-1 through B-7). Additional resources fold into the same `langwatch governance <resource> <verb>` namespace as the umbrella spec's coverage extends.
+The first preview ships with the governance resources below wired through Hono REST + service-layer + repository (Ask B-1 through B-7). Additional resources fold into the same `langwatch governance <resource> <verb>` namespace as the umbrella spec's coverage extends.
 
 | Resource              | Verbs (shipped in preview)                                                                                 | RBAC                                              |
 | --------------------- | ------------------------------------------------------------------------------------------------------------ | -------------------------------------------------- |
 | `status`              | `status` (top-level, no verb tree, prints setup-state OR-of-flags)                                         | `aiTools:view`                                    |
-| `ingestion-templates` | `list` `admin-list` `get` `create` `update-ottl-rules` `archive` `clone-from-platform`                      | `aiTools:view` (reads), `aiTools:manage` (writes) |
-| `ingestion-keys`      | `list` `mint` `rotate` `revoke` (project-scoped ingest-only ApiKeys, `ik-lw-` token returned once at mint) | `organization:view`                               |
+| `ingestion-templates` | `admin-list` `get` `create` `update-ottl-rules` `archive` `clone-from-platform`                      | `aiTools:view` (reads), `aiTools:manage` (writes) |
 
-Resources expected to fold into the same namespace as their REST surfaces ship: `anomaly-rules`, `audit-log`, `gateway-budgets`, `ingestion-sources`, `members`, `invites`, `role-bindings`, `ai-tool-entries`, `sessions`, `virtual-keys`. The CLI is built so adding a new resource is a `commands/governance/<resource>.ts` file plus a `governanceCmd.command(...)` wiring in `sdks/typescript/src/cli/index.ts`.
+Resources expected to fold into the same namespace as their REST surfaces ship: `ingestion-keys`, `anomaly-rules`, `audit-log`, `gateway-budgets`, `ingestion-sources`, `members`, `invites`, `role-bindings`, `ai-tool-entries`, `sessions`, `virtual-keys`. The CLI is built so adding a new resource is a `commands/governance/<resource>.ts` file plus a `governanceCmd.command(...)` wiring in `sdks/typescript/src/cli/index.ts`.
 
 ## Audit emission
 
@@ -104,9 +100,7 @@ The Hono backend's `resolveSurfaceFromRequest` helper reads the header, validate
 
 The header-validating Hono helper + the 7 mutation call-sites switching from hardcoded `'hono'` to `resolveSurfaceFromRequest(req)` ship in Lane-B's CLI scaffold at `ed51b0ea1`. The `X-LangWatch-Surface: cli` constant lives at `sdks/typescript/src/cli/utils/governance/surface.ts`.
 
-```bash
-langwatch governance audit-log query --filter 'surface=cli' --since '24h ago'
-```
+To find the changes made from the CLI, filter the audit log for `surface=cli` through the [Governance REST API](/ai-governance/api).
 
 ## Setup-from-scratch via agent (v1 preview)
 
@@ -118,16 +112,14 @@ langwatch governance ingestion-templates admin-list --json
 
 # 2. Clone the claude_code template into the org for customisation
 #    (POST /api/v1/governance/ingestion-templates/clone, auto-derives org from the apiKey's project)
-langwatch governance ingestion-templates clone-from-platform \
-    --source-template-id <platform-claude-code-id> \
-    --json
+langwatch governance ingestion-templates clone-from-platform <platform-claude-code-id> --json
 
 # 3. Refine the cloned template's OTTL rules (admin only)
 langwatch governance ingestion-templates update-ottl-rules <new-template-id> \
-    --rules-file ./acme-claude-code.ottl --json
+    --ottl-rules "$(cat ./acme-claude-code.ottl)" --json
 
 # 4. Verify the org-authored row is now live
-langwatch governance ingestion-templates list --json | jq '.[] | select(.organization_id != null)'
+langwatch governance ingestion-templates admin-list --json | jq '.[] | select(.organization_id != null)'
 ```
 
 The same script runs against SaaS or self-hosted deployments, the CLI's `~/.langwatch/sessions/<endpoint>.json` per-endpoint session resolution handles both transparently.

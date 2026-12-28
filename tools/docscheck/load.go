@@ -73,12 +73,14 @@ func Load(root, docsDir, chartPath string) (docsscan.Inputs, error) {
 		)
 	}
 
-	pages, refs, err := walkContent(docsRoot, docsDir)
+	content, err := walkContent(docsRoot, docsDir)
 	if err != nil {
 		return in, err
 	}
-	in.ContentPages = pages
-	in.VersionRefs = refs
+	in.ContentPages = content.slugs
+	in.VersionRefs = content.refs
+	in.DocumentedCommands = content.commands
+	in.DocumentedTools = content.tools
 
 	chart, err := os.ReadFile(filepath.Join(root, chartPath))
 	if err != nil {
@@ -139,33 +141,42 @@ type contentPage struct {
 	rel string
 }
 
-// walkContent returns every servable page as a slug, plus every release version
-// written into those pages.
+// content is what the rules read from the pages: their slugs, the release
+// versions they name, and the commands and tool names they tell people to use.
+type content struct {
+	slugs    []string
+	refs     []docsscan.VersionRef
+	commands []docsscan.Mention
+	tools    []docsscan.Mention
+}
+
+// walkContent reads every servable page.
 //
 // The walk collects paths and the reading happens afterwards rather than in the
 // callback: a filesystem operation on a path handed to a WalkDir callback is
 // open to symlink TOCTOU (gosec G122), and separating the two also keeps each
 // half simple enough to follow.
-func walkContent(docsRoot, docsDir string) ([]string, []docsscan.VersionRef, error) {
+func walkContent(docsRoot, docsDir string) (content, error) {
+	var out content
 	found, err := findContentPages(docsRoot)
 	if err != nil {
-		return nil, nil, fmt.Errorf("walk %s: %w", docsDir, err)
+		return out, fmt.Errorf("walk %s: %w", docsDir, err)
 	}
 
-	slugs := make([]string, 0, len(found))
-	var refs []docsscan.VersionRef
+	out.slugs = make([]string, 0, len(found))
 	for _, page := range found {
-		slugs = append(slugs, page.slug)
+		out.slugs = append(out.slugs, page.slug)
 		contents, err := os.ReadFile(page.path)
 		if err != nil {
-			return nil, nil, fmt.Errorf("read %s: %w", page.rel, err)
+			return out, fmt.Errorf("read %s: %w", page.rel, err)
 		}
-		refs = append(refs, docsscan.FindVersionRefs(
-			filepath.ToSlash(filepath.Join(docsDir, page.rel)),
-			string(contents),
-		)...)
+		file := filepath.ToSlash(filepath.Join(docsDir, page.rel))
+		out.refs = append(out.refs, docsscan.FindVersionRefs(file, string(contents))...)
+		commands, tools := docsscan.FindMentions(file, string(contents))
+		out.commands = append(out.commands, commands...)
+		out.tools = append(out.tools, tools...)
 	}
-	return slugs, refs, nil
+	return out, nil
 }
 
 func findContentPages(docsRoot string) ([]contentPage, error) {

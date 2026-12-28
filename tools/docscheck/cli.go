@@ -22,6 +22,16 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		"charts/langwatch/Chart.yaml",
 		"chart whose appVersion the docs should name, relative to root",
 	)
+	surfaces := SurfacePaths{}
+	flags.StringVar(&surfaces.Commands, "cli", "sdks/typescript/cli-commands.json",
+		"the CLI's command tree, relative to root")
+	flags.StringVar(&surfaces.CLIPublished, "cli-published", "sdks/typescript/cli-commands.published.json",
+		"the command tree of the CLI on npm, relative to root")
+	flags.StringVar(&surfaces.Tools, "mcp", "mcp/typescript/tools.json",
+		"the MCP server's tools, relative to root")
+	flags.StringVar(&surfaces.MCPPublished, "mcp-published", "mcp/typescript/tools.published.json",
+		"the tools of the MCP server on npm, relative to root")
+	skillsDir := flags.String("skills", "skills", "skills sources, relative to root")
 	asJSON := flags.Bool("json", false, "write the findings to stdout as JSON and always exit 0")
 	if err := flags.Parse(args); err != nil {
 		return 2
@@ -32,6 +42,18 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, err)
 		return 2
 	}
+	inputs.Surfaces, err = LoadSurfaces(*root, surfaces)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 2
+	}
+	commands, tools, err := LoadSkillMentions(*root, *skillsDir)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 2
+	}
+	inputs.DocumentedCommands = append(inputs.DocumentedCommands, commands...)
+	inputs.DocumentedTools = append(inputs.DocumentedTools, tools...)
 
 	// Non-nil so -json renders no findings as [] rather than null.
 	findings := docsscan.Check(inputs)
@@ -50,12 +72,14 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	if len(findings) == 0 {
 		fmt.Fprintf(
 			stdout,
-			"%s is sound: %d pages, %d navigation entries, %d redirects, release %s.\n",
+			"%s is sound: %d pages, %d navigation entries, %d redirects, release %s, %d documented commands and %d code names held against the CLI and the MCP server.\n",
 			*docsDir,
 			len(inputs.ContentPages),
 			len(inputs.NavPages),
 			len(inputs.Redirects),
 			inputs.ChartVersion,
+			len(inputs.DocumentedCommands),
+			len(inputs.DocumentedTools),
 		)
 		return 0
 	}
