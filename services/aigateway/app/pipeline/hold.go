@@ -95,19 +95,10 @@ func (g *guardrailChecks) judgeHeld(ctx context.Context, call *Call, inner domai
 			return held, err
 		}
 	}
-	if chunks, ok := inner.(*guardrailStreamWrapper); ok && chunks.blocked {
-		h.record(ctx, HoldBlocked, held)
-		held.settle()
-		call.UnsentUsage = usageAtEnd(ctx, inner)
-		return nil, herr.New(ctx, domain.ErrGuardrailBlocked, herr.M{"message": chunks.blockMessage})
+	if err := h.unfinished(ctx, call, held); err != nil {
+		return nil, err
 	}
-	call.UnsentUsage = inner.Usage()
-	switch {
-	case ctx.Err() != nil:
-		return nil, ctx.Err()
-	case inner.Err() != nil:
-		return nil, brokenStreamError(ctx, inner.Err())
-	case len(held.ends) == 0:
+	if len(held.ends) == 0 {
 		isSent = true
 		return held, nil
 	}
@@ -130,6 +121,26 @@ func (g *guardrailChecks) judgeHeld(ctx context.Context, call *Call, inner domai
 	}
 	isSent = true
 	return held, nil
+}
+
+// unfinished says why the stream ended before a whole answer could be judged: an
+// exact check blocked a chunk, the caller left, or the provider broke off.
+func (h *AnswerHold) unfinished(ctx context.Context, call *Call, held *heldStream) error {
+	inner := held.inner
+	if chunks, ok := inner.(*guardrailStreamWrapper); ok && chunks.blocked {
+		h.record(ctx, HoldBlocked, held)
+		held.settle()
+		call.UnsentUsage = usageAtEnd(ctx, inner)
+		return herr.New(ctx, domain.ErrGuardrailBlocked, herr.M{"message": chunks.blockMessage})
+	}
+	call.UnsentUsage = inner.Usage()
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if inner.Err() != nil {
+		return brokenStreamError(ctx, inner.Err())
+	}
+	return nil
 }
 
 // overLimit answers for an answer too large to hold. It was not judged, so it

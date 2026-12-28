@@ -465,6 +465,7 @@
     "GatewayExternalIdConflictError",
     "GatewayGroupBudgetUnsupportedError",
     "GatewayGuardrailChangedError",
+    "GatewayGuardrailDirectionInUseError",
     "GatewayGuardrailEngineNotAllowedError",
     "GatewayGuardrailEvaluatorInvalidError",
     "GatewayGuardrailNotFoundError",
