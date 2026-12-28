@@ -30,6 +30,13 @@ Feature: Agents seen in a project's traffic
     When the agents seen since the window start are read twice
     Then both reads answer "planner" with model "gpt-5" and the agent id on most spans
 
+  @integration
+  Scenario: A project whose spans name no agent is answered from the attribute key index
+    Given a project whose spans carry no agent name
+    When the agents seen since the window start are read
+    Then the read uses the span attribute key index
+    And no agent is answered
+
   @unit
   Scenario: The in-memory twin orders tied agent names by bytes like the stored read
     Given recorded spans for "beta", "Zeta" and "Ärger" with one span each
