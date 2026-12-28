@@ -61,4 +61,21 @@ export const monitorProcessModule: PublishedProcessModule<
       migratedIsSteady: true,
       migrateTenant: (args) => app.moveTenantRetiredEvaluators(args),
     }),
+    // Its own id, so an organization that finished the steps above still gets it (ADR-274).
+    defineMigrationStep({
+      id: "monitor:give-guardrails-an-evaluator",
+      kind: "tenant",
+      mode: "background",
+      tenants: "organization",
+      title: "Guardrails without a saved evaluator get one",
+      description:
+        "Gives each online evaluation that runs as a guardrail and has no saved evaluator one that holds the check and the settings it runs with, so its settings can be edited. It is kept on or off as it was.",
+      // An older image can still link another evaluator to it during the pass.
+      needsOldWritersGone: true,
+      requiresOperatorConfirmation: false,
+      runsAutomaticallyOnSelfHosted: true,
+      enrolledAutomatically: true,
+      migratedIsSteady: true,
+      migrateTenant: (args) => app.moveTenantGuardrails(args),
+    }),
   ]);

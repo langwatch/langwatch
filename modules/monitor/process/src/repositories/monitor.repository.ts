@@ -89,6 +89,8 @@ export interface MonitorRepository {
     /** The check type as the caller read it: a move keeps updatedAt, so it guards the write. */
     readCheckType: string;
     checkType: string;
+    /** The evaluator a monitor without one is given; refused when it has one by now. */
+    evaluatorId?: string;
     query?: Readonly<{
       statement: string;
       matchPlan: MonitorMatchPlan;

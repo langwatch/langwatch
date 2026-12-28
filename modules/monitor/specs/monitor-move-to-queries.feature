@@ -200,8 +200,43 @@ Feature: The upgrade moves online evaluations onto LangWatch engines and queries
     And a write that read the check type before another pass moved it is refused, query or not
 
   @unit
+  Scenario: A guardrail without a saved evaluator is given one with its settings
+    Given a guardrail online evaluation that names a check and settings and no saved evaluator
+    When the step that gives guardrails an evaluator runs for the organization
+    Then it runs a saved evaluator of the same check and settings, named after it
+    And its switch, settings and updatedAt stay as they were
+    And online evaluations and guardrails that have an evaluator are left as they are
+    And a second pass finds nothing to do
+
+  @unit
+  Scenario: A guardrail saved while it is given an evaluator is taken by the next pass
+    Given a guardrail without a saved evaluator that a member saves during the step
+    When the step links the evaluator
+    Then the guardrail keeps what the member saved and the organization stays pending
+    And the next pass uses the evaluator the first one made
+
+  @unit
+  Scenario: A guardrail of a retired check is given the judge that check means
+    Given a guardrail without a saved evaluator whose check is language detection
+    When the step runs
+    Then its evaluator asks a judge for the language its settings name
+
+  @unit
+  Scenario: A guardrail of a check LangWatch does not know is reported and left
+    Given a guardrail without a saved evaluator whose check is not in the catalogue
+    When the step runs
+    Then it has no evaluator and the report says its check is unknown
+
+  @integration
+  Scenario: A guardrail is linked to its new evaluator only when it still has none
+    Given a monitor row without an evaluator
+    When the move links one at the row's revision
+    Then only its evaluator changes and updatedAt stays
+    And a second link is refused
+
+  @unit
   Scenario: The monitor module declares the move as an organization tenant step
     When the worker collects the installed migration steps
-    Then monitor:move-to-queries and monitor:move-retired-evaluators are background tenant steps on the organization axis
+    Then monitor:move-to-queries, monitor:move-retired-evaluators and monitor:give-guardrails-an-evaluator are background tenant steps on the organization axis
     And each runs automatically for every organization, on self-hosted and on Cloud
     And each waits until no process of an older release is running

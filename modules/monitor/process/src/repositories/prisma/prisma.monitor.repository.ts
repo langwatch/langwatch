@@ -576,6 +576,8 @@ export class PrismaMonitorRepository
     revision: Instant;
     readCheckType: string;
     checkType: string;
+    /** The evaluator a monitor without one is given; refused when it has one by now. */
+    evaluatorId?: string;
     query?: Readonly<{
       statement: string;
       matchPlan: MonitorMatchPlan;
@@ -595,11 +597,13 @@ export class PrismaMonitorRepository
         projectId: input.projectId,
         updatedAt: revision,
         checkType: input.readCheckType,
+        ...(input.evaluatorId ? { evaluatorId: null } : {}),
         ...(query ? { query: null } : {}),
         ...(queryOnlyPreconditions ? { query: { not: null } } : {}),
       },
       data: {
         checkType: input.checkType,
+        ...(input.evaluatorId ? { evaluatorId: input.evaluatorId } : {}),
         updatedAt: input.switchOff ? toDate(switchOffRevisionOf(input.revision)) : revision,
         ...(input.switchOff ? { enabled: false } : {}),
         ...(queryOnlyPreconditions

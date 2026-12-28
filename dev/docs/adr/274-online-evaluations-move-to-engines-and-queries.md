@@ -94,6 +94,9 @@ every row the move writes, and so does this release with the editor flag turned 
    | `AS_GUARDRAIL`, `MANUALLY`                                                                | left `not_online`                                  |
    | a monitor with no evaluator row                                                           | engine reported as `no_evaluator_row`              |
 
+   A guardrail with no evaluator row gets one from `monitor:give-guardrails-an-evaluator`, with the
+   check type and settings it runs with, because its settings are edited on its evaluator.
+
    `MONITOR_MOVED_QUERY` is `SELECT TraceId FROM traces`: a version 2 streaming plan with no
    condition and no variable. `MONITOR_MOVED_CONVERSATION_QUERY` is
    `SELECT TraceId, ConversationId FROM conversations` with the end rule
@@ -162,7 +165,7 @@ every row the move writes, and so does this release with the editor flag turned 
    cleared, and the idle timeout stays as written. An edit in the old drawer with the flag off never
    leaves a stale query or quiet end.
 
-8. **Rollout.** Both steps and `monitor:move-retired-evaluators` set `runsAutomaticallyOnSelfHosted: true`,
+8. **Rollout.** Both steps, `monitor:move-retired-evaluators` and `monitor:give-guardrails-an-evaluator` set `runsAutomaticallyOnSelfHosted: true`,
    `enrolledAutomatically: true` and `requiresOperatorConfirmation: false`, and
    `release_online_evaluations_editor` is on by default from the same release.
    - Cloud: the first release of the steps enrolled one organization at a time, run by an operator

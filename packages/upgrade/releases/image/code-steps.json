@@ -495,6 +495,14 @@
     "needsOldWritersGone": true
   },
   {
+    "id": "monitor:give-guardrails-an-evaluator",
+    "kind": "tenant",
+    "mode": "background",
+    "owner": "monitor",
+    "description": "Gives each online evaluation that runs as a guardrail and has no saved evaluator one that holds the check and the settings it runs with, so its settings can be edited. It is kept on or off as it was.",
+    "needsOldWritersGone": true
+  },
+  {
     "id": "nurturing:replay-user-erasure-marks",
     "kind": "data",
     "mode": "background",

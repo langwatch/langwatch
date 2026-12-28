@@ -210,6 +210,11 @@
       "cells": ["C2"],
       "note": "was identity-sso-domain-ownership-backfill"
     },
+    "monitor:give-guardrails-an-evaluator": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "needs a guardrail online evaluation with no evaluator, which releases before August 2026 could save; monitor-process unit and repository contract tests cover it meanwhile"
+    },
     "monitor:move-retired-evaluators": {
       "status": "pending",
       "seed": "unplanned",

@@ -391,12 +391,12 @@ Permission `evaluations:view`. Declared at `src/transport/monitor.rest.ts:264`.
 Answers at `/api/monitors/defaults`, `/api/v1/monitors/defaults`; also, undocumented, `/api/monitors/2026-08-07/defaults`, `/api/v1/monitors/2026-08-07/defaults`, `/api/monitors/latest/defaults`, `/api/v1/monitors/latest/defaults`.
 
 ```typescript
-// Query: monitorRestDefaultsQuerySchema, ../contract/src/monitor-default-query.ts:191
+// Query: monitorRestDefaultsQuerySchema, ../contract/src/monitor-default-query.ts:189
 interface Query {
   level?: "trace" | "thread" | "conversation" | "batch";
   evaluatorId?: string;
 }
-type Response = z.infer<typeof monitorQueryDefaultsSchema>; // ../contract/src/monitor-default-query.ts:174
+type Response = z.infer<typeof monitorQueryDefaultsSchema>; // ../contract/src/monitor-default-query.ts:172
 ```
 
 #### `POST /describe-query` · `postApiMonitorsDescribeQuery`

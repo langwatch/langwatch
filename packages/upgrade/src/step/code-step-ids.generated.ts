@@ -64,6 +64,7 @@ export type CodeStepId =
   | "model-provider:seal-plaintext-custom-keys"
   | "monitor:move-to-queries"
   | "monitor:move-retired-evaluators"
+  | "monitor:give-guardrails-an-evaluator"
   | "nurturing:replay-user-erasure-marks"
   | "nurturing:replay-identity-erasure-marks"
   | "nurturing:replay-virtual-keys"

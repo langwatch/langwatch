@@ -811,6 +811,26 @@ function contractCases(backend: Backend): void {
       expect(marked?.updatedAt).toEqual(withQuery.updatedAt);
     });
 
+    /** @scenario "A guardrail is linked to its new evaluator only when it still has none" */
+    it("links an evaluator once and keeps updatedAt", async () => {
+      const { evaluatorId, ...input } = creation();
+      const bare = await backend.repository().create(input);
+      const key = { id: bare.id, projectId: backend.projectId() };
+      const link = () =>
+        backend.repository().recordMove({
+          ...key,
+          revision: fromDate(bare.updatedAt),
+          readCheckType: bare.checkType,
+          checkType: bare.checkType,
+          evaluatorId,
+        });
+
+      expect([await link(), await link()]).toEqual([true, false]);
+      const after = await backend.repository().findById(key);
+      expect(after?.evaluatorId).toBe(evaluatorId);
+      expect(after?.updatedAt).toEqual(bare.updatedAt);
+    });
+
     /** @scenario "A save that read PII detection on does not undo a switch-off made meanwhile" */
     it("switches off at a new revision, which a save that read it on is refused by", async () => {
       const input = creation();

@@ -80,6 +80,7 @@ import { MonitorAutoPauseService } from "../services/monitor-auto-pause.service.
 import { MonitorCatalogService } from "../services/monitor-catalog.service.ts";
 import { MonitorDailyCapService } from "../services/monitor-daily-cap.service.ts";
 import { MonitorDependencyService } from "../services/monitor-dependency.service.ts";
+import { MonitorGuardrailMoveService } from "../services/monitor-guardrail-move.service.ts";
 import {
   MonitorLifecycleFactsService,
   type MonitorLifecycleSenders,
@@ -149,6 +150,7 @@ export class MonitorModule implements MonitorApi {
   #templates: MonitorTemplateService;
   #move: MonitorMoveService;
   #retiredMove: MonitorRetiredMoveService;
+  #guardrailMove: MonitorGuardrailMoveService;
   readonly #privacy: DataPrivacyApi;
   readonly #lifecycleFacts = MonitorLifecycleFactsService.create();
   readonly #publicBaseUrl: string | undefined;
@@ -208,6 +210,12 @@ export class MonitorModule implements MonitorApi {
       repository: repositories.monitors,
       evaluators: dependencies.evaluators,
       projects: dependencies.projects,
+    });
+    this.#guardrailMove = MonitorGuardrailMoveService.create({
+      repository: repositories.monitors,
+      evaluators: dependencies.evaluators,
+      projects: dependencies.projects,
+      retired: this.#retiredMove,
     });
     this.#templates = MonitorTemplateService.create({
       evaluators: dependencies.evaluators,
@@ -542,6 +550,14 @@ export class MonitorModule implements MonitorApi {
     signal?: AbortSignal;
   }): Promise<TenantMigrationOutcome> {
     return this.#retiredMove.migrateTenant(input);
+  }
+
+  /** The `monitor:give-guardrails-an-evaluator` tenant step's pass over one organization. */
+  moveTenantGuardrails(input: {
+    tenantId: string;
+    signal?: AbortSignal;
+  }): Promise<TenantMigrationOutcome> {
+    return this.#guardrailMove.migrateTenant(input);
   }
 
   countByOwnModel(input: { models: readonly string[] }): Promise<MonitorModelCount[]> {
