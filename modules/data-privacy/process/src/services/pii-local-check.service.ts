@@ -42,6 +42,8 @@ export class PiiLocalCheckService {
       text: string;
       isNameExempt: boolean;
       attributeName?: string | undefined;
+      /** The listed field this is one string of: its label, which the string has lost. */
+      field?: string | undefined;
     }[];
     options: Readonly<{
       piiRedactionLevel: PIIRedactionLevel;
@@ -71,7 +73,7 @@ export class PiiLocalCheckService {
       }
       readSinceTurn += item.text.length;
       const masked = await locallyMaskedText({
-        item,
+        item: { ...item, attributeName: item.attributeName ?? item.field },
         scope,
         hasNativeFloor,
         segmenter: this.segmenter,

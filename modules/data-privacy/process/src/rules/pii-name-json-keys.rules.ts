@@ -4,7 +4,7 @@
  */
 import { isIdentifierKey } from "./pii-identifiers.rules.ts";
 
-const JSON_KEY = /(?<!\\)\\*"([\p{L}\p{M}\p{N}_ .-]{1,80}?)\\*"\s{0,3}:/gu;
+const JSON_KEY = /(?<!\\)\\*"([\p{L}\p{M}\p{N}_ .-]{1,80}?)\\*"\s*:/gu;
 
 /** The JSON key before each place of a text, asked in order, and whether it is inside a key. */
 export function jsonKeysOf(

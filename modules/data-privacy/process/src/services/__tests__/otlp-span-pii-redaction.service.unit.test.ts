@@ -438,13 +438,35 @@ describe("given the strict analysis service cannot run", () => {
     });
   });
 
+  /** @scenario "A number is hidden by the field name that stands before it" */
+  it("masks a number of a listed JSON field, which the check gets without its key", async () => {
+    const span = spanWith([
+      {
+        key: "input.value",
+        value: { stringValue: '{"policy_number":"HX-229014","item":"HX-229014"}' },
+      },
+    ]);
+
+    await serviceWith({
+      transport: new FakePiiAnalysis({ presidioThrows: new PresidioNotUsedError("not used") }),
+      policy: resolvedPolicy({
+        pii: { level: "strict", entities: [], exceptPatterns: [], fields: ["policy_number"] },
+      }),
+    }).redactSpan({ span, resource: null, piiRedactionLevel: "ESSENTIAL", tenantId: TENANT });
+
+    expect(attributeValue(span, "input.value")).toBe(
+      '{"policy_number":"[PERSONAL_ID_NUMBER]","item":"HX-229014"}',
+    );
+  });
+
   /** @scenario "Production refuses a span it could not fully scrub" */
   it("re-throws in production when the check in the process fails", async () => {
-    const localCheck = {
+    const failure = new Error("check failed");
+    const localCheck = createApiFixture<Pick<PiiLocalCheckService, "clear">>({
       clear: async () => {
-        throw new Error("check failed");
+        throw failure;
       },
-    };
+    });
     const span = spanWith([{ key: "langwatch.input", value: { stringValue: "Ana Silva" } }]);
 
     await expect(
@@ -459,7 +481,7 @@ describe("given the strict analysis service cannot run", () => {
         piiRedactionLevel: "ESSENTIAL",
         tenantId: TENANT,
       }),
-    ).rejects.toThrow("check failed");
+    ).rejects.toBe(failure);
   });
 
   /** @scenario "An unavailable analysis service marks the span rather than hiding the gap" */

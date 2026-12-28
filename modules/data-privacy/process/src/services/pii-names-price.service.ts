@@ -24,7 +24,7 @@ import type {
 import type { PiiRedactionModelAcceptanceService } from "./pii-redaction-model-acceptance.service.ts";
 
 type NamesPriceDependencies = {
-  rules: Pick<DataPrivacyService, "listOrganizationRules" | "getResolvedForProject">;
+  rules: Pick<DataPrivacyService, "listOrganizationRules" | "readResolvedForProject">;
   acceptance: Pick<PiiRedactionModelAcceptanceService, "isAccepted">;
   financing: Pick<PiiModelFinancingService, "stateOf" | "isOnFreePlan">;
   billing: Pick<BillingApi, "getCreditPayer">;
@@ -73,7 +73,7 @@ export class PiiNamesPriceService {
     if (hidesNames(stored?.config.pii) || hidesNames(wider?.config.pii)) return true;
     if (target.scope.scopeType !== "PROJECT") return false;
     const projectId = target.scope.scopeId;
-    return hidesNames((await this.deps.rules.getResolvedForProject({ projectId })).pii);
+    return hidesNames((await this.deps.rules.readResolvedForProject({ projectId })).pii);
   }
 
   /** Nothing to pay while LangWatch does. Where the model is not offered, a paid plan covers it. */

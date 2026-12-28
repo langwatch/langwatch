@@ -154,6 +154,7 @@ describe("given a text checked for names and places in this process", () => {
   it.each([
     '{"Prénom Julia": 1, "Julia Brandt": 2}',
     '{"The full name of the person who placed the order Julia Brandt": 1}',
+    '{"Julia Brandt"          : 2}',
     '{"दिल्ली": 1}',
     '{"我叫王小明": 1}',
   ])("keeps the keys of %s", (text) => {

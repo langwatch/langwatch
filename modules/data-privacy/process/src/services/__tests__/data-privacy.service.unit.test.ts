@@ -782,6 +782,20 @@ describe("DataPrivacyService", () => {
       expect(rule?.config.pii?.level).toBe("strict");
     });
 
+    /** @scenario "Under a rule that hides names already no price is asked" */
+    it("reads a level another server changed past its own cache when asked to", async () => {
+      const { service, repository } = await withProjectRule({ pii: { level: "strict" } });
+      await service.getResolvedForProject({ projectId: "project-1" });
+      await build({ repository }).service.setPiiRedactionLevel({
+        projectId: "project-1",
+        level: "ESSENTIAL",
+      });
+
+      const read = await service.readResolvedForProject({ projectId: "project-1" });
+
+      expect(read.pii.level).toBe("essential");
+    });
+
     /** @scenario "A level written for a project that is gone is refused by name" */
     it("refuses a project that is gone and writes nothing", async () => {
       const { service, stored } = build({

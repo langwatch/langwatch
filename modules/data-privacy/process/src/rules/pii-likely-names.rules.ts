@@ -161,17 +161,20 @@ function nameInRow(row: readonly Standard[]): TextRange[] {
 function namesAmong({ reading, words }: { reading: Reading; words: readonly Word[] }): TextRange[] {
   const names: TextRange[] = [];
   let row: Standard[] = [];
+  let hasName = false;
   const close = () => {
     names.push(...nameInRow(row));
     row = [];
+    hasName = false;
   };
   for (const word of words) {
     const standing = standingOf(reading, word);
     const before = row.at(-1);
     if (!isClose({ text: reading.text, before: before?.word, word })) close();
     if (standing === "none") close();
-    else if (standing !== "label" || row.some(({ standing: s }) => s === "name")) {
+    else if (standing !== "label" || hasName) {
       row.push({ word, standing });
+      hasName ||= standing === "name";
     } else close();
   }
   close();

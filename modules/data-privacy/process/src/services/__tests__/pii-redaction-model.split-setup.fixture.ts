@@ -248,7 +248,9 @@ function analysisOver({
     }),
     model,
     metrics: { presidioCalled: (level) => seen.presidioLevels.push(level) },
-    featureFlags: { isEnabled: async (key) => key === PRESIDIO_FALLBACK_FLAG },
+    featureFlags: createApiFixture<FeatureFlagApi>({
+      isEnabled: async (key) => key === PRESIDIO_FALLBACK_FLAG,
+    }),
     log: { error: (fields, message) => seen.presidioLines.push({ fields, message }) },
     now: () => Date.now(),
     dlp: GoogleDlpRedactionService.create({

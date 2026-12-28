@@ -21,7 +21,8 @@ function readBy(names: readonly NamedPattern[], text: string): string[] {
       matcher: matcherOf(expression),
     })),
   );
-  const { windows } = windowsAround({ text, matchers });
+  const { windows, unsearched } = windowsAround({ text, matchers });
+  expect(unsearched).toBeUndefined();
   return windows.map(({ start, end }) => text.slice(start, end));
 }
 
@@ -47,6 +48,9 @@ describe("namedPatternsOf", () => {
   describe("given a label, title or role before a person", () => {
     it.each([
       ["Policyholder: Wendel Abara", "Wendel Abara"],
+      ["we spoke to Dr. Anders about it", "Anders"],
+      ["we spoke to Mr. Julio Garcia about it", "Julio Garcia"],
+      ["Contact: Mia", "Mia"],
       ["**First Name:** Ilka", "Ilka"],
       ["| Last Name          | Drummond   |", "Drummond"],
       ["Contactpersoon: mevrouw J. Tersteeg", "Tersteeg"],
@@ -73,6 +77,19 @@ describe("namedPatternsOf", () => {
       "Policyholder Signature: ____________",
     ])("reads nothing in %s", (text) => {
       expect(readBy(["contact_person"], text)).toEqual([]);
+    });
+  });
+
+  describe("given a greeting", () => {
+    it.each([
+      ["Dear Mia,", "Mia"],
+      ["Hello Mark", "Mark"],
+    ])("reads the name in %s, though it is also an ordinary word", (text, person) => {
+      expect(isRead({ by: "greeting", text, person })).toBe(true);
+    });
+
+    it.each(["Hello World", "Dear Customer,", "How To Order"])("reads nothing in %s", (text) => {
+      expect(readBy(["greeting"], text)).toEqual([]);
     });
   });
 

@@ -29,7 +29,7 @@ const LOOKED_FOR: ReadonlySet<string> = new Set([
 
 /** Two letters of a script the word lists do not hold; one may be a drawing such as "ツ". */
 const UNREAD_SCRIPT =
-  /(?:(?![\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Arabic}\p{Script=Devanagari}\p{Script=Telugu}\p{Script=Han}\p{Script=Common}\p{Script=Inherited}])\p{L}){2}/u;
+  /(?:(?![\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Arabic}\p{Script=Devanagari}\p{Script=Telugu}\p{Script=Han}\p{Script=Common}\p{Script=Inherited}])\p{L}\p{M}{0,8}){2}/u;
 
 /** Every asked entity found by its pattern or by the word lists, in code points of the text. */
 export async function locallyEvaluated({

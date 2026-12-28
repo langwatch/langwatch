@@ -1030,7 +1030,9 @@ const LABELLED =
   `(?:${PERSON_LABEL}(?:[ ]\\([^()\\n]{1,24}\\)|(?:['’]s)?[ ][Nn]ame|` +
   `[ ]of[ ][${LETTERS}]{2,16})?|` +
   `(?<!${THING_BEFORE_NAME}[ ])(?:[Nn]ames?|NAME))${LABEL_SEPARATOR}`;
-const TITLED = `(?:${TITLE}|${SMALL_TITLE})\\.?[ ](?:${TITLE}\\.?[ ]){0,2}(?:${INITIAL}[ ]?){0,3}`;
+const AFTER_TITLE = `\\.?[ ](?:${TITLE}\\.?[ ]){0,2}(?:${INITIAL}[ ]?){0,3}`;
+const TITLED = `${TITLE}${AFTER_TITLE}`;
+const SMALL_TITLED = `${SMALL_TITLE}${AFTER_TITLE}`;
 const IN_A_ROLE = `${ROLE},?[ ]`;
 const INTRODUCED = `${INTRODUCTION},?[ ]?["'“‘*]{0,3}(?:${TITLE}\\.?[ ]){0,2}`;
 
@@ -1039,8 +1041,9 @@ const CONTACT_PERSON: readonly ReachingPattern[] = [
     ...NEAR,
     expression: expressionOf(
       WORD_START,
-      `(?:${LABELLED}|${TITLED}|${IN_A_ROLE}|${INTRODUCED})`,
-      `(?:${PARTICLE}[ ]){0,3}${ANY_NAME}`,
+      // A label or a title says who follows, so there even a word that is also ordinary is a name.
+      `(?:(?:${LABELLED}|${TITLED})${PERSON_IN_VALUE}|`,
+      `(?:${SMALL_TITLED}|${IN_A_ROLE}|${INTRODUCED})(?:${PARTICLE}[ ]){0,3}${ANY_NAME})`,
     ),
   },
   {
@@ -1112,13 +1115,18 @@ const SMALL_GREETING =
   "(?:hi|hello|hey|dear|hallo|hoi|beste|liebe|lieber|bonjour|salut|cher|chère|hola|ciao|caro|" +
   "cara|" +
   "olá|oi|hej|thanks|thx|bedankt|danke|merci|gracias|grazie|obrigado)";
-const NO_ADDRESS =
-  "(?!(?:there|all|everyone|everybody|team|guys|folks|friends?|sir|madam|again|and|i|im|we|" +
+const ADDRESSED_TO_ANYONE =
+  "there|all|everyone|everybody|team|guys|folks|friends?|sir|madam|again|and|i|im|we|" +
   "my|can|" +
   "could|please|what|how|the|this|for|to|you|so|wereld|world|allemaal|zusammen|alle|tout|tous|à|" +
   "todos|tutti|a|gente|pessoal|chat|gpt|bot|assistant|customers?|clients?|klant(?:en)?|" +
   "relatie|heer|mevrouw|" +
-  "kunden?|clientes?|clienti|colleagues?|collega|kollegen|members?|users?)(?![\\p{L}\\p{M}]))";
+  "kunden?|clientes?|clienti|colleagues?|collega|kollegen|members?|users?";
+const notStartingWith = (words: string) => `(?!(?:${words})(?![\\p{L}\\p{M}]))`;
+const NO_ADDRESS = notStartingWith(ADDRESSED_TO_ANYONE);
+const NO_CAPITAL_ADDRESS = notStartingWith(
+  ADDRESSED_TO_ANYONE.split("|").map(capitalised).join("|"),
+);
 
 const TIME_STAMP =
   "(?<![\\d:.,/-])\\d{1,2}:\\d{2}(?::\\d{2})?(?:[ ]?[AaPp]\\.?[Mm]\\.?)?\\]?[ ](?:-[ ])?";
@@ -1130,6 +1138,13 @@ const GREETING: readonly ReachingPattern[] = [
       `(?:${TIME_STAMP}|${WORD_START}${GREETING_WORD}`,
       `(?:[ ](?:${TITLE}|${SMALL_TITLE}|${ROLE})\\.?){0,3},?[ ])`,
       `(?:${INITIAL}[ ]?){0,3}(?:${PARTICLE}[ ]){0,3}${ANY_NAME}`,
+    ),
+  },
+  {
+    ...NEAR,
+    // "To" also stands in headings; after any other greeting even an ordinary word is a name.
+    expression: expressionOf(
+      `${WORD_START}(?!To[ ])${GREETING_WORD},?[ ]${NO_CAPITAL_ADDRESS}${PERSON_IN_VALUE}`,
     ),
   },
   {

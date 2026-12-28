@@ -395,7 +395,9 @@ function setup({
       now: () => Date.now(),
     }),
     metrics: { presidioCalled: () => {} },
-    featureFlags: { isEnabled: async (key) => key === PRESIDIO_FALLBACK_FLAG },
+    featureFlags: createApiFixture<FeatureFlagApi>({
+      isEnabled: async (key) => key === PRESIDIO_FALLBACK_FLAG,
+    }),
     log: { error: () => {} },
     dlp: GoogleDlpRedactionService.create({ dlp, disabled: false, metrics }),
   });
