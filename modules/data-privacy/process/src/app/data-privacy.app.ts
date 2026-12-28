@@ -70,6 +70,7 @@ import { DataPrivacyScopeAuthorizationService } from "../services/data-privacy-s
 import { DataPrivacySnapshotService } from "../services/data-privacy-snapshot.service.ts";
 import { DataPrivacyService } from "../services/data-privacy.service.ts";
 import { GoogleDlpRedactionService } from "../services/google-dlp-redaction.service.ts";
+import { OtlpRecordContentDropService } from "../services/otlp-record-content-drop.service.ts";
 import { OtlpSpanContentDropService } from "../services/otlp-span-content-drop.service.ts";
 import { OtlpSpanPiiRedactionService } from "../services/otlp-span-pii-redaction.service.ts";
 import { PiiAnalysisMetricsOtelService } from "../services/pii-analysis-metrics-otel.service.ts";
@@ -205,6 +206,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
   #ruleWrites: DataPrivacyRuleWriteService;
   #contentDrop: ContentDropPolicyService;
   #spanContentDrop: OtlpSpanContentDropService;
+  #recordContentDrop: OtlpRecordContentDropService;
   #checkTerms: PiiCheckTermsService;
   #gatewayCalls: PiiGatewayCallService;
   #piiModel: PiiRedactionModelService;
@@ -222,6 +224,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
     ruleWrites: DataPrivacyRuleWriteService;
     contentDrop: ContentDropPolicyService;
     spanContentDrop: OtlpSpanContentDropService;
+    recordContentDrop: OtlpRecordContentDropService;
     checkTerms: PiiCheckTermsService;
     gatewayCalls: PiiGatewayCallService;
     piiModel: PiiRedactionModelService;
@@ -238,6 +241,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
     this.#ruleWrites = services.ruleWrites;
     this.#contentDrop = services.contentDrop;
     this.#spanContentDrop = services.spanContentDrop;
+    this.#recordContentDrop = services.recordContentDrop;
     this.#checkTerms = services.checkTerms;
     this.#gatewayCalls = services.gatewayCalls;
     this.#piiModel = services.piiModel;
@@ -455,6 +459,10 @@ export class DataPrivacyModule implements DataPrivacyApi {
         dataPrivacy: privacy,
         nativePolicyEnforced: config.enforcement !== "off",
       }),
+      recordContentDrop: OtlpRecordContentDropService.create({
+        dataPrivacy: privacy,
+        nativePolicyEnforced: config.enforcement !== "off",
+      }),
       checkTerms,
       gatewayCalls: PiiGatewayCallService.create({
         model: piiModelCalls,
@@ -657,6 +665,17 @@ export class DataPrivacyModule implements DataPrivacyApi {
 
   findPiiRedactionUsage: DataPrivacyApi["findPiiRedactionUsage"] = (input) =>
     this.#outcomes.findUsage(input);
+
+  dropLogContent(input: { resourceLogs: readonly unknown[]; projectId: string }): Promise<void> {
+    return this.#recordContentDrop.dropLogContent(input);
+  }
+
+  dropMetricContent(input: {
+    resourceMetrics: readonly unknown[];
+    projectId: string;
+  }): Promise<void> {
+    return this.#recordContentDrop.dropMetricContent(input);
+  }
 
   redactLog(
     input: DataPrivacyLogRecord,

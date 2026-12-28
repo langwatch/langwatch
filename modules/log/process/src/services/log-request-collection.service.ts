@@ -35,6 +35,9 @@ interface LogRequestCollectionDeps {
   erasedTraces: Pick<LogErasedTraceService, "withoutErased">;
 }
 
+/** Returned when the project's privacy policy could not be read, so nothing was stored. */
+const PREPARATION_ERROR_MESSAGE = "failed to prepare log records";
+
 /** Returned in place of a persistence exception, which may name internals. */
 const PERSISTENCE_ERROR_MESSAGE = "failed to record log record";
 
@@ -69,13 +72,16 @@ export class LogRequestCollectionService {
         },
       },
       async (span): Promise<LogRequestCollectionResult> => {
-        const prepared = await this.deps.logs.prepareCanonicalLogRecords({
+        const prepared = await this.prepareOrRefuse({
           tenantId,
           organizationId,
           request: logRequest,
           piiRedactionLevel,
           acceptedAt: nowInstant().epochMilliseconds,
         });
+        if (!prepared) {
+          return { outcome: "unavailable", errorMessage: PREPARATION_ERROR_MESSAGE };
+        }
         // Only preparation can reject: it is the sole stage that judges the
         // sender's payload. Everything after it either persists the record or
         // fails on our side, and neither may be reported as a rejection.
@@ -114,6 +120,25 @@ export class LogRequestCollectionService {
         };
       },
     );
+  }
+
+  /**
+   * The prepared records, or undefined when preparation failed as a whole: the project's drop
+   * rules could not be read, so storing would keep content they remove. The sender retries.
+   */
+  private async prepareOrRefuse(
+    input: Parameters<LogApi["prepareCanonicalLogRecords"]>[0],
+  ): Promise<LogPreparation | undefined> {
+    try {
+      return await this.deps.logs.prepareCanonicalLogRecords(input);
+    } catch (error) {
+      this.logger.error(
+        { error, tenantId: input.tenantId },
+        "Log request refused: its records could not be prepared",
+      );
+
+      return undefined;
+    }
   }
 
   /**
