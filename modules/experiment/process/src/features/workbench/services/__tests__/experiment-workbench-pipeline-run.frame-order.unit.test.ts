@@ -7,7 +7,11 @@ import { createInitialResults, createInitialUIState } from "@langwatch/experimen
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { ExperimentRunProgressState } from "../../../../repositories/experiment-run-fold.repository.ts";
+import type { ExperimentRunEventStreamRepository } from "../../../../repositories/experiment-run-event-stream.repository.ts";
+import type {
+  ExperimentRunFoldRepository,
+  ExperimentRunProgressState,
+} from "../../../../repositories/experiment-run-fold.repository.ts";
 import { MemoryExperimentRunActivityRepository } from "../../../../repositories/memory/memory.experiment-run-activity.repository.ts";
 import { MemoryExperimentRunEventStreamRepository } from "../../../../repositories/memory/memory.experiment-run-event-stream.repository.ts";
 import { MemoryExperimentRunFoldRepository } from "../../../../repositories/memory/memory.experiment-run-fold.repository.ts";
@@ -89,7 +93,14 @@ const FRAMES: EvaluationV3Event[] = [
   },
 ];
 
-const progressWith = (kept: readonly number[]): ExperimentRunProgressState => ({
+const RESULTS = Object.fromEntries(
+  [0, 1, 2].map((rowIndex) => [`target:${rowIndex}:target_1`, answer(rowIndex)]),
+);
+
+const progressWith = (
+  kept: readonly number[],
+  resultFrames: ExperimentRunProgressState["resultFrames"] = {},
+): ExperimentRunProgressState => ({
   projectId: "project_1",
   runId: RUN,
   experimentId: "",
@@ -102,7 +113,7 @@ const progressWith = (kept: readonly number[]): ExperimentRunProgressState => ({
   seq: FRAMES.length,
   failed: 0,
   persistResults: false,
-  resultFrames: {},
+  resultFrames,
   planned: true,
   phaseOneCells: 3,
   evaluators: {},
@@ -121,6 +132,7 @@ async function streamed({
   kept = [],
   readMs = 0,
   publishedLater = [],
+  resultFrames = {},
 }: {
   published: readonly number[];
   kept?: readonly number[];
@@ -128,10 +140,12 @@ async function streamed({
   readMs?: number;
   /** Frames published `atMs` after the run started. */
   publishedLater?: readonly { atMs: number; seq: number }[];
+  /** Every result the run's progress stores. */
+  resultFrames?: ExperimentRunProgressState["resultFrames"];
 }): Promise<EvaluationV3Event[]> {
   const stream = MemoryExperimentRunEventStreamRepository.create();
   const folds = MemoryExperimentRunFoldRepository.create();
-  if (kept.length > 0) await folds.writeProgress({ state: progressWith(kept) });
+  if (kept.length > 0) await folds.writeProgress({ state: progressWith(kept, resultFrames) });
   if (readMs > 0) {
     const readRunProgress = folds.readRunProgress.bind(folds);
     vi.spyOn(folds, "readRunProgress").mockImplementation(async (input) => {
@@ -142,16 +156,34 @@ async function streamed({
   for (const { atMs, seq } of publishedLater) {
     setTimeout(() => void stream.publish({ runId: RUN, seq, frame: FRAMES[seq - 1]! }), atMs);
   }
-  const runs = ExperimentWorkbenchPipelineRunService.create({
+  const runs = pipelineRuns({
+    stream,
+    folds,
+    onStart: async () => {
+      for (const seq of published) {
+        await stream.publish({ runId: RUN, seq, frame: FRAMES[seq - 1]! });
+      }
+    },
+  });
+  return framesOf(runs.streamRun(run));
+}
+
+/** The run service over a stream and folds held in memory. */
+function pipelineRuns({
+  stream,
+  folds,
+  onStart = async () => undefined,
+}: {
+  stream: ExperimentRunEventStreamRepository;
+  folds: ExperimentRunFoldRepository;
+  onStart?: () => Promise<void>;
+}): ExperimentWorkbenchPipelineRunService {
+  return ExperimentWorkbenchPipelineRunService.create({
     experiments: createApiFixture<ExperimentService>({}, "experiments"),
     observer: { recordExperimentRan: vi.fn(), reportError: vi.fn() },
     runs: {
       commands: {
-        startExperimentRun: async () => {
-          for (const seq of published) {
-            await stream.publish({ runId: RUN, seq, frame: FRAMES[seq - 1]! });
-          }
-        },
+        startExperimentRun: onStart,
         completeExperimentRun: async () => undefined,
         abortExperimentRun: async () => undefined,
       },
@@ -168,10 +200,13 @@ async function streamed({
       refusals: {},
     },
   });
+}
 
+/** What a stream sent once 20 seconds have passed. */
+async function framesOf(events: AsyncIterable<EvaluationV3Event>): Promise<EvaluationV3Event[]> {
   const frames: EvaluationV3Event[] = [];
   const reading = (async () => {
-    for await (const frame of runs.streamRun(run)) frames.push(frame);
+    for await (const frame of events) frames.push(frame);
   })();
   await vi.advanceTimersByTimeAsync(20_000);
   await reading;
@@ -246,5 +281,104 @@ describe("a streamed run over three rows that answer at the same moment", () => 
     });
 
     expect(frames).toEqual(FRAMES.filter((_frame, index) => index !== 2));
+  });
+
+  /** @scenario "A frame that arrives after the stream went on without it is still sent" */
+  it("sends a passed-over result as soon as it arrives", async () => {
+    const frames = await streamed({
+      published: [1, 2, 4],
+      publishedLater: [
+        { atMs: 2_000, seq: 3 },
+        { atMs: 3_000, seq: 5 },
+        { atMs: 3_100, seq: 6 },
+        { atMs: 3_200, seq: 7 },
+        { atMs: 3_300, seq: 8 },
+      ],
+    });
+
+    expect(frames).toEqual([...FRAMES.slice(0, 2), FRAMES[3], FRAMES[2], ...FRAMES.slice(4)]);
+  });
+
+  /** @scenario "A result the stream never carried is sent before the run's last frame" */
+  it("fills the result it missed from the stored ones, before done", async () => {
+    const frames = await streamed({
+      published: [1, 2, 4, 5, 6, 7, 8],
+      kept: [8],
+      resultFrames: RESULTS,
+    });
+
+    expect(frames).toEqual([
+      ...FRAMES.filter((_frame, index) => index !== 2 && index !== 7),
+      answer(1),
+      FRAMES[7],
+    ]);
+  });
+
+  /** @scenario "A stream that fails after the run started does not say that the run failed" */
+  it("names the run and ends without an error frame when its records cannot be written", async () => {
+    const folds = MemoryExperimentRunFoldRepository.create();
+    vi.spyOn(folds, "recordRunStart").mockRejectedValue(new Error("connection lost"));
+    const runs = pipelineRuns({
+      stream: MemoryExperimentRunEventStreamRepository.create(),
+      folds,
+    });
+    const ran = {
+      userId: "user_1",
+      projectId: "project_1",
+      experimentId: undefined,
+      isFullRun: true,
+    };
+
+    expect(await framesOf(runs.streamRun({ ...run, ran }))).toEqual([FRAMES[0]]);
+  });
+});
+
+describe("a run whose page lost its stream", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  /** @scenario "A page that lost its stream gets the run's results and its next frames" */
+  it("sends the stored results and progress, then each frame after them", async () => {
+    const stream = MemoryExperimentRunEventStreamRepository.create();
+    const folds = MemoryExperimentRunFoldRepository.create();
+    await folds.writeProgress({
+      state: {
+        ...progressWith([1, 2, 3, 4], { "target:0:target_1": answer(0) }),
+        status: "running",
+        progress: 1,
+        seq: 4,
+      },
+    });
+    for (const [index, seq] of [4, 5, 6, 7, 8].entries()) {
+      setTimeout(
+        () => void stream.publish({ runId: RUN, seq, frame: FRAMES[seq - 1]! }),
+        100 * (index + 1),
+      );
+    }
+
+    const runs = pipelineRuns({ stream, folds });
+    const frames = await framesOf(runs.followRun({ runId: RUN, total: 3 }));
+
+    expect(frames).toEqual(FRAMES);
+  });
+
+  /** @scenario "Following a run that already ended answers its results and its end" */
+  it("sends every stored result and the end of a run that is over", async () => {
+    const folds = MemoryExperimentRunFoldRepository.create();
+    await folds.writeProgress({ state: progressWith([7, 8], RESULTS) });
+
+    const runs = pipelineRuns({
+      stream: MemoryExperimentRunEventStreamRepository.create(),
+      folds,
+    });
+
+    expect(await framesOf(runs.followRun({ runId: RUN, total: 3 }))).toEqual([
+      FRAMES[0],
+      answer(0),
+      answer(1),
+      answer(2),
+      progress(3),
+      FRAMES[7],
+    ]);
   });
 });

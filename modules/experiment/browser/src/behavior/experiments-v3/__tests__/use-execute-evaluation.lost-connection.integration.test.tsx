@@ -1,0 +1,158 @@
+/**
+ * @vitest-environment jsdom
+ * A run goes on at the server when the page's connection breaks: the page opens its stream
+ * again by the run's id, and says that the run failed only when the run said so.
+ * Spec: modules/experiment/specs/experiment-run-loop.feature
+ */
+import { act, cleanup, renderHook } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+type StreamRequest = {
+  endpoint: string;
+  payload: Record<string, unknown>;
+  onEvent: (event: Record<string, unknown>) => void;
+  onError: (error: Error) => void;
+};
+
+const boundary = vi.hoisted(() => ({
+  /** What each stream the page opens does, in order. */
+  streams: [] as ((request: StreamRequest) => void)[],
+  opened: [] as { endpoint: string; payload: Record<string, unknown> }[],
+  showErrorToast: vi.fn(),
+  toast: vi.fn(),
+}));
+
+vi.mock("@langwatch/browser-host/fetch-sse", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  fetchSSE: async (request: StreamRequest) => {
+    boundary.opened.push({ endpoint: request.endpoint, payload: request.payload });
+    boundary.streams.shift()?.(request);
+  },
+}));
+vi.mock("@langwatch/browser-host/errors", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  showErrorToast: boundary.showErrorToast,
+}));
+vi.mock("@langwatch/browser-host/toaster", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  toaster: { create: boundary.toast },
+}));
+vi.mock("@langwatch/browser-host/lent", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useLentHooks: () => undefined,
+}));
+vi.mock("@langwatch/browser-host/use-organization-team-project", () => ({
+  useOrganizationTeamProject: () => ({ project: { id: "project_1", slug: "proj" } }),
+}));
+vi.mock("@langwatch/experiment-contract", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  buildExecutionRequest: () => ({ request: { projectId: "project_1" }, executionCells: [] }),
+}));
+
+import { useEvaluationsV3Store } from "../use-evaluations-v3-store.ts";
+import { useExecuteEvaluation } from "../use-execute-evaluation.ts";
+
+const started = { type: "execution_started", runId: "run-a", total: 2 };
+const output = (rowIndex: number) => ({
+  type: "target_result",
+  rowIndex,
+  targetId: "t1",
+  output: `answer ${rowIndex}`,
+  cost: 0.5,
+});
+const lost = new TypeError("network error");
+
+/** Starts a run and lets the page follow it for a minute. */
+const runFor = async (streams: typeof boundary.streams, duringMs = 60_000) => {
+  boundary.streams = streams;
+  const hook = renderHook(() => useExecuteEvaluation());
+  let running: Promise<unknown> = Promise.resolve();
+  await act(async () => {
+    running = hook.result.current.execute();
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  const statusWhileLost = hook.result.current.status;
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(duringMs);
+    await running;
+  });
+  return { hook, statusWhileLost };
+};
+
+describe("a run whose page lost its connection", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    boundary.opened = [];
+    useEvaluationsV3Store.getState().reset();
+  });
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+    boundary.showErrorToast.mockReset();
+    boundary.toast.mockReset();
+  });
+
+  /** @scenario "The experiment page keeps following its run when the connection is lost" */
+  it("follows the run and shows its results, with each cost counted once", async () => {
+    const { hook, statusWhileLost } = await runFor([
+      ({ onEvent, onError }) => {
+        onEvent(started);
+        onEvent(output(0));
+        onError(lost);
+      },
+      ({ onError }) => onError(lost),
+      ({ onEvent }) => {
+        for (const event of [started, output(0), output(1), { type: "done" }]) onEvent(event);
+      },
+    ]);
+
+    expect(statusWhileLost).toBe("running");
+    expect(boundary.opened.map(({ endpoint }) => endpoint)).toEqual([
+      "/api/experiments/execute",
+      "/api/experiments/execute/follow",
+      "/api/experiments/execute/follow",
+    ]);
+    expect(boundary.opened[1]?.payload).toEqual({ projectId: "project_1", runId: "run-a" });
+    expect(hook.result.current.status).toBe("completed");
+    expect(hook.result.current.totalCost).toBe(1);
+    expect(useEvaluationsV3Store.getState().results.targetOutputs.t1).toEqual([
+      "answer 0",
+      "answer 1",
+    ]);
+    expect(boundary.showErrorToast).not.toHaveBeenCalled();
+    expect(boundary.toast).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "The experiment page shows an error only when the run failed" */
+  it("shows the run's own error once the followed run failed", async () => {
+    const { hook, statusWhileLost } = await runFor([
+      ({ onEvent }) => onEvent(started),
+      ({ onEvent }) => onEvent({ type: "error", message: "lw.unnamed_failure" }),
+    ]);
+
+    expect(statusWhileLost).toBe("running");
+    expect(hook.result.current.status).toBe("error");
+    expect(boundary.showErrorToast).toHaveBeenCalledTimes(1);
+  });
+
+  /** @scenario "A connection lost before the run was named does not invite a second run" */
+  it("says that the run may have started, and shows no run error", async () => {
+    const { hook } = await runFor([({ onError }) => onError(lost)]);
+
+    expect(boundary.opened).toHaveLength(1);
+    expect(hook.result.current.status).toBe("idle");
+    expect(boundary.showErrorToast).not.toHaveBeenCalled();
+    expect(boundary.toast).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Lost the connection while starting the run" }),
+    );
+  });
+
+  it("stops trying after five minutes and says that the run goes on", async () => {
+    const { hook } = await runFor([({ onEvent }) => onEvent(started)], 6 * 60_000);
+
+    expect(hook.result.current.status).toBe("idle");
+    expect(boundary.toast).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Lost the connection to this run" }),
+    );
+  });
+});

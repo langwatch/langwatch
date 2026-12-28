@@ -824,6 +824,46 @@ describe.skipIf(!connection)("given a run in flight with cells still to execute"
     );
   });
 
+  /** @scenario "A page follows only a run of its own project" */
+  it("streams a run again to its own project, and refuses another's as run_not_found", async () => {
+    const held = latch();
+    await withPair(
+      {
+        answer: async (dispatch) => {
+          await held.opened;
+          return answersEveryNode(dispatch);
+        },
+      },
+      async (pair) => {
+        const answer = await pair.api.executeWorkbenchRun(
+          execution({ questions: ["first", "second"] }),
+          person,
+        );
+        const stream = collect(answer.events);
+        const runId = await runIdOf(stream.frames);
+
+        for (const run of [
+          { projectId: ids.otherProject, runId },
+          { projectId: ids.project, runId: "run_unknown" },
+        ]) {
+          expect(await codeOf(pair.api.followWorkbenchRun(run))).toBe(
+            new ExperimentRunNotFoundError(run.runId).code,
+          );
+        }
+        const followed = collect(
+          (await pair.api.followWorkbenchRun({ projectId: ids.project, runId })).events,
+        );
+        held.open();
+        await stream.ended;
+        const frames = await followed.ended;
+
+        expect(frames[0]).toMatchObject({ type: "execution_started", runId, total: 2 });
+        expect(frames.filter((frame) => frame.type === "target_result")).toHaveLength(2);
+        expect(frames.at(-1)?.type).toBe("done");
+      },
+    );
+  });
+
   /** @scenario "Aborting a run of another project is refused as not found" */
   it("refuses another project's abort as run_not_found and lets the run finish", async () => {
     const held = latch();

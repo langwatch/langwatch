@@ -428,6 +428,20 @@ export class ExperimentWorkbenchRunService {
     return { success: true, runId, message: "Abort requested" };
   }
 
+  /** `POST /execute/follow`: a page that lost its stream gets the run's results and next frames. */
+  async followRun({
+    projectId,
+    runId,
+  }: Readonly<{ projectId: string; runId: string }>): Promise<WorkbenchRunAnswer> {
+    const run = (await this.#progressOf(runId)) ?? (await this.#startOf(runId));
+    if (!run || run.projectId !== projectId) throw new RunNotFoundError(runId);
+
+    return {
+      kind: "streaming",
+      events: this.#runsOn().followRun({ runId, total: run.total }),
+    };
+  }
+
   /** The run's progress fold, by runId alone as main's poller keyed it. */
   async #progressOf(runId: string): Promise<ExperimentRunProgressState | undefined> {
     const runs = this.#pipeline();

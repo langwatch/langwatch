@@ -8,6 +8,12 @@ import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 
 import type { ExperimentRunStreamMessage } from "../../../repositories/experiment-run-event-stream.repository.ts";
+import type { ExperimentRunProgressState } from "../../../repositories/experiment-run-fold.repository.ts";
+import {
+  endsRun,
+  findRunResultKeys,
+  storedResultsOf,
+} from "../../../rules/experiment-run-frames.rules.ts";
 
 const logger = createLogger("langwatch:experiments-v3:frame-sequence");
 
@@ -19,14 +25,18 @@ const QUIET_WAIT_MS = 5_000;
 const PROGRESS_READ_LIMIT_MS = 1_000;
 
 type FrameSequenceDeps = {
-  /** The run's recent frames, for one that never arrived. */
-  findRecentFrames: () => Promise<readonly ExperimentRunStreamMessage[]>;
+  /** The run's progress, for a frame that never arrived; none before the fold holds the run. */
+  findProgress: () => Promise<ExperimentRunProgressState | undefined>;
 };
 
 export class ExperimentRunFrameSequenceService {
   readonly #deps: FrameSequenceDeps;
   /** Frames held back for one before them that has not arrived. */
   readonly #early = new Map<number, EvaluationV3Event>();
+  /** Frames the stream went on without, sent after all when they arrive. */
+  readonly #passedOver = new Set<number>();
+  /** The results already sent, by their key. */
+  readonly #sentResults = new Set<string>();
   #ready: EvaluationV3Event[] = [];
   #lastSeq = 0;
   #gapEndsAt: number | undefined;
@@ -40,11 +50,32 @@ export class ExperimentRunFrameSequenceService {
     return new ExperimentRunFrameSequenceService(deps);
   }
 
+  /** A stream opened again: what the run's progress keeps comes first, then the frames after it. */
+  static resume({
+    progress,
+    ...deps
+  }: FrameSequenceDeps & {
+    progress: ExperimentRunProgressState;
+  }): ExperimentRunFrameSequenceService {
+    const sequence = new ExperimentRunFrameSequenceService(deps);
+    sequence.#lastSeq = progress.seq;
+    const end = progress.recentEvents.findLast((recent) => endsRun(recent.frame));
+    sequence.#ready = [
+      ...storedResultsOf(progress).values(),
+      { type: "progress", completed: progress.progress, total: progress.total },
+      ...(end ? [end.frame] : []),
+    ];
+    return sequence;
+  }
+
   /** Takes one frame in; a redelivered one changes nothing. */
   accept({ seq, frame }: ExperimentRunStreamMessage): void {
     // Never folded, so it repeats the last seq; only folded frames are put in order.
     if (frame.type === "cell_started") this.#ready.push(frame);
     else if (seq > this.#lastSeq) this.#early.set(seq, frame);
+    else if (this.#passedOver.delete(seq) && findRunResultKeys(frame).length > 0) {
+      this.#ready.push(frame);
+    }
     this.#releaseNext();
     this.#wake?.();
   }
@@ -62,7 +93,24 @@ export class ExperimentRunFrameSequenceService {
     }
     const frames = this.#ready;
     this.#ready = [];
-    return frames;
+    for (const frame of frames) this.#noteSent(frame);
+    const end = frames.findIndex(endsRun);
+    if (end === -1) return frames;
+    // The run is over, so a result still missing arrives with its last frame or not at all.
+    return [...frames.slice(0, end), ...(await this.#missingResults()), ...frames.slice(end)];
+  }
+
+  #noteSent(frame: EvaluationV3Event): void {
+    for (const key of findRunResultKeys(frame)) this.#sentResults.add(key);
+  }
+
+  /** The results the run's progress keeps that this stream never sent. */
+  async #missingResults(): Promise<EvaluationV3Event[]> {
+    const progress = await this.#findProgressInTime();
+    if (!progress) return [];
+    return [...storedResultsOf(progress)]
+      .filter(([key]) => !this.#sentResults.has(key))
+      .map(([, frame]) => frame);
   }
 
   /** Releases the frames that follow the last one, and starts the wait for a missing one. */
@@ -104,8 +152,14 @@ export class ExperimentRunFrameSequenceService {
     return accepted;
   }
 
-  /** Takes in the frames the run's progress keeps, within the read's limit. */
+  /** Takes in the frames the run's progress keeps. */
   async #readProgress(): Promise<void> {
+    const progress = await this.#findProgressInTime();
+    for (const recent of progress?.recentEvents ?? []) this.accept(recent);
+  }
+
+  /** The run's progress, or none when its read fails or takes longer than the limit. */
+  async #findProgressInTime(): Promise<ExperimentRunProgressState | undefined> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const limit = new Promise<never>((_resolve, reject) => {
       timer = setTimeout(
@@ -114,10 +168,10 @@ export class ExperimentRunFrameSequenceService {
       );
     });
     try {
-      const recentFrames = await Promise.race([this.#deps.findRecentFrames(), limit]);
-      for (const recent of recentFrames) this.accept(recent);
+      return await Promise.race([this.#deps.findProgress(), limit]);
     } catch (error) {
       logger.warn({ error }, "Could not read a run's missing frames from its progress");
+      return undefined;
     } finally {
       clearTimeout(timer);
     }
@@ -126,7 +180,9 @@ export class ExperimentRunFrameSequenceService {
   /** Goes on from the first frame held; a later gap among the held ones gets a wait of its own. */
   #passOverGap(): void {
     logger.warn({ afterSeq: this.#lastSeq }, "A run's stream goes on without a frame it missed");
-    this.#lastSeq = Math.min(...this.#early.keys()) - 1;
+    const firstHeld = Math.min(...this.#early.keys());
+    for (let seq = this.#lastSeq + 1; seq < firstHeld; seq++) this.#passedOver.add(seq);
+    this.#lastSeq = firstHeld - 1;
     this.#releaseNext();
   }
 }

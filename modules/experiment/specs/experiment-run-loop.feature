@@ -445,6 +445,66 @@ Feature: An experiment run executes on its pipeline
     Then the frame in the new gap gets a wait of its own and is sent in its place
     And a read that takes over a second is given up, so the stream goes on without it
 
+  @unit
+  Scenario: A frame that arrives after the stream went on without it is still sent
+    Given a streamed run that passed over a row's result
+    When that result's frame arrives before the run ends
+    Then the stream carries it at once
+
+  @unit
+  Scenario: A result the stream never carried is sent before the run's last frame
+    Given a streamed run with a row's result that was passed over and never arrives
+    When the run ends
+    Then the stream carries that result from the run's stored results, before done
+    And no other result is sent twice
+
+  # The run goes on at the worker when the page's stream breaks.
+  @unit
+  Scenario: A page that lost its stream gets the run's results and its next frames
+    Given a run under way whose first results are stored
+    When the page follows the run by its id
+    Then it is sent the run's stored results and progress, then the frames after them, each once
+    And the stream ends with the run
+
+  @unit
+  Scenario: Following a run that already ended answers its results and its end
+    Given a run that ended while no page was listening
+    When the page follows the run by its id
+    Then it is sent every stored result and the run's last frame
+
+  @unit
+  Scenario: A stream that fails after the run started does not say that the run failed
+    Given a workbench run whose start was sent
+    When the api can no longer read the run's frames
+    Then the page's stream names the run and ends without an error frame
+
+  @integration
+  Scenario: A page follows only a run of its own project
+    Given a run of another project
+    When the page follows it by its id
+    Then it is refused as run_not_found, as a run that does not exist is
+
+  @integration
+  Scenario: The experiment page keeps following its run when the connection is lost
+    Given a run started from the experiment page
+    When the connection is lost while the run goes on
+    Then the page still shows the run as running and shows no error
+    And it opens the run's stream again, and shows the results and the end it is sent
+    And each cell's cost is counted once
+
+  @integration
+  Scenario: The experiment page shows an error only when the run failed
+    Given a run started from the experiment page whose connection was lost
+    When the followed run ends with the run's own error
+    Then the page shows the run as failed
+
+  @integration
+  Scenario: A connection lost before the run was named does not invite a second run
+    Given a run started from the experiment page
+    When the connection is lost before the page hears the run's id
+    Then the page says the run may have started and to check the run history first
+    And it shows no "Couldn't run the evaluation" error
+
   @integration
   Scenario: A workbench run against someone else's personal agent streams its refusal and starts nothing
     Given a workbench whose target is another person's personal development agent

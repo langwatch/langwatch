@@ -1,5 +1,5 @@
 import { describeError, showErrorToast } from "@langwatch/browser-host/errors";
-import { fetchSSE } from "@langwatch/browser-host/fetch-sse";
+import { FetchSSERefusedError, fetchSSE } from "@langwatch/browser-host/fetch-sse";
 import { useLentHooks } from "@langwatch/browser-host/lent";
 import { toaster } from "@langwatch/browser-host/toaster";
 import { useOrganizationTeamProject } from "@langwatch/browser-host/use-organization-team-project";
@@ -29,6 +29,7 @@ import {
 } from "../../model/experiments-v3/execution/results-fold.ts";
 import type { EvaluationsV3Store } from "../../model/experiments-v3/types.ts";
 import { RUN_NOT_ALLOWED_TITLE } from "../../model/experiments-v3/workbench-access.ts";
+import { type FollowOutcome, followExperimentRun } from "./follow-experiment-run.ts";
 import { useEvaluationsV3Store } from "./use-evaluations-v3-store.ts";
 import { readWorkbenchAccess } from "./use-workbench-access.ts";
 
@@ -154,7 +155,8 @@ const writeEvaluatorResult = ({
 type ExecutionSink = {
   setRunId: (runId: string | null) => void;
   setProgress: (progress: { completed: number; total: number }) => void;
-  addCost: (cost: number) => void;
+  /** A cell's cost; a followed run sends a cell again, and its cost counts once. */
+  addCost: (cost: { cell: string; cost: number }) => void;
   setError: (error: string | null) => void;
   setStatus: (status: ExecutionStatus) => void;
   setIsAborting: (isAborting: boolean) => void;
@@ -183,7 +185,9 @@ const onTargetResult = (event: EventOf<"target_result">, sink: ExecutionSink): v
       metadata: { cost: event.cost, duration: event.duration, traceId: event.traceId },
     });
   }
-  if (event.cost) sink.addCost(event.cost);
+  if (event.cost) {
+    sink.addCost({ cell: `${event.rowIndex}:${event.targetId}`, cost: event.cost });
+  }
 };
 
 /**
@@ -202,6 +206,8 @@ const onErrorEvent = (event: EventOf<"error">, sink: ExecutionSink): void => {
   });
 
   if (event.rowIndex === undefined || !event.targetId) {
+    sink.setStatus("error");
+    sink.setIsAborting(false);
     sink.setError(detail);
     sink.setResults({ status: "error" });
     showErrorToast({ error: envelope, fallbackTitle: "Couldn't finish the evaluation" });
@@ -283,6 +289,58 @@ const failExecution = ({ err, sink }: { err: unknown; sink: ExecutionSink }): vo
   sink.setStatus("error");
   sink.setError(describeError({ error: err, fallbackTitle: "Couldn't run the evaluation" }));
   sink.setIsAborting(false);
+};
+
+/** What the page says when it stopped hearing of a run that may still be going on. */
+const LOST_RUN_COPY: Record<
+  Exclude<FollowOutcome, "ended"> | "unconfirmed",
+  { title: string; description: string }
+> = {
+  out_of_reach: {
+    title: "Lost the connection to this run",
+    description: "The run goes on without this page. Reload the page later to see its results.",
+  },
+  unknown_run: {
+    title: "The run did not start",
+    description: "The connection was lost before it began, so nothing was run.",
+  },
+  unconfirmed: {
+    title: "Lost the connection while starting the run",
+    description:
+      "It may have started. Reload the page and check the run history before you run it again.",
+  },
+};
+
+/** The page no longer hears of the run: said as that, and never as the run's failure. */
+const reportLostRun = ({
+  reason,
+  sink,
+}: {
+  reason: keyof typeof LOST_RUN_COPY;
+  sink: ExecutionSink | undefined;
+}): void => {
+  const { title, description } = LOST_RUN_COPY[reason];
+  sink?.setStatus("idle");
+  sink?.setIsAborting(false);
+  toaster.create({ title, description, type: "warning" });
+};
+
+/** Whether the server answered the start with a refusal, so no run began. */
+const wasRefused = (err: unknown): boolean =>
+  // A gateway's 502 or 504 says only that its server's answer was lost.
+  err instanceof FetchSSERefusedError && ![502, 504].includes(err.httpStatus);
+
+/** Adds each cell's cost once, however often the run's stream sends the cell. */
+const withCostsOnce = (sink: ExecutionSink): ExecutionSink => {
+  const counted = new Set<string>();
+  return {
+    ...sink,
+    addCost: ({ cell, cost }) => {
+      if (counted.has(cell)) return;
+      counted.add(cell);
+      sink.addCost({ cell, cost });
+    },
+  };
 };
 
 /** A role that cannot run evaluations is told so instead of sending a run the server refuses. */
@@ -407,25 +465,77 @@ const reportLiteMemberRestriction = ({
 const trackCompletion = () => {
   let sawDone = false;
   let runFailed = false;
+  let wasStopped = false;
   return {
     see: (event: EvaluationV3Event): void => {
       if (event.type === "done") sawDone = true;
+      if (event.type === "stopped") wasStopped = true;
       if (event.type === "error" && (event.rowIndex === undefined || !event.targetId)) {
         runFailed = true;
       }
     },
     isCompleted: () => sawDone && !runFailed,
+    hasEnded: () => sawDone || runFailed || wasStopped,
   };
+};
+
+/** A refused run said once: licensing's modal for a Lite Member seat, else the error toast. */
+const reportRefusal = (refusal: {
+  err: unknown;
+  openLiteMemberRestriction: OpenLiteMemberRestriction | undefined;
+}): void => {
+  if (reportLiteMemberRestriction(refusal)) return;
+  showErrorToast({ error: refusal.err, fallbackTitle: "Couldn't run the evaluation" });
+};
+
+/** Follows a run whose stream closed before its end; one the page never heard named cannot be. */
+const followUntilEnd = async ({
+  runId,
+  ...followed
+}: Omit<Parameters<typeof followExperimentRun>[0], "runId"> & {
+  runId: string | undefined;
+}): Promise<FollowOutcome | "unconfirmed"> => {
+  if (followed.hasEnded()) return "ended";
+  if (runId === undefined) return "unconfirmed";
+  return followExperimentRun({ ...followed, runId });
+};
+
+/** Starts the run and reads its stream until it closes; answers why it failed when it did. */
+const readExecution = async ({
+  request,
+  onEvent,
+}: {
+  request: NonNullable<ReturnType<typeof buildExecutionRequest>>["request"];
+  onEvent: (event: EvaluationV3Event) => void;
+}): Promise<unknown> => {
+  let failure: unknown;
+  try {
+    await fetchSSE<EvaluationV3Event>({
+      endpoint: "/api/experiments/execute",
+      payload: request,
+      onEvent,
+      shouldStopProcessing: (event) => event.type === "done" || event.type === "stopped",
+      timeout: 30_000, // 30s to connect
+      chunkTimeout: 300_000, // 5min between events
+      onError: (err) => {
+        failure = err;
+      },
+    });
+  } catch (err) {
+    failure = err;
+  }
+  return failure;
 };
 
 /**
  * Stream one execution's events into the hook and store, then release only
- * this execution's cells, so concurrent executions keep theirs.
+ * this execution's cells, so concurrent executions keep theirs. A stream that
+ * breaks is opened again: only the server says that a run failed.
  */
 const streamExecution = async ({
   request,
   executingCells,
-  sink,
+  sink: hookSink,
   onRunStarted,
   openLiteMemberRestriction,
   experimentId,
@@ -442,37 +552,37 @@ const streamExecution = async ({
   // now holds that one: only a load sets an id, so a different id means a switch.
   const isOpen = () => useEvaluationsV3Store.getState().experimentId === experimentId;
   const completion = trackCompletion();
+  const sink = withCostsOnce(hookSink);
+  let runId: string | undefined;
+  const onEvent = (event: EvaluationV3Event): void => {
+    if (event.type === "execution_started") {
+      // A followed run names itself again.
+      if (event.runId === runId) return;
+      runId = event.runId;
+      // Before the fold, so a caller waiting on the id hears it as soon as it exists.
+      onRunStarted?.(event.runId);
+    }
+    completion.see(event);
+    if (isOpen()) applyExecutionEvent(event, sink);
+  };
   const release = () => {
     if (!isOpen()) return;
     useEvaluationsV3Store.setState((state) => ({
       results: resultsAfterRun({ results: state.results, executingCells }),
     }));
   };
-  try {
-    await fetchSSE<EvaluationV3Event>({
-      endpoint: "/api/experiments/execute",
-      payload: request,
-      onEvent: (event) => {
-        // Before the fold, so a caller waiting on the id hears it as soon as it exists.
-        if (event.type === "execution_started") onRunStarted?.(event.runId);
-        completion.see(event);
-        if (isOpen()) applyExecutionEvent(event, sink);
-      },
-      shouldStopProcessing: (event) => event.type === "done" || event.type === "stopped",
-      timeout: 30_000, // 30s to connect
-      chunkTimeout: 300_000, // 5min between events
-      onError: (err) => {
-        if (isOpen()) failExecution({ err, sink });
-        release();
-        if (reportLiteMemberRestriction({ err, openLiteMemberRestriction })) return;
-        showErrorToast({ error: err, fallbackTitle: "Couldn't run the evaluation" });
-      },
-    });
+  const failure = await readExecution({ request, onEvent });
+  if (wasRefused(failure)) {
+    if (isOpen()) failExecution({ err: failure, sink });
     release();
-  } catch (err) {
-    if (isOpen()) failExecution({ err, sink });
-    release();
+    reportRefusal({ err: failure, openLiteMemberRestriction });
+    return { completed: false };
   }
+  const { projectId } = request;
+  const { hasEnded } = completion;
+  const outcome = await followUntilEnd({ projectId, runId, onEvent, hasEnded });
+  if (outcome !== "ended") reportLostRun({ reason: outcome, sink: isOpen() ? sink : undefined });
+  release();
   return { completed: completion.isCompleted() };
 };
 
@@ -548,7 +658,7 @@ export const useExecuteEvaluation = (): UseExecuteEvaluationReturn => {
     () => ({
       setRunId,
       setProgress,
-      addCost: (cost) => setTotalCost((prev) => prev + cost),
+      addCost: ({ cost }) => setTotalCost((prev) => prev + cost),
       setError,
       setStatus,
       setIsAborting,
