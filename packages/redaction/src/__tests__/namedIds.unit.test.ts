@@ -52,6 +52,18 @@ describe("findNamedIds", () => {
 
   /** @scenario "Fields that are no personal number stay readable" */
   it.each([
+    '{"case_number":"","id":"00f067aa0ba902b7"}',
+    String.raw`{\"case_number\":\"\",\"id\":\"00f067aa0ba902b7\"}`,
+    '{"passport_number": "", "order": 4471902}',
+    '{"claim_number":"2024-01-15T10:30:00Z"}',
+    "Medicare: 145.25",
+    "health insurance: 1,245.50",
+  ])("leaves %s", (text) => {
+    expect(found(text)).toEqual([]);
+  });
+
+  /** @scenario "Fields that are no personal number stay readable" */
+  it.each([
     "trace_id",
     "span_id",
     "request_id",

@@ -25,12 +25,21 @@ const BANK_CODE = /[A-Z]{6}[A-Z\d]{2}(?:[A-Z\d]{3})?(?![-_/]?[\p{L}\d])/uy;
 const DATE =
   /^(?:\d{1,2}[-/. ]?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]{0,6}[-/. ]?\d{2,4}|\d{4}[-/. ]\d{1,2}[-/. ]\d{1,2}|\d{1,2}[-/. ]\d{1,2}[-/. ]\d{2,4})$/i;
 
+/** The start of a point in time, "2024-01-15T10", and an amount of money, "145.25". */
+const TIME = /^\d{4}-\d{2}-\d{2}[T ]\d{2}/;
+const AMOUNT = /^\d{1,3}(?:\d{0,6}|(?:[ ,]\d{3})+)\.\d{2}$/;
+
+/** An empty JSON value after the name, and the start of the next key: `:"","id":"`. */
+const PAST_THE_VALUE = /:\s*(\\*")\s*\1\s*[,}]/;
+
 const PLATE_NAME = /plate|placa|targa|kenteken|kennzeichen|nummernschild|immatriculation/i;
 
 /** Three digits at least, or the two of a licence plate such as "AB-12-CD". */
 function isIdentifier({ raw, words }: { raw: string; words: string }): boolean {
   const fewest = PLATE_NAME.test(words) ? 2 : 3;
-  return raw.replace(/\D/g, "").length >= fewest && !DATE.test(raw);
+  if (PAST_THE_VALUE.test(words)) return false;
+  const isOther = [DATE, TIME, AMOUNT].some((expression) => expression.test(raw));
+  return raw.replace(/\D/g, "").length >= fewest && !isOther;
 }
 
 /** Not `matchAll`: it copies the expression, and a copy of a large one is compiled anew. */
