@@ -291,6 +291,7 @@ Feature: Gateway realtime-session metering
       Then the usage is confirmed once
       And the session does not stay closed as unreported
       And the trace states the reported cost
+      And the same holds when settling it failed halfway and the report is sent again
 
   Rule: A budget counts the sessions it knows no cost of
 
@@ -370,7 +371,7 @@ Feature: Gateway realtime-session metering
       Given unreported sessions on several keys and projects of an organization
       When the unreported sessions of a budget are counted
       Then an organization, project or key budget counts the sessions of its own scope
-      And a team, person or group budget counts the sessions of the keys it covers
+      And a team, person or group budget counts the sessions of the keys it covers, disabled ones too
       And a budget per end user counts the sessions that name an end user
       And a count that fails leaves the budget readable
 

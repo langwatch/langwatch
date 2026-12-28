@@ -47,6 +47,7 @@ import {
   type GatewayBudgetReadInput,
   type GatewayBudgetResolutionRead,
   type GatewayKeyReachRow,
+  type ScopeReachCandidatesInput,
   type GatewayOrganizationBudgetReadInput,
   type GatewayProjectBudgetReadInput,
   type GatewayVirtualKeyProjectScope,
@@ -346,9 +347,12 @@ export class MemoryGatewayBudgetRepository extends GatewayBudgetRepository {
     };
   }
 
-  async findScopeReachCandidates(organizationId: string): Promise<GatewayKeyReachRow[]> {
+  async findScopeReachCandidates({
+    organizationId,
+    withInactive = false,
+  }: ScopeReachCandidatesInput): Promise<GatewayKeyReachRow[]> {
     return this.#keysOf(organizationId)
-      .filter((key) => key.status === "ACTIVE")
+      .filter((key) => withInactive || key.status === "ACTIVE")
       .map((key) => ({
         organizationId: key.organizationId,
         scopedTeamIds: key.scopes

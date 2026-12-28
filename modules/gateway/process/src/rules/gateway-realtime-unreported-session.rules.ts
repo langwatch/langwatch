@@ -6,6 +6,7 @@
 import {
   budgetAppliesToProvider,
   effectiveBudgetPeriod,
+  type GatewayRealtimeMetering,
   type GatewayRealtimeSession,
   type GatewayResolvedBudget,
 } from "@langwatch/gateway-contract";
@@ -28,6 +29,22 @@ export const REALTIME_REPORTABLE_CLOSE_REASONS: readonly string[] = [
   ...Object.values(REALTIME_UNREPORTED_CLOSE_REASONS),
   REALTIME_LATE_REPORT_CLOSE_REASON,
 ];
+
+/** Why a session closed by a usage report says it closed. */
+export function realtimeCloseReason(source: GatewayRealtimeMetering | undefined): string {
+  return source === "gateway" ? "usage reported by the gateway" : "usage reported by the client";
+}
+
+/** Why a session that had closed as unreported is closed after a report for it. */
+export function lateRealtimeCloseReason({
+  isClosing,
+  source,
+}: {
+  isClosing: boolean;
+  source: GatewayRealtimeMetering | undefined;
+}): string {
+  return isClosing ? realtimeCloseReason(source) : REALTIME_LATE_REPORT_CLOSE_REASON;
+}
 
 /** The count from which a reservation on a key with a blocking budget answers with a warning. */
 export const REALTIME_UNREPORTED_SESSION_WARNING = 20;
@@ -63,6 +80,17 @@ export function takesLateRealtimeReports({
     session.closeReason !== null &&
     REALTIME_REPORTABLE_CLOSE_REASONS.includes(session.closeReason)
   );
+}
+
+/** Whether a session closed with its cost unknown and nothing settled since. */
+export function isMarkedUnreportedRealtimeSession({
+  session,
+}: {
+  session: Pick<GatewayRealtimeSession, "closeReason">;
+}): boolean {
+  const reasons: readonly (string | null)[] = Object.values(REALTIME_UNREPORTED_CLOSE_REASONS);
+
+  return reasons.includes(session.closeReason);
 }
 
 /**

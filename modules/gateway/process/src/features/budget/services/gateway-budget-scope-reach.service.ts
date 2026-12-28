@@ -53,7 +53,7 @@ export class GatewayBudgetScopeReachService {
     };
   }
 
-  /** The active keys whose traffic the scope covers. */
+  /** The given keys whose traffic the scope covers. */
   keyIdsInScope(input: {
     candidates: GatewayKeyReachCandidate[];
     traceProjects: TraceDestinationProject[];

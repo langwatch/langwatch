@@ -28,8 +28,9 @@ import {
   sumRealtimeUsage,
 } from "../../../rules/gateway-realtime-session-metering.rules.ts";
 import {
-  REALTIME_LATE_REPORT_CLOSE_REASON,
+  lateRealtimeCloseReason,
   REALTIME_UNREPORTED_CLOSE_REASONS,
+  realtimeCloseReason,
   takesLateRealtimeReports,
 } from "../../../rules/gateway-realtime-unreported-session.rules.ts";
 import { EMPTY_SPEND_USAGE } from "../../../rules/gateway-spend-projection.rules.ts";
@@ -222,7 +223,7 @@ export class GatewayRealtimeSessionMeteringService {
         ...params,
         reportKey,
         recorded,
-        reason: lateCloseReasonOf({ isClosing: params.final, source: params.source }),
+        reason: lateRealtimeCloseReason({ isClosing: params.final, source: params.source }),
       });
 
       return receipt(params.final ? "closed" : recorded.status, moved);
@@ -234,7 +235,7 @@ export class GatewayRealtimeSessionMeteringService {
       usage: {},
       occurredAt: now,
       durationMs: params.durationMs,
-      reason: closeReasonOf(params.source),
+      reason: realtimeCloseReason(params.source),
       attribution,
       collaborators,
     });
@@ -252,12 +253,16 @@ export class GatewayRealtimeSessionMeteringService {
   ): Promise<GatewayRealtimeUsageReceipt> {
     const { session, attribution, now, collaborators } = params;
     const isTotal = params.reportKey === undefined && !params.final;
-    const usage =
-      isTotal && session.reportCount > 0
-        ? await this.unrecordedUsage({ session, total: params.usage, collaborators })
-        : params.usage;
+    // With no report before it, a total settles the session's own record as it does while the
+    // session is open: one whose settlement stopped halfway is then confirmed once when resent.
+    if (isTotal && session.reportCount === 0 && !isEmptyRealtimeUsage({ usage: params.usage })) {
+      return this.reportSessionTotal(params);
+    }
+    const usage = isTotal
+      ? await this.unrecordedUsage({ session, total: params.usage, collaborators })
+      : params.usage;
     const isClosing = isTotal || params.final;
-    const reason = lateCloseReasonOf({ isClosing, source: params.source });
+    const reason = lateRealtimeCloseReason({ isClosing, source: params.source });
     if (isEmptyRealtimeUsage({ usage })) {
       if (!isClosing || session.reportCount === 0) {
         return params.receipt("already_closed", { costNanoUsd: 0 });
@@ -339,7 +344,7 @@ export class GatewayRealtimeSessionMeteringService {
       }),
       occurredAt: params.now,
       durationMs: params.durationMs,
-      reason: closeReasonOf(params.source),
+      reason: realtimeCloseReason(params.source),
       attribution,
       reports,
       collaborators,
@@ -348,7 +353,7 @@ export class GatewayRealtimeSessionMeteringService {
       closed.closed ||
       (await this.unreported.settleTotal({
         ...params,
-        reason: closeReasonOf(params.source),
+        reason: realtimeCloseReason(params.source),
         costNanoUsd: closed.costNanoUsd,
       }));
     const ownRecordNanoUsd = isSettled ? closed.costNanoUsd : 0;
@@ -416,7 +421,13 @@ export class GatewayRealtimeSessionMeteringService {
       projectId: session.projectId,
       reportKey,
     });
-    if (stored) return { status: "duplicate", costNanoUsd: stored.costNanoUsd };
+    if (stored) {
+      return {
+        status: "duplicate",
+        costNanoUsd: stored.costNanoUsd,
+        unpricedModel: stored.costNanoUsd === 0 ? stored.model : void 0,
+      };
+    }
 
     const usage: SpendUsage = { ...EMPTY_SPEND_USAGE, ...params.usage };
     const rated = collaborators.spendRating.rate({ model: params.model, usage });
@@ -474,19 +485,4 @@ function reportModelOf({
 
   if (pricedAs !== "transcription") return session.model;
   return session.transcriptionModel || REALTIME_UNNAMED_TRANSCRIPTION_MODEL;
-}
-
-function closeReasonOf(source: GatewayRealtimeMetering | undefined): string {
-  return source === "gateway" ? "usage reported by the gateway" : "usage reported by the client";
-}
-
-/** Why a session that had closed as unreported is closed after a report for it. */
-function lateCloseReasonOf({
-  isClosing,
-  source,
-}: {
-  isClosing: boolean;
-  source: GatewayRealtimeMetering | undefined;
-}): string {
-  return isClosing ? closeReasonOf(source) : REALTIME_LATE_REPORT_CLOSE_REASON;
 }

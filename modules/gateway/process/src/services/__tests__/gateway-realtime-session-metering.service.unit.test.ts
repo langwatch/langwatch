@@ -1242,4 +1242,56 @@ describe("a bare close and the only usage report at the same moment", () => {
     });
     expect(spanKinds(world.spans)).toEqual(["not known", expect.any(Number)]);
   });
+
+  it("confirms a total once when its settlement fails and the total is sent again", async () => {
+    const world = await openSession();
+    const close = world.sessions.close.bind(world.sessions);
+    let attempts = 0;
+    world.sessions.close = async (input) => {
+      attempts += 1;
+      if (attempts === 1) await world.report({ final: true });
+      if (input.restates) {
+        world.sessions.close = close;
+        throw new Error("the database is unreachable");
+      }
+      return close(input);
+    };
+    await expect(world.report({ usage })).rejects.toThrow("unreachable");
+
+    const receipt = await world.report({ usage });
+
+    const cost = world.spend.sent[0]!.cost_nano_usd;
+    expect(new Set(world.spend.sent.map((sent) => sent.gateway_request_id))).toEqual(
+      new Set([SESSION_ID]),
+    );
+    expect(receipt).toMatchObject({ status: "closed", costNanoUsd: cost });
+    expect(world.row()).toMatchObject({
+      closeReason: "usage reported by the client",
+      reportedCostNanoUsd: cost,
+    });
+    expect(spanKinds(world.spans)).toEqual(["not known", expect.any(Number)]);
+  });
+
+  it("writes a report's span when its settlement fails and the report is sent again", async () => {
+    const world = await openSession();
+    const recordReport = world.sessions.recordReport.bind(world.sessions);
+    const findForReport = world.sessions.findForReport.bind(world.sessions);
+    world.sessions.recordReport = async (input) => {
+      world.sessions.recordReport = recordReport;
+      await world.report({ final: true });
+      world.sessions.findForReport = async () => {
+        world.sessions.findForReport = findForReport;
+        throw new Error("the database is unreachable");
+      };
+      return recordReport(input);
+    };
+    await expect(world.report({ reportKey: "resp_1", usage })).rejects.toThrow("unreachable");
+
+    const again = await world.report({ reportKey: "resp_1", usage });
+    await world.report({ reportKey: "resp_1", usage });
+
+    expect(again).toMatchObject({ status: "duplicate", costNanoUsd: 0 });
+    expect(world.row().closeReason).toBe("usage reported after the session closed");
+    expect(spanKinds(world.spans)).toEqual(["not known", expect.any(Number)]);
+  });
 });

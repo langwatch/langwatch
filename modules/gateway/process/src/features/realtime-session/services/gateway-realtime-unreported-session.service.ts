@@ -9,6 +9,7 @@ import type { Instant } from "@langwatch/time";
 import { REALTIME_LATE_TOTAL_REPORT_KEY } from "../../../rules/gateway-realtime-session-metering.rules.ts";
 import {
   isClientMeteredRealtimeSession,
+  isMarkedUnreportedRealtimeSession,
   REALTIME_REPORTABLE_CLOSE_REASONS,
   takesLateRealtimeReports,
 } from "../../../rules/gateway-realtime-unreported-session.rules.ts";
@@ -85,9 +86,9 @@ export class GatewayRealtimeUnreportedSessionService {
   }
 
   /**
-   * Settles a stored report of a session that had closed as unreported: its own span, unless it
-   * is a redelivery, then the session's own record confirmed at nothing. The span goes first,
-   * because a retry after a failed restatement is a redelivery, which writes none.
+   * Settles a stored report of a session that had closed as unreported: its own span, then the
+   * session's own record confirmed at nothing. A redelivery writes the span only while the
+   * session still says it is unreported, which is what a settlement that stopped halfway left.
    */
   async settleReport(
     params: SessionAt & {
@@ -103,7 +104,8 @@ export class GatewayRealtimeUnreportedSessionService {
       attribution: GatewayRealtimeSessionAttribution;
     },
   ): Promise<void> {
-    if (params.recorded.status === "recorded") {
+    const isUnsettled = isMarkedUnreportedRealtimeSession({ session: params.session });
+    if (params.recorded.status === "recorded" || isUnsettled) {
       await this.recordSpan({ ...params, ...params.recorded });
     }
     await this.restate(params);
@@ -124,9 +126,8 @@ export class GatewayRealtimeUnreportedSessionService {
   }
 
   /**
-   * Settles a session total confirmed on the session's own record while another close was
-   * marking the session as unreported: the record stands, and the trace and the row follow it.
-   * Answers whether that is what happened.
+   * Settles a session total confirmed on the own record of a session that is marked unreported:
+   * the record stands, and the row and the trace follow it. Answers whether it was so marked.
    */
   async settleTotal(
     params: SessionAt & {
@@ -137,9 +138,7 @@ export class GatewayRealtimeUnreportedSessionService {
     },
   ): Promise<boolean> {
     const { session, collaborators } = params;
-    if (!(await this.hasClosedMeanwhile({ session, collaborators }))) return false;
-    await this.recordSpan({ ...params, reportKey: REALTIME_LATE_TOTAL_REPORT_KEY });
-    await collaborators.sessions.close({
+    const settled = await collaborators.sessions.close({
       sessionId: session.id,
       projectId: session.projectId,
       closedAt: params.now,
@@ -147,6 +146,8 @@ export class GatewayRealtimeUnreportedSessionService {
       restates: REALTIME_REPORTABLE_CLOSE_REASONS,
       settledCostNanoUsd: params.costNanoUsd,
     });
+    if (settled === 0) return false;
+    await this.recordSpan({ ...params, reportKey: REALTIME_LATE_TOTAL_REPORT_KEY });
 
     return true;
   }

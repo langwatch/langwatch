@@ -1138,6 +1138,7 @@ describe.skipIf(!databaseUrl || !chUrl)(
           {
             listIdsByOrganization: async () => [...meteredProjectIds],
             listNamesByIds: async () => [],
+            listTraceDestinations: async () => [],
           },
           "MeteredSuiteProjects",
         ),
@@ -1482,6 +1483,22 @@ describe.skipIf(!databaseUrl || !chUrl)(
           ok: true,
           unreported: { count: 26 },
         });
+      });
+
+      it("still counts the sessions of a key that is disabled since", async () => {
+        const chain = await budgetedChain();
+        const { virtualKeyId } = await chain.session();
+        await prisma.virtualKey.update({
+          where: { id: virtualKeyId },
+          data: { status: "DISABLED" },
+        });
+
+        const inScope = await budgetService.listKeyIdsInScope({
+          organizationId: METERED_ORG_ID,
+          scope: { scopeType: "ORGANIZATION", scopeId: METERED_ORG_ID },
+        });
+
+        expect(inScope).toContain(virtualKeyId);
       });
 
       it("counts them for the budgets whose scope they are in", async () => {

@@ -39,17 +39,18 @@ export class GatewayBudgetScopeReadService {
     return this.reachPolicy.resolveScope(await this.reachFacts(input));
   }
 
-  /** The active keys whose traffic a budget of this scope covers. */
+  /** The keys a budget of this scope covers, disabled and revoked ones included. */
   async listKeyIdsInScope(input: GatewayBudgetScopeReachInput): Promise<string[]> {
-    return this.reachPolicy.keyIdsInScope(await this.reachFacts(input));
+    return this.reachPolicy.keyIdsInScope(await this.reachFacts({ ...input, withInactive: true }));
   }
 
   private async reachFacts(
-    input: GatewayBudgetScopeReachInput,
+    input: GatewayBudgetScopeReachInput & { withInactive?: boolean },
   ): Promise<Parameters<GatewayBudgetScopeReachService["resolveScope"]>[0]> {
     const candidates = await this.reachCandidates({
       organizationId: input.organizationId,
       withGroups: input.scope.scopeType === "GROUP",
+      withInactive: input.withInactive,
     });
     const projectIds = candidates.flatMap((candidate) =>
       candidate.traceProjectId ? [candidate.traceProjectId] : [],
@@ -109,17 +110,22 @@ export class GatewayBudgetScopeReadService {
   }
 
   /**
-   * The active keys' reach facts. A key's groups are the organization feature's to
-   * name, and only a GROUP budget's reach reads them, so they are asked for then.
+   * The keys' reach facts, of active ones unless asked otherwise. A key's groups are the
+   * organization feature's to name, and only a GROUP budget reads them, so they are asked for then.
    */
   private async reachCandidates({
     organizationId,
     withGroups,
+    withInactive,
   }: {
     organizationId: string;
     withGroups: boolean;
+    withInactive?: boolean | undefined;
   }): Promise<GatewayKeyReachCandidate[]> {
-    const rows = await this.repository.findScopeReachCandidates(organizationId);
+    const rows = await this.repository.findScopeReachCandidates({
+      organizationId,
+      withInactive: withInactive ?? false,
+    });
     if (!withGroups) {
       return rows.map((row) => ({ ...row, groupIds: [] }));
     }
