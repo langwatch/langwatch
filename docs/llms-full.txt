@@ -7100,7 +7100,7 @@ curl -X POST "https://gateway.langwatch.ai/v1/realtime/sessions/$SESSION_ID/clos
   -H "xi-api-key: $LANGWATCH_VIRTUAL_KEY"
 ```
 
-The response body and the charge for a session that never reports are described on [Realtime voice](/ai-gateway/api/realtime#the-usage-response).
+The [response body](/ai-gateway/api/realtime#the-usage-response) and [what happens to a session that never reports](/ai-gateway/api/realtime#sessions-that-never-report) are on Realtime voice.
 
 ## Relayed sockets
 
@@ -7380,8 +7380,9 @@ When only the status and the message are available, the gateway writes the same 
 | `Retry-After`, `x-should-retry` | The provider sent them | The provider's own values, forwarded. |
 | `X-LangWatch-Gateway-Request-Id` | A successful response, and any response a keep-alive byte committed | The request id, and the `gateway_request_id` on spend events. |
 | `X-LangWatch-Budget-Warning` | A budget is at or over its warning threshold | `<scope>:<percent>`, or `<scope>/<model provider id>:<percent>` for a provider-filtered budget. Comma separated. |
+| `X-LangWatch-Usage-Warning` | A voice session was created on a key with a blocking budget and 20 or more [voice sessions with no usage report](/ai-gateway/budgets#voice-sessions-with-no-usage-report) | `realtime_unreported_sessions:<count>` |
 
-`X-LangWatch-Budget-Warning` is set on successful responses. A budget in warning never becomes an error envelope.
+Both warning headers are set on successful responses. A budget in warning never becomes an error envelope.
 
 <Note>
   A non-streaming call that runs long writes a keep-alive byte, which commits status `200` before
@@ -8608,7 +8609,7 @@ A session is admitted at the mint. Its spend is recorded as usage arrives: one r
 
 ### End users
 
-Send `X-LangWatch-End-User-Id` on the request that creates the session (the mint, or the session create of a gateway-metered call). `X-Litellm-End-User-Id` is accepted as an alias. The gateway stores the id on the session, so every usage report, the closing record and an estimated settlement are attributed to that end user and count against a [per-end-user budget](/ai-gateway/budgets). A usage report does not take the header: the session's end user is fixed when it is created.
+Send `X-LangWatch-End-User-Id` on the request that creates the session (the mint, or the session create of a gateway-metered call). `X-Litellm-End-User-Id` is accepted as an alias. The gateway stores the id on the session, so every usage report and the closing record are attributed to that end user and count against a [per-end-user budget](/ai-gateway/budgets). A usage report does not take the header.
 
 A session request has no `user` body field, so the header is the only source. On a key with an active per-end-user budget, a session request without the header answers `400 end_user_required`. When a report takes that end user's allowance to its limit, the usage response answers `budget.exceeded: true` with scope `attributed_user`.
 
@@ -8663,13 +8664,13 @@ curl -X POST "https://gateway.langwatch.ai/v1/realtime/client_secrets" \
        "expires_after":{"anchor":"created_at","seconds":600}}'
 ```
 
-This is OpenAI's own path and its own body. The gateway reads `session.model` as the model and forwards your declaration as you wrote it, with two edits: the resolved model is written back into `session.model`, and `expires_after.seconds` is held between 10 and 7200. A body that names no expiry is forwarded untouched, so OpenAI's own default applies. The voice, the tools, the turn detection and the audio formats reach OpenAI unchanged. The request body is capped at 256 KiB.
+This is OpenAI's own path and its own body. The gateway reads `session.model` as the model and forwards your declaration as you wrote it, with two edits: the resolved model is written back into `session.model`, and `expires_after.seconds` is held between 10 and 7200. A body that names no expiry is forwarded untouched, so OpenAI's own default applies. The request body is capped at 256 KiB.
 
 The answer is OpenAI's own body plus `langwatch.session_id`, and the same id is on `X-LangWatch-Session-Id`.
 
-If the session declares input transcription at `session.audio.input.transcription.model`, the gateway records that model at the mint. Transcription usage you report later is priced under it.
+If the session declares input transcription at `session.audio.input.transcription.model`, the gateway records that model at the mint. Transcription usage you report later is priced under it. If the mint names none, the cost of that usage is not known.
 
-Open the socket with the returned secret. Which form you use depends on where the code runs, because a browser `WebSocket` takes only a URL and a subprotocol list and cannot set request headers.
+Open the socket with the returned secret. A browser `WebSocket` cannot set request headers, so there it goes in a subprotocol.
 
 From a server, with the `ws` package or any Node websocket client that accepts headers:
 
@@ -8733,7 +8734,7 @@ Add `"final": true` at the top level of any body to close the session after it i
 
 Only ids and usage counts are read. Transcripts and prompts on a forwarded event are not looked at. The body is capped at 1 MiB.
 
-Audio tokens are taken out of the text totals before pricing, because audio tokens cost several times what text tokens cost. When the usage carries `cached_tokens_details`, cached text tokens are priced at the cache-read rate and cached audio tokens at the model's cached audio rate.
+Audio tokens are taken out of the text totals before pricing. When the usage carries `cached_tokens_details`, cached text tokens are priced at the cache-read rate and cached audio tokens at the model's cached audio rate.
 
 ### The usage response
 
@@ -8766,15 +8767,13 @@ The body is optional. A close records no usage: what the reports already recorde
 A session past its open window with no close is settled by LangWatch:
 
 - **It sent reports.** It is closed and the reported usage stands.
-- **It sent none.** It is charged an estimate and closed. The assumed duration is the credential's lifetime, or the default below when the lifetime is not known, held between 60 seconds and 60 minutes.
+- **It sent none.** It is closed with its cost not known. No spend, tokens or budget debit are recorded. Its trace shows **Cost: Not known** instead of an amount.
 
-| Session | Estimate | Default duration |
-|---|---|---|
-| OpenAI Realtime | 10 input audio tokens per second, plus 20 output audio tokens per second for half the duration | 600 s |
-| ElevenLabs speech socket | 15 characters per second | 300 s |
-| ElevenLabs transcription socket or batch | Audio for the whole duration | 300 s |
+A session you close with no usage, or with a total of zero, ends the same way. Create a session when the call starts, not in advance.
 
-An ElevenLabs Conversational AI session is not estimated. It settles from the vendor's own report, or as cost unknown.
+You can still report its usage after it closed. The report is priced like any other and counts against the budget period in which it arrives. End with the total, or with `"final": true` on the last report: that post answers `closed`.
+
+A blocking budget cannot stop a session whose usage is never reported. From the 20th in a budget period on, the mint [carries a warning](/ai-gateway/budgets#voice-sessions-with-no-usage-report).
 
 ## OpenAI Live
 
@@ -9667,7 +9666,7 @@ for event in langwatch.spend_events.iterate(from_ms=from_ms, to_ms=to_ms, virtua
   />
 </Frame>
 
-The list labels a `success` event **confirmed**, an `error` event **failed** and a `settled` event **settled**. A realtime session mint stays **admitted** until its outcome arrives, with zero tokens and zero cost, because the call it opened has not started yet.
+The list labels a `success` event **confirmed**, an `error` event **failed** and a `settled` event **cost not known**, with its tokens as "Not reported" and its cost as "Not known". A realtime session mint stays **admitted** until its outcome arrives, with zero tokens and zero cost, because the call it opened has not started yet.
 
 The **Request** column shows the start of the `X-LangWatch-Gateway-Request-Id` value. A served request shows the model the gateway resolved and the provider credential that answered; a refused request keeps the model name as the client sent it. The **Tokens** column shows input, output, cache read (`cr`), cache write (`cw`) and reasoning (`rsn`) counts. It omits every counter whose value is zero.
 
@@ -9818,11 +9817,44 @@ A voice call is one admission that bills for as long as it runs. It is checked w
 | ------- | ---------- | ------------ | --------------- |
 | Metered by the gateway | `/v1/live/sessions`, `/v1/realtime/calls` | The gateway ends the call. It checks on every usage report and every 30 seconds. | About one minute of the call. |
 | Metered by the client | `/v1/realtime/client_secrets`, `/v1/single-use-token/{token_type}` | The usage answer carries `budget.exceeded: true`. The client closes the socket. The gateway cannot. | The rest of the call, at most the vendor's session length. |
-| Never reported | Either client-metered route | LangWatch charges an estimate when the open window passes. | The estimate. See [Sessions that never report](/ai-gateway/api/realtime#sessions-that-never-report). |
+| Never reported | Either client-metered route | No debit: the cost is not known, so the budget cannot stop it. | Every such session. See [Voice sessions with no usage report](#voice-sessions-with-no-usage-report). |
 
-The next session create on a key past its limit answers HTTP 402 in all three cases.
+The next session create on a key past its budget's limit answers HTTP 402. Unreported sessions do not count towards that limit.
+
+A session your client connects directly to the vendor can never be fully held to a budget, because the budget only sees what the client reports. When a budget has to hold, use the routes the gateway meters or the [WebSocket relay](/ai-gateway/api/realtime#websocket-relay).
 
 Two settings keep a client-metered session small: a short credential lifetime on the mint (`expires_after.seconds` for OpenAI; an ElevenLabs token lasts 15 minutes and opens one socket) and **max open sessions** on the key, which caps how many calls it holds at once. See [Realtime voice](/ai-gateway/api/realtime#limiting-how-many-calls-a-key-runs-at-once).
+
+### Voice sessions with no usage report
+
+A blocking budget cannot stop a voice session whose usage is never reported. When a client connects directly to the vendor, the budget sees only the usage the client [reports](/ai-gateway/api/realtime#reporting-openai-usage). A session with no report has no known cost, is not part of the budget's spend, and does not bring the budget closer to its limit.
+
+LangWatch counts these sessions for you. The budget's page shows how many there are in the current period, with **Cost: Not known**. Open and closed sessions both count. Sessions from before the budget was created do not, and a budget with no rolling period, or one longer than 31 days, counts the last 31 days.
+
+From the 20th such session on, a mint on a key with a blocking budget carries a warning. The session is still created, however many there are:
+
+```json
+{
+  "value": "ek_...",
+  "langwatch": {
+    "session_id": "req_01K6Y3M8QF7W2VZ4N9DXTB5C0A",
+    "warnings": [
+      {
+        "code": "realtime_usage_unreported",
+        "message": "31 voice sessions of this key have no usage report in the period of its blocking budget. ...",
+        "count": 31
+      }
+    ]
+  }
+}
+```
+
+The same count is on the `X-LangWatch-Usage-Warning` response header, as `realtime_unreported_sessions:31`, and on the mint's span as `langwatch.realtime.unreported_sessions`. With a budget per end user, the count covers that end user's sessions. A budget that filters on a provider counts that provider's sessions.
+
+To bring the count down and let the budget see the spend:
+
+- Report the usage of each session on `POST /v1/realtime/sessions/{session_id}/usage`, after each response rather than at the end of the call. A session that already closed still takes its report. Closing a session without usage, or reporting a usage of zero, leaves it in the count.
+- Or connect through a route the gateway measures itself, which needs no report: [`/v1/live/sessions`](/ai-gateway/api/realtime#openai-live), [`/v1/realtime/calls`](/ai-gateway/api/realtime#webrtc-calls-with-gateway-side-metering) or the [WebSocket relay](/ai-gateway/api/realtime#websocket-relay).
 
 ## Windows and cycles
 
@@ -10461,7 +10493,7 @@ Your backend sends `X-LangWatch-End-User-Id: <your user id>` on every request, v
 | Speak a reply as it is generated | [`POST /v1/audio/speech`](/ai-gateway/api/audio#speech) or [`POST /v1/text-to-speech/{voice_id}/stream`](/ai-gateway/api/elevenlabs#streaming) | Through the gateway, streamed | The gateway |
 | Transcribe a recording | [`POST /v1/audio/transcriptions`](/ai-gateway/api/audio#transcription) | Through the gateway | The gateway |
 
-Prefer the routes the gateway meters. A client that reports its own usage can stop reporting, and the gateway then charges an estimate for the session instead of what it used.
+Prefer the routes the gateway meters. A client that reports its own usage can stop reporting, and the budget then does not see what the session used. The budget [counts such sessions](/ai-gateway/budgets#voice-sessions-with-no-usage-report), but it cannot stop them.
 
 ## A call, end to end
 
@@ -16471,7 +16503,7 @@ With the setting on, the gateway answers requests to `/v1` as follows:
 | From any other origin                 | No CORS headers, so the browser blocks the call                                                       |
 | WebSocket connection                  | Unchanged. Browsers do not apply CORS to WebSockets                                                   |
 
-Your page can read these response headers: `X-LangWatch-Session-Id`, `X-LangWatch-Gateway-Request-Id`, `X-LangWatch-Budget-Warning`, `X-LangWatch-Guardrails-Not-Applied`, `Location` and `Retry-After`. Health, metrics and internal routes never send CORS headers.
+Your page can read these response headers: `X-LangWatch-Session-Id`, `X-LangWatch-Gateway-Request-Id`, `X-LangWatch-Budget-Warning`, `X-LangWatch-Usage-Warning`, `X-LangWatch-Guardrails-Not-Applied`, `Location` and `Retry-After`. Health, metrics and internal routes never send CORS headers.
 
 The gateway never sends `Access-Control-Allow-Credentials`. It authenticates by the key in the request, not by cookies, so an allowed origin cannot call the gateway without a key.
 

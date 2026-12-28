@@ -50,6 +50,7 @@ Feature: LangWatchQL reads a restricted custom attribute only for who may see it
       Given a metadata key, a user, a conversation, a customer and labels, each stored under several names
       When a rule names one of those names
       Then it also covers the others
+      And so does a wildcard that matches one of them
       And a rule on an attribute covers the attribute copied from it
 
     @integration

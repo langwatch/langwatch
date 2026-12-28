@@ -6,6 +6,7 @@ import {
   REALTIME_ORPHAN_SILENCE_MS,
   REALTIME_SETTLED_KINDS,
 } from "../../../rules/gateway-realtime-session-metering.rules.ts";
+import { REALTIME_EXPIRY_CLOSE_REASON } from "../../../rules/gateway-realtime-unreported-session.rules.ts";
 import {
   GatewayRealtimeSessionMeteringService,
   REALTIME_SETTLEMENT_REASONS,
@@ -13,7 +14,6 @@ import {
 import type { RealtimeSessionReconciliationRepository } from "./gateway-realtime-session-reconciliation.service.ts";
 import {
   GatewayRealtimeSessionService,
-  REALTIME_EXPIRY_CLOSE_REASON,
   REALTIME_OPEN_SESSION_WINDOW_MS,
   type GatewayRealtimeSessionCollaborators,
 } from "./gateway-realtime-session.service.ts";
@@ -67,7 +67,7 @@ export class GatewayRealtimeSessionSweepService implements RealtimeSessionReconc
     session: GatewayRealtimeSession;
     orphaned: boolean;
     now: Instant;
-  }): Promise<"estimated" | "closed"> {
+  }): Promise<"unreported" | "closed"> {
     return this.#metering.settleUnreportedRealtimeSession({
       session: input.session,
       now: input.now,
