@@ -54,6 +54,7 @@ const MODEL = ["metadata.model", "model"];
 const PROMPT = ["langwatch.prompt.id", "langwatch.prompt.selected.id"];
 const TOOL = ["tool.name", "tool_name", "gen_ai.tool.name"];
 const REPOSITORY = ["project.repo"];
+const BRANCH = ["vcs.ref.head.name"];
 
 /**
  * Columns copied out of an attribute at write time, and the attribute each is copied from. The
@@ -92,9 +93,15 @@ const COPIED_ATTRIBUTES: Readonly<Record<string, readonly string[]>> = {
   ActionName: TOOL,
   ToolName: TOOL,
   ToolUseId: ["tool_use_id", "gen_ai.tool.call.id"],
-  McpServers: ["mcp_server.name"],
+  McpServers: ["mcp_server.name", "mcp_server", "mcp_server_name", "server_name", "plugin.name"],
   McpTools: ["mcp_tool.name"],
-  Skills: ["skill.name"],
+  Skills: ["skill.name", "skill_name"],
+  SlashCommands: ["command_name"],
+  FilesTouched: ["file_path"],
+  LanguagesEdited: ["language"],
+  RefusalCategories: ["category"],
+  PermissionMode: ["to_mode"],
+  Title: ["langwatch.session.title", "langwatch.session.title_fallback", "langwatch.session.name"],
   AgentVersion: ["app.version", "service.version"],
   TerminalType: ["terminal.type"],
   Entrypoint: ["app.entrypoint"],
@@ -116,9 +123,13 @@ const COPIED_ATTRIBUTES: Readonly<Record<string, readonly string[]>> = {
   AccountName: ["langwatch.account.name"],
   AccountSource: ["langwatch.account.source"],
   AccountUsageWindow: ["langwatch.account.usage.window"],
-  RepositoryHost: REPOSITORY,
-  RepositoryOwner: REPOSITORY,
-  RepositoryName: REPOSITORY,
+  RepositoryHost: [...REPOSITORY, "vcs.repository.host"],
+  RepositoryOwner: [...REPOSITORY, "vcs.repository.owner"],
+  RepositoryName: [...REPOSITORY, "vcs.repository.name"],
+  GitBranch: BRANCH,
+  GitBranches: BRANCH,
+  Branch: BRANCH,
+  GitWorktree: ["vcs.worktree.name"],
   MetadataOutputAction: ["metadata.output_action"],
   MetadataOutcome: ["metadata.outcome"],
   MetadataSentToReview: ["metadata.sent_to_review"],

@@ -133,8 +133,9 @@ Feature: The LangWatchQL catalogue declares who reads each table and column, res
       Then the statement fails with an unhandled 500 and no rows
 
     @integration
-    Scenario: A data-privacy failure hides content only
+    Scenario: A data-privacy failure hides content and attributes only
       Given the data-privacy policy cannot be read
       When a member holding every table permission queries traces
       Then CapturedInput and CapturedOutput are listed unavailable
+      And so is every column filled from an attribute, such as UserId
       And every other traces column returns rows

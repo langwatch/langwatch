@@ -45,7 +45,7 @@ const attributeKeyOf = (key: string): string => key.replaceAll("·", ".");
 
 function attributesRead({ field, key, subkey }: PickerRequest): readonly string[] {
   if (field === "metadata.value") return key ? [attributeKeyOf(key)] : [];
-  if (field === "events.metrics.value") return [`event.metrics.${subkey ?? ""}`];
+  if (field === "events.metrics.value") return [`event.metrics.${attributeKeyOf(subkey ?? "")}`];
   return FIELD_ATTRIBUTES.get(field) ?? [];
 }
 
