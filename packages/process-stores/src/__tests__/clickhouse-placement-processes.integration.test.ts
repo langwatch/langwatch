@@ -17,7 +17,7 @@ import {
 } from "@langwatch/prisma-client";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
 import { SecretsChain, SecretsResolver } from "@langwatch/secrets";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { storesOwner } from "../config-owner.ts";
 import { openStores } from "../open-stores.ts";
@@ -67,6 +67,7 @@ describe.skipIf(!isEnabled)("given an installation whose one extra route is a pl
       pipelines: PipelineParticipation.producer(),
       production: true,
     });
+    onTestFinished(() => members.close());
     const clickhouse = members.read("clickhouse");
     await members.answer?.();
     const store = (id: string) =>
@@ -178,7 +179,6 @@ describe.skipIf(!isEnabled)("given an installation whose one extra route is a pl
     // The worker refuses a write until it read the switch; its queue then tries again.
     await vi.waitFor(() => worker.store("worker 2"), { timeout: 10_000, interval: 200 });
     await api.store("api 2");
-    await Promise.all([api, worker].map(({ members }) => members.close()));
 
     expect(notFollowing).toEqual([]);
     expect(await idsIn(databases.shared)).toEqual(["api 1", "worker 1"]);

@@ -10,6 +10,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { AliasFence } from "../organization-move.fence.ts";
 import { HAS_CLICKHOUSE, MoveHarness } from "./support/organization-move.harness.ts";
 
+/** Fewer than a server's own limit of statements at a time, which a waiting insert counts in. */
+const MOST_WAITING = 40;
+
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 describe.skipIf(!HAS_CLICKHOUSE)("given an organization that writes through a move", () => {
@@ -78,19 +81,27 @@ describe.skipIf(!HAS_CLICKHOUSE)("given an organization that writes through a mo
   const closeUnderInserts = async ({ close }: { close: number }) => {
     let closing = true;
     const inserts: { trace: string; refused: Promise<boolean> }[] = [];
+    let waiting = 0;
     const send = async () => {
       while (closing) {
-        const trace = `buffered_${close}_${String(inserts.length).padStart(5, "0")}`;
-        inserts.push({ trace, refused: isRefused(buffered({ trace })) });
         await pause(2);
+        if (waiting >= MOST_WAITING) continue;
+        waiting += 1;
+        const trace = `buffered_${close}_${String(inserts.length).padStart(5, "0")}`;
+        const refused = isRefused(buffered({ trace })).finally(() => (waiting -= 1));
+        inserts.push({ trace, refused });
       }
     };
     const sending = Promise.all([send(), send(), send(), send()]);
     await pause(200);
-    await fence.close({ way, timeoutMs: 10_000 });
-    closing = false;
-    await sending;
-    await flush();
+    try {
+      await fence.close({ way, timeoutMs: 10_000 });
+    } finally {
+      closing = false;
+      await sending;
+      await flush();
+      await Promise.all(inserts.map((insert) => insert.refused));
+    }
     const refused = await Promise.all(inserts.map((insert) => insert.refused));
     const tracesWhere = (wanted: boolean) =>
       inserts.filter((_, index) => refused[index] === wanted).map(({ trace }) => trace);
@@ -144,11 +155,16 @@ describe.skipIf(!HAS_CLICKHOUSE)("given an organization that writes through a mo
     };
     const running = [write(), empty()];
     await pause(1_000);
-    await fence.close({ way, timeoutMs: 20_000 });
-    const storedAtClose = await harness.tracesOn(harness.shared);
-    closing = false;
-    await Promise.all(running);
-    await flush();
+    let storedAtClose: string[] = [];
+    try {
+      await fence.close({ way, timeoutMs: 20_000 });
+      storedAtClose = await harness.tracesOn(harness.shared);
+    } finally {
+      closing = false;
+      await Promise.all(running);
+      await flush();
+      await Promise.all(writes.map(({ accepted }) => accepted));
+    }
     const answers = await Promise.all(writes.map(({ accepted }) => accepted));
     const accepted = writes.filter((_, index) => answers[index]).map(({ trace }) => trace);
 

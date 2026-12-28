@@ -117,8 +117,9 @@ describe("given a move that switched", () => {
         Promise.resolve({ heldForMs: 1, late: [], unchecked: [], isLateWatched: true, missing }),
     };
 
-    await expect(runMove({ driver, areKeysLate: () => false })).rejects.toThrow(
-      /lacks rows that the old one still has: trace_summaries 21\. Run the move again for the same/,
-    );
+    await expect(runMove({ driver, areKeysLate: () => false })).rejects.toMatchObject({
+      code: "rows_missing_on_the_new_server",
+      message: expect.stringContaining("trace_summaries 21"),
+    });
   });
 });

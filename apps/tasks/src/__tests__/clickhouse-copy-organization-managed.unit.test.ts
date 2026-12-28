@@ -82,9 +82,10 @@ describe("given an organization that is recorded on a placement", () => {
     it("is refused, naming the placement", async () => {
       recordedLabel = "placement_free1";
 
-      await expect(copyOptionsFor({ kind: "managed" })).rejects.toThrow(
-        'org_1 is recorded on the placement "placement_free1"',
-      );
+      await expect(copyOptionsFor({ kind: "managed" })).rejects.toMatchObject({
+        code: "served_by_placement",
+        message: expect.stringContaining("placement_free1"),
+      });
     });
   });
 });
