@@ -186,6 +186,7 @@ import { EvaluationLateCallService } from "../services/evaluation-late-call.serv
 import { EvaluationLifecycleService } from "../services/evaluation-lifecycle.service.ts";
 import { EvaluationRetentionDaysService } from "../services/evaluation-retention-days.service.ts";
 import { EvaluationRunProjectionService } from "../services/evaluation-run-projection.service.ts";
+import { EvaluationStoredErrorRedactionService } from "../services/evaluation-stored-error-redaction.service.ts";
 import { EvaluationTraceErasureService } from "../services/evaluation-trace-erasure.service.ts";
 import { EvaluationService } from "../services/evaluation.service.ts";
 import { OnlineEvaluationReaderService } from "../services/online-evaluation-reader.service.ts";
@@ -497,8 +498,11 @@ export class EvaluationModule implements EvaluationApiContract {
   readonly #dependents: EvaluationDependentDispatchService | undefined;
   readonly #peerReactions: EvaluationPeerReactions;
 
+  readonly #storedErrors: EvaluationStoredErrorRedactionService;
+
   private constructor({
     service,
+    storedErrors,
     monitorPerformance,
     dependencies,
     estimateCache,
@@ -518,6 +522,7 @@ export class EvaluationModule implements EvaluationApiContract {
     providerSpend,
   }: {
     service: EvaluationService;
+    storedErrors: EvaluationRepositories["storedErrors"];
     monitorPerformance: EvaluationRepositories["monitorPerformance"];
     dependencies: EvaluationSetup["dependencies"];
     estimateCache: EvaluationRepositories["estimateCache"];
@@ -537,6 +542,10 @@ export class EvaluationModule implements EvaluationApiContract {
     providerSpend: EvaluationProviderSpendLane | undefined;
   }) {
     this.#service = service;
+    this.#storedErrors = EvaluationStoredErrorRedactionService.create({
+      storedErrors,
+      traces: dependencies.traces,
+    });
     this.#microbatch = microbatch;
     this.#batch = batch;
     this.#dependents = dependents;
@@ -1165,6 +1174,7 @@ export class EvaluationModule implements EvaluationApiContract {
       | "reviewBatches"
       | "batchWindows"
       | "lateCalls"
+      | "storedErrors"
     >;
     commands?: EvaluationCommandDispatcherService;
     /** Absent where a suite composes none; the app then holds no lifecycle pipeline. */
@@ -1207,6 +1217,7 @@ export class EvaluationModule implements EvaluationApiContract {
         traces: dependencies.traces,
         authz: dependencies.authz,
       }),
+      storedErrors: repositories.storedErrors,
       monitorPerformance: repositories.monitorPerformance,
       dependencies,
       estimateCache: repositories.estimateCache,
@@ -1398,6 +1409,8 @@ export class EvaluationModule implements EvaluationApiContract {
     this.#service.countEvaluatorVersionCoverage(input);
   countEvaluatorRunsByProject: EvaluationApiContract["countEvaluatorRunsByProject"] = (input) =>
     this.#service.countEvaluatorRunsByProject(input);
+  listStoredErrorLeftovers: EvaluationApiContract["listStoredErrorLeftovers"] = (input) =>
+    this.#storedErrors.listLeftovers(input);
   countUsage: EvaluationApiContract["countUsage"] = (input) => this.#usage.countUsage(input);
 
   runEvaluator: EvaluationApiContract["runEvaluator"] = (input) =>

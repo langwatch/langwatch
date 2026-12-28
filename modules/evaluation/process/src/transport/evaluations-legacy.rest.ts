@@ -96,6 +96,7 @@ import {
 } from "../rules/evaluation-guardrail.rules.ts";
 import { buildEvaluatorCatalogue } from "../rules/evaluator-catalogue.rules.ts";
 import {
+  callSettingsOver,
   parseDispatchSettings,
   withSavedPiiSwitchesRead,
 } from "../rules/evaluator-settings.rules.ts";
@@ -1221,7 +1222,11 @@ async function mergeEvaluatorSettings({
   try {
     // Translated as one with the call's own settings, so a prompt sent in the
     // request body is read by the same rule as a saved one.
-    const asked = { ...(stored as Record<string, unknown>), ...params.settings };
+    const asked = callSettingsOver({
+      checkType,
+      saved: stored as Record<string, unknown>,
+      call: params.settings ?? undefined,
+    });
     const finalSettings = {
       // Custom evaluator definitions have no `settings` to derive defaults
       // from — getEvaluatorDefaultSettings returns {} for that arm instead of
@@ -1240,6 +1245,7 @@ async function mergeEvaluatorSettings({
     // generation parameters are put back after the parse, as a scenario run forwards them.
     return {
       settings: parseDispatchSettings({
+        checkType,
         schema: settingsSchema.found ? settingsSchema.schema : undefined,
         settings: withSavedPiiSwitchesRead({ checkType, settings: finalSettings }),
       }),
