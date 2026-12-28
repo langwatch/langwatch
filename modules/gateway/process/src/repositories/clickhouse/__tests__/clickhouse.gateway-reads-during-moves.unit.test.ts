@@ -11,6 +11,7 @@ import {
   type GatewayClickHouseInstance,
 } from "../clickhouse.gateway-open-admissions-sweep.repository.ts";
 import { ClickHouseGatewayPiiRedactionLedgerRepository } from "../clickhouse.gateway-pii-redaction-ledger.repository.ts";
+import { ClickHouseGatewayServers } from "../clickhouse.gateway-servers.store.ts";
 import { ClickHouseGatewaySession } from "../clickhouse.gateway-session.store.ts";
 
 /** Two servers that both answer every read with these rows. */
@@ -26,6 +27,43 @@ function serversWith(rows: readonly unknown[]): GatewayClickHouseInstance[] {
 describe("given an organization that switches servers during a read of both", () => {
   afterEach(() => {
     vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  /** @scenario "A lookup that hangs does not hold up the settlement sweep" */
+  it("finds the open admissions of a server whose organizations need no lookup", async () => {
+    const passed = new AbortController();
+    vi.spyOn(AbortSignal, "timeout").mockReturnValue(passed.signal);
+    const lookups: (string | undefined)[] = [];
+    const clickhouse = clickHouseQueryClientDouble({
+      privateRoutes: () =>
+        new Map([
+          ["org_own", "https://own.test/langwatch"],
+          ["placement_free1", "https://placement.test/langwatch"],
+        ]),
+      query: async ({ organizationId }) => ({
+        rows: [
+          {
+            organizationId: "org_1",
+            tenantId: "project_1",
+            gatewayRequestId: `on ${organizationId ?? "shared"}`,
+            admittedAtMs: 1,
+          },
+        ],
+      }),
+      organizationsElsewhere: ({ url }) => {
+        lookups.push(url);
+        if (lookups.length === 2) setTimeout(() => passed.abort(new Error("no answer in time")), 0);
+        return new Promise(() => undefined);
+      },
+    });
+    const servers = ClickHouseGatewayServers.create(clickhouse);
+    const sweep = ClickHouseGatewayOpenAdmissionsSweepRepository.create(async () => servers.all());
+
+    const open = await sweep.findOpenAdmissions({ now: 10, graceMs: 1, lookbackMs: 9 });
+
+    expect(lookups).toEqual([undefined, "https://placement.test/langwatch"]);
+    expect(open.map(({ gatewayRequestId }) => gatewayRequestId)).toEqual(["on org_own"]);
   });
 
   /** @scenario "An open admission read on two servers is settled once" */

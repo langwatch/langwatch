@@ -146,6 +146,12 @@ Feature: A long delete is sent once and waited for across retries
       Then the call fails with the server's reason and does not say it still runs
 
     @unit
+    Scenario: A call whose time is over does not look at the server again
+      Given a delete that still runs, and a call that may wait half a second for it
+      When the process is busy, so the wait between two looks ends after that time
+      Then the call says that the delete still runs, and asks the server nothing more
+
+    @unit
     Scenario: A delete that runs for more than a day is a failure
       Given the server still lists a delete that was sent more than a day ago
       When it is asked for again

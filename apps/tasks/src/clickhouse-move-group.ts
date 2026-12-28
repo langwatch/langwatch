@@ -213,11 +213,11 @@ async function undoGroup({ task, signal }: LeasedTask): Promise<void> {
     members: [],
     use: async (group) => {
       const note = "Undone by the operator";
-      const isOpen = await openWithoutPlacement({ group, note });
+      const isOpen = await openWithoutPlacement({ group, note, signal });
       if (isOpen) say("Every organization is written where it is served now");
       signal.throwIfAborted();
       try {
-        await openForAll({ group, note });
+        await openForAll({ group, note, signal });
         if (!isOpen) say("Every organization is written where it is served now");
         signal.throwIfAborted();
         await OrganizationMove.dropWays({ fence: (await group.open.staged()).fence });
@@ -653,8 +653,8 @@ async function moveGroup({
     use: async (group) => {
       try {
         const note = "Opened again by a new run of the move";
-        await openWithoutPlacement({ group, note });
-        await openForAll({ group, note });
+        await openWithoutPlacement({ group, note, signal });
+        await openForAll({ group, note, signal });
         const driver = await driverOf({ task, group, signal, isPlan: false });
         await runMove({ driver, areKeysLate: () => false });
       } catch (error) {
@@ -689,11 +689,14 @@ async function labelOf({ ledger }: Group): Promise<string | null | undefined> {
 async function openWithoutPlacement({
   group: { ledger },
   note,
+  signal,
 }: {
   group: Group;
   note: string;
+  signal: AbortSignal;
 }): Promise<boolean> {
   if (await ledger.isPlacementClosed()) return false;
+  signal.throwIfAborted();
   await ledger.undo({ note });
   return true;
 }
@@ -702,10 +705,20 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** Gives the placement's server its writes back: others are written there, whoever moves. */
-async function openForAll({ group, note }: { group: Group; note: string }): Promise<void> {
-  const { ledger, open } = group;
-  await OrganizationMove.reopen({ ledger, serving: (await open.staged()).fence, note });
+/**
+ * Gives the placement's server its writes back: others are written there, whoever moves. After a
+ * switch that is due also without the lease, so only what comes before a move names its signal.
+ */
+async function openForAll({
+  group: { ledger, open },
+  note,
+  signal,
+}: {
+  group: Group;
+  note: string;
+  signal?: AbortSignal;
+}): Promise<void> {
+  await OrganizationMove.reopen({ ledger, serving: (await open.staged()).fence, note, signal });
 }
 
 async function driverOf({

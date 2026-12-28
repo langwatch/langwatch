@@ -164,11 +164,9 @@ export class TrackedMutations {
     const look = await this.lookAt({ mutation: first, waitsUntil });
     const open = await this.statesOf({ mutations, look });
     if ([...open.values()].some(({ kind }) => kind === "absent")) {
-      const isOver = (afterMs: number) => performance.now() + afterMs > (waitsUntil ?? Infinity);
-      if (isOver(LISTED_WITHIN_MS)) throw stillOpen(open);
-      await sleep(LISTED_WITHIN_MS);
-      // The wait of a busy process ends late.
-      if (isOver(0)) throw stillOpen(open);
+      const endsAt = performance.now() + LISTED_WITHIN_MS;
+      if (endsAt > (waitsUntil ?? Infinity)) throw stillOpen(open);
+      await pauseWithin({ ms: LISTED_WITHIN_MS, waitsUntil, open });
       for (const [mutation, state] of await this.statesOf({ mutations, look })) {
         open.set(mutation, state);
       }
@@ -233,7 +231,7 @@ export class TrackedMutations {
       }
       if (open.size === 0) return;
       if (performance.now() + pollMs > deadline) throw stillOpen(open);
-      await sleep(pollMs);
+      await pauseWithin({ ms: pollMs, waitsUntil: look.waitsUntil, open });
     }
   }
 
@@ -377,6 +375,20 @@ export class TrackedMutations {
 interface ReplicatedServer {
   cluster: string;
   replicas: number;
+}
+
+/** Waits between two looks. A busy process wakes late, and then the call has no time for one. */
+async function pauseWithin({
+  ms,
+  waitsUntil,
+  open,
+}: {
+  ms: number;
+  waitsUntil: number | undefined;
+  open: ReadonlyMap<TrackedMutation, MutationState>;
+}): Promise<void> {
+  await sleep(ms);
+  if (performance.now() > (waitsUntil ?? Infinity)) throw stillOpen(open);
 }
 
 /** A failure when the server gives a reason or has run for too long, else the wait. */

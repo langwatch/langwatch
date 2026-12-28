@@ -20,9 +20,12 @@ const PLACEMENT = "placement_test";
 const RUN = randomUUID();
 const sharedTenant = `${RUN}-replay-shared`;
 const placedTenant = `${RUN}-replay-placed`;
+/** On the shared server too, with an aggregate named as one of the other tenant there. */
+const twinTenant = `${RUN}-replay-twin`;
 /** Types of this run alone, so rows another run left in the databases are never counted. */
 const STARTED = `lw.test.${RUN}.started`;
 const ENDED = `lw.test.${RUN}.ended`;
+const TWIN = `lw.test.${RUN}.twin`;
 const LISTING = { eventTypes: [STARTED, ENDED], sinceMs: 0 };
 
 const databases: ClickHouseQueryClient[] = [];
@@ -93,6 +96,19 @@ beforeAll(async () => {
     tenantId: sharedTenant,
     events: [{ aggregateId: "only-shared", eventType: STARTED }],
   });
+  await store({
+    database: shared,
+    tenantId: sharedTenant,
+    events: [{ aggregateId: "twin", eventType: TWIN }],
+  });
+  await store({
+    database: shared,
+    tenantId: twinTenant,
+    events: [
+      { aggregateId: "older", eventType: TWIN },
+      { aggregateId: "twin", eventType: TWIN },
+    ],
+  });
   // An organization that moved: a copy of its first event stays on the shared server.
   await store({
     database: shared,
@@ -130,7 +146,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await closeRouted?.();
   for (const database of databases) {
-    for (const tenantId of [sharedTenant, placedTenant]) {
+    for (const tenantId of [sharedTenant, placedTenant, twinTenant]) {
       await database.command({
         tenantId,
         sql: "ALTER TABLE event_log DELETE WHERE TenantId = {tenantId:String}",
@@ -166,6 +182,13 @@ describe("given tenants with events on the shared server and on a placement's da
       const sinceEnded = { ...LISTING, sinceMs: 1_700_000_000_001 };
 
       expect(await source.countEventsForAggregates(sinceEnded)).toBe(3);
+    });
+
+    /** @scenario "A replay counts no event of another tenant's aggregate of the same name" */
+    it("counts an affected aggregate for its own tenant alone", async () => {
+      const sinceTwin = { eventTypes: [TWIN], sinceMs: 1_700_000_000_001 };
+
+      expect(await source.countEventsForAggregates(sinceTwin)).toBe(1);
     });
   });
 });

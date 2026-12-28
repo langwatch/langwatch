@@ -147,7 +147,7 @@ export async function cloneClickHouseDatabase({
   await createAll({ client, statements: views.map(statementFor) });
 }
 
-/** The tables that `only` does not name, and the views that read or fill one of them. */
+/** The tables that `only` does not name, and the views that need one of them or of such a view. */
 function leftOut({
   objects,
   only,
@@ -158,13 +158,16 @@ function leftOut({
   const tables = objects.filter(({ engine }) => !VIEW_ENGINES.has(engine)).map(({ name }) => name);
   const unknown = only.filter((name) => !tables.includes(name));
   if (unknown.length > 0) throw new Error(`The template has no table ${unknown.join(", ")}`);
-  const without = tables.filter((name) => !only.includes(name));
-  const views = objects.filter(
-    ({ engine, create_table_query: statement }) =>
-      VIEW_ENGINES.has(engine) &&
-      without.some((table) => new RegExp(`\\.\`?${table}\\b`).test(statement)),
-  );
-  return [...without, ...views.map(({ name }) => name)];
+  const views = objects.filter(({ engine }) => VIEW_ENGINES.has(engine));
+  const without = new Set(tables.filter((name) => !only.includes(name)));
+  // A set gives what is added while it is read, so the views of a view that is left out follow.
+  for (const left of without) {
+    const needs = new RegExp(`\\.\`?${left}\\b`);
+    for (const { name, create_table_query: statement } of views) {
+      if (needs.test(statement)) without.add(name);
+    }
+  }
+  return [...without];
 }
 
 /** One single-quoted SQL literal, escapes included. */

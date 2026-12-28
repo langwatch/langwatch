@@ -166,6 +166,12 @@ Feature: Projection replay
     Then both tenants are listed, with the aggregates and the events of both servers
     And an organization that moved is read on the server that serves it, never from the copy it left
 
+  @integration
+  Scenario: A replay counts no event of another tenant's aggregate of the same name
+    Given two tenants with an aggregate of the same type and id, and only one has an event since then
+    When a replay counts the events of every tenant since then
+    Then it counts the events of that tenant's aggregate alone
+
   @unit
   Scenario: A replay counts each tenant's events once where two routes store them
     Given a private route to the database the shared server's route names

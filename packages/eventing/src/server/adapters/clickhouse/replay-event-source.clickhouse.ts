@@ -183,8 +183,8 @@ export async function countEventsForAggregates({
       SELECT count() as totalEvents, TenantId AS tenantId
       FROM event_log
       WHERE ${tenantId ? "TenantId = {tenantId:String} AND" : ""} EventType IN ({eventTypes:Array(String)})
-        AND (AggregateType, AggregateId) IN (
-          SELECT DISTINCT AggregateType, AggregateId
+        AND (TenantId, AggregateType, AggregateId) IN (
+          SELECT DISTINCT TenantId, AggregateType, AggregateId
           FROM event_log
           WHERE ${tenantId ? "TenantId = {tenantId:String} AND" : ""} EventType IN ({eventTypes:Array(String)})
             AND EventTimestamp >= {sinceMs:UInt64}

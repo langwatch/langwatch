@@ -212,6 +212,13 @@ Feature: Moving groups of organizations to a placement while the platform runs
     Then its open admission is found once
 
   @unit
+  Scenario: A lookup that hangs does not hold up the settlement sweep
+    Given Postgres does not say which server serves the organizations of a placement
+    When the settlement sweep runs
+    Then the open admissions of an organization's own server are found
+    And those of the other servers wait for the next sweep
+
+  @unit
   Scenario: The settlement sweep reads again when a group switched during it
     Given a group switches after one server was read and before the other
     When the settlement sweep runs
@@ -439,6 +446,12 @@ Feature: Moving groups of organizations to a placement while the platform runs
     Then the group is written on the shared server again
     And the run ends with each of its organizations named as one that stayed
 
+  @unit
+  Scenario: A run that lost the upgrade lease opens nothing
+    Given a run that opens what an earlier run closed
+    When another run takes the upgrade lease before the record is changed
+    Then the record stays as the other run needs it
+
   @integration
   Scenario: A group's hold ends without its driver and without the placement
     Given an api and a worker that wait to write for a held group, and a placement that does not answer
@@ -497,5 +510,3 @@ Feature: Moving groups of organizations to a placement while the platform runs
     Given a placement that was not prepared, and whose empty tables have another shape
     When a group moves to it
     Then the tables have the shape of the shared server's, and the group is on the placement
-
-

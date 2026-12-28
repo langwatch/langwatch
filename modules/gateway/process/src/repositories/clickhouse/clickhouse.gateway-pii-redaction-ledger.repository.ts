@@ -10,6 +10,7 @@ import {
   GatewayPiiRedactionLedgerRepository,
 } from "../gateway-pii-redaction-ledger.repository.ts";
 import type { GatewayClickHouseInstanceResolver } from "./clickhouse.gateway-open-admissions-sweep.repository.ts";
+import { servedInTime } from "./clickhouse.gateway-servers.store.ts";
 import type { GatewayClickHouseClient } from "./clickhouse.gateway-session.store.ts";
 
 const logger = createLogger("langwatch:gateway:pii-redaction-ledger");
@@ -19,8 +20,6 @@ const NANO_USD_PER_USD = 1_000_000_000;
 const SERVER_READ_MAX_EXECUTION_SECONDS = 45;
 /** Abandons a server that never answers (retries included), a little after its own limit. */
 const SERVER_READ_ABORT_MS = 50_000;
-/** How long the lookup of the serving servers, which reads Postgres, may take after the reads. */
-const SERVING_SERVERS_WAIT_MS = 15_000;
 
 /** The server that serves each organization now; one it leaves out counts where it is stored. */
 type ServingServersOf = (
@@ -111,10 +110,9 @@ export class ClickHouseGatewayPiiRedactionLedgerRepository extends GatewayPiiRed
   private async servedDays(read: readonly ServerDays[]): Promise<GatewayPiiRedactionLedgerRead> {
     const found = read.flatMap(({ days }) => days.map(({ organizationId }) => organizationId));
     try {
-      const serving = await withinMs({
-        ms: SERVING_SERVERS_WAIT_MS,
-        run: this.servingServersOf(new Set(found.filter((id) => id !== ""))),
-      });
+      const serving = await servedInTime(
+        this.servingServersOf(new Set(found.filter((id) => id !== ""))),
+      );
       const isAnyUnavailable = [...serving.values()].some(({ kind }) => kind === "unavailable");
       return {
         days: read.flatMap(({ url, days }) =>
@@ -132,21 +130,6 @@ export class ClickHouseGatewayPiiRedactionLedgerRepository extends GatewayPiiRed
       return { days: [], unreadServers: read.length };
     }
   }
-}
-
-/** Rejects once `ms` passed: a lookup that hangs must not hold the rows that were read. */
-async function withinMs<Result>({
-  ms,
-  run,
-}: {
-  ms: number;
-  run: Promise<Result>;
-}): Promise<Result> {
-  const signal = AbortSignal.timeout(ms);
-  const passed = new Promise<never>((_resolve, reject) => {
-    signal.addEventListener("abort", () => reject(signal.reason), { once: true });
-  });
-  return Promise.race([run, passed]);
 }
 
 async function readDays({

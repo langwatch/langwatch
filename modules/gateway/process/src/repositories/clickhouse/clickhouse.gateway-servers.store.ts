@@ -9,6 +9,18 @@ import {
 import type { GatewayClickHouseInstance } from "./clickhouse.gateway-open-admissions-sweep.repository.ts";
 import { ClickHouseGatewaySession } from "./clickhouse.gateway-session.store.ts";
 
+/** How long a read over every server waits to hear which server serves its organizations. */
+const SERVING_SERVERS_WAIT_MS = 15_000;
+
+/** Rejects once that long passed: a lookup that hangs must not hold the rows that were read. */
+export async function servedInTime<Result>(lookup: Promise<Result>): Promise<Result> {
+  const signal = AbortSignal.timeout(SERVING_SERVERS_WAIT_MS);
+  const passed = new Promise<never>((_resolve, reject) => {
+    signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+  });
+  return Promise.race([lookup, passed]);
+}
+
 /** Every ClickHouse server the process reaches, each once, and the organizations it serves. */
 export class ClickHouseGatewayServers {
   static create(clickhouse: ClickHouseQueryClient): ClickHouseGatewayServers {
@@ -65,6 +77,6 @@ export class ClickHouseGatewayServers {
 
   private elsewhereFrom(url: string | undefined) {
     return (organizationIds: readonly string[]) =>
-      this.clickhouse.organizationsElsewhere({ organizationIds, url });
+      servedInTime(this.clickhouse.organizationsElsewhere({ organizationIds, url }));
   }
 }

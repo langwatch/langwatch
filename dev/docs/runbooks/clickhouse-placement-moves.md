@@ -10,7 +10,14 @@ Every command needs the variables of the app, `CLICKHOUSE_URL__<name>__placement
 ## Before the first group
 
 1. Run `pnpm task clickhouse-move-group --placement placement_<name> --prepare`.
-2. Fill both lists with `pnpm task clickhouse-placement-list`.
+2. Fill both lists: the organizations that may move, and those that stay. Each file has one organization id per line.
+
+   ```bash
+   pnpm task clickhouse-placement-list --list approved --file <path> --reason "<why>" --dry-run=false
+   pnpm task clickhouse-placement-list --list held --file <path> --reason "<why>" --dry-run=false
+   ```
+
+   Without `--dry-run=false` the task prints the numbers and writes nothing.
 
 ## Before each group
 

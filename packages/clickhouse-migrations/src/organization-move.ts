@@ -404,21 +404,28 @@ export class OrganizationMove {
     });
   }
 
-  /** Opens the organization with the server that serves it alone: the other one may be down. */
+  /**
+   * Opens the organization with the server that serves it alone: the other one may be down. Once
+   * `signal` is aborted it changes nothing more: the record may be another run's by then.
+   */
   static async reopen({
     ledger,
     serving,
     note,
+    signal,
   }: {
     ledger: Pick<MoveLedger, "undo">;
-    serving: MoveFence;
+    serving: Pick<MoveFence, "openDirect">;
     note: string;
+    signal?: AbortSignal | undefined;
   }): Promise<void> {
+    signal?.throwIfAborted();
     await endsWithin({
       what: "the server to give the app its writes back",
       withinMs: 2 * AGREE_WITHIN_MS,
       work: () => serving.openDirect({ timeoutMs: AGREE_WITHIN_MS }),
     });
+    signal?.throwIfAborted();
     await ledger.undo({ note });
   }
 

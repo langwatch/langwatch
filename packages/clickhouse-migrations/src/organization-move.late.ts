@@ -120,7 +120,9 @@ export async function missingRowsOf({
     else unsure.push(each.table);
   }
   const left = rowsByTable(await countLacking(wanted));
-  const deleted = wanted.map(({ table }) => ({
+  // Without a delete on record a smaller count only says that a row was stored there meanwhile.
+  const changed = wanted.filter(({ deleted: deletes }) => deletes.length > 0);
+  const deleted = changed.map(({ table }) => ({
     table,
     rows: (lacking.get(table) ?? 0) - (left.get(table) ?? 0),
   }));

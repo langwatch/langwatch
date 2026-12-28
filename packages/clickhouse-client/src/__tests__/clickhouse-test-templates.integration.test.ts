@@ -32,6 +32,7 @@ async function buildSchema({ database }: { database: string }): Promise<void> {
     `CREATE TABLE ${database}.totals (value UInt64) ENGINE = MergeTree ORDER BY value`,
     `CREATE MATERIALIZED VIEW ${database}.events_to_totals TO ${database}.totals AS SELECT value FROM ${database}.events`,
     `CREATE VIEW ${database}.recent AS SELECT id FROM ${database}.events WHERE id > 10`,
+    `CREATE VIEW ${database}.recent_ids AS SELECT id FROM ${database}.recent`,
     `CREATE TABLE ${database}.versions (version UInt64) ENGINE = MergeTree ORDER BY version`,
     `INSERT INTO ${database}.versions VALUES (1), (2)`,
   ]) {
@@ -98,7 +99,14 @@ describe("cloneClickHouseTemplate", () => {
 
       expect(build).toHaveBeenCalledTimes(1);
       const expected = await objectNames(TEMPLATE);
-      expect(expected).toEqual(["events", "events_to_totals", "recent", "totals", "versions"]);
+      expect(expected).toEqual([
+        "events",
+        "events_to_totals",
+        "recent",
+        "recent_ids",
+        "totals",
+        "versions",
+      ]);
       expect(await objectNames(FIRST)).toEqual(expected);
       expect(await objectNames(SECOND)).toEqual(expected);
       expect(
@@ -140,11 +148,18 @@ describe("cloneClickHouseTemplate", () => {
     it("copies those with their rows, and no view that names one it left out", async () => {
       await cloneFew(["events", "versions"]);
 
-      expect(await objectNames(FEW)).toEqual(["events", "recent", "versions"]);
+      expect(await objectNames(FEW)).toEqual(["events", "recent", "recent_ids", "versions"]);
       expect(await rows(`SELECT toUInt32(version) AS version FROM ${FEW}.versions`)).toEqual([
         { version: 1 },
         { version: 2 },
       ]);
+    });
+
+    /** @scenario "A file can ask for only some of the template's tables" */
+    it("copies no view of a view that it left out", async () => {
+      await cloneFew(["versions"]);
+
+      expect(await objectNames(FEW)).toEqual(["versions"]);
     });
 
     /** @scenario "A file can ask for only some of the template's tables" */
