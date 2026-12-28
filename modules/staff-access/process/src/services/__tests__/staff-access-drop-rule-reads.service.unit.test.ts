@@ -123,7 +123,7 @@ describe("given an organization with three projects that drop input", () => {
       cursor = projects?.nextCursor ?? undefined;
     } while (cursor !== undefined);
 
-    expect(answered).toEqual(["project_b", "project_c", "project_a"]);
+    expect(answered).toEqual(["project_a", "project_b", "project_c"]);
     expect(counted).not.toContain("project_d");
   });
 });

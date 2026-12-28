@@ -101,10 +101,11 @@ export class StaffAccessDropRuleReadsService {
     });
     const projectsOf = (drops: readonly ProjectContentDrop[]) =>
       drops.flatMap(({ projectId }) => counted.get(projectId) ?? []);
+    // Paged by id: a count that grows between two pages would move a project past the cursor.
     const projectPage =
       input.organizationId === undefined
-        ? { limit: STAFF_ACCESS_FUNCTION_LIMITS.maxPageSize }
-        : pageInputOf(input);
+        ? { keyOf: mostRecordsFirst, limit: STAFF_ACCESS_FUNCTION_LIMITS.maxPageSize }
+        : { keyOf: (row: ProjectRow) => row.projectId, ...pageInputOf(input) };
     return {
       ...page,
       items: page.items.map(({ organizationId, drops }) => ({
@@ -112,7 +113,6 @@ export class StaffAccessDropRuleReadsService {
         ...summaryOf(projectsOf(drops)),
         projects: pageOf({
           rows: projectsOf(drops).map(projectRowOf),
-          keyOf: (row) => mostFirstKey({ count: recordsOf(row.stored), id: row.projectId }),
           name: `${NAME}.projects`,
           ...projectPage,
         }),
@@ -230,6 +230,10 @@ function summaryOf(projects: readonly CountedProject[]) {
 
 function recordsOf(stored: Record<Kind, { records: number } | null>): number {
   return Object.values(stored).reduce((sum, count) => sum + (count?.records ?? 0), 0);
+}
+
+function mostRecordsFirst({ projectId, stored }: ProjectRow): string {
+  return mostFirstKey({ count: recordsOf(stored), id: projectId });
 }
 
 function countRowOf(count: StoredContentCount) {

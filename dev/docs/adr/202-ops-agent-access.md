@@ -587,7 +587,8 @@ it, without reading any of it.
   partitions are read; two threads and 25 seconds per read, without `FINAL`. At most four projects
   are counted at once over a whole call, and only for the organizations the page answers.
 - **An organization's projects stop at 200**, most records first. Naming the organization reads only
-  that one, and `limit` and `cursor` then page its projects.
+  that one, and `limit` and `cursor` then page its projects by id, so a count that grows meanwhile
+  hides none. Each of those pages repeats the counts over all of them.
 - **Ids only:** no organization, project or person is named, though a project id can contain the
   project's name.
 

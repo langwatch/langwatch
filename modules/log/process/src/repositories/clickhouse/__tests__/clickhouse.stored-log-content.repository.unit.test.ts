@@ -24,7 +24,11 @@ const search = {
 function repositoryOver({ groups }: { groups: number }) {
   return ClickHouseStoredLogContentRepository.create(
     createApiFixture<ClickHouseQueryClient>({
-      query: async () => ({ rows: Array.from({ length: groups }, () => row) }) as never,
+      /** As ClickHouse does, never more rows than the query's own limit. */
+      query: async ({ params }) => {
+        const length = Math.min(groups, Number(params?.groupLimit));
+        return { rows: Array.from({ length }, () => row) } as never;
+      },
     }),
   );
 }

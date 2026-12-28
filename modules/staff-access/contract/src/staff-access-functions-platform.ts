@@ -744,8 +744,8 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
       `not mean nothing is stored. Not counted yet: ${STORED_CONTENT_NOT_COUNTED.join("; ")}. ` +
       "Codex records can count too high when a rule drops only some categories, as they are " +
       "stored without a name that says which content they hold. An organization's list of " +
-      "projects stops at 200, though its counts cover them all; name that organization to read " +
-      "on. " +
+      "projects stops at 200, though its counts cover them all. Name that organization to page all its projects, ordered " +
+      "by id: each of those pages repeats the counts over all of them, so don't add those up. " +
       SCAN_PAGES,
     input: z
       .object({

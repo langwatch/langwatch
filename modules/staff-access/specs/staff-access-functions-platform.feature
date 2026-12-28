@@ -561,7 +561,7 @@ Feature: Platform ops functions
   Scenario: privacy.drop_rules_with_logs pages the projects of one organization
     Given an organization with three projects that drop input, and another that drops input
     When the function is read for that organization with one project per page
-    Then every page answers one of its projects, most records first, beside the counts of all three
+    Then every page answers one of its projects, in the order of their ids, beside the counts of all three
 
   @integration
   Scenario: evaluators.version_coverage answers the versioned share of runs per evaluator type
