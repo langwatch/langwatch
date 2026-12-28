@@ -355,6 +355,13 @@ jobs:
           done
           exit 1
 
+      # Test rows carry fixed dates, and the retention rule would delete the old ones in a merge.
+      # A test of the deletion itself starts these merges again on its own table.
+      - name: Keep test rows that are past their retention
+        run: |
+          curl -sSf "http://localhost:8123/?user=default&password=ci_password" \
+            -d "SYSTEM STOP TTL MERGES"
+
       - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
