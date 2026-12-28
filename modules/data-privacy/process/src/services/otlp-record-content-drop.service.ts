@@ -18,6 +18,7 @@ import {
   logContentDrop,
 } from "../rules/log-content-keys.rules.ts";
 import {
+  descriptorText,
   keepSeriesApart,
   type MetricOwner,
   ownerIdentity,
@@ -128,16 +129,14 @@ export class OtlpRecordContentDropService {
     const { rules } = plan;
     const numbers: SeriesNumbers = new Map();
     for (const resourceMetric of resourceMetrics.filter(isUnknownRecord)) {
-      const { resource } = resourceMetric;
       const scopes = recordsOf(resourceMetric, "scopeMetrics").map((scopeMetric) => ({
         scopeMetric,
-        original: ownerIdentity({ resource, scope: scopeMetric.scope }),
+        original: ownerIdentity({ resourceMetric, scopeMetric }),
       }));
-      stripAttributesOf({ owner: resource, rules, tally: emptyTally() });
+      stripAttributesOf({ owner: resourceMetric.resource, rules, tally: emptyTally() });
       for (const { scopeMetric, original } of scopes) {
-        const { scope } = scopeMetric;
-        stripAttributesOf({ owner: scope, rules, tally: emptyTally() });
-        const owner = { original, kept: ownerIdentity({ resource, scope }) };
+        stripAttributesOf({ owner: scopeMetric.scope, rules, tally: emptyTally() });
+        const owner = { original, kept: ownerIdentity({ resourceMetric, scopeMetric }) };
         for (const metric of recordsOf(scopeMetric, "metrics")) {
           this.stripMetric({ metric, scopeName: scopeNameOf(scopeMetric), plan, owner, numbers });
         }
@@ -272,7 +271,7 @@ export class OtlpRecordContentDropService {
       : plan.applicationRules;
     const tally = emptyTally();
     stripAttributesOf({ owner: metric, rules, tally, field: "metadata" });
-    for (const data of Object.values(metric)) {
+    for (const [kind, data] of Object.entries(metric)) {
       const points = recordsOf(data, "dataPoints");
       const identities = pointIdentities(points);
       for (const point of points) {
@@ -281,7 +280,8 @@ export class OtlpRecordContentDropService {
           stripAttributesOf({ owner: exemplar, rules, tally, field: "filteredAttributes" });
         }
       }
-      keepSeriesApart({ owner, metricName: name, points, identities, numbers });
+      const descriptor = descriptorText({ metric, kind });
+      keepSeriesApart({ owner, descriptor, points, identities, numbers });
     }
   }
 

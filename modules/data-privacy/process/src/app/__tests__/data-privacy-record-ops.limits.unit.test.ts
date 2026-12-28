@@ -272,7 +272,20 @@ describe("given a conversation in an unusual shape", () => {
       records: [{ attributes: attributesOf(conversation) }],
     });
 
-    expect(kept?.attributes[0]).toEqual({ key: "gen_ai.input.messages", value: otlp([turns[1]]) });
+    expect(kept?.attributes[0]?.value).toEqual({
+      arrayValue: {
+        values: [
+          {
+            kvlistValue: {
+              values: attributesOf({ role: "user", content: PROMPT }).concat({
+                key: "attempts",
+                value: { intValue: long },
+              }),
+            },
+          },
+        ],
+      },
+    });
     expect(JSON.stringify(cut)).not.toContain(PROMPT);
     expect(JSON.stringify(cut)).not.toContain(SYSTEM);
   });
@@ -290,6 +303,40 @@ describe("given a conversation in an unusual shape", () => {
     });
 
     expect(record?.attributes[0]?.value).toEqual(otlp([{ content: ANSWER }]));
+  });
+
+  /** @scenario "A custom rule finds a turn at the number it was sent with" */
+  it("does not apply a rule for the first turn to the one that is left", async () => {
+    const turns = [
+      { role: "system", content: SYSTEM },
+      { role: "user", content: ANSWER },
+    ];
+    const [record] = await afterDrop({
+      config: dropping(["system"], ["gen_ai.input.messages.0.content"]),
+      scopeName: "made-up.scope",
+      records: [{ attributes: attributesOf({ "gen_ai.input.messages": turns }) }],
+    });
+
+    expect(record?.attributes[0]?.value).toEqual(otlp([turns[1]]));
+  });
+
+  /** @scenario "Numbered turns are dropped by their role" */
+  it("removes a system turn whose role and content are nested differently", async () => {
+    const [record] = await afterDrop({
+      config: dropping(["system"]),
+      scopeName: "made-up.scope",
+      records: [
+        {
+          attributes: attributesOf({
+            "gen_ai.prompt.0.role": "system",
+            gen_ai: { "prompt.0.content": SYSTEM, "prompt.1.role": "system" },
+            "gen_ai.prompt.1.content": SYSTEM,
+          }),
+        },
+      ],
+    });
+
+    expect(JSON.stringify(record)).not.toContain(SYSTEM);
   });
 
   /** @scenario "A role is read before a rule removes it" */
@@ -441,6 +488,25 @@ describe("given metric points that only a dropped attribute told apart", () => {
     );
 
     expect(points).toEqual([attributesOf({ model: "m" }), [reordered[1]]]);
+  });
+
+  /** @scenario "Points that only dropped text told apart stay separate" */
+  it("leaves metrics of one name alone when their unit tells them apart", async () => {
+    const app = await bootApp();
+    await setProjectRule(app, dropping([], ["app.internal.*"]));
+    const inUnit = (unit: string, note: string) => ({
+      name: "duration",
+      unit,
+      gauge: { dataPoints: [point(note)] },
+    });
+    const metrics = [inUnit("s", "a"), inUnit("ms", "b")];
+    await app.dropMetricContent({
+      resourceMetrics: [{ scopeMetrics: [{ scope: { name: "checkout" }, metrics }] }],
+      projectId,
+    });
+
+    const kept = metrics.map(({ gauge }) => gauge.dataPoints[0]?.attributes);
+    expect(kept).toEqual([attributesOf({ model: "m" }), attributesOf({ model: "m" })]);
   });
 
   /** @scenario "Points that only dropped text told apart stay separate" */

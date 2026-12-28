@@ -3,7 +3,8 @@ import { isUnknownRecord } from "./otlp-content-strip.rules.ts";
 /** Numbers the series that a dropped attribute alone told apart, from the second one on. */
 export const PRIVACY_POINT_ATTR = "langwatch.privacy.point";
 
-type Point = Record<string, unknown>;
+type UnknownRecord = Record<string, unknown>;
+type Point = UnknownRecord;
 
 /** The original attributes seen for each series that is left, with the number each one got. */
 export type SeriesNumbers = Map<string, Map<string, number>>;
@@ -27,14 +28,29 @@ function attributesTextOf(point: Point): string {
 }
 
 /** The resource and the scope of a series as one text, which are part of what tells it apart. */
-export function ownerIdentity({ resource, scope }: { resource: unknown; scope: unknown }): string {
-  const { name, version, ...rest } = isUnknownRecord(scope) ? scope : {};
+export function ownerIdentity({
+  resourceMetric,
+  scopeMetric,
+}: {
+  resourceMetric: UnknownRecord;
+  scopeMetric: UnknownRecord;
+}): string {
+  const { resource, schemaUrl } = resourceMetric;
+  const { name, version, ...rest } = isUnknownRecord(scopeMetric.scope) ? scopeMetric.scope : {};
 
   return JSON.stringify([
     attributesTextOf(isUnknownRecord(resource) ? resource : {}),
-    canonicalTextOf([name, version]),
+    JSON.stringify([schemaUrl, scopeMetric.schemaUrl, name, version]),
     attributesTextOf(rest),
   ]);
+}
+
+/** What makes two metrics of one name different series: unit, kind, temporality, monotonicity. */
+export function descriptorText({ metric, kind }: { metric: UnknownRecord; kind: string }): string {
+  const data = metric[kind];
+  const { aggregationTemporality, isMonotonic } = isUnknownRecord(data) ? data : {};
+
+  return JSON.stringify([metric.name, metric.unit, kind, aggregationTemporality, isMonotonic]);
 }
 
 /** What each point says before anything is removed; `keepSeriesApart` compares against it. */
@@ -49,19 +65,19 @@ export function pointIdentities(points: readonly Point[]): string[] {
  */
 export function keepSeriesApart({
   owner,
-  metricName,
+  descriptor,
   points,
   identities,
   numbers,
 }: {
   owner: MetricOwner;
-  metricName: string;
+  descriptor: string;
   points: readonly Point[];
   identities: readonly string[];
   numbers: SeriesNumbers;
 }): void {
   for (const [index, point] of points.entries()) {
-    const series = JSON.stringify([owner.kept, metricName, attributesTextOf(point)]);
+    const series = JSON.stringify([owner.kept, descriptor, attributesTextOf(point)]);
     const originals = numbers.get(series) ?? new Map<string, number>();
     numbers.set(series, originals);
     const identity = JSON.stringify([owner.original, identities[index]]);

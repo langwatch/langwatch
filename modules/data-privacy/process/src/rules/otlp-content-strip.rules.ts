@@ -27,12 +27,10 @@ export function emptyTally(): StripTally {
   return { droppedCount: 0, droppedAttributeKeys: new Set() };
 }
 
-type StripContext = {
-  rules: ContentStripRules;
-  tally: StripTally;
-  /** Leaves each message's `role`, which still has to say whether the message goes. */
-  keepsRoles?: boolean | undefined;
-};
+type StripContext = { rules: ContentStripRules; tally: StripTally };
+
+/** A walk through one owner's attributes, with what its numbered turns lose. */
+type WalkContext = StripContext & { isInDroppedTurn: (path: string) => boolean };
 
 export function isUnknownRecord(value: unknown): value is UnknownRecord {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -69,53 +67,29 @@ function findEntries(value: unknown): unknown[] {
   return isUnknownRecord(value) && Array.isArray(value.values) ? value.values : [];
 }
 
-/** An OTLP integer, which a decoder hands over as a number, a decimal string or a 64-bit pair. */
-function plainIntegerOf(value: unknown): unknown {
-  const pair = isUnknownRecord(value) ? value : undefined;
-  const integer =
-    typeof pair?.low === "number" && typeof pair.high === "number"
-      ? BigInt.asIntN(64, (BigInt(pair.high) << 32n) | BigInt(pair.low >>> 0))
-      : value;
-  if (typeof integer !== "bigint" && typeof integer !== "string") return integer;
-  const number = Number(integer);
+/** Every entry below a value with its dotted path, whichever mix of lists and objects holds it. */
+function entriesBelow(value: unknown, path: string): { key: string; value: unknown }[] {
+  if (!isUnknownRecord(value)) return [];
+  const fields = findEntries(value.kvlistValue)
+    .filter(isUnknownRecord)
+    .map((entry) => ({ key: pathOf({ path, key: entry.key }), value: entry.value }))
+    .filter(({ key }) => key !== "");
+  const items = findEntries(value.arrayValue).map((item, index) => ({
+    key: pathOf({ path, key: String(index) }),
+    value: item,
+  }));
 
-  return Number.isSafeInteger(number) ? number : String(integer);
+  return [...fields, ...items].flatMap((entry) => [entry, ...entriesBelow(entry.value, entry.key)]);
 }
 
-/** An OTLP value as plain JSON, so a conversation sent as a list reads as one sent as text. */
-function plainValueOf(value: unknown): unknown {
-  if (!isUnknownRecord(value)) return null;
-  if (isUnknownRecord(value.arrayValue)) return findEntries(value.arrayValue).map(plainValueOf);
-  if (isUnknownRecord(value.kvlistValue)) {
-    return Object.fromEntries(
-      findEntries(value.kvlistValue)
-        .filter(isUnknownRecord)
-        .flatMap(({ key, value: entry }) =>
-          typeof key === "string" ? [[key, plainValueOf(entry)] as const] : [],
-        ),
-    );
-  }
-  if (value.intValue != null) return plainIntegerOf(value.intValue);
-
-  return value.stringValue ?? value.boolValue ?? value.doubleValue ?? null;
-}
-
-/** Plain JSON as an OTLP value again, so paths still reach into it. */
-function otlpValueOf(value: unknown): UnknownRecord {
-  if (Array.isArray(value)) return { arrayValue: { values: value.map(otlpValueOf) } };
-  if (isUnknownRecord(value)) {
-    const values = Object.entries(value).map(([key, entry]) => ({
-      key,
-      value: otlpValueOf(entry),
-    }));
-
-    return { kvlistValue: { values } };
-  }
-  if (typeof value === "string") return { stringValue: value };
-  if (typeof value === "boolean") return { boolValue: value };
-  if (typeof value !== "number") return {};
-
-  return Number.isSafeInteger(value) ? { intValue: value } : { doubleValue: value };
+/** The numbered turns to remove, with every role below the value read before anything goes. */
+function droppedTurnsIn(value: unknown, rules: ContentStripRules): (path: string) => boolean {
+  return indexedTurnMatcher({
+    attributes: rules.roles.size > 0 ? entriesBelow(value, "") : [],
+    roles: rules.roles,
+    stripToolCalls: rules.stripToolCalls,
+    isChatArrayKey: rules.isChatArrayKey,
+  });
 }
 
 /** Whether a text was a JSON conversation that a size limit cut, so its roles cannot be read. */
@@ -130,29 +104,83 @@ function isCutConversation(text: string): boolean {
   }
 }
 
-/** A conversation without its dropped roles; `removed` when they cannot be read. */
-type StrippedConversation = { kind: "kept"; value: UnknownRecord } | { kind: "removed" };
+/** Strips a conversation sent as JSON text; false when its roles cannot be read. */
+function keepsTextConversation({
+  value,
+  text,
+  rules,
+  tally,
+}: StripContext & { value: UnknownRecord; text: string }): boolean {
+  if (isCutConversation(text)) {
+    tally.droppedCount++;
 
-function strippedConversation(
-  value: UnknownRecord,
-  stripRoles: NonNullable<ContentStripRules["stripRoles"]>,
-  tally: StripTally,
-): StrippedConversation {
-  const { stringValue } = value;
-  if (typeof stringValue === "string" && isCutConversation(stringValue)) {
-    return { kind: "removed" };
+    return false;
   }
-  const structured = value.arrayValue ?? value.kvlistValue;
-  if (typeof stringValue !== "string" && !structured) return { kind: "kept", value };
-  const json = typeof stringValue === "string" ? stringValue : JSON.stringify(plainValueOf(value));
-  const result = stripRoles(json);
-  if (result.kind === "unchanged") return { kind: "kept", value };
-  tally.droppedCount += result.removed;
+  const result = rules.stripRoles?.(text);
+  if (result?.kind === "stripped") {
+    tally.droppedCount += result.removed;
+    value.stringValue = result.json;
+  }
 
-  return {
-    kind: "kept",
-    value: structured ? otlpValueOf(JSON.parse(result.json)) : { stringValue: result.json },
-  };
+  return true;
+}
+
+/** The list that holds a conversation's messages: the value itself, or its `value` entry. */
+function messageListOf(value: UnknownRecord): unknown {
+  if (value.arrayValue) return value.arrayValue;
+  const wrapped = findEntries(value.kvlistValue).find(
+    (entry) => isUnknownRecord(entry) && entry.key === "value",
+  );
+
+  return isUnknownRecord(wrapped) && isUnknownRecord(wrapped.value)
+    ? wrapped.value.arrayValue
+    : undefined;
+}
+
+function hasDroppedRole(message: unknown, roles: ReadonlySet<string>): boolean {
+  return (
+    isUnknownRecord(message) &&
+    findEntries(message.kvlistValue).some(
+      (entry) =>
+        isUnknownRecord(entry) &&
+        entry.key === "role" &&
+        isUnknownRecord(entry.value) &&
+        typeof entry.value.stringValue === "string" &&
+        roles.has(entry.value.stringValue),
+    )
+  );
+}
+
+/**
+ * Strips a conversation sent as a list, in place. Its roles are read first, as a custom rule may
+ * remove them, and its turns go last, so a rule still finds each one at the number it was sent.
+ */
+function stripListConversation({
+  value,
+  path,
+  root,
+  ...context
+}: WalkContext & { value: UnknownRecord; path: string; root: string }): void {
+  const { rules, tally } = context;
+  const list = messageListOf(value);
+  const dropped = new Set(
+    findEntries(list).filter((message) => hasDroppedRole(message, rules.roles)),
+  );
+  if (rules.stripToolCalls) dropToolCalls(findEntries(list), tally);
+  stripNested({ ...context, value, path, root });
+  if (!isUnknownRecord(list) || dropped.size === 0) return;
+  list.values = findEntries(list).filter((message) => !dropped.has(message));
+  tally.droppedCount += dropped.size;
+}
+
+function dropToolCalls(messages: readonly unknown[], tally: StripTally): void {
+  for (const message of messages) {
+    if (!isUnknownRecord(message) || !isUnknownRecord(message.kvlistValue)) continue;
+    const entries = findEntries(message.kvlistValue);
+    const kept = entries.filter((entry) => !isUnknownRecord(entry) || entry.key !== "tool_calls");
+    tally.droppedCount += entries.length - kept.length;
+    message.kvlistValue.values = kept;
+  }
 }
 
 /** Walks into a list or an object value, removing the entries whose dotted path is dropped. */
@@ -160,48 +188,35 @@ function stripNested({
   value,
   path,
   root,
-  rules,
-  tally,
-  keepsRoles,
-}: StripContext & { value: unknown; path: string; root?: string | undefined }) {
+  ...context
+}: WalkContext & { value: unknown; path: string; root?: string | undefined }): void {
   if (!isUnknownRecord(value)) return;
   if (isUnknownRecord(value.kvlistValue)) {
     const attributes = findEntries(value.kvlistValue);
-    value.kvlistValue.values = stripKeyValues({ attributes, rules, tally, keepsRoles, path, root });
+    value.kvlistValue.values = stripKeyValues({ ...context, attributes, path, root });
   }
   for (const [index, item] of findEntries(value.arrayValue).entries()) {
-    const own = path ? `${path}.${index}` : String(index);
-    stripNested({ value: item, path: own, root, rules, tally, keepsRoles });
+    stripNested({ ...context, value: item, path: pathOf({ path, key: String(index) }), root });
   }
 }
 
-/**
- * Strips what an attribute's value holds, in place; false when all of it has to go. In a
- * conversation the roles are read before a rule may remove them.
- */
+/** Strips what an attribute's value holds, in place; false when all of it has to go. */
 function keepsAfterStrip({
-  attribute,
+  value,
   path,
   root,
-  rules,
-  tally,
-  keepsRoles,
-}: StripContext & { attribute: UnknownRecord; path: string; root: string }): boolean {
-  const nested = { path, root, rules, tally, keepsRoles };
-  if (!rules.stripRoles || !rules.isChatArrayKey(path) || !isUnknownRecord(attribute.value)) {
-    stripNested({ ...nested, value: attribute.value });
+  ...context
+}: WalkContext & { value: unknown; path: string; root: string }): boolean {
+  const { rules, tally } = context;
+  if (!isUnknownRecord(value) || !rules.stripRoles || !rules.isChatArrayKey(path)) {
+    stripNested({ ...context, value, path, root });
 
     return true;
   }
-  stripNested({ ...nested, value: attribute.value, keepsRoles: true });
-  const kept = strippedConversation(attribute.value, rules.stripRoles, tally);
-  if (kept.kind === "removed") {
-    tally.droppedCount++;
-
-    return false;
+  if (typeof value.stringValue === "string") {
+    return keepsTextConversation({ value, text: value.stringValue, rules, tally });
   }
-  attribute.value = kept.value;
-  stripNested({ ...nested, value: kept.value });
+  stripListConversation({ ...context, value, path, root });
 
   return true;
 }
@@ -211,31 +226,21 @@ function keepsAfterStrip({
  * Lists and objects are walked in place, each entry under the dotted path it is stored as.
  * `root` is the attribute they belong to, the only name a marker may repeat.
  */
-export function stripKeyValues({
+function stripKeyValues({
   attributes,
-  rules,
-  tally,
-  keepsRoles,
-  path = "",
+  path,
   root,
-}: StripContext & {
+  ...context
+}: WalkContext & {
   attributes: readonly unknown[];
-  path?: string;
+  path: string;
   root?: string | undefined;
 }): unknown[] {
-  const isInDroppedTurn = indexedTurnMatcher({
-    attributes: attributes
-      .filter(isUnknownRecord)
-      .map(({ key, value }) => ({ key: pathOf({ path, key }), value })),
-    roles: rules.roles,
-    stripToolCalls: rules.stripToolCalls,
-    isChatArrayKey: rules.isChatArrayKey,
-  });
+  const { rules, tally, isInDroppedTurn } = context;
 
   return attributes.filter((attribute) => {
     if (!isUnknownRecord(attribute) || typeof attribute.key !== "string") return true;
     const own = pathOf({ path, key: attribute.key });
-    if (keepsRoles && attribute.key === "role") return true;
     const reason = isInDroppedTurn(own) ? "category" : dropReasonOf(own, rules);
     if (reason !== "none") {
       tally.droppedCount++;
@@ -244,7 +249,7 @@ export function stripKeyValues({
       return false;
     }
 
-    return keepsAfterStrip({ attribute, path: own, root: root ?? own, rules, tally, keepsRoles });
+    return keepsAfterStrip({ ...context, value: attribute.value, path: own, root: root ?? own });
   });
 }
 
@@ -256,10 +261,13 @@ export function stripAttributesOf({
   field = "attributes",
 }: StripContext & { owner: unknown; field?: string }): void {
   if (!isUnknownRecord(owner) || !Array.isArray(owner[field])) return;
-  owner[field] = stripKeyValues({ attributes: owner[field], rules, tally });
+  const attributes: unknown[] = owner[field];
+  const isInDroppedTurn = droppedTurnsIn({ kvlistValue: { values: attributes } }, rules);
+  owner[field] = stripKeyValues({ attributes, path: "", rules, tally, isInDroppedTurn });
 }
 
 /** Strips an OTLP value that is itself an object, such as a structured log body. */
 export function stripBodyValue({ body, rules, tally }: StripContext & { body: unknown }): void {
-  stripNested({ value: body, path: "", rules, tally });
+  const isInDroppedTurn = droppedTurnsIn(body, rules);
+  stripNested({ value: body, path: "", rules, tally, isInDroppedTurn });
 }

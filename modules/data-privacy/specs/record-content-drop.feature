@@ -72,6 +72,13 @@ Feature: Dropping content from log records and metrics
     And no role is left on the other turns
 
   @unit
+  Scenario: A custom rule finds a turn at the number it was sent with
+    Given a project that drops system prompts and the first message's content by a custom rule
+    When a record carries a conversation whose first turn is a system prompt
+    Then the system turn is gone
+    And the turn after it keeps its content
+
+  @unit
   Scenario: An application's own log line keeps its text
     Given a project that drops every content category
     When a service that is not a coding agent sends a log line
