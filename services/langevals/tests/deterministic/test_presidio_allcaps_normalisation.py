@@ -634,6 +634,22 @@ def test_whole_surnames_give_one_result_per_name(content: str, name: str, whole:
 
 
 # @scenario "A surname before a comma and a forename is one person"
+@pytest.mark.parametrize(
+    "content, names, found",
+    [
+        ("BAKKER, Wim", ("BAKKER", "Wim"), ["BAKKER, Wim"]),
+        ("Bakker, Wim", ("Bakker", "Wim"), ["Bakker", "Wim"]),
+        ("TYRA, WIM", ("TYRA", "WIM"), ["TYRA", "WIM"]),
+    ],
+)
+def test_a_surname_found_alone_in_capitals_joins_its_forename(
+    content: str, names: tuple[str, ...], found: list[str]
+):
+    results = [result_at(content=content, name=name) for name in names]
+
+    assert [name for _, name in names_in(content=content, results=results)] == found
+
+# @scenario "A surname before a comma and a forename is one person"
 def test_the_kinds_named_give_way_inside_the_person():
     content = "VAN DER KWAST, Gerben in KWAST"
     results = [

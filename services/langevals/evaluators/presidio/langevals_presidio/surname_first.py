@@ -229,6 +229,12 @@ def _whole_names(*, content: str, persons: list[Any]) -> list[tuple[int, int]]:
     view = _read_escaped_line_breaks(content)
     known = {(person.start, person.end) for person in persons}
     by_start = sorted(persons, key=lambda person: person.start)
+    # One word in capitals is a surname before a comma only where a person was found there.
+    alone = {
+        person.end: person.start
+        for person in persons
+        if _ALL_CAPITALS.match(_shape_of(view[person.start : person.end]))
+    }
     added = []
     following = reached = 0
     for person in by_start:
@@ -236,6 +242,10 @@ def _whole_names(*, content: str, persons: list[Any]) -> list[tuple[int, int]]:
         if comma is None:
             continue
         start = _surname_start(text=view, comma=comma, end=person.end)
+        if start is None and not _ALL_CAPITALS.match(
+            _shape_of(view[comma + 1 : person.end].strip())
+        ):
+            start = alone.get(comma)
         if start is None or start >= person.start:
             continue
         while following < len(by_start) and by_start[following].start <= start:
