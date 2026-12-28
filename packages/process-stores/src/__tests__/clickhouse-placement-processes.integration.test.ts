@@ -11,11 +11,11 @@ import { parseProcessConfig } from "@langwatch/config";
 import { createLogger } from "@langwatch/observability";
 import {
   PrismaConfigService,
-  type PrismaClient,
   PrismaConnectionService,
   PrismaTenancyGuardService,
   skipTenantCheck,
 } from "@langwatch/prisma-client";
+import type { PrismaClient } from "@langwatch/prisma-client/generated";
 import { SecretsChain, SecretsResolver } from "@langwatch/secrets";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
