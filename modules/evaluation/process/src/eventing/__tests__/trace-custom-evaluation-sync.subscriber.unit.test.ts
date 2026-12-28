@@ -440,6 +440,33 @@ describe("traceCustomEvaluationSync subscriber", () => {
     });
   });
 
+  describe("when a span reports one evaluation twice", () => {
+    /** @scenario "Reports of one evaluation in one request or span keep the order they were sent in" */
+    it("times the second report after the first, and alike on every delivery", async () => {
+      const handler = createCustomEvaluationSyncHandler(deps);
+      const span = makeOtlpSpan([
+        { evaluation_id: "eval-1", name: "toxicity", passed: false },
+        { evaluation_id: "eval-2", name: "relevance", passed: true },
+        { evaluation_id: "eval-1", name: "toxicity", passed: true },
+      ]);
+      const event = createSpanReceivedEvent(span);
+
+      await handler(event, createContext(createFoldState()));
+      await handler(event, createContext(createFoldState()));
+
+      const delivery = [
+        ["eval-1", false, event.occurredAt],
+        ["eval-2", true, event.occurredAt],
+        ["eval-1", true, event.occurredAt + 1],
+      ];
+      expect(
+        vi
+          .mocked(deps.reportEvaluation)
+          .mock.calls.map(([report]) => [report.evaluationId, report.passed, report.occurredAt]),
+      ).toEqual([...delivery, ...delivery]);
+    });
+  });
+
   describe("when event is too old", () => {
     it("skips processing", async () => {
       const handler = createCustomEvaluationSyncHandler(deps);

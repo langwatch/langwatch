@@ -122,6 +122,8 @@ const NON_CODE_LITERALS = new Set([
   // A kill switch target outcome code (KillSwitchPlatformError): recorded on the stop,
   // never raised.
   "source_not_configured",
+  // A verdict cause (evaluator-failure.ts) a guardrail answers in its body, never raised.
+  "evaluator_timeout",
 ]);
 
 /**

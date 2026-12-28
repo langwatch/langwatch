@@ -30,16 +30,25 @@ export const PII_REDACTION_USAGE_FIGURES = [
 
 export type PiiRedactionUsageFigures = Record<(typeof PII_REDACTION_USAGE_FIGURES)[number], number>;
 
+/** What the day's unpriced calls would be billed for, and what they cost LangWatch. */
+const PII_FREE_CALL_FIGURES = ["freeCharacters", "freeCostNanoUsd"] as const;
+
+export type PiiFreeCallFigures = Record<(typeof PII_FREE_CALL_FIGURES)[number], number>;
+
+/** Everything one tally row sums. */
+export type PiiRedactionTallyFigures = PiiRedactionUsageFigures & PiiFreeCallFigures;
+
 /** Two rows' figures added, the first row's keys kept. */
-export function addedUsage<Row extends PiiRedactionUsageFigures>({
+export function addedUsage<Row extends PiiRedactionTallyFigures>({
   row,
   more,
 }: {
   row: Row;
-  more: PiiRedactionUsageFigures;
+  more: PiiRedactionTallyFigures;
 }): Row {
   const sum = { ...row };
   for (const figure of PII_REDACTION_USAGE_FIGURES) sum[figure] = row[figure] + more[figure];
+  for (const figure of PII_FREE_CALL_FIGURES) sum[figure] = row[figure] + more[figure];
   return sum;
 }
 

@@ -150,6 +150,54 @@ Feature: LangWatch Models Playground
       When a run is refused for too many requests
       Then the answer shows that refusal's title and what to do
 
+  Rule: A run answers to the same budgets and request limit as an API call
+
+    A run spends the organisation's money as an API call does, so it is refused before the model
+    runs where an API call would be: a spent blocking budget on the project, its team or its
+    organisation, and the organisation's LangWatch models request limit. Why: ADR-276 decision 8.
+
+    @unit
+    Scenario: A spent blocking budget on the project, team or organisation refuses the run
+      Given a blocking budget on the project, its team or its organisation is spent
+      When the member runs a model
+      Then the run is refused "budget_exceeded" with 402 before the models door is called
+      And nothing is charged
+      And the refusal names the budget's id, scope and window, as the API's does
+
+    @integration
+    Scenario: The page names the spent budget
+      Given the project's monthly blocking budget is spent
+      When the member runs a model
+      Then the answer reads "This project's monthly AI spending limit is reached"
+      And it says an admin can raise it in AI Gateway budgets
+
+    @unit
+    Scenario: A budget that does not bind the run never refuses it
+      Given a spent budget that only warns, a spent per-end-user budget, or a spent budget on one provider
+      When the member runs a model
+      Then the run reaches the models door, as an API call would
+
+    @unit
+    Scenario: A budget check that cannot run does not stop the run
+      Given the budget check fails
+      When the member runs a model
+      Then the run reaches the models door, as an API call would
+
+    @unit
+    Scenario: An organisation over its LangWatch models request limit is refused like an API call
+      Given the organisation's LangWatch models limit is 2 requests per minute
+      And the organisation made 2 runs this minute
+      When the member runs a model
+      Then the run is refused "rate_limited" with 429 before the models door is called
+      And the message names the organisation's limit
+      And another organisation's run in the same minute goes through
+
+    @unit
+    Scenario: A request limit of 0 turns the limit off for runs too
+      Given the organisation's LangWatch models limit is 0
+      When the member makes 5 runs in a minute
+      Then all 5 reach the models door
+
   Rule: Only who may spend can run, and only where it is switched on
 
     @integration

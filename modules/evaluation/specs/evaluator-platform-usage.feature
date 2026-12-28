@@ -60,3 +60,10 @@ Feature: Evaluation counts evaluator usage across the platform for a staff inves
     Then the statement asks to aggregate in the order of its sort key, with a 25 second cap
     And a statement that reached its cap is not run again
     And no attempt starts after 90 seconds, so the read ends well inside 120 seconds
+
+  @integration
+  Scenario: Evaluation answers when each project's newest run in a range was scheduled
+    Given projects with runs inside and before the range, and one with none
+    When evaluation finds the projects' last evaluations
+    Then each project with a run in the range carries its newest one's time
+    And the project with none is left out

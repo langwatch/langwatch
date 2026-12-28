@@ -1,5 +1,7 @@
 import {
+  capDefaultMessage,
   isSlackWebhookUrl,
+  truncateAtCodePoint,
   type AlertType,
   type SlackPayload,
 } from "@langwatch/automation-contract";
@@ -10,10 +12,6 @@ import type { TraceRecord } from "@langwatch/trace-contract";
 import { z } from "zod";
 
 import { tracePath } from "../../rules/automation-platform-url.rules.ts";
-import {
-  capDefaultMessage,
-  truncateAtCodePoint,
-} from "../../rules/trigger-default-message.rules.ts";
 
 interface LinkedTrace {
   traceId?: string;

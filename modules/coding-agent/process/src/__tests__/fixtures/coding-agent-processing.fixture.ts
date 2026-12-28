@@ -176,6 +176,9 @@ export class TestModelProviderService implements ModelProviderApi {
   }> {
     return Promise.resolve({ parameters: {}, headers: {} });
   }
+  assertEvaluatorModelEnabled(): Promise<void> {
+    return Promise.resolve();
+  }
   prepareEvaluatorModelEnv(): Promise<{
     env: Record<string, string>;
     headers: Record<string, string>;
@@ -419,5 +422,6 @@ export function buildTestCodingAgentProcessingPipeline(
     github,
     installationBackfill,
     receivedFacts,
+    erasedTraces: { findErasedTraceIds: async () => [] },
   }).build();
 }

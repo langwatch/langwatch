@@ -4,7 +4,10 @@
  * a domain refusal becomes, and the wire body — not what the domain decides.
  * Spec: specs/projects/projects-management-door.feature
  */
-import type { DataPrivacyPiiRedactionLevel } from "@langwatch/data-privacy-contract";
+import {
+  type DataPrivacyPiiRedactionLevel,
+  PiiFinancingAcceptanceRequiredError,
+} from "@langwatch/data-privacy-contract";
 import {
   DestinationTeamNotFoundError,
   PersonalProjectProtectedError,
@@ -348,6 +351,34 @@ describe("the projects REST family", () => {
         projectId: "project_1",
         level: "STRICT",
       });
+    });
+
+    /** @scenario "A PII redaction level that is refused leaves the whole project as it was" */
+    it("writes neither the name nor a level data privacy refuses", async () => {
+      const updateInOrganization = vi.fn(async () => project());
+      const setPiiRedactionLevel = vi.fn(async () => undefined);
+      const { send } = mountProjectRest({
+        app: {
+          findWithTeam: vi.fn(async () => projectWithTeam()),
+          assertPiiRedactionLevelSettable: vi.fn(async () => {
+            throw new PiiFinancingAcceptanceRequiredError();
+          }),
+          updateInOrganization,
+          setPiiRedactionLevel,
+        },
+      });
+
+      const response = await send("/api/projects/project_1", {
+        method: "PATCH",
+        body: { name: "Renamed", piiRedactionLevel: "STRICT" },
+      });
+
+      expect(response.status).toBe(409);
+      await expect(response.json()).resolves.toMatchObject({
+        code: "pii_financing_acceptance_required",
+      });
+      expect(updateInOrganization).not.toHaveBeenCalled();
+      expect(setPiiRedactionLevel).not.toHaveBeenCalled();
     });
 
     /** @scenario "A PATCH without a PII redaction level leaves it alone" */

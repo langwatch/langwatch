@@ -4,6 +4,10 @@ import type {
   HttpAgentTestInput,
   HttpProxyResult,
 } from "@langwatch/agent-contract";
+import type {
+  StoredErrorLeftoversPage,
+  StoredErrorLeftoversQuery,
+} from "@langwatch/evaluation-contract/stored-error-leftovers";
 import { moduleApi } from "@langwatch/module";
 import type { UserFullProfile, UserProfilesInput } from "@langwatch/user-contract";
 import type { z } from "zod";
@@ -494,6 +498,8 @@ export interface ScenarioApi {
   countUsage(input: { projectIds: readonly string[]; since?: number }): Promise<ScenarioUsageCount>;
   /** Runs started in `[since, until)` per project of one organization; counts only. */
   findRunCountsByProject(input: SimulationRunCountsInput): Promise<SimulationProjectRunCount[]>;
+  /** Projects whose stored error texts still hold a key, with counts and why each row is kept. */
+  listStoredErrorLeftovers(input: StoredErrorLeftoversQuery): Promise<StoredErrorLeftoversPage>;
 }
 
 export const ScenarioApi = moduleApi<ScenarioApi>()("scenario");

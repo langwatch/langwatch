@@ -4,6 +4,7 @@ import {
   EVALUATION_LIFECYCLE_COMPLETED_EVENT_TYPE,
   EVALUATION_LIFECYCLE_EVENT_VERSION,
   EVALUATION_MONITOR_ERROR_RATE_EXCEEDED_EVENT_TYPE,
+  EVALUATION_MONITOR_QUERY_REFUSED_EVENT_TYPE,
   EVALUATION_ONLINE_EVALUATION_CAPPED_EVENT_TYPE,
   EVALUATION_ONLINE_EVALUATION_RESUMED_EVENT_TYPE,
   EVALUATION_RAN_EVENT_TYPE,
@@ -11,6 +12,7 @@ import {
   EVALUATION_TRACE_ROWS_ERASED_EVENT_TYPE,
   evaluationLifecycleCompletedEventDataSchema,
   evaluationMonitorErrorRateExceededEventDataSchema,
+  evaluationMonitorQueryRefusedEventDataSchema,
   evaluationOnlineEvaluationCappedEventDataSchema,
   evaluationOnlineEvaluationResumedEventDataSchema,
   evaluationRanEventDataSchema,
@@ -69,6 +71,24 @@ export const evaluationMonitorErrorRateExceededEventSchema = z.object({
 });
 export type EvaluationMonitorErrorRateExceededEvent = z.infer<
   typeof evaluationMonitorErrorRateExceededEventSchema
+>;
+
+export const RECORD_MONITOR_QUERY_REFUSED_COMMAND_TYPE =
+  "lw.evaluation.record_monitor_query_refused" as const;
+export const recordMonitorQueryRefusedCommandDataSchema =
+  evaluationMonitorQueryRefusedEventDataSchema;
+export type RecordMonitorQueryRefusedCommandData = z.infer<
+  typeof recordMonitorQueryRefusedCommandDataSchema
+>;
+
+export const evaluationMonitorQueryRefusedEventSchema = z.object({
+  ...EventSchema.shape,
+  type: z.literal(EVALUATION_MONITOR_QUERY_REFUSED_EVENT_TYPE),
+  version: z.literal(EVALUATION_LIFECYCLE_EVENT_VERSION),
+  data: evaluationMonitorQueryRefusedEventDataSchema,
+});
+export type EvaluationMonitorQueryRefusedEvent = z.infer<
+  typeof evaluationMonitorQueryRefusedEventSchema
 >;
 
 export const RECORD_ONLINE_EVALUATION_CAPPED_COMMAND_TYPE =
@@ -171,6 +191,7 @@ export type EvaluationLifecycleEvent =
   | EvaluationRanEvent
   | EvaluationLifecycleCompletedEvent
   | EvaluationMonitorErrorRateExceededEvent
+  | EvaluationMonitorQueryRefusedEvent
   | EvaluationOnlineEvaluationCappedEvent
   | EvaluationOnlineEvaluationResumedEvent
   | EvaluationTraceRowsErasedEvent

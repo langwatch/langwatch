@@ -8,9 +8,10 @@ import {
   DATA_RETENTION_TRACE_ROWS_ERASE_FAILED_EVENT_TYPE,
   DATA_RETENTION_TRACE_ROWS_ERASED_EVENT_TYPE,
 } from "@langwatch/data-retention-contract";
-import { MemoryEventing } from "@langwatch/eventing/testing";
+import { MemoryEventing, peerSubscriberOf } from "@langwatch/eventing/testing";
 import {
   TRACE_ERASURE_CHUNK_ATTEMPTS,
+  TRACE_ERASURE_OWNER_DELAY_MS,
   type TraceErasureTracesMarkedEventData,
 } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
@@ -174,6 +175,17 @@ describe("DataRetentionTraceErasureService", () => {
           },
         },
       ]);
+    });
+  });
+
+  describe("when trace's marked chunk is scheduled", () => {
+    /** @scenario The erasure starts only once every process knows of it */
+    it("runs 60 seconds later, when every process knows of the mark", async () => {
+      const pipeline = buildDataRetentionFactsPipeline({ eraseMarkedTraces: async () => {} });
+
+      expect(peerSubscriberOf({ pipeline, name: "eraseTraceRows" }).options?.delay).toBe(
+        TRACE_ERASURE_OWNER_DELAY_MS,
+      );
     });
   });
 });

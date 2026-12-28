@@ -205,6 +205,13 @@ Feature: A batch-level online evaluation judges each closed window of its schedu
     And the next tick does not run it again
 
   @unit
+  Scenario: The log of a failed window does not hold the member's statement
+    Given ClickHouse refuses the statement and quotes it in its answer
+    When the window runs
+    Then the log line names ClickHouse's error type
+    And the statement is nowhere in the line
+
+  @unit
   Scenario: A window that fails after it began sending keeps what it matched and sent
     Given the window counted 3,000 matching traces and sent its first page of 1,000
     When the next keys pass fails
@@ -274,6 +281,19 @@ Feature: A batch-level online evaluation judges each closed window of its schedu
     Then the evaluation's statement is read again for that item inside its window
     And the inputs are the variables that read selects, in full
     And over conversations the read is bound to the item's conversation
+
+  @unit
+  Scenario: A saved batch evaluation keeps running in a project that restricts tool calls
+    Given a batch evaluation whose query selects tool calls, in a project that restricts them
+    When a window is due
+    Then its items are sent, as they are without the restriction
+
+  @unit
+  Scenario: Only a background job reads a batch item's tool calls again under a tools restriction
+    Given a batch item whose query selects tool calls, in a project that restricts them
+    When an automation's dataset row reads its inputs
+    Then the inputs are read again in full
+    And when a person opens the item, the preview is answered instead
 
   @integration
   Scenario: A window's items store previews and read their full inputs back over ClickHouse

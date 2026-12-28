@@ -15,6 +15,7 @@ import { preparedLog } from "./log-request-collection.fixture.ts";
 function collect(options: {
   accepted: PreparedCanonicalLogRecord[];
   recordFails?: boolean;
+  preparationFails?: boolean;
   contributionFails?: boolean;
   truncated?: boolean;
   outputDeclared?: boolean;
@@ -23,11 +24,15 @@ function collect(options: {
   const recorded: CanonicalLogRecord[][] = [];
   const contributed: LogTraceContribution[][] = [];
   const logs = createApiFixture<LogApi>({
-    prepareCanonicalLogRecords: async () => ({
-      accepted: options.accepted,
-      rejectedLogRecords: 1,
-      errors: ["log record 2: missing body"],
-    }),
+    prepareCanonicalLogRecords: async () => {
+      if (options.preparationFails) throw new Error("privacy-policy.internal refused");
+
+      return {
+        accepted: options.accepted,
+        rejectedLogRecords: 1,
+        errors: ["log record 2: missing body"],
+      };
+    },
   });
   const traces = createApiFixture<TraceApi>({
     canonicalizeLogRecord: () => ({
@@ -207,6 +212,23 @@ describe("LogRequestCollectionService", () => {
 
       await result;
       expect(contributed[0]?.[0]?.liftedAttributes).not.toHaveProperty("langwatch.origin");
+    });
+  });
+
+  describe("when the records cannot be prepared", () => {
+    /** @scenario "A log request whose drop rules cannot be read is refused whole" */
+    it("answers unavailable without naming the cause, and stores nothing", async () => {
+      const { result, recorded, contributed } = collect({
+        accepted: [preparedLog({})],
+        preparationFails: true,
+      });
+
+      await expect(result).resolves.toEqual({
+        outcome: "unavailable",
+        errorMessage: "failed to prepare log records",
+      });
+      expect(recorded).toEqual([]);
+      expect(contributed).toEqual([]);
     });
   });
 

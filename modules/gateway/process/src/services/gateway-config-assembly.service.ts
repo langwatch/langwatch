@@ -12,7 +12,8 @@ import type {
 } from "@langwatch/gateway-contract";
 import {
   apiKeyHeaderValue,
-  llmModels,
+  bareModelIdOf,
+  getModelsForProvider,
   toLegacyCompatibleCustomModels,
 } from "@langwatch/model-provider-contract";
 import { createLogger } from "@langwatch/observability";
@@ -46,29 +47,33 @@ const API_KEY_ONLY_FIELDS: Record<string, string> = {
   cloudflare: "CLOUDFLARE_API_KEY",
 };
 
-const HOSTED_CATALOG_PREFIXES: Record<string, string> = {
-  openai: "openai",
-  anthropic: "anthropic",
-  gemini: "gemini",
-  deepseek: "deepseek",
-  doubleword: "doubleword",
-  xai: "xai",
-  mistral: "mistralai",
-  voyage: "voyageai",
-};
+/** Providers whose catalogue models a key serves undeclared; the contract maps their vendors. */
+const HOSTED_CATALOG_PROVIDERS = [
+  "openai",
+  "anthropic",
+  "gemini",
+  "deepseek",
+  "doubleword",
+  "xai",
+  "mistral",
+  "voyage",
+] as const;
 
 const hostedCatalogByProvider = buildHostedCatalog();
 
 function buildHostedCatalog(): Record<string, string[]> {
-  const out: Record<string, string[]> = {};
-  for (const [providerKey, prefix] of Object.entries(HOSTED_CATALOG_PREFIXES)) {
-    const marker = `${prefix}/`;
-    out[providerKey] = Object.keys(llmModels.models)
-      .filter((id) => id.startsWith(marker))
-      .map((id) => id.slice(marker.length))
-      .filter((id) => id.length > 0);
-  }
-  return out;
+  return Object.fromEntries(
+    HOSTED_CATALOG_PROVIDERS.map((provider) => [
+      provider,
+      [
+        ...new Set(
+          getModelsForProvider(provider)
+            .map((model) => bareModelIdOf(model.id))
+            .filter((id) => id.length > 0),
+        ),
+      ],
+    ]),
+  );
 }
 
 export class GatewayConfigAssemblyService implements GatewayConfigAssembly {

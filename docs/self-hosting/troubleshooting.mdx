@@ -146,7 +146,7 @@ The subchart auto-tunes internal memory limits based on this value.
 ### Evaluations service OOM kills
 
 The evaluations service runs a pool of workers, and each worker that serves a
-local-model evaluator (PII detection, language detection) loads its own copy of
+local-model evaluator (PII detection) loads its own copy of
 that model, around 2.1Gi per worker. Its memory is therefore set by how many
 workers it runs, and the chart sizes the pool from `langevals.resources`: ask
 for less CPU and you get a smaller pool and a smaller footprint.
@@ -330,7 +330,7 @@ LangWatch includes Skynet, an internal event debugging tool that lets you inspec
 
 ### How much disk space does ClickHouse need?
 
-Roughly 1 KB per span (compressed). See [Sizing & Scaling](/self-hosting/configuration/sizing-and-scaling#storage-sizing) for detailed estimates.
+Roughly 2 to 5 KB per span (compressed), more with long texts. See [Storage Sizing](/self-hosting/configuration/storage-sizing) for detailed estimates.
 
 ### Can I use an existing PostgreSQL, Redis?
 

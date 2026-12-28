@@ -40,24 +40,29 @@ function QueuedBubble({ message }: { message: LangyQueuedMessage }) {
         <Text textStyle="2xs" color="fg.subtle" fontWeight="medium" marginRight={1}>
           Queued
         </Text>
-        <IconButton
-          aria-label="Edit queued message"
-          size="2xs"
-          variant="ghost"
-          color="fg.muted"
-          onClick={() => editQueued(message.id)}
-        >
-          <Pencil size={12} />
-        </IconButton>
-        <IconButton
-          aria-label="Remove queued message"
-          size="2xs"
-          variant="ghost"
-          color="fg.muted"
-          onClick={() => removeQueued(message.id)}
-        >
-          <X size={13} />
-        </IconButton>
+        {/* A click is an answer Langy already has, so there is nothing to edit or take back. */}
+        {message.selection ? null : (
+          <>
+            <IconButton
+              aria-label="Edit queued message"
+              size="2xs"
+              variant="ghost"
+              color="fg.muted"
+              onClick={() => editQueued(message.id)}
+            >
+              <Pencil size={12} />
+            </IconButton>
+            <IconButton
+              aria-label="Remove queued message"
+              size="2xs"
+              variant="ghost"
+              color="fg.muted"
+              onClick={() => removeQueued(message.id)}
+            >
+              <X size={13} />
+            </IconButton>
+          </>
+        )}
       </HStack>
       {message.images.length > 0 ? (
         <HStack gap={2} flexWrap="wrap" justify="flex-end">
@@ -91,6 +96,14 @@ function QueuedBubble({ message }: { message: LangyQueuedMessage }) {
   );
 }
 
+/** A click was recorded as it was made, so it is never called unsent. */
+function unsentNotice(queued: readonly LangyQueuedMessage[]): string {
+  if (queued.some((message) => message.selection)) {
+    return "The last turn didn't finish. Your answer is saved, so tell Langy if you changed your mind.";
+  }
+  return `The last turn didn't finish, so ${queued.length === 1 ? "this wasn't" : "these weren't"} sent.`;
+}
+
 /**
  * The messages sent while Langy works, at the end of the thread until the turn ends. After a
  * failed or stopped turn they wait for Send now. Spec: specs/langy-queue-while-busy.feature
@@ -120,8 +133,7 @@ export function LangyQueuedMessages({
       {paused ? (
         <HStack alignSelf="flex-end" gap={2}>
           <Text textStyle="xs" color="fg.muted">
-            The last turn didn't finish, so {queued.length === 1 ? "this wasn't" : "these weren't"}{" "}
-            sent.
+            {unsentNotice(queued)}
           </Text>
           <Button size="xs" colorPalette="orange" disabled={!canSendNow} onClick={onSendNow}>
             Send now

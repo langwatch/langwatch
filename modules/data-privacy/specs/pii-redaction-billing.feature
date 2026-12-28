@@ -219,7 +219,8 @@ Feature: A PII redaction model call is priced per character, written to the spen
     release that routed Strict organizations to the model without asking) is never billed: the
     month starts at the latest of its first day, the growth seat's start, the price line's creation
     (ADR-174 decision 26, never for a connected contract) and the acceptance, and counts nothing
-    without one. A month the acceptance
+    without one. A charge for checks LangWatch staff set counts as one from its own date, and as
+    none once taken away (pii-checks-monthly-maximum.feature). A month the acceptance
     narrows never reports below what it already sent, so no PII redaction delta goes negative.
 
     @unit
@@ -228,6 +229,14 @@ Feature: A PII redaction model call is priced per character, written to the spen
       And PII redaction spend recorded before and after that moment
       When the month is reported
       Then the meter's total counts only the spend from the moment of acceptance on
+
+    @unit
+    Scenario: Checks are billed from the first of the two acceptances
+      Given an organization whose admin accepted the price for checks alone on the 4th
+      And accepted the price for the whole organization on the 10th, or never
+      When its usage month is reported
+      Then the meter counts priced spend from the 4th
+      And its traces add nothing before the 10th, as they are not priced until then
 
     @unit
     Scenario: The PII redaction month starts at the later of its price line and the acceptance

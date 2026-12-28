@@ -49,9 +49,31 @@ Feature: An online evaluation's LLM judge runs in TypeScript
   Scenario: The judge reads the prompt as instructions and the mapped trace data as content
     Given an LLM judge whose prompt names {{output}}
     When it judges a trace with an input and an output
-    Then the system turn is the evaluator's own prompt, with {{output}} unfilled
+    Then the system turn holds the evaluator's own prompt, with "the output below" in place of {{output}}
     And the user turn carries the input section and the task with {{output}} filled
     And the output is sent once, inside the task, not again as its own section
+
+  # A model that reads "{{output}}" in its instructions can judge those letters as the content. The
+  # pointer is the same on every run, so the system turn stays a prefix a provider can cache.
+  @unit
+  Scenario: The system turn holds no unfilled placeholder
+    Given a pass/fail, a score and a category judge whose prompts name the input, the output and a variable of their own
+    When each judges two traces
+    Then the system turn says the user turn holds the instructions with the content filled in
+    And it points at each name in the user turn and holds none in braces
+    And the system turn is the same for both traces
+
+  @unit
+  Scenario: A judge that names no placeholder keeps its system turn
+    Given an LLM judge whose prompt names no placeholder
+    When it judges a trace
+    Then the system turn holds the prompt word for word
+
+  @unit
+  Scenario: A system message reads a content field the run does not carry as empty
+    Given a judge written as messages whose system message names {{input}}
+    When it judges a trace with only an output that itself holds the text "{{input}}"
+    Then the system turn holds no {{input}}, and the output is sent as it is
 
   @unit
   Scenario: The judge's schema and deadline survive the model provider's call
@@ -68,6 +90,14 @@ Feature: An online evaluation's LLM judge runs in TypeScript
     When a pass/fail, a score and a category judge each run
     Then each judgeStructured request asks for a deterministic verdict
     And the model provider's own suite proves that runs at temperature 0 only where the model accepts one
+
+  # With the pass/fail wording, long content scored about 0.2 higher here than in langevals.
+  @unit
+  Scenario: A score judge asks in the words langevals asks in
+    Given a score judge with the range 1 to 5
+    When it judges a trace
+    Then the system turn and the verdict tool's fields use langevals llm_score's wording, so a judge moved off langevals keeps its scores
+    And the system turn and the task name the range
 
   @unit
   Scenario: A category judge lists its categories and may only answer one of them
@@ -90,6 +120,13 @@ Feature: An online evaluation's LLM judge runs in TypeScript
     When the LLM judge runs
     Then the run records an error saying the judge returned no verdict
     And the error names the label field and the categories it had to pick from, never the judged content
+
+  @unit
+  Scenario: A paid judge call without a valid verdict records its cost on the error
+    Given a judge whose model answers at a cost, without a valid verdict
+    When the LLM judge runs
+    Then the run records an error that carries the call's cost
+    And a call that cost nothing records zero, and a call the provider refused records none
 
   @unit
   Scenario: A judge written as messages sends them in order with the variables filled
@@ -152,6 +189,34 @@ Feature: An online evaluation's LLM judge runs in TypeScript
     Then the run is skipped saying the prompt leaves no room, and no model is called
 
   @unit
+  Scenario: A prompt variable never takes the room of the content
+    Given a judge whose prompt names a variable and content that together are over its max tokens
+    When it runs
+    Then the content keeps the room it needs, or half when it needs more
+    And a variable the prompt names twice counts twice
+    And variables that fit beside a long output are filled in while the output is cut
+    And a variable is left out, and named in the details, only when no useful part of it fits
+
+  @unit
+  Scenario: A prompt variable a little too large is cut keeping both ends
+    Given a judge with an output and a policy that are together over its max tokens
+    When the policy does not fit in the room the output leaves
+    Then the judge reads the output whole and the policy cut keeping its opening and its ending
+    And the run's details name the variable that was cut
+
+  @unit
+  Scenario: A name and the text that fills it are not both counted
+    Given a judge whose prompt names {{answer}} 80 times
+    When the prompt filled with a short answer fits its max tokens
+    Then the judge is asked with every {{answer}} filled
+
+  @unit
+  Scenario: A run with only variables too large to cut is skipped
+    Given a judge whose prompt leaves room for no useful part of its only variable
+    When it runs with no input, output or contexts
+    Then the run is skipped saying the max tokens leave no room, and no model is called
+
+  @unit
   Scenario: Max tokens of 0 reads as the default budget
     Given a judge whose max tokens is 0
     When it judges a short trace
@@ -196,6 +261,8 @@ Feature: An online evaluation's LLM judge runs in TypeScript
     Given a judge written as messages whose system message reads {{policy}}
     When it judges a trace whose policy and output together pass its max tokens
     Then the output is cut to what the filled system message leaves, with a note
+    And the policy is whole while it fits in the room the output leaves it, about half beside a long output
+    And a longer policy is cut keeping both ends, with a note that names it
 
   @unit
   Scenario: A system message holding the trace's own text marks no cached prefix

@@ -472,6 +472,7 @@ function buildColumn({
     gates,
     sourceColumns: [field.columnName],
     ...(unit ? { unit } : {}),
+    ...(field.type === "Json" ? { isWide: true as const } : {}),
   };
 }
 

@@ -1,3 +1,4 @@
+import type { LogReaderChannel } from "./log-reader.channel.ts";
 import type { PrometheusChannel } from "./prometheus.channel.ts";
 import type { TempoChannel } from "./tempo.channel.ts";
 
@@ -13,4 +14,5 @@ export type TempoTarget = StoreTarget<TempoChannel>;
 export interface StaffAccessChannels {
   readonly prometheus: StoreTarget<PrometheusChannel>;
   readonly tempo: TempoTarget;
+  readonly logs: StoreTarget<LogReaderChannel>;
 }

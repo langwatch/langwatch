@@ -32,9 +32,15 @@ export interface StatementMetrics {
   observeDuration(input: {
     queryType: VendorQueryType;
     table: string;
+    /** The server: `shared`, or the organisation whose own server it is. Never a node. */
+    target: string;
     durationSeconds: number;
   }): void;
-  incrementCount(input: { queryType: VendorQueryType; outcome: StatementOutcome }): void;
+  incrementCount(input: {
+    queryType: VendorQueryType;
+    target: string;
+    outcome: StatementOutcome;
+  }): void;
 }
 
 /** The subset of a structured logger this package writes through. */
@@ -142,20 +148,23 @@ export class StatementReporter {
   outcome({
     queryType,
     table,
+    target = this.cluster,
     durationMs,
     outcome,
   }: {
     queryType: VendorQueryType;
     table: string;
+    target?: string | undefined;
     durationMs: number;
     outcome: StatementOutcome;
   }): void {
     this.metrics.observeDuration({
       queryType,
       table,
+      target,
       durationSeconds: durationMs / 1000,
     });
-    this.metrics.incrementCount({ queryType, outcome });
+    this.metrics.incrementCount({ queryType, target, outcome });
   }
 
   /**
@@ -164,7 +173,7 @@ export class StatementReporter {
    * when the query resolved, so a second duration would double-count it.
    */
   count({ queryType, outcome }: { queryType: VendorQueryType; outcome: StatementOutcome }): void {
-    this.metrics.incrementCount({ queryType, outcome });
+    this.metrics.incrementCount({ queryType, target: this.cluster, outcome });
   }
 
   /**
@@ -174,11 +183,13 @@ export class StatementReporter {
    */
   failure({
     operation,
+    target = this.cluster,
     error,
     durationMs,
     params,
   }: {
     operation: StatementOperation;
+    target?: string | undefined;
     error: unknown;
     durationMs: number;
     params: unknown;
@@ -193,7 +204,7 @@ export class StatementReporter {
           // cluster, so without this a dedicated-instance rejection reads as
           // the shared cluster. On 2026-08-13 that ambiguity took an
           // afternoon to attribute a 3-hour saturation.
-          cluster: this.cluster,
+          cluster: target,
           operation,
           durationMs: Math.round(durationMs),
           queryId: meta.queryId,

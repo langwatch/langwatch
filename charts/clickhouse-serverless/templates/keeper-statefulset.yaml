@@ -77,7 +77,8 @@ spec:
         # Copy keeper raft config from ConfigMap and substitute pod-specific server_id.
         # server_id = pod ordinal + 1 (e.g. keeper-0 → 1, keeper-1 → 2, keeper-2 → 3)
         - name: keeper-init
-          image: busybox:1.37.0
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
           command: ['sh', '-c']
           args:
             - |

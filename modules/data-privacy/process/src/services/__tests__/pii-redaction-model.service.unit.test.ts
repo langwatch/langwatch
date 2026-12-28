@@ -35,6 +35,7 @@ import type { PresidioChannel } from "../../channels/presidio.channel.ts";
 import type { DataPrivacyProjectScopeRepository } from "../../repositories/data-privacy-project-scope.repository.ts";
 import { MemoryDataPrivacyProjectScopeRepository } from "../../repositories/memory/memory.data-privacy-project-scope.repository.ts";
 import { MemoryPiiPieceAnswerRepository } from "../../repositories/memory/memory.pii-piece-answer.repository.ts";
+import { modelTextOf, modelTextsOf } from "../../rules/pii-field-pack.rules.ts";
 import { piiPieceAnswerKey } from "../../rules/pii-piece-answers.rules.ts";
 import {
   MODEL_CALL_RULES,
@@ -61,6 +62,7 @@ import {
   PiiRedactionSpendService,
 } from "../pii-redaction-spend.service.ts";
 import { PresidioRedactionService } from "../presidio-redaction.service.ts";
+import { everyCheckPriced, financingOverMemory } from "./pii-model-financing.fixture.ts";
 
 const PROJECT_ID = dataPrivacyTestGraph.projectId;
 const ORGANIZATION_ID = dataPrivacyTestGraph.organizationId;
@@ -354,6 +356,8 @@ function setup({
       selfHosted,
       entitlements,
       payers: PiiRedactionPayerService.create({ featureFlags, billing, now: () => Date.now() }),
+      financing: financingOverMemory({ featureFlags, selfHosted, now: () => Date.now() }).financing,
+      checkPayers: everyCheckPriced,
       spend,
       metrics: {
         modelFellBack: (reason, scope) => {
@@ -572,7 +576,16 @@ describe("PiiRedactionModelService", () => {
       vi.useFakeTimers();
       const { analysis, memoryModel, priced } = setup({ spendStalls: true });
       const texts = Array.from({ length: 64 }, (_, span) => `call Ana Silva, order ${span}`);
-      memoryModel.answerWith(maskedNames(texts));
+      const pieces = texts.map(({ length }, text) => ({
+        text,
+        start: 0,
+        end: length,
+        whole: true,
+      }));
+      const packed = modelTextsOf({ texts, pieces }).map((modelText) =>
+        modelTextOf({ texts, modelText }),
+      );
+      memoryModel.answerWith(maskedNames(packed));
       let settled = false;
 
       const clearing = analysis
@@ -1058,14 +1071,13 @@ describe("PiiRedactionModelService", () => {
           {
             status: "processed",
             raw_response: {
-              anonymized: "call <PERSON> at <PHONE_NUMBER>",
+              anonymized: "call <PERSON> at <PHONE_NUMBER>\n---\nnothing here",
               results: [
                 { entity_type: "PERSON", start: 5, end: 8, score: 0.9 },
-                { entity_type: "PHONE_NUMBER", start: 12, end: 24, score: 0.9 },
+                { entity_type: "PHONE_NUMBER", start: 12, end: 23, score: 0.9 },
               ],
             },
           },
-          { status: "skipped" },
         ],
       });
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -17,6 +18,9 @@ const (
 	executeSyncRelayPath  = "/api/scenario/execute-sync"
 	// NLPInternalSecretHeader carries the engine hop's shared credential.
 	NLPInternalSecretHeader = "X-LangWatch-NLP-Secret"
+	// nlpCallTimeoutHeader tells the engine how long this call waits, in
+	// milliseconds, so it answers a run that gets no turn before then.
+	nlpCallTimeoutHeader = "X-LangWatch-Timeout-Ms"
 )
 
 // Operator deadlines for one engine call (nlp-fetch.channel.ts).
@@ -67,7 +71,7 @@ type syncResponse struct {
 // executeSyncTransport posts one execute_flow event.
 type executeSyncTransport struct {
 	endpoint string
-	headers  func(ctx context.Context) map[string]string
+	headers  func(ctx context.Context, timeout time.Duration) map[string]string
 }
 
 var (
@@ -95,7 +99,7 @@ func (t executeSyncTransport) post(ctx context.Context, body string, timeout tim
 		return syncResponse{}, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	for k, v := range t.headers(ctx) {
+	for k, v := range t.headers(ctx, timeout) {
 		req.Header.Set(k, v)
 	}
 	resp, err := clientFor(timeout).Do(req)
@@ -134,7 +138,7 @@ func newExecuteSyncTransport(in TransportInput) executeSyncTransport {
 	if in.Route != nil && in.Route.Mode == "relay" && in.Route.RelayBaseURL != "" {
 		return executeSyncTransport{
 			endpoint: trimTrailingSlash(in.Route.RelayBaseURL) + executeSyncRelayPath,
-			headers: func(ctx context.Context) map[string]string {
+			headers: func(ctx context.Context, _ time.Duration) map[string]string {
 				h := map[string]string{"X-Auth-Token": in.ProjectAPIKey}
 				carrier := propagation.MapCarrier{}
 				propagation.TraceContext{}.Inject(ctx, carrier)
@@ -151,8 +155,9 @@ func newExecuteSyncTransport(in TransportInput) executeSyncTransport {
 	}
 	return executeSyncTransport{
 		endpoint: trimTrailingSlash(base) + executeSyncEnginePath,
-		headers: func(context.Context) map[string]string {
+		headers: func(_ context.Context, timeout time.Duration) map[string]string {
 			h := secretHeaders(in.NLPInternalSecret)
+			h[nlpCallTimeoutHeader] = strconv.FormatInt(timeout.Milliseconds(), 10)
 			for k, v := range in.PrivateEndpointsHeaders {
 				h[k] = v
 			}

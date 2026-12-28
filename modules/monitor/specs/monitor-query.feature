@@ -152,6 +152,18 @@ Feature: An online evaluation is defined by a LangWatchQL query
     Then the save is refused with validation_error and the issue code UNKNOWN_COLUMN
 
   @unit
+  Scenario: A query reading content the project hides says who can change that
+    Given the project's data privacy rules restrict captured input and output
+    When a monitor is saved with a query that reads them
+    Then the query field says the data privacy rules hide them from online evaluations
+    And it says a project admin can change the rule in Settings > Data privacy
+
+  @unit
+  Scenario: A page without the query on screen still says why a save was refused
+    When a monitor is refused for its query
+    Then the notice shows the first reason, not only "Some of the values aren't valid."
+
+  @unit
   Scenario: An empty or overlong query is refused in plain words
     When a monitor is saved with an empty query, or one longer than 20,000 characters
     Then the query field says "Write a query." or "A query can be at most 20,000 characters. Shorten it and save again."
@@ -286,6 +298,27 @@ Feature: An online evaluation is defined by a LangWatchQL query
     Given the target project does not have release_online_evaluations_editor
     When a monitor with a query is copied into it
     Then the copy keeps the query but the answer carries no query fields
+
+  # A saved query's background run is not held back by the tools category, so the copy is judged
+  # as a save in the target project is, whether or not that project has the query fields yet.
+  @unit
+  Scenario: Copying a monitor whose query the target project would not save is refused
+    Given a monitor whose query or end condition reads tool calls
+    When it is copied into a project where a save may not read tool calls
+    Then the copy is refused with the field and the reason a save there is refused with
+    And no monitor is written and the copied evaluator is archived
+
+  @unit
+  Scenario: A copied query is stored with the match plan the target project derives
+    Given a monitor whose query reads tool calls
+    When it is copied into a project where a save may read tool calls
+    Then the copy keeps the query and stores the match plan derived in that project
+
+  @unit
+  Scenario: A monitor without a query is copied without judging one
+    Given a monitor with no query and no end condition
+    When it is copied into a project where a save may not read tool calls
+    Then the copy is written
 
   @unit
   Scenario: A draft query is described without saving it

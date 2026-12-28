@@ -449,6 +449,48 @@ describe("buildInputMessagesFromRequestBody tool-result turns", () => {
   });
 });
 
+describe("deriveClaudeRequestBody turns mixing typed text with tool results", () => {
+  const mixedTurn = {
+    role: "user",
+    content: [
+      { type: "text", text: "before the results" },
+      { type: "tool_result", tool_use_id: "toolu_1", content: "balance 4471" },
+      { type: "text", text: "now fix it" },
+    ],
+  };
+  const heldTurn = {
+    role: "tool",
+    content: "before the results\n\nbalance 4471\n\nnow fix it",
+    mixed: {
+      role: "user",
+      parts: [
+        { role: "user", content: "before the results" },
+        { role: "tool", content: "balance 4471" },
+        { role: "user", content: "now fix it" },
+      ],
+    },
+  };
+
+  /** @scenario "Tool results in a mixed user turn are hidden and the typed text is not" */
+  it("reads the turn as the tools' and says beside it which text is whose", () => {
+    const body = JSON.stringify({ messages: [mixedTurn] });
+
+    expect(claudeCodeRequestService.deriveClaudeRequestBody(body).messages).toEqual([heldTurn]);
+  });
+
+  /** @scenario "Tool results in a mixed user turn are hidden and the typed text is not" */
+  it("reads a truncated body's mixed turn the same way", () => {
+    const full = JSON.stringify({
+      messages: [mixedTurn, { role: "user", content: "x".repeat(200) }],
+    });
+    const { messages } = claudeCodeRequestService.deriveClaudeRequestBody(
+      full.slice(0, full.length - 120),
+    );
+
+    expect(messages?.[0]).toEqual(heldTurn);
+  });
+});
+
 describe("extractAssistantOutputFromResponseBody", () => {
   it("renders a tool_use reply as the output so a tool-deciding call is not empty", () => {
     const body = JSON.stringify({

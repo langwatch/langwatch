@@ -28,6 +28,7 @@ import type {
   OrganizationMemberRoleChangedEventData,
   MembersInvitedEventData,
   OrganizationSignedUpEventData,
+  SignUpScreeningAcceptedEventData,
 } from "@langwatch/organization-contract";
 import type { PromptCreatedEventData } from "@langwatch/prompt-contract";
 import {
@@ -333,6 +334,21 @@ export function userCreatedSignal({
     kind: "user_created",
     sourceEventId: data.userId,
     tenantId: data.tenantId,
+    occurredAt: data.occurredAt,
+    userId: data.userId,
+  };
+}
+
+/** An accepted sign-up, once per person however many screenings one Accept cleared. */
+export function signUpAcceptedSignal({
+  data,
+}: {
+  data: Pick<SignUpScreeningAcceptedEventData, "userId" | "occurredAt">;
+}): NurturingSignal {
+  return {
+    kind: "signup_accepted",
+    sourceEventId: data.userId,
+    tenantId: data.userId,
     occurredAt: data.occurredAt,
     userId: data.userId,
   };

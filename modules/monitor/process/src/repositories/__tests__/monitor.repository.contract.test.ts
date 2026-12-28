@@ -22,6 +22,10 @@ import { fromDate, type Instant, Temporal, toDate } from "@langwatch/time";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { FakeMonitorEvaluators, FakeRecoverySwitch } from "../../app/__tests__/monitor.fixture.ts";
+import {
+  countMonitorsByOwnModel,
+  monitorModelRunOf,
+} from "../../rules/monitor-model-count.rules.ts";
 import { MonitorService } from "../../services/monitor.service.ts";
 import { MemoryMonitorRepository } from "../memory/memory.monitor.repository.ts";
 import type { MonitorRead, MonitorRepository } from "../monitor.repository.ts";
@@ -229,9 +233,122 @@ function contractCases(backend: Backend): void {
         await repository.create({ ...creation({ evaluatorId }), parameters: { model } });
       }
 
-      await expect(repository.countByOwnModel({ models: [model] })).resolves.toEqual([
+      const models = [model];
+      const rows = await repository.findNamingModels({ models });
+      expect(rows).toHaveLength(4);
+      expect(countMonitorsByOwnModel({ rows, models, recoveryDisabled: false })).toEqual([
         { model, projectId: backend.projectId(), monitors: 2 },
       ]);
+    });
+
+    /** @scenario "A model under a monitor's nested settings is counted and found like one at the top" */
+    it.each(["model", "embeddings_model"])("reads %s under the nested settings", async (name) => {
+      const repository = backend.repository();
+      const model = `openai/${randomUUID()}`;
+      const models = [model];
+      const { evaluatorId: _saved, ...withoutEvaluator } = creation();
+      await repository.create({ ...withoutEvaluator, parameters: { settings: { [name]: model } } });
+
+      await expect(repository.findNamingModels({ models })).resolves.toMatchObject([
+        { projectId: backend.projectId(), evaluatorId: null, evaluatorLabel: null },
+      ]);
+      const rows = await repository.findEnabledOnModels({ models, evaluatorIds: [] });
+      expect(
+        rows.map((row) => monitorModelRunOf({ row, models, recoveryDisabled: false })),
+      ).toMatchObject([{ isOnOwnSettings: true, ownModels: models }]);
+    });
+  });
+
+  describe("when staff read what runs by itself on a model", () => {
+    /** @scenario "What runs by itself on a model is read across every project" */
+    it("answers the enabled ones on the model or the evaluator, and says which are guardrails", async () => {
+      const repository = backend.repository();
+      const model = `openai/${randomUUID()}`;
+      const { evaluatorId: _saved, ...withoutEvaluator } = creation();
+      const evaluatorId = backend.judgeId();
+      await repository.create({ ...withoutEvaluator, parameters: { model } });
+      await repository.create({ ...creation({ evaluatorId }), evaluatorLabel: "production" });
+      await repository.create(creation({ evaluatorId, executionMode: "AS_GUARDRAIL" }));
+      await repository.create(creation({ evaluatorId, executionMode: "MANUALLY" }));
+      await repository.create({ ...creation({ evaluatorId }), enabled: false });
+      await repository.create({
+        ...creation({ evaluatorId, executionMode: "AS_GUARDRAIL" }),
+        level: "batch",
+      });
+
+      const rows = await repository.findEnabledOnModels({
+        models: [model],
+        evaluatorIds: [evaluatorId],
+      });
+      const found = rows.map((row) =>
+        monitorModelRunOf({ row, models: [model], recoveryDisabled: false }),
+      );
+
+      const projectId = backend.projectId();
+      const unlabelled = {
+        projectId,
+        evaluatorId,
+        evaluatorLabel: null,
+        isOnOwnSettings: false,
+        ownModels: [],
+      };
+      expect(found).toHaveLength(3);
+      expect(found).toEqual(
+        expect.arrayContaining([
+          {
+            ...unlabelled,
+            evaluatorId: null,
+            isGuardrail: false,
+            isOnOwnSettings: true,
+            ownModels: [model],
+          },
+          { ...unlabelled, evaluatorLabel: "production", isGuardrail: false },
+          { ...unlabelled, isGuardrail: true },
+        ]),
+      );
+    });
+  });
+
+  describe("when staff read which monitors hold tags in their own settings", () => {
+    /** @scenario "Monitors with tags in their own settings are read across every project" */
+    it("answers the enabled and the disabled ones with their saved evaluator", async () => {
+      const repository = backend.repository();
+      const { evaluatorId: _saved, ...withoutEvaluator } = creation();
+      const evaluatorId = backend.judgeId();
+      const prompt = "{% if input %}Asked{% endif %}";
+      const alone = await repository.create({ ...withoutEvaluator, parameters: { prompt } });
+      const paused = await repository.create({
+        ...creation({ evaluatorId }),
+        enabled: false,
+        parameters: { prompt },
+      });
+      await repository.create({ ...creation(), parameters: { prompt: "Is it right?" } });
+
+      const found = (await repository.findWithPromptTags({})).filter(
+        ({ projectId }) => projectId === backend.projectId(),
+      );
+
+      const { projectId, checkType } = alone;
+      const own = { projectId, checkType, parameters: { prompt }, evaluatorLabel: null };
+      expect(found).toHaveLength(2);
+      expect(found).toEqual(
+        expect.arrayContaining([
+          { ...own, monitorId: alone.id, enabled: true, evaluatorId: null, evaluator: null },
+          {
+            ...own,
+            monitorId: paused.id,
+            enabled: false,
+            evaluatorId,
+            evaluator: expect.objectContaining({ id: evaluatorId, type: "evaluator" }),
+          },
+        ]),
+      );
+      const [first = "", second] = [alone.id, paused.id].toSorted((a, b) => (a < b ? -1 : 1));
+      const next = await repository.findWithPromptTags({ afterMonitorId: first, limit: 1 });
+      const ids = found.map(({ monitorId }) => monitorId);
+      expect(ids).toEqual([first, second]);
+      expect(next).toHaveLength(1);
+      expect(next.every(({ monitorId }) => monitorId > first)).toBe(true);
     });
   });
 
@@ -286,6 +403,36 @@ function contractCases(backend: Backend): void {
 
       expect(found.map((row) => row.id)).toEqual([guardrail.id]);
       expect(found[0]?.mappings).toEqual(mappings);
+    });
+
+    /** @scenario "A switched-off PII guardrail lets text through" */
+    it("lists one evaluator's guardrails, on or off, and no online evaluation", async () => {
+      const evaluatorId = backend.evaluatorId();
+      const projectId = backend.projectId();
+      const guardrail = { executionMode: "AS_GUARDRAIL" as const, evaluatorId };
+      const base = id("guardrails");
+      const on = await backend.repository().create(creation({ ...guardrail, id: `${base}-a` }));
+      const off = await backend
+        .repository()
+        .create({ ...creation({ ...guardrail, id: `${base}-b` }), enabled: false });
+      await backend.repository().create(creation({ evaluatorId }));
+      await backend
+        .repository()
+        .create(creation({ executionMode: "AS_GUARDRAIL", evaluatorId: backend.judgeId() }));
+
+      const found = await backend
+        .repository()
+        .findGuardrailsByEvaluator({ projectId, evaluatorId });
+
+      expect(found.map((row) => [row.id, row.enabled, row.evaluator?.id])).toEqual([
+        [on.id, true, evaluatorId],
+        [off.id, false, evaluatorId],
+      ]);
+      await expect(
+        backend
+          .repository()
+          .findGuardrailsByEvaluator({ projectId: backend.otherProjectId(), evaluatorId }),
+      ).resolves.toEqual([]);
     });
 
     /** @scenario "the gateway hands a workflow evaluator's saved workflow to the guardrail check" */
@@ -664,6 +811,32 @@ function contractCases(backend: Backend): void {
       expect(marked?.updatedAt).toEqual(withQuery.updatedAt);
     });
 
+    /** @scenario "A save that read PII detection on does not undo the move's switch-off" */
+    it("switches off at a new revision, which a save that read it on is refused by", async () => {
+      const input = creation();
+      const created = await backend.repository().create({ ...input, enabled: true });
+      const key = { id: created.id, projectId: backend.projectId() };
+      const revision = fromDate(created.updatedAt);
+
+      const switchedOff = await backend.repository().recordMove({
+        ...key,
+        revision,
+        readCheckType: created.checkType,
+        checkType: created.checkType,
+        switchOff: true,
+      });
+
+      expect(switchedOff).toBe(true);
+      await expect(
+        backend.repository().update({
+          ...input,
+          enabled: true,
+          read: { query: created.query ?? null, revision },
+        }),
+      ).rejects.toMatchObject({ code: "monitor_not_found" });
+      expect((await backend.repository().findById(key))?.enabled).toBe(false);
+    });
+
     /** @scenario "The move's write on Postgres keeps everything else and refuses a stale revision" */
     it("refuses an update whose read row is no longer the stored one", async () => {
       const input = creation();
@@ -776,6 +949,15 @@ function contractCases(backend: Backend): void {
         evaluators: new FakeMonitorEvaluators([backend.evaluatorId()]),
         featureFlags: new FakeRecoverySwitch(),
         users: { getProfiles: async () => [] },
+        privacy: {
+          getPiiEvaluationAccess: async () => ({ kind: "available" }),
+          getPiiCheckTerms: async () => ({
+            terms: { kind: "charged", by: "checks_price", since: 0 },
+            monthlyMaximumNanoUsd: null,
+            usedNanoUsd: 0,
+            pausedUntil: null,
+          }),
+        },
         generateId: () => id("monitor"),
       });
     const input = (name: string) => {
@@ -857,6 +1039,38 @@ function contractCases(backend: Backend): void {
         limit: 1,
       });
       expect(read).toMatchObject({ id: runs.id, projectId: backend.projectId(), schedule });
+    });
+
+    /** @scenario "The daily clock lists every enabled evaluation of arriving traces" */
+    it("lists the enabled evaluations of arriving traces by id, across projects", async () => {
+      const create = (over: Partial<Parameters<MonitorRepository["create"]>[0]> = {}) =>
+        backend.repository().create({ ...creation(), ...over });
+      const plain = await create();
+      const conversation = await create({ ...query, level: "thread" });
+      const left = [
+        await create({ enabled: false }),
+        await create({ executionMode: "AS_GUARDRAIL" }),
+        await create({ ...query, level: "batch" }),
+      ];
+      const ours = new Set([plain, conversation, ...left].map((monitor) => monitor.id));
+
+      const listed: string[] = [];
+      let afterId: string | undefined;
+      for (;;) {
+        const page = await backend
+          .repository()
+          .findOnMessagePlaces({ ...(afterId ? { afterId } : {}), limit: 50 });
+        listed.push(
+          ...page
+            .filter(({ projectId }) => projectId === backend.projectId())
+            .map((monitor) => monitor.id),
+        );
+        if (page.length < 50) break;
+        afterId = page.at(-1)?.id;
+      }
+
+      expect(listed.filter((id) => ours.has(id))).toEqual([plain.id, conversation.id].toSorted());
+      expect(new Set(listed).size).toBe(listed.length);
     });
 
     /** @scenario "The query fields are stored beside the monitor and read back as written" */
@@ -1299,6 +1513,15 @@ describe.skipIf(!databaseUrl)("given the Postgres monitor repository", () => {
         evaluators: new FakeMonitorEvaluators([]),
         featureFlags: new FakeRecoverySwitch(),
         users: { getProfiles: async () => [] },
+        privacy: {
+          getPiiEvaluationAccess: async () => ({ kind: "available" }),
+          getPiiCheckTerms: async () => ({
+            terms: { kind: "charged", by: "checks_price", since: 0 },
+            monthlyMaximumNanoUsd: null,
+            usedNanoUsd: 0,
+            pausedUntil: null,
+          }),
+        },
         generateId: () => id("monitor"),
       });
 

@@ -66,6 +66,31 @@ describe("the follow-up block's label action", () => {
   });
 });
 
+describe("the follow-up block's annotation queue action", () => {
+  /** @scenario "A saved annotation queue action reads back into its controls" */
+  it("draws who it sends to and saves it back under the same trigger", () => {
+    const annotators = [
+      { id: "queue-q-1", name: "Refund review" },
+      { id: "user-u-1", name: "Sam" },
+    ];
+    const stored = {
+      ...storedLabel,
+      id: "trigger-review",
+      name: "Refunds: failures to review",
+      action: "ADD_TO_ANNOTATION_QUEUE",
+      actionParams: { annotators, createdByUserId: "u-9" },
+    };
+    const state = parseFollowUpBlock({ triggers: [stored], monitorId: MONITOR, email: null });
+
+    expect(state.undrawn).toEqual([]);
+    expect(state.annotation).toMatchObject({ on: true, annotators });
+    expect(seenFollowUpIds(state)).toEqual(["trigger-review"]);
+    expect(buildFollowUpActions({ state, monitorId: MONITOR, evaluationName: "Refunds" })).toEqual([
+      expect.objectContaining({ triggerId: "trigger-review", actionParams: { annotators } }),
+    ]);
+  });
+});
+
 describe("the follow-up block's alert", () => {
   const storedFailAlert = {
     ...storedLabel,
@@ -117,6 +142,43 @@ describe("the follow-up block's alert", () => {
   });
 });
 
+describe("a fail under a line on the score", () => {
+  const scored = (id: string, line: number) => ({
+    ...storedLabel,
+    id,
+    query: `SELECT TraceId FROM evaluations WHERE EvaluatorId = '${MONITOR}' AND Score < ${line}`,
+  });
+
+  /** @scenario "On fail reads the score of an evaluation that answers with one" */
+  it("draws the actions sharing the line and keeps one under another line undrawn", () => {
+    const state = parseFollowUpBlock({
+      triggers: [
+        scored("trigger-label", 3),
+        {
+          ...scored("trigger-alert", 3),
+          action: "SEND_EMAIL",
+          actionParams: { members: ["a@b.c"] },
+        },
+        {
+          ...scored("trigger-review", 2),
+          action: "ADD_TO_ANNOTATION_QUEUE",
+          actionParams: { annotators: [{ id: "user-1", name: "Sam" }] },
+        },
+      ],
+      monitorId: MONITOR,
+      email: null,
+    });
+
+    expect(state.failLine).toEqual({ line: 3 });
+    expect(state.undrawn.map(({ id }) => id)).toEqual(["trigger-review"]);
+    const actions = buildFollowUpActions({ state, monitorId: MONITOR, evaluationName: "Refunds" });
+    expect(actions.filter(({ kind }) => kind === "save")).toEqual([
+      expect.objectContaining({ triggerId: "trigger-alert", query: scored("", 3).query }),
+      expect.objectContaining({ triggerId: "trigger-label", query: scored("", 3).query }),
+    ]);
+  });
+});
+
 describe("deriveFollowUpIssues", () => {
   const empty = parseFollowUpBlock({ triggers: [], monitorId: MONITOR, email: null });
 
@@ -140,6 +202,23 @@ describe("deriveFollowUpIssues", () => {
       deliverySummary({ draft, slackConnections: [], datasets: live, datasetsLoaded: true }),
     ).toBe("a deleted dataset");
     expect(deliverySummary({ draft, slackConnections: [], datasets: [] })).toBe("a dataset");
+  });
+
+  /** @scenario "A review action naming someone who left asks for another" */
+  it("names the people and queues that are gone, once both lists have loaded", () => {
+    const annotators = [
+      { id: "queue-q-1", name: "Refund review" },
+      { id: "user-u-1", name: "Sam" },
+    ];
+    const state = { ...empty, annotation: { on: true, annotators } };
+    const issueWith = (participants?: { id: string; name: string }[]) =>
+      deriveFollowUpIssues({ state, slackConnections: [], participants }).annotation;
+
+    expect(issueWith([{ id: "queue-q-1", name: "Refund review" }])).toBe(
+      "No longer here: Sam. Pick another person or queue.",
+    );
+    expect(issueWith(annotators)).toBeUndefined();
+    expect(issueWith()).toBeUndefined();
   });
 
   it("names each ticked action that has no destination", () => {

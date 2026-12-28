@@ -11,6 +11,7 @@ Feature: Redacting values that follow an escape in JSON text
   # edit covers whole escapes of the text as sent.
   #
   # Bindings: packages/redaction/src/__tests__/jsonEscapes.unit.test.ts,
+  # packages/redaction/src/__tests__/phoneSearch.unit.test.ts,
   # packages/redaction/src/__tests__/jsonEscapes.asSent.unit.test.ts and
   # modules/data-privacy/process/src/rules/__tests__/pii-national-id-findings.rules.unit.test.ts
 
@@ -78,6 +79,23 @@ Feature: Redacting values that follow an escape in JSON text
     Then the country code is redacted with the rest of the number
     And a second number after a tab in the same row is left whole for the
       analysis service
+
+  @unit
+  Scenario: A custom pattern that runs to the end of the line hides no other value
+    Given a project with a custom secret pattern that matches to the end of a line
+    When a trace is ingested with personal data and a credential later on that line
+    Then none of them is readable
+    And JSON text is still valid JSON
+
+  @unit
+  Scenario: A card number is left to an IBAN only when its country has such IBANs
+    Given a policy with an exception for an IBAN whose digits hold a card number
+    When a trace is ingested whose text is JSON with an escape in it, such as a
+      line break, and holds that IBAN in groups
+    Then it is kept when its country has IBANs of that length
+    And the card number is redacted when the country has none or the length is wrong
+    And without an exception all of it is redacted either way
+    And in a text without an escape the exception keeps the card number in all of them
 
   @unit
   Scenario: A credential found by decoding takes a whole IBAN
@@ -154,6 +172,19 @@ Feature: Redacting values that follow an escape in JSON text
     When a trace is ingested whose input is the largest JSON text redaction
       scans, full of escapes and unclosed quotes
     Then redaction of that value takes time in line with its length
+
+  @unit
+  Scenario: Phone numbers are looked up once however often they are read
+    When a trace is ingested whose input is one long line of numbers with a
+      credential in it
+    Then each number is checked against the phone rules at most once
+    And the phone numbers found are those the phone library finds
+
+  @unit
+  Scenario: A field of many megabytes is scanned for credentials in line with its length
+    When a trace is ingested with a field far past the length that is scanned at once
+    Then every credential in it is redacted
+    And redaction takes time in line with the length of the field
 
   @unit
   Scenario: Deeply nested quotes do not slow redaction down

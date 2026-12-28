@@ -32,6 +32,14 @@ Feature: The gateway registers its own spend pipeline
     Then the admission open on the shared server is still settled
 
   @unit
+  Scenario: An admission left behind on the server an organization moved from is not settled
+    Given the worker's spend pipeline connected to its registered senders
+    And an organization on its own server whose copy on the shared server still reads as open
+    When the settlement sweep runs
+    Then nothing is settled from the copy it left behind
+    And an open admission naming no organization is settled where it is found
+
+  @unit
   Scenario: The worker's spend fold reads through the Redis fold cache under main's keyspace
     Given the worker's spend pipeline built over the process's Redis
     When the fold reads one request's spend state

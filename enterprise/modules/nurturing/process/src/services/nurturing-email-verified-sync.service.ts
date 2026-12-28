@@ -45,10 +45,10 @@ export type EmailVerifiedSyncSettings = Readonly<{
 type EmailVerifiedSyncDependencies = Readonly<{
   users: Pick<UserApi, "listEmailVerifications">;
   progress: NurturingEmailVerifiedSyncRepository;
-  /** Update-only: never creates a person; rejects when Customer.io did not take the call. */
+  /** Update-only, never creates a person: false when not sent; rejects when Customer.io refuses. */
   updatePerson: (
     input: Readonly<{ userId: string; traits: Partial<CioPersonTraits> }>,
-  ) => Promise<void>;
+  ) => Promise<boolean>;
   settings: EmailVerifiedSyncSettings;
   /** Read between sends, to keep a run within its budget. */
   clock: Readonly<{ nowMs(): number }>;
@@ -306,10 +306,14 @@ export class NurturingEmailVerifiedSyncService {
       return "skipped";
     }
     try {
-      await this.dependencies.updatePerson({
+      const sent = await this.dependencies.updatePerson({
         userId: person.userId,
         traits: { email_verified: trait === "verified" },
       });
+      if (!sent) {
+        counts.skipped += 1;
+        return "skipped";
+      }
       counts.sent += 1;
       return "sent";
     } catch (error) {

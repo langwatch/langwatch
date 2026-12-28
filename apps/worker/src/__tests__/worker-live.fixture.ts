@@ -3,7 +3,10 @@
  * a migrated ClickHouse (ARCHITECTURE.md §7: one store tier per process). Every secret is a
  * synthetic test value: nothing here is read from `.env`.
  */
-import { startTestClickHouseEndpoints } from "@langwatch/clickhouse-client/testing";
+import {
+  migrateTestClickHouseOnce,
+  startTestClickHouseEndpoints,
+} from "@langwatch/clickhouse-client/testing";
 import { ClickHouseMigrateTask } from "@langwatch/clickhouse-migrations";
 import { classifyEventLogRowRetention } from "@langwatch/data-retention-contract/event-log-retention-policy";
 import { generate } from "@langwatch/ksuid";
@@ -45,15 +48,21 @@ function migratedClickHouse(): Promise<string> {
       environment: process.env,
     });
     if (!endpoint) throw new Error("No ClickHouse endpoint was provisioned");
-    const previousCluster = process.env.CLICKHOUSE_CLUSTER;
-    delete process.env.CLICKHOUSE_CLUSTER;
-    try {
-      await ClickHouseMigrateTask.createFromConfig({
-        config: { buildTime: false, sharedUrl: endpoint.url, privateEndpoints: [] },
-      }).execute();
-    } finally {
-      if (previousCluster !== undefined) process.env.CLICKHOUSE_CLUSTER = previousCluster;
-    }
+    const { url } = endpoint;
+    await migrateTestClickHouseOnce({
+      url,
+      migrate: async () => {
+        const previousCluster = process.env.CLICKHOUSE_CLUSTER;
+        delete process.env.CLICKHOUSE_CLUSTER;
+        try {
+          await ClickHouseMigrateTask.createFromConfig({
+            config: { buildTime: false, sharedUrl: url, privateEndpoints: [] },
+          }).execute();
+        } finally {
+          if (previousCluster !== undefined) process.env.CLICKHOUSE_CLUSTER = previousCluster;
+        }
+      },
+    });
     return endpoint.url;
   })();
   return migrated;

@@ -7,12 +7,11 @@
 import { describe, expect, it } from "vitest";
 
 import { dataPrivacyOverMemory } from "../../__tests__/testing.ts";
+import { PII_REDACTION_MODEL_FLAG } from "../../rules/pii-redaction-model.rules.ts";
 import { presidioDetectionBody } from "../../rules/presidio-exchange.rules.ts";
 
 /** 40 characters, holding one email address. */
 const TEXT = "Reach me at ana@example.com any weekday.";
-
-const FREE_FLAG = "release_pii_redaction_model_free";
 
 const CHECK = {
   projectId: "project-1",
@@ -83,7 +82,7 @@ describe("given an evaluator text checked on the PII model", () => {
       const answer = await org.app.evaluatePiiOnModel(CHECK);
 
       expect(answer.kind).toBe("answered");
-      expect(org.flagReads).toEqual([FREE_FLAG]);
+      expect(org.flagReads).not.toContain(PII_REDACTION_MODEL_FLAG);
       expect((await org.priced())[0]?.priceNanoUsd).toBe(20_000);
     });
 
@@ -137,52 +136,6 @@ describe("given an evaluator text checked on the PII model", () => {
       expect(answer).toMatchObject({ kind: "answered", priceUsd: 0 });
       const [fact] = await org.priced();
       expect(fact).toMatchObject({ characters: 40, priceNanoUsd: 0 });
-    });
-  });
-
-  describe("when a Cloud organization is on the free list", () => {
-    /** @scenario "A free-listed organization without a paid plan runs the PII evaluator at price zero" */
-    it("answers an organization on the free plan and records the call at price zero", async () => {
-      const org = await dataPrivacyOverMemory({ paid: false, freeListed: true });
-
-      const answer = await org.app.evaluatePiiOnModel(CHECK);
-
-      expect(answer).toMatchObject({ kind: "answered", priceUsd: 0 });
-      const facts = await org.priced();
-      expect(facts).toHaveLength(1);
-      expect(facts[0]).toMatchObject({ characters: 40, priceNanoUsd: 0 });
-    });
-
-    /** @scenario "A free-listed organization on a paid plan is not charged for the PII evaluator" */
-    it("records a paid organization's call at price zero", async () => {
-      const org = await dataPrivacyOverMemory({ freeListed: true });
-
-      await org.app.evaluatePiiOnModel(CHECK);
-
-      expect((await org.priced())[0]).toMatchObject({ characters: 40, priceNanoUsd: 0 });
-    });
-
-    /** @scenario "A free-listed organization sees the PII evaluator as available" */
-    it("tells the picker the evaluator is available, and not without the list", async () => {
-      const listed = await dataPrivacyOverMemory({ paid: false, freeListed: true });
-      const unlisted = await dataPrivacyOverMemory({ paid: false });
-
-      const access = { projectId: "project-1" };
-      expect(await listed.app.getPiiEvaluationAccess(access)).toEqual({ kind: "available" });
-      expect(await unlisted.app.getPiiEvaluationAccess(access)).toEqual({
-        kind: "plan_required",
-        selfHosted: false,
-      });
-    });
-
-    /** @scenario "The free list is read once a minute for an organization's evaluator checks" */
-    it("reads the free list once for two checks", async () => {
-      const org = await dataPrivacyOverMemory({ paid: false, freeListed: true });
-
-      await org.app.evaluatePiiOnModel(CHECK);
-      await org.app.evaluatePiiOnModel(CHECK);
-
-      expect(org.flagReads).toEqual([FREE_FLAG]);
     });
   });
 

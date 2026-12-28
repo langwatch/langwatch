@@ -31,6 +31,7 @@ import (
 	otelapi "go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/propagation"
 
+	"github.com/langwatch/langwatch/pkg/logsafe"
 	"github.com/langwatch/langwatch/pkg/otelsetup"
 	"github.com/langwatch/langwatch/services/nlpgo/app/engine/blocks/blocktimeout"
 )
@@ -143,6 +144,11 @@ type HTTPError struct {
 
 func (e *HTTPError) Error() string {
 	return fmt.Sprintf("evaluatorblock: %s returned %d: %s", e.URL, e.StatusCode, e.Body)
+}
+
+// LogRefusal states the answer for a log line.
+func (e *HTTPError) LogRefusal() logsafe.Refusal {
+	return logsafe.Refusal{Status: e.StatusCode, Body: []byte(e.Body)}
 }
 
 // Execute runs the evaluator request and parses the response.

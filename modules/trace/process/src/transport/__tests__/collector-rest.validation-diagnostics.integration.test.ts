@@ -47,6 +47,8 @@ const CUSTOMER_SECRET = "sk-live-CUSTOMER-PROMPT-DO-NOT-LOG";
 
 const reportedErrors: { message: string; context: unknown }[] = [];
 let ingestedSpanCount = 0;
+/** How the pipeline answers a span, in place of storing it. */
+let ingestSpan: () => Promise<{ status: string; error?: string }>;
 
 const runtime = createRestRuntime({
   authorization: restTestAuthorization(),
@@ -67,10 +69,7 @@ const collector = runtime.mount(collectorRest.router(), {
     collectorUsageLimit: async () => undefined,
     collectorIngest: (input: CollectorIngestInput) =>
       TraceCollectorDispatchService.create({
-        ingestSpan: async () => {
-          ingestedSpanCount++;
-          return { status: "collected" };
-        },
+        ingestSpan: () => ingestSpan(),
         reportEvaluation: async () => undefined,
         deriveEvaluatorId: (name: string) => name,
       }).ingest(input),
@@ -117,6 +116,10 @@ beforeEach(() => {
   logCalls.length = 0;
   reportedErrors.length = 0;
   ingestedSpanCount = 0;
+  ingestSpan = async () => {
+    ingestedSpanCount++;
+    return { status: "collected" };
+  };
 });
 
 describe("given a span that fails schema validation", () => {
@@ -260,6 +263,38 @@ describe("given a span whose time cannot be stored", () => {
       expect(body.partialSuccess.errorMessage).toContain("finished_at");
       expect(ingestedSpanCount).toBe(0);
     });
+  });
+});
+
+describe("given spans the pipeline cannot store", () => {
+  /** @scenario "Spans the collector could not store are logged by count and type" */
+  it("logs how many failed and the types of the errors, never their sentences", async () => {
+    const answers: (typeof ingestSpan)[] = [
+      async () => ({ status: "failed", error: `refused ${CUSTOMER_SECRET}` }),
+      async () => {
+        throw new RangeError(`too long: ${CUSTOMER_SECRET}`);
+      },
+    ];
+    ingestSpan = () => answers.shift()!();
+    const timestamps = { started_at: NOW, finished_at: NOW };
+
+    const response = await postCollector({
+      trace_id: "trace-1",
+      spans: ["span-1", "span-2"].map((span_id) => ({
+        type: "span",
+        span_id,
+        trace_id: "trace-1",
+        timestamps,
+      })),
+    });
+
+    expect(response.status).toBe(500);
+    const log = logCalls.find((call) => call.message.startsWith("Error dispatching collector"));
+    expect(log?.fields).toMatchObject({
+      failureCount: 2,
+      errorTypes: ["SpanIngestionFailed", "RangeError"],
+    });
+    expect(everythingLogged()).not.toContain(CUSTOMER_SECRET);
   });
 });
 

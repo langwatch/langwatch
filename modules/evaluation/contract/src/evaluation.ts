@@ -188,6 +188,8 @@ const evaluationExecutionResultSchemaDefinition = z.object({
   judgeTokens: z
     .object({ input: z.number().int().nonnegative(), cacheRead: z.number().int().nonnegative() })
     .optional(),
+  /** What the judge read beside text; absent when it read text alone. */
+  judgedOn: evaluationJudgedOnSchema.optional(),
   evaluationThreadId: z.string().optional(),
   inputs: z.record(z.string(), z.unknown()).optional(),
   /** A skip the trace itself caused (no thread_id, errored with no I/O): the evaluator never ran

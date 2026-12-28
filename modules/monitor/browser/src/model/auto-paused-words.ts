@@ -4,6 +4,7 @@
  * Spec: modules/monitor/specs/monitor-auto-pause.feature
  */
 import { evaluatorFailureHintOf, evaluatorFailureOf } from "@langwatch/evaluation-contract";
+import { MONITOR_QUERY_REFUSED_CAUSE } from "@langwatch/monitor-contract";
 
 /** Plan & billing, where a free organization upgrades to keep judging with Instant Evals. */
 const PLAN_AND_BILLING_HREF = "/settings/subscription";
@@ -19,6 +20,8 @@ export type AutoPausedWords = Readonly<{
   /** The reason as shown: a pause stored with the free words reads right for a paying plan. */
   reason: string;
   upgradeHref?: string;
+  /** What to do about it, when it is more than fixing the cause. */
+  fix?: string;
 }>;
 
 /** A stored free-budget error until the plan reads free: right for a free and a paying plan. */
@@ -39,12 +42,23 @@ export function autoPausedWordsOf({
   reason,
   cause: storedCause,
   plan,
+  stoppedAt,
 }: {
   reason: string;
+  /** From when nothing was judged, as the page writes a time. */
+  stoppedAt?: string;
   /** The stored cause; null for a pause that recorded only its reason. */
   cause: string | null | undefined;
   plan: AutoPausedPlan;
 }): AutoPausedWords {
+  if (storedCause === MONITOR_QUERY_REFUSED_CAUSE) {
+    return {
+      badge: "Paused: hidden by privacy settings",
+      title: "Paused: your privacy settings hide what it reads",
+      reason: stoppedAt ? `${reason} Traces from around ${stoppedAt} on were not judged.` : reason,
+      fix: "Change what it reads or the privacy rule, then save the evaluation or turn it back on here.",
+    };
+  }
   // Only the stored top error: the run counts before it ("413 of 444") could match another cause.
   const topError = reason.split(TOP_ERROR_LABEL)[1] ?? reason;
   const cause = storedCause ?? evaluatorFailureOf(topError).cause;

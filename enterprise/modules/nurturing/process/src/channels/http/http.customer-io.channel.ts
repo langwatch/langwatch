@@ -211,14 +211,17 @@ export class HttpCustomerIoChannel extends CustomerIoChannel {
         throw new CustomerIoCallError({ path, cause });
       });
       if (!response.ok) {
-        const responseBody =
+        const responseLength =
           typeof response.text === "function"
-            ? await response.text().catch(() => "<unreadable>")
-            : "<unreadable>";
+            ? await response.text().then(
+                (text) => text.length,
+                () => undefined,
+              )
+            : undefined;
         failure = new CustomerIoCallError({ path, status: response.status });
         if (logsFailure) {
           this.logger.error(
-            { path, status: response.status, responseBody: responseBody.slice(0, 500) },
+            { path, status: response.status, responseLength },
             failureMessage(path, response.status),
           );
         }

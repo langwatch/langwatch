@@ -1,4 +1,4 @@
-import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
+import { DataPrivacyApi, type StoredContentQuery } from "@langwatch/data-privacy-contract";
 import { DataRetentionApi } from "@langwatch/data-retention-contract";
 import type { EventingCommands, OwnEventStore } from "@langwatch/eventing";
 import {
@@ -13,6 +13,7 @@ import {
   type LogOtlpDoorResult,
   type LogPreparation,
   type LogServerConfig,
+  type StoredLogContent,
 } from "@langwatch/log-contract";
 import type { OtlpDoorRequest } from "@langwatch/otlp";
 import { type OtlpIngestCredential } from "@langwatch/otlp/door";
@@ -27,6 +28,7 @@ import { LogErasedTraceService } from "../services/log-erased-trace.service.ts";
 import { LogRequestCollectionService } from "../services/log-request-collection.service.ts";
 import { LogTraceErasureService } from "../services/log-trace-erasure.service.ts";
 import { OtlpLogReceiverService } from "../services/otlp-log-receiver.service.ts";
+import { StoredLogContentService } from "../services/stored-log-content.service.ts";
 
 type LogDependencies = Readonly<{
   dataPrivacy: typeof DataPrivacyApi;
@@ -51,6 +53,7 @@ export class LogModule implements LogApiContract {
   readonly #receiver: OtlpLogReceiverService;
   readonly #collection: LogRequestCollectionService;
   readonly #traceErasure: LogTraceErasureService;
+  readonly #storedContent: StoredLogContentService;
   #commands: EventingCommands<LogProcessingPipeline> | undefined;
 
   private constructor(parts: {
@@ -59,12 +62,14 @@ export class LogModule implements LogApiContract {
     receiver: OtlpLogReceiverService;
     collection: LogRequestCollectionService;
     traceErasure: LogTraceErasureService;
+    storedContent: StoredLogContentService;
   }) {
     this.#service = parts.service;
     this.#pipeline = parts.pipeline;
     this.#receiver = parts.receiver;
     this.#collection = parts.collection;
     this.#traceErasure = parts.traceErasure;
+    this.#storedContent = parts.storedContent;
   }
 
   static create({ dependencies, repositories, config }: LogSetup): LogModule {
@@ -97,6 +102,10 @@ export class LogModule implements LogApiContract {
       receiver: OtlpLogReceiverService.create({ traces: dependencies.traces, collection }),
       collection,
       traceErasure,
+      storedContent: StoredLogContentService.create({
+        stored: repositories.storedContent,
+        rules: dependencies.dataPrivacy,
+      }),
     });
     return app;
   }
@@ -128,6 +137,10 @@ export class LogModule implements LogApiContract {
       throw new Error("log_processing pipeline senders are not connected yet");
     }
     await this.#commands.recordLogRecord.sendBatch([...records]);
+  }
+
+  countStoredLogContent(input: StoredContentQuery): Promise<StoredLogContent> {
+    return this.#storedContent.countStoredLogContent(input);
   }
 
   /** The pipeline this module registers, built once; its event store goes to the trace erasure. */

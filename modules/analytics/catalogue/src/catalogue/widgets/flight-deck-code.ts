@@ -303,8 +303,8 @@ export const RESOLVED_TREND_CODE = widgetCode({
     { key: "resolved", label: "Resolved conversations", colour: C.teal, bars: true },
     { key: "share", label: "Share resolved", colour: C.orange, right: true },
   ];
-  const shares = points.map((point) => point.share).filter(known);
-  signalProblem(shares.length > 1 && shares[shares.length - 1] < shares[0]);
+  signalProblem(comparable(points, "share") &&
+    latest(points, "share") < earliest(points, "share"));
   return (
     <Panel>
       <div style={{ display: "flex", alignItems: "baseline", gap: 8, marginBottom: 4 }}>
@@ -434,8 +434,8 @@ export const ACCEPTANCE_CODE = widgetCode({
     { key: "regenerated", label: "Asked again", colour: C.orange, bars: true, stack: "a" },
     { key: "dropped", label: "Dropped", colour: C.strong, bars: true, stack: "a" },
   ];
-  const kept = points.map((point) => point.accepted).filter(known);
-  signalProblem(kept.length > 1 && kept[kept.length - 1] < kept[0]);
+  signalProblem(comparable(points, "accepted") &&
+    latest(points, "accepted") < earliest(points, "accepted"));
   return (
     <Panel>
       <Figures>

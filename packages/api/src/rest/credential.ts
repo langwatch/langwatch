@@ -102,6 +102,7 @@ export function keyPrincipalOfApiKey(
     organizationId: resolved.organizationId,
     resolvedProject: { id: resolved.project.id, teamId: resolved.project.teamId },
     ...(resolved.isLangySessionKey ? { isLangySessionKey: true } : {}),
+    ...(resolved.isLangyTeamKey ? { isLangyTeamKey: true } : {}),
     ...(resolved.isStaffAccessKey ? { isStaffAccessKey: true } : {}),
   };
 }

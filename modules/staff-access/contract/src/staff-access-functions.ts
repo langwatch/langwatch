@@ -22,16 +22,25 @@ import {
   STAFF_ACCESS_EXPERIMENT_WRITE_FUNCTIONS,
 } from "./staff-access-functions-experiments.ts";
 import { STAFF_ACCESS_LANGY_FUNCTIONS } from "./staff-access-functions-langy.ts";
+import { STAFF_ACCESS_LOG_FUNCTIONS } from "./staff-access-functions-logs.ts";
 import { STAFF_ACCESS_OBSERVABILITY_FUNCTIONS } from "./staff-access-functions-observability.ts";
 import { STAFF_ACCESS_ONLINE_EVALUATION_MOVE_FUNCTIONS } from "./staff-access-functions-online-evaluations-move.ts";
 import { STAFF_ACCESS_ONLINE_EVALUATION_FUNCTIONS } from "./staff-access-functions-online-evaluations.ts";
 import { STAFF_ACCESS_PEOPLE_FUNCTIONS } from "./staff-access-functions-people.ts";
 import { STAFF_ACCESS_PLATFORM_FUNCTIONS } from "./staff-access-functions-platform.ts";
 import { STAFF_ACCESS_PROVIDER_FUNCTIONS } from "./staff-access-functions-providers.ts";
+import {
+  STAFF_ACCESS_STORED_ERROR_FUNCTIONS,
+  STAFF_ACCESS_STORED_ERROR_LIMITS,
+} from "./staff-access-functions-stored-errors.ts";
 import { STAFF_ACCESS_TELEMETRY_FUNCTIONS } from "./staff-access-functions-telemetry.ts";
-import { STAFF_ACCESS_TRACE_FUNCTIONS } from "./staff-access-functions-traces.ts";
+import {
+  STAFF_ACCESS_ERASURE_FUNCTIONS,
+  STAFF_ACCESS_TRACE_FUNCTIONS,
+} from "./staff-access-functions-traces.ts";
 
 export {
+  STAFF_ACCESS_LOG_FUNCTIONS,
   STAFF_ACCESS_OBSERVABILITY_FUNCTIONS,
   STAFF_ACCESS_ONLINE_EVALUATION_FUNCTIONS,
   STAFF_ACCESS_TRACE_FUNCTIONS,
@@ -44,11 +53,30 @@ export {
   STAFF_ACCESS_DIGEST_FUNCTIONS,
   STAFF_ACCESS_EXPERIMENT_FUNCTIONS,
   STAFF_ACCESS_EXPERIMENT_WRITE_FUNCTIONS,
+  STAFF_ACCESS_ERASURE_FUNCTIONS,
   STAFF_ACCESS_PROVIDER_FUNCTIONS,
   STAFF_ACCESS_ONLINE_EVALUATION_MOVE_FUNCTIONS,
+  STAFF_ACCESS_STORED_ERROR_FUNCTIONS,
+  STAFF_ACCESS_STORED_ERROR_LIMITS,
 };
+export { STORED_CONTENT_NOT_COUNTED } from "./staff-access-functions-platform.ts";
 export { STAFF_ACCESS_EXPERIMENT_LIMITS } from "./staff-access-functions-experiments.ts";
 export { STAFF_ACCESS_TRACE_LIMITS } from "./staff-access-functions-traces.ts";
+export {
+  STAFF_ACCESS_LOG_LIMITS,
+  STAFF_ACCESS_PROJECT_LOG_MESSAGE_IDS,
+  staffAccessLogFieldsOf,
+  type StaffAccessLogField,
+} from "./staff-access-functions-logs.ts";
+export {
+  STAFF_ACCESS_LOG_LEVELS,
+  STAFF_ACCESS_LOG_MESSAGES,
+  STAFF_ACCESS_LOG_SERVICES,
+  STAFF_ACCESS_LOG_UNSET,
+  staffAccessLogMessageOf,
+  type StaffAccessLogMessageId,
+  type StaffAccessLogService,
+} from "./staff-access-log-messages.ts";
 export { STAFF_ACCESS_ONLINE_EVALUATION_LIST_MAX } from "./staff-access-functions-online-evaluations.ts";
 export {
   STAFF_ACCESS_METRIC_LABEL,
@@ -129,6 +157,39 @@ const contentCategorySchema = z.enum(["input", "output", "system", "tools"]);
 const scopeTierSchema = z.enum(["ORGANIZATION", "DEPARTMENT", "TEAM", "PROJECT"]);
 const piiLevelSchema = z.enum(["disabled", "essential", "strict", "custom"]);
 const projectIdInput = z.string().min(1).max(200);
+const namedPatternSchema = z.enum([
+  "sign_off",
+  "mail_header",
+  "greeting",
+  "contact_person",
+  "initials",
+  "full_name",
+]);
+/** Its patterns are checked by data privacy, which names the one it refuses. */
+const readAroundSchema = z
+  .object({
+    mode: z.enum(["redact", "count"]),
+    patterns: z
+      .array(
+        z.union([
+          z.object({ named: namedPatternSchema }).strict(),
+          z
+            .object({
+              label: z.string().max(40).optional(),
+              pattern: z.string().min(1).max(1_000),
+              ignoreCase: z.boolean().optional(),
+              unit: z.enum(["characters", "lines"]),
+              before: z.number().int().min(0),
+              after: z.number().int().min(0),
+            })
+            .strict(),
+        ]),
+      )
+      .min(1)
+      .max(20),
+  })
+  .strict();
+const nanoUsd = z.number().int().nonnegative();
 
 const piiModelScopeRow = z
   .object({
@@ -137,6 +198,8 @@ const piiModelScopeRow = z
     /** JSON keys whose values alone reach the model; empty sends every text whole. */
     fields: z.array(z.string()),
     skipCategories: z.array(contentCategorySchema),
+    /** The patterns the model reads around; absent when it reads whole texts. */
+    readAround: readAroundSchema.optional(),
     /** The tier whose rule sets the level; null when the platform default applies. */
     setAt: scopeTierSchema.nullable(),
     /** Whether that rule is the tier's personal-projects-only rule. */
@@ -147,7 +210,7 @@ const piiModelScopeRow = z
 export const STAFF_ACCESS_PRIVACY_FUNCTIONS = {
   "privacy.pii_model_scope": entry({
     title:
-      "Each project's PII level, model fields and skipped categories, and which rule sets them",
+      "Each project's PII level, model fields, skipped categories and patterns, and their rule",
     scope: "org",
     answers:
       "Which texts of each project the PII redaction model reads under Strict, and whether the " +
@@ -156,7 +219,8 @@ export const STAFF_ACCESS_PRIVACY_FUNCTIONS = {
     output: staffAccessPageSchema(piiModelScopeRow),
   }),
   "privacy.set_pii_model_scope": entry({
-    title: "Set the PII model fields and skipped categories on one Strict rule (changes settings)",
+    title:
+      "Set the PII model fields, skipped categories and patterns on one rule (changes settings)",
     scope: "org",
     writes: true,
     answers:
@@ -164,7 +228,10 @@ export const STAFF_ACCESS_PRIVACY_FUNCTIONS = {
       "whose values alone reach it, and the content categories it never reads, on the project's " +
       "own rule, its team's or its organization's (pass personalOnly when the read named a " +
       "personal-only rule). The rule must already be at the Strict or " +
-      "Custom level; its other settings are kept. Empty lists send every text whole again.",
+      "Custom level; its other settings are kept. Empty lists send every text whole again. " +
+      "readAround makes the model read only the text around the patterns given (Strict only): " +
+      "count measures and changes nothing, redact applies it and leaves the rule-based analysis. " +
+      "Left out it stays as it is, null takes it away.",
     input: z
       .object({
         projectId: projectIdInput,
@@ -174,9 +241,92 @@ export const STAFF_ACCESS_PRIVACY_FUNCTIONS = {
         personalOnly: z.boolean().optional(),
         fields: z.array(z.string().trim().min(1).max(128)).max(100),
         skipCategories: z.array(contentCategorySchema).max(4),
+        readAround: readAroundSchema.nullable().optional(),
       })
       .strict(),
     output: piiModelScopeRow,
+  }),
+  "privacy.pii_read_around_estimates": entry({
+    title: "What reading around a project's patterns would have read and cost, per UTC day",
+    scope: "org",
+    answers:
+      "Whether a project's patterns are worth switching on: the characters around the matches of " +
+      "each of the last days (30 at most), our expected cost and the customer's price, in " +
+      "nano-USD. Counted while the rule is in count mode; a day without traces is left out.",
+    input: z
+      .object({ projectId: projectIdInput, days: z.number().int().min(1).max(30), ...pageInput })
+      .strict(),
+    output: staffAccessPageSchema(
+      z
+        .object({
+          day: z.string(),
+          wholeCharacters: z.number(),
+          windows: z.number(),
+          characters: z.number(),
+          distinctCharacters: z.number(),
+          unsearchedCharacters: z.number(),
+          ourCostLowNanoUsd: nanoUsd,
+          ourCostHighNanoUsd: nanoUsd,
+          customerPriceNanoUsd: nanoUsd,
+        })
+        .strict(),
+    ),
+  }),
+  "privacy.set_pii_model_kept_free": entry({
+    title: "Keep the organization's PII model free whatever its admins change (changes settings)",
+    scope: "org",
+    writes: true,
+    answers:
+      "Marks the organization so LangWatch keeps paying its PII redaction model when an admin " +
+      "changes PII settings: no question and no price. The monthly cap still applies. The mark " +
+      "needs the free list, so the answer says whether the organization is on it. False takes " +
+      "the mark away.",
+    input: z.object({ keptFree: z.boolean() }).strict(),
+    output: z.object({ keptFree: z.boolean(), onFreeList: z.boolean() }).strict(),
+  }),
+  "privacy.set_pii_check_terms": entry({
+    title:
+      "Set who pays for the organization's PII checks, and their monthly maximum " +
+      "(can start billing it)",
+    scope: "org",
+    writes: true,
+    answers:
+      "Sets the monthly maximum of the organization's PII evaluators, guardrails and /v1/pii at " +
+      "list price; at the maximum they all pause until the 1st (UTC) and guardrails pass texts " +
+      "unchecked. kept_free: LangWatch pays up to the amount. charged: the organization pays " +
+      "from now, set by LangWatch without an admin's yes and never for earlier checks; the " +
+      "amount is optional (100 USD), and it is refused on the free plan or when neither the " +
+      "bill nor credits can be charged. maximum: the amount alone, whoever pays. none: back to " +
+      "100 USD, and a charge set here ends, which gives back the prepaid credits it used; one " +
+      "an admin accepted stays. Each replaces the one before. Traces have no part in it, but free checks count towards the 30 USD a month " +
+      "LangWatch pays for the PII model of an organization on the free list, traces included.",
+    input: z
+      .object({
+        kind: z.enum(["kept_free", "charged", "maximum", "none"]),
+        /** Named for kept_free and maximum, optional for charged, left out for none. */
+        monthlyMaximumUsd: z.number().min(0.01).max(1_000_000).optional(),
+      })
+      .strict()
+      .refine(
+        ({ kind, monthlyMaximumUsd }) =>
+          kind === "charged" || (kind === "none") === (monthlyMaximumUsd === undefined),
+        {
+          message:
+            "monthlyMaximumUsd is needed for kept_free and maximum, optional for charged, " +
+            "and left out for none",
+        },
+      ),
+    output: z
+      .object({
+        terms: z.enum(["not_accepted", "charged", "kept_free", "licensed"]),
+        /** Which came first, while charged: an admin's yes for checks or for all, or staff. */
+        chargedBy: z.enum(["checks_price", "organization_price", "staff"]).nullable(),
+        chargedSince: isoTime.nullable(),
+        monthlyMaximumNanoUsd: nanoUsd.nullable(),
+        usedNanoUsd: nanoUsd.nullable(),
+        pausedUntil: isoTime.nullable(),
+      })
+      .strict(),
   }),
 } as const satisfies Record<string, StaffAccessFunctionEntry>;
 
@@ -281,8 +431,11 @@ const STAFF_ACCESS_CORE_FUNCTIONS = {
           lastErrorAt: isoTime.nullable(),
           createdByUserId: z.string().nullable(),
           disabledAt: isoTime.nullable(),
-          /** `error_rate` when it paused itself, `manual` when someone turned it off. */
-          disabledReasonCode: z.enum(["error_rate", "manual"]).nullable(),
+          /**
+           * `error_rate` when it paused itself over failed runs, `query_refused` when the privacy
+           * settings hide what its query reads, `manual` when someone turned it off.
+           */
+          disabledReasonCode: z.enum(["error_rate", "query_refused", "manual"]).nullable(),
         })
         .strict(),
     ),
@@ -354,15 +507,18 @@ export const STAFF_ACCESS_FUNCTIONS = {
   ...STAFF_ACCESS_ACTIVITY_FUNCTIONS,
   ...STAFF_ACCESS_PLATFORM_FUNCTIONS,
   ...STAFF_ACCESS_OBSERVABILITY_FUNCTIONS,
+  ...STAFF_ACCESS_LOG_FUNCTIONS,
   ...STAFF_ACCESS_BILLING_FUNCTIONS,
   ...STAFF_ACCESS_EXPERIMENT_FUNCTIONS,
   ...STAFF_ACCESS_EXPERIMENT_WRITE_FUNCTIONS,
+  ...STAFF_ACCESS_ERASURE_FUNCTIONS,
   ...STAFF_ACCESS_PROVIDER_FUNCTIONS,
   ...STAFF_ACCESS_TOPIC_FUNCTIONS,
   ...STAFF_ACCESS_ONLINE_EVALUATION_FUNCTIONS,
   ...STAFF_ACCESS_DIGEST_FUNCTIONS,
   ...STAFF_ACCESS_PRIVACY_FUNCTIONS,
   ...STAFF_ACCESS_ONLINE_EVALUATION_MOVE_FUNCTIONS,
+  ...STAFF_ACCESS_STORED_ERROR_FUNCTIONS,
 } as const satisfies Record<string, StaffAccessFunctionEntry>;
 
 export type StaffAccessFunctionName = keyof typeof STAFF_ACCESS_FUNCTIONS;

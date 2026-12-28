@@ -88,6 +88,9 @@ app.kubernetes.io/component: keeper
   {{- if and (gt (int .Values.replicas) 1) (eq (mod (int .Values.replicas) 2) 0) }}
     {{- fail "replicas must be odd when greater than 1 (required for Keeper raft quorum)" }}
   {{- end }}
+  {{- if and (not (kindIs "invalid" .Values.asyncInsertBusyTimeoutMs)) (or (lt (int .Values.asyncInsertBusyTimeoutMs) 1) (ne (float64 .Values.asyncInsertBusyTimeoutMs) (float64 (int .Values.asyncInsertBusyTimeoutMs)))) }}
+    {{- fail "asyncInsertBusyTimeoutMs must be a whole number of milliseconds, 1 or more: ClickHouse rejects every write with 0" }}
+  {{- end }}
   {{- include "clickhouse-serverless.validateTransition" . }}
   {{- if and .Values.access.enabled (not .Values.access.existingConfigMap) (empty .Values.access.config) }}
     {{- fail "access.enabled needs access.config or access.existingConfigMap" }}

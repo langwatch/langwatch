@@ -70,6 +70,7 @@ describe("ModelProviderUsageMeteringService", () => {
         requestType: "platform",
         usage: {
           input_tokens: 1_000,
+          input_audio_tokens: 0,
           output_tokens: 80,
           cache_read_input_tokens: 200,
           cache_creation_input_tokens: 0,

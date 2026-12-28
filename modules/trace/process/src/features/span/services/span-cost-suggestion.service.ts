@@ -1,5 +1,6 @@
 import {
   findMatchingModelCost,
+  findMatchingOwnCostRule,
   getStaticModelCostRates,
   type ModelProviderApi,
 } from "@langwatch/model-provider-contract";
@@ -39,10 +40,10 @@ export class SpanCostSuggestionService implements TraceSpanCostSuggestion {
     if (!hasTokens) return null;
 
     const custom = await this.modelProviders.listCosts({ projectId: input.projectId });
-    const costs = [
-      ...custom.map(({ model: ruleModel, regex }) => ({ model: ruleModel, regex })),
-      ...getStaticModelCostRates(),
-    ];
-    return findMatchingModelCost(model, costs).length > 0 ? null : { model };
+    const rules = custom.map(({ model: ruleModel, regex }) => ({ model: ruleModel, regex }));
+    const priced =
+      findMatchingOwnCostRule(model, rules).length > 0 ||
+      findMatchingModelCost(model, getStaticModelCostRates()).length > 0;
+    return priced ? null : { model };
   }
 }

@@ -16,17 +16,21 @@ import {
   evaluatorModelsOf,
   readEvaluatorEngine,
   PII_DETECTION_EVALUATOR,
+  PLAIN_CHECK_TYPES,
   TOPIC_CLUSTERING_EVALUATOR_TYPE,
   type EvaluatorEngineKind,
 } from "@langwatch/evaluator-contract";
 import { isDecisionModelId, type SavedModelNotice } from "@langwatch/model-provider-contract";
+import { batchItemOf } from "@langwatch/monitor-contract/draft";
 import { Temporal } from "@langwatch/time";
 import { LATE_TRACE_LIMIT_MS } from "@langwatch/trace-contract";
 
-import { batchItemOf } from "./online-evaluation-batch.ts";
 import { reasonTextOf, skipDetailOf } from "./online-evaluation-skip-words.ts";
 
 export type OnlineEvaluationSummary = OnlineEvaluationSummaries["evaluations"][number];
+
+/** What the page says beside the status of PII detection; null when nothing. */
+export type PiiStatus = "off_guardrail" | "price_unconfirmed" | "maximum_reached" | null;
 
 /** One row of the list: the monitor as stored and its last seven days, when it ran. */
 export type OnlineEvaluationSummaryRow = {
@@ -40,6 +44,8 @@ export type OnlineEvaluationSummaryRow = {
   autoPausedReason: string | null;
   autoPausedCause?: string | null;
   executionMode: string;
+  /** What to say beside the status of PII detection; absent for any other engine. */
+  piiStatus?: PiiStatus;
   createdByName: string | null;
   /** Epoch milliseconds; null when the list did not carry it. */
   createdAt: number | null;
@@ -54,7 +60,7 @@ const ENGINE_NAMES: Record<EvaluatorEngineKind, string> = {
   decision: "Decision model",
   agent: "Agent judge",
   code: "Code",
-  query: "Deterministic",
+  query: "Exact checks",
   specialised: "Specialised model",
 };
 
@@ -71,6 +77,11 @@ const ENGINE_PALETTES: Record<EvaluatorEngineKind, string> = {
 /** What an engine badge draws: its kind picks the icon, the palette its colour. */
 export type EngineBadgeKind = EvaluatorEngineKind | "topics" | "pii";
 export type EngineBadge = { kind: EngineBadgeKind; name: string; palette: string };
+
+/** One engine's badge, as every screen names and colours it. */
+export function engineBadgeOfKind(kind: EvaluatorEngineKind): EngineBadge {
+  return { kind, name: ENGINE_NAMES[kind], palette: ENGINE_PALETTES[kind] };
+}
 
 /** Topic clustering runs the specialised engine but reads as its own kind (ADR-262). */
 const TOPIC_CLUSTERING_BADGE: EngineBadge = {
@@ -107,8 +118,11 @@ export function engineBadgeOf({
   if (read.engine.kind === "specialised" && read.engine.evaluatorType === PII_DETECTION_EVALUATOR) {
     return PII_DETECTION_BADGE;
   }
-  const kind = engineRunsCode(read.engine) ? "code" : read.engine.kind;
-  return { kind, name: ENGINE_NAMES[kind], palette: ENGINE_PALETTES[kind] };
+  const { engine } = read;
+  if (engine.kind === "specialised" && PLAIN_CHECK_TYPES.has(engine.evaluatorType)) {
+    return engineBadgeOfKind("query");
+  }
+  return engineBadgeOfKind(engineRunsCode(engine) ? "code" : engine.kind);
 }
 
 /** The models an evaluation's evaluator calls, which its own settings name at run time. */
@@ -369,7 +383,7 @@ export function lateTracesWordsOf(lateTraces: number | undefined): string | null
   const isOne = lateTraces === 1;
   const traces = `${count(lateTraces)} ${isOne ? "trace" : "traces"} in this project`;
   const ran = `more than ${LATE_TRACE_LIMIT_DAYS} days after ${isOne ? "it" : "they"} ran`;
-  return `${traces} arrived ${ran}, so ${isOne ? "it wasn't" : "they weren't"} judged`;
+  return `${traces} arrived ${ran}, so ${isOne ? "it wasn't" : "they weren't"} judged on arrival`;
 }
 
 /**
@@ -425,6 +439,35 @@ export function resultOf({
   return scoreOrLabelOf({ metric, totals, level, skipReason, skipCode });
 }
 
+function passRateWordsOf({
+  totals,
+  passRate,
+}: {
+  totals: OnlineEvaluationResultTotals;
+  passRate: number;
+}): { label: string; value: string; hint: string } {
+  const failed = totals.passCount - totals.passed;
+  return {
+    label: "Pass rate",
+    value: percent(passRate),
+    hint: `${count(failed)} of ${count(totals.passCount)} failed`,
+  };
+}
+
+/** The pass rate the chart draws, for a window whose headline counts its matches instead. */
+export function matchedPassRateOf({
+  results,
+  matches,
+}: {
+  results: Pick<OnlineEvaluationResults, "metric" | "totals">;
+  matches: MatchReading | undefined;
+}): { label: string; value: string; hint: string } | undefined {
+  const { metric, totals } = results;
+  if (metric !== "pass_rate" || totals.passRate === null) return undefined;
+  if (!matchReadingFor({ totals, matches })) return undefined;
+  return passRateWordsOf({ totals, passRate: totals.passRate });
+}
+
 /** The result's headline figure on the Results tab; a deterministic one leads with its matches. */
 export function headlineOf({
   metric,
@@ -446,12 +489,7 @@ export function headlineOf({
     };
   }
   if (metric === "pass_rate" && totals.passRate !== null) {
-    const failed = totals.passCount - totals.passed;
-    return {
-      label: "Pass rate",
-      value: percent(totals.passRate),
-      hint: `${count(failed)} of ${count(totals.passCount)} failed`,
-    };
+    return passRateWordsOf({ totals, passRate: totals.passRate });
   }
   if (metric === "score" && totals.meanScore !== null) {
     return {

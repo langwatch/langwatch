@@ -273,6 +273,15 @@ describe("createLangyChatTransport", () => {
       });
       // An empty skills array is omitted, not sent as [].
       expect(input).not.toHaveProperty("skills");
+      expect(input).not.toHaveProperty("pageActions");
+    });
+
+    it("says which live actions the open page answers", async () => {
+      const { transport } = makeTransport({ conversationId: null, pageActions: ["monitor"] });
+      await transport.sendMessages(options());
+
+      const [, input] = mutation.mock.calls[0]!;
+      expect(input).toMatchObject({ pageActions: ["monitor"] });
     });
   });
 
@@ -638,10 +647,10 @@ describe("createLangyChatTransport", () => {
         href: "/demo/simulations/set_1/batch_1?openRun=run_1",
       });
 
-      expect(onNavigate).toHaveBeenCalledWith({
-        type: "navigate",
-        href: "/demo/simulations/set_1/batch_1?openRun=run_1",
-      });
+      expect(onNavigate).toHaveBeenCalledWith(
+        { type: "navigate", href: "/demo/simulations/set_1/batch_1?openRun=run_1" },
+        "turn-1",
+      );
       // Not routed through onSignal (it's not a status-line concern) and not
       // enqueued as a text/tool chunk either — a stream reader with no
       // onNavigate wired must not silently error.
@@ -681,7 +690,7 @@ describe("createLangyChatTransport", () => {
       };
       onData(entry);
 
-      expect(onUiAction).toHaveBeenCalledWith(entry);
+      expect(onUiAction).toHaveBeenCalledWith(entry, "turn-1");
       expect(onSignal).not.toHaveBeenCalled();
     });
 
