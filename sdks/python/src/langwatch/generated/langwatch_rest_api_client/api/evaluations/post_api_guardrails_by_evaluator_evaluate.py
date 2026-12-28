@@ -197,7 +197,8 @@ def sync_detailed(
     95 seconds answers 504 `evaluation_response_timeout` with `passed: false`, so check the HTTP status
     before you read `passed`. PII detection that is not paid for, or whose guardrails are all switched
     off, answers `status: \"skipped\"` with `passed: true` either way, and its text goes through
-    unchecked. When you need a completed check, also read `status`.
+    unchecked. So does a check by a retired `azure/*` or `openai/moderation` id whose keys were never
+    set up. When you need a completed check, also read `status`.
 
     Args:
         evaluator (str):
@@ -254,7 +255,8 @@ def sync(
     95 seconds answers 504 `evaluation_response_timeout` with `passed: false`, so check the HTTP status
     before you read `passed`. PII detection that is not paid for, or whose guardrails are all switched
     off, answers `status: \"skipped\"` with `passed: true` either way, and its text goes through
-    unchecked. When you need a completed check, also read `status`.
+    unchecked. So does a check by a retired `azure/*` or `openai/moderation` id whose keys were never
+    set up. When you need a completed check, also read `status`.
 
     Args:
         evaluator (str):
@@ -305,7 +307,8 @@ async def asyncio_detailed(
     95 seconds answers 504 `evaluation_response_timeout` with `passed: false`, so check the HTTP status
     before you read `passed`. PII detection that is not paid for, or whose guardrails are all switched
     off, answers `status: \"skipped\"` with `passed: true` either way, and its text goes through
-    unchecked. When you need a completed check, also read `status`.
+    unchecked. So does a check by a retired `azure/*` or `openai/moderation` id whose keys were never
+    set up. When you need a completed check, also read `status`.
 
     Args:
         evaluator (str):
@@ -360,7 +363,8 @@ async def asyncio(
     95 seconds answers 504 `evaluation_response_timeout` with `passed: false`, so check the HTTP status
     before you read `passed`. PII detection that is not paid for, or whose guardrails are all switched
     off, answers `status: \"skipped\"` with `passed: true` either way, and its text goes through
-    unchecked. When you need a completed check, also read `status`.
+    unchecked. So does a check by a retired `azure/*` or `openai/moderation` id whose keys were never
+    set up. When you need a completed check, also read `status`.
 
     Args:
         evaluator (str):
