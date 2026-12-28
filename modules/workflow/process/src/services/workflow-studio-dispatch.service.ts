@@ -16,6 +16,12 @@ import {
 } from "@langwatch/workflow-contract";
 
 import type { WorkflowStudioStream } from "../channels/nlp-lambda.channel.ts";
+import {
+  connectionNeverMade,
+  connectionWasLost,
+  invokeRetryDelayMs,
+  NLP_CONNECT_MAX_ATTEMPTS,
+} from "../rules/nlp-lambda-invoke-retry.rules.ts";
 import { WorkflowNlpExecutionService } from "./workflow-nlp-execution.service.ts";
 import type { WorkflowProviderSpendService } from "./workflow-provider-spend.service.ts";
 
@@ -27,6 +33,10 @@ const logger = createLogger("langwatch:workflows:studio-dispatch");
  * only learns about one by asking.
  */
 const ABORT_POLL_INTERVAL_MS = 1000;
+
+/** What a node says when its run's connection broke: it may have finished, so it is not resent. */
+const CONNECTION_LOST_MESSAGE =
+  "The connection was lost while this was running, so its result is not known. Run it again to get a result.";
 
 /** One chunk off the engine's stream, or the end of it. */
 type StreamRead = { done: boolean; value?: Uint8Array | undefined };
@@ -60,24 +70,12 @@ export class WorkflowStudioDispatchService {
   ) {}
 
   async postEvent(input: WorkflowStudioDispatchInput): Promise<void> {
-    // Preparing can wait on a pending run key; a run stopped meanwhile never reaches the engine.
     const isAborted = input.isAborted && notAbortedWhenUnreadable(input.isAborted);
-    if (isAborted && (await isAborted())) {
-      logger.info("Execution aborted before dispatch, not opening the stream");
-      return;
-    }
-    let reader: ReadableStreamDefaultReader<Uint8Array>;
-    try {
-      await this.stripUnsupportedParams(input);
-      reader = await this.options.stream.open({
-        projectId: input.projectId,
-        body: input.event,
-        origin: input.origin ?? "workflow",
-      });
-    } catch (error) {
-      throw asReachabilityError(error);
-    }
+    await this.stripUnsupportedParams(input);
+    const reader = await this.openStream({ input, isAborted });
+    if (reader === "aborted") return;
 
+    const awaitedNodes = new Set(findNodeIds(input.event));
     const consumerFailures = new WeakSet<object>();
     const meter = this.options.spend?.meterStream({
       projectId: input.projectId,
@@ -88,6 +86,7 @@ export class WorkflowStudioDispatchService {
       ...(isAborted ? { isAborted } : {}),
       onEvent(event) {
         meter?.observe(event);
+        for (const nodeId of findEndedNodeIds(event)) awaitedNodes.delete(nodeId);
         try {
           input.onEvent(event);
         } catch (error) {
@@ -98,7 +97,7 @@ export class WorkflowStudioDispatchService {
     };
 
     try {
-      await this.readStream(reader, watched);
+      assertHeardOf({ awaitedNodes, ended: await this.readStream(reader, watched) });
     } catch (error) {
       // The watcher's own failure keeps its type and fields; only a broken stream becomes an event.
       if (error instanceof Error && consumerFailures.has(error)) throw error;
@@ -108,6 +107,38 @@ export class WorkflowStudioDispatchService {
       reader.releaseLock();
       await meter?.settle();
     }
+  }
+
+  /** The run sent to the engine, again only while no connection was made: nothing ran then. */
+  private async openStream({
+    input,
+    isAborted,
+  }: {
+    input: WorkflowStudioDispatchInput;
+    isAborted: WorkflowStudioDispatchInput["isAborted"];
+  }): Promise<ReadableStreamDefaultReader<Uint8Array> | "aborted"> {
+    let refusal: unknown;
+    for (let attempt = 1; attempt <= NLP_CONNECT_MAX_ATTEMPTS; attempt++) {
+      // A run stopped while it was prepared, or while the engine was away, never reaches it.
+      if (isAborted && (await isAborted())) {
+        logger.info("Execution aborted before dispatch, not opening the stream");
+        return "aborted";
+      }
+      try {
+        return await this.options.stream.open({
+          projectId: input.projectId,
+          body: input.event,
+          origin: input.origin ?? "workflow",
+        });
+      } catch (error) {
+        if (!connectionNeverMade(error)) throw asDispatchFailure(error);
+        refusal = error;
+      }
+      if (attempt === NLP_CONNECT_MAX_ATTEMPTS) break;
+      logger.warn({ error: refusal, attempt }, "The engine did not answer, sending the run again");
+      await new Promise((resolve) => setTimeout(resolve, invokeRetryDelayMs(attempt)));
+    }
+    throw asDispatchFailure(refusal);
   }
 
   async executeComponent(input: ExecuteWorkflowComponentInput): Promise<ExecutionState> {
@@ -170,12 +201,12 @@ export class WorkflowStudioDispatchService {
   /**
    * The engine's server-sent events, decoded as they arrive. Frames are separated by a blank
    * line, so a chunk is buffered until it holds one and the trailing partial frame is carried
-   * into the next read.
+   * into the next read. Answers "closed" for a stream that ended without the engine's `done`.
    */
   private async readStream(
     reader: ReadableStreamDefaultReader<Uint8Array>,
     input: WorkflowStudioDispatchInput,
-  ): Promise<void> {
+  ): Promise<"done" | "aborted" | "closed"> {
     const decoder = new TextDecoder();
     const isAborted = input.isAborted && notAbortedWhenUnreadable(input.isAborted);
     let buffered = "";
@@ -187,7 +218,7 @@ export class WorkflowStudioDispatchService {
       if (read === "aborted") {
         await reader.cancel();
 
-        return;
+        return "aborted";
       }
 
       if (read.done || !read.value) {
@@ -204,14 +235,14 @@ export class WorkflowStudioDispatchService {
       const chunks = buffered.split("\n\n");
       const ready = chunks.slice(0, -1).join("\n\n");
       buffered = chunks[chunks.length - 1] ?? "";
-      if (this.emitFrames(ready, input.onEvent)) {
-        return;
-      }
+      if (this.emitFrames(ready, input.onEvent)) return "done";
     }
 
-    if (frames === 0 && !(isAborted && (await isAborted()))) {
+    if (isAborted && (await isAborted())) return "aborted";
+    if (frames === 0) {
       throw markForeignText(new Error(`Studio invalid response: ${buffered}`));
     }
+    return "closed";
   }
 
   /** The next chunk, or "aborted" when the caller aborted before or during the read. */
@@ -272,28 +303,41 @@ function findStudioWorkflow(event: StudioClientEvent): StudioWorkflow | null {
   return workflow as StudioWorkflow;
 }
 
-/**
- * A connection failure, named as one. A refused or timed-out socket reaches here as `fetch
- * failed` with the real reason on `cause.code`, which is unreadable in a toast.
- */
-function asReachabilityError(error: unknown): Error {
-  const cause = (error as { cause?: { code?: string } } | null)?.cause;
-  if (cause?.code === "ECONNREFUSED" || cause?.code === "ETIMEDOUT") {
-    return new Error("LangWatch NLP is unreachable");
-  }
+/** A connection failure as the workflow failure it is, its cause kept for the log. */
+function asDispatchFailure(error: unknown): Error {
+  const cause = error instanceof Error ? error : new Error(String(error));
+  if (!connectionNeverMade(cause) && !connectionWasLost(cause)) return cause;
+  return new WorkflowExecutionFailedError({ reasons: [cause] });
+}
 
-  if ((error as { message?: string } | null)?.message === "fetch failed" && cause?.code) {
-    return new Error(cause.code);
-  }
+/** The node a studio event runs; none for an event that runs no single node. */
+function findNodeIds(event: StudioClientEvent): string[] {
+  const payload = "payload" in event ? (event.payload as Record<string, unknown>) : {};
+  return typeof payload?.node_id === "string" ? [payload.node_id] : [];
+}
 
-  return error instanceof Error ? error : new Error(String(error));
+/** The node whose run an event says has ended; none for any other event. */
+function findEndedNodeIds(event: StudioServerEvent): string[] {
+  if (event.type !== "component_state_change") return [];
+  const { component_id: nodeId, execution_state: state } = event.payload;
+  return state?.status === "success" || state?.status === "error" ? [nodeId] : [];
+}
+
+/** Refuses a stream that closed, as the engine closes none, before a node it runs had ended. */
+function assertHeardOf({
+  awaitedNodes,
+  ended,
+}: {
+  awaitedNodes: ReadonlySet<string>;
+  ended: "done" | "aborted" | "closed";
+}): void {
+  if (ended === "closed" && awaitedNodes.size > 0) throw new Error(CONNECTION_LOST_MESSAGE);
 }
 
 /** Reports a stream failure to the watcher as the studio event it is. */
 function reportAsStudioEvent(error: unknown, input: WorkflowStudioDispatchInput): void {
-  const message = (error as Error).message;
-  const payload = "payload" in input.event ? (input.event.payload as Record<string, unknown>) : {};
-  const nodeId = typeof payload?.node_id === "string" ? payload.node_id : undefined;
+  const message = connectionWasLost(error) ? CONNECTION_LOST_MESSAGE : (error as Error).message;
+  const [nodeId] = findNodeIds(input.event);
 
   if (nodeId) {
     input.onEvent({

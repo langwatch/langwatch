@@ -91,6 +91,28 @@ Feature: Optimization studio execution on a per-project Lambda
     Then the run ends with an error event
     And the log holds the length of the event and not the event
 
+  # The engine can go away under a run, for example while it is restarted or upgraded.
+  @unit
+  Scenario: A run the engine never received is sent again until the engine is back
+    Given an engine that refuses connections while it restarts
+    When a studio run is dispatched to it
+    Then the run is sent again with growing waits, and its events reach the caller once
+    And a run stopped meanwhile is not sent again
+
+  @unit
+  Scenario: A run whose engine stays away fails as a named workflow failure
+    Given an engine that keeps refusing connections
+    When every attempt to send the run was refused
+    Then the run fails as a workflow execution failure
+
+  # Sending it again could run the member's code twice and pay the model twice.
+  @unit
+  Scenario: A run whose connection is lost while it runs is not sent again and says so plainly
+    Given a studio run the engine took
+    When the connection to the engine is lost before the run's result
+    Then the run is sent once
+    And its node fails with a sentence that says the connection was lost and to run it again
+
   @unit
   Scenario: Cancelling the stream aborts the invocation
     Given a studio run in progress
