@@ -1,4 +1,4 @@
-import { Box } from "@chakra-ui/react";
+import { Box, Button } from "@chakra-ui/react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 
 import { VersionList } from "./version-list.tsx";
@@ -57,3 +57,14 @@ type Story = StoryObj<typeof meta>;
 export const Default: Story = {};
 
 export const Empty: Story = { args: { versions: [] } };
+
+export const WithActions: Story = {
+  args: {
+    renderActions: (row) =>
+      row.version > 1 ? (
+        <Button size="2xs" variant="ghost">
+          Compare
+        </Button>
+      ) : null,
+  },
+};

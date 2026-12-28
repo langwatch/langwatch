@@ -118,6 +118,25 @@ describe("the usage-report receiver's doors", () => {
     expect(received).toEqual([]);
   });
 
+  /** @scenario "A report carrying malformed text is refused before the receiver runs" */
+  it("refuses a body whose text holds a lone surrogate before the receiver runs", async () => {
+    const received: IncomingUsageReportRequest[] = [];
+    const hono = mount({
+      receiveUsageReport: (input) => {
+        received.push(input);
+        return Promise.resolve({ message: "Event captured" });
+      },
+    });
+
+    const response = await hono.fetch(
+      post("/api/track_usage", { ...REPORT, instance_id: "install-\ud800" }),
+    );
+
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({ code: "validation_error" });
+    expect(received).toEqual([]);
+  });
+
   /** @scenario "Any other deployment refuses Cloud's routes by code" */
   it("answers the cloud-only refusal by its code", async () => {
     const hono = mount({

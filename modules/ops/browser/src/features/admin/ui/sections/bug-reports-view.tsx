@@ -27,6 +27,26 @@ const kindLabel: Record<string, string> = {
   full_session: "Full session",
 };
 
+/** Why intake screening held a report back from Slack, in the words an admin reads. */
+const screeningReasonLabel: Record<string, string> = {
+  caller_daily_volume: "Many reports from this caller today",
+  repeated_shape: "Same title or summary from several callers",
+  slack_markup: "Slack links or mentions in the text",
+  staff_instruction: "Instructions aimed at staff or agents",
+  call_to_action: "Asks the reader to click or hand over credentials",
+  foreign_link: "Links to unknown sites",
+  no_linked_project: "No linked project",
+};
+
+function SuspiciousBadge({ verdict }: { verdict: string | null }) {
+  if (verdict !== "suspicious") return null;
+  return (
+    <Badge colorPalette="red" flexShrink={0}>
+      Suspicious
+    </Badge>
+  );
+}
+
 /**
  * The global inbox of issue reports sent by customers' coding agents through
  * `langwatch report` and the MCP report tool. Read-only: the value is reading
@@ -93,6 +113,7 @@ interface BugReportRow {
   agent: string | null;
   linkedProjectId: string | null;
   contactEmail: string | null;
+  screeningVerdict: string | null;
 }
 
 function BugReportsTable({
@@ -131,17 +152,21 @@ function BugReportsTable({
               <AdminDate value={report.createdAt} display="datetime" />
             </ListTable.Cell>
             <ListTable.Cell maxWidth={320}>
-              <Button
-                variant="plain"
-                size="sm"
-                paddingX={0}
-                height="auto"
-                fontWeight="medium"
-                maxWidth="full"
-                onClick={() => onOpen(report.id)}
-              >
-                <Text truncate>{report.title}</Text>
-              </Button>
+              <HStack gap={2} minWidth={0}>
+                <Button
+                  variant="plain"
+                  size="sm"
+                  paddingX={0}
+                  height="auto"
+                  fontWeight="medium"
+                  minWidth={0}
+                  flexShrink={1}
+                  onClick={() => onOpen(report.id)}
+                >
+                  <Text truncate>{report.title}</Text>
+                </Button>
+                <SuspiciousBadge verdict={report.screeningVerdict} />
+              </HStack>
             </ListTable.Cell>
             <ListTable.Cell>
               <Badge colorPalette={report.kind === "full_session" ? "purple" : "gray"}>
@@ -215,6 +240,22 @@ function BugReportDrawer({ reportId, onClose }: { reportId: string | null; onClo
             <Fact label="Contact">{report.data.contactEmail ?? "none"}</Fact>
             <Fact label="Transcript">{describeTranscript(report.data)}</Fact>
           </SimpleGrid>
+
+          {report.data.screeningVerdict === "suspicious" && (
+            <Box>
+              <HStack marginBottom={2}>
+                <Text fontWeight="semibold">Screening</Text>
+                <SuspiciousBadge verdict={report.data.screeningVerdict} />
+              </HStack>
+              <VStack align="start" gap={1}>
+                {report.data.screeningReasons.map((reason) => (
+                  <Text key={reason} fontSize="sm">
+                    {screeningReasonLabel[reason] ?? reason}
+                  </Text>
+                ))}
+              </VStack>
+            </Box>
+          )}
 
           {report.data.summary && (
             <Box>

@@ -43,14 +43,20 @@ export function matchesSessionSearch({
   ].some((field) => field.toLowerCase().includes(needle));
 }
 
-/** Whether a row's last update falls inside the period, if there is one. */
+/**
+ * Whether the row worked at any moment of the period, if there is one: it started before the
+ * period ended and last moved after it began. A session kept open for weeks belongs to every
+ * period it worked in.
+ */
 export function isWithinPeriod({
+  startedAtMs,
   lastUpdateAtMs,
   period,
 }: {
+  startedAtMs: number;
   lastUpdateAtMs: number;
   period: Period | null;
 }): boolean {
   if (period === null) return true;
-  return lastUpdateAtMs >= period.startDate.getTime() && lastUpdateAtMs <= period.endDate.getTime();
+  return startedAtMs <= period.endDate.getTime() && lastUpdateAtMs >= period.startDate.getTime();
 }

@@ -41,17 +41,20 @@ func (r *BifrostRouter) dispatchMessagesTranslatedBedrockVPCE(
 ) (*domain.Response, error) {
 	input, err := converseInputFromResponsesRequest(bfCtx, bfReq, model, cred)
 	if err != nil {
-		return nil, anthropicUpstreamError(http.StatusBadRequest, err.Error())
+		return nil, anthropicUpstreamError(http.StatusBadRequest, refusalText(err))
 	}
 
-	client := newBedrockRuntimeClient(cred, endpoint)
+	client, err := newBedrockRuntimeClient(ctx, cred, endpoint)
+	if err != nil {
+		return nil, anthropicBedrockError(err)
+	}
 	out, err := client.Converse(ctx, input)
 	if err != nil {
 		return nil, anthropicBedrockError(err)
 	}
 
 	bfResp := converseOutputToBifrost(out, model)
-	body, err := assembleAnthropicMessageBody(bfCtx, bfResp.ToBifrostResponsesResponse(), model)
+	body, err := assembleAnthropicMessageBody(bfCtx, responsesFromChat(bfResp), model)
 	if err != nil {
 		return nil, err
 	}
@@ -64,8 +67,7 @@ func (r *BifrostRouter) dispatchMessagesTranslatedBedrockVPCE(
 }
 
 // dispatchMessagesTranslatedBedrockVPCEStream is the streaming sibling. The
-// Bedrock events are pulled through the chat iterator's typed seam, converted
-// to Responses stream events by the vendored state machine, and fed to the
+// Bedrock events become Responses stream events (converseEvents) and feed the
 // same translated iterator every other provider uses, so the Anthropic framing
 // guarantees hold identically here.
 func (r *BifrostRouter) dispatchMessagesTranslatedBedrockVPCEStream(
@@ -79,25 +81,22 @@ func (r *BifrostRouter) dispatchMessagesTranslatedBedrockVPCEStream(
 ) (domain.StreamIterator, error) {
 	input, err := converseInputFromResponsesRequest(bfCtx, bfReq, model, cred)
 	if err != nil {
-		return nil, anthropicUpstreamError(http.StatusBadRequest, err.Error())
+		return nil, anthropicUpstreamError(http.StatusBadRequest, refusalText(err))
 	}
 
 	streamInput := converseStreamInput(input)
 
-	client := newBedrockRuntimeClient(cred, endpoint)
+	client, err := newBedrockRuntimeClient(ctx, cred, endpoint)
+	if err != nil {
+		return nil, anthropicBedrockError(err)
+	}
 	out, err := client.ConverseStream(ctx, streamInput)
 	if err != nil {
 		return nil, anthropicBedrockError(err)
 	}
 
-	bedrock := &bedrockStreamIterator{
-		ctx:    ctx,
-		stream: out.GetStream(),
-		model:  model,
-	}
-
 	ch := make(chan *bfschemas.BifrostStreamChunk, 8)
-	go pumpBedrockChunksAsResponsesEvents(ctx, bedrock, ch)
+	go newConverseEvents(out.GetStream(), model).pump(ctx, ch)
 
 	return &anthropicTranslatedStreamIterator{
 		ch:     ch,
@@ -128,7 +127,10 @@ func converseInputFromResponsesRequest(
 		return nil, errors.New("anthropic messages body could not be converted for Bedrock")
 	}
 
-	system, messages, err := mapBedrockMessages(chatReq.Input)
+	restoreResponsesCacheControl(bfReq, chatReq)
+	restoreResponsesAttachments(bfReq, chatReq)
+	traits := converseModelFor(model, bedrockModelID(model, cred))
+	system, messages, err := mapBedrockMessages(bfCtx, chatReq.Input, traits)
 	if err != nil {
 		return nil, err
 	}
@@ -148,12 +150,24 @@ func converseInputFromResponsesRequest(
 		Messages:        messages,
 		System:          system,
 		InferenceConfig: convertBedrockInferenceConfig(vendored.InferenceConfig),
-		ToolConfig:      mapBedrockToolConfig(chatReq.Params),
+		ToolConfig:      mapBedrockToolConfig(chatReq.Params, traits.cache),
 	}
 	if fields := vendored.AdditionalModelRequestFields; fields != nil && fields.Len() > 0 {
-		input.AdditionalModelRequestFields = brdocument.NewLazyDocument(fields.ToMap())
+		input.AdditionalModelRequestFields = brdocument.NewLazyDocument(plainFields(fields))
 	}
 	return input, nil
+}
+
+// plainFields turns bifrost's ordered maps into plain ones at every depth: the
+// AWS SDK writes a nested ordered map as an empty object.
+func plainFields(fields *bfschemas.OrderedMap) map[string]any {
+	plain := fields.ToMap()
+	for key, value := range plain {
+		if nested, ok := value.(*bfschemas.OrderedMap); ok && nested != nil {
+			plain[key] = plainFields(nested)
+		}
+	}
+	return plain
 }
 
 // convertBedrockInferenceConfig maps the vendored conversion's inference
@@ -187,71 +201,6 @@ func convertBedrockInferenceConfig(cfg *bfbedrock.BedrockInferenceConfig) *brtyp
 	return out
 }
 
-// pumpBedrockChunksAsResponsesEvents drives the Bedrock stream's typed seam
-// and feeds Responses events to the translated iterator's channel.
-//
-// One reordering is load-bearing: Bedrock emits the finish reason
-// (messageStop) and the usage (metadata) as two separate events, in that
-// order. The chat-to-Responses state machine emits its terminal
-// response.completed on the finish chunk and reads usage off that same chunk,
-// so forwarded naively the usage would arrive one chunk too late and be lost
-// to both the client's message_delta and billing. The pump holds a
-// finish-carrying chunk until the usage chunk arrives and forwards them
-// merged.
-func pumpBedrockChunksAsResponsesEvents(
-	ctx context.Context,
-	bedrock *bedrockStreamIterator,
-	ch chan<- *bfschemas.BifrostStreamChunk,
-) {
-	defer close(ch)
-	defer func() { _ = bedrock.Close() }()
-
-	state := bfschemas.AcquireChatToResponsesStreamState()
-	defer bfschemas.ReleaseChatToResponsesStreamState(state)
-
-	forward := func(chunk *bfschemas.BifrostChatResponse) {
-		for _, ev := range chunk.ToBifrostResponsesStreamResponse(state) {
-			select {
-			case ch <- &bfschemas.BifrostStreamChunk{BifrostResponsesStreamResponse: ev}:
-			case <-ctx.Done():
-			}
-		}
-	}
-
-	var heldFinish *bfschemas.BifrostChatResponse
-	for {
-		chunk, ok := bedrock.nextTyped(ctx)
-		if !ok {
-			break
-		}
-		if heldFinish != nil {
-			if chunk.Usage != nil {
-				heldFinish.Usage = chunk.Usage
-				forward(heldFinish)
-				heldFinish = nil
-				continue
-			}
-			forward(heldFinish)
-			heldFinish = nil
-		}
-		if chunkCarriesFinish(chunk) && chunk.Usage == nil {
-			heldFinish = chunk
-			continue
-		}
-		forward(chunk)
-	}
-	if heldFinish != nil {
-		forward(heldFinish)
-	}
-
-	if err := bedrock.Err(); err != nil && !errors.Is(err, context.Canceled) {
-		select {
-		case ch <- &bfschemas.BifrostStreamChunk{BifrostError: bedrockStreamBifrostError(err)}:
-		case <-ctx.Done():
-		}
-	}
-}
-
 // bedrockStreamBifrostError carries a mid-stream Bedrock failure onto the
 // Responses lane. The exception name stays in the message, and the exception's
 // status picks the Anthropic error type the client reads (429 reads as
@@ -275,17 +224,6 @@ func bedrockStreamBifrostError(err error) *bfschemas.BifrostError {
 		berr.StatusCode = &status
 	}
 	return berr
-}
-
-// chunkCarriesFinish reports whether any choice on the chunk carries a finish
-// reason.
-func chunkCarriesFinish(chunk *bfschemas.BifrostChatResponse) bool {
-	for i := range chunk.Choices {
-		if chunk.Choices[i].FinishReason != nil && *chunk.Choices[i].FinishReason != "" {
-			return true
-		}
-	}
-	return false
 }
 
 // anthropicBedrockError wraps an aws-sdk dispatch failure in the Anthropic

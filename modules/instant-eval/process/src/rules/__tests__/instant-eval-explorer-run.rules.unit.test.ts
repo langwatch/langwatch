@@ -49,6 +49,14 @@ const run: InstantEvalRunWire = {
 };
 
 describe("toExplorerRunInput", () => {
+  /** @scenario "A run is never charged more than the maximum its caller confirmed" */
+  it("carries the maximum the dialog confirmed, and leaves the key out when none was", () => {
+    expect(toExplorerRunInput(request({ confirmedMaxPriceUsd: 0.62 }))).toMatchObject({
+      confirmedMaxPriceUsd: 0.62,
+    });
+    expect(toExplorerRunInput(request())).not.toHaveProperty("confirmedMaxPriceUsd");
+  });
+
   /** @scenario "The Explorer's request becomes the shorthand" */
   it("writes the shorthand with the window as ISO instants and one boolean question", () => {
     const input = toExplorerRunInput(

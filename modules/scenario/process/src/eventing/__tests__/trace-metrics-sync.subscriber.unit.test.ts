@@ -2,21 +2,31 @@
  * @vitest-environment node
  * @unit
  * Scenario's peer reaction to a settled trace: reads trace's fold, sends its own computeRunMetrics.
+ * Spec: specs/trace-processing/blank-trace-id-consumers.feature
  */
 import type { ComputeRunMetricsCommandData } from "@langwatch/scenario-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import type { TraceSummaryData } from "@langwatch/trace-contract";
-import { describe, expect, it, vi } from "vitest";
+import {
+  BLANK_TRACE_ID_SKIPPED,
+  traceSummaryLookupInputSchema,
+  type TraceSummaryData,
+} from "@langwatch/trace-contract";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   TRACE_SPAN_METRICS_SETTLE_MS,
+  carriesScenarioRunMarker,
   createTraceSpanMetricsSyncHandler,
   hasSimulationMetrics,
+  scenarioTraceSpanSchema,
 } from "../trace-metrics-sync.subscriber.ts";
 
-vi.mock("@langwatch/observability", () => ({
-  createLogger: () => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }),
-}));
+const logged = await vi.hoisted(async () => {
+  const { createTestLogger } = await import("@langwatch/test-harness");
+  return createTestLogger();
+});
+
+vi.mock("@langwatch/observability", () => ({ createLogger: () => logged.logger }));
 
 const SETTLED = { tenantId: "project-1", traceId: "trace-1", occurredAt: 1_234 };
 
@@ -30,7 +40,11 @@ function summary(overrides: Partial<TraceSummaryData> = {}): TraceSummaryData {
 }
 
 function setup(found: TraceSummaryData | null) {
-  const findSummary = vi.fn().mockResolvedValue(found);
+  // Parses its input as TraceService.findSummary does, so a refused id throws here too.
+  const findSummary = vi.fn(async (input: unknown) => {
+    traceSummaryLookupInputSchema.parse(input);
+    return found;
+  });
   const computeRunMetrics = vi
     .fn<(data: ComputeRunMetricsCommandData) => Promise<void>>()
     .mockResolvedValue(undefined);
@@ -47,7 +61,94 @@ describe("the trace settle window", () => {
   });
 });
 
+const RUN_ID = { key: "scenario.run_id", value: { stringValue: "run-1" } };
+
+function admits({ span, resource = [] }: { span: unknown[]; resource?: unknown[] }) {
+  return carriesScenarioRunMarker(
+    scenarioTraceSpanSchema.parse({
+      span: { attributes: span },
+      resource: { attributes: resource },
+    }),
+  );
+}
+
+describe("the scenario run marker filter", () => {
+  /** @scenario "The run id starts the metrics sync wherever the trace summary reads it" */
+  it.each([
+    ["on the span", { span: [RUN_ID] }],
+    ["on the resource", { span: [], resource: [RUN_ID] }],
+    [
+      "nested under scenario",
+      {
+        span: [
+          {
+            key: "scenario",
+            value: { kvlistValue: { values: [{ key: "run_id", value: RUN_ID.value }] } },
+          },
+        ],
+      },
+    ],
+  ])("admits a span with the run id %s", (_, attributes) => {
+    expect(admits(attributes)).toBe(true);
+  });
+
+  /** @scenario "Only a span that names a simulation run starts the metrics sync" */
+  it.each([
+    ["no attributes", []],
+    ["an empty run id", [{ key: "scenario.run_id", value: { stringValue: "" } }]],
+    ["a run id with no value", [{ key: "scenario.run_id", value: {} }]],
+    ["a null run id", [{ key: "scenario.run_id", value: { stringValue: null } }]],
+    [
+      "other scenario attributes",
+      [
+        { key: "scenario.role", value: { stringValue: "Agent" } },
+        { key: "scenario", value: { kvlistValue: { values: [] } } },
+      ],
+    ],
+  ])("declines a span with %s, so no job or read follows", (_, span) => {
+    expect(admits({ span })).toBe(false);
+  });
+
+  it("declines a span that has no resource", () => {
+    expect(
+      carriesScenarioRunMarker(
+        scenarioTraceSpanSchema.parse({ span: { attributes: [] }, resource: null }),
+      ),
+    ).toBe(false);
+  });
+
+  it("admits a span whose attributes cannot be read", () => {
+    expect(carriesScenarioRunMarker(scenarioTraceSpanSchema.parse({ span: "?" }))).toBe(true);
+  });
+});
+
 describe("traceSpanMetricsSync handler", () => {
+  describe("when the settled trace's id addresses no trace", () => {
+    beforeEach(() => {
+      logged.lines.length = 0;
+    });
+
+    /** @scenario "Scenario's span metrics sync skips a trace whose id addresses no trace" */
+    it.each([
+      ["an empty id", ""],
+      ["an id of NUL bytes", "\u0000\u0000"],
+    ])("reads no summary, sends nothing and completes for %s", async (_, traceId) => {
+      const { handle, findSummary, computeRunMetrics } = setup(summary());
+
+      await handle({ ...SETTLED, traceId });
+
+      expect(findSummary).not.toHaveBeenCalled();
+      expect(computeRunMetrics).not.toHaveBeenCalled();
+      expect(logged.lines.filter((line) => line.msg === BLANK_TRACE_ID_SKIPPED)).toEqual([
+        expect.objectContaining({
+          level: 40,
+          consumer: "simulation_processing.traceSpanMetricsSync",
+          traceIdLength: traceId.length,
+        }),
+      ]);
+    });
+  });
+
   describe("when the settled trace carries a scenario run id", () => {
     /**
      * @scenario "Scenario's subscriber publishes metrics after the trace settles"

@@ -29,7 +29,11 @@ const shareCreateInputSchemaDefinition = z.object({
   resourceType: z.literal("TRACE"),
   resourceId: z.string(),
   visibility: shareVisibilitySchema.default("PUBLIC"),
-  expiresAt: z.date().nullish(),
+  /** The browser sends plain JSON, so the instant arrives as an ISO string. */
+  expiresAt: z
+    .union([z.iso.datetime({ offset: true }), z.date()])
+    .pipe(z.coerce.date())
+    .nullish(),
   maxViews: z.number().int().positive().nullish(),
 });
 export interface ShareCreateInputSchema extends Named<typeof shareCreateInputSchemaDefinition> {}
@@ -45,9 +49,9 @@ export const shareProjectInputSchema: ShareProjectInputSchema = shareProjectInpu
 
 export const shareTrpc = defineTrpcContract("share")
   /**
-   * All links for a resource — backs the management list in the share drawer.
-   * The list re-displays the secret tokens, so the server requires the mint
-   * permission rather than the read one.
+   * All links for a resource - backs the management list in the share drawer.
+   * The list re-displays the secret tokens, so the server asks the mint
+   * permission as well as the read one.
    */
   .query("listForResource")
   .withInput(shareListForResourceInputSchema)

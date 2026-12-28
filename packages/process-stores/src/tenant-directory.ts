@@ -98,20 +98,24 @@ const DEFAULT_TENANT_PAGE_SIZE = 500;
 /**
  * The tenants of privately routed organisations, each organisation then its projects a page at
  * a time after the last id (Round 49 paging rule), so a replay lists tenants the shared server
- * does not hold (Round 51). No private route: undefined, and Postgres is never asked.
+ * does not hold (Round 51). No private or staged route: undefined, and Postgres is never asked.
  */
 export function privateTenantListing({
   prisma,
+  canBePrivate,
   organizationIds,
   pageSize = DEFAULT_TENANT_PAGE_SIZE,
 }: {
   prisma: PrivateTenantRows;
-  organizationIds: readonly string[];
+  canBePrivate: boolean;
+  /** The organisations routed privately when a listing starts. */
+  organizationIds: () => readonly string[];
   pageSize?: number;
 }): (() => AsyncIterable<string>) | undefined {
-  if (organizationIds.length === 0) return undefined;
-  const organizations = [...organizationIds];
+  if (!canBePrivate) return undefined;
   return async function* listPrivateTenants() {
+    const organizations = [...organizationIds()];
+    if (organizations.length === 0) return;
     yield* organizations;
     let after: string | undefined;
     for (;;) {
@@ -133,27 +137,37 @@ export function privateTenantListing({
 
 const DEFAULT_MAX_CACHE_ENTRIES = 10_000;
 
+/** How long a recorded label is kept before Postgres is asked again. */
+const RECORDED_LABEL_TTL_MS = 60_000;
+
 /**
- * An organization's recorded private labels, remembered for the process: a record only appears
- * while its route is present, so a kept answer holds. Bounded like the tenant cache.
+ * An organization's recorded private labels, bounded like the tenant cache. No record is kept for
+ * the process: one only appears while its route is present. A record is kept for a minute: the
+ * copy back to shared releases it, and the organization is served from shared soon after.
  */
 function cachedRecords({
   read,
   maxCacheEntries,
+  now,
 }: {
   read: (organizationId: string) => Promise<RecordedPrivateDataplane>;
   maxCacheEntries: number;
+  now: () => number;
 }): (organizationId: string) => Promise<RecordedPrivateDataplane> {
-  const recorded = new Map<string, RecordedPrivateDataplane>();
+  const recorded = new Map<string, { answer: RecordedPrivateDataplane; until: number }>();
   return async (organizationId) => {
     const kept = recorded.get(organizationId);
-    if (kept !== undefined) return kept;
+    if (kept !== undefined && kept.until > now()) return kept.answer;
     const answer = await read(organizationId);
     if (recorded.size >= maxCacheEntries) {
       const oldest = recorded.keys().next();
       if (!oldest.done) recorded.delete(oldest.value);
     }
-    recorded.set(organizationId, answer);
+    const none = answer.clickhouseLabel === null && answer.s3Label === null;
+    recorded.set(organizationId, {
+      answer,
+      until: none ? Number.POSITIVE_INFINITY : now() + RECORDED_LABEL_TTL_MS,
+    });
     return answer;
   };
 }
@@ -166,6 +180,7 @@ function cachedRecords({
 export function cachedTenantDirectory(
   directory: TenantDirectory,
   maxCacheEntries: number = DEFAULT_MAX_CACHE_ENTRIES,
+  { now = () => globalThis.performance.now() }: { now?: () => number } = {},
 ): TenantDirectory {
   if (!Number.isInteger(maxCacheEntries) || maxCacheEntries < 1) {
     throw new RangeError("maxCacheEntries must be a positive integer");
@@ -177,7 +192,7 @@ export function cachedTenantDirectory(
   return {
     ...(read === undefined
       ? {}
-      : { recordedPrivateDataplaneOf: cachedRecords({ read, maxCacheEntries }) }),
+      : { recordedPrivateDataplaneOf: cachedRecords({ read, maxCacheEntries, now }) }),
     async organizationForTenant(tenantId: string): Promise<string | null> {
       const remembered = cache.get(tenantId);
       if (remembered !== undefined) return remembered;

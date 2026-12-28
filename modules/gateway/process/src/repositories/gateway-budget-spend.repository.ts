@@ -2,6 +2,7 @@ import type {
   GatewayBudgetDebitRow,
   GatewayBudgetScopeType,
   GatewayBudgetWindow,
+  GatewayLedgerScope,
 } from "@langwatch/gateway-contract";
 import type { Instant } from "@langwatch/time";
 
@@ -14,6 +15,7 @@ export type GatewayBudgetSpendRecord = {
   currentPeriodStartedAt: Instant;
   lastResetAt: Instant | null;
   cycleAnchorAt: Instant | null;
+  timezone: string | null;
 };
 
 export type BudgetBucketBoundary = {
@@ -23,7 +25,7 @@ export type BudgetBucketBoundary = {
 
 export type BudgetSpendTarget = {
   budgetId: string;
-  scope: GatewayBudgetScopeType;
+  scope: GatewayLedgerScope;
   scopeId: string;
   window: GatewayBudgetWindow;
   match?: "exact" | "prefix";
@@ -33,10 +35,16 @@ export type BudgetSpendTarget = {
 
 export type ScopeSpend = {
   budgetId: string;
-  scope: GatewayBudgetScopeType;
+  scope: GatewayLedgerScope;
   scopeId: string;
   spentNanoUsd: number;
   spentUsd: string;
+};
+
+/** One model's successful spend in a bucket this period. */
+export type ModelSpend = {
+  model: string;
+  spentNanoUsd: bigint;
 };
 
 export type BucketSpend = {
@@ -124,6 +132,15 @@ export interface GatewayBudgetSpendRepository {
     boundaries: BudgetBucketBoundary[];
     now: Instant;
   }): Promise<BucketSpend[]>;
+
+  /**
+   * What one budget bucket spent on each model since `periodFloorMs`, one request counted once.
+   * `target.periodFloorMs` is required: the caller names the period the crossing stamped.
+   */
+  findModelSpendForTarget(input: {
+    tenantIds: string[];
+    target: BudgetSpendTarget & { periodFloorMs: number };
+  }): Promise<ModelSpend[]>;
 
   recentEventsForBudget(
     tenantIds: string[],

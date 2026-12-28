@@ -41,10 +41,10 @@ Feature: Workspace switcher
     Then no "My Workspace" row shows under that organization
 
   @integration
-  Scenario: With a single governance organization, My Workspace links to /me
+  Scenario: With a single governance organization, My Workspace links to /coding-agents
     Given exactly one organization I belong to enables governance
     When I click "My Workspace"
-    Then the browser opens "/me"
+    Then the browser opens "/coding-agents"
 
   @integration
   Scenario: A single governance organization still shows its name with My Workspace nested under it
@@ -170,6 +170,14 @@ Feature: Workspace switcher
     When I pick another project from the switcher
     Then the browser opens the target project's home
     And the extra segments are dropped
+
+  @unit
+  Scenario: Picking a project from a From LangWatch board opens the same board
+    Given I am on a From LangWatch board of a project
+    When I pick another project from the switcher
+    Then the browser opens the same board on the target project
+    And it does so even when the first project's slug equals the board's id
+    # Its id names a catalogue template every project has, unlike a stored board's id.
 
   @unit
   Scenario: Picking a project from a non-project route falls back to project root

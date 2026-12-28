@@ -1,6 +1,7 @@
 import {
   EVALUATOR_FIELD,
   EVALUATOR_LABEL_FIELD,
+  EVALUATOR_RUN_AT_FIELD,
   EVALUATOR_SCORE_FIELD,
   EVALUATOR_VERDICT_FIELD,
   type InMemoryTrace,
@@ -15,14 +16,15 @@ import {
 } from "@langwatch/trace-contract";
 
 import type { TraceQueryFieldsService } from "../services/trace-query-fields.service.ts";
+import { evaluatorRunAtExpression } from "./trace-query-fields.rules.ts";
 import { latestEvaluationRunsSubquery, wrapMembership } from "./trace-query-subquery.rules.ts";
 import { translateNumericField, translateStringField } from "./trace-query-translators.rules.ts";
 import { extractStringValue, nextParam, validateValueLength } from "./trace-query-values.rules.ts";
 
 /**
  * Binds an evaluator's result to that evaluator: within one AND chain naming
- * exactly one evaluator, its verdict, score and label conditions hold on that
- * evaluator's own latest runs.
+ * exactly one evaluator, its verdict, score, label and run-time conditions
+ * hold on that evaluator's own latest runs.
  * @see https://github.com/langwatch/tasks/issues/918
  */
 
@@ -35,6 +37,7 @@ const SCOPED_FACET_KEY_BY_FIELD: ReadonlyMap<string, string> = new Map([
   [EVALUATOR_VERDICT_FIELD, "evaluatorVerdict"],
   [EVALUATOR_SCORE_FIELD, "evaluatorScore"],
   [EVALUATOR_LABEL_FIELD, "evaluatorLabel"],
+  [EVALUATOR_RUN_AT_FIELD, EVALUATOR_RUN_AT_FIELD],
   ["evaluatorStatus", "evaluatorStatus"],
   ["evaluatorPassed", "evaluatorVerdict"],
 ]);
@@ -131,15 +134,20 @@ function fieldNameOf(tag: TagToken): string {
   return tag.field.type === "ImplicitField" ? "" : tag.field.name;
 }
 
-/** The bound group as `evaluation_runs` subqueries over X's latest rows. */
+/**
+ * The bound group as `evaluation_runs` subqueries over X's latest rows. Negated, its complement:
+ * NOT IN the kept runs, or IN a run an excluded condition names; never a NOT the guard refuses.
+ */
 export function translateEvaluationScope({
   scope,
   ctx,
   fields,
+  negated = false,
 }: {
   scope: EvaluationScope;
   ctx: TranslationContext;
   fields: TraceQueryFieldsService;
+  negated?: boolean;
 }): string {
   const evaluatorId = extractStringValue(scope.anchor);
   validateValueLength(evaluatorId);
@@ -159,13 +167,12 @@ export function translateEvaluationScope({
       .join(anyOf ? " OR " : " AND ");
     return conditions.length > 1 ? `(${joined})` : joined;
   });
-  const excluded = scope.conditions.filter((c) => c.negated);
-  return [
-    runsOfX(keptSql),
-    ...excluded.map((c) =>
-      wrapMembership(runsOfX([conditionSql({ condition: c, ctx, fields })]), true),
-    ),
-  ].join(" AND ");
+  const kept = runsOfX(keptSql);
+  const excluded = scope.conditions
+    .filter((c) => c.negated)
+    .map((c) => runsOfX([conditionSql({ condition: c, ctx, fields })]));
+  if (negated) return `(${[wrapMembership(kept, true), ...excluded].join(" OR ")})`;
+  return [kept, ...excluded.map((membership) => wrapMembership(membership, true))].join(" AND ");
 }
 
 /**
@@ -245,6 +252,15 @@ function conditionSql({
   return facet.kind === "range" ? translateNumericField(args) : translateStringField(args);
 }
 
-function scopedFacet({ field, fields }: { field: string; fields: TraceQueryFieldsService }) {
+/** The run time has no registry facet (it is a link filter, not a sidebar section). */
+function scopedFacet({ field, fields }: { field: string; fields: TraceQueryFieldsService }): {
+  key: string;
+  kind: "categorical" | "range";
+  expression: string;
+} {
+  if (field === EVALUATOR_RUN_AT_FIELD) {
+    const expression = evaluatorRunAtExpression(fields.getTimeColumn("evaluation_runs"));
+    return { key: EVALUATOR_RUN_AT_FIELD, kind: "range", expression };
+  }
   return fields.getExpressionFacet(SCOPED_FACET_KEY_BY_FIELD.get(field) ?? field);
 }

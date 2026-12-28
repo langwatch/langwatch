@@ -83,7 +83,7 @@ export function PromptingTechniqueWrapper({
       backgroundColor="bg.subtle"
       borderRadius="12px"
       color="fg.muted"
-      textStyle="xs"
+      textStyle="micro"
       boxShadow={wrapperShadow}
       outline={!!node.selected || hovered ? "1.5px solid" : "none"}
       outlineColor={node.selected ? selectionColor : hoveredOutlineColor}
@@ -136,7 +136,7 @@ export function PromptingTechniqueWrapper({
       )}
       <HStack gap={2} width="full" paddingX={3} paddingY={2}>
         <ComponentIcon type={node.type as ComponentType} cls={node.data.cls} size="xs" />
-        <Text textStyle="sm" fontWeight="medium">
+        <Text textStyle="caption" fontWeight="medium">
           {node.data.cls}
         </Text>
       </HStack>

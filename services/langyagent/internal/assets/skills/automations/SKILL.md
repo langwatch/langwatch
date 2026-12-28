@@ -72,7 +72,13 @@ For a trace automation, write `--filter-query` in the same syntax the Traces vie
 langwatch trace search --filter '<query>' --format json
 ```
 
-An evaluation result is keyed by the MONITOR that ran it, not the evaluator: take the id from `langwatch monitor list --format json`.
+An evaluation result is keyed by the MONITOR that ran it, not the evaluator: take the id from `langwatch monitor list --format json`. To follow up on each failure of one online evaluation, pass `--monitor-id <id>` with a query over its results instead of `--filter-query`:
+
+```bash
+langwatch trigger create "Request not solved" --monitor-id <id> \
+  --query "SELECT TraceId FROM evaluations WHERE EvaluatorId = '<id>' AND Passed = 0" \
+  --action SEND_EMAIL --action-params '{"members":["me@example.com"]}'
+```
 
 A thumbs-down from an end user is a `thumbs_up_down` event, not an annotation: `--filters '{"events.metrics.value":{"thumbs_up_down":{"vote":["-1"]}}}'`. A reviewer's thumbs-down is an annotation; when the user could mean either, ask which. Never guess a filter key: a refused key means read the reference above, not try another spelling.
 

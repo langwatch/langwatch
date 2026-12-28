@@ -6,6 +6,7 @@
 
 import {
   INSTANT_EVAL_QUESTION_KINDS,
+  isInstantEvalJudgeDecisionKind,
   type InstantEvalJudgeRouteTable,
   type InstantEvalJudgeRouting,
   type InstantEvalJudgement,
@@ -44,7 +45,7 @@ export function instantEvalJudgeKindGroupsOf({
 /**
  * Per kind's plan, the first kind whose plan makes the same first send: a decision-model primary
  * with the same pair partner, input view, text and fallbacks. Those kinds send once with all
- * their questions, and each escalates from that answer. An LLM asks per question, never shared.
+ * their questions, and each escalates from that answer. An LLM and a gated plan never share.
  */
 export function instantEvalJudgeFirstSendLeadsOf({
   plans,
@@ -54,8 +55,8 @@ export function instantEvalJudgeFirstSendLeadsOf({
   table: InstantEvalJudgeRouteTable;
 }): number[] {
   const isShareable = (plan: InstantEvalJudgeRoutePlan) => {
-    const kind = table.backends[plan.primary]?.kind;
-    return kind === "jev" || kind === "decisions";
+    if (plan.gate) return false;
+    return isInstantEvalJudgeDecisionKind(table.backends[plan.primary]?.kind);
   };
   return plans.map((plan, at) =>
     isShareable(plan) ? plans.findIndex((lead) => isSameFirstSend(lead, plan)) : at,
@@ -66,6 +67,7 @@ function isSameFirstSend(a: InstantEvalJudgeRoutePlan, b: InstantEvalJudgeRouteP
   const fallbacksOf = (plan: InstantEvalJudgeRoutePlan) =>
     [plan.primary, plan.pairWith].map((backend) => plan.fallbacks[backend ?? ""] ?? []);
   return (
+    !a.gate &&
     a.primary === b.primary &&
     a.pairWith === b.pairWith &&
     a.inputView === b.inputView &&
@@ -121,7 +123,12 @@ export function instantEvalMergedJudgementOf({
   return {
     verdicts,
     ...(skippedReason ? { skippedReason } : {}),
+    ...(skippedReason && parts.some((part) => part.judgement.isTimedOut)
+      ? { isTimedOut: true }
+      : {}),
+    ...(parts.some((part) => part.judgement.mayStillBeCharged) ? { mayStillBeCharged: true } : {}),
     inputTokens: parts.reduce((sum, part) => sum + part.judgement.inputTokens, 0),
+    outputTokens: parts.reduce((sum, part) => sum + (part.judgement.outputTokens ?? 0), 0),
     isTextTruncated: parts.some((part) => part.judgement.isTextTruncated),
     limiterWaitMs: Math.max(0, ...parts.map((part) => part.judgement.limiterWaitMs ?? 0)),
     costNanoUsd: parts.reduce((sum, part) => sum + (part.judgement.costNanoUsd ?? 0), 0),

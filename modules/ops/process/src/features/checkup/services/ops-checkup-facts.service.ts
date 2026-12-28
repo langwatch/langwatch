@@ -6,12 +6,14 @@ import type {
   LicensingApi,
 } from "@langwatch/enterprise-licensing-contract";
 import type { GatewayApi } from "@langwatch/gateway-contract";
+import type { InstantEvalApi } from "@langwatch/instant-eval-contract";
 import type {
   ModelProviderApi,
   ModelProviderCredentialVerdict,
 } from "@langwatch/model-provider-contract";
 import type { NotificationService as NotificationApi } from "@langwatch/notification-contract";
 import type { OrganizationApi } from "@langwatch/organization-contract";
+import { gatewayInternalSignatureHeaders } from "@langwatch/process/gateway-internal-signature";
 import type { ProjectApi } from "@langwatch/project-contract";
 import type {
   StoredObjectApi,
@@ -34,18 +36,25 @@ import {
 } from "../../../rules/checkup-facts.rules.ts";
 import { type UsageReportPeers } from "../../../services/usage-report-collection.service.ts";
 import { type UsageReportInstall } from "../../../services/usage-report.service.ts";
-import { findCheckupProjectId } from "./checkup-canary-project.service.ts";
+import {
+  CHECKUP_PROJECT_NOT_SET_UP_DETAIL,
+  CheckupProjectNotSetUpError,
+  findCheckupProjectId,
+} from "./checkup-canary-project.service.ts";
 
 export const GATEWAY_PROBE_TIMEOUT_MS = 5_000;
 const CANARY_TIMEOUT_MS = 150_000;
-const CHECKUP_PROJECT_MISSING =
-  "the checkup project is not set up yet: run the upgrade so step ops:checkup-canary-project creates it";
+/** The gateway's signed route naming where it ships spend, budget and auth traffic. */
+const CONTROL_PLANE_PATH = "/internal/control-plane";
+const CHECKUP_PROJECT_MISSING = CHECKUP_PROJECT_NOT_SET_UP_DETAIL;
 
 /** Every peer the checkup and the report ask, by the one operation each needs. */
 export type OpsCheckupPeers = UsageReportPeers &
   Readonly<{
-    organizationDirectory: Pick<OrganizationApi, "listAllIds">;
-    licensing: UsageReportInstall & Pick<LicensingApi, "getLicenseStatus" | "getConnectStatus">;
+    organizationDirectory: Pick<OrganizationApi, "listAllIds" | "checkSignUpScreeningGatewayKeys">;
+    licensing: UsageReportInstall &
+      Pick<LicensingApi, "getLicenseStatus" | "getConnectStatus" | "getConnectServiceAccess">;
+    instantEvals: Pick<InstantEvalApi, "getSelfHostedJudgeAccess">;
     providerTests: Pick<ModelProviderApi, "listForOrganization" | "testConnection">;
     projectDirectory: Pick<
       ProjectApi,
@@ -82,7 +91,7 @@ export function storageFacts({
     },
     probe: async () => {
       const projectId = await findCheckupProjectId({ projects: peers.projectDirectory });
-      if (!projectId) throw new Error(CHECKUP_PROJECT_MISSING);
+      if (!projectId) throw new CheckupProjectNotSetUpError();
       await peers.storage.probeStorage({ projectId });
     },
   };
@@ -222,14 +231,25 @@ export function appAddresses(candidates: (string | undefined)[]): string[] {
 export async function probeControlPlane({
   probes,
   baseUrl,
+  internalSecret,
 }: {
   probes: CheckupProbeChannel;
   baseUrl: string | undefined;
+  internalSecret: string | undefined;
 }): Promise<ControlPlaneProbe> {
   if (!baseUrl) return { kind: "unreachable", reason: "no gateway" };
+  if (!internalSecret) {
+    return { kind: "unreachable", reason: "LW_GATEWAY_INTERNAL_SECRET is not set on this app" };
+  }
   try {
     const answer = await probes.get({
-      url: `${baseUrl}/debug/control-plane`,
+      url: `${baseUrl.replace(/\/$/, "")}${CONTROL_PLANE_PATH}`,
+      headers: gatewayInternalSignatureHeaders({
+        secret: internalSecret,
+        method: "GET",
+        path: CONTROL_PLANE_PATH,
+        nowMs: nowInstant().epochMilliseconds,
+      }),
       timeoutMs: GATEWAY_PROBE_TIMEOUT_MS,
     });
     if (answer.status < 200 || answer.status >= 300) {
@@ -311,7 +331,7 @@ function connectView({
   return {
     deployment: "on",
     licensed: status.licensed,
-    entitledServices: status.entitledServices ?? [...status.enabledServices],
+    entitledServices: status.entitledServices,
     ...(status.sync.lastSyncAt ? { lastSyncAt: status.sync.lastSyncAt } : {}),
     ...(status.sync.lastError ? { lastSyncError: status.sync.lastError.code } : {}),
     ...hosts,

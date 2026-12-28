@@ -43,6 +43,8 @@ const listOrganizationTeamsInputSchemaDefinition = z
     organizationId: organizationIdSchema,
     page: z.number().int().positive(),
     limit: z.number().int().positive().max(1_000),
+    /** Keeps only this person's own personal team (none when null); left out, every team. */
+    personalTeamsOf: z.object({ userId: z.string().nullable() }).strict().optional(),
   })
   .strict();
 export interface ListOrganizationTeamsInputSchema extends Named<

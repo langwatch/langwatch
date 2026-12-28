@@ -1,3 +1,5 @@
+import { useMemo } from "react";
+
 import type { FilterField } from "../model/analytics-filter-definition.ts";
 import {
   analyticsApi,
@@ -42,7 +44,7 @@ export function useFilterOptions({
 }
 
 /** Topic and subtopic counts under the current filters, minus the topic selection itself. */
-export function useTopicCounts() {
+export function useTopicCounts({ enabled = true }: { enabled?: boolean } = {}) {
   const { filterParams, queryOpts } = useFilterParams();
   return analyticsApi.topics.getTopicCounts.useQuery(
     {
@@ -55,7 +57,26 @@ export function useTopicCounts() {
     },
     {
       ...queryOpts,
+      enabled: queryOpts.enabled && enabled,
       placeholderData: (previous?: TopicCounts) => previous,
     },
+  );
+}
+
+/**
+ * Topic and subtopic names by id, from the same read the Top Topics list names
+ * them with, so a chart and the list never disagree and share one request.
+ */
+export function useTopicNames({ enabled }: { enabled: boolean }): ReadonlyMap<string, string> {
+  const { data } = useTopicCounts({ enabled });
+  return useMemo(
+    () =>
+      new Map(
+        [...(data?.topicCounts ?? []), ...(data?.subtopicCounts ?? [])].map((topic) => [
+          topic.id,
+          topic.name,
+        ]),
+      ),
+    [data],
   );
 }

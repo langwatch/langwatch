@@ -4,11 +4,18 @@ import { isRecord, type UnknownRecord } from "../rules/metric-serialization.rule
 
 /** Private redaction dependency for metric preparation. */
 export interface MetricRedaction {
+  /** Removes what the project's policy never stores, in place; throws when it cannot be read. */
+  dropMetricContent(input: {
+    resourceMetrics: readonly unknown[];
+    projectId: string;
+  }): Promise<void>;
   redactMetricAttributes(
     input: {
       attributes: Record<string, string>;
       resourceAttributes: Record<string, string>;
       attributeNames?: Record<string, string>;
+      /** The point's own key, which the PII redaction model's priced request is derived from. */
+      recordKey?: string;
     },
     level: MetricPiiRedactionLevel,
     tenantId?: string,
@@ -80,6 +87,21 @@ export class MetricRedactionService {
     return new MetricRedactionService(options.redaction);
   }
 
+  /**
+   * Removes dropped content from a whole request, before any text is redacted. All its resources
+   * go together, as series that a dropped resource attribute told apart have to be compared.
+   */
+  async dropContent({
+    resourceMetrics,
+    projectId,
+  }: {
+    resourceMetrics: readonly UnknownRecord[];
+    projectId: string;
+  }): Promise<void> {
+    if (resourceMetrics.length === 0) return;
+    await this.redaction.dropMetricContent({ resourceMetrics, projectId });
+  }
+
   /** Redacts every nested AnyValue string without flattening its stored type. */
   async redactTypedAttributes(args: {
     resourceAttributes: unknown;
@@ -88,6 +110,7 @@ export class MetricRedactionService {
     exemplarAttributes: unknown;
     piiRedactionLevel: MetricPiiRedactionLevel;
     tenantId: string;
+    recordKey?: string | undefined;
   }): Promise<void> {
     const refs: StringRef[] = [];
     collectStringRefs({
@@ -122,7 +145,12 @@ export class MetricRedactionService {
       ),
     );
     await this.redaction.redactMetricAttributes(
-      { attributes, resourceAttributes: {}, attributeNames },
+      {
+        attributes,
+        resourceAttributes: {},
+        attributeNames,
+        ...(args.recordKey === undefined ? {} : { recordKey: args.recordKey }),
+      },
       args.piiRedactionLevel,
       args.tenantId,
     );

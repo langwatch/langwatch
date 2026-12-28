@@ -7,7 +7,6 @@ import {
   displayOptionalValue,
   displayTypedValue,
   serializeOptionalTypedScalarValue,
-  serializeScalarValue,
 } from "@langwatch/design-system/json-value-text";
 import type { RunParameterValues, ScenarioParameterDefinition } from "@langwatch/scenario-contract";
 
@@ -46,10 +45,36 @@ export function formatStoredParameterLine(values: RunParameterValues): string {
     .join(", ");
 }
 
-/** The line a set of declared parameters starts on: every default, in order. */
-export function formatParameterLine(definitions: readonly ScenarioParameterDefinition[]): string {
+/** A declaration as the line reads it; `defaultVaries` when the scenarios resolve it apart. */
+export type LineParameterDefinition = ScenarioParameterDefinition & { defaultVaries?: boolean };
+
+/** Two parameter values as the run compares them. */
+function isSameValue(a: unknown, b: unknown): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+/**
+ * Whether a declared default may be written on the line: only when sending it gives the run
+ * exactly what leaving it out gives. Its text must read back as the same value, it must be one
+ * of its own options, and every scenario of the run must resolve the same default.
+ */
+export function defaultRidesOnLine(definition: LineParameterDefinition): boolean {
+  const { name, defaultValue, type, options } = definition;
+  if (definition.secret === true || definition.defaultVaries === true) return false;
+  // No default writes `name=`, which sends nothing: the same as leaving it out.
+  if (defaultValue === undefined) return true;
+  if (options && options.length > 0 && !options.some((option) => isSameValue(option, defaultValue)))
+    return false;
+  const pairs = parseParameterLine(`${name}=${displayTypedValue({ value: defaultValue, type })}`);
+  if (pairs.length !== 1) return false;
+  const sent = serializeOptionalTypedScalarValue({ raw: pairs[0]![1], type });
+  return isSameValue(sent, defaultValue);
+}
+
+/** The line a set of declared parameters starts on: every default that may ride on it, in order. */
+export function formatParameterLine(definitions: readonly LineParameterDefinition[]): string {
   return definitions
-    .filter((definition) => definition.secret !== true)
+    .filter(defaultRidesOnLine)
     .map(
       (definition) =>
         `${definition.name}=${displayTypedValue({
@@ -58,6 +83,24 @@ export function formatParameterLine(definitions: readonly ScenarioParameterDefin
         })}`,
     )
     .join(", ");
+}
+
+/**
+ * The line with the default of every declared parameter it does not name yet appended, so an
+ * agent picked after the line was written still fills in what it declares.
+ */
+export function lineWithMissingDefaults({
+  line,
+  definitions,
+}: {
+  line: string;
+  definitions: readonly LineParameterDefinition[];
+}): string {
+  const named = new Set(parseParameterLine(line).map(([name]) => name));
+  const missing = formatParameterLine(
+    definitions.filter((definition) => !named.has(definition.name)),
+  );
+  return [line, missing].filter((part) => part !== "").join(", ");
 }
 
 /**
@@ -93,58 +136,4 @@ export function toLineRunParameters({
   }
 
   return Object.keys(parameters).length > 0 ? parameters : undefined;
-}
-
-/**
- * The declarations a line stands for, keeping every secret the case already declares.
- */
-export function toParameterDefinitions({
-  line,
-  existing,
-}: {
-  line: string;
-  /** What the case declares today, for the secrets and the descriptions. */
-  existing: ScenarioParameterDefinition[];
-}): ScenarioParameterDefinition[] {
-  const secrets = existing.filter((definition) => definition.secret === true);
-  const secretNames = new Set(secrets.map((definition) => definition.name));
-  const known = new Map(existing.map((definition) => [definition.name, definition]));
-
-  const declared = parseParameterLine(line)
-    .filter(([name]) => !secretNames.has(name))
-    .map(([name, raw]) => declarationOf({ name, raw, known: known.get(name) }));
-
-  return [...declared, ...secrets];
-}
-
-/**
- * One declaration read off the line. The line carries the name and the
- * default alone; what else the case already said about the name, its
- * description, type and options, stays.
- */
-function declarationOf({
-  name,
-  raw,
-  known,
-}: {
-  name: string;
-  raw: string;
-  known: ScenarioParameterDefinition | undefined;
-}): ScenarioParameterDefinition {
-  const { description, type, options } = known ?? {};
-  let defaultValue: string | number | boolean | undefined;
-  if (raw === "") {
-    defaultValue = undefined;
-  } else if (type) {
-    defaultValue = serializeOptionalTypedScalarValue({ raw, type });
-  } else {
-    defaultValue = serializeScalarValue(raw);
-  }
-  return {
-    name,
-    ...(description ? { description } : {}),
-    ...(type ? { type } : {}),
-    ...(options ? { options } : {}),
-    ...(defaultValue === undefined ? {} : { defaultValue }),
-  };
 }

@@ -1,6 +1,8 @@
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
+import { triggerEvaluationRowSchema } from "./trigger-evaluation-match.ts";
+
 const automationEvaluationSubscriberEventSchemaDefinition = z.object({
   occurredAt: z.number(),
   // Processing time; the stale guard reads it, since occurredAt may be the evaluated span's end
@@ -19,6 +21,10 @@ export type AutomationEvaluationSubscriberEvent = z.infer<
 const automationEvaluationSubscriberStateSchemaDefinition = z.object({
   status: z.string(),
   traceId: z.string().nullable().optional(),
+  /** The result as the evaluation event carries it, for a trigger on `evaluations`. */
+  row: triggerEvaluationRowSchema.optional(),
+  /** The result's own id, which a micro-batch trigger on `evaluations` queues. */
+  evaluationId: z.string().optional(),
 });
 export interface AutomationEvaluationSubscriberStateSchema extends Named<
   typeof automationEvaluationSubscriberStateSchemaDefinition

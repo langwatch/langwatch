@@ -91,6 +91,7 @@ describe("listTriggersCommand()", () => {
   });
 
   describe("when the table is printed", () => {
+    /** @scenario List triggers */
     it("shows each automation's kind, query and rule", async () => {
       mockFetch.mockResolvedValue({
         ok: true,
@@ -151,6 +152,7 @@ describe("getTriggerCommand()", () => {
   });
 
   describe("when trigger is found", () => {
+    /** @scenario Get trigger details by ID */
     it("fetches and displays details", async () => {
       mockFetch.mockResolvedValue({
         ok: true,
@@ -275,6 +277,7 @@ describe("createTriggerCommand()", () => {
   });
 
   describe("when valid action is provided", () => {
+    /** @scenario Create an email trigger */
     it("creates the trigger", async () => {
       mockFetch.mockResolvedValue({
         ok: true,
@@ -320,6 +323,41 @@ describe("createTriggerCommand()", () => {
     });
   });
 
+  describe("when an alert on a query's value is created", () => {
+    it("sends the query and its value rule", async () => {
+      mockFetch.mockResolvedValue({ ok: true, json: async () => makeTrigger({ kind: "ALERT" }) });
+
+      await createTriggerCommand("Failure rate", {
+        action: "SEND_EMAIL",
+        query: "SELECT avg(Score) AS value FROM evaluations",
+        valueAlert: '{"operator":"lt","threshold":0.5,"timePeriod":60,"cooldownMinutes":30}',
+      });
+
+      const body = JSON.parse(mockFetch.mock.calls[0]?.[1]?.body);
+      expect(body).toMatchObject({
+        query: "SELECT avg(Score) AS value FROM evaluations",
+        valueAlert: { operator: "lt", threshold: 0.5, timePeriod: 60, cooldownMinutes: 30 },
+      });
+    });
+  });
+
+  describe("when an automation is created as one LangWatchQL statement", () => {
+    it("sends the query and the online evaluation it follows up on", async () => {
+      mockFetch.mockResolvedValue({ ok: true, json: async () => makeTrigger({}) });
+      const query =
+        "SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0";
+
+      await createTriggerCommand("Failing answers", {
+        action: "SEND_EMAIL",
+        query,
+        monitorId: "monitor_1",
+      });
+
+      const body = JSON.parse(mockFetch.mock.calls[0]?.[1]?.body);
+      expect(body).toMatchObject({ query, monitorId: "monitor_1" });
+    });
+  });
+
   describe("when a Slack automation names its connection", () => {
     it("sends the connection and channel, and prints the connection", async () => {
       mockFetch.mockResolvedValue({
@@ -347,6 +385,7 @@ describe("createTriggerCommand()", () => {
       expect(printed).toContain("slack_1 in C123");
     });
 
+    /** @scenario Create a Slack trigger */
     it("still sends a legacy webhook URL as given", async () => {
       mockFetch.mockResolvedValue({ ok: true, json: async () => makeTrigger() });
 
@@ -402,6 +441,7 @@ describe("updateTriggerCommand()", () => {
   });
 
   describe("when disabling a trigger", () => {
+    /** @scenario Update trigger to disable it */
     it("sends PATCH with active=false", async () => {
       mockFetch.mockResolvedValue({
         ok: true,
@@ -432,6 +472,23 @@ describe("updateTriggerCommand()", () => {
       expect(body.actionParams).toEqual({
         slackIntegrationId: "slack_2",
         slackChannelId: "C999",
+      });
+    });
+  });
+
+  describe("when the query is replaced and the followed evaluation cleared", () => {
+    it("sends the new query and a null monitorId", async () => {
+      mockFetch.mockResolvedValue({ ok: true, json: async () => makeTrigger() });
+
+      await updateTriggerCommand("trigger_abc", {
+        query: "SELECT TraceId FROM traces WHERE TotalCost > 1",
+        monitorId: "",
+      });
+
+      const body = JSON.parse(mockFetch.mock.calls[0]?.[1]?.body);
+      expect(body).toEqual({
+        query: "SELECT TraceId FROM traces WHERE TotalCost > 1",
+        monitorId: null,
       });
     });
   });
@@ -616,6 +673,7 @@ describe("deleteTriggerCommand()", () => {
   });
 
   describe("when trigger exists", () => {
+    /** @scenario Delete a trigger */
     it("deletes the trigger", async () => {
       mockFetch.mockResolvedValue({
         ok: true,
@@ -628,6 +686,64 @@ describe("deleteTriggerCommand()", () => {
         "http://localhost:5560/api/v1/triggers/trigger_abc",
         expect.objectContaining({ method: "DELETE" }),
       );
+    });
+  });
+});
+
+describe("--cadence", () => {
+  /** @scenario Set how often a trigger sends */
+  it("saves how often a trigger sends, on a create and an update", async () => {
+    const mockFetch = vi.fn(async (_url: string, _init: RequestInit) => ({
+      ok: true,
+      json: async () => makeTrigger(),
+    }));
+    global.fetch = mockFetch as unknown as typeof fetch;
+    vi.spyOn(console, "log").mockImplementation(noop);
+    const cadence = "hourly_digest";
+
+    await createTriggerCommand("Digest", { action: "SEND_EMAIL", cadence });
+    await updateTriggerCommand("trigger_abc", { cadence });
+
+    const bodies = mockFetch.mock.calls.map(
+      ([, init]) => JSON.parse(init.body as string) as Record<string, unknown>,
+    );
+    expect(bodies[0]).toMatchObject({ notificationCadence: cadence });
+    expect(bodies[1]).toEqual({ notificationCadence: cadence });
+  });
+});
+
+describe("listTriggersCommand() with no trigger", () => {
+  /** @scenario List triggers when none exist */
+  it("says there is none and how to create one", async () => {
+    global.fetch = vi.fn(async () => ({ ok: true, json: async () => [] })) as never;
+    const printed = vi.spyOn(console, "log").mockImplementation(noop);
+
+    const result = await listTriggersCommand();
+    result?.table?.();
+
+    const text = printed.mock.calls.flat().join("\n");
+    expect(text).toContain("No triggers found.");
+    expect(text).toContain("langwatch trigger create");
+  });
+});
+
+describe("createTriggerCommand() with filters", () => {
+  /** @scenario Create a trigger with filters */
+  it("sends the filters as an object", async () => {
+    const mockFetch = vi.fn(async (_url: string, _init: RequestInit) => ({
+      ok: true,
+      json: async () => makeTrigger(),
+    }));
+    global.fetch = mockFetch as unknown as typeof fetch;
+    vi.spyOn(console, "log").mockImplementation(noop);
+
+    await createTriggerCommand("Filtered Alert", {
+      action: "SEND_EMAIL",
+      filters: '{"error":["true"]}',
+    });
+
+    expect(JSON.parse(mockFetch.mock.calls[0]![1].body as string)).toMatchObject({
+      filters: { error: ["true"] },
     });
   });
 });

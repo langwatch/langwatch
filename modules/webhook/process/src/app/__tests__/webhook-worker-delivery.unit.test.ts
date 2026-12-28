@@ -16,6 +16,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { WebhookApi } from "@langwatch/webhook-contract";
 import { describe, expect, it, vi } from "vitest";
 
+import { ErasedTraces } from "../../__tests__/fixtures/erased-traces.fixture.ts";
 import { spendSteps } from "../../__tests__/fixtures/spend-delivery.fixtures.ts";
 import { webhookProcessModule } from "../../webhook.module.ts";
 
@@ -29,6 +30,7 @@ const entitledPlan: Plan = {
   free: false,
   maxMembers: 10,
   maxMembersLite: 10,
+  maxMembersDeveloper: 0,
   maxMessagesPerMonth: 10,
   canPublish: true,
   webhookEndpointsEnabled: true,
@@ -70,6 +72,7 @@ function worker() {
       }),
       gateway: createApiFixture<GatewayApi>({}),
       project: createApiFixture<ProjectApi>({ listIdsByOrganization: async () => [] }),
+      trace: new ErasedTraces().api,
     });
 }
 

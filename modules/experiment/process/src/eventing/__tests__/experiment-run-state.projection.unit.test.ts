@@ -258,6 +258,17 @@ describe("experimentRunStateFoldProjection", () => {
     });
   });
 
+  /** @scenario "A stopped run stays stopped when a later finished batch arrives" */
+  it("keeps StoppedAt when a later completion reports only finishedAt", () => {
+    const state = foldEvents([
+      createStartedEvent(),
+      createCompletedEvent({ finishedAt: 5000, stoppedAt: 5000 }),
+      createCompletedEvent({ finishedAt: 6000 }),
+    ]);
+
+    expect(state.StoppedAt).toBe(5000);
+  });
+
   it("marks stopped when stoppedAt is provided", () => {
     const state = foldEvents([
       createStartedEvent(),

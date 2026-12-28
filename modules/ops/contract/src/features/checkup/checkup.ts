@@ -32,10 +32,13 @@ export const CHECK_IDS = [
   "gateway",
   "license",
   "connect",
+  "langwatch_judge",
+  "langwatch_managed_models",
   "usage_report",
   "reach_connect_host",
   "reach_gateway_host",
   "gateway_control_plane",
+  "sign_up_screening_keys",
   "storage",
   "email",
   "model_providers",
@@ -71,12 +74,30 @@ export const CHECK_DEFINITIONS: readonly CheckDefinition[] = [
   { id: "gateway", name: "AI Gateway", group: "install", cost: "free" },
   { id: "license", name: "License", group: "langwatch", cost: "free" },
   { id: "connect", name: "Connect", group: "langwatch", cost: "free" },
+  {
+    id: "langwatch_judge",
+    name: "LangWatch Instant Evals judge",
+    group: "langwatch",
+    cost: "free",
+  },
+  {
+    id: "langwatch_managed_models",
+    name: "LangWatch managed models",
+    group: "langwatch",
+    cost: "free",
+  },
   { id: "usage_report", name: "Usage report", group: "langwatch", cost: "free" },
   { id: "reach_connect_host", name: "Reach the connect host", group: "langwatch", cost: "egress" },
   { id: "reach_gateway_host", name: "Reach the gateway host", group: "langwatch", cost: "egress" },
   {
     id: "gateway_control_plane",
     name: "AI Gateway control plane",
+    group: "langwatch",
+    cost: "egress",
+  },
+  {
+    id: "sign_up_screening_keys",
+    name: "Sign-up screening keys",
     group: "langwatch",
     cost: "egress",
   },
@@ -128,6 +149,7 @@ export const CHECKUP_DOCS = {
   modelProviders: "/self-hosting/configuration/environment-variables",
   gateway: "/ai-gateway/self-hosting/helm",
   lwql: "/self-hosting/troubleshooting",
+  signUpScreening: "/self-hosting/configuration/environment-variables",
 } as const;
 
 /**

@@ -1,4 +1,4 @@
-import { nowInstant, toEpochMs } from "@langwatch/time";
+import { nowEpochMs, toEpochMs } from "@langwatch/time";
 
 import type { AggregateType } from "../domain/aggregateType.ts";
 import { createTenantId } from "../domain/tenantId.ts";
@@ -24,9 +24,9 @@ export function recordToEvent<EventType extends Event>(
     timestampMs = record.EventTimestamp;
   } else if (typeof record.EventTimestamp === "string") {
     const parsed = toEpochMs(record.EventTimestamp);
-    timestampMs = Number.isNaN(parsed) ? nowInstant().epochMilliseconds : parsed;
+    timestampMs = Number.isNaN(parsed) ? nowEpochMs() : parsed;
   } else {
-    timestampMs = nowInstant().epochMilliseconds;
+    timestampMs = nowEpochMs();
   }
 
   const payload = parseEventPayload(record.EventPayload);
@@ -109,14 +109,17 @@ export function parseEventPayload(rawPayload: unknown): unknown {
 
 /**
  * Deduplicates events by Event ID and IdempotencyKey, keeping the first occurrence. Legacy
- * events without idempotencyKey are only deduped by EventId.
+ * events without idempotencyKey, and every event under `everyCopy`, are only deduped by EventId.
  */
-export function deduplicateEvents<EventType extends Event>(events: EventType[]): EventType[] {
+export function deduplicateEvents<EventType extends Event>(
+  events: EventType[],
+  { everyCopy = false }: { everyCopy?: boolean } = {},
+): EventType[] {
   const seenEventIds = new Set<string>();
   const seenIdempotencyKeys = new Set<string>();
   return events.filter((event) => {
     // Check idempotencyKey first (handles retries with different EventIds)
-    if (event.idempotencyKey) {
+    if (event.idempotencyKey && !everyCopy) {
       if (seenIdempotencyKeys.has(event.idempotencyKey)) return false;
       seenIdempotencyKeys.add(event.idempotencyKey);
     }
@@ -126,6 +129,27 @@ export function deduplicateEvents<EventType extends Event>(events: EventType[]):
     seenEventIds.add(event.id);
     return true;
   });
+}
+
+/**
+ * A page read's records as events, grouped per tenant stream and each stream deduplicated after
+ * `prepare` (a store's post-processing; none by default).
+ */
+export function streamEventsOfRecords<EventType extends Event>({
+  records,
+  prepare = (events) => events,
+}: {
+  records: readonly EventRecord[];
+  prepare?: (events: EventType[]) => EventType[];
+}): EventType[] {
+  const byStream = new Map<string, EventType[]>();
+  for (const record of records) {
+    const key = `${record.TenantId}\n${record.AggregateId}`;
+    const events = byStream.get(key) ?? [];
+    events.push(recordToEvent<EventType>(record, record.AggregateId));
+    byStream.set(key, events);
+  }
+  return [...byStream.values()].flatMap((events) => deduplicateEvents(prepare(events)));
 }
 
 /**

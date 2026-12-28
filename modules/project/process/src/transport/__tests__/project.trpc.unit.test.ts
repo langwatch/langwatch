@@ -78,6 +78,10 @@ function mount({
       pending: [],
     }),
     aggregateMemberCandidates: async () => [],
+    personalPrivacy: async () => ({
+      areAdminsClosedOut: false,
+      isClosed: false,
+    }),
   };
 
   const trpc = initTRPC.context<ProjectTrpcTestContext>().create();
@@ -108,6 +112,7 @@ describe("the project tRPC namespace", () => {
         "getHasFirstMessage",
         "getLegacyKeyStatus",
         "legacyKeys",
+        "personalPrivacy",
         "revokeProjectApiKey",
         "update",
         "updateAggregateRule",

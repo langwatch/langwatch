@@ -1,14 +1,28 @@
+import { createUiQueryClient } from "@langwatch/browser/query-client";
+import "@testing-library/jest-dom/vitest";
+import { answeringUiTransport } from "@langwatch/browser/testing-transport";
 /**
  * @vitest-environment jsdom
  */
 import { fireEvent, screen, waitFor } from "@testing-library/react";
-import "@testing-library/jest-dom/vitest";
 import userEvent from "@testing-library/user-event";
+import type { ReactElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { opsApi } from "../../../behavior/ops-api.ts";
 import { fakeOpsHost, renderWithOpsHost, type FakeOpsHost } from "../../../testing.tsx";
 import { impersonateUser } from "../behavior/admin-client.ts";
 import UsersView, { ImpersonateDialog } from "../ui/sections/users-view.tsx";
+
+/** The users list reads each row's sign-up verdict; no account here was screened. */
+const withNoScreenings = (element: ReactElement) => (
+  <opsApi.Provider
+    client={answeringUiTransport(async () => [])}
+    queryClient={createUiQueryClient({ onMutationError: () => void 0 })}
+  >
+    {element}
+  </opsApi.Provider>
+);
 
 vi.mock("../behavior/admin-client.ts", () => ({
   impersonateUser: vi.fn().mockResolvedValue(undefined),
@@ -149,7 +163,7 @@ describe("Feature: Impersonating from the row menu", () => {
 
   it("moves focus to the reason, keeps Tab inside, and returns to the row's menu trigger", async () => {
     const testingUser = userEvent.setup();
-    renderWithOpsHost(<UsersView />, { host });
+    renderWithOpsHost(withNoScreenings(<UsersView />), { host });
 
     const trigger = document.querySelector<HTMLElement>("[aria-haspopup='menu']");
     if (!trigger) throw new Error("expected the row menu trigger");

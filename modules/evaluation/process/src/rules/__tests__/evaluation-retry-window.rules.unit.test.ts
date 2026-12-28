@@ -5,30 +5,30 @@ import {
   isWithinEvaluationRetryWindow,
 } from "../evaluation-retry-window.rules.ts";
 
-const ISSUED = 1_700_000_000_000;
+const FIRST_TRIED = 1_700_000_000_000;
 const TWO_HOURS_MS = 120 * 60_000;
 
 describe("isWithinEvaluationRetryWindow", () => {
-  describe("when the evaluation was issued inside the window", () => {
+  describe("when the evaluation was first tried inside the window", () => {
     /** @scenario "An evaluator called before the evaluator service is up is retried, not recorded as a failure" */
     it("retries", () => {
       expect(
         isWithinEvaluationRetryWindow({
-          occurredAt: ISSUED,
-          now: ISSUED + 30_000,
+          firstAttemptAt: FIRST_TRIED,
+          now: FIRST_TRIED + 30_000,
           windowMs: TWO_HOURS_MS,
         }),
       ).toBe(true);
     });
   });
 
-  describe("when the window has passed since it was issued", () => {
+  describe("when the window has passed since it was first tried", () => {
     /** @scenario "An evaluator service that stays down is recorded as an error once the retry window ends" */
     it("stops retrying", () => {
       expect(
         isWithinEvaluationRetryWindow({
-          occurredAt: ISSUED,
-          now: ISSUED + TWO_HOURS_MS,
+          firstAttemptAt: FIRST_TRIED,
+          now: FIRST_TRIED + TWO_HOURS_MS,
           windowMs: TWO_HOURS_MS,
         }),
       ).toBe(false);
@@ -50,6 +50,17 @@ describe("evaluationRetryDelayMs", () => {
     /** @scenario "Attempts back off from five seconds, doubling, up to ten minutes" */
     it("never waits more than ten minutes", () => {
       expect(evaluationRetryDelayMs({ attempt: 20, retryAfterMs: 5_000 })).toBe(600_000);
+    });
+  });
+
+  describe("when the wait does not back off", () => {
+    /** @scenario "A run that stays busy is tried again every 5 seconds" */
+    it("waits as long as asked after every attempt", () => {
+      const delays = [1, 2, 8].map((attempt) =>
+        evaluationRetryDelayMs({ attempt, retryAfterMs: 5_000, backsOff: false }),
+      );
+
+      expect(delays).toEqual([5_000, 5_000, 5_000]);
     });
   });
 

@@ -174,9 +174,7 @@ function startHeartbeat({
         if (renewed) renewedAt = Math.max(renewedAt, sentAt);
         else loseLease("another runner holds the upgrade lease");
       })
-      .catch((error: unknown) =>
-        log.warn("could not renew the upgrade lease", { error: String(error) }),
-      )
+      .catch((error: unknown) => log.warn("could not renew the upgrade lease", { error }))
       .finally(() => (renewing = false));
   }, timing.heartbeatMs);
 }

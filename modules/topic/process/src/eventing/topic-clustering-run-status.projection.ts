@@ -6,6 +6,7 @@ import {
 import {
   TOPIC_CLUSTERING_PROJECTION_VERSIONS,
   TOPIC_CLUSTERING_RUN_OUTCOME,
+  TOPIC_CLUSTERING_SKIP_REASON,
 } from "@langwatch/topic-contract";
 
 import type {
@@ -172,7 +173,9 @@ export class TopicClusteringRunStatusFoldProjection
       };
     }
 
-    const skippedWithoutWork = data.skippedReason != null && tracesSoFar === 0;
+    // A suspension ends a walk wherever it stands, so it reads as skipped whatever was sorted.
+    const suspended = data.skippedReason === TOPIC_CLUSTERING_SKIP_REASON.ORGANIZATION_SUSPENDED;
+    const skippedWithoutWork = suspended || (data.skippedReason != null && tracesSoFar === 0);
     return {
       ...state,
       ProjectId: String(event.aggregateId),

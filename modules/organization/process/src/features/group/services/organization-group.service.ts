@@ -129,12 +129,18 @@ export class OrganizationGroupService {
     }));
   }
 
+  /** For per-request callers: never reads the organization's bindings. */
+  async listGroupIdsForMember(input: ListMemberOrganizationGroupsInput): Promise<string[]> {
+    return this.groups.findIdsForMember(listMemberOrganizationGroupsInputSchema.parse(input));
+  }
+
   async createGroup(input: CreateOrganizationGroupInput): Promise<OrganizationGroup> {
     const parsed = createOrganizationGroupInputSchema.parse(input);
     const memberIds = [...new Set(parsed.memberIds ?? [])];
     await this.teams.getOrganizationMembers({
       organizationId: parsed.organizationId,
       userIds: memberIds,
+      grantingAccess: true,
     });
     const bindings = parsed.grants ?? [];
     await this.bindings.validateGroupBindings(parsed.organizationId, bindings);
@@ -142,6 +148,7 @@ export class OrganizationGroupService {
       organizationId: parsed.organizationId,
       caller: parsed.caller,
       grants: bindings,
+      isForGroup: true,
     });
     const baseSlug = this.groupIdentities.slugify(parsed.name);
     const slug = await this.groups.nextAvailableSlug({
@@ -215,6 +222,7 @@ export class OrganizationGroupService {
     await this.teams.getOrganizationMembers({
       organizationId: parsed.organizationId,
       userIds: [parsed.userId],
+      grantingAccess: true,
     });
     await this.groups.addMember(parsed);
     await this.grants.invalidateOrganization({ organizationId: parsed.organizationId });
@@ -311,12 +319,14 @@ export class OrganizationGroupService {
     await this.teams.getOrganizationMembers({
       organizationId: parsed.organizationId,
       userIds: memberIdsToAdd,
+      grantingAccess: true,
     });
     await this.bindings.validateGroupBindings(parsed.organizationId, parsed.grantsToCreate);
     await OrganizationGrantCeilingService.create(this.grants).assertWithinCaller({
       organizationId: parsed.organizationId,
       caller: parsed.caller,
       grants: parsed.grantsToCreate,
+      isForGroup: true,
     });
     const currentBindings = await this.bindings.readGroupBindings(parsed);
     const deletedIds = new Set(parsed.grantIdsToRevoke);

@@ -217,6 +217,130 @@ export class ConfirmationRequiredError extends HandledError {
   }
 }
 
+/**
+ * A staff agent's key (ADR-202) on a process with no staff access gate bound: nothing can record
+ * the request, so it is refused rather than run unrecorded.
+ */
+export class StaffAccessUnavailableError extends HandledError {
+  constructor() {
+    super("staff_access_unavailable", "Staff access is not available on this server", {
+      httpStatus: 403,
+      fault: "customer",
+      ...remediation("staff_access_unavailable"),
+    });
+    this.name = "StaffAccessUnavailableError";
+  }
+}
+
+/** An operator revoked the staff access this key belongs to. */
+export class StaffAccessRevokedError extends HandledError {
+  constructor() {
+    super("staff_access_revoked", "This staff access was revoked", {
+      httpStatus: 403,
+      fault: "customer",
+      ...remediation("staff_access_revoked"),
+    });
+    this.name = "StaffAccessRevokedError";
+  }
+}
+
+/** The staff access this key belongs to has passed its hour. */
+export class StaffAccessExpiredError extends HandledError {
+  constructor() {
+    super("staff_access_expired", "This staff access has expired", {
+      httpStatus: 403,
+      fault: "customer",
+      ...remediation("staff_access_expired"),
+    });
+    this.name = "StaffAccessExpiredError";
+  }
+}
+
+/** The staff key came from an address other than the one that redeemed it. */
+export class StaffAccessIpMismatchError extends HandledError {
+  constructor() {
+    super("staff_access_ip_mismatch", "This staff key is pinned to another address", {
+      httpStatus: 403,
+      fault: "customer",
+      ...remediation("staff_access_ip_mismatch"),
+    });
+    this.name = "StaffAccessIpMismatchError";
+  }
+}
+
+/** The operator who approved this staff access no longer holds the platform operator grant. */
+export class StaffAccessOperatorLostError extends HandledError {
+  constructor() {
+    super("staff_access_operator_lost", "The approving operator no longer holds the grant", {
+      httpStatus: 403,
+      fault: "customer",
+      ...remediation("staff_access_operator_lost"),
+    });
+    this.name = "StaffAccessOperatorLostError";
+  }
+}
+
+/** A route that starts a spending run, asked by staff access approved without spend. */
+export class StaffSpendNotApprovedError extends HandledError {
+  constructor() {
+    super("staff_spend_not_approved", "This staff access was not approved to start runs", {
+      httpStatus: 403,
+      fault: "customer",
+      ...remediation("staff_spend_not_approved"),
+    });
+    this.name = "StaffSpendNotApprovedError";
+  }
+}
+
+/** A staff key approved without `org:content` asked a route that serves content. */
+export class StaffContentNotApprovedError extends HandledError {
+  constructor() {
+    super("staff_content_not_approved", "This staff access was not approved to read content", {
+      httpStatus: 403,
+      fault: "customer",
+      ...remediation("staff_content_not_approved"),
+    });
+    this.name = "StaffContentNotApprovedError";
+  }
+}
+
+/** A staff key asked a write no staff access may make: a removal, or one no bag allows. */
+export class StaffWriteNotAllowedError extends HandledError {
+  constructor() {
+    super("staff_write_not_allowed", "Staff access cannot make this change", {
+      httpStatus: 403,
+      fault: "customer",
+      ...remediation("staff_write_not_allowed"),
+    });
+    this.name = "StaffWriteNotAllowedError";
+  }
+}
+
+/** A staff key asked a route to send the organization's data to a URL it names, a webhook. */
+export class StaffWebhookNotAllowedError extends HandledError {
+  constructor() {
+    super("staff_webhook_not_allowed", "Staff access cannot send data to a webhook", {
+      httpStatus: 403,
+      fault: "customer",
+      ...remediation("staff_webhook_not_allowed"),
+    });
+    this.name = "StaffWebhookNotAllowedError";
+  }
+}
+
+/** The staff trail row could not be written before the handler, so the request is refused. */
+export class StaffAccessAuditUnavailableError extends HandledError {
+  constructor() {
+    super("staff_access_audit_unavailable", "The staff access trail could not be written", {
+      httpStatus: 503,
+      fault: "platform",
+      retryable: true,
+      ...remediation("staff_access_audit_unavailable"),
+    });
+    this.name = "StaffAccessAuditUnavailableError";
+  }
+}
+
 export class RateLimitedError extends HandledError {
   constructor() {
     super("rate_limited", "Too many requests", { httpStatus: 429, retryable: true });
@@ -584,12 +708,26 @@ function isFromTargetCatchingUp(error: unknown): boolean {
 }
 
 /**
- * The one mapping of a store failure every boundary answers: busy pool, schema behind. Schema
- * behind is `upgrade_in_progress` before the gate admits, or from a private ClickHouse target still
- * catching up; otherwise the ledger and the schema disagree, a 500 naming the table (STUCK-STATES).
+ * A Postgres data exception (SQLSTATE class 22: a NUL byte, a bad JSON escape, an out-of-range
+ * value) surfaces through Prisma as one code with the SQLSTATE in its message. The caller sent
+ * a value the store cannot hold, so it is theirs to fix.
+ */
+const DATA_EXCEPTION = /Database error\. Code: `22[0-9A-Z]{3}`/;
+
+function isDataException(error: unknown): boolean {
+  return error instanceof Error && DATA_EXCEPTION.test(error.message);
+}
+
+/**
+ * The one mapping of a store failure every boundary answers: busy, unstorable value, schema behind.
+ * The last is `upgrade_in_progress` before the gate admits, or from a private ClickHouse target
+ * still catching up; otherwise ledger and schema disagree, a 500 naming the table (STUCK-STATES).
  */
 export function promoteStoreFailure<T>(raised: T): T | Error {
   if (isDatabaseBusy(raised)) return new DatabaseBusyError();
+  if (isDataException(raised)) {
+    return new ValidationError("The request holds a value that cannot be stored");
+  }
   if (!isSchemaBehind(raised)) return raised;
   if (!ledgerCurrent || isFromTargetCatchingUp(raised)) return new UpgradeInProgressError();
   const detail = raised instanceof Error ? raised.message : String(raised);
@@ -896,4 +1034,9 @@ export class LiveStreamCrossSiteBlockedError extends HandledError {
 
     this.name = "LiveStreamCrossSiteBlockedError";
   }
+}
+
+/** A caller the door turned away, as opposed to a door that could not answer. */
+export function isHandledRefusal(failure: unknown): failure is HandledError {
+  return failure instanceof HandledError && (failure.httpStatus ?? 500) < 500;
 }

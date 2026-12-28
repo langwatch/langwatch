@@ -35,10 +35,23 @@ const automationListRowSchemaDefinition = z.object({
   ...triggerSchema.shape,
   checks: z.array(monitorSchema),
   customGraph: customGraphNameRefSchema.nullable(),
+  /** Derived: it follows up on an online evaluation paused by hand, by errors or by its cap. */
+  pausedWithEvaluation: z.boolean(),
+  /** Derived: active, and sending nothing until the personal project's owner saves it (ADR-272). */
+  heldForOwner: z.boolean(),
 });
 export interface AutomationListRowSchema extends Named<typeof automationListRowSchemaDefinition> {}
 export const automationListRowSchema: AutomationListRowSchema = automationListRowSchemaDefinition;
 export type AutomationListRow = z.infer<typeof automationListRowSchema>;
+
+/** One automation as the public API answers with it, with whether its evaluation is paused. */
+const publicTriggerSchemaDefinition = z.object({
+  ...triggerSchema.shape,
+  pausedWithEvaluation: z.boolean(),
+});
+export interface PublicTriggerSchema extends Named<typeof publicTriggerSchemaDefinition> {}
+export const publicTriggerSchema: PublicTriggerSchema = publicTriggerSchemaDefinition;
+export type PublicTrigger = z.infer<typeof publicTriggerSchema>;
 
 /** The plan's daily ceiling on persist actions, on its own. */
 const automationDailyCapSchemaDefinition = z.object({ cap: z.number() });

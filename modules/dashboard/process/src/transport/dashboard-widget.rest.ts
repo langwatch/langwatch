@@ -1,3 +1,4 @@
+import { CURATED_BOARD_SEGMENT, curatedBoardWidgetById } from "@langwatch/analytics-catalogue";
 import {
   type DashboardWidget,
   DashboardWidgetNotFoundError,
@@ -75,6 +76,23 @@ const widgetOrBoardNotFoundResponse: Record<404, RouteResponse> = {
   },
 };
 
+/** A From LangWatch widget links to its board's `curated` page; a stored one to its board. */
+function widgetPlatformUrl({
+  widget,
+  platformUrl,
+}: {
+  widget: DashboardWidget;
+  platformUrl: string;
+}): string {
+  const curated = curatedBoardWidgetById(widget.id);
+  if (curated) {
+    return `${platformUrl}/${CURATED_BOARD_SEGMENT}/${encodeURIComponent(curated.templateId)}`;
+  }
+  return widget.dashboardId
+    ? `${platformUrl}/${encodeURIComponent(widget.dashboardId)}`
+    : platformUrl;
+}
+
 /**
  * The widget as the API publishes it. `platformUrl` is the Dashboards list; a widget on a board
  * links to that board's page.
@@ -89,9 +107,7 @@ export function widgetResource(
     definition: { ...widget.definition, queries: [...widget.definition.queries] },
     createdAt: widget.createdAt.toString(),
     updatedAt: widget.updatedAt.toString(),
-    platformUrl: widget.dashboardId
-      ? `${platformUrl}/${encodeURIComponent(widget.dashboardId)}`
-      : platformUrl,
+    platformUrl: widgetPlatformUrl({ widget, platformUrl }),
     dashboardId: widget.dashboardId,
     gridColumn: widget.gridColumn,
     gridRow: widget.gridRow,
@@ -154,7 +170,7 @@ export const dashboardWidgetRest = defineRestRouter(DashboardApi)
   .withDocs({
     summary: "Create a dashboard widget",
     description:
-      "Saves a React source file and the named LangWatchQL queries it runs as one dashboard widget, with an optional description the card shows behind its info icon and an optional prompt Langy is drafted with when asked about it. `source` records where the widget came from; without it, the widget is recorded as made through the API. The queries' shape is validated against the widget schema; their SQL is governed at run time by LW.query inside the sandbox, not at save.",
+      "Saves a React source file and the named LangWatchQL queries it runs as one dashboard widget, with an optional description the card shows behind its info icon and an optional prompt Langy is drafted with when asked about it. `source` records where the widget came from; without it, the widget is recorded as made through the API. The queries' shape is validated against the widget schema, and their SQL runs only when the widget renders, through LW.query inside the sandbox. While release_lwql_require_time_bound is on for every project a query reads, a query that reads a whole-history view with no usable lower bound on its time column is refused here with the TIME_RANGE_REQUIRED violation its run would get.",
     tags: WIDGET_TAGS,
     responses: {
       ...canonicalBaseResponses,
@@ -190,7 +206,7 @@ export const dashboardWidgetRest = defineRestRouter(DashboardApi)
   .withDocs({
     summary: "Get a dashboard widget",
     description:
-      "Returns one dashboard widget with its React source and named queries. A widget saved in another project is reported as not found.",
+      "Returns one dashboard widget with its React source and named queries. A widget saved in another project is reported as not found. It also answers the read-only template:<templateId>:<key> ids of the From LangWatch boards, which the list route never lists and on which PATCH and DELETE answer 404.",
     tags: WIDGET_TAGS,
     responses: {
       ...canonicalBaseResponses,
@@ -224,7 +240,7 @@ export const dashboardWidgetRest = defineRestRouter(DashboardApi)
   .withDocs({
     summary: "Update a dashboard widget",
     description:
-      "Changes a dashboard widget's name, code, queries, description or source. A field the body leaves out keeps its stored value, so code alone keeps the queries and the source is kept unless the body names one. A body with none of these fields is refused.",
+      "Changes a dashboard widget's name, code, queries, description or source. A field the body leaves out keeps its stored value, so code alone keeps the queries and the source is kept unless the body names one. A body with none of these fields is refused. While release_lwql_require_time_bound is on for every project a query reads, a sent query that reads a whole-history view with no usable lower bound on its time column is refused here with the TIME_RANGE_REQUIRED violation its run would get.",
     tags: WIDGET_TAGS,
     responses: {
       ...canonicalBaseResponses,
@@ -297,9 +313,13 @@ export const dashboardWidgetRest = defineRestRouter(DashboardApi)
     resource: "dashboard widget",
     action: "delete",
     idParam: "widgetId",
-    name: ({ app, projectId, id, ownerUserId }) =>
+    name: async ({ app, projectId, id, ownerUserId }) =>
       nameUnlessMissing({
-        read: app.getDashboardWidget({ projectId, id, ...viewerOfOwner({ ownerUserId }) }),
+        read: app.getDeletableDashboardWidget({
+          projectId,
+          id,
+          ...viewerOfOwner({ ownerUserId }),
+        }),
         missing: DashboardWidgetNotFoundError,
         nameOf: (widget) => widget.name,
       }),

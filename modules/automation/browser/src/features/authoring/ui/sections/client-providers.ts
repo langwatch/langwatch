@@ -14,6 +14,7 @@ import type { SlackSlice } from "../../model/slack-slice.ts";
 import annotationQueueClient, { type AnnotationQueueSlice } from "./annotation-queue.client.tsx";
 import datasetClient from "./dataset.client.tsx";
 import emailClient, { type EmailSlice } from "./email.client.tsx";
+import labelClient, { type LabelSlice } from "./label.client.tsx";
 import slackClient from "./slack.client.tsx";
 import webhookClient, { type WebhookSlice } from "./webhook.client.tsx";
 
@@ -23,6 +24,7 @@ export const CLIENT_PROVIDERS = createClientProviderRegistry({
   [TriggerAction.SEND_WEBHOOK]: webhookClient,
   [TriggerAction.ADD_TO_DATASET]: datasetClient,
   [TriggerAction.ADD_TO_ANNOTATION_QUEUE]: annotationQueueClient,
+  [TriggerAction.ADD_LABEL]: labelClient,
 });
 
 export const AUTOMATION_DRAFT_MODEL = createAutomationDraftModel(CLIENT_PROVIDERS);
@@ -44,4 +46,11 @@ export const ACTION_PROVIDERS = Object.values(CLIENT_PROVIDERS).filter(
   (entry) => !isNotifyProviderAction(entry.shared.action),
 );
 
-export type { AnnotationQueueSlice, DatasetSlice, EmailSlice, SlackSlice, WebhookSlice };
+export type {
+  AnnotationQueueSlice,
+  DatasetSlice,
+  EmailSlice,
+  LabelSlice,
+  SlackSlice,
+  WebhookSlice,
+};

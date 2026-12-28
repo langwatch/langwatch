@@ -21,6 +21,27 @@ const instanceAdminKey = {
   },
 };
 
+/** A comma-separated list of IPv4/IPv6 addresses or CIDR ranges; an unreadable entry refuses. */
+function addressRangeListSchema() {
+  return z
+    .string()
+    .optional()
+    .transform((value) =>
+      (value ?? "")
+        .split(",")
+        .map((entry) => entry.trim())
+        .filter(Boolean),
+    )
+    .superRefine((entries, context) => {
+      const unreadable = entries.filter((entry) => trustedHopRange(entry) === void 0);
+      if (unreadable.length === 0) return;
+      context.addIssue({
+        code: "custom",
+        message: `not an IPv4/IPv6 address or CIDR range: ${unreadable.join(", ")}`,
+      });
+    });
+}
+
 export const apiOwner = {
   name: "http",
   config: Config.define((c) => ({
@@ -48,6 +69,30 @@ export const apiOwner = {
     // CF-Connecting-IP is forgeable by anyone reaching the origin directly: read only from a
     // trusted peer.
     trustCloudflare: c.env("TRUST_CLOUDFLARE_CLIENT_IP", environmentBooleanSchema.default(false)),
+    // `false` lets `/api/internal/*` answer a proxied or public caller: only for a gateway or
+    // Langy agent that reaches the app through a proxy of the operator's own (ADR-224).
+    internalRoutesPrivateNetworkOnly: c.env(
+      "INTERNAL_ROUTES_PRIVATE_NETWORK_ONLY",
+      environmentBooleanSchema.default(true),
+    ),
+    // The only ranges besides loopback that reach `/api/internal/*`, in place of the built-in
+    // private set, when the operator limits them to its own ranges (ADR-224).
+    internalRoutesNetworks: c.env("INTERNAL_ROUTES_NETWORKS", addressRangeListSchema()),
+    // Pod ranges outside the built-in private set (IPv6 or non-RFC 1918 pod networks, ADR-224).
+    internalRoutesExtraNetworks: c.env("INTERNAL_ROUTES_EXTRA_NETWORKS", addressRangeListSchema()),
+    // LangWatch Cloud's connect host: requests naming it reach only `/api/connect/v1/*` (ADR-225).
+    connectHost: c.env(
+      "LANGWATCH_CONNECT_PUBLIC_URL",
+      z.preprocess(
+        (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
+        z
+          .string()
+          .url()
+          .refine((value) => /^https?:\/\//i.test(value), { message: "must be an http(s) URL" })
+          .transform((value) => new URL(value).hostname.toLowerCase().replace(/\.+$/, ""))
+          .optional(),
+      ),
+    ),
     bundleDirectory: c.env(
       "LANGWATCH_UI_DIST_DIR",
       z

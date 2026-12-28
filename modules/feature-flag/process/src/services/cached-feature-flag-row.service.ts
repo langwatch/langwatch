@@ -3,12 +3,21 @@ import { createLogger } from "@langwatch/observability";
 import type { FeatureFlagCache, FeatureFlagRow } from "../app/feature-flag.app.ts";
 import type { FeatureFlagRepository } from "../repositories/feature-flag.repository.ts";
 
+/** A read the repository could not answer, told apart from an absent row (`null`). */
+export const UNREADABLE_ROW = "unreadable" as const;
+
+/** An operator row, `null` for an absent row, or `UNREADABLE_ROW` when the store can't be read. */
+export type FeatureFlagRowRead = FeatureFlagRow | null | typeof UNREADABLE_ROW;
+
+/** `isKeptRowAccepted`: a failed read may answer the row this process last read. */
+export type FeatureFlagRowQuery = Readonly<{ key: string; isKeptRowAccepted: boolean }>;
+
 /**
  * One operator row as the resolver reads it, with the caching tiers behind
  * it. `null` is an absent row, which resolves to the registry default.
  */
 export abstract class FeatureFlagRowStore {
-  abstract findRow(key: string): Promise<FeatureFlagRow | null>;
+  abstract findRow(query: FeatureFlagRowQuery): Promise<FeatureFlagRowRead>;
 
   /** Drops every tier's copy, so the next read sees an operator write. */
   abstract invalidate(key: string): Promise<void>;
@@ -22,17 +31,26 @@ export abstract class FeatureFlagRowStore {
 const LOCAL_TTL_MS = 5_000;
 const LOCAL_MAX_KEYS = 5_000;
 
-type LocalEntry = { row: FeatureFlagRow | null; expiresAt: number };
+/**
+ * How long a failed read answers the row last read, so one short failure does not refuse what
+ * reads a flag fail-closed (issue 11422). The same trust as MOVE_RECORD_TRUSTED_MS in
+ * @langwatch/clickhouse-client.
+ */
+const LAST_READ_GRACE_MS = 5 * 60_000;
+
+/** `readAt` is absent for a key never read; `pausedUntil` rests a key whose read failed. */
+type LocalEntry = { row: FeatureFlagRow | null; readAt: number | undefined; pausedUntil: number };
 
 /**
- * Two-tier read of one operator row: per-process map, then shared cache,
- * then the repository. A repository failure degrades to "no row" (logged once), and the
- * repository rests for the local window, so a schema still upgrading is not polled per read.
+ * Two-tier read of one operator row: per-process map, then shared cache, then the repository.
+ * A repository failure answers the kept row (if accepted and within the grace) or `UNREADABLE_ROW`,
+ * logged once, and rests that key for the local window, so a schema still upgrading is not polled.
  */
 export class CachedFeatureFlagRowService extends FeatureFlagRowStore {
   private readonly logger = createLogger("langwatch:feature-flag-store");
   private readonly local = new Map<string, LocalEntry>();
-  private unreadableUntil = 0;
+  /** Counts invalidations, so a read that was in flight across one keeps nothing it read. */
+  private invalidations = 0;
 
   private constructor(
     private readonly repository: FeatureFlagRepository,
@@ -50,48 +68,81 @@ export class CachedFeatureFlagRowService extends FeatureFlagRowStore {
     return new CachedFeatureFlagRowService(options.repository, options.cache, options.now);
   }
 
-  async findRow(key: string): Promise<FeatureFlagRow | null> {
+  /** A read that crosses an `invalidate` keeps nothing it read, in either tier. */
+  async findRow({ key, isKeptRowAccepted }: FeatureFlagRowQuery): Promise<FeatureFlagRowRead> {
     const now = this.now();
-    const localHit = this.local.get(key);
-    if (localHit) {
-      if (localHit.expiresAt > now) return localHit.row;
-      this.local.delete(key);
-    }
+    const invalidations = this.invalidations;
+    const isCurrent = () => invalidations === this.invalidations;
+    const fresh = this.local.get(key);
+    if (fresh?.readAt !== undefined && now - fresh.readAt < LOCAL_TTL_MS) return fresh.row;
 
     const cached = await this.cache.findSlot(key);
     if (cached !== undefined) {
-      this.writeLocal(key, cached.row, now);
+      if (isCurrent()) this.writeLocal({ key, row: cached.row, now: this.now() });
       return cached.row;
     }
 
-    if (now < this.unreadableUntil) return null;
+    const entry = this.local.get(key);
+    if (entry && now < entry.pausedUntil) return this.keptRowOf({ entry, now, isKeptRowAccepted });
     try {
       const row = await this.repository.findByKey(key);
+      const readAt = this.now();
+      if (!isCurrent()) return row;
       await this.cache.set(key, { row });
-      this.writeLocal(key, row, now);
+      if (isCurrent()) this.writeLocal({ key, row, now: readAt });
+      else await this.invalidate(key);
       return row;
     } catch (error) {
-      this.unreadableUntil = now + LOCAL_TTL_MS;
       this.logger.warn(
-        { key, error: error instanceof Error ? error.message : error },
-        "feature flag store read failed, falling back to registry default",
+        { key, error },
+        "feature flag store read failed, resolving without the stored row",
       );
-      return null;
+      if (!isCurrent()) return UNREADABLE_ROW;
+      const failedAt = this.now();
+      const kept = this.local.get(key);
+      const paused = {
+        row: null,
+        readAt: undefined,
+        ...kept,
+        pausedUntil: failedAt + LOCAL_TTL_MS,
+      };
+      this.remember({ key, entry: paused, now: failedAt });
+      return this.keptRowOf({ entry: paused, now: failedAt, isKeptRowAccepted });
     }
   }
 
   async invalidate(key: string): Promise<void> {
+    this.invalidations += 1;
     await this.cache.delete(key);
     this.local.delete(key);
-    this.unreadableUntil = 0;
   }
 
-  private writeLocal(key: string, row: FeatureFlagRow | null, now: number): void {
-    this.local.set(key, { row, expiresAt: now + LOCAL_TTL_MS });
+  private keptRowOf({
+    entry,
+    now,
+    isKeptRowAccepted,
+  }: {
+    entry: LocalEntry;
+    now: number;
+    isKeptRowAccepted: boolean;
+  }): FeatureFlagRowRead {
+    const isKept = entry.readAt !== undefined && now - entry.readAt < LAST_READ_GRACE_MS;
+    return isKeptRowAccepted && isKept ? entry.row : UNREADABLE_ROW;
+  }
+
+  private writeLocal({ key, row, now }: { key: string; row: FeatureFlagRow | null; now: number }) {
+    this.remember({ key, entry: { row, readAt: now, pausedUntil: 0 }, now });
+  }
+
+  /** Re-inserts, so the map's order is the order of the last write; prunes past the bound. */
+  private remember({ key, entry, now }: { key: string; entry: LocalEntry; now: number }): void {
+    this.local.delete(key);
+    this.local.set(key, entry);
     if (this.local.size <= LOCAL_MAX_KEYS) return;
 
-    for (const [candidate, entry] of this.local) {
-      if (entry.expiresAt <= now) this.local.delete(candidate);
+    for (const [candidate, held] of this.local) {
+      const isGraceOver = held.readAt === undefined || now - held.readAt >= LAST_READ_GRACE_MS;
+      if (isGraceOver && held.pausedUntil <= now) this.local.delete(candidate);
     }
     if (this.local.size <= LOCAL_MAX_KEYS) return;
 

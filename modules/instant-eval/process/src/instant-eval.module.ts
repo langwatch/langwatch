@@ -6,7 +6,9 @@ import { defineMigrationStep } from "@langwatch/upgrade/step";
 import { InstantEvalModule } from "./app/instant-eval.app.ts";
 import { instantEvalChannels } from "./channels/instant-eval-channels.registry.ts";
 import { instantEvalEventing } from "./eventing/instant-eval-processing.pipeline.ts";
+import { instantEvalTraceErasureEventing } from "./eventing/instant-eval-trace-erasure.pipeline.ts";
 import { instantEvalRepositories } from "./repositories/instant-eval-repositories.registry.ts";
+import { EvalResultsFillService } from "./services/eval-results-fill.service.ts";
 import { InstantEvalJudgeSpendBackfillService } from "./services/instant-eval-judge-spend-backfill.service.ts";
 import { instantEvalRest } from "./transport/instant-eval.rest.ts";
 import { instantEvalTrpcTransport } from "./transport/instant-eval.trpc.ts";
@@ -28,8 +30,25 @@ export const instantEvalProcessModule: PublishedProcessModule<
       credentialPrincipalOfToken(projectCredentialOfRequest(request)),
   })
   .withEventing(instantEvalEventing)
-  // Background, after old writers are gone and after billing's usage-billing catch-up.
-  .withMigrations(({ app, dependencies }) => [
+  .withEventing(instantEvalTraceErasureEventing)
+  // Background: the results copy, then the spend copy after old writers and billing catch-up.
+  .withMigrations(({ app, dependencies, repositories }) => [
+    defineMigrationStep({
+      id: "instant-eval:fill-eval-results-by-question",
+      kind: "data",
+      mode: "background",
+      description:
+        "Copies the Instant Evals results kept before this release into the table recall reads, so no text already judged is judged or billed again.",
+      // An old worker still erasing traces deletes from eval_results alone; the sweep follows it.
+      needsOldWritersGone: true,
+      run: ({ checkpoint, dryRun, signal }) =>
+        EvalResultsFillService.create({ copies: repositories.evalResultsFill }).fill({
+          dryRun,
+          signal,
+          resumeFrom: checkpoint.resumeFrom,
+          onProgress: (progress) => checkpoint.save({ report: progress }),
+        }),
+    }),
     defineMigrationStep({
       id: "instant-eval:copy-judge-spend",
       kind: "data",

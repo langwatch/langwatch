@@ -2,6 +2,7 @@ import { useRecordPageOpened } from "@langwatch/auth-client";
 import { NoDataInfoBlock } from "@langwatch/design-system/no-data-info-block";
 import { PageLayout } from "@langwatch/design-system/page-layout";
 import { Skeleton, Text, VStack } from "@langwatch/design-system/primitives";
+import { codingAgentsPath } from "@langwatch/user-contract";
 
 import { CodingAgentSessionsTable } from "../../../behavior/lent-coding-agent-tables.tsx";
 import { usePersonalRouter } from "../../../behavior/personal-workspace-router.ts";
@@ -10,8 +11,8 @@ import { PERSONAL_WORKSPACE_WAIT_HINT } from "../../../behavior/use-personal-wor
 import { PersonalWorkspaceLayout } from "../personal-workspace-layout.tsx";
 
 /**
- * The personal Sessions page: every coding-agent session of the last
- * quarter and its context cost. Routing and layout only, the table owns
+ * The personal Sessions page: every coding-agent session, most recently
+ * active first, and its context cost. Routing and layout only, the table owns
  * its own reads. Spec: specs/coding-agent/sessions-screen.feature.
  */
 export function PersonalSessionsScreen() {
@@ -36,9 +37,9 @@ export function PersonalSessionsScreen() {
         <VStack align="stretch" gap={6} width="full">
           <VStack align="start" gap={0}>
             <Text color="fg.muted" fontSize="sm">
-              Every coding-agent session you ran over the last ninety days, with the context it
-              carried, how often it compacted, how long it worked against how long it waited on you,
-              and the pull requests it drove. Choosing a session replays it in the terminal.
+              Every coding-agent session you ran, the most recently active first, with the context
+              it carried, how often it compacted, how long it worked against how long it waited on
+              you, and the pull requests it drove. Choosing a session replays it in the terminal.
             </Text>
           </VStack>
 
@@ -68,7 +69,7 @@ export function PersonalSessionsScreen() {
                 {
                   kind: "setting",
                   label: "Connect your AI tools",
-                  href: "/me/configure",
+                  href: codingAgentsPath({ page: "configure" }),
                   onNavigate: ({ href }) => router.push(href),
                 },
               ]}

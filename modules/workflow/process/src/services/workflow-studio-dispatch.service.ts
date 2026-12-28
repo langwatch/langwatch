@@ -2,7 +2,7 @@ import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 /**
  * One studio run, dispatched to the engine and streamed back event by event.
  */
-import { createLogger } from "@langwatch/observability";
+import { createLogger, markForeignText } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 import {
   type StudioClientEvent,
@@ -17,6 +17,7 @@ import {
 
 import type { WorkflowStudioStream } from "../channels/nlp-lambda.channel.ts";
 import { WorkflowNlpExecutionService } from "./workflow-nlp-execution.service.ts";
+import type { WorkflowProviderSpendService } from "./workflow-provider-spend.service.ts";
 
 const logger = createLogger("langwatch:workflows:studio-dispatch");
 
@@ -44,6 +45,8 @@ export class WorkflowStudioDispatchService {
   static create(options: {
     stream: WorkflowStudioStream;
     modelProviders: ModelProviderApi;
+    /** Writes each LLM node's usage to the spend ledger; absent writes none. */
+    spend?: WorkflowProviderSpendService;
   }): WorkflowStudioDispatchService {
     return new WorkflowStudioDispatchService(options);
   }
@@ -52,10 +55,17 @@ export class WorkflowStudioDispatchService {
     private readonly options: {
       stream: WorkflowStudioStream;
       modelProviders: ModelProviderApi;
+      spend?: WorkflowProviderSpendService;
     },
   ) {}
 
   async postEvent(input: WorkflowStudioDispatchInput): Promise<void> {
+    // Preparing can wait on a pending run key; a run stopped meanwhile never reaches the engine.
+    const isAborted = input.isAborted && notAbortedWhenUnreadable(input.isAborted);
+    if (isAborted && (await isAborted())) {
+      logger.info("Execution aborted before dispatch, not opening the stream");
+      return;
+    }
     let reader: ReadableStreamDefaultReader<Uint8Array>;
     try {
       await this.stripUnsupportedParams(input);
@@ -69,9 +79,15 @@ export class WorkflowStudioDispatchService {
     }
 
     const consumerFailures = new WeakSet<object>();
+    const meter = this.options.spend?.meterStream({
+      projectId: input.projectId,
+      event: input.event,
+    });
     const watched: WorkflowStudioDispatchInput = {
       ...input,
+      ...(isAborted ? { isAborted } : {}),
       onEvent(event) {
+        meter?.observe(event);
         try {
           input.onEvent(event);
         } catch (error) {
@@ -90,6 +106,7 @@ export class WorkflowStudioDispatchService {
       reportAsStudioEvent(error, input);
     } finally {
       reader.releaseLock();
+      await meter?.settle();
     }
   }
 
@@ -193,7 +210,7 @@ export class WorkflowStudioDispatchService {
     }
 
     if (frames === 0 && !(isAborted && (await isAborted()))) {
-      throw new Error(`Studio invalid response: ${buffered}`);
+      throw markForeignText(new Error(`Studio invalid response: ${buffered}`));
     }
   }
 
@@ -222,8 +239,10 @@ export class WorkflowStudioDispatchService {
       try {
         event = JSON.parse(frame.slice(6)) as StudioServerEvent;
       } catch (error) {
-        const message = (error as Error).message ?? "Failed to parse server event";
-        logger.error({ error, event: frame }, message);
+        logger.error(
+          { error, frameLength: frame.length },
+          "An event of the workflow engine could not be parsed",
+        );
 
         throw error;
       }

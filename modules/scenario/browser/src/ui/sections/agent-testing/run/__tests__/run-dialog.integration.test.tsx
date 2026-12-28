@@ -5,7 +5,10 @@
  * @see specs/suites/run-notes.feature
  * @see specs/suites/test-suite-run-plan-reuse.feature
  * @see specs/features/agent-testing/results-tabs.feature
+ * @see specs/licensing/cloud-free-creation-caps.feature
+ * @see modules/scenario/specs/scenario-run-hooks.feature
  */
+import { markHandledGlobally } from "@langwatch/browser-host/errors";
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -42,6 +45,11 @@ const emptyQuery = vi.hoisted(() => () => ({
   isLoading: false,
 }));
 
+// The judge picker asks the judge preview flag; off in this suite.
+vi.mock("@langwatch/feature-flag-client", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useFeatureFlag: () => ({ enabled: false, isLoading: false }),
+}));
 vi.mock("../../../../../behavior/scenario-api.ts", () => ({
   api: {
     useUtils: () => ({
@@ -210,6 +218,14 @@ const VOICE_AGENT = {
   updatedAt: "2026-07-01T12:00:00.000Z",
   config: { transport: "elevenlabs_convai", agentId: "el_agent_1" },
 };
+/** A Scenario Connector agent (ADR-194); its blocks are the scenario run's to read. */
+const CONNECTOR_AGENT = {
+  id: "agent_connector",
+  name: "shop-connector",
+  type: "connector" as const,
+  updatedAt: "2026-07-01T12:00:00.000Z",
+  config: {},
+};
 /** A connected agent whose own function declares two parameters. */
 const CONNECTED_AGENT = {
   id: "agent_connected",
@@ -262,6 +278,7 @@ function casesDeclaring(parameters: unknown) {
         labels: [],
         testSuiteId: "suite_refunds",
         parameters,
+        situation: "",
         createdAt: new Date("2026-07-06T12:00:00.000Z"),
         lastUpdatedById: null,
         version: 1,
@@ -308,6 +325,7 @@ describe("<RunDialog/>", () => {
           labels: [],
           testSuiteId: "suite_refunds",
           parameters: null,
+          situation: "",
           createdAt: new Date("2026-07-06T12:00:00.000Z"),
           lastUpdatedById: null,
           version: 1,
@@ -343,6 +361,26 @@ describe("<RunDialog/>", () => {
     expect(screen.getByTestId("customize-run-chips")).toBeInTheDocument();
     expect(screen.queryByTestId("run-note-field")).not.toBeInTheDocument();
     expect(screen.queryByTestId("run-dialog-parameters")).not.toBeInTheDocument();
+  });
+
+  /** @scenario "Running a scenario from the app past the run cap opens the upgrade prompt" */
+  it("leaves a run refused for the plan's run cap to the upgrade prompt", async () => {
+    const user = userEvent.setup();
+    const refusal = Object.assign(new Error("Run cap reached"), {
+      data: {
+        httpStatus: 403,
+        cause: { limitType: "scenarioRuns", current: 100, max: 100 },
+      },
+    });
+    markHandledGlobally(refusal);
+    mockSuitesRunPlan.mockRejectedValue(refusal);
+    renderDialog(suiteSubject());
+
+    await user.click(screen.getByTestId("run-dialog-run"));
+
+    await waitFor(() => expect(mockSuitesRunPlan).toHaveBeenCalledTimes(1));
+    expect(screen.queryByTestId("run-dialog-error")).not.toBeInTheDocument();
+    expect(mockRunScenario).not.toHaveBeenCalled();
   });
 
   /** @scenario "The only agent of a project is not chosen for a scenario with no saved agent" */
@@ -487,6 +525,59 @@ describe("<RunDialog/>", () => {
     );
   });
 
+  /** @scenario "A run plan can target a connector agent" */
+  it("offers a connector agent enabled and queues a plan whose target is type connector", async () => {
+    const user = userEvent.setup();
+    mockAgentsGetAll.mockReturnValue({ data: [ONLINE_AGENT, CONNECTOR_AGENT] });
+    renderDialog(suiteSubject());
+
+    const card = screen.getByTestId("run-dialog-agent-agent_connector");
+    expect(card).toHaveAttribute("aria-disabled", "false");
+    await user.click(card);
+    expect(card).toHaveAttribute("aria-pressed", "true");
+    await user.click(screen.getByTestId("run-dialog-run"));
+
+    expect(mockSuitesRunPlan).toHaveBeenCalledWith(
+      expect.objectContaining({
+        config: expect.objectContaining({
+          targets: [expect.objectContaining({ type: "connector", referenceId: "agent_connector" })],
+        }),
+      }),
+    );
+  });
+
+  /** @scenario "The judge settings show the trace wait inputs in seconds" */
+  it("opens a stored plan's judge trace wait in seconds and runs it in milliseconds", async () => {
+    const user = userEvent.setup();
+    mockAgentsGetAll.mockReturnValue({ data: [ONLINE_AGENT] });
+    renderDialog(suiteSubject({ traceQuietPeriodMs: 15_000, traceWaitTimeoutMs: null }));
+
+    expect(screen.getByTestId("run-dialog-models")).toBeInTheDocument();
+    expect(screen.getByLabelText("Quiet period")).toHaveValue(15);
+    const wait = screen.getByLabelText("Max trace wait") as HTMLInputElement;
+    expect(wait.placeholder).toBe("30");
+
+    await user.type(wait, "500");
+    await user.click(screen.getByTestId("run-dialog-agent-agent_1"));
+    await user.click(screen.getByTestId("run-dialog-run"));
+    expect(mockSuitesRunPlan).not.toHaveBeenCalled();
+    expect(
+      screen.getByText("Max trace wait must be between 1 and 300 seconds"),
+    ).toBeInTheDocument();
+
+    await user.clear(wait);
+    await user.type(wait, "120");
+    await user.click(screen.getByTestId("run-dialog-run"));
+    expect(mockSuitesRunPlan).toHaveBeenCalledWith(
+      expect.objectContaining({
+        config: expect.objectContaining({
+          traceQuietPeriodMs: 15_000,
+          traceWaitTimeoutMs: 120_000,
+        }),
+      }),
+    );
+  });
+
   // --- Chips ---
 
   /** @scenario "The note chip adds a note field" */
@@ -533,6 +624,7 @@ describe("<RunDialog/>", () => {
             { name: "model", defaultValue: "gpt-5-mini" },
             { name: "locale", defaultValue: "de" },
           ],
+          situation: "",
           createdAt: new Date("2026-07-06T12:00:00.000Z"),
           lastUpdatedById: null,
           version: 1,
@@ -563,6 +655,7 @@ describe("<RunDialog/>", () => {
           labels: [],
           testSuiteId: "suite_refunds",
           parameters: [{ name: "model", defaultValue: "gpt-5-mini" }],
+          situation: "",
           createdAt: new Date("2026-07-06T12:00:00.000Z"),
           lastUpdatedById: null,
           version: 1,
@@ -947,6 +1040,7 @@ describe("<RunDialog/>", () => {
       "Run against a prompt",
       "Custom simulation models",
       "Run multiple times",
+      "Max parallel runs",
       "Add evaluators",
     ]);
   });
@@ -1380,6 +1474,246 @@ describe("<RunDialog/>", () => {
     });
   });
 
+  describe("when the agent is picked after the parameters are added", () => {
+    /** The agent of one kind that declares world, defaulting to calm. */
+    const worldAgentOf = (type: "http" | "code" | "workflow" | "connector") => ({
+      id: `agent_${type}_world`,
+      name: `${type}-agent`,
+      type,
+      updatedAt: "2026-07-01T12:00:00.000Z",
+      config: {},
+      parameters: [{ name: "world", defaultValue: "calm", options: ["calm", "stormy"] }],
+    });
+    /** A scenario whose situation declares city inline, defaulting to Amsterdam. */
+    const inlineCityCase = () => {
+      const cases = casesDeclaring(null);
+      cases.data[0]!.situation = "The user lives in { city: Amsterdam }.";
+      return cases;
+    };
+
+    describe.each(["http", "code", "workflow", "connector"] as const)(
+      "given a %s agent that declares world",
+      (type) => {
+        const agent = worldAgentOf(type);
+
+        /** @scenario "Picking an agent fills in the defaults it declares" */
+        it("fills in its default beside the scenario's and the run carries both", async () => {
+          const user = userEvent.setup();
+          mockAgentsGetAll.mockReturnValue({ data: [ONLINE_AGENT, agent] });
+          mockScenariosGetAll.mockReturnValue(inlineCityCase());
+          renderDialog(suiteSubject());
+
+          await user.click(screen.getByTestId("customize-chip-params"));
+          const line = screen.getByTestId("run-dialog-parameter-line");
+          expect(line).toHaveValue("city=Amsterdam");
+
+          await user.click(screen.getByTestId(`run-dialog-agent-${agent.id}`));
+          expect(line).toHaveValue("city=Amsterdam, world=calm");
+
+          await user.click(screen.getByTestId("run-dialog-run"));
+          await waitFor(() => expect(mockSuitesRunPlan).toHaveBeenCalled());
+          expect(mockSuitesRunPlan.mock.calls[0]![0]).toMatchObject({
+            parameters: { city: "Amsterdam", world: "calm" },
+          });
+        });
+
+        /** @scenario "Picking an agent fills in the defaults it declares" */
+        it("suggests its parameter as declared by it", async () => {
+          const user = userEvent.setup();
+          mockAgentsGetAll.mockReturnValue({ data: [ONLINE_AGENT, agent] });
+          mockScenariosGetAll.mockReturnValue(inlineCityCase());
+          renderDialog(suiteSubject());
+
+          await user.click(screen.getByTestId("customize-chip-params"));
+          await user.click(screen.getByTestId(`run-dialog-agent-${agent.id}`));
+          const line = screen.getByTestId("run-dialog-parameter-line");
+          await user.clear(line);
+          await user.click(line);
+
+          const list = await screen.findByTestId("run-dialog-parameter-line-suggestions");
+          expect(within(list).getByTestId("parameter-suggestion-key-city")).toHaveTextContent(
+            "scenario",
+          );
+          expect(within(list).getByTestId("parameter-suggestion-key-world")).toHaveTextContent(
+            `${type}-agent`,
+          );
+        });
+      },
+    );
+
+    const WORLD_AGENT = worldAgentOf("http");
+    const TONE_AGENT = {
+      id: "agent_tone",
+      name: "tone-agent",
+      type: "code" as const,
+      updatedAt: "2026-07-01T12:00:00.000Z",
+      config: {},
+      parameters: [{ name: "tone", defaultValue: "formal" }],
+    };
+    const openOnWorldAgent = async (other: typeof TONE_AGENT = TONE_AGENT) => {
+      const user = userEvent.setup();
+      mockAgentsGetAll.mockReturnValue({ data: [WORLD_AGENT, other] });
+      renderDialog(suiteSubject({ initialTarget: { type: "http", id: WORLD_AGENT.id } }));
+      await user.click(screen.getByTestId("customize-chip-params"));
+      const line = screen.getByTestId("run-dialog-parameter-line");
+      expect(line).toHaveValue("world=calm");
+      return { user, line };
+    };
+
+    /** @scenario "Switching agents swaps the defaults the dialog filled in" */
+    it("swaps the filled-in defaults for the ones the new agent declares", async () => {
+      const { user, line } = await openOnWorldAgent();
+
+      await user.click(screen.getByTestId(`run-dialog-agent-${TONE_AGENT.id}`));
+
+      expect(line).toHaveValue("tone=formal");
+    });
+
+    /** @scenario "Switching agents swaps the defaults the dialog filled in" */
+    it("takes the new agent's default for a name both agents declare", async () => {
+      const stormyAgent = {
+        ...TONE_AGENT,
+        parameters: [{ name: "world", defaultValue: "stormy" }],
+      };
+      const { user, line } = await openOnWorldAgent(stormyAgent);
+
+      await user.click(screen.getByTestId(`run-dialog-agent-${stormyAgent.id}`));
+
+      expect(line).toHaveValue("world=stormy");
+    });
+
+    /** @scenario "A saved run keeps its own values after the defaults were filled in" */
+    it("keeps a saved run's value even when it reads like the chip's line", async () => {
+      const stormyAgent = {
+        ...TONE_AGENT,
+        parameters: [{ name: "world", defaultValue: "stormy" }],
+      };
+      mockRunConfigurations.mockReturnValue({
+        data: [
+          configurationEntry({
+            planName: "Calm on the code agent",
+            targets: [{ type: "code", referenceId: stormyAgent.id }],
+            runParameters: { world: "calm" },
+          }),
+        ],
+        isLoading: false,
+      });
+      const user = userEvent.setup();
+      mockAgentsGetAll.mockReturnValue({ data: [WORLD_AGENT, stormyAgent] });
+      renderDialog(suiteSubject());
+      // The saved run seeds the dialog; start over on the first agent and its defaults.
+      await user.click(
+        await screen.findByRole("button", { name: "Remove the parameter overrides" }),
+      );
+      await user.click(screen.getByTestId(`run-dialog-agent-${WORLD_AGENT.id}`));
+      await user.click(screen.getByTestId("customize-chip-params"));
+      expect(screen.getByTestId("run-dialog-parameter-line")).toHaveValue("world=calm");
+
+      await user.click(screen.getByTestId("run-dialog-name-caret"));
+      const list = await screen.findByTestId("run-dialog-name-options");
+      await user.click(within(list).getAllByRole("button")[0]!);
+
+      expect(screen.getByTestId(`run-dialog-agent-${stormyAgent.id}`)).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+      expect(screen.getByTestId("run-dialog-parameter-line")).toHaveValue("world=calm");
+    });
+
+    /** @scenario "Switching agents swaps the defaults the dialog filled in" */
+    it("follows the defaults again after the block is removed and added back", async () => {
+      const { user, line } = await openOnWorldAgent();
+      await user.clear(line);
+      await user.type(line, "world=stormy");
+      await user.click(screen.getByRole("button", { name: "Remove the parameter overrides" }));
+      await user.click(screen.getByTestId("customize-chip-params"));
+
+      await user.click(screen.getByTestId(`run-dialog-agent-${TONE_AGENT.id}`));
+
+      expect(screen.getByTestId("run-dialog-parameter-line")).toHaveValue("tone=formal");
+    });
+
+    /** @scenario "Switching agents never changes a typed line" */
+    it("keeps a row removed before folding back to the line", async () => {
+      const { user } = await openOnWorldAgent();
+      await user.click(screen.getByTestId("run-dialog-secret-parameters"));
+      await user.click(screen.getByTestId("run-dialog-parameter-remove-0"));
+      await user.click(screen.getByTestId("run-dialog-secret-parameters"));
+
+      expect(screen.getByTestId("run-dialog-parameter-line")).toHaveValue("");
+    });
+
+    /** @scenario "A saved line leaves a default the scenarios disagree on to the run" */
+    it("does not write a default two scenarios of the run declare differently", async () => {
+      const twoCities = (city: string, id: string) => ({
+        ...casesDeclaring([{ name: "city", defaultValue: city }]).data[0]!,
+        id,
+      });
+      mockScenariosGetAll.mockReturnValue({
+        data: [twoCities("Amsterdam", "case_1"), twoCities("Berlin", "case_2")],
+        isLoading: false,
+      });
+      mockAgentsGetAll.mockReturnValue({ data: [WORLD_AGENT, TONE_AGENT] });
+      renderDialog(
+        suiteSubject({
+          scenarioIds: ["case_1", "case_2"],
+          initialTarget: { type: "http", id: WORLD_AGENT.id },
+          persistedTarget: {
+            type: "http",
+            referenceId: WORLD_AGENT.id,
+            runParameters: { world: "stormy" },
+          },
+        }),
+      );
+
+      expect(await screen.findByTestId("run-dialog-parameter-line")).toHaveValue("world=stormy");
+    });
+
+    /** @scenario "Switching agents never changes a typed line" */
+    it("keeps a name removed in a comparison row after the comparison closes", async () => {
+      const user = userEvent.setup();
+      mockScenariosGetAll.mockReturnValue(
+        casesDeclaring([{ name: "city", defaultValue: "Amsterdam" }]),
+      );
+      mockAgentsGetAll.mockReturnValue({ data: [WORLD_AGENT, TONE_AGENT] });
+      renderDialog(suiteSubject({ initialTarget: { type: "http", id: WORLD_AGENT.id } }));
+      await user.click(screen.getByTestId("customize-chip-params"));
+      expect(screen.getByTestId("run-dialog-parameter-line")).toHaveValue(
+        "city=Amsterdam, world=calm",
+      );
+      await user.click(screen.getByTestId("customize-chip-compare"));
+      const row = screen.getByTestId("run-dialog-compare-parameters-0");
+      await user.clear(row);
+      await user.type(row, "city=Amsterdam");
+
+      await user.click(screen.getByRole("button", { name: "Remove the comparison" }));
+
+      expect(screen.getByTestId("run-dialog-parameter-line")).toHaveValue("city=Amsterdam");
+    });
+
+    /** @scenario "Switching agents swaps the defaults the dialog filled in" */
+    it("lets unedited rows follow the agent too", async () => {
+      const { user } = await openOnWorldAgent();
+      await user.click(screen.getByTestId("run-dialog-secret-parameters"));
+
+      await user.click(screen.getByTestId(`run-dialog-agent-${TONE_AGENT.id}`));
+
+      expect(screen.getByTestId("run-dialog-parameter-name-0")).toHaveValue("tone");
+      expect(screen.getByTestId("run-dialog-parameter-value-0")).toHaveValue("formal");
+    });
+
+    /** @scenario "Switching agents never changes a typed line" */
+    it("keeps a typed line as it was typed", async () => {
+      const { user, line } = await openOnWorldAgent();
+      await user.clear(line);
+      await user.type(line, "world=stormy");
+
+      await user.click(screen.getByTestId(`run-dialog-agent-${TONE_AGENT.id}`));
+
+      expect(line).toHaveValue("world=stormy");
+    });
+  });
+
   describe("when a name nothing in the run declares is typed", () => {
     /** @scenario "A typed value nothing in the run declares is read back" */
     it("says so under the field, and keeps the value", async () => {
@@ -1462,6 +1796,7 @@ describe("run entries on the Scenarios tab", () => {
           labels: [],
           testSuiteId: "suite_refunds",
           parameters: null,
+          situation: "",
           createdAt: new Date("2026-07-06T12:00:00.000Z"),
           lastUpdatedById: null,
           version: 1,
@@ -1572,6 +1907,8 @@ function configurationEntry(
     lastRunAt?: Date;
     scope?: unknown;
     usesNote?: boolean;
+    traceQuietPeriodMs?: number | null;
+    traceWaitTimeoutMs?: number | null;
   } = {},
 ) {
   const configuration = {
@@ -1583,6 +1920,8 @@ function configurationEntry(
     repeatCount: overrides.repeatCount ?? 1,
     simulatorModel: null,
     judgeModel: null,
+    traceQuietPeriodMs: overrides.traceQuietPeriodMs ?? null,
+    traceWaitTimeoutMs: overrides.traceWaitTimeoutMs ?? null,
   };
   const runParameters = overrides.runParameters ?? {};
   return {
@@ -1618,6 +1957,7 @@ describe("the run name", () => {
           labels: ["billing"],
           testSuiteId: "suite_refunds",
           parameters: null,
+          situation: "",
           createdAt: new Date("2026-07-06T12:00:00.000Z"),
           lastUpdatedById: null,
           version: 1,
@@ -1778,6 +2118,70 @@ describe("the run name", () => {
 
     expect(screen.queryByTestId("run-note-field")).not.toBeInTheDocument();
     expect(screen.getByTestId("customize-chip-note")).toBeInTheDocument();
+  });
+
+  /** @scenario "Choosing a previous configuration restores its judge trace wait settings" */
+  it("refills the judge trace wait of the chosen configuration and runs with it", async () => {
+    const user = userEvent.setup();
+    mockRunConfigurations.mockReturnValue({
+      data: [
+        configurationEntry({
+          planName: "Slow exporter refunds",
+          traceQuietPeriodMs: 20_000,
+          traceWaitTimeoutMs: 90_000,
+          lastRunAt: new Date("2026-08-20T10:00:00.000Z"),
+        }),
+        configurationEntry({ planName: "Slow exporter refunds" }),
+      ],
+      isLoading: false,
+    });
+    renderDialog(suiteSubject());
+
+    await user.click(screen.getByTestId("run-dialog-name-caret"));
+    const options = within(await screen.findByTestId("run-dialog-name-options")).getAllByRole(
+      "button",
+    );
+    // The same plan ran without them too, so the row says what sets it apart.
+    expect(options[0]).toHaveTextContent("quiet 20s, trace wait 90s");
+    expect(options[1]).not.toHaveTextContent("quiet");
+    await user.click(options[0]!);
+
+    expect(screen.getByTestId("run-dialog-models")).toBeInTheDocument();
+    expect(screen.getByLabelText("Quiet period")).toHaveValue(20);
+    expect(screen.getByLabelText("Max trace wait")).toHaveValue(90);
+
+    await user.click(screen.getByTestId("run-dialog-run"));
+    expect(mockSuitesRunPlan).toHaveBeenCalledWith(
+      expect.objectContaining({
+        config: expect.objectContaining({
+          traceQuietPeriodMs: 20_000,
+          traceWaitTimeoutMs: 90_000,
+        }),
+      }),
+    );
+  });
+
+  /** @scenario "Choosing a previous configuration restores its judge trace wait settings" */
+  it("clears the judge trace wait when the chosen configuration set none", async () => {
+    const user = userEvent.setup();
+    mockRunConfigurations.mockReturnValue({
+      data: [configurationEntry({ planName: "Plain refunds" })],
+      isLoading: false,
+    });
+    renderDialog(suiteSubject({ traceQuietPeriodMs: 15_000, traceWaitTimeoutMs: 60_000 }));
+
+    await user.click(screen.getByTestId("run-dialog-name-caret"));
+    await user.click(
+      within(await screen.findByTestId("run-dialog-name-options")).getAllByRole("button")[0]!,
+    );
+
+    expect(screen.queryByTestId("run-dialog-models")).not.toBeInTheDocument();
+    await user.click(screen.getByTestId("run-dialog-run"));
+    expect(mockSuitesRunPlan).toHaveBeenCalledWith(
+      expect.objectContaining({
+        config: expect.objectContaining({ traceQuietPeriodMs: null, traceWaitTimeoutMs: null }),
+      }),
+    );
   });
 
   /** @scenario "Picking a configuration refills the dialog and opens what it used" */
@@ -2011,6 +2415,7 @@ describe("what the run covers", () => {
           labels: ["billing"],
           testSuiteId: "suite_refunds",
           parameters: null,
+          situation: "",
           createdAt: new Date("2026-07-06T12:00:00.000Z"),
           lastUpdatedById: null,
           version: 1,
@@ -2021,6 +2426,7 @@ describe("what the run covers", () => {
           labels: ["invoices"],
           testSuiteId: "suite_billing",
           parameters: null,
+          situation: "",
           createdAt: new Date("2026-07-06T12:00:00.000Z"),
           lastUpdatedById: null,
           version: 1,
@@ -2183,6 +2589,7 @@ describe("the chips that add a run option", () => {
           labels: [],
           testSuiteId: "suite_refunds",
           parameters: null,
+          situation: "",
           createdAt: new Date("2026-07-06T12:00:00.000Z"),
           lastUpdatedById: null,
           version: 1,
@@ -2260,6 +2667,101 @@ describe("the chips that add a run option", () => {
     expect(mockSuitesRunPlan.mock.calls[0]![0]).toMatchObject({
       config: { repeatCount: 3 },
     });
+  });
+
+  /** @scenario "The max parallel runs chip limits how many scenarios run at once" */
+  it("adds the field, at 1, with what it does, and saves it on the plan with the run", async () => {
+    const user = userEvent.setup();
+    renderDialog(suiteSubject({ initialTarget: { type: "http", id: "agent_1" } }));
+
+    await user.click(screen.getByTestId("customize-chip-max-parallel"));
+
+    const block = screen.getByTestId("run-dialog-max-parallel");
+    const field = within(block).getByRole("spinbutton", { name: "Max parallel runs" });
+    expect(field).toHaveValue(1);
+    expect(field).toHaveAccessibleDescription("Up to 100; empty runs all at once.");
+    expect(within(block).queryByText(/\(max 100\)/)).not.toBeInTheDocument();
+    expect(screen.queryByTestId("customize-chip-max-parallel")).not.toBeInTheDocument();
+    await user.click(screen.getByTestId("run-dialog-run"));
+
+    await waitFor(() => expect(mockSuitesRunPlan).toHaveBeenCalled());
+    expect(mockSuitesRunPlan.mock.calls[0]![0]).toMatchObject({
+      config: { maxParallel: 1 },
+    });
+  });
+
+  /** @scenario "The max parallel runs chip limits how many scenarios run at once" */
+  it("saves the number typed in its place", async () => {
+    const user = userEvent.setup();
+    renderDialog(suiteSubject({ initialTarget: { type: "http", id: "agent_1" } }));
+
+    await user.click(screen.getByTestId("customize-chip-max-parallel"));
+    const field = screen.getByRole("spinbutton", { name: "Max parallel runs" });
+    await user.clear(field);
+    await user.type(field, "3");
+    await user.click(screen.getByTestId("run-dialog-run"));
+
+    await waitFor(() => expect(mockSuitesRunPlan).toHaveBeenCalled());
+    expect(mockSuitesRunPlan.mock.calls[0]![0]).toMatchObject({
+      config: { maxParallel: 3 },
+    });
+  });
+
+  /** @scenario "The max parallel runs chip limits how many scenarios run at once" */
+  it("runs everything at once again once the block is removed", async () => {
+    const user = userEvent.setup();
+    renderDialog(suiteSubject({ initialTarget: { type: "http", id: "agent_1" } }));
+
+    await user.click(screen.getByTestId("customize-chip-max-parallel"));
+    await user.click(screen.getByRole("button", { name: "Remove max parallel runs" }));
+    await user.click(screen.getByTestId("run-dialog-run"));
+
+    await waitFor(() => expect(mockSuitesRunPlan).toHaveBeenCalled());
+    expect(mockSuitesRunPlan.mock.calls[0]![0]).toMatchObject({
+      config: { maxParallel: null },
+    });
+  });
+
+  /** @scenario "A max parallel runs that is not a whole number holds the run" */
+  it("holds the run and says why under the field when the number typed is 0", async () => {
+    const user = userEvent.setup();
+    renderDialog(suiteSubject({ initialTarget: { type: "http", id: "agent_1" } }));
+
+    await user.click(screen.getByTestId("customize-chip-max-parallel"));
+    const field = screen.getByRole("spinbutton", { name: "Max parallel runs" });
+    await user.clear(field);
+    await user.type(field, "0");
+    await user.click(screen.getByTestId("run-dialog-run"));
+
+    expect(field).toHaveValue(0);
+    expect(field).toHaveAccessibleDescription(
+      "Enter a whole number from 1 to 100, or leave it empty",
+    );
+    expect(mockSuitesRunPlan).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "A max parallel runs that is not a whole number holds the run" */
+  it("runs with no limit when the field is emptied", async () => {
+    const user = userEvent.setup();
+    renderDialog(suiteSubject({ initialTarget: { type: "http", id: "agent_1" } }));
+
+    await user.click(screen.getByTestId("customize-chip-max-parallel"));
+    await user.clear(screen.getByRole("spinbutton", { name: "Max parallel runs" }));
+    await user.click(screen.getByTestId("run-dialog-run"));
+
+    await waitFor(() => expect(mockSuitesRunPlan).toHaveBeenCalled());
+    expect(mockSuitesRunPlan.mock.calls[0]![0]).toMatchObject({
+      config: { maxParallel: null },
+    });
+  });
+
+  /** @scenario "A stored plan with a limit opens with its max parallel runs" */
+  it("opens a plan saved with a limit on that limit", () => {
+    renderDialog(suiteSubject({ initialTarget: { type: "http", id: "agent_1" }, maxParallel: 2 }));
+
+    const block = screen.getByTestId("run-dialog-max-parallel");
+    expect(within(block).getByRole("spinbutton", { name: "Max parallel runs" })).toHaveValue(2);
+    expect(screen.queryByTestId("customize-chip-max-parallel")).not.toBeInTheDocument();
   });
 });
 

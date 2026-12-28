@@ -31,16 +31,16 @@ func (o *Orchestrator) Typecheck(ctx context.Context, r TypecheckRun) error {
 	if o.sem == nil {
 		return fmt.Errorf("semaphore not wired")
 	}
-	units := o.checkUnits()
+	capacity := o.checkCapacity()
 	if r.SlotsOverride > 0 {
-		units = r.SlotsOverride * domain.UnitsPerCheck
+		capacity = domain.Capacity{Units: r.SlotsOverride * domain.UnitsPerCheck, Source: "CHECK_SLOTS"}
 	}
-	release, err := o.holdTypecheckSlot(ctx, units)
+	release, capacity, err := o.holdTypecheckSlot(ctx, capacity)
 	if err != nil {
 		return err
 	}
 	defer release()
-	note := fmt.Sprintf("haven: typecheck holds %d of %d check units", domain.UnitsPerCheck, units)
+	note := fmt.Sprintf("haven: typecheck holds %d of %d check units", domain.UnitsPerCheck, capacity.Units)
 	if !o.cfg.IsAgent {
 		note = "\x1b[2m" + note + "\x1b[0m"
 	}
@@ -60,20 +60,21 @@ func (o *Orchestrator) Typecheck(ctx context.Context, r TypecheckRun) error {
 }
 
 // holdTypecheckSlot waits for two units of the "checks" budget, the counter
-// `haven machine slot run` shares (ADR-064, ADR-095). budget == 0 is the gate off.
-func (o *Orchestrator) holdTypecheckSlot(ctx context.Context, budget int) (release func(), err error) {
-	if budget <= 0 {
-		return func() {}, nil
+// `haven machine slot run` shares (ADR-064, ADR-095), and returns the capacity
+// it was admitted against. Zero units is the gate off.
+func (o *Orchestrator) holdTypecheckSlot(ctx context.Context, capacity domain.Capacity) (release func(), admitted domain.Capacity, err error) {
+	if capacity.Units <= 0 {
+		return func() {}, capacity, nil
 	}
-	return o.acquireUnits(ctx, budget, o.checkClaim(domain.ClassTypecheck, "haven machine typecheck"))
+	return o.acquireUnits(ctx, capacity, o.checkClaim(domain.ClassTypecheck, "haven machine typecheck"))
 }
 
 // takeFreeCheckSlots takes up to n more two-unit checks of the budget that are
 // free right now, without waiting, and returns how many it got plus their release.
-func (o *Orchestrator) takeFreeCheckSlots(budget, n int) (release func(), got int) {
+func (o *Orchestrator) takeFreeCheckSlots(capacity domain.Capacity, n int) (release func(), got int) {
 	var releases []func()
 	for range n {
-		rel, ok, err := o.sem.TryAcquireUnits("checks", budget, o.checkClaim(domain.ClassCheck, "nx parallel probe"))
+		rel, ok, err := o.sem.TryAcquireUnits("checks", unitRoom(capacity), o.checkClaim(domain.ClassCheck, "nx parallel probe"))
 		if err != nil || !ok {
 			break
 		}
@@ -93,11 +94,11 @@ func (o *Orchestrator) nxParallelEnv() []string {
 	if o.sem == nil {
 		return nil
 	}
-	units := o.checkUnits()
-	if units == 0 {
+	capacity := o.checkCapacity()
+	if capacity.Units == 0 {
 		return nil
 	}
-	release, free := o.takeFreeCheckSlots(units, max(1, units/domain.UnitsPerCheck))
+	release, free := o.takeFreeCheckSlots(capacity, max(1, capacity.Units/domain.UnitsPerCheck))
 	release()
 	return []string{"NX_PARALLEL=" + strconv.Itoa(max(1, free))}
 }

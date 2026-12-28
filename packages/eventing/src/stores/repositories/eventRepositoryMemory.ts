@@ -2,7 +2,17 @@ import { createLogger } from "@langwatch/observability";
 
 import { EventNotFoundError } from "../../services/errorHandling.ts";
 import { compareOrdinal } from "../../utils/compareOrdinal.ts";
+import { compareEventLogPagePositions, type EventLogPageCursor } from "../event-log-page-order.ts";
+import {
+  type EventEraseScope,
+  eventEraseScope,
+  isErasedBy,
+  payloadStringsAt,
+  type ResolvedEventEraseScope,
+} from "../eventEraseScope.ts";
+import { parseEventPayload } from "../eventStoreUtils.ts";
 import type {
+  EventLogProbe,
   EventOccurredAtWindow,
   EventRecord,
   EventRepository,
@@ -27,7 +37,7 @@ export class EventRepositoryMemory implements EventRepository {
   private readonly eventsByKey = new Map<string, EventRecord[]>();
   private readonly warnOnDuplicateEvent: boolean;
 
-  private constructor(options: EventRepositoryMemoryOptions = {}) {
+  protected constructor(options: EventRepositoryMemoryOptions = {}) {
     this.warnOnDuplicateEvent = options.duplicateEventWarnings !== "disabled";
   }
 
@@ -111,6 +121,60 @@ export class EventRepositoryMemory implements EventRepository {
     );
   }
 
+  async findAggregateIdsOfTraces({
+    tenantId,
+    aggregateType,
+    traceIdPath,
+    traceIds,
+    receivedAtFromMs,
+  }: {
+    tenantId: string;
+    aggregateType: string;
+    traceIdPath: readonly string[];
+    traceIds: readonly string[];
+    receivedAtFromMs?: number | undefined;
+  }): Promise<string[]> {
+    const prefix = `${tenantId}:${aggregateType}:`;
+    const namesOne = (record: EventRecord) =>
+      payloadStringsAt({
+        payload: parseEventPayload(record.EventPayload),
+        path: traceIdPath,
+      }).some((traceId) => traceIds.includes(traceId));
+    return [...this.eventsByKey]
+      .filter(
+        ([key, records]) =>
+          key.startsWith(prefix) &&
+          records.some(
+            (record) => record.EventTimestamp >= (receivedAtFromMs ?? 0) && namesOne(record),
+          ),
+      )
+      .map(([key]) => key.slice(prefix.length));
+  }
+
+  async eraseEventRecordsOfAggregates({
+    tenantId,
+    aggregateType,
+    aggregateIds,
+    ...scoped
+  }: {
+    tenantId: string;
+    aggregateType: string;
+    aggregateIds: readonly string[];
+  } & EventEraseScope): Promise<void> {
+    const scope = eventEraseScope(scoped);
+    for (const aggregateId of aggregateIds) {
+      const key = `${tenantId}:${aggregateType}:${String(aggregateId)}`;
+      if (scope.kind === "aggregates") {
+        this.eventsByKey.delete(key);
+        continue;
+      }
+      const kept = (this.eventsByKey.get(key) ?? []).filter(
+        (record) => !isInScope({ record, scope }),
+      );
+      this.eventsByKey.set(key, kept);
+    }
+  }
+
   async getEventRecordsUpTo(request: {
     tenantId: string;
     aggregateType: string;
@@ -173,7 +237,7 @@ export class EventRepositoryMemory implements EventRepository {
     aggregateId: string;
     upToTimestamp: number;
     upToEventId: string;
-    after: { timestamp: number; eventId: string } | undefined;
+    after: EventLogPageCursor | undefined;
     limit: number;
     occurredAtFromMs?: number;
   }): Promise<EventRecord[]> {
@@ -203,27 +267,25 @@ export class EventRepositoryMemory implements EventRepository {
       record.EventTimestamp < upToTimestamp ||
       (record.EventTimestamp === upToTimestamp && record.EventId <= upToEventId);
 
-    // Strict cursor: only records ordered AFTER (after.timestamp, after.eventId).
-    const afterCursor = (record: EventRecord): boolean => {
-      if (!after) return true;
-      if (record.EventTimestamp > after.timestamp) return true;
-      return record.EventTimestamp === after.timestamp && record.EventId > after.eventId;
-    };
+    // Page order, as ClickHouse pages: the stored key, then arrival, then id.
+    const positionOf = (record: EventRecord): EventLogPageCursor => ({
+      idempotencyKey: record.IdempotencyKey,
+      timestamp: record.EventTimestamp,
+      eventId: record.EventId,
+    });
+
+    // Strict cursor: only records ordered AFTER it in page order.
+    const afterCursor = (record: EventRecord): boolean =>
+      !after || compareEventLogPagePositions(positionOf(record), after) > 0;
 
     const filtered = records.filter(
       (record) => withinLowerBound(record) && withinUpperBound(record) && afterCursor(record),
     );
 
-    // Plain relational comparison, not localeCompare: withinUpperBound and
-    // afterCursor above already order EventId with `<=`/`>`, so the sort must
-    // use the same (locale-independent) comparison or the cursor's boundary
-    // can disagree with where a record lands in the sorted page.
-    const sorted = [...filtered].toSorted((a, b) => {
-      if (a.EventTimestamp !== b.EventTimestamp) {
-        return a.EventTimestamp - b.EventTimestamp;
-      }
-      return compareOrdinal(a.EventId, b.EventId);
-    });
+    // The cursor's own comparison, so its boundary and the page's agree.
+    const sorted = [...filtered].toSorted((a, b) =>
+      compareEventLogPagePositions(positionOf(a), positionOf(b)),
+    );
 
     return sorted.slice(0, limit).map((record) => ({ ...record }));
   }
@@ -254,6 +316,42 @@ export class EventRepositoryMemory implements EventRepository {
       }
       return false;
     }).length;
+  }
+
+  async probeEventRecordsBefore({
+    tenantId,
+    aggregateType,
+    aggregateId,
+    eventTimestamp,
+    eventId,
+    occurredAtFromMs,
+    ignoreEventIds = [],
+  }: {
+    tenantId: string;
+    aggregateType: string;
+    aggregateId: string;
+    eventTimestamp: number;
+    eventId: string;
+    occurredAtFromMs?: number;
+    ignoreEventIds?: readonly string[];
+  }): Promise<EventLogProbe> {
+    const key = `${tenantId}:${aggregateType}:${String(aggregateId)}`;
+    const hasLowerBound = typeof occurredAtFromMs === "number" && occurredAtFromMs > 0;
+    // The same lower bound as the ClickHouse probe; an unknown occurred time stays in.
+    const records = (this.eventsByKey.get(key) ?? []).filter(
+      (record) =>
+        !hasLowerBound || !record.EventOccurredAt || record.EventOccurredAt >= occurredAtFromMs,
+    );
+    return {
+      hasEvent: records.some((record) => record.EventId === eventId),
+      hasEarlierEvents: records.some(
+        (record) =>
+          record.EventId !== eventId &&
+          !ignoreEventIds.includes(record.EventId) &&
+          (record.EventTimestamp < eventTimestamp ||
+            (record.EventTimestamp === eventTimestamp && record.EventId < eventId)),
+      ),
+    };
   }
 
   async insertEventRecords(records: EventRecord[]): Promise<void> {
@@ -306,4 +404,21 @@ function withinOccurredAt({
   const recorded = record.EventOccurredAt;
   if (occurredAt === undefined || recorded === null || recorded === 0) return true;
   return recorded >= occurredAt.fromMs && recorded <= occurredAt.toMs;
+}
+
+/** Whether a trace- or id-scoped erase deletes this record, matched as ClickHouse does. */
+function isInScope({
+  record,
+  scope,
+}: {
+  record: EventRecord;
+  scope: Exclude<ResolvedEventEraseScope, { kind: "aggregates" }>;
+}): boolean {
+  // An erase by id reads no payload, so a record whose payload cannot be parsed stops none.
+  if (scope.kind === "events") return scope.eventIds.includes(record.EventId);
+  return isErasedBy({
+    scope,
+    eventId: record.EventId,
+    payload: parseEventPayload(record.EventPayload),
+  });
 }

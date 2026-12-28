@@ -167,6 +167,7 @@ describe("composeIdentityPipeline", () => {
         "consumeBackupCode",
         "regenerateBackupCodes",
         "recordMfaVerificationFailure",
+        "recordSsoJoined",
       ]);
       // Two folds on ONE aggregate (D06): an enrollment belongs to exactly
       // the person the identifiers belong to, so both share a per-person lane.
@@ -253,7 +254,9 @@ describe("composeIdentityPipeline", () => {
         }),
       ).rejects.toBeInstanceOf(IdentityIdentifierNotFoundError);
 
-      expect(identifierFindMany).toHaveBeenCalledWith({ where: { userId: USER } });
+      expect(identifierFindMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { userId: USER } }),
+      );
     });
   });
 });

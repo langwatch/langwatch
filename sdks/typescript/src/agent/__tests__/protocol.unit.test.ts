@@ -53,7 +53,7 @@ describe("parseServerFrame()", () => {
   });
 
   describe("when given a call frame", () => {
-    it("reads every turn field and defaults the ones missing", () => {
+    it("reads every turn field, keeps object params and defaults the ones missing", () => {
       const frame = parseServerFrame(
         JSON.stringify({
           type: "call",
@@ -62,7 +62,7 @@ describe("parseServerFrame()", () => {
           agentId: "agent_1",
           threadId: "thread_1",
           messages: [{ role: "user", content: "hi" }],
-          params: { model: "gpt-5", n: 2, flag: true, dropped: { nested: 1 } },
+          params: { model: "gpt-5", n: 2, flag: true, customer: { nested: 1 } },
           traceparent: "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01",
           run: { scenarioRunId: "run_1", ignored: 1 },
         }),
@@ -76,11 +76,33 @@ describe("parseServerFrame()", () => {
         threadId: "thread_1",
         messages: [{ role: "user", content: "hi" }],
         newMessages: [{ role: "user", content: "hi" }],
-        params: { model: "gpt-5", n: 2, flag: true },
+        params: { model: "gpt-5", n: 2, flag: true, customer: { nested: 1 } },
         session: null,
         state: null,
         traceparent: "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01",
         deadlineAt: null,
+        run: { scenarioRunId: "run_1" },
+      });
+    });
+  });
+
+  describe("when a call's params carry object and list values", () => {
+    /** @scenario "A connected agent reads object values from params" */
+    it("reads them from params unchanged", () => {
+      const objects = { customers: [{ name: "Anna" }], project: {} };
+      const frame = parseServerFrame(
+        JSON.stringify({
+          type: "call",
+          protocol: 1,
+          kind: "setup",
+          callId: "call_1",
+          agentId: "agent_1",
+          params: { ...objects, loyalty_tier: "gold" },
+          run: { scenarioRunId: "run_1" },
+        }),
+      );
+      expect(frame).toMatchObject({
+        params: { ...objects, loyalty_tier: "gold" },
         run: { scenarioRunId: "run_1" },
       });
     });

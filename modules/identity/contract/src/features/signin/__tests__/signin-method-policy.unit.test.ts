@@ -21,6 +21,7 @@ let selfHosted = true;
 let offersPasskeys = false;
 let issuesOwnPasswords = false;
 let mountedSocial: string[] = [];
+let heldBackSocial: string[] = [];
 
 const inputs: SignInMethodPolicyInputs = {
   resolveAuthProvider: () => resolveAuthProvider(),
@@ -28,7 +29,8 @@ const inputs: SignInMethodPolicyInputs = {
   offersPasskeys: () => offersPasskeys,
   issuesOwnPasswords: () => issuesOwnPasswords,
   selfHosted: () => selfHosted,
-  mountedSocialMethodIds: () => mountedSocial,
+  offeredSocialMethodIds: async () => mountedSocial,
+  heldBackSocialMethodIds: async () => heldBackSocial,
 };
 
 /**
@@ -48,6 +50,7 @@ describe("the instance sign-in method policy", () => {
     offersPasskeys = false;
     issuesOwnPasswords = false;
     mountedSocial = [];
+    heldBackSocial = [];
   });
   describe("given a self-hosted installation configured with a single OAuth provider", () => {
     beforeEach(() => {
@@ -252,6 +255,19 @@ describe("the instance sign-in method policy", () => {
       resolveAuthProvider.mockResolvedValue("email");
 
       expect(await offeredIds()).toEqual(["password"]);
+    });
+
+    /** @scenario "With the flag off, neither the sign-in nor the sign-up rail offers Claude" */
+    it("leaves a named provider a release flag holds back off the rail, keeping the others", async () => {
+      resolveAuthProvider.mockResolvedValue("claude");
+      mountedSocial = ["google"];
+      heldBackSocial = ["claude"];
+
+      expect(await offeredIds()).toEqual(["google"]);
+
+      issuesOwnPasswords = true;
+
+      expect(await offeredIds()).toEqual(["google", "password"]);
     });
   });
 

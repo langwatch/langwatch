@@ -1,3 +1,4 @@
+import { isShutDownModel } from "./catalog/model-shutdowns.ts";
 import type { ModelProviderScopeType } from "./model-provider.ts";
 
 /**
@@ -106,4 +107,21 @@ export function modelDisplayLabel({
   displayNames?: Record<string, string>;
 }): string {
   return displayNames?.[fullModelId] || fullModelId.split("/").slice(1).join("/");
+}
+
+/** The label of a saved or inherited model, saying so when its provider shut it down. */
+export function savedModelLabel({
+  fullModelId,
+  displayNames,
+  offered,
+}: {
+  fullModelId: string;
+  displayNames?: Record<string, string>;
+  /** The ids the picker lists: a custom model stays offered whatever its shutdown date. */
+  offered: readonly string[];
+}): string {
+  const label = modelDisplayLabel({ fullModelId, displayNames });
+  return isShutDownModel(fullModelId) && !offered.includes(fullModelId)
+    ? `${label} (no longer offered)`
+    : label;
 }

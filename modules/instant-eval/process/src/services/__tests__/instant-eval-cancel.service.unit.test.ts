@@ -3,7 +3,7 @@
  * @see modules/instant-eval/specs/instant-eval-api.feature
  */
 
-import { Temporal } from "@langwatch/time";
+import { Temporal, type Instant } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
 import type {
@@ -26,6 +26,8 @@ class UnreadJudgments implements InstantEvalJudgmentsRepository {
   async countUsage(): Promise<number> {
     return 0;
   }
+
+  async eraseTraces(): Promise<void> {}
 
   async insert(): Promise<void> {
     // A cancellation writes no judgement.
@@ -56,7 +58,9 @@ class RecordingCommands implements InstantEvalCancelCommands {
   }
 }
 
-async function harness(options: { status?: InstantEvalStoredStatus; failure?: Error } = {}) {
+async function harness(
+  options: { status?: InstantEvalStoredStatus; failure?: Error; readAt?: Instant } = {},
+) {
   const runs = MemoryInstantEvalRunRepository.create(() => NOW);
   const row = await runs.create({
     id: "instanteval_1",
@@ -80,7 +84,7 @@ async function harness(options: { status?: InstantEvalStoredStatus; failure?: Er
       reads: InstantEvalReadsService.create({
         runs,
         judgments: new UnreadJudgments(),
-        now: () => NOW,
+        now: () => options.readAt ?? NOW,
       }),
       commands,
       cancellations,
@@ -116,6 +120,23 @@ describe("given a run that is still going", () => {
         cancels.cancelRun({ projectId: "project-1", runId: "instanteval_1" }),
       ).rejects.toThrow("queue unreachable");
       expect(await cancellations.isRequested({ runId: "instanteval_1" })).toBe(false);
+    });
+  });
+});
+
+describe("given a running run whose row stopped moving past the stall bound", () => {
+  describe("when it is cancelled", () => {
+    /** @scenario "A run that reads as stalled can still be cancelled" */
+    it("still records the request, because its queued work has not stopped", async () => {
+      const { cancels, commands, cancellations } = await harness({
+        status: "RUNNING",
+        readAt: NOW.add({ minutes: 20 }),
+      });
+
+      await cancels.cancelRun({ projectId: "project-1", runId: "instanteval_1" });
+
+      expect(commands.sent).toEqual([{ runId: "instanteval_1", requestedByUserId: null }]);
+      expect(await cancellations.isRequested({ runId: "instanteval_1" })).toBe(true);
     });
   });
 });

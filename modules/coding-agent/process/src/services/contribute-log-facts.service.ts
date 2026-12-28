@@ -4,12 +4,12 @@ import {
   CONTRIBUTE_LOG_FACTS_COMMAND_TYPE,
   LOG_FACTS_CONTRIBUTED_EVENT_TYPE,
   LOG_FACTS_CONTRIBUTED_EVENT_VERSION_LATEST,
-  isStampableContext,
   normalizeEventName,
   SESSION_CONTEXT_EVENT,
   type SessionWorkingContext,
   extractWorkingContext,
   type LogFactsContributedEvent,
+  getSubagentId,
 } from "@langwatch/coding-agent-contract";
 import type { Command, CommandHandler } from "@langwatch/eventing";
 import { createTenantId, defineCommandSchema, EventUtils } from "@langwatch/eventing";
@@ -88,17 +88,19 @@ export class EventingContributeLogFactsService implements CommandHandler<
   }
 
   /**
-   * Put a declaration's context in the memo, for the rows that follow it. A
-   * declaration naming no repository says nothing to remember, and a memo
-   * outage leaves those later rows unstamped rather than failing this one.
+   * Put a declaration's context in the memo for the rows after it; a subagent's
+   * is kept for that subagent alone. No repository, nothing to remember; a memo
+   * outage leaves later rows unstamped rather than failing this one.
    */
   private async remember(data: ContributeLogFactsCommandData): Promise<void> {
     const context = extractWorkingContext(data.facts);
     if (context === null) return;
+    const agentId = getSubagentId(data.facts);
     try {
       await this.deps.contextMemo.set({
         tenantId: data.tenantId,
         sessionId: data.sessionId,
+        ...(agentId === "" ? {} : { agentId }),
         context,
       });
     } catch {
@@ -106,21 +108,16 @@ export class EventingContributeLogFactsService implements CommandHandler<
     }
   }
 
-  /**
-   * The context this record should be stamped with, or null when there is
-   * none to stamp: nothing declared yet, a partial declaration, or a memo
-   * that cannot be read.
-   */
+  /** The context to stamp this record with; null when none, or the memo cannot be read. */
   private async stampableContext(
     data: ContributeLogFactsCommandData,
   ): Promise<SessionWorkingContext | null> {
     try {
-      const context = await this.deps.contextMemo.find({
+      return await this.deps.contextMemo.findStampable({
         tenantId: data.tenantId,
         sessionId: data.sessionId,
+        agentId: getSubagentId(data.facts),
       });
-      if (context === null || !isStampableContext(context)) return null;
-      return context;
     } catch {
       return null;
     }

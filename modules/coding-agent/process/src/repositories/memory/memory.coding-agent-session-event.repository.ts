@@ -1,7 +1,8 @@
-import type {
-  CodingAgentSessionCursor,
-  CodingAgentSessionEvent,
-  CodingAgentSessionEventRecord,
+import {
+  ATTRIBUTE_DECLARATION_EVENT_KINDS,
+  type CodingAgentSessionCursor,
+  type CodingAgentSessionEvent,
+  type CodingAgentSessionEventRecord,
 } from "@langwatch/coding-agent-contract";
 
 import {
@@ -41,9 +42,18 @@ export class MemoryCodingAgentSessionEventRepository extends CodingAgentSessionE
     cursor?: CodingAgentSessionCursor;
     limit: number;
   }): Promise<{ events: CodingAgentSessionEvent[]; nextCursor: CodingAgentSessionCursor | null }> {
+    const holdsRemovedTrace = this.memory
+      .mappedTraceIdsOf(input)
+      .some((traceId) => this.memory.isRemovedTrace({ tenantId: input.tenantId, traceId }));
     const matching = this.memory.sessionEvents
       .filter((held) => held.tenantId === input.tenantId && held.sessionId === input.sessionId)
-      .filter((held) => !input.kinds || input.kinds.includes(held.eventKind))
+      .filter((held) => !this.memory.isRemovedTrace(held))
+      .filter((held) => held.traceId !== "" || !holdsRemovedTrace)
+      .filter((held) =>
+        input.kinds
+          ? input.kinds.includes(held.eventKind)
+          : !ATTRIBUTE_DECLARATION_EVENT_KINDS.includes(held.eventKind),
+      )
       .filter(
         (held) =>
           !input.occurredAt ||
@@ -71,13 +81,16 @@ export class MemoryCodingAgentSessionEventRepository extends CodingAgentSessionE
     tenantIds: string[];
     sessionIds: string[];
     fromMs: number;
+    toMs?: number;
   }): Promise<SessionModelTotalsRow[]> {
     const totals = new Map<string, SessionModelTotalsRow>();
 
     for (const held of this.memory.sessionEvents) {
       if (!input.tenantIds.includes(held.tenantId)) continue;
       if (!input.sessionIds.includes(held.sessionId)) continue;
+      if (held.eventKind !== "model_call") continue;
       if (held.timeUnixMs < input.fromMs) continue;
+      if (input.toMs !== undefined && held.timeUnixMs > input.toMs) continue;
 
       const key = `${held.tenantId}:${held.sessionId}:${held.model}`;
       const row = totals.get(key) ?? emptyTotals(held);
@@ -118,7 +131,20 @@ function emptyTotals(held: CodingAgentSessionEventRecord): SessionModelTotalsRow
 }
 
 function asEvent(record: CodingAgentSessionEventRecord): CodingAgentSessionEvent {
-  const { tenantId: _tenantId, aiUnits: _aiUnits, ...event } = record;
+  const {
+    tenantId: _tenantId,
+    aiUnits: _aiUnits,
+    accountId: _accountId,
+    accountName: _accountName,
+    accountSource: _accountSource,
+    accountUsagePercent: _accountUsagePercent,
+    accountUsageWindow: _accountUsageWindow,
+    accountUsageResetsAtMs: _accountUsageResetsAtMs,
+    accountUsageReadAtMs: _accountUsageReadAtMs,
+    accountLimitedUntilMs: _accountLimitedUntilMs,
+    attributes: _attributes,
+    ...event
+  } = record;
   return event;
 }
 

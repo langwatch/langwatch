@@ -1,7 +1,6 @@
 /**
- * The recommendation against the committed catalog. It is synced weekly, so
- * a pin that fails after a sync is either a release to accept or a grammar
- * that stopped reading the provider's ids.
+ * The pinned picks against the committed catalog. A new release does not fail
+ * these: they move only with `MODEL_PINS`, or when a pinned model is gone.
  */
 import { describe, expect, it } from "vitest";
 
@@ -10,13 +9,13 @@ import { findModelById } from "../model-catalog.ts";
 
 describe("given the committed model catalog", () => {
   describe("when the recommendation is read per provider", () => {
-    /** @scenario The recommendation is the newest main-tier model of each provider */
+    /** @scenario The recommendation is the pinned main-tier model of each provider */
     it.each([
       ["openai", "openai/gpt-6.1-terra"],
       ["anthropic", "anthropic/claude-opus-5-5"],
       ["gemini", "gemini/gemini-3.8-flash"],
       ["deepseek", "deepseek/deepseek-v4-pro"],
-    ])("recommends %s's newest main-tier model", (provider, expected) => {
+    ])("recommends %s's pinned main-tier model", (provider, expected) => {
       expect(pickRecommendedChatModel(provider)).toBe(expected);
       expect(findModelById(expected)[0]?.mode).toBe("chat");
     });
@@ -51,7 +50,7 @@ describe("given the committed model catalog", () => {
       ["openai", "openai/gpt-6-luna"],
       ["anthropic", "anthropic/claude-sonnet-5-5"],
       ["gemini", "gemini/gemini-3.5-flash-lite"],
-    ])("resolves %s/latest-mini to the newest fast-tier model", (provider, expected) => {
+    ])("resolves %s/latest-mini to the pinned fast-tier model", (provider, expected) => {
       expect(findAliasTarget(`${provider}/latest-mini`)[0]).toBe(expected);
     });
   });

@@ -1,9 +1,13 @@
 /**
- * Where an address naming the wrong project goes: main's `useOrganizationTeamProject`
- * redirect, moved into the navigation shell. specs/navigation/project-address-redirect.feature
+ * What an address naming the wrong project does: a page name or the `@project` placeholder opens
+ * that page in the reader's project; a project they cannot open is refused, never swapped for
+ * theirs. specs/navigation/project-address-redirect.feature
  */
 
-import type { NavigationOrganization, NavigationProject } from "@langwatch/navigation-contract";
+import type { NavigationProject } from "@langwatch/navigation-contract";
+
+/** The placeholder a mail or a doc link writes where the reader's project belongs. */
+export const PROJECT_PLACEHOLDER = "@project";
 
 export interface ProjectAddressInput {
   /** The raw `:project` segment, reserved words included. */
@@ -12,8 +16,6 @@ export interface ProjectAddressInput {
   projectSlugFromAddress: string | undefined;
   /** The project the workspace resolved the address to. */
   project: Pick<NavigationProject, "slug"> | undefined;
-  organization: Pick<NavigationOrganization, "primaryIntent"> | undefined;
-  organizations: readonly Pick<NavigationOrganization, "teams">[];
   isLoading: boolean;
   demoProjectSlug: string | undefined;
   pathname: string;
@@ -25,28 +27,39 @@ export function projectAddressRedirect({
   projectParam,
   projectSlugFromAddress,
   project,
-  organization,
-  organizations,
   isLoading,
-  demoProjectSlug,
   pathname,
   search,
 }: ProjectAddressInput): string | null {
   if (isLoading || projectParam === void 0 || !project) return null;
   // `/analytics` names a page, not a project: it opens that page in the current project.
   if (projectSlugFromAddress === void 0) return `/${project.slug}/${projectParam}`;
-  if (demoProjectSlug && projectParam === demoProjectSlug) return null;
-  // ADR-038 v6: an organization that declared its intent is never sent to a project.
-  if (!organization || organization.primaryIntent) return null;
-  if (!organizations.some(({ teams }) => teams.some((team) => team.projects.length > 0))) {
-    return null;
-  }
-  if (project.slug === projectParam) return null;
+  if (projectParam !== PROJECT_PLACEHOLDER) return null;
   return `/${project.slug}${projectRedirectSubPath({ pathname, oldProject: projectParam })}${search}`;
 }
 
 /**
- * What follows the old project segment, so `/bad-slug/traces` keeps `/traces`.
+ * The project an address names that this reader cannot open, or undefined. The graph holds only
+ * what they can open, so a project that does not exist reads the same: the refusal says both.
+ */
+export function refusedProjectSlug({
+  projectSlugFromAddress,
+  project,
+  isLoading,
+  demoProjectSlug,
+}: Pick<
+  ProjectAddressInput,
+  "projectSlugFromAddress" | "project" | "isLoading" | "demoProjectSlug"
+>): string | undefined {
+  if (isLoading || projectSlugFromAddress === void 0) return void 0;
+  if (projectSlugFromAddress === PROJECT_PLACEHOLDER) return void 0;
+  if (demoProjectSlug && projectSlugFromAddress === demoProjectSlug) return void 0;
+  if (project?.slug === projectSlugFromAddress) return void 0;
+  return projectSlugFromAddress;
+}
+
+/**
+ * What follows the old project segment, so `/@project/traces` keeps `/traces`.
  * The router decodes the segment and the address keeps it encoded, so both match.
  */
 export function projectRedirectSubPath({

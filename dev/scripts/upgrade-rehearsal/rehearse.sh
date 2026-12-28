@@ -150,6 +150,7 @@ write_env_file() {
     echo "NEXTAUTH_URL=http://localhost:${OLD_APP_PORT}"
     echo "AUTH_PROVIDER=email"
     echo "IS_SAAS=true"
+    echo "BLOCK_LOCAL_HTTP_CALLS=true"
     echo "GROUP_QUEUE_ENVELOPE_WRITES_ENABLED=true"
     # Main's SaaS boot throws without a Stripe key; a dummy test key, never a real one.
     echo "STRIPE_SECRET_KEY=sk_test_rehearsal"

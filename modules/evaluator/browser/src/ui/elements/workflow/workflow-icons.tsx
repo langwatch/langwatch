@@ -1,22 +1,18 @@
-import { LLMIcon, WeaviateIcon } from "@langwatch/design-system/icons";
+import { EqualsIcon, LLMIcon, WeaviateIcon } from "@langwatch/design-system/icons";
 import { Box, type BoxProps } from "@langwatch/design-system/primitives";
 import type { ComponentType, SourceType } from "@langwatch/workflow-contract";
 import {
   BookOpen,
   Bot,
   Box as BoxIcon,
-  CodeXml,
+  Check,
+  Code,
   Database,
-  Equal,
   Flag,
   GitBranch,
   Globe,
-  type LucideIcon,
-  MessageSquareText,
-  Play,
+  House,
   Shield,
-  Sparkles,
-  SquareCheck,
 } from "lucide-react";
 
 const sizeMap = {
@@ -35,7 +31,7 @@ const fontSizeMap = {
   xl: "20px",
 };
 
-/** A node-kind tile: `colorPalette` tokens, after identity-provider-tile.tsx:72. */
+/** A node-kind tile: a filled square in the palette's emphasized shade with a white glyph. */
 export function ColorfulBlockIcon({
   colorPalette,
   size,
@@ -57,13 +53,13 @@ export function ColorfulBlockIcon({
   return (
     <Box
       colorPalette={colorPalette}
-      backgroundColor="colorPalette.solid"
+      backgroundColor="colorPalette.emphasized"
       borderRadius="4px"
       fontSize={fontSizeMap[size]}
       display="flex"
       alignItems="center"
       justifyContent="center"
-      color="colorPalette.contrast"
+      color="white"
       _icon={{
         padding: paddingMap[size],
         minWidth: sizeMap[size],
@@ -122,22 +118,25 @@ export type StudioPalette =
   | "gray";
 
 /** The one map of node kind to icon and palette; studio surfaces read it via ComponentIcon. */
-const STUDIO_NODE_KINDS: Record<ComponentType, { icon: LucideIcon; palette: StudioPalette }> = {
-  signature: { icon: MessageSquareText, palette: "blue" },
-  code: { icon: CodeXml, palette: "purple" },
-  http: { icon: Globe, palette: "cyan" },
-  if_else: { icon: GitBranch, palette: "orange" },
-  agent: { icon: Bot, palette: "pink" },
-  evaluator: { icon: SquareCheck, palette: "green" },
-  retriever: { icon: BookOpen, palette: "teal" },
-  prompting_technique: { icon: Sparkles, palette: "yellow" },
-  entry: { icon: Play, palette: "gray" },
-  end: { icon: Flag, palette: "gray" },
+const STUDIO_NODE_KINDS: Record<
+  ComponentType,
+  { icon: React.ComponentType; palette: StudioPalette }
+> = {
+  signature: { icon: LLMIcon, palette: "green" },
+  entry: { icon: House, palette: "blue" },
+  code: { icon: Code, palette: "cyan" },
+  http: { icon: Globe, palette: "orange" },
+  agent: { icon: Bot, palette: "purple" },
+  retriever: { icon: BookOpen, palette: "purple" },
+  prompting_technique: { icon: BoxIcon, palette: "teal" },
+  evaluator: { icon: Check, palette: "green" },
+  end: { icon: Flag, palette: "orange" },
   custom: { icon: BoxIcon, palette: "gray" },
+  if_else: { icon: GitBranch, palette: "yellow" },
 };
 
 const CLASS_ICONS: Record<string, React.ReactNode> = {
-  ExactMatchEvaluator: <Equal />,
+  ExactMatchEvaluator: <EqualsIcon />,
   "azure/prompt_injection": <Shield />,
   "openai/moderation": <Shield />,
   WeaviateRM: <WeaviateIcon />,
@@ -154,10 +153,20 @@ export const ComponentIcon = ({
   size: "xs" | "md" | "lg";
   behave_as?: "evaluator";
 }) => {
-  const kind = STUDIO_NODE_KINDS[behave_as ?? type];
-  const Icon = STUDIO_NODE_KINDS[type].icon;
+  const kind = STUDIO_NODE_KINDS[type];
+  const Icon = kind.icon;
   const icon = CLASS_ICONS[cls ?? ""] ?? <Icon />;
 
+  if (behave_as === "evaluator") {
+    return (
+      <ColorfulBlockIcon
+        colorPalette="green"
+        backgroundColor="green.solid"
+        size={size}
+        icon={icon}
+      />
+    );
+  }
   return <ColorfulBlockIcon colorPalette={kind.palette} size={size} icon={icon} />;
 };
 

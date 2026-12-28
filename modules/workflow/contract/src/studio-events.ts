@@ -7,7 +7,7 @@ import {
   studioOptimizerParamsSchema,
   studioWorkflowSchema,
 } from "./studio-workflow.ts";
-import type { BaseComponent, StudioWorkflow } from "./studio-workflow.ts";
+import type { BaseComponent, ExecutionState, StudioWorkflow } from "./studio-workflow.ts";
 
 const studioClientEventSchemaDefinition = z.discriminatedUnion("type", [
   z.object({ type: z.literal("is_alive"), payload: z.record(z.string(), z.never()) }),
@@ -83,6 +83,14 @@ export const studioClientEventSchema: StudioClientEventSchema = studioClientEven
 
 export type StudioClientEvent = z.infer<typeof studioClientEventSchema>;
 
+/** One LLM node's token usage on an evaluated row, as the engine reports it. */
+export type StudioNodeUsage = {
+  node_id: string;
+  trace_id: string;
+  metrics: NonNullable<ExecutionState["metrics"]>;
+  duration_ms?: number;
+};
+
 export type StudioServerEvent =
   | { type: "is_alive_response" }
   | {
@@ -108,6 +116,8 @@ export type StudioServerEvent =
       type: "evaluation_state_change";
       payload: {
         evaluation_state: StudioWorkflow["state"]["evaluation"];
+        /** The token usage of the LLM nodes of the row this progress event finished. */
+        usage?: StudioNodeUsage[];
       };
     }
   | {
@@ -187,3 +197,24 @@ export interface WorkflowArchivedEventDataSchema extends Named<
 export const workflowArchivedEventDataSchema: WorkflowArchivedEventDataSchema =
   workflowArchivedEventDataSchemaDefinition;
 export type WorkflowArchivedEventData = z.infer<typeof workflowArchivedEventDataSchema>;
+
+/** The menu's standalone-workflow read goes stale on this fact. */
+export const WORKFLOW_CHANGED_EVENT_TYPE = "lw.workflow.changed" as const;
+
+/**
+ * A workflow's place in its project changed without a create or an archive: copied in,
+ * brought back from the archive, or flagged as an evaluator or not.
+ */
+const workflowChangedEventDataSchemaDefinition = z.object({
+  workflowId: z.string(),
+  projectId: z.string(),
+  /** One write's id: two writes in the same millisecond stay two facts, a redelivery stays one. */
+  changeId: z.string().min(1),
+  occurredAt: z.number().int().nonnegative(),
+});
+export interface WorkflowChangedEventDataSchema extends Named<
+  typeof workflowChangedEventDataSchemaDefinition
+> {}
+export const workflowChangedEventDataSchema: WorkflowChangedEventDataSchema =
+  workflowChangedEventDataSchemaDefinition;
+export type WorkflowChangedEventData = z.infer<typeof workflowChangedEventDataSchema>;

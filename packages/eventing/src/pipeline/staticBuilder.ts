@@ -36,6 +36,7 @@ import type {
 import {
   type PeerEventSchema,
   type PeerFoldProjectionDeclaration,
+  type PeerFoldSubscriberSpec,
   type PeerMapProjectionDeclaration,
   peerFoldProjection,
   peerMapProjection,
@@ -55,6 +56,8 @@ import {
   UndeclaredQueuedEventTypeError,
   ValidationError,
 } from "../services/errorHandling.ts";
+import type { EventAdmission } from "../stores/eventAdmission.types.ts";
+import type { EventStoreGate } from "../stores/eventStoreGate.types.ts";
 import type {
   EventSubscriberContext,
   EventSubscriberDefinition,
@@ -133,6 +136,8 @@ export class PipelineBuilder<
   private processManagers = new Map<string, ProcessManagerDefinition>();
   private eventSubscribers = new Map<string, EventSubscriberDefinition<EventType>>();
   private prepareEventForProjection?: (event: EventType) => EventType;
+  private eventStoreGate?: EventStoreGate<EventType>;
+  private eventAdmission?: EventAdmission<EventType>;
   private retentionPolicyResolver?: RetentionPolicyResolver;
   private upcastDeclaration?: UpcastDeclaration;
   private laneAliases: readonly LaneAlias[] = [];
@@ -154,6 +159,18 @@ export class PipelineBuilder<
     prepareEventForProjection: (event: EventType) => EventType,
   ): this {
     this.prepareEventForProjection = prepareEventForProjection;
+    return this;
+  }
+
+  /** Asked before this pipeline stores a command's events: the gate says which may be stored. */
+  withEventStoreGate(gate: EventStoreGate<EventType>): this {
+    this.eventStoreGate = gate;
+    return this;
+  }
+
+  /** Asked before this pipeline stores its events and before its own projections write one. */
+  withEventAdmission(admission: EventAdmission<EventType>): this {
+    this.eventAdmission = admission;
     return this;
   }
 
@@ -249,19 +266,29 @@ export class PipelineBuilder<
   }
 
   /**
-   * This module's fold over a peer pipeline's events (§9), on the global registry: lane
-   * `<this pipeline>.<fold name>`, ordered per source aggregate, deduped by event id, re-folded
-   * and replayed from the owner's event log. Spec: packages/eventing/specs/peer-projection.feature.
+   * This module's fold over peer events (§9), lane `<this pipeline>.<fold name>`: ordered per
+   * source aggregate, deduped by event id, replayed from the owner's log; each subscriber gets
+   * committed state on `<fold lane>.<name>`. Spec: packages/eventing/specs/peer-projection.feature.
    */
   withPeerFoldProjection<State, const Events extends readonly PeerEventSchema[]>(
     declaration: PeerFoldProjectionDeclaration<State, Events>,
+    subscribers: readonly PeerFoldSubscriberSpec<State>[] = [],
   ): this {
     const lane = `${this.name}.${declaration.fold.name}`;
     this.assertGlobalLaneFree(lane);
     const fold = peerFoldProjection({ lane, declaration });
+    const definitions = subscribers.map(({ name, ...spec }) =>
+      buildProjectionSubscriberDefinition<Event>(`${lane}.${name}`, {
+        ...spec,
+        fold: lane,
+      } as SubscriberSpec<Event>),
+    );
     this.globalProjections.push({
       name: lane,
-      register: (registry, host) => registry.registerPeerFoldProjection(fold, host),
+      register: (registry, host) => {
+        registry.registerPeerFoldProjection(fold, host);
+        for (const definition of definitions) registry.registerSubscriber(lane, definition);
+      },
       peer: { kind: "fold", projection: sealFoldProjection(fold) },
     });
     return this;
@@ -443,6 +470,7 @@ export class PipelineBuilder<
           delay: spec.delay,
           groupKeyFn: spec.groupKeyFn,
           disabled: spec.disabled,
+          onExhausted: spec.onExhausted,
           deduplication:
             deduplication && deduplication !== "aggregate"
               ? {
@@ -723,6 +751,8 @@ export class PipelineBuilder<
       ...(this.laneAliases.length === 0 ? {} : { laneAliases: this.laneAliases }),
       metadata,
       prepareEventForProjection: this.prepareEventForProjection,
+      ...(this.eventStoreGate === undefined ? {} : { eventStoreGate: this.eventStoreGate }),
+      ...(this.eventAdmission === undefined ? {} : { eventAdmission: this.eventAdmission }),
       ...(this.retentionPolicyResolver === undefined
         ? {}
         : { retentionPolicyResolver: this.retentionPolicyResolver }),
@@ -950,6 +980,7 @@ function buildProjectionSubscriberDefinition<E extends Event>(
       groupKeyFn: spec.groupKeyFn
         ? (payload: SubscriberJobPayload) => spec.groupKeyFn!(payload.event as E, payload.foldState)
         : undefined,
+      onExhausted: spec.onExhausted,
     },
     // Pre-enqueue rejection: a filtered event never pays serialization.
     // The committed projection state is in hand at guard time, so

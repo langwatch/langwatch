@@ -79,6 +79,55 @@ Rule: Langy's own turns stay out of the explorer until the origin is asked for
     When the explorer reads the list, the facets or the new-traces count
     Then no origin is hidden beyond what the query itself says
 
+  # Issue #10121: reading one key of a trace's attributes loads all of them, so
+  # hiding Langy that way ran search out of memory on large installs.
+  @regression @integration
+  Scenario: Hiding Langy's turns does not read every trace's attributes
+    Given a project with many traces and some of Langy's own turns in the window
+    When the explorer or the trace search hides the "langy" origin
+    Then it finds Langy's turns by the origin stored on each trace's analytics row
+    And it does not read any trace's attributes to do so
+
+  @regression @integration
+  Scenario: A search by last update still hides Langy's turns that occurred earlier
+    Given one of Langy's own turns that occurred before the window and was updated inside it
+    When the trace search reads traces by when they were last updated
+    Then Langy's turn is still left out
+
+  # Issue #10163: analytics keeps a trace's older rows until a merge, and a trace's
+  # origin can change, so only its latest row decides whether it is hidden.
+  @regression @integration
+  Scenario: A trace whose origin moved away from Langy is listed
+    Given a trace whose older analytics row says "langy" and whose latest says "application"
+    And a trace whose older analytics row says "application" and whose latest says "langy"
+    When the explorer or the trace search hides the "langy" origin
+    Then the first trace is listed and counted
+    And the second is left out
+
+  # A search for one named trace read the origin of every trace in the window, so it
+  # cost more the more traffic the project had.
+  @regression @integration
+  Scenario: A search that names its traces checks only those for a hidden origin
+    Given a project with many traces in the window
+    When the trace search names the ids it wants and hides the "langy" origin
+    Then only the named traces are looked up by origin
+    And it lists the same traces as when the whole window is looked up
+    And it lists none of Langy's turns, whichever ids were named
+
+  @unit
+  Scenario: An export of selected traces checks only those for a hidden origin
+    Given a person who selected traces in the list
+    When they export the selection
+    Then the count and every batch look only the selected traces up by origin
+
+  @integration
+  Scenario: A search whose named traces fit on one page counts them from that page
+    Given a trace search that names no more ids than its page holds
+    When it reads its first page
+    Then the total is the number of traces on that page
+    And no separate count is read
+    But a search that names more ids than its page holds still counts them all
+
   @integration
   Scenario: Picking Langy in the origin facet shows the turns
     Given a project with one customer trace and one of Langy's own turns

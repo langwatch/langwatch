@@ -5,17 +5,22 @@
  * @see modules/dashboard/specs/dashboards-widget-flow.feature
  */
 
+import { pickerWidgets, type WidgetQuestion } from "@langwatch/analytics-catalogue";
 import type {
   DashboardWidgetDefinition,
   DashboardWidgetSource,
 } from "@langwatch/analytics-contract/dashboard-widget-definition";
+import {
+  type UiAnalytics,
+  type UiAnalyticsEvent,
+  useUiAnalytics,
+} from "@langwatch/browser-host/analytics";
 import { startTransition, useRef, useState } from "react";
 
 import { analyticsApi } from "../../../behavior/analytics-api.ts";
-import { useAnalyticsHost } from "../../../model/analytics-host.ts";
+import { type AnalyticsHostApi, useAnalyticsHost } from "../../../model/analytics-host.ts";
 import type { ChartGridPlacement } from "../../../model/chart-grid.ts";
 import type { DashboardWidgetDraft } from "../../../model/dashboard-widget-draft.ts";
-import { pickerWidgets } from "../catalogue/index.ts";
 import { blankWidgetSlot } from "../model/blank-widget.ts";
 import { atLeastBoardMinRows } from "../model/board-grid.ts";
 import { boardRestorePlan } from "../model/board-restore.ts";
@@ -25,7 +30,14 @@ import {
   boardWidgetsOf,
   duplicateSlot,
 } from "../model/board-widgets.ts";
-import type { WidgetQuestion } from "../model/widget-questions.ts";
+import {
+  dashboardEdited,
+  langyTracesToggled,
+  widgetAdded,
+  widgetDeleted,
+  widgetEdited,
+} from "../model/dashboard-usage-events.ts";
+import { routeWriteFailure } from "../model/widget-save-refusal.ts";
 import { CODE_SOURCE, catalogueSource } from "../model/widget-source.ts";
 import { withStoredSources } from "../model/widget-sources.ts";
 import { offerUndo, withdrawUndo } from "./widget-undo.ts";
@@ -53,15 +65,88 @@ function withHidden({
   return next;
 }
 
+/** Sends a change's product events once it has landed; a refused change sends none. */
+function trackLanded({
+  analytics,
+  done,
+  events,
+}: {
+  analytics: UiAnalytics;
+  done: boolean;
+  events: readonly (UiAnalyticsEvent | undefined)[];
+}): void {
+  if (!done) return;
+  for (const event of events) if (event) analytics.track(event);
+}
+
+/**
+ * The board's id, resolved once: on a new board the first write stores it, and an Undo after a
+ * later "+" still reads this board rather than storing another.
+ */
+function useBoardIdOnce({
+  dashboardId,
+  storedBoardId,
+}: {
+  dashboardId: string;
+  storedBoardId: (() => Promise<string>) | undefined;
+}): () => Promise<string> {
+  const resolved = useRef<string | undefined>(void 0);
+  return async () => {
+    if (!storedBoardId) return dashboardId;
+    resolved.current ??= await storedBoardId();
+    return resolved.current;
+  };
+}
+
+/** Runs one save at a time, held at once: on a new board a save first waits for the store. */
+function useOneSaveAtATime<Input>(run: (input: Input) => Promise<boolean>) {
+  const running = useRef(false);
+  const [isSaving, setSaving] = useState(false);
+  const save = async (input: Input): Promise<boolean> => {
+    if (running.current) return false;
+    running.current = true;
+    setSaving(true);
+    try {
+      return await run(input);
+    } finally {
+      running.current = false;
+      setSaving(false);
+    }
+  };
+  return { save, isSaving };
+}
+
+/** Reports a refused write where `routeWriteFailure` sends it: inline, or the host's notice. */
+function reportWriteFailure({
+  error,
+  fallbackTitle,
+  host,
+  onTimeWindowRefusal,
+}: {
+  error: unknown;
+  fallbackTitle: string;
+  host: Pick<AnalyticsHostApi, "failed">;
+  onTimeWindowRefusal: ((refusal: string) => void) | undefined;
+}): void {
+  const route = routeWriteFailure({ error, canShowInline: onTimeWindowRefusal !== undefined });
+  if (route.kind === "inline") onTimeWindowRefusal?.(route.refusal);
+  else host.failed({ error, fallbackTitle });
+}
+
 export function useBoardWidgets({
   dashboardId,
   isOwnedElsewhere = false,
+  storedBoardId,
 }: {
   dashboardId: string;
   /** An Organization board another project owns: read by board, from where it is stored. */
   isOwnedElsewhere?: boolean;
+  /** A new board's: stores it before its first widget, and answers the id it got. */
+  storedBoardId?: (() => Promise<string>) | undefined;
 }) {
+  const boardId = useBoardIdOnce({ dashboardId, storedBoardId });
   const host = useAnalyticsHost();
+  const analytics = useUiAnalytics();
   const projectId = host.project()?.id ?? "";
   const utils = analyticsApi.useUtils();
 
@@ -78,6 +163,8 @@ export function useBoardWidgets({
   // Shown before the server has them, and hidden before the server has dropped them.
   const [pending, setPending] = useState<readonly BoardWidget[]>([]);
   const [hiddenIds, setHiddenIds] = useState<ReadonlySet<string>>(new Set());
+  // Why the editor's last save was refused, said in the editor rather than as a notice.
+  const [saveRefusal, setSaveRefusal] = useState<string | undefined>(undefined);
   const pendingCount = useRef(0);
   const stored = boardWidgetsOf({ widgets: list.data ?? [], dashboardId }).filter(
     ({ id }) => !hiddenIds.has(id),
@@ -91,15 +178,18 @@ export function useBoardWidgets({
   const write = async ({
     fallbackTitle,
     work,
+    onTimeWindowRefusal,
   }: {
     fallbackTitle: string;
     work: () => Promise<void>;
+    /** Takes a refusal for want of a time window in place of the host's failure notice. */
+    onTimeWindowRefusal?: (refusal: string) => void;
   }): Promise<boolean> => {
     try {
       await work();
       return true;
     } catch (error) {
-      host.failed({ error, fallbackTitle });
+      reportWriteFailure({ error, fallbackTitle, host, onTimeWindowRefusal });
       return false;
     } finally {
       await utils.dashboardWidgets.list.invalidate({ projectId });
@@ -109,7 +199,7 @@ export function useBoardWidgets({
   const createWidget = async ({ name, definition, source }: NewWidget): Promise<string> => {
     const created = await create.mutateAsync({
       projectId,
-      dashboardId,
+      dashboardId: await boardId(),
       name,
       code: definition.code,
       queries: definition.queries,
@@ -128,7 +218,7 @@ export function useBoardWidgets({
         const stored = await utils.dashboardWidgets.list.fetch({ projectId });
         const plan = boardRestorePlan({
           before,
-          now: boardWidgetsOf({ widgets: stored, dashboardId }),
+          now: boardWidgetsOf({ widgets: stored, dashboardId: await boardId() }),
         });
         await Promise.all(plan.remove.map((id) => remove.mutateAsync({ projectId, id })));
         await Promise.all(
@@ -157,12 +247,16 @@ export function useBoardWidgets({
   const undoable = async ({
     title,
     change,
+    events,
   }: {
     title: string;
     change: () => Promise<boolean>;
+    /** The product events the change sends once it lands; a refused one sends none. */
+    events: readonly (UiAnalyticsEvent | undefined)[];
   }): Promise<boolean> => {
     const before = stored;
     const done = await change();
+    trackLanded({ analytics, done, events });
     if (done) offerUndo({ title, undo: () => void restore(before) });
     return done;
   };
@@ -170,6 +264,7 @@ export function useBoardWidgets({
   const duplicateWidget = (widget: BoardWidget) =>
     undoable({
       title: "Widget duplicated",
+      events: [widgetAdded({ addedFrom: "duplicate", addedCount: 1 })],
       change: () =>
         write({
           fallbackTitle: "Couldn't duplicate the widget",
@@ -208,6 +303,7 @@ export function useBoardWidgets({
     try {
       return await undoable({
         title: "Widget added",
+        events: [widgetAdded({ addedFrom: "catalogue", addedCount: picked.length })],
         change: () =>
           write({
             fallbackTitle: "Couldn't add the widget",
@@ -236,9 +332,11 @@ export function useBoardWidgets({
   const addWidget = (draft: DashboardWidgetDraft) =>
     undoable({
       title: "Widget added",
+      events: [widgetAdded({ addedFrom: "editor", addedCount: 1 })],
       change: () =>
         write({
           fallbackTitle: "Couldn't add the widget",
+          onTimeWindowRefusal: setSaveRefusal,
           work: async () => {
             const graphId = await createWidget({
               name: draft.name,
@@ -253,9 +351,14 @@ export function useBoardWidgets({
   const saveWidget = ({ widget, draft }: { widget: BoardWidget; draft: DashboardWidgetDraft }) =>
     undoable({
       title: "Widget saved",
+      events: [
+        widgetEdited(),
+        langyTracesToggled({ before: widget.definition.queries, after: draft.queries }),
+      ],
       change: () =>
         write({
           fallbackTitle: "Couldn't save the widget",
+          onTimeWindowRefusal: setSaveRefusal,
           work: async () => {
             await update.mutateAsync({
               projectId,
@@ -266,6 +369,13 @@ export function useBoardWidgets({
           },
         }),
     });
+
+  const editorSave = useOneSaveAtATime(
+    ({ widget, draft }: { widget: BoardWidget | null; draft: DashboardWidgetDraft }) => {
+      setSaveRefusal(undefined);
+      return widget ? saveWidget({ widget, draft }) : addWidget(draft);
+    },
+  );
 
   /**
    * Deletes a widget off the board at once, with Undo straight away. Undo waits for the delete
@@ -287,6 +397,7 @@ export function useBoardWidgets({
     });
     const done = await removal;
     setHidden({ id: widget.id, hidden: false });
+    trackLanded({ analytics, done, events: [widgetDeleted()] });
     if (!done) withdrawUndo(toastId);
     return done;
   };
@@ -294,6 +405,7 @@ export function useBoardWidgets({
   const commitPlacements = (next: readonly ChartGridPlacement[]) =>
     undoable({
       title: "Layout saved",
+      events: [dashboardEdited({ change: "layout" })],
       change: () =>
         write({
           fallbackTitle: "Couldn't save the layout",
@@ -310,7 +422,7 @@ export function useBoardWidgets({
     widgets,
     status: list.status,
     error: list.error,
-    isSaving: create.isPending || update.isPending,
+    isSaving: editorSave.isSaving || create.isPending || update.isPending,
     isWriting:
       create.isPending ||
       update.isPending ||
@@ -321,6 +433,11 @@ export function useBoardWidgets({
     addQuestionWidgets,
     addWidget,
     saveWidget,
+    /** The editor's Save, a new widget or an edit; a second Save while one runs is ignored. */
+    saveFromEditor: editorSave.save,
+    /** Why the editor's last Save was refused for want of a time window, to show inline. */
+    saveRefusal,
+    clearSaveRefusal: () => setSaveRefusal(undefined),
     removeWidget,
     commitPlacements,
   };

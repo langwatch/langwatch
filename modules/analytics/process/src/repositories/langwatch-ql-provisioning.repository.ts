@@ -4,6 +4,14 @@ import type {
   LwqlAccessModelOwner,
 } from "../rules/langwatch-ql-config-store.rules.ts";
 
+/** The collections a server holds and each PostgreSQL engine table's binding. */
+export interface LwqlCollectionState {
+  readonly available: readonly string[];
+  readonly bound: Readonly<Record<string, string>>;
+  /** The `available` ones a config file defines (`source = 'CONFIG'`): no statement writes them. */
+  readonly configDefined?: readonly string[];
+}
+
 /** One key-map row: a project's key hash and the project it resolves to. */
 export interface LwqlKeyMapInsertRow {
   readonly KeyHash: string;
@@ -45,6 +53,17 @@ export interface LwqlPostgresCredentials {
   readonly password: string;
 }
 
+/** A PostgreSQL login by the collection that holds it, or by its values. */
+export type LwqlPostgresLoginSource =
+  | { readonly collection: string }
+  | { readonly credentials: LwqlPostgresCredentials };
+
+/** What a login reads: on how many replicas, and on how many of them as a member of the role. */
+export type LwqlPostgresLoginReading =
+  | { readonly kind: "read"; readonly replicas: number; readonly members: number }
+  /** PostgreSQL's connection limit for the login refused it: for a moment, as others use it. */
+  | { readonly kind: "busy"; readonly cause: unknown };
+
 /**
  * Untenanted statements on the shared server, restated from the stores' `clickhouseAdmin`
  * member so this module depends on no framework package (ADR-159).
@@ -57,6 +76,14 @@ export interface ClickHouseAdminStatements {
     rows: readonly Readonly<Record<string, unknown>>[];
     settings?: Readonly<Record<string, string | number>>;
   }): Promise<void>;
+}
+
+/** One row policy: the table it guards and who it applies to. */
+export interface LwqlRowPolicy {
+  readonly table: string;
+  readonly appliesTo: readonly string[];
+  readonly appliesToAll: boolean;
+  readonly hasExceptions: boolean;
 }
 
 /** The admin ClickHouse the access model is provisioned on, over one connection per run. */
@@ -72,6 +99,11 @@ export abstract class LangWatchQLProvisioningRepository {
     relations: readonly string[];
     functions: readonly string[];
   }): Promise<LwqlClickHouseInventory>;
+  /** Which candidate collections exist and each engine table's binding; empty where unreadable. */
+  abstract readCollectionState(input: {
+    database: string;
+    candidates: readonly string[];
+  }): Promise<LwqlCollectionState>;
   /**
    * Reads through the `postgresql` table function, which dials with the collection's values as
    * loaded now (never a table's cached pool); with `cluster`, on every replica. Throws on failure.
@@ -93,11 +125,44 @@ export abstract class LangWatchQLProvisioningRepository {
     schema: string;
     cluster: string | undefined;
   }): Promise<void>;
+  /**
+   * Reads the scoped project keys through a private server's login on every replica, and whether
+   * it is a direct member of `role` there. `member` is its user where known, so a replica that
+   * still reads as another login does not count. Throws on any other failure.
+   */
+  abstract readPostgresLogin(input: {
+    source: LwqlPostgresLoginSource;
+    role: string;
+    member: string | undefined;
+    cluster: string | undefined;
+  }): Promise<LwqlPostgresLoginReading>;
   abstract inventoryConfigStore(input: {
     names: LwqlAccessModelIdentity;
   }): Promise<ConfigStoreLwqlEntity[]>;
   abstract probeOwner(input: { names: LwqlAccessModelIdentity }): Promise<LwqlAccessModelOwner>;
   abstract queryRows(sql: string): Promise<Record<string, unknown>[]>;
+  /** The threads a profile may name here: `wanted`, or the server's own cap where it is lower. */
+  abstract getThreadCap(input: { wanted: number }): Promise<number>;
+  /** Every row policy on `tables` (`database.table`), as the server holds it. */
+  abstract findRowPolicies(input: { tables: readonly string[] }): Promise<LwqlRowPolicy[]>;
+  /** Whether `user` may select every one of `columns` of `database.table`; throws if unread. */
+  abstract holdsSelectGrant(input: {
+    user: string;
+    database: string;
+    table: string;
+    columns: readonly string[];
+  }): Promise<boolean>;
+  /**
+   * Whether `table` (qualified and validated) holds its owner's tenantless filled mark, the row
+   * whose `column` (validated) is `value`; throws when unread, a missing table included.
+   */
+  abstract holdsFillMark(input: { table: string; column: string; value: string }): Promise<boolean>;
+  /** Which of `views` in `database` exist with a definition that names `relation`. */
+  abstract findViewsNaming(input: {
+    database: string;
+    views: readonly string[];
+    relation: string;
+  }): Promise<string[]>;
   abstract findKeyMapHashes(input: { table: string; tenantId: string }): Promise<string[]>;
   abstract insertKeyMapRows(input: {
     table: string;

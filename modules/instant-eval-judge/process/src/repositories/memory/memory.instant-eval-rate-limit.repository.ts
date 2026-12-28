@@ -45,8 +45,8 @@ export class MemoryInstantEvalRateLimitRepository implements InstantEvalRateLimi
       refill: buckets.tenantTokensPerSecond,
     });
     const wait = Math.max(
-      waitFor({ tokens: global.tokens, wanted, refill: buckets.tokensPerSecond }),
-      waitFor({ tokens: tenant.tokens, wanted, refill: buckets.tenantTokensPerSecond }),
+      waitFor({ bucket: global, wanted, nowMs, refill: buckets.tokensPerSecond }),
+      waitFor({ bucket: tenant, wanted, nowMs, refill: buckets.tenantTokensPerSecond }),
     );
     if (wait === 0) {
       global.tokens -= wanted;
@@ -69,21 +69,24 @@ export class MemoryInstantEvalRateLimitRepository implements InstantEvalRateLimi
     const bucket = this.#buckets.get(key) ?? { tokens: capacity, at: nowMs };
     const elapsedSeconds = Math.max(0, nowMs - bucket.at) / 1000;
     bucket.tokens = Math.min(capacity, bucket.tokens + elapsedSeconds * refill);
-    bucket.at = nowMs;
+    bucket.at = Math.max(bucket.at, nowMs);
     this.#buckets.set(key, bucket);
     return bucket;
   }
 }
 
+/** A bucket whose refill is ahead of this clock refills nothing until the clock reaches it. */
 function waitFor({
-  tokens,
+  bucket,
   wanted,
+  nowMs,
   refill,
 }: {
-  tokens: number;
+  bucket: Bucket;
   wanted: number;
+  nowMs: number;
   refill: number;
 }): number {
-  if (tokens >= wanted) return 0;
-  return Math.ceil(((wanted - tokens) / refill) * 1000);
+  if (bucket.tokens >= wanted) return 0;
+  return Math.max(0, bucket.at - nowMs) + Math.ceil(((wanted - bucket.tokens) / refill) * 1000);
 }

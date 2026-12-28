@@ -1,7 +1,9 @@
 import type { LangWatchQLCaller, LangWatchQLProtections } from "@langwatch/analytics-contract";
+import { isOutboxRetryRefused } from "@langwatch/eventing";
 import {
   InstantEvalNotEnabledError,
   InstantEvalRunNotFoundError,
+  InstantEvalRunNotVisibleError,
 } from "@langwatch/instant-eval-contract";
 import { nowInstant } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
@@ -9,12 +11,13 @@ import { describe, expect, it } from "vitest";
 import type { InstantEvalRunRow } from "../../repositories/instant-eval-run.repository.ts";
 import { InstantEvalRunContextService } from "../instant-eval-run-context.service.ts";
 
-/** A member who may see everything: what the run context carries through. */
+/** The project's own view, tool calls restricted: what the run context carries through. */
 const PROTECTIONS: LangWatchQLProtections = {
   catalogue: { permissions: [] },
   canSeeCosts: true,
   canSeeCapturedInput: true,
   canSeeCapturedOutput: true,
+  contentCategories: { tools: { canSee: false } },
 };
 
 function contextService({
@@ -78,11 +81,45 @@ describe("loading the run a step is a step of", () => {
     expect(failure).not.toBeInstanceOf(InstantEvalRunNotFoundError);
   });
 
-  it("reports a run the project does not hold as missing", async () => {
-    const service = contextService({ row: null, hasDeploymentIdentity: true });
+  /** @scenario "A saved query's background run is not held back by the tools category" */
+  it("runs under the project's own protections, tool calls hidden when the project hides them", async () => {
+    const { protections } = await contextService({ row: RUN, hasDeploymentIdentity: true }).load({
+      projectId: "project-1",
+      runId: "run-1",
+    });
 
-    await expect(service.load({ projectId: "project-1", runId: "run-1" })).rejects.toBeInstanceOf(
-      InstantEvalRunNotFoundError,
-    );
+    expect(protections).toEqual(PROTECTIONS);
+  });
+
+  describe("when the run's row is not visible yet", () => {
+    const loadMiss = () =>
+      contextService({ row: null, hasDeploymentIdentity: true })
+        .load({ projectId: "project-1", runId: "run-1" })
+        .catch((error: unknown) => error);
+
+    /** @scenario "A step whose run row is not visible yet is retried rather than failed" */
+    it("rejects with the not-visible error", async () => {
+      expect(await loadMiss()).toBeInstanceOf(InstantEvalRunNotVisibleError);
+    });
+
+    it("carries the code instant_eval_not_found", async () => {
+      expect(await loadMiss()).toMatchObject({ code: "instant_eval_not_found" });
+    });
+
+    it("blames the platform, not the customer", async () => {
+      expect(await loadMiss()).toMatchObject({ fault: "platform" });
+    });
+
+    it("is one the outbox will retry", async () => {
+      expect(isOutboxRetryRefused(await loadMiss())).toBe(false);
+    });
+
+    it("asks the outbox to wait two seconds before the retry", async () => {
+      expect(await loadMiss()).toMatchObject({ retryAfterMs: 2000 });
+    });
+
+    it("says it may be retried", async () => {
+      expect(await loadMiss()).toMatchObject({ retryable: true });
+    });
   });
 });

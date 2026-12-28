@@ -140,12 +140,21 @@ export interface EnvelopeHeader {
   t?: string;
   n?: string;
   /**
+   * When the job was first staged, in epoch ms; queue lag counts from the later of this and the
+   * ready score, which can be a day old. A header field, not a `__*` key, so it never reaches
+   * handler payloads on a worker that does not strip machinery.
+   */
+  a?: number;
+  /**
    * GQ2: queue-machinery fields (every `__*` key) lifted out so they don't
    * perturb the content hash — the same event fanned out to N subscribers then
    * collapses to one stored blob (ADR-029). Allowlist-free: any `__*` is machinery.
    */
   m?: Record<string, unknown>;
 }
+
+/** Machinery the header carries in `p`, `t` and `n`, so never in `m`. */
+const ROUTING_FIELDS = ["__pipelineName", "__jobType", "__jobName"] as const;
 
 /**
  * GQ2: split jobData into (machinery, payload). Every `__*` key is queue
@@ -331,6 +340,7 @@ export async function encodeJobEnvelope<Destination>({
   payloadCodec = "json",
   queueName,
   logger,
+  stagedAtMs,
 }: {
   jobData: Record<string, unknown>;
   tieredBlobs?: TieredBlobStore<Destination>;
@@ -341,12 +351,13 @@ export async function encodeJobEnvelope<Destination>({
   queueName?: string;
   /** Optional logger for tenant-attributed size warnings. */
   logger?: Logger;
+  /** When the job was first staged; see {@link EnvelopeHeader.a}. */
+  stagedAtMs?: number;
 }): Promise<string> {
   const header = routingHeader(jobData, 2);
+  if (stagedAtMs !== undefined && Number.isSafeInteger(stagedAtMs)) header.a = stagedAtMs;
   const { machinery, payload } = splitMachineryFromBody(jobData);
-  delete machinery.__pipelineName;
-  delete machinery.__jobType;
-  delete machinery.__jobName;
+  for (const routingField of ROUTING_FIELDS) delete machinery[routingField];
   if (Object.keys(machinery).length > 0) header.m = machinery;
 
   const encoded = encodePayload(payload, {
@@ -511,19 +522,61 @@ export function readJobAttempt(value: string): number | null {
 }
 
 /**
+ * The overload retries the job already spent, read off the header like the attempt so a
+ * transient blob-store failure can size its budget without the body. Never throws; absent is 0.
+ */
+export function readJobOverloadAttempts(value: string): number {
+  try {
+    if (!isEnvelope(value)) return 0;
+    const count = splitEnvelope(value).header.m?.__overloadAttempts;
+    return typeof count === "number" && Number.isInteger(count) && count > 0 ? count : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * When the job was first staged, read off the header like the attempt. Never throws; a value
+ * staged by a release that did not record it, or anything not an integer, is null.
+ */
+export function readJobStagedAt(value: string): number | null {
+  try {
+    if (!isEnvelope(value)) return null;
+    const stagedAt = splitEnvelope(value).header.a;
+    return typeof stagedAt === "number" && Number.isSafeInteger(stagedAt) && stagedAt > 0
+      ? stagedAt
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Rewrites the HEADER ONLY; the body is reused byte for byte, since it's what
  * the blob store content-addresses — re-encoding it would split a shared
  * copy and churn the lease identity. Unsupported values return unchanged.
  */
 export function withJobAttempt({ value, attempt }: { value: string; attempt: number }): string {
+  return withJobMachinery({ value, jobData: { __attempt: attempt } });
+}
+
+/**
+ * The same value with the machinery fields of `jobData` in its header: a header-only rewrite like
+ * {@link withJobAttempt}, so it writes no blob. The routing fields and the payload are left alone.
+ */
+export function withJobMachinery({
+  value,
+  jobData,
+}: {
+  value: string;
+  jobData: Record<string, unknown>;
+}): string {
   if (!value.startsWith(ENVELOPE_PREFIX_V2)) return value;
   try {
     const { header, body } = splitEnvelope(value);
-    return finalize(
-      ENVELOPE_PREFIX_V2,
-      { ...header, m: { ...header.m, __attempt: attempt } },
-      body,
-    );
+    const { machinery } = splitMachineryFromBody(jobData);
+    for (const routingField of ROUTING_FIELDS) delete machinery[routingField];
+    return finalize(ENVELOPE_PREFIX_V2, { ...header, m: { ...header.m, ...machinery } }, body);
   } catch {
     return value;
   }

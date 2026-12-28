@@ -33,6 +33,9 @@
       "path": "../../../../packages/time/tsconfig.build.json"
     },
     {
+      "path": "../../../../packages/secrets/tsconfig.build.json"
+    },
+    {
       "path": "../../../../packages/process/tsconfig.build.json"
     },
     {
@@ -52,6 +55,9 @@
     },
     {
       "path": "../../../../packages/ksuid/tsconfig.build.json"
+    },
+    {
+      "path": "../../../../packages/internal-slack/tsconfig.build.json"
     },
     {
       "path": "../../../../modules/identity/contract/tsconfig.build.json"
@@ -79,12 +85,6 @@
     },
     {
       "path": "../../../../packages/api/tsconfig.build.json"
-    },
-    {
-      "path": "../../../../packages/internal-slack/tsconfig.build.json"
-    },
-    {
-      "path": "../../../../packages/secrets/tsconfig.build.json"
     }
   ],
   // Dependencies the build does not import get no reference; tsconfig.test.json holds test-only ones (tsconfig-shape-codemod).
@@ -94,6 +94,7 @@
         "@langwatch/auth-contract",
         "@langwatch/process-stores",
         "@langwatch/test-harness",
+        "@langwatch/user-process",
         "@langwatch/vitest-config"
       ]
     }

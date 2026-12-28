@@ -8,13 +8,46 @@ import { createLogger } from "@langwatch/observability";
 import type { Protections, Trace, TraceCanonicalisationService } from "@langwatch/trace-contract";
 import { applyOverlayToTrace } from "@langwatch/trace-contract";
 
+import { traceReadMapperPorts } from "../../../rules/trace-read-mapper-ports.rules.ts";
+import { protectEnrichedSpans } from "../../../rules/trace-read-mappers.rules.ts";
 import {
   CODING_AGENT_ORIGIN,
+  type TraceLogRecordBatchReader,
   type TraceLogRecordReader,
 } from "../../claude-code/rules/claude-code-log-enrichment.rules.ts";
 import { ClaudeCodeLogEnrichmentService } from "../../claude-code/services/claude-code-log-enrichment.service.ts";
-import { redactPatchForViewer } from "../../edit-overlay/rules/trace-edit-overlay-redaction.rules.ts";
+import {
+  foldCustomMetadataNames,
+  redactPatchForViewer,
+} from "../../edit-overlay/rules/trace-edit-overlay-redaction.rules.ts";
 import type { TraceEditOverlayService } from "../../edit-overlay/services/trace-edit-overlay.service.ts";
+import { traceToolCallFacts, traceWithJoinedSpans } from "../rules/trace-read-redaction.rules.ts";
+
+/** Spans after the log join, protected again where the join changed them. */
+function protectJoinedSpans({
+  spans,
+  original,
+  protections,
+}: {
+  spans: Trace["spans"];
+  original: Trace["spans"];
+  protections: Protections;
+}): Trace["spans"] {
+  if (!spans) return spans;
+
+  return protectEnrichedSpans({
+    spans,
+    original,
+    protections,
+    spanProtection: traceReadMapperPorts.spanProtection,
+  });
+}
+
+/**
+ * Coding-agent traces per log read. Raw bodies run to 60 KB a row, so the batch bounds what one
+ * read holds in memory; sequential batches keep one read per store in flight per page.
+ */
+const CODING_AGENT_LOG_READ_BATCH = 10;
 
 export class TraceReadEnrichmentService {
   private readonly logger = createLogger("langwatch:traces:read-enrichment");
@@ -22,7 +55,7 @@ export class TraceReadEnrichmentService {
   private constructor(
     private readonly traceCanonicalisation: TraceCanonicalisationService,
     private readonly editOverlay: TraceEditOverlayService,
-    private readonly injectedLogRecordStorage?: TraceLogRecordReader,
+    private readonly injectedLogRecordStorage?: TraceLogRecordReader & TraceLogRecordBatchReader,
   ) {}
 
   static create({
@@ -32,7 +65,7 @@ export class TraceReadEnrichmentService {
   }: {
     traceCanonicalisation: TraceCanonicalisationService;
     editOverlay: TraceEditOverlayService;
-    logRecordStorage?: TraceLogRecordReader;
+    logRecordStorage?: TraceLogRecordReader & TraceLogRecordBatchReader;
   }): TraceReadEnrichmentService {
     return new TraceReadEnrichmentService(traceCanonicalisation, editOverlay, logRecordStorage);
   }
@@ -40,7 +73,7 @@ export class TraceReadEnrichmentService {
   /**
    * The log-record store for read-time Claude Code content enrichment.
    */
-  private logRecordStorageService(): TraceLogRecordReader {
+  private logRecordStorageService(): TraceLogRecordReader & TraceLogRecordBatchReader {
     const injected = this.injectedLogRecordStorage;
     if (!injected) {
       throw new Error(
@@ -67,7 +100,7 @@ export class TraceReadEnrichmentService {
     protections: Protections;
     withEditOverlay?: boolean;
   }): Promise<Trace> {
-    const enriched = await this.enrichCodingAgentTrace(projectId, trace);
+    const enriched = await this.enrichCodingAgentTrace({ projectId, trace, protections });
     if (!withEditOverlay) {
       return enriched;
     }
@@ -106,13 +139,15 @@ export class TraceReadEnrichmentService {
         return trace;
       }
 
+      const readable = redactPatchForViewer({
+        patch,
+        protections,
+        isWindowRedacted: trace.redacted_by_visibility_window === true,
+        toolCalls: traceToolCallFacts(trace),
+      });
       const next = applyOverlayToTrace({
         trace,
-        patch: redactPatchForViewer({
-          patch,
-          protections,
-          isWindowRedacted: trace.redacted_by_visibility_window === true,
-        }),
+        patch: foldCustomMetadataNames({ patch: readable, protections }),
       });
       if (next !== trace) {
         changed = true;
@@ -125,31 +160,51 @@ export class TraceReadEnrichmentService {
   }
 
   /**
-   * Batch sibling of {@link enrichCodingAgentTrace} for the multi-trace read paths, enriching each
-   * coding-agent trace with its own lazy, time-capped log read a bounded few at a time. The
-   * upfront origin check skips even the fan-out on an all-non-coding-agent page. Best-effort.
+   * Batch sibling of {@link enrichCodingAgentTrace} for the multi-trace read paths: the
+   * coding-agent traces are enriched a batch at a time, one log read per store per batch, so a
+   * page of thousands of traces costs a few statements in flight rather than one per trace.
    */
-  async enrichCodingAgentTraces(projectId: string, traces: Trace[]): Promise<Trace[]> {
-    const hasCodingAgentTrace = traces.some(
-      (trace) => trace.metadata?.["langwatch.origin"] === CODING_AGENT_ORIGIN,
+  async enrichCodingAgentTraces({
+    projectId,
+    traces,
+    protections,
+  }: {
+    projectId: string;
+    traces: Trace[];
+    protections: Protections;
+  }): Promise<Trace[]> {
+    const codingAgent = traces.flatMap((trace, index) =>
+      trace.metadata?.["langwatch.origin"] === CODING_AGENT_ORIGIN ? [{ trace, index }] : [],
     );
-    if (!hasCodingAgentTrace) {
+    if (codingAgent.length === 0) {
       return traces;
     }
 
-    // Bounded fan-out: each enrichment holds a heavy log read (raw bodies run to 60 KB a row) in
-    // memory, so an unbounded Promise.all over a big page multiplies that by the page size. Five
-    // in flight keeps a bounded memory ceiling; non-coding-agent traces cost nothing.
-    const enrichConcurrency = 5;
+    const enrichment = ClaudeCodeLogEnrichmentService.create({
+      logRecords: this.logRecordStorageService(),
+      logger: this.logger,
+      traceCanonicalisation: this.traceCanonicalisation,
+    });
     const enriched: Trace[] = [...traces];
-    for (let start = 0; start < traces.length; start += enrichConcurrency) {
-      const chunk = traces.slice(start, start + enrichConcurrency);
-      const results = await Promise.all(
-        chunk.map((trace) => this.enrichCodingAgentTrace(projectId, trace)),
-      );
-      for (let offset = 0; offset < results.length; offset++) {
-        enriched[start + offset] = results[offset]!;
-      }
+    for (let start = 0; start < codingAgent.length; start += CODING_AGENT_LOG_READ_BATCH) {
+      const batch = codingAgent.slice(start, start + CODING_AGENT_LOG_READ_BATCH);
+      const spans = await enrichment.enrichManyCodingAgentSpansFromLogs({
+        tenantId: projectId,
+        traces: batch.map(({ trace }) => ({
+          traceId: trace.trace_id,
+          spans: trace.spans,
+          occurredAtMs: trace.timestamps.started_at,
+        })),
+      });
+      batch.forEach(({ trace, index }, offset) => {
+        const traceSpans = protectJoinedSpans({
+          spans: spans[offset]!,
+          original: trace.spans,
+          protections,
+        });
+        enriched[index] =
+          traceSpans === trace.spans ? trace : traceWithJoinedSpans({ trace, spans: traceSpans });
+      });
     }
 
     return enriched;
@@ -160,7 +215,15 @@ export class TraceReadEnrichmentService {
    * spans carry tokens but no message content and no cost — both live in the trace's log records —
    * so one lazy, time-capped read joins them onto the spans. Origin-gated and best-effort.
    */
-  async enrichCodingAgentTrace(projectId: string, trace: Trace): Promise<Trace> {
+  async enrichCodingAgentTrace({
+    projectId,
+    trace,
+    protections,
+  }: {
+    projectId: string;
+    trace: Trace;
+    protections: Protections;
+  }): Promise<Trace> {
     if (trace.metadata?.["langwatch.origin"] !== CODING_AGENT_ORIGIN) {
       return trace;
     }
@@ -175,7 +238,10 @@ export class TraceReadEnrichmentService {
       spans: trace.spans,
       occurredAtMs: trace.timestamps.started_at,
     });
+    const protectedSpans = protectJoinedSpans({ spans, original: trace.spans, protections });
 
-    return spans === trace.spans ? trace : { ...trace, spans };
+    return protectedSpans === trace.spans
+      ? trace
+      : traceWithJoinedSpans({ trace, spans: protectedSpans });
   }
 }

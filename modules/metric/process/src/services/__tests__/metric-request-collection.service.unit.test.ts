@@ -6,13 +6,17 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { RecordMetricCorrelationCommandData, TraceApi } from "@langwatch/trace-contract";
 import { describe, expect, it, vi } from "vitest";
 
+import { MemoryMetricRepositories } from "../../repositories/memory/memory.metric.repositories.ts";
 import { CanonicalMetricService } from "../canonical-metric.service.ts";
 import type { MetricRedaction } from "../metric-redaction.service.ts";
 import { MetricRequestCollectionService } from "../metric-request-collection.service.ts";
 import { MetricService } from "../metric.service.ts";
 
 /** The request context below asks for no redaction, so the port never rewrites. */
-const disabledRedaction: MetricRedaction = { redactMetricAttributes: async () => {} };
+const disabledRedaction: MetricRedaction = {
+  dropMetricContent: async () => undefined,
+  redactMetricAttributes: async () => {},
+};
 
 /** Narrows the result union so a test can assert on the collected counters. */
 function expectCollected(
@@ -26,6 +30,7 @@ function expectCollected(
 
 function makeService(
   recordDataPointsImpl: (data: CanonicalMetricDataPoint[]) => Promise<void> = async () => {},
+  redaction: MetricRedaction = disabledRedaction,
 ) {
   const recordDataPoints =
     vi.fn<(data: CanonicalMetricDataPoint[]) => Promise<void>>(recordDataPointsImpl);
@@ -34,8 +39,9 @@ function makeService(
   >(async () => {});
   const metrics = MetricService.create({
     preparation: CanonicalMetricService.create({
-      redaction: disabledRedaction,
+      redaction,
     }),
+    cumulativeIncreases: MemoryMetricRepositories.create().cumulativeIncreases,
   });
   const service = MetricRequestCollectionService.create({
     traces: createApiFixture<TraceApi>({ recordMetricCorrelations }),
@@ -110,6 +116,76 @@ describe("MetricRequestCollectionService", () => {
       timeUnixNano: "1700000000000000000",
     });
     expect(recordMetricCorrelations).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "A metric request whose drop rules cannot be read is refused whole" */
+  it("answers unavailable and stores nothing when the points cannot be prepared", async () => {
+    const { service, recordDataPoints } = makeService(undefined, {
+      ...disabledRedaction,
+      dropMetricContent: async () => {
+        throw new Error("privacy-policy.internal refused");
+      },
+    });
+
+    const result = await service.handleOtlpMetricRequest({
+      ...requestContext,
+      metricRequest: gaugeRequest({ value: 42 }),
+    });
+
+    expect(result).toEqual({
+      outcome: "unavailable",
+      errorMessage: "failed to prepare data points",
+    });
+    expect(recordDataPoints).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "Dropped content is in no stored data point" */
+  it("stores no copy of an attribute the policy drops", async () => {
+    const { service, recordDataPoints } = makeService(undefined, {
+      ...disabledRedaction,
+      dropMetricContent: async ({ resourceMetrics }) => {
+        for (const resourceMetric of resourceMetrics as ReturnType<
+          typeof gaugeRequest
+        >["resourceMetrics"]) {
+          const [scopeMetric] = resourceMetric.scopeMetrics;
+          for (const point of scopeMetric?.metrics[0]?.gauge.dataPoints ?? []) {
+            point.attributes = [];
+          }
+        }
+      },
+    });
+
+    await service.handleOtlpMetricRequest({
+      ...requestContext,
+      metricRequest: gaugeRequest({
+        value: 42,
+        pointAttributes: [{ key: "note", value: { stringValue: "made-up note" } }],
+      }),
+    });
+
+    const stored = recordDataPoints.mock.calls[0]![0];
+    expect(stored).toHaveLength(1);
+    expect(JSON.stringify(stored)).not.toContain("made-up note");
+  });
+
+  /** @scenario "The drop rules see every resource of a metric request together" */
+  it("hands both hosts of a request to the drop rules in one call", async () => {
+    const dropMetricContent = vi.fn(async () => undefined);
+    const { service, recordDataPoints } = makeService(undefined, {
+      ...disabledRedaction,
+      dropMetricContent,
+    });
+    const [first, second] = [gaugeRequest({ value: 1 }), gaugeRequest({ value: 2 })];
+    const resourceMetrics = [...first.resourceMetrics, ...second.resourceMetrics];
+
+    await service.handleOtlpMetricRequest({
+      ...requestContext,
+      metricRequest: { resourceMetrics },
+    });
+
+    expect(dropMetricContent).toHaveBeenCalledOnce();
+    expect(dropMetricContent).toHaveBeenCalledWith(expect.objectContaining({ resourceMetrics }));
+    expect(recordDataPoints.mock.calls[0]![0]).toHaveLength(2);
   });
 
   it("enqueues all accepted points in one batch", async () => {

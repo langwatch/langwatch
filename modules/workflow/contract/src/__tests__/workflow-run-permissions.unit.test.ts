@@ -61,6 +61,13 @@ describe("runKeyPermissions", () => {
     ]);
   });
 
+  /** @scenario "The stop event may post the closing batch" */
+  it("adds evaluations when a stop closes the run with a batch", () => {
+    expect(
+      runKeyPermissions({ eventType: "stop_evaluation_execution", nodes: [signature] }),
+    ).toEqual(["traces:create", "evaluations:manage"]);
+  });
+
   it("lists every permission once, in one order, for a graph that needs all three", () => {
     expect(
       runKeyPermissions({ eventType: "execute_flow", nodes: [custom, evaluator, evaluator] }),

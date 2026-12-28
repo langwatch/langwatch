@@ -16,13 +16,15 @@ import { useAllPromptsForProject } from "../../../../behavior/prompts/use-all-pr
 import { useFilteredAgents } from "../../../../behavior/scenarios/use-filtered-scenario-targets.ts";
 import { useScenarios } from "../../../../behavior/scenarios/use-scenarios.ts";
 import {
-  unionParameterDefinitions,
   type DeclaredParameter,
+  type ParameterDeclaringScenario,
+  unionParameterDefinitions,
 } from "../../../../behavior/suites/use-run-suite.ts";
 import { useTestSuites } from "../../../../behavior/suites/use-test-suites.ts";
 import {
   formatParameterLine,
   formatStoredParameterLine,
+  lineWithMissingDefaults,
   toLineRunParameters,
 } from "../../../../model/agent-testing/run/parameter-line.ts";
 import {
@@ -135,11 +137,23 @@ function rememberedParameters(subject: RunDialogSubject | null) {
 
 /** The state of the parameter block: its line, its rows and its secrets. */
 function useParameterFieldsState(remembered: ReturnType<typeof rememberedParameters>) {
-  const [parameterLine, setParameterLine] = useState(remembered.line);
+  const [parameterLine, setHeldParameterLine] = useState(remembered.line);
   // False while the line is the one the dialog wrote itself, from what the
   // subject remembers or from a stored configuration. Only a line the dialog
   // wrote may be shortened when the agent cannot read what is on it.
   const [parameterLineTyped, setParameterLineTyped] = useState(false);
+  // The line the parameters chip wrote from the declared defaults; while the line is still that,
+  // it follows the defaults of whatever the run declares now. Any other write lets go of it.
+  const [defaultsLine, setDefaultsLine] = useState<string | null>(null);
+  const setParameterLine = (line: string) => {
+    setHeldParameterLine(line);
+    setDefaultsLine(null);
+  };
+  const fillParameterLineWithDefaults = (line: string) => {
+    setHeldParameterLine(line);
+    setDefaultsLine(line);
+    setParameterLineTyped(false);
+  };
   // Null while the line is what the block holds: the rows are read off the
   // line until something is typed into one of them.
   const [parameterRows, setParameterRows] = useState<ParameterRow[] | null>(remembered.rows);
@@ -151,6 +165,8 @@ function useParameterFieldsState(remembered: ReturnType<typeof rememberedParamet
     setParameterLine,
     parameterLineTyped,
     setParameterLineTyped,
+    defaultsLine,
+    fillParameterLineWithDefaults,
     parameterRows,
     setParameterRows,
     rowsRequested,
@@ -302,7 +318,7 @@ function useDeclaredParameters({
   targetAgentIds,
 }: {
   scenarioIds: string[];
-  allScenarios: readonly { id: string; parameters: unknown }[] | undefined;
+  allScenarios: readonly ParameterDeclaringScenario[] | undefined;
   agents: readonly RunDialogAgent[];
   /** The ids of the agents the run goes against, sorted. */
   targetAgentIds: readonly string[];
@@ -352,9 +368,9 @@ function targetLabelOf({
 }
 
 /**
- * The block as the dialog shows it: a line the dialog wrote itself loses the plain overrides
- * nothing in the run declares, and a block holding remembered values alone folds away so the
- * chip offers it again. Only a line the dialog wrote may be shortened, never one typed.
+ * The block as shown: the chip's line follows the declared defaults, and a remembered line drops
+ * what nothing declares and gains the defaults it lacks, so a picked agent fills in its own; left
+ * empty, the block folds away. Only a line the dialog wrote may change, never one typed.
  */
 function shownParameterBlock({
   fields,
@@ -369,14 +385,19 @@ function shownParameterBlock({
   isLoaded: boolean;
   isCompare: boolean;
 }): { parameterLine: string; showParams: boolean } {
-  const { parameterLine, parameterLineTyped, showParams, rowsRequested } = fields;
+  const { parameterLine, parameterLineTyped, defaultsLine, showParams, rowsRequested } = fields;
   if (!isLoaded || !showParams || isCompare || parameterLineTyped) {
     return { parameterLine, showParams };
   }
-  const shortened = lineWithoutUndeclared({ line: parameterLine, definitions });
-  const foldsAway =
-    shortened === "" && parameterLine !== "" && !rowsRequested && !hasDeclaredSecrets;
-  return { parameterLine: shortened, showParams: !foldsAway };
+  const shown =
+    parameterLine === defaultsLine
+      ? formatParameterLine(definitions)
+      : lineWithMissingDefaults({
+          line: lineWithoutUndeclared({ line: parameterLine, definitions }),
+          definitions,
+        });
+  const foldsAway = shown === "" && parameterLine !== "" && !rowsRequested && !hasDeclaredSecrets;
+  return { parameterLine: shown, showParams: !foldsAway };
 }
 
 /**
@@ -480,7 +501,7 @@ function useRunDialogParameters({
   areChoicesLoaded,
 }: {
   subject: RunDialogSubject | null;
-  allScenarios: readonly { id: string; parameters: unknown }[] | undefined;
+  allScenarios: readonly ParameterDeclaringScenario[] | undefined;
   agents: readonly RunDialogAgent[];
   /** The ids of the agents the run goes against, sorted. */
   targetAgentIds: readonly string[];
@@ -529,7 +550,11 @@ function useRunDialogParameters({
     parameterDefinitions,
   });
 
-  const rowActions = useParameterRowActions({ fields, rows: parameterRows });
+  const rowActions = useParameterRowActions({
+    fields,
+    rows: parameterRows,
+    shownLine: parameterLine,
+  });
 
   const secrets = useSecretParameterFields({
     fields: shownFields,
@@ -589,16 +614,16 @@ function useParameterBlockToggle({
   fields: RunDialogFields;
   parameterDefinitions: DeclaredParameter[];
 }) {
-  const { setShowParams, setParameterLine } = fields;
+  const { setShowParams, setParameterLine, fillParameterLineWithDefaults } = fields;
   const { setParameterRows, setRowsRequested, setSecretValues } = fields;
 
   /** Opens the overrides on the values the scenarios declare. */
-  const showParameters = useCallback(() => {
-    setParameterLine(formatParameterLine(parameterDefinitions));
+  const showParameters = () => {
+    fillParameterLineWithDefaults(formatParameterLine(parameterDefinitions));
     setParameterRows(null);
     setRowsRequested(false);
     setShowParams(true);
-  }, [parameterDefinitions, setParameterLine, setParameterRows, setRowsRequested, setShowParams]);
+  };
 
   const hideParameters = useCallback(() => {
     setShowParams(false);
@@ -615,9 +640,12 @@ function useParameterBlockToggle({
 function useParameterRowActions({
   fields,
   rows,
+  shownLine,
 }: {
   fields: RunDialogFields;
   rows: ParameterRow[];
+  /** The line as shown, to tell rows that were edited from rows only looked at. */
+  shownLine: string;
 }) {
   const { setParameterLine, setParameterRows, setRowsRequested } = fields;
   const { setParameterError, setParameterLineTyped } = fields;
@@ -635,16 +663,21 @@ function useParameterRowActions({
 
   const setParameterRowsMode = useCallback(
     (wanted: boolean) => {
+      // The rows stay read off the line until one is edited, so they follow the agent too.
       if (wanted) {
-        setParameterRows(rows);
         setRowsRequested(true);
         return;
       }
-      setParameterLine(lineFromRows(rows));
+      // Edited rows fold back as a typed line; rows only looked at leave the line as it was.
+      const line = lineFromRows(rows);
+      if (line !== shownLine) {
+        setParameterLine(line);
+        setParameterLineTyped(true);
+      }
       setParameterRows(null);
       setRowsRequested(false);
     },
-    [rows, setParameterLine, setParameterRows, setRowsRequested],
+    [rows, shownLine, setParameterLine, setParameterLineTyped, setParameterRows, setRowsRequested],
   );
 
   const updateParameterRow = useCallback(
@@ -842,6 +875,17 @@ function buildCustomizeRunChips({
       key: "repeat",
       label: "Run multiple times",
       onAdd: () => planFields.setShowRepeat(true),
+    });
+  }
+  if (!planFields.showMaxParallel) {
+    chips.push({
+      key: "max-parallel",
+      label: "Max parallel runs",
+      // Opens on one at a time, the limit a plan sharing test data most often needs.
+      onAdd: () => {
+        planFields.setShowMaxParallel(true);
+        planFields.setMaxParallel("1");
+      },
     });
   }
   if (!showEvaluatorsSection) {

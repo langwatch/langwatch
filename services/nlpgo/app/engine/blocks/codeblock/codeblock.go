@@ -23,8 +23,10 @@
 //     payload over a socket answered by the pid the kernel reports for the
 //     process connecting (see payloadchannel_linux.go).
 //
-// The one exception is visible-process mode, AWS Lambda only: the hide step is
-// skipped and /proc stays readable between invocations (contract.md §7).
+// None of that holds when a process user code can read still has its /proc
+// files open, so code blocks run only when none has (see exposure_linux.go):
+// on AWS Lambda, which refuses the hide syscall, that is what shipping the
+// binaries execute-only buys. Otherwise they refuse to run (contract.md §7).
 //
 // What this does not do is give an execution its own UID, PID namespace or
 // cgroup. All three would be stronger: a per-execution UID would make the
@@ -89,6 +91,9 @@ type Options struct {
 	RunnerPath string
 	// DefaultTimeout caps execution when the request doesn't specify one.
 	DefaultTimeout time.Duration
+	// MaxConcurrentRuns caps how many runs may be in progress at once. A
+	// non-positive number means the default runLimitOf works out.
+	MaxConcurrentRuns int
 	// EnvAllowlist names the environment variables propagated into the
 	// user-code subprocess. Anything not named here is withheld — the
 	// runner never inherits the pod environment, so AWS credentials, the
@@ -118,10 +123,18 @@ type Options struct {
 	// an endpoint with no key, gives agent code half a credential and one
 	// failure it cannot read.
 	SandboxEndpoint string
-	// AllowVisibleProcess lets code blocks run when the platform refuses to hide
-	// the engine's /proc files. The caller decides whether the platform is one
-	// that may ask for this (AWS Lambda); see cmd/root.go.
-	AllowVisibleProcess bool
+	// EgressAllowedHosts names hosts a code block may reach on any port although
+	// they are not globally routable (an operator's ALLOWED_PROXY_HOSTS).
+	// SandboxEndpoint is admitted separately, on its own port only; link-local
+	// and metadata never are.
+	EgressAllowedHosts []string
+	// EgressAllowLocal lets code blocks reach private addresses, as the HTTP
+	// block may (BLOCK_LOCAL_HTTP_CALLS=false). The zero value refuses them.
+	// Cloud metadata and link-local stay refused either way.
+	EgressAllowLocal bool
+	// EgressStrictPublicOnly refuses every non-public address, as the HTTP
+	// block's strict mode does; it wins over EgressAllowLocal.
+	EgressStrictPublicOnly bool
 	// Logger reports what teardown could not finish. Optional: a nil logger
 	// discards those reports rather than failing an execution.
 	Logger *zap.Logger
@@ -182,63 +195,75 @@ type Executor struct {
 	// payload is how an execution's payload reaches its interpreter, nil
 	// where there is no channel and the payload goes on stdin.
 	payload *payloadChannel
-	// mode is decided once in New; see hideMode.
+	egress  *egressProxy
+	// slots bounds how many runs are in progress at once.
+	slots *runSlots
+	// confined: the platform accepts the seccomp filter that makes the egress
+	// proxy the only way out. Independent of how runs are torn down.
+	confined bool
+	// mode is decided once in New; see hideModeFor.
 	mode hideMode
-	// refusal is what the platform answered to PR_SET_DUMPABLE, kept so the
-	// disabled error can name it.
-	refusal syscall.Errno
+	// exposure is what disabled code blocks, empty in strict mode.
+	exposure string
+	// teardown is how runs are kept from outliving themselves; see
+	// runTeardownFor.
+	teardown runTeardown
+	// runtimeAPI is the Lambda runtime API address (AWS_LAMBDA_RUNTIME_API),
+	// "" off Lambda. The runner keeps user code off it; see runner.py
+	// fence_runtime_api.
+	runtimeAPI string
 }
 
-// AllowVisibleProcessSetting is the operator variable that lets code blocks run
-// when the hide step is refused (AWS Lambda only).
-const AllowVisibleProcessSetting = "NLPGO_ENGINE_CODE_BLOCK_ALLOW_VISIBLE_PROCESS"
+// lambdaRuntimeAPIEnv names the host:port of the Lambda runtime API, which
+// serves the function's invocations to whoever asks: never to user code.
+const lambdaRuntimeAPIEnv = "AWS_LAMBDA_RUNTIME_API"
 
-// hideMode says how the engine's own /proc files are protected.
+// hideMode says whether code blocks are served.
 type hideMode string
 
 const (
-	// hideStrict: PR_SET_DUMPABLE took; the runner must hide itself too.
+	// hideStrict: nothing a code block can read holds what it must not.
 	hideStrict hideMode = "strict"
-	// hideVisibleProcess: the platform refused it and the operator allowed that.
-	hideVisibleProcess hideMode = "visible-process"
-	// hideDisabled: refused and not allowed; code blocks are not served.
+	// hideDisabled: something does; code blocks are not served.
 	hideDisabled hideMode = "disabled"
-
-	hideModeEnvVar = "NLPGO_CODE_BLOCK_HIDE"
 )
 
-// hideModeFor is the one definition of a refusal: only EPERM, Lambda's, may be
-// overridden by the operator; any other errno disables code blocks. runner.py
-// mirrors the EPERM rule for its own prctl; both must stay in step.
-func hideModeFor(refusal syscall.Errno, allow bool) hideMode {
-	switch {
-	case refusal == 0:
+// hideModeFor is the one rule: code blocks run only where nothing is exposed.
+// There is no setting that runs them anyway.
+func hideModeFor(exposure string) hideMode {
+	if exposure == "" {
 		return hideStrict
-	case refusal == syscall.EPERM && allow:
-		return hideVisibleProcess
 	}
 	return hideDisabled
 }
 
-// resolveHideMode decides the mode and logs it once. A refusal never fails New:
-// the other block types must keep working.
-func resolveHideMode(allow bool, logger *zap.Logger) hideMode {
-	mode := hideModeFor(hideRefusal, allow)
+// resolveHideMode decides the mode and logs it once. An exposure never fails
+// New: the other block types must keep working.
+func resolveHideMode(exposure string, teardown runTeardown, logger *zap.Logger) hideMode {
+	mode := hideModeFor(exposure)
+	fields := append([]zap.Field{
+		zap.String("mode", string(mode)),
+		zap.String("teardown", string(teardown)),
+	}, platformRefusals()...)
 	if mode == hideStrict {
-		logger.Info("nlpgo_code_block_hide_mode", zap.String("mode", string(mode)))
+		logger.Info("nlpgo_code_block_hide_mode", fields...)
 	} else {
-		logger.Warn("nlpgo_code_block_hide_mode", zap.String("mode", string(mode)), zap.String("refusal", hideRefusal.Error()), zap.Int("errno", int(hideRefusal)))
+		logger.Warn("nlpgo_code_block_hide_mode", append(fields, zap.String("exposure", exposure))...)
 	}
 	return mode
 }
 
-// disabledMessage names the refusal, and offers the operator setting only
-// where it can help: a refusal other than EPERM is not overridable.
-func disabledMessage(refusal syscall.Errno) string {
-	if refusal != syscall.EPERM {
-		return "code blocks are disabled: this platform refused prctl(PR_SET_DUMPABLE) (" + refusal.Error() + "), so the engine cannot hide its process files from user code"
+// errnoText names what the platform answered to a prctl.
+func errnoText(errno syscall.Errno) string {
+	if errno == 0 {
+		return "accepted"
 	}
-	return "code blocks are disabled: this platform refused prctl(PR_SET_DUMPABLE), so the engine cannot hide its process files from user code; on AWS Lambda only, " + AllowVisibleProcessSetting + "=true runs them anyway"
+	return errno.Error()
+}
+
+// disabledMessage is what every code block answers when the mode is disabled.
+func disabledMessage(exposure string) string {
+	return "code blocks are disabled: " + exposure
 }
 
 // New builds an Executor, reading the runner sources it holds in memory for
@@ -246,6 +271,66 @@ func disabledMessage(refusal syscall.Errno) string {
 // Options.RunnerPath when a dev run overrides them. Neither is ever written to
 // disk; both travel to the interpreter over argv and in the payload.
 func New(opts Options) (*Executor, error) {
+	return newExecutor(opts, os.DirFS("/"))
+}
+
+// newExecutor is New with the file tree the container's CPU limit is read from.
+func newExecutor(opts Options, root fs.FS) (*Executor, error) {
+	opts = withDefaults(opts)
+	runnerSource, fakeDspySource, err := loadRunnerSources(opts.RunnerPath)
+	if err != nil {
+		return nil, err
+	}
+	// From here on this process spawns user code, so it takes on being the
+	// reaper for the descendants that detach from an execution, and takes its
+	// own /proc files away from the user they run as.
+	enableProcessHardening()
+	// A channel the runner asks for its payload on, so nothing of the run is
+	// in the interpreter when it starts. Where there is one there is no
+	// acceptable fallback: a payload on stdin is readable out of /proc by
+	// another execution in the moment before the runner hides itself, so an
+	// engine that cannot bind the socket refuses to serve code blocks.
+	channel, err := newPayloadChannel()
+	if err != nil {
+		return nil, err
+	}
+	runtimeAPI := literalRuntimeAPI(context.Background(), os.Getenv(lambdaRuntimeAPIEnv))
+	egress, err := newEgressProxy(opts, runtimeAPI)
+	if err != nil {
+		channel.close()
+		return nil, err
+	}
+	scratchRoot, err := newScratchRoot()
+	if err != nil {
+		channel.close()
+		egress.close()
+		return nil, err
+	}
+	exposure := detectExposure(opts.Python, runtimeAPI != "")
+	teardown := runTeardownFor(opts.Python, runtimeAPI != "")
+	confined := egress != nil && confinementAvailable()
+	if egress != nil && !confined {
+		opts.logger().Warn("codeblock_network_unconfined",
+			zap.String("reason", "the platform refuses seccomp filters"))
+	}
+	return &Executor{
+		mode:           resolveHideMode(exposure, teardown, opts.logger()),
+		exposure:       exposure,
+		teardown:       teardown,
+		runtimeAPI:     runtimeAPI,
+		opts:           opts,
+		runnerSource:   runnerSource,
+		fakeDspySource: fakeDspySource,
+		scratchRoot:    scratchRoot,
+		payload:        channel,
+		egress:         egress,
+		slots:          newRunSlots(runLimitOf(root, runtimeAPI != "", opts.MaxConcurrentRuns)),
+		confined:       confined,
+	}, nil
+}
+
+// withDefaults fills in the options the caller left out.
+func withDefaults(opts Options) Options {
 	if opts.Python == "" {
 		opts.Python = "python3"
 	}
@@ -261,51 +346,31 @@ func New(opts Options) (*Executor, error) {
 	if opts.EnvAllowlist == nil {
 		opts.EnvAllowlist = defaultEnvAllowlist
 	}
-	runnerSource := runnerPySource
-	fakeDspySource := fakeDspyPySource
-	if opts.RunnerPath != "" {
-		loaded, err := os.ReadFile(opts.RunnerPath)
-		if err != nil {
-			return nil, fmt.Errorf("codeblock: read runner %q: %w", opts.RunnerPath, err)
-		}
-		runnerSource = loaded
-		// The stand-in travels in the payload the runner reads, so an
-		// override of the runner is an override of the pair. A dev checkout
-		// that carries only the runner keeps the embedded stand-in.
-		sibling := filepath.Join(filepath.Dir(opts.RunnerPath), "fake_dspy.py")
-		if loaded, err := os.ReadFile(sibling); err == nil {
-			fakeDspySource = loaded
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return nil, fmt.Errorf("codeblock: read fake_dspy %q: %w", sibling, err)
-		}
+	return opts
+}
+
+// loadRunnerSources returns the runner and its fake dspy stand-in: the embedded
+// copies, or the files a dev run names with path.
+func loadRunnerSources(path string) (runner, fakeDspy []byte, err error) {
+	if path == "" {
+		return runnerPySource, fakeDspyPySource, nil
 	}
-	// From here on this process spawns user code, so it takes on being the
-	// reaper for the descendants that detach from an execution, and takes its
-	// own /proc files away from the user they run as.
-	enableProcessHardening()
-	// A channel the runner asks for its payload on, so nothing of the run is
-	// in the interpreter when it starts. Where there is one there is no
-	// acceptable fallback: a payload on stdin is readable out of /proc by
-	// another execution in the moment before the runner hides itself, so an
-	// engine that cannot bind the socket refuses to serve code blocks.
-	channel, err := newPayloadChannel()
+	runner, err = os.ReadFile(path)
 	if err != nil {
-		return nil, err
+		return nil, nil, fmt.Errorf("codeblock: read runner %q: %w", path, err)
 	}
-	scratchRoot, err := newScratchRoot()
+	// The stand-in travels in the payload the runner reads, so an
+	// override of the runner is an override of the pair. A dev checkout
+	// that carries only the runner keeps the embedded stand-in.
+	sibling := filepath.Join(filepath.Dir(path), "fake_dspy.py")
+	fakeDspy, err = os.ReadFile(sibling)
+	if errors.Is(err, os.ErrNotExist) {
+		return runner, fakeDspyPySource, nil
+	}
 	if err != nil {
-		channel.close()
-		return nil, err
+		return nil, nil, fmt.Errorf("codeblock: read fake_dspy %q: %w", sibling, err)
 	}
-	return &Executor{
-		mode:           resolveHideMode(opts.AllowVisibleProcess, opts.logger()),
-		refusal:        hideRefusal,
-		opts:           opts,
-		runnerSource:   runnerSource,
-		fakeDspySource: fakeDspySource,
-		scratchRoot:    scratchRoot,
-		payload:        channel,
-	}, nil
+	return runner, fakeDspy, nil
 }
 
 // scratchRootMode is write and execute for the owner, and nothing else. The
@@ -454,6 +519,29 @@ type Error struct {
 	Type      string
 	Message   string
 	Traceback string
+	// Exit says how the interpreter ended, for a RunnerErrorType. Unlike
+	// Message it holds nothing the code printed, so it can be logged. It is
+	// never read from the result file, which the code can write.
+	Exit string `json:"-"`
+	// NotStarted says why the run never started, "" for one that did. Only this
+	// package sets it, never the result file, so an exception class of the
+	// customer's own cannot pass for it.
+	NotStarted NotStarted `json:"-"`
+}
+
+// NotStarted is why a run ended before its interpreter started.
+type NotStarted string
+
+const (
+	// NotStartedBusy marks a run no slot came free for in time.
+	NotStartedBusy NotStarted = "busy"
+	// NotStartedCanceled marks a run whose caller went away while it waited.
+	NotStartedCanceled NotStarted = "canceled"
+)
+
+// notStarted is the result of a run whose code never ran.
+func notStarted(why NotStarted) *Result {
+	return &Result{Error: &Error{Type: RunnerErrorType, Message: "the code did not start: " + string(why), NotStarted: why}}
 }
 
 // TimeoutType and RunnerErrorType are the only two Error.Type values this
@@ -482,6 +570,32 @@ func (e *Executor) DefaultTimeout() time.Duration {
 	return e.opts.DefaultTimeout
 }
 
+// MaxConcurrentRuns reports how many runs may be in progress at once. Exported
+// for the same reason as DefaultTimeout.
+func (e *Executor) MaxConcurrentRuns() int {
+	return e.slots.limit
+}
+
+// egressSocket names the proxy the runner routes through, or nothing where the
+// platform refuses the seccomp filter that makes it the only way out (AWS
+// Lambda). There the network is bounded by the function's own network
+// configuration, which is outside this process, and the executor says so.
+func (e *Executor) egressSocket() string {
+	if !e.confined {
+		return ""
+	}
+	return e.egress.socketName()
+}
+
+// egressRun registers the execution with the proxy when the runner will route
+// through it; its token travels in the payload, never in the environment.
+func (e *Executor) egressRun(slot *runSlot) (string, func(), error) {
+	if !e.confined {
+		return "", func() {}, nil
+	}
+	return e.egress.openRun(slot)
+}
+
 // childEnv builds the environment handed to the user-code subprocess from
 // the configured allowlist. It always returns a non-nil slice — even when
 // no allowlisted variable is present — so the caller can assign it to
@@ -499,22 +613,6 @@ func (e *Executor) childEnv() []string {
 		}
 	}
 	return env
-}
-
-// runEnv is the final environment of the interpreter. The hide flag is
-// stripped from everything else and added last, so only the engine's own
-// mode can ever tell the runner to skip its hide step.
-func runEnv(env []string, mode hideMode) []string {
-	out := make([]string, 0, len(env)+1)
-	for _, kv := range env {
-		if !strings.HasPrefix(kv, hideModeEnvVar+"=") {
-			out = append(out, kv)
-		}
-	}
-	if mode == hideVisibleProcess {
-		out = append(out, hideModeEnvVar+"=best-effort")
-	}
-	return out
 }
 
 // sandboxCredential names the LangWatch variables user code reads, or nothing.
@@ -564,7 +662,7 @@ func runnerEnv(credential map[string]string, runDir, token string) map[string]st
 // Execute runs the request. Wall-clock timeout kills the subprocess.
 func (e *Executor) Execute(ctx context.Context, req Request) (*Result, error) {
 	if e.mode == hideDisabled {
-		return &Result{Error: &Error{Type: RunnerErrorType, Message: disabledMessage(e.refusal)}}, nil
+		return &Result{Error: &Error{Type: RunnerErrorType, Message: disabledMessage(e.exposure), Exit: "disabled"}}, nil
 	}
 	// The operator's ceiling wins. A per-request value only ever shortens the
 	// budget: a workflow author must not be able to escape
@@ -576,6 +674,19 @@ func (e *Executor) Execute(ctx context.Context, req Request) (*Result, error) {
 	if req.Timeout > 0 && req.Timeout < timeout {
 		timeout = req.Timeout
 	}
+
+	slot, ok := e.slots.acquire(ctx, patienceOf(ctx, timeout))
+	if ok {
+		defer slot.end()
+	}
+	if ctx.Err() != nil {
+		return notStarted(NotStartedCanceled), nil
+	}
+	if !ok {
+		return notStarted(NotStartedBusy), nil
+	}
+	// The run's own limit starts with its turn, so a wait never makes code that
+	// fits it time out. The caller's deadline, on ctx, still bounds both.
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
@@ -602,22 +713,33 @@ func (e *Executor) Execute(ctx context.Context, req Request) (*Result, error) {
 		return nil, err
 	}
 
+	egressToken, endEgress, err := e.egressRun(slot)
+	if err != nil {
+		return nil, err
+	}
+	defer endEgress()
+
 	// Everything the run needs that is worth hiding goes here rather than into
 	// the environment or the command line, both of which another process
 	// running as the same user can read out of /proc: the project's secrets
 	// (as before), the run's credential, the run token, the scratch directory
 	// and the path of the result file.
 	payload, err := json.Marshal(map[string]any{
-		"code":        req.Code,
-		"inputs":      req.Inputs,
-		"outputs":     req.DeclaredOutputs,
-		"secrets":     req.Secrets,
-		"params":      req.Params,
-		"dspy_stub":   string(e.fakeDspySource),
-		"result_path": resultPath,
-		"work_dir":    runDir,
-		"nonce":       nonce,
-		"env":         runnerEnv(sandboxCredential(req.SandboxAPIKey, e.opts.SandboxEndpoint), runDir, token),
+		"code":                  req.Code,
+		"inputs":                req.Inputs,
+		"outputs":               req.DeclaredOutputs,
+		"secrets":               req.Secrets,
+		"params":                req.Params,
+		"dspy_stub":             string(e.fakeDspySource),
+		"result_path":           resultPath,
+		"work_dir":              runDir,
+		"nonce":                 nonce,
+		"confine_process_group": e.teardown == teardownConfined,
+		"fence_runtime_api":     e.runtimeAPI,
+		"syscall_filter":        confinementAvailable(),
+		"egress_socket":         e.egressSocket(),
+		"egress_token":          egressToken,
+		"env":                   runnerEnv(sandboxCredential(req.SandboxAPIKey, e.opts.SandboxEndpoint), runDir, token),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("codeblock: marshal request: %w", err)
@@ -638,7 +760,7 @@ func (e *Executor) Execute(ctx context.Context, req Request) (*Result, error) {
 	// see childEnv. What the run itself carries — secrets, its credential, its
 	// token, its directory — travels in the payload and is put into the
 	// environment by the runner, where another execution cannot read it.
-	cmd.Env = runEnv(append(e.childEnv(), e.payload.channelEnv()...), e.mode)
+	cmd.Env = append(e.childEnv(), e.payload.channelEnv()...)
 	// Started outside the run's directory, and the runner moves into it from
 	// the payload before any user code runs. A working directory is readable
 	// from /proc in the moment before the runner is hidden, so starting in the
@@ -687,10 +809,12 @@ func (e *Executor) Execute(ctx context.Context, req Request) (*Result, error) {
 		// that ran out of time can. Setpgid makes the interpreter the leader
 		// of its group, so its pid is the group id.
 		terminateRunTree(runScope{
-			pid:   pid,
-			pgid:  pid,
-			token: token,
-			dir:   runDir,
+			pid:    pid,
+			pgid:   pid,
+			token:  token,
+			dir:    runDir,
+			strays: e.teardown == teardownStrays,
+			argv:   commandLine(cmd.Args),
 		}, e.opts.logger())
 	}
 	elapsed := time.Since(started)
@@ -743,14 +867,25 @@ func (e *Executor) Execute(ctx context.Context, req Request) (*Result, error) {
 			Error: &Error{
 				Type:    RunnerErrorType,
 				Message: withStderrTail(runErr.Error(), stderrText),
+				Exit:    exitOf(runErr),
 			},
 		}, nil
 	}
 	return &Result{
 		DurationMS: elapsed.Milliseconds(),
 		Stderr:     stderrText,
-		Error:      &Error{Type: RunnerErrorType, Message: withStderrTail("empty_result", stderrText)},
+		Error:      &Error{Type: RunnerErrorType, Message: withStderrTail("empty_result", stderrText), Exit: "empty_result"},
 	}, nil
+}
+
+// exitOf is the exit status or the signal of an interpreter that ran, and the
+// Go type of the error of one that did not.
+func exitOf(err error) string {
+	var exited *exec.ExitError
+	if errors.As(err, &exited) {
+		return exited.String()
+	}
+	return fmt.Sprintf("%T", err)
 }
 
 // maxRunnerStderr bounds what is kept of the subprocess's stderr: the last

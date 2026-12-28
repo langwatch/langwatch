@@ -23,6 +23,7 @@ Feature: Drawer and dialog shapes
     When the reader presses the submit action or Enter in a field
     Then the overlay's onSubmit runs exactly once
     And a submit action naming a child form's id submits that form instead
+    And a form around the element that opened the overlay is not submitted
 
   @integration
   Scenario: An overlay body shows loading and failure in place of its content
@@ -356,3 +357,9 @@ Feature: Drawer and dialog shapes
     Given a snippet preview showing Python
     When the same preview switches to Go before Go is loaded
     Then the code reads as plain text at once and is highlighted once Go has loaded
+
+  @integration
+  Scenario: A field picker inside a popover opens its list above it
+    Given a field picker in an open popover
+    When it is focused
+    Then its list of fields is drawn above the popover

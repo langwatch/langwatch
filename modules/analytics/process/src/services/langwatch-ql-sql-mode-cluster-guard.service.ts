@@ -44,13 +44,26 @@ export class LangWatchQLSqlModeClusterGuardService {
 
   /** The largest cluster this host belongs to, in distinct hosts. */
   async maxOwnClusterHostCount(query: ClusterGuardQuery): Promise<number> {
+    return (await this.widestOwnCluster(query)).hosts;
+  }
+
+  /**
+   * The cluster with the most hosts among those containing this host (ties: lowest name).
+   * `cluster` is set only when that cluster spans more than one host.
+   */
+  async widestOwnCluster(
+    query: ClusterGuardQuery,
+  ): Promise<{ cluster: string | undefined; hosts: number }> {
     const rows = await query(
-      "SELECT toString(max(hosts)) AS host_count FROM (" +
-        "SELECT cluster, uniqExact(host_name) AS hosts FROM system.clusters " +
+      "SELECT cluster AS cluster_name, toString(uniqExact(host_name)) AS host_count " +
+        "FROM system.clusters " +
         "WHERE cluster IN (SELECT cluster FROM system.clusters WHERE is_local = 1) " +
-        "GROUP BY cluster)",
+        "GROUP BY cluster ORDER BY uniqExact(host_name) DESC, cluster ASC LIMIT 1",
     );
-    return Number(rows[0]?.host_count ?? "0") || 0;
+    const hosts = Number(rows[0]?.host_count ?? "0") || 0;
+    const cluster = rows[0]?.cluster_name;
+    if (hosts <= 1 || typeof cluster !== "string") return { cluster: undefined, hosts };
+    return { cluster, hosts };
   }
 
   /** The widest replication any table has — a cluster the `system.clusters` view can miss. */

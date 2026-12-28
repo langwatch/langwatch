@@ -4,9 +4,16 @@
  * race between two sessions re-reads config and retries with the winner's pair.
  */
 
-import type { GovernanceConfig } from "./config";
-import { loadConfig, saveConfig } from "./config";
+import {
+  assertConfigWritable,
+  type configWriteProblem,
+  displayConfigPath,
+  type GovernanceConfig,
+  loadConfig,
+  saveConfig,
+} from "./config";
 import * as deviceFlow from "./device-flow";
+import { mergeRefreshLogin } from "./login-organizations";
 
 /**
  * Treat an access token as spent this many seconds before its stated
@@ -22,6 +29,8 @@ export interface SessionRefreshDeps {
   loadImpl?: typeof loadConfig;
   /** Seam for tests; defaults to writing ~/.langwatch/config.json. */
   saveImpl?: typeof saveConfig;
+  /** Seam for tests; defaults to a real write next to ~/.langwatch/config.json. */
+  writeProblemImpl?: typeof configWriteProblem;
   fetchImpl?: typeof fetch;
 }
 
@@ -71,13 +80,23 @@ function applyRefreshResult(
   cfg.access_token = result.access_token;
   cfg.refresh_token = result.refresh_token;
   cfg.expires_at = Math.floor(Date.now() / 1000) + result.expires_in;
+  if (result.login) mergeRefreshLogin({ cfg, login: result.login });
   try {
     saveImpl(cfg);
-  } catch {
-    // A read-only home directory still gets a working token for this
-    // run; the next run just refreshes again.
-    void 0;
+  } catch (err) {
+    // The write check passed a moment ago, so this is rare; the old refresh token is spent now,
+    // so say so rather than let the next run log the person out with no explanation.
+    process.stderr.write(
+      `langwatch: the refreshed session could not be saved to ${displayConfigPath()} ` +
+        `(${messageOf(err)}); the next run may ask you to log in again.\n`,
+    );
   }
+}
+
+/** Take the persisted organization parts, so saving `cfg` keeps what the other process stored. */
+function adoptPersistedOrganizations(cfg: GovernanceConfig, onDisk: GovernanceConfig): void {
+  if (onDisk.organizations) cfg.organizations = onDisk.organizations;
+  if (onDisk.removed_organizations) cfg.removed_organizations = onDisk.removed_organizations;
 }
 
 async function recoverRejectedRefresh({
@@ -109,12 +128,15 @@ async function recoverRejectedRefresh({
     onDisk = null;
   }
   const rotated = onDisk?.refresh_token;
-  if (!rotated || rotated === attempted) {
+  if (!onDisk || !rotated || rotated === attempted) {
     return { status: "rejected", message: messageOf(err) };
   }
 
   try {
-    applyRefreshResult(cfg, await refreshImpl(opts, rotated), saveImpl);
+    const result = await refreshImpl(opts, rotated);
+    // The other process may have saved keys this one never saw: merge over what it persisted.
+    adoptPersistedOrganizations(cfg, onDisk);
+    applyRefreshResult(cfg, result, saveImpl);
     return { status: "refreshed" };
   } catch (retryError) {
     const retryRejected =
@@ -145,6 +167,8 @@ export async function refreshSession(
 
   const attempted = cfg.refresh_token;
   if (!attempted) return { status: "unavailable" };
+  // Rotation spends the refresh token: never rotate one the CLI cannot save.
+  assertConfigWritable(deps.writeProblemImpl);
 
   try {
     applyRefreshResult(cfg, await refreshImpl(opts, attempted), saveImpl);

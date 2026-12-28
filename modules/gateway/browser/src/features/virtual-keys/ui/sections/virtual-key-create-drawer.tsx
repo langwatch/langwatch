@@ -9,6 +9,7 @@ import { type GatewayToaster, useGatewayToaster } from "../../../../behavior/gat
 import {
   useOrganizationTeamProject,
   useCurrentUser,
+  usePickerTeams,
 } from "../../../../behavior/gateway-session.ts";
 import { humanizeGatewayError } from "../../../../model/gateway-error-copy.ts";
 import { useGatewayHost } from "../../../../model/gateway-host.ts";
@@ -324,14 +325,12 @@ export function VirtualKeyCreateDrawer({
 
   const canCreateShared = host.hasPermission("virtualKeys:manage");
 
+  const pickerTeams = usePickerTeams();
   const availableTeams = useMemo(
-    () => organization?.teams?.map((t) => ({ id: t.id, name: t.name })) ?? [],
-    [organization?.teams],
+    () => pickerTeams.map((t) => ({ id: t.id, name: t.name })),
+    [pickerTeams],
   );
-  const availableProjects = useMemo(
-    () => virtualKeyProjectOptions(organization?.teams),
-    [organization?.teams],
-  );
+  const availableProjects = useMemo(() => virtualKeyProjectOptions(pickerTeams), [pickerTeams]);
 
   // Seed ownership with the project the user is currently in (the
   // default shape of a key) the first time the drawer opens. The trace

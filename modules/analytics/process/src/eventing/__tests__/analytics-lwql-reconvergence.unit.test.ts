@@ -1,17 +1,27 @@
 import type { JsonValue } from "@langwatch/eventing";
 import { intentAccessorOf } from "@langwatch/eventing/testing";
 import type * as Observability from "@langwatch/observability";
-/** Spec: specs/lwql/api.feature, modules/analytics/specs/analytics-lwql-project-keys.feature */
+/**
+ * Spec: specs/lwql/api.feature, modules/analytics/specs/analytics-lwql-project-keys.feature,
+ * modules/analytics/specs/analytics-lwql-access-model-answer.feature
+ */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { LwqlAppOwnedDrift } from "../../features/provisioning/services/langwatch-ql-self-provisioning.service.ts";
 import type { LwqlUnconfirmedSinceRepository } from "../../repositories/langwatch-ql-unconfirmed-since.repository.ts";
+import { MemoryLangWatchQLAccessModelAnswerRepository } from "../../repositories/memory/memory.langwatch-ql-access-model-answer.repository.ts";
+import { MemoryLwqlKeyMapConflictRepository } from "../../repositories/memory/memory.langwatch-ql-key-map-conflict.repository.ts";
+import {
+  MEMORY_SHARED_ORIGIN,
+  MemoryLangWatchQLPlacementRepository,
+} from "../../repositories/memory/memory.langwatch-ql-placement.repository.ts";
 import { MemoryLwqlUnconfirmedSinceRepository } from "../../repositories/memory/memory.langwatch-ql-unconfirmed-since.repository.ts";
 import {
   collectionUnconfirmedError,
   LWQL_COLLECTION_UNCONFIRMED,
 } from "../../rules/langwatch-ql-collection-probe.rules.ts";
 import type { LwqlAccessModelOwner } from "../../rules/langwatch-ql-config-store.rules.ts";
+import { LangWatchQLPlacementGateService } from "../../services/langwatch-ql-placement-gate.service.ts";
 import {
   LWQL_RECONVERGENCE_PROCESS_NAME,
   LWQL_UNCONFIRMED_ALERT_AFTER_MS,
@@ -110,6 +120,7 @@ function workerOver(
   const fillKeyMap = vi.fn(() => Promise.resolve());
   const check = runLwqlReconvergence({
     probe: () => Promise.resolve("config_store"),
+    refreshAnswer: () => Promise.resolve(),
     converge,
     findDrift: () => world.findDrift(),
     convergeAppOwned: () => world.convergeAppOwned(),
@@ -150,10 +161,13 @@ function fleet({
 }) {
   const world = { now: FIRST_SLOT, converged: false };
   const unconfirmedSince = MemoryLwqlUnconfirmedSinceRepository.create();
-  const postgres = postgresRefuses ? [{ view: "lwql_agents", absent: true }] : [];
+  const postgres = postgresRefuses
+    ? [{ kind: "shared" as const, view: "lwql_agents", absent: true }]
+    : [];
   const checks = Array.from({ length: workers }, () =>
     runLwqlReconvergence({
       probe: () => Promise.resolve("config_store"),
+      refreshAnswer: () => Promise.resolve(),
       converge: () => Promise.resolve(),
       findDrift: async () => (world.converged ? healthy : { ...staleEngineTable, postgres }),
       convergeAppOwned: (half) =>
@@ -188,6 +202,7 @@ async function checkWithSilentRedis(drift: LwqlAppOwnedDrift, convergeFails: boo
   try {
     const done = runLwqlReconvergence({
       probe: () => Promise.resolve("config_store"),
+      refreshAnswer: () => Promise.resolve(),
       converge: () => Promise.resolve(),
       findDrift: () => Promise.resolve(drift),
       convergeAppOwned: () => (convergeFails ? Promise.reject(unconfirmed()) : Promise.resolve()),
@@ -289,6 +304,7 @@ describe("given a check over the app-owned objects", () => {
       const converge = vi.fn(() => Promise.resolve());
       await runLwqlReconvergence({
         probe: () => Promise.resolve("config_store"),
+        refreshAnswer: () => Promise.resolve(),
         converge,
         findDrift: () => Promise.resolve(drift),
         convergeAppOwned,
@@ -305,6 +321,7 @@ describe("given a check over the app-owned objects", () => {
       const convergeAppOwned = vi.fn(() => Promise.resolve());
       await runLwqlReconvergence({
         probe: () => Promise.resolve("config_store"),
+        refreshAnswer: () => Promise.resolve(),
         converge: () => Promise.resolve(),
         findDrift: () => Promise.reject(new Error("ECONNREFUSED")),
         convergeAppOwned,
@@ -486,7 +503,7 @@ describe("given a check over the app-owned objects", () => {
   describe("when PostgreSQL refuses its half", () => {
     const refusal = () =>
       Object.assign(new Error("permission denied"), { code: "P2010", meta: { code: "42501" } });
-    const gap = { view: "lwql_agents", absent: true };
+    const gap = { kind: "shared" as const, view: "lwql_agents", absent: true };
 
     /** @scenario "A failed converge is retried by the next check and alerts once per change of failure" */
     it("alerts with the PostgreSQL message and its SQLSTATE, and still converges ClickHouse", async () => {
@@ -498,6 +515,7 @@ describe("given a check over the app-owned objects", () => {
       const converged: LwqlAppOwnedDrift[] = [];
       await runLwqlReconvergence({
         probe: () => Promise.resolve("config_store"),
+        refreshAnswer: () => Promise.resolve(),
         converge: () => Promise.resolve(),
         findDrift: () => Promise.resolve(drift),
         convergeAppOwned: async (half) => {
@@ -529,6 +547,7 @@ describe("given a check over the app-owned objects", () => {
       const convergeAppOwned = vi.fn((_half: LwqlAppOwnedDrift) => Promise.reject(refusal()));
       const check = runLwqlReconvergence({
         probe: () => Promise.resolve("config_store"),
+        refreshAnswer: () => Promise.resolve(),
         converge: () => Promise.resolve(),
         findDrift: () =>
           Promise.resolve({
@@ -545,6 +564,39 @@ describe("given a check over the app-owned objects", () => {
 
       expect(convergeAppOwned).toHaveBeenCalledTimes(2);
       expect(logCalls.filter((call) => call.level === "error")).toHaveLength(1);
+    });
+  });
+
+  describe("when the scoped-reader group's schema is absent", () => {
+    /** @scenario "Scoped copies exist only where the scoped-reader group does" */
+    it("names the absent schema by its kind in the drift sample, beside each view it names", async () => {
+      const drift: LwqlAppOwnedDrift = {
+        clickHouse: [],
+        postgres: [
+          { kind: "scoped-schema-absent" },
+          { kind: "shared", view: "lwql_agents", absent: true },
+        ],
+        isKeyMapMissing: false,
+      };
+      await runLwqlReconvergence({
+        probe: () => Promise.resolve("config_store"),
+        converge: () => Promise.resolve(),
+        findDrift: () => Promise.resolve(drift),
+        convergeAppOwned: () => Promise.resolve(),
+        fillKeyMap: () => Promise.resolve(),
+        refreshAnswer: () => Promise.resolve(),
+        unconfirmedSince: MemoryLwqlUnconfirmedSinceRepository.create(),
+      })(wakeOnce);
+
+      expect(logCalls).toContainEqual({
+        level: "info",
+        fields: {
+          clickHouseObjects: 0,
+          postgresViews: 2,
+          sample: ["scoped-schema-absent", "lwql_agents"],
+        },
+        message: "lwql reconvergence check found app-owned objects to converge",
+      });
     });
   });
 
@@ -593,6 +645,7 @@ describe("given a check over the app-owned objects", () => {
       const refused = new Error("ECONNREFUSED");
       const check = runLwqlReconvergence({
         probe,
+        refreshAnswer: () => Promise.resolve(),
         converge: () => Promise.resolve(),
         findDrift: () => Promise.resolve(healthy),
         convergeAppOwned: () => Promise.resolve(),
@@ -609,6 +662,7 @@ describe("given a check over the app-owned objects", () => {
     function redelivered(fillKeyMap: () => Promise<unknown>) {
       const deps = {
         probe: vi.fn(() => Promise.resolve<LwqlAccessModelOwner>("none")),
+        refreshAnswer: vi.fn(() => Promise.resolve()),
         converge: vi.fn(() => Promise.resolve()),
         findDrift: vi.fn(() =>
           Promise.resolve<LwqlAppOwnedDrift>({
@@ -634,6 +688,7 @@ describe("given a check over the app-owned objects", () => {
       expect(deps.convergeAppOwned).not.toHaveBeenCalled();
       expect(deps.probe).not.toHaveBeenCalled();
       expect(deps.converge).not.toHaveBeenCalled();
+      expect(deps.refreshAnswer).not.toHaveBeenCalled();
     });
 
     /** @scenario "The reconvergence check fills the key-map rows a project lacks" */
@@ -661,10 +716,13 @@ describe("given the pipeline's check, delivered by its outbox", () => {
       unconfirmedSince: MemoryLwqlUnconfirmedSinceRepository.create(),
       app: {
         probeLwqlAccessModelOwner: () => Promise.resolve("config_store"),
+        refreshLwqlAccessModelAnswer: () => Promise.resolve(),
         convergeLwqlAccessModel: () => Promise.resolve(),
         findLwqlAppOwnedDrift: () => Promise.resolve(drifts.shift() ?? healthy),
         convergeLwqlAppOwnedObjects: () => Promise.resolve(),
         syncLwqlKeyMapRow: () => Promise.resolve(),
+        pushLwqlKeyMap: () => Promise.resolve({}),
+        findPushedLwqlOrganizationIds: () => [],
         fillLwqlProjectKeys: () => {
           fill.runs += 1;
           if (fill.failuresLeft === 0) return Promise.resolve({});
@@ -769,6 +827,7 @@ describe("given the SQL-mode owner probe", () => {
       converge,
       done: runLwqlReconvergence({
         probe,
+        refreshAnswer: () => Promise.resolve(),
         converge,
         findDrift: () => Promise.resolve(healthy),
         convergeAppOwned: () => Promise.resolve(),
@@ -802,6 +861,7 @@ describe("given the SQL-mode owner probe", () => {
       });
     await runLwqlReconvergence({
       probe: () => Promise.resolve("none"),
+      refreshAnswer: () => Promise.resolve(),
       converge,
       findDrift: () => Promise.resolve(healthy),
       convergeAppOwned: () => Promise.resolve(),
@@ -810,5 +870,127 @@ describe("given the SQL-mode owner probe", () => {
     })(wakeOnce);
     order.push("intent resolved");
     expect(order).toEqual(["converged", "intent resolved"]);
+  });
+});
+
+describe("given the check stores the access model's answer", () => {
+  const STORE_FAILED = "lwql could not store whether the access model is provisioned";
+
+  /** The gate's own refresh over memory answers and the given probe, as the worker composes it. */
+  function gateOver(probeOwner: () => Promise<LwqlAccessModelOwner>) {
+    const answers = MemoryLangWatchQLAccessModelAnswerRepository.create();
+    const gate = LangWatchQLPlacementGateService.create({
+      placement: MemoryLangWatchQLPlacementRepository.create(),
+      target: { configured: true, origin: MEMORY_SHARED_ORIGIN },
+      accessModel: { configured: true, probeOwner },
+      privateAccessModel: { probe: () => Promise.resolve("provisioned") },
+      answers,
+      conflicts: MemoryLwqlKeyMapConflictRepository.create(),
+      keyMapModeOf: () => ({ kind: "mode", mode: "postgres" }),
+    });
+    return { answers, refreshAnswer: () => gate.refreshAccessModelAnswer() };
+  }
+
+  function checkOver({
+    refreshAnswer,
+    probe = () => Promise.resolve("config_store"),
+    converge = () => Promise.resolve(),
+  }: {
+    refreshAnswer: () => Promise<void>;
+    probe?: () => Promise<LwqlAccessModelOwner>;
+    converge?: () => Promise<void>;
+  }) {
+    return runLwqlReconvergence({
+      probe,
+      refreshAnswer,
+      converge,
+      findDrift: () => Promise.resolve(healthy),
+      convergeAppOwned: () => Promise.resolve(),
+      fillKeyMap: () => Promise.resolve(),
+      unconfirmedSince: MemoryLwqlUnconfirmedSinceRepository.create(),
+    })(wakeOnce);
+  }
+
+  describe("when the server holds a provisioned access model", () => {
+    /** @scenario "Each reconvergence check stores the access model's answer for its server" */
+    it("stores provisioned for the server's origin", async () => {
+      const { answers, refreshAnswer } = gateOver(() => Promise.resolve("sql_store"));
+
+      await checkOver({ refreshAnswer });
+
+      expect(await answers.findAnswer({ origin: MEMORY_SHARED_ORIGIN })).toBe("provisioned");
+    });
+  });
+
+  describe("when the check provisions the access model in SQL mode", () => {
+    /** @scenario "A check that provisions the access model stores the new answer before it ends" */
+    it("stores the answer after it provisioned, within the same check", async () => {
+      let owner: LwqlAccessModelOwner = "none";
+      const { answers, refreshAnswer } = gateOver(() => Promise.resolve(owner));
+
+      await checkOver({
+        refreshAnswer,
+        probe: () => Promise.resolve(owner),
+        converge: () => {
+          owner = "sql_store";
+          return Promise.resolve();
+        },
+      });
+
+      expect(await answers.findAnswer({ origin: MEMORY_SHARED_ORIGIN })).toBe("provisioned");
+    });
+  });
+
+  describe("when the probe fails", () => {
+    /** @scenario "A probe that fails stores nothing and the check still completes" */
+    it("stores nothing, completes and warns", async () => {
+      const { answers, refreshAnswer } = gateOver(() =>
+        Promise.reject(new Error("connect ECONNREFUSED 8123")),
+      );
+
+      await expect(checkOver({ refreshAnswer })).resolves.toBeUndefined();
+
+      expect(await answers.findAnswer({ origin: MEMORY_SHARED_ORIGIN })).toBeNull();
+      expect(logCalls).toContainEqual(
+        expect.objectContaining({ level: "warn", message: expect.stringContaining(STORE_FAILED) }),
+      );
+    });
+  });
+
+  describe("when the answer store does not answer, as Redis's offline queue does while it is down", () => {
+    /** @scenario "A store that does not answer does not hold the check" */
+    it("gives up after the timeout, completes and warns", async () => {
+      vi.useFakeTimers();
+      try {
+        const done = checkOver({ refreshAnswer: () => new Promise<void>(() => undefined) });
+        let settled = false;
+        void done.then(() => (settled = true));
+        await vi.advanceTimersByTimeAsync(LWQL_UNCONFIRMED_CLOCK_TIMEOUT_MS - 1);
+        expect(settled).toBe(false);
+        await vi.advanceTimersByTimeAsync(1);
+        await expect(done).resolves.toBeUndefined();
+        expect(logCalls).toContainEqual(
+          expect.objectContaining({
+            level: "warn",
+            message: expect.stringContaining(STORE_FAILED),
+          }),
+        );
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
+  describe("when the answer store refuses the write", () => {
+    /** @scenario "A store that refuses the answer does not fail the check" */
+    it("completes and warns", async () => {
+      await expect(
+        checkOver({ refreshAnswer: () => Promise.reject(new Error("connect ECONNREFUSED 6379")) }),
+      ).resolves.toBeUndefined();
+
+      expect(logCalls).toContainEqual(
+        expect.objectContaining({ level: "warn", message: expect.stringContaining(STORE_FAILED) }),
+      );
+    });
   });
 });

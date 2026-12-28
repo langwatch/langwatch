@@ -30,6 +30,12 @@
     },
     {
       "path": "../../../packages/test-harness/tsconfig.build.json"
+    },
+    {
+      "path": "../../notification/process/tsconfig.build.json"
+    },
+    {
+      "path": "../../organization/process/tsconfig.build.json"
     }
   ]
 }

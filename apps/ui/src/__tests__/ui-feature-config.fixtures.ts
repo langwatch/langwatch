@@ -23,6 +23,7 @@ export const servedConfig = {
   },
   "api-key": { docsOrigins: ["https://app.langwatch.test", "https://langwatch.ai"] },
   authz: {},
+  automation: { allowInsecureLocalUrls: false },
   billing: {},
   evaluation: { langevals: true },
   gateway: { gatewayBaseUrl: "https://gateway.langwatch.test" },

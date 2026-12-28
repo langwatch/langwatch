@@ -204,11 +204,31 @@ const projectPaginationSchemaDefinition = z
     projectIds: z.array(z.string().min(1)).optional(),
     includeGovernance: z.boolean().optional(),
     hiddenKinds: z.array(projectKindSchema).optional(),
+    personalWorkspacesOf: z.string().min(1).optional(),
   })
   .strict();
 export interface ProjectPaginationSchema extends Named<typeof projectPaginationSchemaDefinition> {}
 export const projectPaginationSchema: ProjectPaginationSchema = projectPaginationSchemaDefinition;
 export type ProjectPaginationInput = z.infer<typeof projectPaginationSchema>;
+
+/** `ProjectApi.revokeLegacyApiKeysForSuspension` (ADR-209): the projects, and the operator. */
+const revokeLegacyApiKeysForSuspensionInputSchemaDefinition = z
+  .object({
+    projectIds: z.array(z.string().min(1)).readonly(),
+    revokedByUserId: z.string().min(1),
+  })
+  .strict();
+export interface RevokeLegacyApiKeysForSuspensionInputSchema extends Named<
+  typeof revokeLegacyApiKeysForSuspensionInputSchemaDefinition
+> {}
+export const revokeLegacyApiKeysForSuspensionInputSchema: RevokeLegacyApiKeysForSuspensionInputSchema =
+  revokeLegacyApiKeysForSuspensionInputSchemaDefinition;
+export type RevokeLegacyApiKeysForSuspensionInput = z.infer<
+  typeof revokeLegacyApiKeysForSuspensionInputSchema
+>;
+
+/** The legacy keys a suspension retired; the token stays between project and api-key. */
+export type LegacyApiKeysRetired = { retired: { projectId: string; token: string }[] };
 
 export interface PaginatedProjects {
   data: Project[];
@@ -272,7 +292,11 @@ export const projectIdentitySchema: ProjectIdentitySchema = projectIdentitySchem
 export type ProjectIdentity = z.infer<typeof projectIdentitySchema>;
 
 const projectNamesByIdsInputSchemaDefinition = z
-  .object({ projectIds: z.array(z.string().min(1)) })
+  .object({
+    projectIds: z.array(z.string().min(1)),
+    /** Leaves archived projects out; absent answers them too. */
+    liveOnly: z.boolean().optional(),
+  })
   .strict();
 export interface ProjectNamesByIdsInputSchema extends Named<
   typeof projectNamesByIdsInputSchemaDefinition
@@ -401,3 +425,9 @@ export interface ProjectRestRegenerateApiKeyInputSchema extends Named<
 > {}
 export const projectRestRegenerateApiKeyInputSchema: ProjectRestRegenerateApiKeyInputSchema =
   projectRestRegenerateApiKeyInputSchemaDefinition;
+
+/** What every page of a closed personal project says in place of the page (ADR-272). */
+export const PERSONAL_PROJECT_PRIVATE_TITLE = "This project is private";
+
+/** Who can see inside, for a reader who can not. */
+export const PERSONAL_PROJECT_PRIVATE_DESCRIPTION = "Only its owner can see what's inside.";

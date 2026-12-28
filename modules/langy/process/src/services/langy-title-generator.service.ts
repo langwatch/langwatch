@@ -5,7 +5,11 @@
  */
 import { HandledError } from "@langwatch/handled-error";
 import { LANGY_TITLE_GENERATION } from "@langwatch/langy-contract";
-import type { ModelProviderApi } from "@langwatch/model-provider-contract";
+import {
+  isCodexModel,
+  isPermanentAiCallFailure,
+  type ModelProviderApi,
+} from "@langwatch/model-provider-contract";
 import { createLogger } from "@langwatch/observability";
 
 import { normalizeLangyConversationTitle } from "../rules/langy-conversation-title.rules.ts";
@@ -46,7 +50,7 @@ const TITLE_SYSTEM_PROMPT = [
 type LangyTitleGeneratorDeps = Readonly<{
   /** The transcript, off the conversation's own message projection. */
   messages: LangyTrustedMessageReader;
-  /** The project's model for the title key, and the completion run on it. */
+  /** The title model and the completion run on it. */
   models: Pick<ModelProviderApi, "resolveModelForFeature" | "generateText">;
 }>;
 
@@ -70,7 +74,10 @@ export class LangyTitleGeneratorService {
     return (input) => this.generate(input);
   }
 
-  /** Every failure but an unconfigured model throws, so the process outbox retries it. */
+  /**
+   * Permanent failures (no model configured, a provider not connected) leave the title unchanged
+   * without throwing. Every other failure throws so the process outbox retries it.
+   */
   async generate(input: {
     projectId: string;
     conversationId: string;
@@ -87,6 +94,17 @@ export class LangyTitleGeneratorService {
 
     try {
       const model = await this.titleModel(projectId);
+      if (model.steppedOverCodexModel) {
+        logger.info(
+          {
+            projectId,
+            conversationId,
+            configuredModel: model.steppedOverCodexModel,
+            substitutedModel: model.name,
+          },
+          "Langy title model is a Codex model this process cannot run; using the cheap default instead",
+        );
+      }
       const { text } = await this.deps.models.generateText({
         projectId,
         featureKey: LANGY_TITLE_FEATURE_KEY,
@@ -100,23 +118,38 @@ export class LangyTitleGeneratorService {
 
       return title ? { outcome: "generated", title, model: model.name } : UNCHANGED;
     } catch (error) {
-      if (!isModelNotConfigured(error)) throw error;
+      if (!isPermanentAiCallFailure(error)) throw error;
       logger.warn(
-        { projectId, conversationId },
-        "no cheap model configured for Langy titles — leaving title unchanged",
+        { projectId, conversationId, code: HandledError.isHandled(error) ? error.code : undefined },
+        "Langy title model cannot answer until its settings change, leaving title unchanged",
       );
 
       return UNCHANGED;
     }
   }
 
-  /** The project's model for titles, else the cheap default so titles work out of the box. */
-  private async titleModel(projectId: string): Promise<{ name: string; fallback: boolean }> {
+  /**
+   * The project's model for titles, else the cheap default so titles work out of the box.
+   * A Codex model is stepped over the same way: this process cannot execute Codex models.
+   */
+  private async titleModel(projectId: string): Promise<{
+    name: string;
+    fallback: boolean;
+    steppedOverCodexModel?: string;
+  }> {
     try {
       const resolved = await this.deps.models.resolveModelForFeature({
         projectId,
         featureKey: LANGY_TITLE_FEATURE_KEY,
       });
+
+      if (isCodexModel(resolved.model)) {
+        return {
+          name: LANGY_TITLE_GENERATION.MODEL,
+          fallback: true,
+          steppedOverCodexModel: resolved.model,
+        };
+      }
 
       return { name: resolved.model, fallback: false };
     } catch (error) {

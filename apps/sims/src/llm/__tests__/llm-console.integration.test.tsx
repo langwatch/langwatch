@@ -50,7 +50,10 @@ const json = ({ body, status = 200 }: { body: unknown; status?: number }) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
 /** llmsim's console API as the page calls it; PUT /settings echoes what it was sent. */
-const fakeSim = ({ listed = calls }: { listed?: typeof calls } = {}) => {
+const fakeSim = ({
+  listed = calls,
+  settings = { forcedError: 0, seed: "" },
+}: { listed?: typeof calls; settings?: Record<string, unknown> } = {}) => {
   let remaining = listed;
   const fetch = vi.fn(async (input: string, init?: RequestInit) => {
     const url = new URL(input, "http://llm.test");
@@ -60,7 +63,7 @@ const fakeSim = ({ listed = calls }: { listed?: typeof calls } = {}) => {
           stack: "feat-x",
           models: ["markov-small"],
           capacity: 500,
-          settings: { forcedError: 0, seed: "" },
+          settings,
         },
       });
     }
@@ -135,6 +138,25 @@ describe("the llmsim console", () => {
         expect.objectContaining({
           method: "PUT",
           body: JSON.stringify({ forcedError: 429, seed: "" }),
+        }),
+      ),
+    );
+  });
+
+  it("keeps the System One refuse probability when saving a seed", async () => {
+    const fetch = fakeSim({ settings: { forcedError: 0, seed: "", systemOneRefuse: 0.93 } });
+    render(<LlmConsole />);
+
+    fireEvent.click(await screen.findByRole("tab", { name: /Settings/u }));
+    await screen.findByTestId("settings");
+    fireEvent.change(screen.getByLabelText("Seed"), { target: { value: "pinned" } });
+    fireEvent.click(screen.getByText("Save"));
+
+    await waitFor(() =>
+      expect(fetch).toHaveBeenCalledWith(
+        "/_sim/api/settings",
+        expect.objectContaining({
+          body: JSON.stringify({ forcedError: 0, seed: "pinned", systemOneRefuse: 0.93 }),
         }),
       ),
     );

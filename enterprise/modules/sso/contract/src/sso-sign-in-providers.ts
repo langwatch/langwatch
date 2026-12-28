@@ -31,6 +31,8 @@ export type SocialProviderConfiguration = Pick<
   | "azureAdClientId"
   | "azureAdClientSecret"
   | "azureAdTenantId"
+  | "claudeClientId"
+  | "claudeClientSecret"
 >;
 
 /** Per-provider credentials are optional: a deployment configures one identity provider. */
@@ -55,7 +57,11 @@ export type GenericOAuthConfiguration = Pick<
 >;
 
 export type ConfiguredSocialProvider =
-  | Readonly<{ key: "google" | "github" | "gitlab"; clientId: string; clientSecret: string }>
+  | Readonly<{
+      key: "google" | "github" | "gitlab" | "claude";
+      clientId: string;
+      clientSecret: string;
+    }>
   | Readonly<{ key: "microsoft"; clientId: string; clientSecret: string; tenantId: string }>;
 
 export type ConfiguredGenericOAuthProvider = Readonly<{
@@ -73,7 +79,21 @@ const SOCIAL_PROVIDER_METHOD_IDS: readonly (readonly [ConfiguredSocialProvider["
     ["github", "github"],
     ["gitlab", "gitlab"],
     ["microsoft", "azure-ad"],
+    ["claude", "claude"],
   ];
+
+/** Claude's sign-in: login-only OIDC, every endpoint read from this discovery document (ADR-268). */
+export const CLAUDE_PROVIDER_ID = "claude";
+export const CLAUDE_DISCOVERY_URL =
+  "https://identity.anthropic.com/users/.well-known/openid-configuration";
+
+/**
+ * Whether this social provider's sign-in is refused unless the provider vouched for the address.
+ * Claude reports `email_verified` as true or not at all (ADR-268 decision 3).
+ */
+export function requiresProviderVerifiedAddress(providerId: string): boolean {
+  return providerId === CLAUDE_PROVIDER_ID;
+}
 
 /** Whether better-auth mounts this provider id as a NATIVE social button, one this
  *  deployment dials itself rather than the broker or a generic-OAuth connection. */
@@ -160,6 +180,8 @@ export function findConfiguredSocialProviders(
     azureAdClientId,
     azureAdClientSecret,
     azureAdTenantId,
+    claudeClientId,
+    claudeClientSecret,
   } = configuration;
   const configured: ConfiguredSocialProvider[] = [];
   if (googleClientId && googleClientSecret) {
@@ -178,6 +200,9 @@ export function findConfiguredSocialProviders(
       clientSecret: azureAdClientSecret,
       tenantId: azureAdTenantId,
     });
+  }
+  if (claudeClientId && claudeClientSecret) {
+    configured.push({ key: "claude", clientId: claudeClientId, clientSecret: claudeClientSecret });
   }
   return configured;
 }
@@ -250,6 +275,7 @@ export async function resolveSignInProviders({
     githubClientSecret,
     gitlabClientSecret,
     azureAdClientSecret,
+    claudeClientSecret,
     auth0ClientSecret,
     oktaClientSecret,
     cognitoClientSecret,
@@ -260,6 +286,7 @@ export async function resolveSignInProviders({
     into(signInProviderSecrets.githubClientSecret, (value) => value),
     into(signInProviderSecrets.gitlabClientSecret, (value) => value),
     into(signInProviderSecrets.azureAdClientSecret, (value) => value),
+    into(signInProviderSecrets.claudeClientSecret, (value) => value),
     into(signInProviderSecrets.auth0ClientSecret, (value) => value),
     into(signInProviderSecrets.oktaClientSecret, (value) => value),
     into(signInProviderSecrets.cognitoClientSecret, (value) => value),
@@ -276,6 +303,7 @@ export async function resolveSignInProviders({
     githubClientSecret,
     gitlabClientSecret,
     azureAdClientSecret,
+    claudeClientSecret,
     auth0ClientSecret,
     oktaClientSecret,
     cognitoClientSecret,

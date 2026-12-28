@@ -16,11 +16,10 @@ import {
   promoteStoreFailure,
 } from "../errors.ts";
 import { BrowserOriginGuard } from "../policy/browser-origin.ts";
+import { MalformedRequestError } from "../rest/request.ts";
 import { registerRoutePolicy } from "../route-registry.ts";
+import { SSE_KEEPALIVE_FRAME, SSE_KEEPALIVE_INTERVAL_MS } from "../sse-keepalive.ts";
 import { isOutdatedClientInput } from "./client-outdated.ts";
-
-/** How often the channel writes a comment so an idle proxy keeps it open. */
-const SSE_KEEPALIVE_INTERVAL_MS = 25_000;
 
 /**
  * The caller a request's subscription is resolved on: a nested record whose
@@ -59,13 +58,23 @@ const SSE_ACCESS = handlerManagedAuth({
 });
 
 export class SseLane {
-  static create(options: { members: SseSubscriptionMembers; logger?: Logged }): SseLane {
-    return new SseLane(options.members, options.logger ?? createLogger("langwatch:api:sse"));
+  /** `plainHttp`: the deployment is served without TLS (`BrowserOriginGuard.isOwnEventStream`). */
+  static create(options: {
+    members: SseSubscriptionMembers;
+    logger?: Logged;
+    plainHttp?: boolean;
+  }): SseLane {
+    return new SseLane(
+      options.members,
+      options.logger ?? createLogger("langwatch:api:sse"),
+      options.plainHttp === true,
+    );
   }
 
   private constructor(
     private readonly members: SseSubscriptionMembers,
     private readonly logger: Logged,
+    private readonly plainHttp: boolean,
   ) {
     // The one statement of this lane's access, so the authorization audit and
     // the document generator read the same policy a declared family publishes.
@@ -88,7 +97,7 @@ export class SseLane {
     // cross-site top-level GET as well.
     const header = (name: string) => raw.headers.get(name) ?? undefined;
 
-    if (!BrowserOriginGuard.isFromOwnOrigin({ req: { header } })) {
+    if (!BrowserOriginGuard.isOwnEventStream({ req: { header } }, { plainHttp: this.plainHttp })) {
       throw new LiveStreamCrossSiteBlockedError();
     }
 
@@ -107,8 +116,7 @@ export class SseLane {
 
     if (procedureType !== "subscription") throw new LiveStreamUnsupportedProcedureError();
 
-    const inputParam = url.searchParams.get("input") ?? undefined;
-    const input = inputParam ? (JSON.parse(inputParam) as unknown) : undefined;
+    const input = inputOf(url);
 
     if (isOutdatedClientInput(input)) {
       this.logger.info({ path }, "An outdated client was told to reload");
@@ -261,7 +269,7 @@ class SseChannel {
     private readonly controller: ReadableStreamDefaultController,
     private readonly logger: Logged,
   ) {
-    this.#ping = setInterval(() => this.#write(": ping\n\n"), SSE_KEEPALIVE_INTERVAL_MS);
+    this.#ping = setInterval(() => this.#write(SSE_KEEPALIVE_FRAME), SSE_KEEPALIVE_INTERVAL_MS);
   }
 
   get ended(): boolean {
@@ -369,6 +377,18 @@ function procedureAt(
   }, caller);
 
   return typeof resolved === "function" ? (resolved as (input: unknown) => unknown) : undefined;
+}
+
+/** The `?input=` document, or undefined without one; one that is not JSON is the caller's 400. */
+function inputOf(url: URL): unknown {
+  const text = url.searchParams.get("input");
+  if (!text) return undefined;
+
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new MalformedRequestError({ target: "query", detail: "input is not valid JSON" });
+  }
 }
 
 /** The dotted procedure path a request addresses, or "" when it names none. */

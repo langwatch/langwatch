@@ -3,11 +3,16 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { computeBatchTargetAggregates } from "../ui/sections/batch-evaluation-results.aggregates.ts";
+import {
+  computeAllBatchAggregates,
+  computeBatchTargetAggregates,
+} from "../ui/sections/batch-evaluation-results.aggregates.ts";
 import {
   type BatchResultRow,
   type BatchTargetColumn,
+  transformBatchEvaluationData,
 } from "../ui/sections/batch-evaluation-results.types.ts";
+import { WHOLE_RUN_COMPLETENESS } from "./run-completeness.fixture.ts";
 
 describe("computeBatchTargetAggregates", () => {
   const createTargetColumn = (id: string): BatchTargetColumn => ({
@@ -15,6 +20,177 @@ describe("computeBatchTargetAggregates", () => {
     name: id,
     type: "custom",
     outputFields: ["output"],
+  });
+
+  describe("given a run that holds rows 1 to 5 of the dataset", () => {
+    /** @scenario "A run of some rows counts only the rows it holds" */
+    it("reports 5 rows, not the 6 positions up to row 5", () => {
+      const data = transformBatchEvaluationData({
+        experimentId: "exp-1",
+        runId: "run-1",
+        projectId: "project-1",
+        completeness: WHOLE_RUN_COMPLETENESS,
+        dataset: [1, 2, 3, 4, 5].map((index) => ({ index, entry: { question: `Q${index}` } })),
+        evaluations: [1, 2, 3, 4, 5].map((index) => ({
+          evaluator: "exact",
+          name: "Exact",
+          index,
+          status: "processed" as const,
+          passed: true,
+        })),
+        timestamps: { createdAt: 0, updatedAt: 0 },
+      });
+
+      const [aggregate] = [...computeAllBatchAggregates(data).values()];
+
+      expect(aggregate?.totalRows).toBe(5);
+      expect(aggregate?.completedRows).toBe(5);
+    });
+  });
+
+  describe("given a stopped run's plan", () => {
+    const stoppedRun = ({
+      answered,
+      total,
+      expectedCells,
+    }: {
+      answered: Record<string, number[]>;
+      total: number | null;
+      expectedCells: number | null;
+    }) => {
+      const cells = Object.entries(answered).flatMap(([targetId, rows]) =>
+        rows.map((index) => ({ targetId, index })),
+      );
+      return transformBatchEvaluationData({
+        experimentId: "exp-1",
+        runId: "run-1",
+        projectId: "project-1",
+        total,
+        targets: Object.keys(answered).map((id) => ({ id, name: id, type: "prompt" })),
+        completeness: {
+          complete: true,
+          dataset: { received: cells.length, expected: expectedCells },
+          evaluations: { received: 0, expected: null },
+        },
+        dataset: cells.map(({ targetId, index }) => ({
+          index,
+          targetId,
+          entry: { question: `Q${index}` },
+          predicted: { output: `A${index}` },
+        })),
+        evaluations: [],
+        timestamps: { createdAt: 0, updatedAt: 0, stoppedAt: 1 },
+      });
+    };
+
+    it("counts each of two targets against its share of the planned cells", () => {
+      const data = stoppedRun({
+        answered: { a: [0, 1, 2, 3, 4], b: [0, 1, 2, 3, 4] },
+        total: 20,
+        expectedCells: null,
+      });
+
+      const aggregates = computeAllBatchAggregates(data);
+
+      expect(aggregates.get("a")).toMatchObject({ completedRows: 5, totalRows: 10 });
+      expect(aggregates.get("b")).toMatchObject({ completedRows: 5, totalRows: 10 });
+    });
+
+    it("takes the reported cell count when the run recorded no total", () => {
+      const data = stoppedRun({ answered: { a: [0, 1, 2, 4, 6] }, total: null, expectedCells: 10 });
+
+      const [aggregate] = [...computeAllBatchAggregates(data).values()];
+
+      expect(aggregate).toMatchObject({ completedRows: 5, totalRows: 10 });
+    });
+
+    it("never counts fewer rows than the run holds", () => {
+      const data = stoppedRun({ answered: { a: [0, 1, 2, 3] }, total: 2, expectedCells: null });
+
+      const [aggregate] = [...computeAllBatchAggregates(data).values()];
+
+      expect(aggregate).toMatchObject({ completedRows: 4, totalRows: 4 });
+    });
+  });
+
+  describe("given a finished run of two targets and a comparison evaluator", () => {
+    /** The plan adds one comparison cell per row: 10 rows plan 2 x 10 + 10 = 30 cells. */
+    it("counts each target against the dataset rows, not the comparison cells", () => {
+      const rows = Array.from({ length: 10 }, (_, index) => index);
+      const data = transformBatchEvaluationData({
+        experimentId: "exp-1",
+        runId: "run-1",
+        projectId: "project-1",
+        total: 30,
+        progress: 30,
+        targets: ["a", "b"].map((id) => ({ id, name: id, type: "prompt" })),
+        completeness: WHOLE_RUN_COMPLETENESS,
+        dataset: rows.flatMap((index) =>
+          ["a", "b"].map((targetId) => ({
+            index,
+            targetId,
+            entry: { question: `Q${index}` },
+            predicted: { output: `${targetId} ${index}` },
+          })),
+        ),
+        evaluations: rows.map((index) => ({
+          evaluator: "langevals/select_best_compare",
+          name: "Comparison",
+          status: "processed" as const,
+          index,
+          targetId: "a",
+          label: "a",
+          inputs: { candidates: [{ id: "a" }, { id: "b" }] },
+        })),
+        timestamps: { createdAt: 0, updatedAt: 0, finishedAt: 1 },
+      });
+
+      const aggregates = computeAllBatchAggregates(data);
+
+      expect(aggregates.get("a")).toMatchObject({ completedRows: 10, totalRows: 10 });
+      expect(aggregates.get("b")).toMatchObject({ completedRows: 10, totalRows: 10 });
+    });
+  });
+
+  describe("when rows report target and evaluator costs", () => {
+    /** @scenario "The column's total cost adds up the row costs it shows" */
+    it("totals each row's target plus evaluations cost, as the row badges do", () => {
+      const targetCol = createTargetColumn("gpt-4");
+      const cell = ({ cost, evaluatorCost }: { cost: number | null; evaluatorCost: number }) => ({
+        targetId: "gpt-4",
+        output: { output: "Answer" },
+        cost,
+        duration: null,
+        error: null,
+        traceId: null,
+        evaluatorResults: [
+          {
+            evaluatorId: "quality",
+            evaluatorName: "Quality",
+            status: "processed" as const,
+            score: 0.9,
+            passed: null,
+            cost: evaluatorCost,
+          },
+        ],
+      });
+      const rows: BatchResultRow[] = [
+        {
+          index: 0,
+          datasetEntry: {},
+          targets: { "gpt-4": cell({ cost: 0.002, evaluatorCost: 0.003 }) },
+        },
+        {
+          index: 1,
+          datasetEntry: {},
+          targets: { "gpt-4": cell({ cost: null, evaluatorCost: 0.001 }) },
+        },
+      ];
+
+      const result = computeBatchTargetAggregates(targetCol, rows);
+
+      expect(result.totalCost).toBeCloseTo(0.006);
+    });
   });
 
   describe("when counting completedRows", () => {
@@ -216,6 +392,52 @@ describe("computeBatchTargetAggregates", () => {
       expect(result.overallAverageScore).toBeCloseTo(0.85, 3);
       expect(result.evaluators).toHaveLength(1);
       expect(result.evaluators[0]?.averageScore).toBeCloseTo(0.85, 3);
+    });
+
+    /** @scenario "An errored evaluation is left out of a target's average score" */
+    it("leaves an errored result's score out of the average", () => {
+      const targetCol = createTargetColumn("gpt-4");
+      const rowWith = (
+        index: number,
+        result: BatchResultRow["targets"][string]["evaluatorResults"][number],
+      ): BatchResultRow => ({
+        index,
+        datasetEntry: { question: `Q${index}` },
+        targets: {
+          "gpt-4": {
+            targetId: "gpt-4",
+            output: null,
+            cost: null,
+            duration: null,
+            error: null,
+            traceId: null,
+            evaluatorResults: [result],
+          },
+        },
+      });
+      const rows: BatchResultRow[] = [
+        rowWith(0, {
+          evaluatorId: "quality",
+          evaluatorName: "Quality",
+          status: "processed",
+          score: 0.8,
+          passed: null,
+        }),
+        rowWith(1, {
+          evaluatorId: "quality",
+          evaluatorName: "Quality",
+          status: "error",
+          score: 0,
+          passed: null,
+          details: "provider timeout",
+        }),
+      ];
+
+      const result = computeBatchTargetAggregates(targetCol, rows);
+
+      expect(result.evaluators[0]?.averageScore).toBeCloseTo(0.8, 3);
+      expect(result.evaluators[0]?.errors).toBe(1);
+      expect(result.overallAverageScore).toBeCloseTo(0.8, 3);
     });
 
     it("computes correct scores per target (not global)", () => {

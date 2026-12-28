@@ -7,6 +7,7 @@ import { createModuleApi, type ContractApiMap } from "@langwatch/api/web";
 import type {
   modelProviderTrpc,
   llmModelCostTrpc,
+  privateModelEndpointTrpc,
   translateTrpc,
 } from "@langwatch/model-provider-contract";
 
@@ -17,7 +18,20 @@ export type ModelProviderScopeGraphOrganization = {
   teams: { id: string; name: string; projects: { id: string; name: string }[] }[];
 };
 
+/** What `instantEval.access` answers, narrowed to what the Instant Evals column reads. */
+export type ModelProviderInstantEvalAccess = {
+  /** LangWatch's own model may judge for this project. */
+  hostedReleased: boolean;
+  /** What a refused reader is offered: the switch, an admin, us, or a self-hosted reason. */
+  offer: string;
+};
+
 type BorrowedProcedures = {
+  instantEval: {
+    access: {
+      query: { input: { projectId: string }; output: ModelProviderInstantEvalAccess };
+    };
+  };
   organization: {
     getScopeGraph: {
       query: { input: Record<string, never>; output: ModelProviderScopeGraphOrganization[] };
@@ -28,6 +42,7 @@ type BorrowedProcedures = {
 export type ModelProviderApiMap = ContractApiMap<typeof modelProviderTrpc> &
   ContractApiMap<typeof llmModelCostTrpc> &
   ContractApiMap<typeof translateTrpc> &
+  ContractApiMap<typeof privateModelEndpointTrpc> &
   BorrowedProcedures;
 
 export const modelProviderApi = createModuleApi<ModelProviderApiMap>();

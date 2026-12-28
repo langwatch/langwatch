@@ -20,10 +20,12 @@
     "test": "vitest run --fsModuleCache"
   },
   "dependencies": {
+    "@langwatch/auth-contract": "workspace:*",
     "@langwatch/config": "workspace:*",
     "@langwatch/feature-flag-contract": "workspace:*",
     "@langwatch/handled-error": "workspace:*",
     "@langwatch/module": "workspace:*",
+    "@langwatch/organization-contract": "workspace:*",
     "@langwatch/plans": "workspace:*",
     "@langwatch/project-contract": "workspace:*",
     "@langwatch/secrets": "workspace:*",

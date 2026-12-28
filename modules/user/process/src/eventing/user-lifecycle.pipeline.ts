@@ -9,7 +9,7 @@ import {
   USER_AGGREGATE_TYPE,
   USER_LIFECYCLE_PIPELINE_NAME,
   userCreatedEventDataSchema,
-  userLifecycleEventDataSchema,
+  userErasedEventDataSchema,
   userRegisteredEventDataSchema,
 } from "@langwatch/user-contract";
 
@@ -53,6 +53,12 @@ type UserFactsDeps = Readonly<{
   retention: Pick<ProcessStore, "deleteDispatchedBefore">;
 }>;
 
+/** What the outbox carries of an erased fact. The seat fields have never passed it (#10629). */
+const erasedFactSchema = userErasedEventDataSchema.omit({
+  organizationIds: true,
+  fullSeatOrganizationIds: true,
+});
+
 function lifecycleCommands(facts: UserFactsDeps) {
   return definePipeline({
     name: USER_LIFECYCLE_PIPELINE_NAME,
@@ -79,7 +85,7 @@ function lifecycleCommands(facts: UserFactsDeps) {
         .intent(USER_FACTS_RECORD_REGISTERED_INTENT, userRegisteredEventDataSchema, (data) =>
           facts.record({ type: USER_FACTS_RECORD_REGISTERED_INTENT, data }),
         )
-        .intent(USER_FACTS_RECORD_ERASED_INTENT, userLifecycleEventDataSchema, (data) =>
+        .intent(USER_FACTS_RECORD_ERASED_INTENT, erasedFactSchema, (data) =>
           facts.record({ type: USER_FACTS_RECORD_ERASED_INTENT, data }),
         )
         .intent(
@@ -108,19 +114,12 @@ export function buildUserLifecyclePipeline(deps: {
 
 export const userLifecycleEventing = defineEventingModule({
   pipeline: USER_LIFECYCLE_PIPELINE_NAME,
-  build: ({
-    app,
-    processStore,
-    participation,
-    eventStore,
-  }: EventingSetup<UserRepositories, UserModule>) => {
-    app.keepLifecycleEventStore({ participation, eventStore });
-    return buildUserLifecyclePipeline({
+  build: ({ app, processStore }: EventingSetup<UserRepositories, UserModule>) =>
+    buildUserLifecyclePipeline({
       facts: {
         record: (intent) => app.recordLifecycleFact(intent),
         retention: processStore,
       },
-    });
-  },
+    }),
   connect: ({ app, commands }) => app.connectLifecycle(commands),
 });

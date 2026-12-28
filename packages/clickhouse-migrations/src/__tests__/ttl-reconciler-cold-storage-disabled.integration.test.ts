@@ -1,0 +1,113 @@
+/**
+ * @vitest-environment node
+ * @integration
+ * The test server has only the `default` policy (no `cold` volume),
+ * so the tables use `TO DISK 'default'`.
+ * Spec: packages/clickhouse-migrations/specs/cold-storage-disabled-ttl.feature
+ */
+import { type ClickHouseClient, createClient } from "@clickhouse/client";
+import { startTestClickHouseEndpoints } from "@langwatch/clickhouse-client/testing";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { reconcileTTL } from "../ttl.reconciler.ts";
+
+const RETENTION =
+  "if(_retention_days > 0, toDateTime(StartTime) + toIntervalDay(_retention_days), toDateTime('2106-01-01'))";
+const RUN = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+
+describe("reconcileTTL() with cold storage disabled", () => {
+  let client: ClickHouseClient;
+  let url: string;
+  let database: string;
+
+  async function engineFull(table: string): Promise<string> {
+    const result = await client.query({
+      query:
+        "SELECT engine_full FROM system.tables WHERE database = {database:String} AND name = {table:String}",
+      query_params: { database, table },
+      format: "JSONEachRow",
+    });
+    const [row] = await result.json<{ engine_full: string }>();
+    return row?.engine_full ?? "";
+  }
+
+  beforeAll(async () => {
+    const [endpoint] = await startTestClickHouseEndpoints({
+      suite: "ttl-cold-off",
+      names: ["tables"],
+      environment: process.env,
+    });
+    if (!endpoint) throw new Error("No ClickHouse endpoint was provisioned");
+    // A stable endpoint name reuses one container; each run still gets its own database.
+    database = `${endpoint.database}_${RUN}`;
+    const admin = createClient({ url: endpoint.url });
+    await admin.command({ query: `CREATE DATABASE ${database}` });
+    await admin.close();
+    const runUrl = new URL(endpoint.url);
+    runUrl.pathname = `/${database}`;
+    url = runUrl.toString();
+    client = createClient({ url });
+
+    await client.command({
+      query: `CREATE TABLE stored_spans (
+        TenantId String, StartTime DateTime64(3), EndTime DateTime64(3), _retention_days UInt16
+      ) ENGINE = MergeTree ORDER BY (TenantId)
+      TTL toDateTime(EndTime) + INTERVAL 49 DAY TO DISK 'default', ${RETENTION} DELETE`,
+    });
+    await client.command({
+      query: `CREATE TABLE dspy_steps (TenantId String, CreatedAt DateTime64(3))
+      ENGINE = MergeTree ORDER BY (TenantId)
+      TTL toDateTime(CreatedAt) + INTERVAL 49 DAY TO DISK 'default'`,
+    });
+    await client.command({ query: "INSERT INTO stored_spans VALUES ('t', now(), now(), 49)" });
+    await client.command({ query: "INSERT INTO dspy_steps VALUES ('t', now())" });
+
+    await reconcileTTL({
+      connectionUrl: url,
+      coldStorageEnabled: false,
+      managedTables: ["stored_spans"],
+    });
+  }, 120_000);
+
+  afterAll(async () => {
+    if (!client) return;
+    await client.command({ query: `DROP DATABASE IF EXISTS ${database} SYNC` });
+    await client.close();
+  });
+
+  describe("when a table TTL has a move clause and a retention DELETE clause", () => {
+    /** @scenario "Turning cold storage off drops the move clause and keeps the DELETE clauses" */
+    it("leaves only the DELETE clause, as stored, and starts no mutation", async () => {
+      const stored = await engineFull("stored_spans");
+      expect(stored).not.toMatch(/\bTO (VOLUME|DISK)\b/);
+      expect(stored).toContain(`TTL ${RETENTION}`);
+
+      const mutations = await client.query({
+        query: "SELECT count() AS n FROM system.mutations WHERE database = {database:String}",
+        query_params: { database },
+        format: "JSONEachRow",
+      });
+      const [row] = await mutations.json<{ n: string | number }>();
+      expect(Number(row?.n)).toBe(0);
+    });
+  });
+
+  describe("when a table TTL has only a move clause", () => {
+    /** @scenario "Turning cold storage off removes a TTL that only moved parts" */
+    it("removes the TTL", async () => {
+      expect(await engineFull("dspy_steps")).not.toContain(" TTL ");
+    });
+  });
+
+  describe("when the reconciler runs again", () => {
+    it("finds nothing left to change", async () => {
+      const before = [await engineFull("stored_spans"), await engineFull("dspy_steps")];
+      await reconcileTTL({
+        connectionUrl: url,
+        coldStorageEnabled: false,
+        managedTables: ["stored_spans"],
+      });
+      expect([await engineFull("stored_spans"), await engineFull("dspy_steps")]).toEqual(before);
+    });
+  });
+});

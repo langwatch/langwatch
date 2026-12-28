@@ -4,6 +4,7 @@
  * policy.
  */
 import type { LangWatchQLColumn, LangWatchQLStatistics } from "@langwatch/analytics-contract";
+import type { TenantRoute } from "@langwatch/clickhouse-client";
 
 /** A submitted, already-validated query as it reaches the transport. */
 export interface LangWatchQLExecutionRequest {
@@ -13,7 +14,26 @@ export interface LangWatchQLExecutionRequest {
   readonly parameters?: Readonly<Record<string, unknown>>;
   /** The caller's tenant capability, sent as the one changeable setting. */
   readonly tenantCapability: string;
+  /** The projects the capability scopes the run to, named in the query log's comment. */
+  readonly projectIds: readonly string[];
+  /** Present only where the server holds key rows: the projects its check must find covered. */
+  readonly keyMapGuard?: {
+    readonly projectIds: readonly string[];
+    /** The rows are the server's own copy of PostgreSQL's, not pushed ones. */
+    readonly isLocalCopy?: boolean;
+  };
 }
+
+/**
+ * Which hashes a run's capability carries: `sha256(lwqlKey)`, or the hash bound to the
+ * organisation whose own server holds a pushed key map (ADR-200, plan §2.4).
+ */
+export type LangWatchQLCapabilityDomain =
+  | { readonly kind: "plain" }
+  | { readonly kind: "organisation"; readonly organizationId: string };
+
+/** The shared server's, and a postgres-mode private server's, capability domain. */
+export const PLAIN_CAPABILITY_DOMAIN: LangWatchQLCapabilityDomain = { kind: "plain" };
 
 /** The two bounds the service applies to a result; neither is enforced by the executor. */
 export interface LangWatchQLResultLimits {
@@ -43,9 +63,44 @@ export interface LangWatchQLConnection {
   readonly tenantSetting: string;
 }
 
-/** The narrow seam the LangWatchQL service depends on. */
-export abstract class LangWatchQLExecutorRepository {
+/** Where a statement over these projects runs; refuses rather than fall back to shared. */
+export type LangWatchQLTenantRouting = (input: {
+  tenantIds: readonly string[];
+}) => Promise<TenantRoute>;
+
+/** The server a run goes to, and its database where that is not the shared one. */
+export interface LangWatchQLRoute {
+  readonly executor: LangWatchQLExecutorRepository;
+  readonly database?: string;
+  /** The placement's capability domain; absent is plain. */
+  readonly capabilityDomain?: LangWatchQLCapabilityDomain;
+}
+
+/** The narrow seam the LangWatchQL service depends on: where a run goes, then what runs it. */
+export interface LangWatchQLRouter {
+  resolveRoute(input: { tenantIds: readonly string[] }): Promise<LangWatchQLRoute>;
+  close(): Promise<void>;
+}
+
+/** Every ClickHouse an executor can dial: the shared one, or one organization's own. */
+export const LWQL_TARGETS = ["shared", "private"] as const;
+/** Which ClickHouse an executor dials. */
+export type LangWatchQLTarget = (typeof LWQL_TARGETS)[number];
+
+/** Runs a statement on one server; a single-server deployment routes every run to it. */
+export abstract class LangWatchQLExecutorRepository implements LangWatchQLRouter {
+  /** The ClickHouse this executor's runs reach; a single-server deployment's is the shared one. */
+  readonly target: LangWatchQLTarget = "shared";
+
   abstract execute(request: LangWatchQLExecutionRequest): Promise<LangWatchQLExecutionResult>;
+
+  /**
+   * Where a run over these projects goes. A single-server executor is its own answer, on the
+   * deployment's database.
+   */
+  resolveRoute(_input: { tenantIds: readonly string[] }): Promise<LangWatchQLRoute> {
+    return Promise.resolve({ executor: this });
+  }
 
   /**
    * Releases whatever transport this executor holds.

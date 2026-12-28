@@ -24,6 +24,14 @@ describe("formatApiErrorMessage", () => {
       expect(formatApiErrorMessage({ error: "Something broke" })).toBe("Something broke");
     });
 
+    describe("when the string is empty, as a body-less response leaves it", () => {
+      it("says the request failed with the status, leaving no empty gap", () => {
+        expect(formatApiErrorMessage({ error: "", options: { status: 403 } })).toBe(
+          "Request failed with status 403",
+        );
+      });
+    });
+
     it("annotates a generic string with the status", () => {
       expect(
         formatApiErrorMessage({

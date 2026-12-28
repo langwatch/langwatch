@@ -28,8 +28,11 @@ export type StripeMeterEvent = Readonly<{
   timestamp: number;
 }>;
 
+/** Whether Stripe took the event now, or already holds one under its identifier. */
+export type StripeMeterEventOutcome = "recorded" | "already_recorded";
+
 export abstract class StripeMetersChannel {
-  abstract createMeterEvent(input: StripeMeterEvent): Promise<void>;
+  abstract createMeterEvent(input: StripeMeterEvent): Promise<StripeMeterEventOutcome>;
 
   /** The first page of the customer's summaries on the meter within the window. */
   abstract listEventSummaries(input: {

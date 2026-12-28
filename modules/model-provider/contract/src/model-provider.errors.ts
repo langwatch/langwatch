@@ -1,8 +1,15 @@
-import { HandledError, remediation } from "@langwatch/handled-error";
+import {
+  HandledError,
+  isZodLikeError,
+  remediation,
+  ValidationError,
+} from "@langwatch/handled-error";
 
-import { CODING_ASSISTANT_SURFACES_ONLY_NEEDLE } from "./catalog/codex-refusal-message.ts";
 import type { ModelRole } from "./catalog/model-feature-registry.ts";
 import { ROUTING_HANDLE_RULE } from "./model-provider.ts";
+
+/** Shared refusal needle so error classifier recognizes codex surface enforcement. */
+export const CODING_ASSISTANT_SURFACES_ONLY_NEEDLE = "serves the coding-assistant surfaces only";
 
 export const MODEL_NOT_CONFIGURED_CAUSE = "MODEL_NOT_CONFIGURED" as const;
 
@@ -229,6 +236,81 @@ export class ModelRestrictedForExecutionError extends HandledError {
   }
 }
 
+/**
+ * A model this process has no road to execute: a codex model where no gateway handle was
+ * composed. Permanent, so background callers stop instead of retrying it.
+ */
+export class ModelExecutionUnavailableError extends HandledError {
+  declare readonly code: "model_execution_unavailable";
+
+  readonly model: string;
+  readonly featureKey: string;
+
+  constructor(input: { model: string; featureKey: string }) {
+    super(
+      "model_execution_unavailable",
+      `"${input.model}" cannot be executed by this process for "${input.featureKey}".`,
+      {
+        httpStatus: 400,
+        // The remedy is a settings change (another model for this feature), and no retry helps.
+        fault: "customer",
+        meta: { model: input.model, featureKey: input.featureKey },
+      },
+    );
+    this.name = "ModelExecutionUnavailableError";
+    this.model = input.model;
+    this.featureKey = input.featureKey;
+  }
+}
+
+/**
+ * A named model whose provider this project has not added, or has turned off. Distinct from
+ * `model_provider_disabled`, which carries the cascade scope its swap toast reads.
+ */
+export class ModelProviderUnavailableError extends HandledError {
+  declare readonly code: "model_provider_unavailable";
+
+  constructor(input: { providerKey: string; reason: "not_configured" | "disabled" }) {
+    super(
+      "model_provider_unavailable",
+      input.reason === "disabled"
+        ? `Model provider "${input.providerKey}" is configured but disabled.`
+        : `Model provider "${input.providerKey}" is not configured for this project.`,
+      {
+        httpStatus: 400,
+        // The project's provider settings decide it: a settings change fixes it, no retry does.
+        fault: "customer",
+        meta: { reason: input.reason },
+        ...remediation("model_provider_unavailable"),
+      },
+    );
+    this.name = "ModelProviderUnavailableError";
+  }
+}
+
+/** Refusals no retry can fix: project settings or a provider's content filter decide them. */
+const PERMANENT_AI_CALL_CODES: ReadonlySet<string> = new Set([
+  "ai_content_filtered",
+  "model_execution_unavailable",
+  "model_not_configured",
+  "model_provider_disabled",
+  "model_provider_unavailable",
+  "model_restricted_for_execution",
+  "model_restricted_for_feature",
+]);
+
+/**
+ * Whether an AI call failed for a reason no retry can fix: a configuration refusal, or a
+ * provider rejection (`ai_call_failed`, not retryable) anywhere in the reason chain.
+ */
+export function isPermanentAiCallFailure(error: unknown): boolean {
+  if (!HandledError.isHandled(error)) return false;
+  if (PERMANENT_AI_CALL_CODES.has(error.code)) return true;
+  if (error.code === "ai_call_failed" && !error.retryable) return true;
+
+  return error.reasons.some(isPermanentAiCallFailure);
+}
+
 export class ModelProviderNotFoundError extends HandledError {
   declare readonly code: "model_provider_not_found";
 
@@ -238,6 +320,20 @@ export class ModelProviderNotFoundError extends HandledError {
       fault: "customer",
     });
     this.name = "ModelProviderNotFoundError";
+  }
+}
+
+/** A write naming a provider by string where the organization holds several rows of it. */
+export class ModelProviderAmbiguousError extends HandledError {
+  declare readonly code: "model_provider_ambiguous";
+
+  constructor(input: { provider: string; ids: string[] }) {
+    super(
+      "model_provider_ambiguous",
+      "This organization has more than one model provider of this kind. Name the one to update by its id.",
+      { meta: input, httpStatus: 409, fault: "customer" },
+    );
+    this.name = "ModelProviderAmbiguousError";
   }
 }
 
@@ -257,7 +353,11 @@ export class ModelProviderCustomKeysMissingError extends HandledError {
 export class ModelProviderInvalidError extends HandledError {
   declare readonly code: "model_provider_invalid";
 
-  constructor(message = "Invalid model provider", reason?: "endpoint_not_allowed") {
+  /** `endpoint_not_allowed` never says why (the reason is logged); a malformed URL says so. */
+  constructor(
+    message = "Invalid model provider",
+    reason?: "endpoint_not_allowed" | "endpoint_invalid_url",
+  ) {
     super("model_provider_invalid", message, {
       httpStatus: 400,
       fault: "customer",
@@ -362,16 +462,60 @@ export class ModelProviderTestRateLimitedError extends HandledError {
   }
 }
 
-export class ModelProviderCredentialsWouldBeDroppedError extends HandledError {
-  declare readonly code: "model_provider_credentials_would_be_dropped";
+/** A header sent without a value that names no stored header to keep the value of. */
+export class ModelProviderHeaderValueRequiredError extends HandledError {
+  declare readonly code: "model_provider_header_value_required";
 
-  constructor(provider: string) {
+  constructor({ provider, header }: { provider: string; header: string }) {
     super(
-      "model_provider_credentials_would_be_dropped",
-      "This save would delete the credentials already stored for this provider. Send the credentials with it, or leave them out of the request entirely to keep them.",
-      { meta: { provider }, httpStatus: 400, fault: "customer" },
+      "model_provider_header_value_required",
+      `The extra header "${header}" has no value and names no stored header to keep one from. Send its value, or name the stored header in storedKey.`,
+      {
+        meta: { provider, header },
+        httpStatus: 400,
+        fault: "customer",
+        ...remediation("model_provider_header_value_required"),
+      },
     );
-    this.name = "ModelProviderCredentialsWouldBeDroppedError";
+    this.name = "ModelProviderHeaderValueRequiredError";
+  }
+}
+
+/** A save that moves the endpoint while keeping a stored key or header value it did not retype. */
+export class ModelProviderKeyRequiredForNewEndpointError extends HandledError {
+  declare readonly code: "model_provider_key_required_for_new_endpoint";
+
+  constructor({ provider }: { provider: string }) {
+    super(
+      "model_provider_key_required_for_new_endpoint",
+      "This save moves the provider to a new endpoint, and a stored key or header value is only sent to the endpoint it was saved with. Send the key and header values again with the new endpoint, or remove them.",
+      {
+        meta: { provider },
+        httpStatus: 400,
+        fault: "customer",
+        ...remediation("model_provider_key_required_for_new_endpoint"),
+      },
+    );
+    this.name = "ModelProviderKeyRequiredForNewEndpointError";
+  }
+}
+
+/** A provider switched on with no credential it could reach: every call it serves would fail. */
+export class ModelProviderCredentialsRequiredError extends HandledError {
+  declare readonly code: "model_provider_credentials_required";
+
+  constructor({ provider }: { provider: string }) {
+    super(
+      "model_provider_credentials_required",
+      "This provider can't be switched on without credentials. Add them and save again.",
+      {
+        meta: { provider },
+        httpStatus: 400,
+        fault: "customer",
+        ...remediation("model_provider_credentials_required"),
+      },
+    );
+    this.name = "ModelProviderCredentialsRequiredError";
   }
 }
 
@@ -565,6 +709,17 @@ export class ProviderRefusedError extends HandledError {
   }
 }
 
+/** The key and endpoint answered, but no deployment by this name lives there. */
+export class ProviderDeploymentNotFoundError extends HandledError {
+  constructor({ provider, deployment }: { provider: string; deployment: string }) {
+    super("provider_deployment_not_found", `${provider} has no deployment named ${deployment}`, {
+      fault: "customer",
+      httpStatus: 400,
+      meta: { provider, deployment },
+    });
+  }
+}
+
 /** The account behind the credential cannot pay for a call. */
 export class ProviderOutOfCreditError extends HandledError {
   constructor({ provider }: { provider: string }) {
@@ -625,6 +780,39 @@ export class ProviderEndpointRedirectedError extends HandledError {
 }
 
 /**
+ * Why the instance's outbound policy refused a base URL: read by the server to tell a refusal from
+ * a network failure, and logged. Never put on an error, so a caller cannot learn which it was.
+ */
+export type ProviderEndpointRefusal =
+  | "metadata_endpoint"
+  | "cloud_internal_domain"
+  | "on_premise_domain"
+  | "private_address"
+  | "unresolvable_host"
+  | "invalid_url";
+
+/**
+ * The base URL was refused before anything was sent, so nothing was learned about the key. A
+ * policy refusal carries no reason (an unresolvable name and a private one read the same); only
+ * `invalid_url`, which is about what was written, names itself.
+ */
+export class ProviderEndpointRefusedError extends HandledError {
+  constructor({ provider, refusal }: { provider: string; refusal?: "invalid_url" }) {
+    super(
+      "provider_endpoint_refused",
+      `The base URL configured for ${provider} is refused by this instance's outbound policy`,
+      {
+        fault: "customer",
+        httpStatus: 400,
+        meta: { provider, ...(refusal ? { refusal } : {}) },
+        ...remediation("provider_endpoint_refused"),
+      },
+    );
+    this.name = "ProviderEndpointRefusedError";
+  }
+}
+
+/**
  * The probe never reached the provider, so nothing was learned about the key.
  */
 export class ProviderUnreachableError extends HandledError {
@@ -658,18 +846,27 @@ export type CodexAuthFailureKind =
   | "timed_out"
   | "refresh_rejected"
   | "sign_in_expired"
-  | "sign_in_denied";
+  | "sign_in_denied"
+  | "account_mismatch"
+  | "email_unconfirmed"
+  | "rate_limited";
 
 /** The kinds the customer ends by signing in again, rather than an OpenAI fault. */
 const CUSTOMER_CODEX_FAILURES: ReadonlySet<CodexAuthFailureKind> = new Set([
   "sign_in_expired",
   "sign_in_denied",
+  "account_mismatch",
+  "email_unconfirmed",
+  "rate_limited",
 ]);
 
 const CODEX_FAILURE_STATUS: Partial<Record<CodexAuthFailureKind, number>> = {
   refresh_rejected: 401,
   sign_in_expired: 400,
   sign_in_denied: 403,
+  account_mismatch: 403,
+  email_unconfirmed: 403,
+  rate_limited: 429,
 };
 
 /** HandledError so the sign-in UI shows `message` verbatim without logging an unhandled 500. */
@@ -715,23 +912,38 @@ export class AiCallFailedError extends HandledError {
   readonly featureKey: string;
   readonly role: ModelRole;
   readonly featureDisplayName: string;
-  /** The provider's / SDK's own sentence. */
-  readonly originalErrorMessage: string;
+  readonly #originalErrorMessage: string;
+  /** The model that ran, when the caller resolved one: "openai/gpt-6.2-sol". */
+  readonly model: string | undefined;
+  /** What the call cost when the model answered and the answer was refused; for our own books. */
+  readonly costUsd: number | undefined;
 
   constructor({
     featureKey,
     role,
     featureDisplayName,
     originalErrorMessage,
+    retryable = true,
+    model,
+    costUsd,
+    reasons,
   }: {
     featureKey: string;
     role: ModelRole;
     featureDisplayName: string;
     originalErrorMessage: string;
+    /** False when the provider refused the request itself (a 4xx): a retry gets the same answer. */
+    retryable?: boolean;
+    model?: string;
+    costUsd?: number;
+    /** The wrapped failure, so a handled cause keeps its code on the chain. */
+    reasons?: readonly Error[];
   }) {
     super("ai_call_failed", `AI call failed for "${featureKey}".`, {
       httpStatus: 400,
       fault: "provider",
+      retryable,
+      ...(reasons ? { reasons } : {}),
       // Read by the missing-model/AI-failure toast surface. Carried on the
       // handled payload (not only on the legacy `data.cause` sidecar) so the
       // bespoke `aiCallFailedCause` block in `trpc.ts` can be deleted without
@@ -742,7 +954,17 @@ export class AiCallFailedError extends HandledError {
     this.featureKey = featureKey;
     this.role = role;
     this.featureDisplayName = featureDisplayName;
-    this.originalErrorMessage = originalErrorMessage;
+    this.#originalErrorMessage = originalErrorMessage;
+    this.model = model;
+    this.costUsd = costUsd;
+  }
+
+  /**
+   * The provider's / SDK's own sentence. It can quote the request, so it is no field of the
+   * error: a logger writes every field.
+   */
+  get originalErrorMessage(): string {
+    return this.#originalErrorMessage;
   }
 
   /** Never `originalErrorMessage`: a provider's text can echo a key, and the key may be ours. */
@@ -758,6 +980,147 @@ export class AiCallFailedError extends HandledError {
       featureDisplayName: this.featureDisplayName,
       role: this.role,
     };
+  }
+}
+
+const TIMEOUT_NAMES: ReadonlySet<string> = new Set(["TimeoutError", "AbortError"]);
+
+/**
+ * An answer outside the schema: a Zod error where the model answers through a tool (Anthropic and
+ * Bedrock), the model library's own error where it is asked for JSON (every other provider).
+ */
+function isInvalidAnswer(error: unknown): boolean {
+  if (isZodLikeError(error)) return true;
+  return error instanceof Error && error.name === "AI_NoObjectGeneratedError";
+}
+
+/** The provider's failure, a timeout or an invalid answer; anything else is LangWatch's own. */
+function isModelFailure(error: unknown): boolean {
+  if (isZodLikeError(error)) return true;
+  if (!(error instanceof Error)) return false;
+  // The model library names every error it throws with this prefix.
+  return error.name.startsWith("AI_") || TIMEOUT_NAMES.has(error.name);
+}
+
+/** A provider's own refusal (a 4xx) says it is not retryable; a timeout or outage is. */
+function isRetryableFailure(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) return true;
+  // Out of retries, the library wraps the last attempt's error.
+  if ("lastError" in error) return isRetryableFailure(error.lastError);
+  return !("isRetryable" in error) || error.isRetryable !== false;
+}
+
+/**
+ * What a failed `generateStructured` is thrown as: the model's failure as `AiCallFailedError`,
+ * retryable unless the provider refused or the answer missed the schema. A handled error, or one
+ * of LangWatch's own, comes back as it is.
+ */
+export function structuredFailureOf({
+  error,
+  feature,
+  invalidAnswer,
+}: {
+  error: unknown;
+  feature: Readonly<{ featureKey: string; role: ModelRole; featureDisplayName: string }>;
+  /** The sentence for an answer outside the schema. */
+  invalidAnswer: string;
+}): unknown {
+  if (error instanceof HandledError || !isModelFailure(error)) return error;
+  const isInvalid = isInvalidAnswer(error);
+  const reason = error instanceof Error ? error.message : String(error);
+  return new AiCallFailedError({
+    ...feature,
+    originalErrorMessage: (isInvalid ? invalidAnswer : reason).split("\n")[0]!.slice(0, 600),
+    retryable: !isInvalid && isRetryableFailure(error),
+    ...(error instanceof Error ? { reasons: [error] } : {}),
+  });
+}
+
+/**
+ * The provider's content filter refused the text it was asked to work on (Azure answers 400
+ * `content_filter`). The model settings are fine and a retry gets the same answer.
+ */
+export const AI_CONTENT_FILTERED_CAUSE = "AI_CONTENT_FILTERED" as const;
+
+export class AiContentFilteredError extends HandledError {
+  declare readonly code: "ai_content_filtered";
+  readonly cause = AI_CONTENT_FILTERED_CAUSE;
+  readonly featureKey: string;
+  readonly role: ModelRole;
+  readonly featureDisplayName: string;
+  /** The model that ran, when the caller resolved one: "openai/gpt-6.2-sol". */
+  readonly model: string | undefined;
+
+  constructor({
+    featureKey,
+    role,
+    featureDisplayName,
+    model,
+  }: {
+    featureKey: string;
+    role: ModelRole;
+    featureDisplayName: string;
+    model?: string;
+  }) {
+    super("ai_content_filtered", `The provider's content filter refused "${featureKey}".`, {
+      httpStatus: 422,
+      fault: "provider",
+      retryable: false,
+      meta: { featureKey, role, featureDisplayName },
+      ...remediation("ai_content_filtered"),
+    });
+    this.name = "AiContentFilteredError";
+    this.featureKey = featureKey;
+    this.role = role;
+    this.featureDisplayName = featureDisplayName;
+    this.model = model;
+  }
+
+  /** Read by the global model-failure interceptor, so a caller with no onError still reports it. */
+  toResponseBody(): {
+    code: typeof AI_CONTENT_FILTERED_CAUSE;
+    featureKey: string;
+    featureDisplayName: string;
+    role: ModelRole;
+  } {
+    return {
+      code: this.cause,
+      featureKey: this.featureKey,
+      featureDisplayName: this.featureDisplayName,
+      role: this.role,
+    };
+  }
+}
+
+/**
+ * A judge message carries media the catalogue says the model cannot read. Refused before the
+ * call, so the provider never bills a prompt it would answer with an error or a guess.
+ */
+export class ModelInputUnsupportedError extends HandledError {
+  declare readonly code: "model_input_unsupported";
+
+  constructor({
+    model,
+    kinds,
+    mediaTypes = [],
+  }: {
+    model: string;
+    kinds: readonly ("image" | "audio")[];
+    /** Media types no model can be sent through this path, such as an ogg audio clip. */
+    mediaTypes?: readonly string[];
+  }) {
+    super("model_input_unsupported", `"${model}" does not read ${kinds.join(" or ")} input.`, {
+      httpStatus: 400,
+      fault: "customer",
+      retryable: false,
+      meta: {
+        model,
+        kinds: [...kinds],
+        ...(mediaTypes.length > 0 ? { mediaTypes: [...mediaTypes] } : {}),
+      },
+      ...remediation("model_input_unsupported"),
+    });
+    this.name = "ModelInputUnsupportedError";
   }
 }
 
@@ -780,5 +1143,65 @@ export class EvaluatorConfigError extends HandledError {
       ...options,
     });
     this.name = "EvaluatorConfigError";
+  }
+}
+
+/** A private endpoint or binding the caller's organization does not hold (ADR-203). */
+export class PrivateModelEndpointNotFoundError extends HandledError {
+  declare readonly code: "private_model_endpoint_not_found";
+
+  constructor() {
+    super("private_model_endpoint_not_found", "Private endpoint not found", {
+      httpStatus: 404,
+      fault: "customer",
+    });
+    this.name = "PrivateModelEndpointNotFoundError";
+  }
+}
+
+/**
+ * The organization bound private endpoints, but this deployment holds no key to sign them for the
+ * engine (ADR-203). The call is refused rather than sent to a bound hostname through DNS.
+ */
+export class PrivateModelEndpointsUnavailableError extends HandledError {
+  declare readonly code: "private_model_endpoints_unavailable";
+
+  constructor() {
+    super(
+      "private_model_endpoints_unavailable",
+      "Calls through your organization's private endpoints are not available on this deployment",
+      { httpStatus: 503, fault: "platform" },
+    );
+    this.name = "PrivateModelEndpointsUnavailableError";
+  }
+}
+
+/** A private endpoint or binding field that cannot be saved; `field` names it (ADR-203). */
+export class PrivateModelEndpointInvalidError extends ValidationError {
+  constructor({
+    field,
+    reason,
+  }: {
+    field: "hostname" | "addresses" | "port" | "name" | "region";
+    reason: string;
+  }) {
+    super(reason, { meta: { fieldErrors: { [field]: [reason] } } });
+    this.name = "PrivateModelEndpointInvalidError";
+  }
+}
+
+/**
+ * An embeddings call that failed after some of its batches answered and were metered: `cause`
+ * is the failure, `costUsd` what the answered batches cost, so the caller can count that spend.
+ */
+export class EmbeddingsSpentError extends Error {
+  readonly costUsd: number;
+
+  constructor({ costUsd, cause }: { costUsd: number; cause: unknown }) {
+    super(cause instanceof Error ? cause.message : "Embedding failed after part of it was spent", {
+      cause,
+    });
+    this.name = "EmbeddingsSpentError";
+    this.costUsd = costUsd;
   }
 }

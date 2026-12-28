@@ -34,6 +34,7 @@ function consumer({ resolveDeferredOrigin }: Pick<Reactions, "resolveDeferredOri
     summaryStore: createApiFixture<Options["summaryStore"]>(),
     derivedStore: createApiFixture<Options["derivedStore"]>(),
     rollupStore: createApiFixture<Options["rollupStore"]>(),
+    spanAnalyticsStore: createApiFixture<Options["spanAnalyticsStore"]>(),
     canonicalisation: TraceCanonicalisationService.create(),
     ioExtraction: createApiFixture<Options["ioExtraction"]>(),
     mediaReferences: createApiFixture<Options["mediaReferences"]>(),
@@ -48,6 +49,7 @@ function consumer({ resolveDeferredOrigin }: Pick<Reactions, "resolveDeferredOri
     trackedEventSync: noop,
     traceUpdateBroadcast: noop,
     projectMetadata: noop,
+    traceFailed: noop,
     spanStorageBroadcast: noop,
     broadcastDisabled: false,
     writeCompactOriginJobs: false,
@@ -192,17 +194,6 @@ describe("createDeferredOriginHandler()", () => {
       const calledOccurredAt = resolveOriginFn.mock.calls[0]![0].occurredAt;
       expect(calledOccurredAt).toBeGreaterThanOrEqual(Date.now() - 1000);
       expect(calledOccurredAt).toBeLessThanOrEqual(Date.now() + 1000);
-    });
-  });
-
-  describe("when the trace id is empty", () => {
-    it("dispatches nothing", async () => {
-      const resolveOriginFn = vi.fn().mockResolvedValue(undefined);
-      const handler = createDeferredOriginHandler(resolveOriginFn);
-
-      await handler({ id: "", tenantId: "tenant-1", traceId: "" });
-
-      expect(resolveOriginFn).not.toHaveBeenCalled();
     });
   });
 

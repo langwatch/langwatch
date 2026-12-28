@@ -18,6 +18,7 @@ export const EMPTY_SPEND_USAGE: SpendUsage = {
   input_tokens: 0,
   output_tokens: 0,
   cache_read_input_tokens: 0,
+  cache_read_audio_tokens: 0,
   cache_creation_input_tokens: 0,
   cache_creation_1h_tokens: 0,
   reasoning_tokens: 0,
@@ -28,6 +29,7 @@ export const EMPTY_SPEND_USAGE: SpendUsage = {
   input_image_tokens: 0,
   output_image_tokens: 0,
   image_count: 0,
+  web_search_requests: 0,
 };
 
 type SpendAttributionData = {
@@ -184,6 +186,7 @@ const spendUsagePayloadSchema = z.object({
   input_tokens: z.number().int().min(0),
   output_tokens: z.number().int().min(0),
   cache_read_input_tokens: z.number().int().min(0),
+  cache_read_audio_tokens: z.number().int().min(0).default(0),
   cache_creation_input_tokens: z.number().int().min(0),
   cache_creation_1h_tokens: z.number().int().min(0).default(0),
   reasoning_tokens: z.number().int().min(0),
@@ -194,6 +197,7 @@ const spendUsagePayloadSchema = z.object({
   input_image_tokens: z.number().int().min(0).default(0),
   output_image_tokens: z.number().int().min(0).default(0),
   image_count: z.number().int().min(0).default(0),
+  web_search_requests: z.number().int().min(0).default(0),
 });
 
 /** Everything the deliver executor needs to rate, build the envelope, and

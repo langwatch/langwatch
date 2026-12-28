@@ -27,6 +27,9 @@
       "path": "../../workflow/contract/tsconfig.build.json"
     },
     {
+      "path": "../../user/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../../packages/time/tsconfig.build.json"
     },
     {
@@ -49,6 +52,9 @@
     },
     {
       "path": "../../../packages/observability/tsconfig.build.json"
+    },
+    {
+      "path": "../../notification/contract/tsconfig.build.json"
     },
     {
       "path": "../../monitor/contract/tsconfig.build.json"
@@ -81,6 +87,9 @@
       "path": "../../../packages/authorization/tsconfig.build.json"
     },
     {
+      "path": "../../auth/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../../packages/api/tsconfig.build.json"
     }
   ],
@@ -89,8 +98,11 @@
     "sync": {
       "ignoredDependencies": [
         "@langwatch/automation-contract",
+        "@langwatch/notification-process",
+        "@langwatch/organization-process",
         "@langwatch/secrets",
         "@langwatch/test-harness",
+        "@langwatch/user-process",
         "@langwatch/vitest-config"
       ]
     }

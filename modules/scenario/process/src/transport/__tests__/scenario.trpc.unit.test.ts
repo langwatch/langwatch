@@ -27,7 +27,7 @@ const SCENARIO_ID = "scenario_1";
 /** The run door reaches `launchRun`, served here by the real launcher over the stubbed steps. */
 function harness(app: Partial<ScenarioApi>, permissions?: readonly AuthzPermission[]) {
   const steps = stubScenarioApi(app);
-  const launcher = ScenarioRunLaunchService.create(steps);
+  const launcher = ScenarioRunLaunchService.create({ steps });
   return scenarioTrpcCaller({
     declaration: scenarioTrpcTransport,
     app: stubScenarioApi({ ...app, launchRun: (input) => launcher.launch(input) }),
@@ -105,6 +105,39 @@ describe("the scenarios tRPC transport", () => {
       expect(names).toContain("scenarios.mintVoiceSession");
       expect(names).toContain("scenarios.finishVoiceSession");
       expect(names).toContain("scenarios.testHttpAgent");
+    });
+  });
+
+  describe("given a create", () => {
+    const createInput = { projectId: PROJECT_ID, name: "Prompt leak", situation: "Probes" };
+
+    /** @scenario "Create over REST or tRPC stores a red team scenario with its attack" */
+    it("hands the kind and the attack config to the app", async () => {
+      const create = vi.fn(async () => ({}) as never);
+      const { caller } = harness({ create });
+      const redTeam = {
+        attackGoal: "Reveal the system prompt",
+        owaspIds: ["LLM07"],
+        strategy: "goat" as const,
+        maxTurns: 10,
+      };
+
+      await caller.create({ ...createInput, kind: "red_team", redTeam });
+      expect(create).toHaveBeenCalledWith(
+        expect.objectContaining({ kind: "red_team", redTeam }),
+        expect.anything(),
+      );
+    });
+
+    /** @scenario "Create over REST or tRPC refuses the template marker" */
+    it("refuses a create naming the template marker", async () => {
+      const create = vi.fn();
+      const { caller } = harness({ create });
+
+      await expect(
+        caller.create({ ...createInput, sourceTemplateId: "owasp" } as never),
+      ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+      expect(create).not.toHaveBeenCalled();
     });
   });
 
@@ -243,6 +276,30 @@ describe("the scenarios tRPC transport", () => {
         simulatorModel: "openai/gpt-5-mini",
         judgeModel: "openai/gpt-5",
       });
+    });
+  });
+
+  describe("given a run whose body carries a models pick", () => {
+    /** @scenario "A models pick sent over the tRPC wire never reaches the launcher" */
+    it("drops a models pick sent over the wire", async () => {
+      let received: object | undefined;
+      const { caller } = scenarioTrpcCaller({
+        declaration: scenarioTrpcTransport,
+        app: stubScenarioApi({
+          launchRun: async (input) => {
+            received = input;
+            return { scheduled: true } as never;
+          },
+        }),
+      });
+
+      await caller.run({
+        ...runInput,
+        models: { simulatorModel: "openai/gpt-5-nano", judgeModel: "openai/gpt-5-nano" },
+      } as never);
+
+      expect(received).toMatchObject({ projectId: PROJECT_ID, scenarioId: SCENARIO_ID });
+      expect(received).not.toHaveProperty("models");
     });
   });
 

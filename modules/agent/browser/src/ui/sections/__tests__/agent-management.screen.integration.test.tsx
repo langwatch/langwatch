@@ -633,7 +633,7 @@ describe("given the agents page", () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
       const { host } = await mountScreen();
 
-      await user.click(screen.getByRole("button", { name: /new agent/i }));
+      await user.click(screen.getByRole("button", { name: /new connected agent/i }));
 
       expect(host.setQueryCalls).toEqual([{ new: "agent" }]);
     });

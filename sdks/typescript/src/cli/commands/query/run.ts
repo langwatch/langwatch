@@ -157,8 +157,12 @@ function machineBody({
   result: Pick<QueryRunResult, "params" | "diagnostics">;
 }): string {
   if (format === "json") return JSON.stringify(resultEnvelope({ rows, result }), null, 2);
-  // CSV and JSON lines hold rows only, so what the run was bound to rides on stderr.
+  // CSV and JSON lines hold rows only, so what the run was bound to and what the server said
+  // about it (a SLOW_QUERY note, say) ride on stderr.
   if (hasParams(result)) process.stderr.write(`${JSON.stringify({ params: result.params })}\n`);
+  if (result.diagnostics.length > 0) {
+    process.stderr.write(`${JSON.stringify({ diagnostics: result.diagnostics })}\n`);
+  }
 
   return renderRows({ format, columns, rows });
 }
@@ -258,7 +262,11 @@ async function walkKeyset({
       ...reach,
     });
     pages += 1;
-    if (page.rows.length === 0) break;
+    if (page.rows.length === 0) {
+      // An empty page is still a run: its notes (a slow scan past the last row, say) count.
+      onPage(page, []);
+      break;
+    }
     if (pages === 1) requireCursorColumns(page.columns);
 
     // `--limit` is a budget for the whole walk, not for each page: slicing to
@@ -297,6 +305,8 @@ async function runKeysetWalk({
 }): Promise<void> {
   const spinner = createSpinner("Running statement...").start();
   const collected: QueryRow[] = [];
+  // Every page's notes, once each: a later page can be the slow one.
+  const diagnostics = new Map<string, QueryRunResult["diagnostics"][number]>();
   let first: QueryRunResult | undefined;
   try {
     const walked = await walkKeyset({
@@ -309,6 +319,9 @@ async function runKeysetWalk({
       onPage: (page, rows) => {
         first ??= page;
         collected.push(...rows);
+        for (const diagnostic of page.diagnostics) {
+          diagnostics.set(JSON.stringify(diagnostic), diagnostic);
+        }
       },
     });
     spinner.succeed(
@@ -326,7 +339,7 @@ async function runKeysetWalk({
       format: format === "table" ? "jsonl" : format,
       columns: first.columns,
       rows: collected,
-      result: first,
+      result: { params: first.params, diagnostics: [...diagnostics.values()] },
     }),
     output,
     columns: first.columns,

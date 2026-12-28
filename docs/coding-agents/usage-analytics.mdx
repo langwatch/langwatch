@@ -11,13 +11,86 @@ keywords:
   - usage api
 ---
 
-Usage rolls up everything your sessions spent. Read your own numbers at [/me](https://app.langwatch.ai/me), a project's numbers on the project page, and an organization's numbers on the governance dashboard.
+Usage rolls up everything your sessions spent. Read your own numbers at [/coding-agents](https://app.langwatch.ai/coding-agents), a project's numbers on the project page, and an organization's numbers on the governance dashboard.
 
-## Your usage at /me
+## Your usage at /coding-agents
 
 The personal page opens on this month: what you spent, how many requests you made, and the model you used most, with spend over time and a breakdown by tool underneath.
 
 The **coding-agent usage** card summarizes the last 30 days across your assistants: cost, tokens, active time, and how many sessions you ran. Sessions that reported only metrics still count, so the card is complete even for tools set up with usage-only telemetry.
+
+## Subscription accounts
+
+If your agents run on subscription logins, such as a few Claude Max accounts shared by many agents, LangWatch records which account each model call and rate limit ran on. You chart them yourself in a [dashboard](/features/dashboards) widget or [query them](/features/querying-your-data) with LangWatchQL.
+
+Claude Code sends its account id (`user.account_uuid`) and Codex sends its own (`user.account_id`), so their accounts are recorded without setup. A launcher that runs agents on several logins can name each one, and report its usage, with these attributes, on each record or once in `OTEL_RESOURCE_ATTRIBUTES`:
+
+| Attribute | Value |
+| --- | --- |
+| `langwatch.account.id` | An opaque id for the account. Never an email address. |
+| `langwatch.account.name` | A label for the account, such as `Work Max`. |
+| `langwatch.account.source` | `personal`, `pool` or `computer`. |
+| `langwatch.account.usage.percent` | The provider's usage figure, 0 to 100. |
+| `langwatch.account.usage.window` | The window it is for, such as `five_hour` or `seven_day`. |
+| `langwatch.account.usage.resets_at` | When that window resets, ISO 8601. |
+| `langwatch.account.usage.read_at` | When the figure was read, ISO 8601. |
+| `langwatch.account.limited_until` | While the account is out of usage, when it can run again, ISO 8601. |
+
+A value on the record wins over the same attribute on the resource. The percent is the figure the provider reported. Providers publish no token allowance for these plans, so LangWatch never estimates a percent from tokens.
+
+### Chart your accounts
+
+The `coding_session_events` view carries the account as `AccountId`, `AccountName`, `AccountSource`, `AccountUsagePercent`, `AccountUsageWindow`, `AccountUsageResetsAt`, `AccountUsageReadAt` and `AccountLimitedUntil`. They are set on `model_call` and `rate_limit` rows only. Other rows, and calls that named no account, have an empty `AccountId`.
+
+This widget query sums each account's tokens over the dashboard's period and keeps its newest name and usage figure:
+
+```sql
+SELECT
+  AccountId,
+  argMaxIf(AccountName, TimeUnixMs, AccountName != '') AS AccountName,
+  sumIf(InputTokens + OutputTokens + CacheReadTokens + CacheCreationTokens, EventKind = 'model_call') AS Tokens,
+  countIf(EventKind = 'rate_limit') AS RateLimits,
+  argMaxIf(AccountUsagePercent, TimeUnixMs, AccountUsagePercent IS NOT NULL) AS UsagePercent
+FROM coding_session_events
+WHERE TimeUnixMs >= {dashboard_context_period_start:DateTime}
+  AND TimeUnixMs < {dashboard_context_period_end:DateTime}
+  AND AccountId != ''
+GROUP BY AccountId
+ORDER BY AccountName
+```
+
+For a burndown per day, add `toDate(TimeUnixMs) AS Day` to the select and to `GROUP BY`. From the command line, run the same statement with `langwatch query` and `subtractDays(now(), 7)` in place of the period placeholders.
+
+## Split a session's cost by where its turns came from
+
+One session can take messages from several places, such as a few Kanban Code conversations and some Laze channels. Tools that hand the session those messages can tag each turn with custom attributes, such as `kanban.conversation` or `laze.channel`. Every event of the session, such as a model call, tool run or prompt, then carries the set of the turn it belongs to, until the next declaration.
+
+There are two ways to declare them, both with the Claude Code plugin and the `langwatch` CLI on the machine where the session runs:
+
+- **Attribute providers.** On every prompt, the plugin runs each executable in `~/.langwatch/attribute-providers/` (set `LANGWATCH_ATTRIBUTE_PROVIDERS_DIR` to use another folder). The file name is the namespace: a provider named `kanban` can only set `kanban.*` keys. It reads the hook payload, including the prompt text, on stdin, has 2 seconds, and prints a JSON object such as `{"kanban.conversation": "swift-otter"}`. The answers of all providers are merged. A prompt no provider recognises clears the set. With no providers installed, the plugin skips the step.
+- **`langwatch ingest attributes`.** For a message handed over without a new prompt, such as through a Stop hook, run `langwatch ingest attributes laze.channel=deploys laze.thread=msg_123` from inside the session. `--clear` declares an empty set, and `--session-id <id>` names another session.
+
+The hook runs a moment after the prompt was submitted, so a provider's set starts at that prompt. LangWatch keeps each declaration as an event of its own and works out which set each event carries when you query, so the prompt's own event and the turn's first model calls carry the set even when they reach LangWatch before the declaration does.
+
+The declaration must be made within 30 seconds of its prompt, by the clock of the machine running the session, and that prompt must come after the previous declaration. Otherwise it starts at the moment it was made, and the turn's earlier events keep the set before it. When it reaches LangWatch does not matter.
+
+Each declaration replaces the set before it. Keys are `<namespace>.<name>` in lowercase, up to 64 characters and 16 keys, and cannot use the `langwatch`, `session`, `vcs`, `gen_ai`, `user`, `claude_code`, `codex`, `otel`, `service`, `telemetry`, `event` or `prompt` namespaces. Values are strings of up to 200 characters. Values that look like keys or tokens are dropped.
+
+The `coding_session_events` view carries them in the `Attributes` map. This widget query splits one session's cost by conversation and channel:
+
+```sql
+SELECT
+  multiIf(
+    Attributes['kanban.conversation'] != '', concat('kanban: ', Attributes['kanban.conversation']),
+    Attributes['laze.channel'] != '', concat('laze: ', Attributes['laze.channel']),
+    'other'
+  ) AS Source,
+  round(sumIf(CostUsd, EventKind = 'model_call'), 4) AS Cost
+FROM coding_session_events
+WHERE SessionId = '<session id>'
+GROUP BY Source
+ORDER BY Cost DESC
+```
 
 ## Query it from the command line
 
@@ -42,6 +115,6 @@ See the [coding agents API reference](/api-reference/coding-agents/overview).
 
 ## For admins
 
-The governance dashboard at `/governance` shows the organization: spend over the last 30 days with a group-by toggle (team, department, user, source), top teams and users, and per-department attribution that includes personal AI use. See [Governance dashboard](/ai-governance/governance-dashboard).
+The Teams page at `/governance/teams` lists every team's spend and requests over the last 30 days. **Governance > People** at `/governance/people` ranks each person by spend, and a person's row opens their page, personal AI use included. To count spend by cost center, assign people, teams and projects to departments on [People](/ai-governance/people).
 
 **Also check:** [Sessions](/coding-agents/sessions) for the per-session detail behind these rollups, and [Compare provider costs](/coding-agents/compare-provider-costs) to price your real usage mix against other providers.

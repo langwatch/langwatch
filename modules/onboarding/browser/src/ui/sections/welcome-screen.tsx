@@ -4,15 +4,17 @@ import { Box, HStack, VStack } from "@langwatch/design-system/primitives";
 import { guidedPathLanding } from "@langwatch/onboarding-contract";
 import { AnimatePresence, motion } from "motion/react";
 import type React from "react";
-import { type ComponentProps, useEffect, useMemo, useRef, useState } from "react";
+import { type ComponentProps, useEffect, useRef, useState } from "react";
 
 import { api } from "../../behavior/onboarding-api.ts";
 import { registerOnboardingExperiment } from "../../behavior/onboarding-experiment-registration.ts";
+import { recordSignUpCompleted } from "../../behavior/sign-up-completed.ts";
 import {
   type OnboardingAnalyticsSurface,
   type OnboardingFormData,
   OnboardingScreenIndex,
 } from "../../behavior/types.ts";
+import { useNewOrganizationRequest } from "../../behavior/use-new-organization-request.ts";
 import { useOnboardingFlow } from "../../behavior/use-onboarding-flow.ts";
 import { useOrganizationTeamProject } from "../../behavior/use-organization-team-project.ts";
 import { useRequiredSession } from "../../behavior/use-required-session.ts";
@@ -194,7 +196,7 @@ function initializedLandingPath({
   // track landings: finish what the user actually came to do.
   if (returnTo) return returnTo;
   // Land via "/" so the home resolver applies the org-intent rule
-  // (including the kill-switch fallback) instead of hardcoding /me.
+  // (including the kill-switch fallback) instead of hardcoding /coding-agents.
   if (isGovernanceTrack) return "/";
   // LLMOps signups always get a project; the null case is the
   // governance track, which returned above.
@@ -224,6 +226,26 @@ const SCREEN_SLIDE_VARIANTS = {
   }),
 };
 
+/**
+ * A guided organization whose takeover is unfinished resumes from the durable state instead of
+ * being sent into the product. A member asking for a new organization resumes only the one this
+ * page created, never one they already had.
+ */
+function resolveWelcomeResume({
+  organizations,
+  wantsNewOrganization,
+  createdOrganizationId,
+}: {
+  organizations: Parameters<typeof resolveGuidedResume>[0]["organizations"];
+  wantsNewOrganization: boolean;
+  createdOrganizationId: string | undefined;
+}) {
+  if (!wantsNewOrganization) return resolveGuidedResume({ organizations });
+  return resolveGuidedResume({
+    organizations: organizations?.filter((org) => org.id === createdOrganizationId),
+  });
+}
+
 function splitGuidedResume(resume: ReturnType<typeof resolveGuidedResume>) {
   if (resume?.phase !== "landing") return { takeover: resume, landing: null };
   return {
@@ -240,6 +262,11 @@ function isLastWelcomeScreen({
   visibleCount: number;
 }): boolean {
   return currentVisibleIndex >= 0 && currentVisibleIndex === visibleCount - 1;
+}
+
+/** A first organization only once the list has loaded empty: a failed read is not a sign-up. */
+function isFirstOrganizationOf(organizations: readonly unknown[] | undefined): boolean {
+  return organizations !== undefined && organizations.length === 0;
 }
 
 export const WelcomeScreen: React.FC = () => {
@@ -271,18 +298,32 @@ export const WelcomeScreen: React.FC = () => {
   const initializeOrganization = api.onboarding.initializeOrganization.useMutation();
 
   const guided = flow.variant === "guided";
+  const isFirstOrganization = isFirstOrganizationOf(organizations);
   const { created, leavingCard, isCreating, createGuidedOrganization } =
-    useGuidedOrganizationCreate({ getFormData, navigation, fadeMs: TAKEOVER_FADE_MS });
-
-  // A guided organization whose takeover is unfinished resumes from the durable state instead of
-  // being sent into the product; with the provider recorded, the resume is the landing.
-  const resume = useMemo(() => resolveGuidedResume({ organizations }), [organizations]);
-  const { takeover, landing } = splitGuidedResume(resume);
+    useGuidedOrganizationCreate({
+      getFormData,
+      navigation,
+      fadeMs: TAKEOVER_FADE_MS,
+      isFirstOrganization,
+    });
 
   // Same-origin continuation (e.g. the CLI device-approval page sends a
   // fresh signup here with return_to=/cli/auth?user_code=… so the approval
   // survives onboarding). Only relative in-app paths are honored.
   const returnTo = getSafeReturnToPath(router.query.return_to);
+  const {
+    wantsNewOrganization,
+    asksForNewOrganizationForm,
+    createdOrganizationId,
+    landAfterCreate,
+  } = useNewOrganizationRequest({ created });
+
+  const resume = resolveWelcomeResume({
+    organizations,
+    wantsNewOrganization,
+    createdOrganizationId,
+  });
+  const { takeover, landing } = splitGuidedResume(resume);
 
   useEffect(() => {
     // Nothing is decided while the org data loads, nor for the organization this page just
@@ -294,6 +335,7 @@ export const WelcomeScreen: React.FC = () => {
       : resolveWelcomeRedirect({
           organizations,
           currentProjectSlug: project?.slug ?? null,
+          wantsNewOrganization: asksForNewOrganizationForm,
         });
 
     if (decision.kind === "onboard") {
@@ -313,6 +355,7 @@ export const WelcomeScreen: React.FC = () => {
     takeover,
     landing,
     router,
+    asksForNewOrganizationForm,
   ]);
 
   function handleFinalizeSubmit() {
@@ -332,17 +375,17 @@ export const WelcomeScreen: React.FC = () => {
       {
         onSuccess: (response) => {
           registerOnboardingExperiment({ analytics, variant: onboardingVariant });
+          recordSignUpCompleted({ analytics, isFirstOrganization });
           // `trackEventOnce("organization_initialized")` did not travel: product
           // analytics is the application's, and a port method the host could only
           // answer with nothing is worse than its absence.
 
-          host.hardRedirect(
-            initializedLandingPath({
-              returnTo,
-              isGovernanceTrack,
-              projectSlug: response.projectSlug,
-            }),
-          );
+          const landing = initializedLandingPath({
+            returnTo,
+            isGovernanceTrack,
+            projectSlug: response.projectSlug,
+          });
+          landAfterCreate({ landing, organizationId: response.organizationId });
         },
         // Through the registry, not a hardcoded sentence. This threw the error away and told
         // everyone to "try again or contact support" — advice that cannot resolve a plan limit,

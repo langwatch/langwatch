@@ -23,7 +23,7 @@ import { create, type StateCreator, type StoreApi } from "zustand";
 
 import {
   withoutMappingsToMissingColumns,
-  withRenamedColumnMappings,
+  withRenamedColumnsMappings,
 } from "../../model/experiments-v3/stale-column-mappings.ts";
 import {
   createInitialState,
@@ -40,6 +40,7 @@ import {
   withoutInlineColumn,
   withoutPendingChange,
   withoutSelectedRows,
+  withEditedDatasetColumns,
   withSavedRecordEdit,
 } from "../../model/experiments-v3/workbench-dataset-edits.ts";
 import { loadedWorkbenchState } from "../../model/experiments-v3/workbench-loaded-state.ts";
@@ -302,6 +303,7 @@ type DatasetCellsActions = Pick<
   | "removeColumn"
   | "renameColumn"
   | "removeMappingsToMissingColumns"
+  | "applyDatasetColumnsEdit"
   | "updateColumnType"
   | "getRowCount"
   | "getCellValue"
@@ -363,13 +365,21 @@ const datasetCellsSlice = (set: StoreSet, get: StoreGet): DatasetCellsActions =>
       if (from === undefined || from === newName) return edited;
       return {
         ...edited,
-        ...withRenamedColumnMappings({ wiring: state, datasetId, from, to: newName }),
+        ...withRenamedColumnsMappings({
+          wiring: state,
+          datasetId,
+          renames: new Map([[from, newName]]),
+        }),
       };
     });
   },
 
   removeMappingsToMissingColumns: ({ datasetId, targetId }) => {
     set((state) => withoutStaleMappings({ state, datasetId, targetId }));
+  },
+
+  applyDatasetColumnsEdit: ({ datasetId, edited }) => {
+    set((state) => withEditedDatasetColumns({ state, datasetId, edited }));
   },
 
   updateColumnType: (datasetId, columnId, type) => {
@@ -920,6 +930,7 @@ const resetSlice = (set: StoreSet): ResetActions => ({
       experimentSlug: undefined,
       workbenchVersion: undefined,
       staleWorkbench: undefined,
+      runsStartedHere: undefined,
     });
   },
 
@@ -1009,6 +1020,36 @@ export const useEvaluationsV3Store = create<EvaluationsV3Store>()(
     },
   }),
 );
+
+/**
+ * Browser-only selection helpers for the results view. They stay out of the contract's store
+ * type, which is shared with other hosts.
+ */
+export const selectOnlyRows = ({ rowIndices }: { rowIndices: number[] }): void => {
+  useEvaluationsV3Store.setState((state) => ({
+    ui: { ...state.ui, selectedRows: new Set(rowIndices) },
+  }));
+};
+
+/** Drops selected rows and the focused cell that are not among the rows now shown. */
+export const keepOnlyShownRows = ({ shownRows }: { shownRows: number[] }): void => {
+  const shown = new Set(shownRows);
+  const { ui } = useEvaluationsV3Store.getState();
+  const selectedRows = new Set([...ui.selectedRows].filter((row) => shown.has(row)));
+  const selectedCellHidden = ui.selectedCell !== undefined && !shown.has(ui.selectedCell.row);
+  const editingCellHidden = ui.editingCell !== undefined && !shown.has(ui.editingCell.row);
+  if (selectedRows.size === ui.selectedRows.size && !selectedCellHidden && !editingCellHidden) {
+    return;
+  }
+  useEvaluationsV3Store.setState((state) => ({
+    ui: {
+      ...state.ui,
+      selectedRows,
+      selectedCell: selectedCellHidden ? undefined : state.ui.selectedCell,
+      editingCell: editingCellHidden ? undefined : state.ui.editingCell,
+    },
+  }));
+};
 
 // ============================================================================
 // Temporal Store Hook

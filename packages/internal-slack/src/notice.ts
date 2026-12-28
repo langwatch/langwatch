@@ -1,5 +1,12 @@
 import { Temporal } from "@langwatch/time";
-import type { Button, CardBlock, KnownBlock, MrkdwnElement } from "@slack/types";
+import type {
+  Button,
+  CardBlock,
+  KnownBlock,
+  MessageAttachment,
+  MrkdwnElement,
+  PlainTextElement,
+} from "@slack/types";
 import { z } from "zod";
 
 /** The one status emoji a notice's header opens with. */
@@ -15,6 +22,15 @@ export const NOTICE_TONES = {
 } as const;
 
 export type NoticeTone = keyof typeof NOTICE_TONES;
+
+/** The bar a coloured notice is posted with beside its blocks: Slack's green, amber and red. */
+export const NOTICE_COLOURS = {
+  green: "#2EB67D",
+  amber: "#ECB22E",
+  red: "#E01E5A",
+} as const;
+
+export type NoticeColour = keyof typeof NOTICE_COLOURS;
 
 /** Text that is already Slack mrkdwn, with the words a notification shows instead. */
 export type Mrkdwn = Readonly<{ mrkdwn: string; plain: string }>;
@@ -34,6 +50,9 @@ export type NoticeLayout = Readonly<{
   fields: readonly NoticeField[];
   note?: string;
   actions?: readonly NoticeAction[];
+  colour?: NoticeColour;
+  /** Shows summary, fields and note as typed: what a customer wrote never formats or links. */
+  isPlain?: boolean;
 }>;
 
 /** The compact card look: a title, a subtitle, a body and up to three buttons. */
@@ -46,6 +65,17 @@ export type CardLayout = Readonly<{
   actions?: readonly NoticeAction[];
 }>;
 
+/** Two short lines and buttons beside a coloured bar: the sign-up card's look (ADR-228). */
+export type LinesLayout = Readonly<{
+  kind: "lines";
+  emoji: string;
+  lead: string;
+  subject: NoticeText;
+  chips: readonly NoticeText[];
+  actions?: readonly NoticeAction[];
+  colour: NoticeColour;
+}>;
+
 export const noticeOriginSchema = z.object({
   environment: z.string().min(1).describe("The host that sent it, such as app.langwatch.ai"),
   sentAt: z.number().int().describe("When it was sent, in epoch milliseconds"),
@@ -53,8 +83,28 @@ export const noticeOriginSchema = z.object({
 
 export type NoticeOrigin = z.infer<typeof noticeOriginSchema>;
 
-/** The body an incoming webhook posts: blocks, and the words a notification shows. */
-export type SlackNoticeMessage = Readonly<{ text: string; blocks: KnownBlock[] }>;
+/** A notice: its blocks, the words a notification shows, and the bar's colour when it has one. */
+export type SlackNoticeMessage = Readonly<{
+  text: string;
+  blocks: KnownBlock[];
+  colour?: (typeof NOTICE_COLOURS)[NoticeColour];
+}>;
+
+/** What an incoming webhook posts: a coloured notice goes as one attachment, the bar beside it. */
+export type SlackWebhookBody = Readonly<{
+  text: string;
+  blocks?: KnownBlock[];
+  attachments?: MessageAttachment[];
+}>;
+
+/** A coloured notice has no top-level text: Slack prints it above the bar (ADR-228 decision 7). */
+export function toWebhookBody(message: SlackNoticeMessage): SlackWebhookBody {
+  if (message.colour === undefined) return { text: message.text, blocks: message.blocks };
+  return {
+    text: "",
+    attachments: [{ color: message.colour, blocks: message.blocks, fallback: message.text }],
+  };
+}
 
 export type NoticeFixture = Readonly<{ name: string; props: unknown }>;
 
@@ -127,14 +177,37 @@ const mrkdwnElement = (text: string): MrkdwnElement => ({
   text: clip({ text, limit: TEXT_LIMIT }),
 });
 
-function fieldSections(fields: readonly NoticeField[]): KnownBlock[] {
+const textElement = ({
+  text,
+  isPlain,
+}: {
+  text: NoticeText;
+  isPlain: boolean;
+}): MrkdwnElement | PlainTextElement =>
+  isPlain
+    ? {
+        type: "plain_text",
+        text: clip({ text: toPlain(text), limit: TEXT_LIMIT }),
+        emoji: false,
+      }
+    : mrkdwnElement(toMrkdwn(text));
+
+function fieldSections({
+  fields,
+  isPlain,
+}: {
+  fields: readonly NoticeField[];
+  isPlain: boolean;
+}): KnownBlock[] {
   const sections: KnownBlock[] = [];
   for (let start = 0; start < fields.length; start += FIELDS_PER_SECTION) {
     sections.push({
       type: "section",
       fields: fields
         .slice(start, start + FIELDS_PER_SECTION)
-        .map((field) => mrkdwnElement(`*${escapeMrkdwn(field.label)}*\n${toMrkdwn(field.value)}`)),
+        .map((field) =>
+          textElement({ text: [bold(field.label), "\n", ...parts(field.value)], isPlain }),
+        ),
     });
   }
   return sections;
@@ -164,7 +237,7 @@ const footerBlock = (origin: NoticeOrigin): KnownBlock => ({
 });
 
 /** Clips before escaping, so a cut never splits an entity; a mrkdwn part that won't fit drops. */
-function clipMrkdwn({ text, limit }: { text: NoticeText; limit: number }): string {
+export function clipMrkdwn({ text, limit }: { text: NoticeText; limit: number }): string {
   const whole = toMrkdwn(text);
   if (whole.length <= limit) return whole;
   let out = "";
@@ -226,6 +299,33 @@ function composeCard({
   };
 }
 
+function composeLines({
+  noticeId,
+  layout,
+}: {
+  noticeId: string;
+  layout: LinesLayout;
+}): SlackNoticeMessage {
+  const first = [`${layout.emoji} `, bold(layout.lead), " · ", ...parts(layout.subject)];
+  const second = layout.chips.flatMap((chip, index) =>
+    index === 0 ? parts(chip) : [" · ", ...parts(chip)],
+  );
+  const blocks: KnownBlock[] = [{ type: "section", text: mrkdwnElement(toMrkdwn(first)) }];
+  if (second.length > 0) {
+    blocks.push({ type: "context", elements: [mrkdwnElement(toMrkdwn(second))] });
+  }
+  const actions = layout.actions ?? [];
+  if (actions.length > 0) {
+    blocks.push({ type: "actions", elements: actionButtons({ noticeId, actions }) });
+  }
+  const plain = [toPlain(first), toPlain(second)].filter(Boolean).join(" · ");
+  return {
+    text: escapeMrkdwn(clip({ text: plain, limit: TEXT_LIMIT })),
+    blocks,
+    colour: NOTICE_COLOURS[layout.colour],
+  };
+}
+
 /** The one look every notice shares: header, summary, fields, note, buttons, footer. */
 export function composeMessage({
   noticeId,
@@ -233,10 +333,12 @@ export function composeMessage({
   origin,
 }: {
   noticeId: string;
-  layout: NoticeLayout | CardLayout;
+  layout: NoticeLayout | CardLayout | LinesLayout;
   origin: NoticeOrigin;
 }): SlackNoticeMessage {
+  if ("kind" in layout && layout.kind === "lines") return composeLines({ noticeId, layout });
   if ("kind" in layout) return composeCard({ noticeId, layout, origin });
+  const isPlain = layout.isPlain ?? false;
   const heading = `${NOTICE_TONES[layout.tone]} ${layout.title}`;
   const blocks: KnownBlock[] = [
     {
@@ -245,12 +347,14 @@ export function composeMessage({
     },
   ];
   if (layout.summary !== undefined) {
-    blocks.push({ type: "section", text: mrkdwnElement(toMrkdwn(layout.summary)) });
+    blocks.push({ type: "section", text: textElement({ text: layout.summary, isPlain }) });
   }
-  blocks.push(...fieldSections(layout.fields));
-  if (layout.note !== undefined && layout.note.trim() !== "") {
-    const quoted = escapeMrkdwn(layout.note.trim()).replaceAll("\n", "\n>");
-    blocks.push({ type: "section", text: mrkdwnElement(`>${quoted}`) });
+  blocks.push(...fieldSections({ fields: layout.fields, isPlain }));
+  const note = layout.note?.trim();
+  if (note) {
+    const quoted = `>${escapeMrkdwn(note).replaceAll("\n", "\n>")}`;
+    const text = isPlain ? note : { mrkdwn: quoted, plain: note };
+    blocks.push({ type: "section", text: textElement({ text, isPlain }) });
   }
   if (layout.actions !== undefined && layout.actions.length > 0) {
     blocks.push({
@@ -263,7 +367,11 @@ export function composeMessage({
   const details = layout.summary !== undefined ? [toPlain(layout.summary)] : [];
   details.push(...layout.fields.map((field) => `${field.label}: ${toPlain(field.value)}`));
   const text = [heading, ...details].join(" · ");
-  return { text: escapeMrkdwn(clip({ text, limit: TEXT_LIMIT })), blocks };
+  return {
+    text: escapeMrkdwn(clip({ text, limit: TEXT_LIMIT })),
+    blocks,
+    ...(layout.colour !== undefined ? { colour: NOTICE_COLOURS[layout.colour] } : {}),
+  };
 }
 
 /**
@@ -276,7 +384,7 @@ export const defineNotice = <Schema extends z.ZodType>(spec: {
   title: string;
   sentWhen: string;
   schema: Schema;
-  compose: (props: z.output<Schema>) => NoticeLayout | CardLayout;
+  compose: (props: z.output<Schema>) => NoticeLayout | CardLayout | LinesLayout;
   fixtures: Readonly<Record<string, z.input<Schema>>>;
 }): SlackNotice<Schema> => {
   const renderUnknown = ({ props, origin }: { props: unknown; origin: NoticeOrigin }) =>

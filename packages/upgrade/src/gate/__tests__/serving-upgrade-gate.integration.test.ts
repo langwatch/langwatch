@@ -303,7 +303,7 @@ describe.skipIf(!DB_URL)("servingUpgradeGate over a ledger", () => {
       expect(verdict).toMatchObject({
         admitted: false,
         outcome: "upgrading",
-        outstanding: [PRISMA],
+        outstanding: [GOOSE, PRISMA],
       });
       expect(runs).toBe(0);
     });
@@ -396,7 +396,8 @@ describe.skipIf(!DB_URL)("servingUpgradeGate over a ledger", () => {
       });
 
       await expect(gate.admit()).resolves.toMatchObject({ admitted: true });
-      expect(said[0]).toContain(`steps not done: ${blocking.join(", ")}`);
+      const named = blocking.toSorted().slice(0, 5).join(", ");
+      expect(said[0]).toContain(`steps not done: ${named}`);
       await gate.release();
     });
 

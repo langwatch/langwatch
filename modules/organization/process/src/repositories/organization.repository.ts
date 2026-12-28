@@ -13,7 +13,9 @@ import type {
   OrganizationUsageCount,
   PricingModel,
   SignInSecurityPolicy,
+  DocsPlaygroundPolicy,
   OrganizationCurrency,
+  PiiPriceAcceptances,
 } from "@langwatch/organization-contract";
 import type { Project } from "@langwatch/project-contract";
 import type { Instant } from "@langwatch/time";
@@ -44,8 +46,37 @@ export type PersonalWorkspaceFeatureProject = {
   personalFeatures: unknown;
 };
 
+/** One organization as an operator's search reads it, before its administrators are named. */
+export type OrganizationOperatorRow = Readonly<{
+  id: string;
+  name: string;
+  slug: string;
+  createdAt: Instant;
+  memberCount: number;
+}>;
+
+/** What an operator's read names: a search over name, slug and id, or a list of ids. */
+export type OrganizationOperatorQuery =
+  | Readonly<{ query: string; limit: number }>
+  | Readonly<{ organizationIds: readonly string[] }>;
+
 /** One organization's stored presence switch, as the presence step reads it a page at a time. */
 export type OrganizationPresenceSettingRow = Readonly<{ id: string; presenceEnabled: boolean }>;
+
+/** One membership neither disabled nor held by a deactivated user, with its row's creation time. */
+export type OrganizationActiveMemberRow = Readonly<{
+  organizationId: string;
+  userId: string;
+  joinedAt: Instant;
+}>;
+
+/** A page of organizations in id order and their active members. */
+export type OrganizationActiveMemberPage = Readonly<{
+  /** The page's last organization, where the next page starts; null past the end. */
+  lastOrganizationId: string | null;
+  organizations: number;
+  members: readonly OrganizationActiveMemberRow[];
+}>;
 
 /**
  * The stored settings row, before decryption: `tryFindSettings` is the
@@ -60,6 +91,7 @@ export type StoredOrganizationSettings = {
   presenceEnabled: boolean;
   traceSharingEnabled: boolean;
   primaryIntent: OrganizationIntent | null;
+  directorySeat: OrganizationSettings["directorySeat"];
   s3Endpoint: string | null;
   s3AccessKeyId: string | null;
   s3Bucket: string | null;
@@ -80,11 +112,21 @@ export abstract class OrganizationSettingsCipher {
 export abstract class OrganizationRepository {
   /** Organization ids ordered by id, after the cursor; no limit reads them all. */
   abstract listAllIds(input?: OrganizationIdPageInput): Promise<OrganizationIdPage>;
+  /** Customer organizations an operator searched for or named, by name; system ones left out. */
+  abstract findOperatorRows(input: OrganizationOperatorQuery): Promise<OrganizationOperatorRow[]>;
   /** Organizations' presence switches in id order after `afterId`, system ones left out. */
   abstract findPresenceSettingPage(input: {
     afterId: string | null;
     limit: number;
   }): Promise<OrganizationPresenceSettingRow[]>;
+  /**
+   * Up to `limit` organizations in id order after `afterId`, system ones included, and their
+   * members whose membership is not disabled and whose user is not deactivated.
+   */
+  abstract findActiveMemberPage(input: {
+    afterId: string | null;
+    limit: number;
+  }): Promise<OrganizationActiveMemberPage>;
   /** The usage report's counts; the caller never passes an empty organization list. */
   abstract countUsage(input: {
     organizationIds: readonly string[];
@@ -135,6 +177,16 @@ export abstract class OrganizationRepository {
     organizationId: string;
     maxSessionDurationDays: number;
   }): Promise<void>;
+  /** Whether the docs playground may connect (ADR-185); an unknown organization reads as off. */
+  abstract getDocsPlaygroundPolicy(input: {
+    organizationId: string;
+  }): Promise<DocsPlaygroundPolicy>;
+  /** Turning it off also records `changedAt` as the cut-off, in the same write. */
+  abstract saveDocsPlaygroundPolicy(input: {
+    organizationId: string;
+    docsPlaygroundSessionsEnabled: boolean;
+    changedAt: Instant;
+  }): Promise<void>;
   /** The four sign-in security columns (GAC-09, GAC-10); throws OrganizationNotFoundError. */
   abstract getSignInSecurityPolicy(input: {
     organizationId: string;
@@ -168,6 +220,32 @@ export abstract class OrganizationRepository {
     userId: string;
     at: Instant;
   }): Promise<void>;
+  /** An unknown organization reads as not accepted. */
+  abstract isPiiRedactionModelAccepted(input: { organizationId: string }): Promise<boolean>;
+  /** First write wins: the moment and admin that accepted the price are kept. */
+  abstract recordPiiRedactionModelAcceptance(input: {
+    organizationId: string;
+    userId: string;
+    at: Instant;
+  }): Promise<void>;
+  /** An unknown organization reads as accepted for nothing. */
+  abstract getPiiPriceAcceptances(input: { organizationId: string }): Promise<PiiPriceAcceptances>;
+  /**
+   * The first admin's is kept, and the acceptance for the whole organization is left alone. Over a
+   * charge staff set, which names no user, it adds the admin and keeps the date.
+   */
+  abstract recordPiiChecksPriceAcceptance(input: {
+    organizationId: string;
+    userId: string;
+    at: Instant;
+  }): Promise<void>;
+  /** The date without a user, only where none is recorded. */
+  abstract recordPiiChecksStaffCharge(input: {
+    organizationId: string;
+    at: Instant;
+  }): Promise<void>;
+  /** Clears the date only where it names no user and no admin accepted the other price either. */
+  abstract withdrawPiiChecksStaffCharge(input: { organizationId: string }): Promise<void>;
   /**
    * Records the labels of the private ClickHouse and S3 routes seen for an organization, each
    * only where none is recorded yet: safe to repeat.
@@ -208,7 +286,11 @@ export abstract class OrganizationRepository {
     at: Instant;
     error: string | null;
   }): Promise<void>;
-  /** Throws OrganizationNotFoundError. */
+  /**
+   * Writes licensing's key only while licensing's row still holds it, checked under the
+   * organization's row lock; a newer key's own fact writes that one. Throws
+   * OrganizationNotFoundError.
+   */
   abstract setLicense(input: {
     organizationId: string;
     licenseKey: string;
@@ -244,6 +326,8 @@ export abstract class OrganizationRepository {
     teamId?: string;
     limit?: number;
   }): Promise<OrganizationTeamProject[]>;
+  /** The organization of each live project with this address; slugs are unique, so one at most. */
+  abstract findLiveProjectOrganizationIds(input: { slug: string }): Promise<string[]>;
   /** Audits the owner's feature switch; project stores the switches on organization's fact. */
   abstract appendPersonalWorkspaceFeaturesAudit(input: {
     projectId: string;

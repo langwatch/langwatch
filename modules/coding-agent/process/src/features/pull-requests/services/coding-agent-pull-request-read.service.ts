@@ -45,8 +45,11 @@ import {
   sessionListKey,
 } from "./coding-agent-session-list-pull-request.service.ts";
 
-export const SESSIONS_LIST_WINDOW_MS = 90 * 24 * 60 * 60 * 1000;
-export const SESSIONS_LIST_LIMIT = 200;
+/**
+ * How many sessions one list read answers, the most recently active first. A person running
+ * agents all day starts close to two hundred sessions a week, so the page reaches back weeks.
+ */
+export const SESSIONS_LIST_LIMIT = 500;
 const DETAIL_SESSIONS_LIMIT = 50;
 
 /** Private owner of GitHub-enriched coding-agent session and pull-request reads. */
@@ -96,14 +99,17 @@ export class CodingAgentPullRequestReadService {
 
   async listForProject(input: {
     projectId: string;
+    usageWindow?: { fromMs: number; toMs: number };
     authorization: Authorization;
   }): Promise<CodingAgentSessionListRow[]> {
-    const toMs = this.dependencies.clock.nowMs();
+    // No window is all time: every session still retained, however long ago it started.
+    const listed = input.usageWindow ?? { fromMs: 0, toMs: this.dependencies.clock.nowMs() };
     const rows = await this.dependencies.sessionReads.listRecentFenced({
       authorization: input.authorization,
-      fromMs: toMs - SESSIONS_LIST_WINDOW_MS,
-      toMs,
+      fromMs: listed.fromMs,
+      toMs: listed.toMs,
       limit: SESSIONS_LIST_LIMIT,
+      ...(input.usageWindow === undefined ? {} : { usageWindow: input.usageWindow }),
     });
     const [pullRequests, projectNames] = await Promise.all([
       this.dependencies.sessionListPullRequests.findForProject({

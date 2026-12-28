@@ -62,6 +62,8 @@ async function setServiceAudited({ enabled }: { enabled: boolean }) {
       getDecision: async () => ({ permitted: true, organizationRole: "ADMIN" }),
       checkScopeLineage: async () => ({ kind: "consistent" }),
       assertSecondFactor: async () => undefined,
+      assertEmailConfirmed: async () => undefined,
+      assertReviewSettled: async () => undefined,
     }),
     audit: { record },
   });

@@ -2,6 +2,9 @@ package app
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
 
 	"go.uber.org/zap"
 
@@ -23,10 +26,11 @@ func WithHostedServices(h HostedServices) Option {
 }
 
 // HostedCall is what a caller asks of a hosted service: the operation and the
-// body it sent, as it sent it.
+// body it sent, as it sent it, and the Idempotency-Key header it carried.
 type HostedCall struct {
-	Operation domain.HostedServiceOperation
-	Body      []byte
+	Operation      domain.HostedServiceOperation
+	Body           []byte
+	IdempotencyKey string
 }
 
 // CallHostedService serves one hosted-service call for an authenticated caller.
@@ -42,17 +46,89 @@ func (a *App) CallHostedService(ctx context.Context, bundle *domain.Bundle, call
 			"message": "hosted services are not available on this gateway",
 		})
 	}
-	if call.Operation == domain.HostedInstantEvalsClassify {
+	if call.Operation.LangWatchModels() {
+		if err := refuseHostedModelsCall(ctx, bundle, call); err != nil {
+			return domain.HostedServiceResponse{}, err
+		}
+		if err := a.refuseOverModelsOrgLimit(ctx, bundle); err != nil {
+			return domain.HostedServiceResponse{}, err
+		}
+	}
+	if call.Operation == domain.HostedInstantEvalsClassify || call.Operation.LangWatchModels() {
 		if err := a.refuseOverBudget(ctx, bundle); err != nil {
 			return domain.HostedServiceResponse{}, err
 		}
 	}
-	return a.hosted.CallHostedService(ctx, domain.HostedServiceRequest{
+	answer, err := a.hosted.CallHostedService(ctx, domain.HostedServiceRequest{
 		Operation:      call.Operation,
 		VirtualKeyID:   bundle.VirtualKeyID,
 		OrganizationID: bundle.OrganizationID,
-		ProjectID:      bundle.ProjectID,
+		ProjectID:      hostedProjectID(bundle, call.Operation),
 		Body:           call.Body,
+	})
+	if err != nil {
+		return answer, err
+	}
+	if refusal := creditsRefusal(ctx, call.Operation, answer); refusal != nil {
+		return domain.HostedServiceResponse{}, refusal
+	}
+	return answer, nil
+}
+
+// hostedProjectID is the project a hosted call is charged to. A virtual key's
+// LangWatch models call takes the trace project from the same config that
+// served it the models, never the sign-in token's, which may predate a move
+// (ADR-270 decision 6).
+func hostedProjectID(bundle *domain.Bundle, op domain.HostedServiceOperation) string {
+	if op.LangWatchModels() && !bundle.LangWatchModelsOnly {
+		return bundle.Config.TraceProjectID
+	}
+	return bundle.ProjectID
+}
+
+// creditsTips names the way out of each credits refusal, by code.
+var creditsTips = map[herr.Code][]string{
+	domain.ErrCreditsRequired: {
+		"Buy prepaid credits on Plan & billing",
+		"A usage-billed (Growth) organization is billed monthly instead",
+	},
+	domain.ErrCreditsExhausted: {
+		"Buy more prepaid credits on Plan & billing",
+		"A usage-billed (Growth) organization goes on to its monthly bill at $0",
+	},
+}
+
+// creditsRefusal turns the models door's refusal for want of prepaid credits
+// into the gateway's own credits_required or credits_exhausted, so the caller
+// reads the same envelope a budget refusal has, with the way to buy (ADR-252).
+// The door's message is kept; every other answer is relayed as it came.
+func creditsRefusal(ctx context.Context, op domain.HostedServiceOperation, answer domain.HostedServiceResponse) error {
+	if !op.LangWatchModels() || answer.StatusCode != http.StatusPaymentRequired {
+		return nil
+	}
+	var envelope struct {
+		Error struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	// A body that does not decode names no code, so it is relayed as it came.
+	_ = json.Unmarshal(answer.Body, &envelope)
+	var code herr.Code
+	switch envelope.Error.Code {
+	case domain.ErrCreditsRequired.String():
+		code = domain.ErrCreditsRequired
+	case domain.ErrCreditsExhausted.String():
+		code = domain.ErrCreditsExhausted
+	default:
+		return nil
+	}
+	tips := creditsTips[code]
+	return herr.New(ctx, code, herr.M{
+		"message":  envelope.Error.Message,
+		"tips":     tips,
+		"docs_url": "https://docs.langwatch.ai/pricing",
+		"fault":    "customer",
 	})
 }
 
@@ -77,4 +153,30 @@ func (a *App) refuseOverBudget(ctx context.Context, bundle *domain.Bundle) error
 		blocked = *decision.BlockedBy
 	}
 	return pipeline.BudgetBreachError(ctx, blocked)
+}
+
+// WithModelsOrgLimit caps each organization's LangWatch models calls at rpm
+// requests per minute on this replica; 0 turns the cap off.
+// Spec: specs/ai-gateway/models-safety-rate-limit.feature.
+func WithModelsOrgLimit(limiter RateLimiter, rpm int) Option {
+	return func(app *App) {
+		app.modelsOrgLimiter = limiter
+		app.modelsOrgLimits = domain.RateLimits{RPM: rpm}
+	}
+}
+
+// refuseOverModelsOrgLimit answers 429 rate_limited once the caller's
+// organization is over the LangWatch models safety limit.
+func (a *App) refuseOverModelsOrgLimit(ctx context.Context, bundle *domain.Bundle) error {
+	if a.modelsOrgLimiter == nil {
+		return nil
+	}
+	if a.modelsOrgLimiter.Allow(ctx, bundle.OrganizationID, a.modelsOrgLimits) != nil {
+		return herr.New(ctx, domain.ErrRateLimited, herr.M{
+			"message": fmt.Sprintf("your organization is over its LangWatch models limit of %d requests per minute; "+
+				"retry after a short wait", a.modelsOrgLimits.RPM),
+			"fault": "customer",
+		}).WithRetryable(true)
+	}
+	return nil
 }

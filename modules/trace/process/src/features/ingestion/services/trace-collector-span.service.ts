@@ -6,7 +6,7 @@ import type {
   Span,
   SpanTypes,
 } from "@langwatch/trace-contract";
-import { ESpanKind } from "@opentelemetry/otlp-transformer-next/build/esm/trace/internal-types.js";
+import { ESpanKind } from "@opentelemetry/otlp-transformer";
 
 function spanTypeToESpanKind(type: SpanTypes): ESpanKind {
   switch (type) {
@@ -166,10 +166,13 @@ function buildResource({
   reservedTraceMetadata,
   customMetadata,
   expectedOutput,
+  origin,
 }: {
   reservedTraceMetadata: ReservedTraceMetadata;
   customMetadata: CustomMetadata;
   expectedOutput?: string | null;
+  /** The body's origin, on the resource as the OTLP door's ingest-key stamp puts it. */
+  origin?: string | undefined;
 }): OtlpResource | null {
   const attrs: OtlpKeyValue[] = reservedMetadataAttributes(reservedTraceMetadata);
 
@@ -183,6 +186,10 @@ function buildResource({
 
   if (expectedOutput) {
     attrs.push(findStringAttribute("langwatch.expected_output", expectedOutput));
+  }
+
+  if (origin) {
+    attrs.push(findStringAttribute("langwatch.origin", origin));
   }
 
   return attrs.length > 0 ? { attributes: attrs } : null;

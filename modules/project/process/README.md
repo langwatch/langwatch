@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`ProjectApi`)
 
-Peers call these through the token, declared at `../contract/src/project.api.ts:96`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/project.api.ts:105`; nothing else in this package is public.
 
 #### `listPaths`
 
@@ -40,6 +40,22 @@ assignProjectDepartment(input: { organizationId: string; projectId: string; depa
 
 ```typescript
 findOrganizationId(projectId: string): Promise<string | undefined>;
+```
+
+#### `findOrganizationIds`
+
+Each of `projectIds` that exists, archived included, with its organisation.
+
+```typescript
+findOrganizationIds(input: { projectIds: readonly string[] }): Promise<ProjectOrganizationRef[]>;
+```
+
+#### `mayRunScheduledWork`
+
+Whether scheduled work may run for the project now, asked as it fires: false while nobody in its organisation stands (ADR-209, ADR-210) and for an unknown project. Throws when unreadable.
+
+```typescript
+mayRunScheduledWork(input: { projectId: string }): Promise<boolean>;
 ```
 
 #### `isPresenceEnabled`
@@ -95,7 +111,7 @@ findWithTeam(id: string): Promise<ProjectWithTeam | null>;
 #### `listByOrganization`
 
 ```typescript
-listByOrganization(input: { organizationId: string; page: number; limit: number; projectIds?: string[]; /** The organization's hidden governance project is left out unless this is true. */ includeGovernance?: boolean; /** Kinds left out as well, e.g. `projectKindsHiddenFrom(role)` for a non-admin caller. */ hiddenKinds?: ProjectKind[]; }): Promise<PaginatedProjects>;
+listByOrganization(input: { organizationId: string; page: number; limit: number; projectIds?: string[]; /** The organization's hidden governance project is left out unless this is true. */ includeGovernance?: boolean; /** Kinds left out as well, e.g. `projectKindsHiddenFrom(role)` for a non-admin caller. */ hiddenKinds?: ProjectKind[]; /** Leaves out personal workspaces of anyone but this user; absent lists them all. */ personalWorkspacesOf?: string; }): Promise<PaginatedProjects>;
 ```
 
 #### `listByTeam`
@@ -182,6 +198,14 @@ The live project a legacy `apiKey` column names, or nothing.
 
 ```typescript
 findIdByLegacyApiKey(input: Readonly<{ token: string }>): Promise<string | null>;
+```
+
+#### `revokeLegacyApiKeysForSuspension`
+
+Rotates each live legacy key of these projects to a value no door resolves, and answers the keys it retired (ADR-209). Already revoked and governance projects are skipped; idempotent.
+
+```typescript
+revokeLegacyApiKeysForSuspension(input: RevokeLegacyApiKeysForSuspensionInput): Promise<LegacyApiKeysRetired>;
 ```
 
 #### `markLegacyApiKeyUsed`
@@ -356,6 +380,14 @@ Every project with its LangWatchQL key, paged like `listAllIds`, for the key-map
 listLwqlKeys(input?: ProjectIdPageInput): Promise<ProjectLwqlKeyPage>;
 ```
 
+#### `findLwqlKeysByOrganization`
+
+An organisation's live (unarchived) projects with their LangWatchQL key, governance project included, ordered by id and read by keyset (`afterId`), never by offset. A short page is the last.
+
+```typescript
+findLwqlKeysByOrganization(input: ProjectLwqlKeysByOrganizationInput): Promise<ProjectLwqlKey[]>;
+```
+
 #### `findAggregate`
 
 ADR-177: the aggregate with this id, or nothing when no aggregate project has it.
@@ -410,7 +442,7 @@ findCandidateMembers(input: { organizationId: string }): Promise<AggregateMember
 
 |             |                                          |
 | ----------- | ---------------------------------------- |
-| Declared at | `src/transport/project.rest.ts:109`      |
+| Declared at | `src/transport/project.rest.ts:112`      |
 | Base URL    | `/api/projects`, twin `/api/v1/projects` |
 | Addressing  | dated                                    |
 | Credential  | organization                             |
@@ -420,12 +452,12 @@ findCandidateMembers(input: { organizationId: string }): Promise<AggregateMember
 
 Get a project
 
-Permission `project:view`. Declared at `src/transport/project.rest.ts:115`.
+Permission `project:view`. Declared at `src/transport/project.rest.ts:118`.
 
 Answers at `/api/projects/:id`, `/api/v1/projects/:id`; also, undocumented, `/api/projects/2026-08-07/:id`, `/api/v1/projects/2026-08-07/:id`, `/api/projects/latest/:id`, `/api/v1/projects/latest/:id`.
 
 ```typescript
-// Params: projectRestParamsSchema, ../contract/src/project.ts:395
+// Params: projectRestParamsSchema, ../contract/src/project.ts:419
 interface Params {
   id: string;
 }
@@ -447,13 +479,13 @@ interface Response {
 
 Update a project
 
-Permission `project:update`. Declared at `src/transport/project.rest.ts:139`.
+Permission `project:update`. Declared at `src/transport/project.rest.ts:142`.
 
 Answers at `/api/projects/:id`, `/api/v1/projects/:id`; also, undocumented, `/api/projects/2026-08-07/:id`, `/api/v1/projects/2026-08-07/:id`, `/api/projects/latest/:id`, `/api/v1/projects/latest/:id`.
 
 ```typescript
-type Params = z.infer<typeof projectRestParamsSchema>; // ../contract/src/project.ts:395
-// Body: projectRestUpdateSchema, ../contract/src/project.ts:391
+type Params = z.infer<typeof projectRestParamsSchema>; // ../contract/src/project.ts:419
+// Body: projectRestUpdateSchema, ../contract/src/project.ts:415
 interface Body {
   name?: string;
   language?: string;
@@ -468,12 +500,12 @@ type Response = z.infer<typeof projectRestDetailSchema>; // ../contract/src/proj
 
 Archive a project
 
-Permission `project:delete`. Declared at `src/transport/project.rest.ts:168`.
+Permission `project:delete`. Declared at `src/transport/project.rest.ts:171`.
 
 Answers at `/api/projects/:id`, `/api/v1/projects/:id`; also, undocumented, `/api/projects/2026-08-07/:id`, `/api/v1/projects/2026-08-07/:id`, `/api/projects/latest/:id`, `/api/v1/projects/latest/:id`.
 
 ```typescript
-type Params = z.infer<typeof projectRestParamsSchema>; // ../contract/src/project.ts:395
+type Params = z.infer<typeof projectRestParamsSchema>; // ../contract/src/project.ts:419
 // Response: projectRestArchivedSchema, ../contract/src/project.responses.ts:127
 interface Response {
   id: string;
@@ -486,12 +518,12 @@ interface Response {
 
 Get the project API key
 
-Authenticated: the base key is never handed to an API token, so there is no permission that would grant this and the refusal is the answer for every authenticated caller. Declared at `src/transport/project.rest.ts:194`.
+Authenticated: the base key is never handed to an API token, so there is no permission that would grant this and the refusal is the answer for every authenticated caller. Declared at `src/transport/project.rest.ts:197`.
 
 Answers at `/api/projects/:id/api-key`, `/api/v1/projects/:id/api-key`; also, undocumented, `/api/projects/2026-08-07/:id/api-key`, `/api/v1/projects/2026-08-07/:id/api-key`, `/api/projects/latest/:id/api-key`, `/api/v1/projects/latest/:id/api-key`.
 
 ```typescript
-type Params = z.infer<typeof projectRestParamsSchema>; // ../contract/src/project.ts:395
+type Params = z.infer<typeof projectRestParamsSchema>; // ../contract/src/project.ts:419
 // Response: projectApiKeyRotationSchema, ../contract/src/project.responses.ts:56
 interface Response {
   apiKey: string;
@@ -502,13 +534,13 @@ interface Response {
 
 Regenerate the project API key
 
-Authenticated: the base key is never handed to an API token, so there is no permission that would grant this and the refusal is the answer for every authenticated caller. Declared at `src/transport/project.rest.ts:213`.
+Authenticated: the base key is never handed to an API token, so there is no permission that would grant this and the refusal is the answer for every authenticated caller. Declared at `src/transport/project.rest.ts:216`.
 
 Answers at `/api/projects/:id/regenerate-api-key`, `/api/v1/projects/:id/regenerate-api-key`; also, undocumented, `/api/projects/2026-08-07/:id/regenerate-api-key`, `/api/v1/projects/2026-08-07/:id/regenerate-api-key`, `/api/projects/latest/:id/regenerate-api-key`, `/api/v1/projects/latest/:id/regenerate-api-key`.
 
 ```typescript
-type Params = z.infer<typeof projectRestParamsSchema>; // ../contract/src/project.ts:395
-// Body: projectRestRegenerateApiKeyInputSchema, ../contract/src/project.ts:403
+type Params = z.infer<typeof projectRestParamsSchema>; // ../contract/src/project.ts:419
+// Body: projectRestRegenerateApiKeyInputSchema, ../contract/src/project.ts:427
 type Body = Record<string, unknown>;
 type Response = z.infer<typeof projectApiKeyRotationSchema>; // ../contract/src/project.responses.ts:56
 ```
@@ -517,7 +549,7 @@ type Response = z.infer<typeof projectApiKeyRotationSchema>; // ../contract/src/
 
 ### `project`
 
-Contract `../contract/src/project.trpc.ts:30`, router `src/transport/project.trpc.ts:95`.
+Contract `../contract/src/project.trpc.ts:32`, router `src/transport/project.trpc.ts:103`.
 
 | Procedure                           | Kind     | Gate                                                                                                                                                                                                                                                                | Input                                         | Output                                   |
 | ----------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- | ---------------------------------------- |
@@ -530,6 +562,7 @@ Contract `../contract/src/project.trpc.ts:30`, router `src/transport/project.trp
 | `project.archiveById`               | mutation | Permission `project:delete`                                                                                                                                                                                                                                         | `projectArchiveByIdInputSchema`               | `projectArchivedSchema`                  |
 | `project.updateAggregateRule`       | mutation | Permission `organization:manage, via projectId`                                                                                                                                                                                                                     | `projectUpdateAggregateRuleInputSchema`       | `projectAggregateRuleUpdatedSchema`      |
 | `project.aggregateMemberCandidates` | query    | Permission `organization:manage`                                                                                                                                                                                                                                    | `projectAggregateMemberCandidatesInputSchema` | `projectAggregateMemberCandidatesSchema` |
+| `project.personalPrivacy`           | query    | Permission `organization:view`                                                                                                                                                                                                                                      | `projectPersonalPrivacyInputSchema`           | `projectPersonalPrivacySchema`           |
 
 ```typescript
 // project.create
@@ -627,6 +660,19 @@ type Output = {
     email: string | null;
   } | null;
 }[];
+
+// project.personalPrivacy
+// Input: projectPersonalPrivacyInputSchema, ../contract/src/project-trpc.schemas.ts:132
+interface Input {
+  organizationId: string;
+  projectId?: string;
+  projectSlug?: string;
+}
+// Output: projectPersonalPrivacySchema, ../contract/src/project.responses.ts:186
+interface Output {
+  areAdminsClosedOut: boolean;
+  isClosed: boolean;
+}
 ```
 
 ## Sockets
@@ -637,19 +683,21 @@ None: this module declares no websocket, rawsocket or rawhttp door.
 
 ### Pipeline `project_lifecycle` (aggregate `project`)
 
-Declared at `src/eventing/project-lifecycle.pipeline.ts:51`. Events: `projectCreatedEventSchema`, `projectLegacyKeyRevokedEventSchema`, `projectPresenceSettingChangedEventSchema`, `projectMovedEventSchema`, `projectArchivedEventSchema`, `projectDepartmentAssignedEventSchema`, `projectTraceSharingDisabledEventSchema`, `projectAggregateRuleChangedEventSchema`, `projectRevivedEventSchema`.
+Declared at `src/eventing/project-lifecycle.pipeline.ts:55`. Events: `projectCreatedEventSchema`, `projectLegacyKeyRevokedEventSchema`, `projectPresenceSettingChangedEventSchema`, `projectMovedEventSchema`, `projectArchivedEventSchema`, `projectDepartmentAssignedEventSchema`, `projectTraceSharingDisabledEventSchema`, `projectAggregateRuleChangedEventSchema`, `projectRevivedEventSchema`, `projectPersonalOwnerListedEventSchema`, `projectFirstMessageListedEventSchema`.
 
 | Kind    | Name                                | Handles | Declared at                                     |
 | ------- | ----------------------------------- | ------- | ----------------------------------------------- |
-| command | `recordProjectCreated`              | –       | `src/eventing/project-lifecycle.pipeline.ts:66` |
-| command | `recordProjectLegacyKeyRevoked`     | –       | `src/eventing/project-lifecycle.pipeline.ts:67` |
-| command | `recordPresenceSettingChanged`      | –       | `src/eventing/project-lifecycle.pipeline.ts:68` |
-| command | `recordProjectMoved`                | –       | `src/eventing/project-lifecycle.pipeline.ts:69` |
-| command | `recordProjectArchived`             | –       | `src/eventing/project-lifecycle.pipeline.ts:70` |
-| command | `recordProjectDepartmentAssigned`   | –       | `src/eventing/project-lifecycle.pipeline.ts:71` |
-| command | `recordProjectTraceSharingDisabled` | –       | `src/eventing/project-lifecycle.pipeline.ts:72` |
-| command | `recordProjectAggregateRuleChanged` | –       | `src/eventing/project-lifecycle.pipeline.ts:73` |
-| command | `recordProjectRevived`              | –       | `src/eventing/project-lifecycle.pipeline.ts:74` |
+| command | `recordProjectCreated`              | –       | `src/eventing/project-lifecycle.pipeline.ts:72` |
+| command | `recordProjectLegacyKeyRevoked`     | –       | `src/eventing/project-lifecycle.pipeline.ts:73` |
+| command | `recordPresenceSettingChanged`      | –       | `src/eventing/project-lifecycle.pipeline.ts:74` |
+| command | `recordProjectMoved`                | –       | `src/eventing/project-lifecycle.pipeline.ts:75` |
+| command | `recordProjectArchived`             | –       | `src/eventing/project-lifecycle.pipeline.ts:76` |
+| command | `recordProjectDepartmentAssigned`   | –       | `src/eventing/project-lifecycle.pipeline.ts:77` |
+| command | `recordProjectTraceSharingDisabled` | –       | `src/eventing/project-lifecycle.pipeline.ts:78` |
+| command | `recordProjectAggregateRuleChanged` | –       | `src/eventing/project-lifecycle.pipeline.ts:79` |
+| command | `recordProjectRevived`              | –       | `src/eventing/project-lifecycle.pipeline.ts:80` |
+| command | `recordPersonalOwnerListed`         | –       | `src/eventing/project-lifecycle.pipeline.ts:81` |
+| command | `recordFirstMessageListed`          | –       | `src/eventing/project-lifecycle.pipeline.ts:82` |
 
 ## Configuration
 

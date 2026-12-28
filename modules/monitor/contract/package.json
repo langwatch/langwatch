@@ -13,6 +13,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./src/index.ts"
+    },
+    "./draft": {
+      "types": "./dist/draft/index.d.ts",
+      "default": "./src/draft/index.ts"
     }
   },
   "scripts": {
@@ -20,11 +24,19 @@
     "test": "vitest run --fsModuleCache"
   },
   "dependencies": {
+    "@langwatch/analytics-contract": "workspace:*",
+    "@langwatch/authorization": "workspace:*",
     "@langwatch/config": "workspace:*",
+    "@langwatch/dataset-contract": "workspace:*",
     "@langwatch/evaluation-contract": "workspace:*",
     "@langwatch/evaluator-contract": "workspace:*",
     "@langwatch/handled-error": "workspace:*",
+    "@langwatch/model-provider-contract": "workspace:*",
     "@langwatch/module": "workspace:*",
+    "@langwatch/redaction": "workspace:*",
+    "@langwatch/time": "workspace:*",
+    "@noble/hashes": "catalog:",
+    "diff": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {

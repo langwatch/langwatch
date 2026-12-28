@@ -10,9 +10,9 @@ export type MemoryBatchEvaluation = {
   projectId: string;
   data: unknown;
   status: string;
-  score: number;
+  score: number | null;
   label: string | null;
-  passed: boolean;
+  passed: boolean | null;
   details: string;
   cost: number;
   datasetSlug: string;

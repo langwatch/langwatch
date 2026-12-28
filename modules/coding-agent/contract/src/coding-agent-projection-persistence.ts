@@ -32,6 +32,13 @@ export abstract class CodingAgentProjectionPersistence {
     window?: { fromMs: number; toMs: number };
   }): Promise<CodingAgentSessionLookup>;
 
+  /** Deletes a session's folded row once per erasure, before it is rebuilt (ADR-217 §12). */
+  abstract deleteSession(input: {
+    tenantId: string;
+    sessionId: string;
+    erasureId: string;
+  }): Promise<void>;
+
   abstract appendTraceSessions(
     records: CodingAgentTraceSessionRecord[],
     retentionDays: number,

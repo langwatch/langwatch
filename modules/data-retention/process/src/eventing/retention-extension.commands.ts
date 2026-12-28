@@ -1,0 +1,305 @@
+import { RetroactiveMutationInProgressError } from "@langwatch/data-retention-contract";
+import type { Command, CommandHandler } from "@langwatch/eventing";
+import { createTenantId, defineCommandSchema, EventUtils } from "@langwatch/eventing";
+import { GroupQueueError } from "@langwatch/group-queue";
+
+import type { DataRetentionService } from "../services/data-retention.service.ts";
+import {
+  type ApplyRetentionExtensionCommandData,
+  APPLY_RETENTION_EXTENSION_COMMAND_TYPE,
+  applyRetentionExtensionCommandDataSchema,
+  type RecordRetentionExtensionCommandData,
+  RECORD_RETENTION_EXTENSION_COMMAND_TYPE,
+  recordRetentionExtensionCommandDataSchema,
+  RETENTION_APPLIED_EVENT_TYPE,
+  RETENTION_EXTENDED_EVENT_TYPE,
+  RETENTION_EXTENSION_AGGREGATE_TYPE,
+  RETENTION_EXTENSION_EVENT_VERSION,
+  RETENTION_EXTENSION_PIPELINE_NAME,
+  type RetentionAppliedEvent,
+  type RetentionExtendedEvent,
+  RECORD_RETENTION_POLICY_CHANGE_COMMAND_TYPE,
+  type RecordRetentionPolicyChangeCommandData,
+  recordRetentionPolicyChangeCommandDataSchema,
+  RETENTION_POLICY_CHANGED_EVENT_TYPE,
+  type RetentionPolicyChangedEvent,
+  REQUEST_STORED_RETENTION_APPLY_COMMAND_TYPE,
+  type RequestStoredRetentionApplyCommandData,
+  requestStoredRetentionApplyCommandDataSchema,
+  STORED_RETENTION_APPLY_REQUESTED_EVENT_TYPE,
+  type StoredRetentionApplyRequestedEvent,
+} from "./retention-extension.events.ts";
+
+/** Records an organization's lengthened retention once per activation, keyed by its identity. */
+export class RecordRetentionExtensionCommand implements CommandHandler<
+  Command<RecordRetentionExtensionCommandData>,
+  RetentionExtendedEvent
+> {
+  static readonly schema = defineCommandSchema(
+    RECORD_RETENTION_EXTENSION_COMMAND_TYPE,
+    recordRetentionExtensionCommandDataSchema,
+    "Record an organization's retention as a paid activation left it",
+  );
+
+  async handle(
+    command: Command<RecordRetentionExtensionCommandData>,
+  ): Promise<RetentionExtendedEvent[]> {
+    const data = {
+      organizationId: command.data.organizationId,
+      extensionId: command.data.extensionId,
+      ...(command.data.scope ? { scope: command.data.scope } : {}),
+      retention: command.data.retention,
+      extendedAt: command.data.extendedAt,
+    };
+    return [
+      EventUtils.createEvent<RetentionExtendedEvent>({
+        aggregateType: RETENTION_EXTENSION_AGGREGATE_TYPE,
+        aggregateId: data.organizationId,
+        tenantId: createTenantId(command.tenantId),
+        type: RETENTION_EXTENDED_EVENT_TYPE,
+        version: RETENTION_EXTENSION_EVENT_VERSION,
+        data,
+        metadata: {},
+        occurredAt: data.extendedAt,
+        idempotencyKey: `retention-extended:${data.extensionId}`,
+      }),
+    ];
+  }
+
+  static getAggregateId(payload: RecordRetentionExtensionCommandData): string {
+    return payload.organizationId;
+  }
+
+  static getSpanAttributes(payload: RecordRetentionExtensionCommandData): Record<string, string> {
+    return {
+      "payload.organization.id": payload.organizationId,
+      "payload.retention_extension.id": payload.extensionId,
+    };
+  }
+}
+
+/** Records a period saved at one scope, once per save. Spec: retention-apply-record.feature */
+export class RecordRetentionPolicyChangeCommand implements CommandHandler<
+  Command<RecordRetentionPolicyChangeCommandData>,
+  RetentionPolicyChangedEvent
+> {
+  static readonly schema = defineCommandSchema(
+    RECORD_RETENTION_POLICY_CHANGE_COMMAND_TYPE,
+    recordRetentionPolicyChangeCommandDataSchema,
+    "Record a retention period saved at one scope",
+  );
+
+  async handle(
+    command: Command<RecordRetentionPolicyChangeCommandData>,
+  ): Promise<RetentionPolicyChangedEvent[]> {
+    const { organizationId, changeId, scope, category, retentionDays, shortens, changedAt } =
+      command.data;
+    return [
+      EventUtils.createEvent<RetentionPolicyChangedEvent>({
+        aggregateType: RETENTION_EXTENSION_AGGREGATE_TYPE,
+        aggregateId: organizationId,
+        tenantId: createTenantId(command.tenantId),
+        type: RETENTION_POLICY_CHANGED_EVENT_TYPE,
+        version: RETENTION_EXTENSION_EVENT_VERSION,
+        data: { organizationId, changeId, scope, category, retentionDays, shortens, changedAt },
+        metadata: {},
+        occurredAt: changedAt,
+        idempotencyKey: `retention-policy-changed:${changeId}`,
+      }),
+    ];
+  }
+
+  static getAggregateId(payload: RecordRetentionPolicyChangeCommandData): string {
+    return payload.organizationId;
+  }
+
+  static getSpanAttributes(
+    payload: RecordRetentionPolicyChangeCommandData,
+  ): Record<string, string> {
+    return {
+      "payload.organization.id": payload.organizationId,
+      "payload.retention_change.id": payload.changeId,
+      "payload.retention.category": payload.category,
+    };
+  }
+}
+
+type StoredRetentionWriter = Pick<
+  DataRetentionService,
+  "raiseStoredRetention" | "applyStoredRetention"
+>;
+
+/** Records an admin's ask to apply the scope's periods to stored data, once per request. */
+export class RequestStoredRetentionApplyCommand implements CommandHandler<
+  Command<RequestStoredRetentionApplyCommandData>,
+  StoredRetentionApplyRequestedEvent
+> {
+  static readonly schema = defineCommandSchema(
+    REQUEST_STORED_RETENTION_APPLY_COMMAND_TYPE,
+    requestStoredRetentionApplyCommandDataSchema,
+    "Record an ask to apply a scope's retention to its stored data",
+  );
+
+  async handle(
+    command: Command<RequestStoredRetentionApplyCommandData>,
+  ): Promise<StoredRetentionApplyRequestedEvent[]> {
+    const { organizationId, requestId, scope, categories, requestedAt } = command.data;
+    return [
+      EventUtils.createEvent<StoredRetentionApplyRequestedEvent>({
+        aggregateType: RETENTION_EXTENSION_AGGREGATE_TYPE,
+        aggregateId: organizationId,
+        tenantId: createTenantId(command.tenantId),
+        type: STORED_RETENTION_APPLY_REQUESTED_EVENT_TYPE,
+        version: RETENTION_EXTENSION_EVENT_VERSION,
+        data: { organizationId, requestId, scope, categories, requestedAt },
+        metadata: {},
+        occurredAt: requestedAt,
+        idempotencyKey: `stored-retention-apply:${requestId}`,
+      }),
+    ];
+  }
+
+  static getAggregateId(payload: RequestStoredRetentionApplyCommandData): string {
+    return payload.organizationId;
+  }
+
+  static getSpanAttributes(
+    payload: RequestStoredRetentionApplyCommandData,
+  ): Record<string, string> {
+    return {
+      "payload.organization.id": payload.organizationId,
+      "payload.retention_apply.id": payload.requestId,
+    };
+  }
+}
+
+/** Half a minute to a minute, spread so a project's waiting categories do not re-run in step. */
+const rewriteWaitMs = (): number => 30_000 + Math.floor(Math.random() * 30_000);
+
+/**
+ * A rewrite still running on the rows a raise or apply would rewrite. The queue re-runs the command
+ * after `retryAfterMs` without spending an attempt, however long the rewrite runs: a raise that
+ * never applies would let the old, shorter period delete the rows early.
+ */
+export class RetentionRewriteStillRunningError extends GroupQueueError {
+  constructor({
+    category,
+    retryAfterMs,
+    cause,
+  }: {
+    category: string;
+    retryAfterMs: number;
+    cause: RetroactiveMutationInProgressError;
+  }) {
+    const running = cause.blocked.map(({ table, mutationId }) => `${table} (${mutationId})`);
+    super({
+      queueName: RETENTION_EXTENSION_PIPELINE_NAME,
+      operation: "applyRetentionExtension",
+      message:
+        `${category} waits for an earlier retention rewrite still running` +
+        (running.length > 0 ? ` on ${running.join(", ")}` : ""),
+      cause,
+      waiting: true,
+      retryAfterMs,
+    });
+    this.name = "RetentionRewriteStillRunningError";
+  }
+}
+
+/**
+ * Raises (or, asked to apply, rewrites) one project's stored rows in one category to its resolved
+ * retention and records it. A rewrite still running on those rows makes it wait, re-run by the
+ * queue without spending an attempt, until it applies.
+ */
+export class ApplyRetentionExtensionCommand implements CommandHandler<
+  Command<ApplyRetentionExtensionCommandData>,
+  RetentionAppliedEvent
+> {
+  static readonly schema = defineCommandSchema(
+    APPLY_RETENTION_EXTENSION_COMMAND_TYPE,
+    applyRetentionExtensionCommandDataSchema,
+    "Raise one project's stored rows to its lengthened retention",
+  );
+
+  private constructor(
+    private readonly retention: StoredRetentionWriter,
+    private readonly waitMs: () => number,
+  ) {}
+
+  static create({
+    retention,
+    waitMs = rewriteWaitMs,
+  }: {
+    retention: StoredRetentionWriter;
+    /** How long a command refused by a running rewrite waits before it re-runs. */
+    waitMs?: () => number;
+  }): ApplyRetentionExtensionCommand {
+    return new ApplyRetentionExtensionCommand(retention, waitMs);
+  }
+
+  async handle(
+    command: Command<ApplyRetentionExtensionCommandData>,
+  ): Promise<RetentionAppliedEvent[]> {
+    const { organizationId, projectId, extensionId, category, occurredAt, scope } = command.data;
+    const mode = command.data.mode ?? "raise";
+    const { tables, retentionDays } = await this.rewrite({ mode, projectId, category });
+    return [
+      EventUtils.createEvent<RetentionAppliedEvent>({
+        aggregateType: RETENTION_EXTENSION_AGGREGATE_TYPE,
+        aggregateId: projectId,
+        tenantId: createTenantId(command.tenantId),
+        type: RETENTION_APPLIED_EVENT_TYPE,
+        version: RETENTION_EXTENSION_EVENT_VERSION,
+        data: {
+          organizationId,
+          projectId,
+          extensionId,
+          category,
+          retentionDays,
+          mode,
+          tables,
+          appliedAt: occurredAt,
+          ...(scope ? { scope } : {}),
+        },
+        metadata: {},
+        occurredAt,
+        idempotencyKey: `retention-applied:${extensionId}:${projectId}:${category}`,
+      }),
+    ];
+  }
+
+  private async rewrite({
+    mode,
+    projectId,
+    category,
+  }: {
+    mode: "raise" | "apply";
+    projectId: string;
+    category: ApplyRetentionExtensionCommandData["category"];
+  }): ReturnType<StoredRetentionWriter["raiseStoredRetention"]> {
+    try {
+      return mode === "apply"
+        ? await this.retention.applyStoredRetention({ projectId, category })
+        : await this.retention.raiseStoredRetention({ projectId, category });
+    } catch (error) {
+      if (!(error instanceof RetroactiveMutationInProgressError)) throw error;
+      throw new RetentionRewriteStillRunningError({
+        category,
+        retryAfterMs: this.waitMs(),
+        cause: error,
+      });
+    }
+  }
+
+  static getAggregateId(payload: ApplyRetentionExtensionCommandData): string {
+    return payload.projectId;
+  }
+
+  static getSpanAttributes(payload: ApplyRetentionExtensionCommandData): Record<string, string> {
+    return {
+      "payload.organization.id": payload.organizationId,
+      "payload.project.id": payload.projectId,
+      "payload.retention.category": payload.category,
+    };
+  }
+}

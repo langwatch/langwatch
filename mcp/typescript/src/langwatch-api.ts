@@ -2,6 +2,7 @@ import type { HandledErrorFault, SerializedReason } from "@langwatch/handled-err
 
 import packageJson from "../package.json" with { type: "json" };
 import { getConfig, requireApiKey } from "./config.ts";
+import { fetchKeepingKeyOnOrigin } from "./redirect-safe-fetch.ts";
 import type { EvaluationSummary } from "./utils/format-evaluations.ts";
 
 /** Every request names itself so the platform attributes it. */
@@ -149,6 +150,8 @@ export class LangWatchApiError extends Error {
    * between an agent correcting its own request and an agent guessing again.
    */
   readonly reasons?: SerializedReason[];
+  /** The endpoint redirected to another origin, so the request it refused carried no key. */
+  readonly keyDropped: boolean;
 
   constructor(
     message: string,
@@ -160,6 +163,7 @@ export class LangWatchApiError extends Error {
       docsUrl?: string;
       fault?: HandledErrorFault;
       reasons?: SerializedReason[];
+      keyDropped?: boolean;
     } = {},
   ) {
     super(message);
@@ -169,6 +173,7 @@ export class LangWatchApiError extends Error {
     this.docsUrl = options.docsUrl;
     this.fault = options.fault;
     this.reasons = options.reasons;
+    this.keyDropped = options.keyDropped ?? false;
   }
 }
 
@@ -340,14 +345,32 @@ export async function makeRequest(
     headers["Content-Type"] = "application/json";
   }
 
-  const response = await fetch(url, {
+  const { response, keyDropped } = await fetchKeepingKeyOnOrigin({
+    url,
     method,
     headers,
-    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+    crossOrigin: "drop-key",
   });
 
-  if (!response.ok)
-    throw apiErrorOf({ status: response.status, responseBody: await response.text() });
+  if (!response.ok) {
+    const error = apiErrorOf({ status: response.status, responseBody: await response.text() });
+    const refused = response.status === 401 || response.status === 403;
+    if (!keyDropped || !refused) throw error;
+    throw new LangWatchApiError(
+      `${error.message}\nThe endpoint redirected to another origin, so the API key was not sent there. Set LANGWATCH_ENDPOINT to the final URL.`,
+      error.status,
+      error.responseBody,
+      {
+        code: error.code,
+        tips: error.tips,
+        docsUrl: error.docsUrl,
+        fault: error.fault,
+        reasons: error.reasons,
+        keyDropped: true,
+      },
+    );
+  }
 
   if (response.status === 204 || response.headers?.get("content-length") === "0") {
     return null;
@@ -453,15 +476,23 @@ export async function createPrompt(data: {
   return makeRequest("POST", "/api/v1/prompts", data) as Promise<PromptMutationResponse>;
 }
 
+/** The fields an update may change; the server keeps every field left out. */
+export interface PromptUpdateData {
+  messages?: { role: string; content: string }[];
+  model?: string;
+  temperature?: number;
+  maxTokens?: number;
+  inputs?: { identifier: string; type: string }[];
+  outputs?: { identifier: string; type: string; json_schema?: Record<string, unknown> }[];
+  parameters?: Record<string, unknown>;
+  commitMessage: string;
+  tags?: string[];
+}
+
 /** Updates an existing prompt by ID or handle. */
 export async function updatePrompt(
   idOrHandle: string,
-  data: {
-    messages?: { role: string; content: string }[];
-    model?: string;
-    commitMessage: string;
-    tags?: string[];
-  },
+  data: PromptUpdateData,
 ): Promise<PromptMutationResponse> {
   return makeRequest(
     "PUT",

@@ -3,10 +3,10 @@
  * lands, alone or with its whole board. Every widget is an ordinary `dashboardWidgets` row. Pure.
  */
 
+import type { BoardTemplateWidget } from "@langwatch/analytics-catalogue";
 import type { DashboardWidgetDefinition } from "@langwatch/analytics-contract/dashboard-widget-definition";
 
 import { chartGridBottomRow, type ChartGridPlacement } from "../../../model/chart-grid.ts";
-import type { BoardTemplateWidget } from "../templates/index.ts";
 import { atLeastBoardMinRows } from "./board-grid.ts";
 
 /** A stored widget, as much of it as a board reads. */
@@ -104,6 +104,22 @@ export function boardCopyWidgets(widgets: readonly BoardWidget[]): BoardTemplate
       gridRow: placement.gridRow,
       colSpan: placement.colSpan,
       rowSpan: placement.rowSpan,
+    },
+  }));
+}
+
+/**
+ * A copy's widgets once its Data from is switched to the copier's own coding agents: no query
+ * names projects, so each reads the copy's whole Data from.
+ */
+export function withoutNamedProjects(
+  widgets: readonly BoardTemplateWidget[],
+): BoardTemplateWidget[] {
+  return widgets.map((widget) => ({
+    ...widget,
+    definition: {
+      ...widget.definition,
+      queries: widget.definition.queries.map(({ projects: _projects, ...query }) => query),
     },
   }));
 }

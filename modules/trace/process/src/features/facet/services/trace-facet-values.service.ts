@@ -9,23 +9,30 @@ import type { Authorization } from "@langwatch/authorization";
 import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 import type {
+  CategoricalFacetDescriptor,
   CategoricalFacetResult,
   FacetValuesResult,
   Protections,
+  SpanAnalyticsFloor,
   TraceListRead,
 } from "@langwatch/trace-contract";
 import { TraceAttributeValuesWithheldError } from "@langwatch/trace-contract";
 
-import type { FacetCatalog } from "#features/facet/rules/trace-facet-registry.rules";
+import type { FacetCatalog, FacetTable } from "#features/facet/rules/trace-facet-registry.rules";
 
-import { createAttributeRedactor } from "../../../rules/trace-attribute-redaction.rules.ts";
+import { hiddenCategoryAudience } from "../../../rules/trace-attribute-redaction.rules.ts";
 import {
   facetValuesCacheKey,
   type FacetValuesParams,
 } from "../../../rules/trace-list-cache-key.rules.ts";
 import { TraceTtlCacheService } from "../../../services/trace-ttl-cache.service.ts";
+import {
+  isShownOnTimeline,
+  mayReadAttributeKey,
+} from "../../read/rules/trace-read-redaction.rules.ts";
 import type { TraceTopicNamingService } from "../../topic/services/trace-topic-naming.service.ts";
 import { isExpressionCategorical } from "../rules/trace-facet-classification.rules.ts";
+import { batchedFacetSource } from "../rules/trace-facet-light-twin.rules.ts";
 
 const facetValuesLogger = createLogger("langwatch:app-layer:traces:trace-list-facet-values");
 
@@ -35,9 +42,10 @@ const ATTRIBUTE_KEY_REGEX = /^[a-zA-Z0-9_.-]+$/;
 const TRACE_ATTRIBUTE_PREFIX = "trace.attribute.";
 const TRACE_ATTRIBUTE_PREFIX_LEGACY = "attribute.";
 
+const EVENT_ATTRIBUTE_PREFIX = "event.attribute.";
 /** Prefixes the facet store reads an attribute key out of, as it spells them. */
 const STORE_ATTRIBUTE_PREFIXES: readonly string[] = [
-  "event.attribute.",
+  EVENT_ATTRIBUTE_PREFIX,
   "span.attribute.",
   TRACE_ATTRIBUTE_PREFIX_LEGACY,
 ];
@@ -46,17 +54,47 @@ function canReadCapturedContent(protections: Protections): boolean {
   return protections.canSeeCapturedInput === true && protections.canSeeCapturedOutput === true;
 }
 
-/** Whether the redactor leaves one probe key untouched for this viewer. */
+/** Registry facets whose values are captured text a hidden tools category can be quoting. */
+const TOOL_TEXT_FACET_KEYS: ReadonlySet<string> = new Set(["errorMessage"]);
+
+/** Whether a viewer may list one attribute's values: by the same key test as the span reads. */
 function mayReadAttributeValues({
   key,
+  prefix,
   protections,
 }: {
   key: string;
+  prefix: string;
   protections: Protections;
 }): boolean {
-  if (!canReadCapturedContent(protections)) return false;
-  const probe = { [key]: "" };
-  return createAttributeRedactor({ hidden: protections.hiddenAttributes })(probe) === probe;
+  return (
+    canReadCapturedContent(protections) &&
+    mayReadAttributeKey({ key, isEventAttribute: prefix === EVENT_ATTRIBUTE_PREFIX, protections })
+  );
+}
+
+type FacetTopValues = CategoricalFacetDescriptor["topValues"];
+
+/**
+ * A facet's top values with the event metrics the trace timeline hides from this viewer left out:
+ * an event can record a tool's result as a metric.
+ */
+function withoutHiddenEventMetrics({
+  topValues,
+  protections,
+}: {
+  topValues: FacetTopValues;
+  protections: Protections;
+}): FacetTopValues {
+  return topValues.map(({ eventMetrics, ...entry }) => {
+    const shown = (eventMetrics ?? []).flatMap(({ key, values }) => {
+      const kept = values.filter(({ value }) =>
+        isShownOnTimeline({ eventName: entry.value, key, value, protections }),
+      );
+      return kept.length > 0 ? [{ key, values: kept }] : [];
+    });
+    return shown.length > 0 ? { ...entry, eventMetrics: shown } : entry;
+  });
 }
 
 function unknownFacetError(
@@ -87,23 +125,35 @@ interface CachedFacetValues {
 
 const FACET_VALUES_CACHE = TraceTtlCacheService.create<CachedFacetValues>(FACET_VALUES_TTL_MS);
 
-export class TraceFacetValuesService {
-  private constructor(
-    private readonly repository: TraceListRead,
-    private readonly topicNaming: TraceTopicNamingService,
-    private readonly facets: FacetCatalog,
-  ) {}
+interface TraceFacetValuesDeps {
+  repository: TraceListRead;
+  topicNaming: TraceTopicNamingService;
+  facets: FacetCatalog;
+  /** Where span_analytics starts; a span facet's values read it inside that window. */
+  lightFloor?: (() => Promise<SpanAnalyticsFloor>) | undefined;
+}
 
-  static create({
-    repository,
-    topicNaming,
-    facets,
-  }: {
-    repository: TraceListRead;
-    topicNaming: TraceTopicNamingService;
-    facets: FacetCatalog;
-  }): TraceFacetValuesService {
-    return new TraceFacetValuesService(repository, topicNaming, facets);
+export class TraceFacetValuesService {
+  private readonly repository: TraceListRead;
+  private readonly topicNaming: TraceTopicNamingService;
+  private readonly facets: FacetCatalog;
+  private readonly lightFloor: (() => Promise<SpanAnalyticsFloor>) | undefined;
+
+  private constructor(deps: TraceFacetValuesDeps) {
+    this.repository = deps.repository;
+    this.topicNaming = deps.topicNaming;
+    this.facets = deps.facets;
+    this.lightFloor = deps.lightFloor;
+  }
+
+  static create(deps: TraceFacetValuesDeps): TraceFacetValuesService {
+    return new TraceFacetValuesService(deps);
+  }
+
+  /** The light twin's floor, or null when unknown: a failed read keeps the facet table. */
+  private async lightFloorFor(table: FacetTable): Promise<SpanAnalyticsFloor | null> {
+    if (!this.lightFloor || !this.facets.lightTwins?.[table]) return null;
+    return this.lightFloor().catch(() => null);
   }
 
   /**
@@ -122,7 +172,7 @@ export class TraceFacetValuesService {
       if (!normalized.startsWith(prefix)) continue;
       if (normalized.length > prefix.length) {
         const key = normalized.slice(prefix.length);
-        if (!mayReadAttributeValues({ key, protections })) {
+        if (!mayReadAttributeValues({ key, prefix, protections })) {
           throw new TraceAttributeValuesWithheldError(trimmed);
         }
         return normalized;
@@ -134,7 +184,12 @@ export class TraceFacetValuesService {
       );
     }
 
-    if (drillableKeys.includes(normalized)) return normalized;
+    if (drillableKeys.includes(normalized)) {
+      if (TraceFacetValuesService.withholdsFacetValues({ facetKey: normalized, protections })) {
+        throw new TraceAttributeValuesWithheldError(trimmed);
+      }
+      return normalized;
+    }
 
     throw unknownFacetError(
       trimmed,
@@ -147,6 +202,48 @@ export class TraceFacetValuesService {
 
   private drillableKeys(): string[] {
     return this.facets.registry.filter((d) => d.kind !== "range").map((d) => d.key);
+  }
+
+  /**
+   * Whether this viewer may not list a facet's values: an attribute the redactor hides, or a
+   * registry facet of captured text (the trace error, copied from a span that may be a tool call).
+   */
+  static withholdsFacetValues({
+    facetKey,
+    protections,
+  }: {
+    facetKey: string;
+    protections: Protections;
+  }): boolean {
+    const prefix = STORE_ATTRIBUTE_PREFIXES.find((candidate) => facetKey.startsWith(candidate));
+    if (prefix !== undefined) {
+      return !mayReadAttributeValues({ key: facetKey.slice(prefix.length), prefix, protections });
+    }
+    const toolsHidden = hiddenCategoryAudience({ protections, category: "tools" }).hidden;
+
+    return toolsHidden && TOOL_TEXT_FACET_KEYS.has(facetKey);
+  }
+
+  /** A sidebar payload without the top values and event metrics this viewer may not list. */
+  static withholdFacetTopValues<
+    R extends { facets: readonly { key: string; topValues?: FacetTopValues }[] },
+  >({ result, protections }: { result: R; protections: Protections }): R {
+    const withheld = result.facets.filter((facet) =>
+      TraceFacetValuesService.withholdsFacetValues({ facetKey: facet.key, protections }),
+    );
+    const toolsHidden = hiddenCategoryAudience({ protections, category: "tools" }).hidden;
+    if (withheld.length === 0 && !toolsHidden) return result;
+
+    return {
+      ...result,
+      facets: result.facets.map((facet) => {
+        if (!facet.topValues) return facet;
+        if (withheld.includes(facet)) return { ...facet, topValues: [], totalDistinct: 0 };
+        if (!toolsHidden) return facet;
+        const topValues = withoutHiddenEventMetrics({ topValues: facet.topValues, protections });
+        return { ...facet, topValues };
+      }),
+    };
   }
 
   /** Whether a resolved facet key names an arbitrary attribute rather than a registry dimension. */
@@ -217,7 +314,7 @@ export class TraceFacetValuesService {
         facetValuesLogger.warn(
           {
             cacheKey,
-            error: err instanceof Error ? err.message : String(err),
+            error: err,
           },
           "Background facet-values refresh failed; cached value still served",
         );
@@ -270,12 +367,20 @@ export class TraceFacetValuesService {
 
     let result: CategoricalFacetResult;
     if (isExpressionCategorical(def)) {
+      const source = batchedFacetSource({
+        catalog: this.facets,
+        table: def.table,
+        categoricals: [def],
+        ranges: [],
+        floor: await this.lightFloorFor(def.table),
+        fromMs: params.timeRange.from,
+      });
       result = await this.repository.findCategoricalFacet({
         authorization: params.authorization,
         timeRange: params.timeRange,
-        table: def.table,
-        timeColumn: this.facets.timeColumns[def.table],
-        facetExpression: def.expression,
+        table: source.table,
+        timeColumn: source.timeColumn,
+        facetExpression: source.expressionOf(def),
         limit: params.limit,
         offset: params.offset,
         prefix: params.prefix,

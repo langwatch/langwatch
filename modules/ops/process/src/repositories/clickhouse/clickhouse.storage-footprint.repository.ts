@@ -1,13 +1,23 @@
 import type { ClickHouseQueryClient } from "@langwatch/clickhouse-client";
+import { createLogger } from "@langwatch/observability";
 
+import {
+  clusterReadSettings,
+  clusterSystemTable,
+  readAcrossClusterOrLocal,
+} from "../../rules/cluster-name.rules.ts";
 import {
   type BackupStatusRow,
   StorageFootprintRepository,
 } from "../storage-footprint.repository.ts";
 import type { StorageStatsReading } from "../storage-stats-readings.repository.ts";
 
+const logger = createLogger("langwatch:ops:storage-footprint");
+
 /** One endpoint's system tables, read unscoped (`tenantId: ""`): none carries a tenant column. */
 export class ClickHouseStorageFootprintRepository extends StorageFootprintRepository {
+  private warnedUnknownCluster = false;
+
   private constructor(private readonly clickhouse: ClickHouseQueryClient) {
     super();
   }
@@ -80,9 +90,57 @@ export class ClickHouseStorageFootprintRepository extends StorageFootprintReposi
     }));
   }
 
-  /** Read from `system.backup_log` rather than `system.backups`. */
-  async findBackupStatuses(): Promise<BackupStatusRow[]> {
-    if (!(await this.hasBackupLog())) return [];
+  /**
+   * Read from `system.backup_log` rather than `system.backups`. With a cluster, every replica's
+   * log is read and merged: the backup runs on one replica, the app may be connected to another.
+   */
+  async findBackupStatuses({ cluster }: { cluster?: string | undefined } = {}): Promise<
+    BackupStatusRow[]
+  > {
+    const named = await this.orLocal({
+      cluster,
+      read: (source) => this.hasBackupLog({ cluster: source }),
+    });
+    if (!named.answer) return [];
+    const { answer: rows } = await this.orLocal({
+      cluster: named.cluster,
+      read: (source) => this.readBackupRows({ cluster: source }),
+    });
+    return rows.map((row) => ({
+      status: row.status,
+      count: Number.parseInt(row.cnt, 10),
+      lastSuccessTime: row.last_success_time,
+      lastSuccessSizeBytes: Number.parseInt(row.last_success_size, 10),
+    }));
+  }
+
+  /**
+   * The read across the cluster, or on the local node when ClickHouse does not know the cluster;
+   * that degradation is logged once per streak. Any other failure goes to the collector.
+   */
+  private async orLocal<T>({
+    cluster,
+    read,
+  }: {
+    cluster: string | undefined;
+    read: (cluster: string | undefined) => Promise<T>;
+  }): Promise<{ answer: T; cluster: string | undefined }> {
+    const result = await readAcrossClusterOrLocal({ cluster, read });
+    if (result.fellBack) {
+      // Once per streak: the setting stays wrong until an operator fixes it.
+      const level = this.warnedUnknownCluster ? "debug" : "warn";
+      this.warnedUnknownCluster = true;
+      logger[level](
+        { cluster, error: result.cause },
+        "ClickHouse does not know the configured cluster; reading the local node's backup log",
+      );
+    } else if (result.cluster !== undefined) {
+      this.warnedUnknownCluster = false;
+    }
+    return { answer: result.answer, cluster: result.cluster };
+  }
+
+  private async readBackupRows({ cluster }: { cluster: string | undefined }) {
     const result = await this.clickhouse.query<{
       status: string;
       cnt: string;
@@ -96,25 +154,23 @@ export class ClickHouseStorageFootprintRepository extends StorageFootprintReposi
           count() as cnt,
           maxIf(end_time, status = 'BACKUP_CREATED') as last_success_time,
           argMaxIf(total_size, end_time, status = 'BACKUP_CREATED') as last_success_size
-        FROM system.backup_log
+        FROM ${clusterSystemTable({ cluster, table: "backup_log" })}
         GROUP BY status
       `,
+      settings: clusterReadSettings({ cluster }),
       // System.backup_log carries no tenant column: this is the instance's backup history.
       SKIP_TENANT_CHECK: true,
     });
-    return result.rows.map((row) => ({
-      status: row.status,
-      count: Number.parseInt(row.cnt, 10),
-      lastSuccessTime: row.last_success_time,
-      lastSuccessSizeBytes: Number.parseInt(row.last_success_size, 10),
-    }));
+    return result.rows;
   }
 
   /** Asked first: a server without the table would log an HTTP error for the query. */
-  private async hasBackupLog(): Promise<boolean> {
+  private async hasBackupLog({ cluster }: { cluster?: string | undefined }): Promise<boolean> {
     const result = await this.clickhouse.query<{ present: string }>({
       tenantId: "",
-      sql: "SELECT count() AS present FROM system.tables WHERE database = 'system' AND name = 'backup_log'",
+      sql: `SELECT count() AS present FROM ${clusterSystemTable({ cluster, table: "tables" })}
+        WHERE database = 'system' AND name = 'backup_log'`,
+      settings: clusterReadSettings({ cluster }),
       // System.tables carries no tenant column: this asks what the server has.
       SKIP_TENANT_CHECK: true,
     });

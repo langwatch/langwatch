@@ -61,7 +61,8 @@ func (a *WorkflowAgent) inputValues(turn Turn) *jsjson.Object {
 	if a.parameters != nil {
 		for _, k := range a.parameters.Keys() {
 			v, _ := a.parameters.Get(k)
-			record.Set(k, jsString(v))
+			// An object or list enters as its JSON, as on the Node runner.
+			record.Set(k, jsjson.ToText(v))
 		}
 	}
 	declared := a.config.Inputs

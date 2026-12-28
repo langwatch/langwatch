@@ -22,7 +22,7 @@ export type {
   QueryRequest,
   QueryResult,
 } from "./query.ts";
-export type { ClickHouseQueryClientOptions } from "./client.ts";
+export type { ClickHouseQueryClientOptions, TenantSetRouting } from "./client.ts";
 export {
   CLICKHOUSE_COLUMNS_QUERY,
   CLICKHOUSE_COLUMNS_REFRESH_MS,
@@ -54,6 +54,7 @@ export type {
   ClickHouseCloseableClient,
   ClickHouseConnectionServiceOptions,
   ClickHouseInstance,
+  MovingOrganizations,
 } from "./connection.ts";
 export {
   ClickHouseManagedClientService,
@@ -64,6 +65,7 @@ export {
   ClickHouseVendorClientFactory,
   createVendorClientResiliencePolicy,
   createResilientVendorClient,
+  COUNT_SETTINGS,
   DEFAULT_CLICKHOUSE_SETTINGS,
   READ_BACK_FOLD_INSERT_SETTINGS,
   withClickHouseDefaultQuerySettings,
@@ -93,9 +95,32 @@ export {
   InsertCoalescer,
 } from "./insert-coalescing.ts";
 export type { CoalescedInsertRunner } from "./insert-coalescing.ts";
+export { INSERT_FAILURE_MARK, isInsertFailure, markInsertFailure } from "./insertFailure.ts";
 export type { RoutableStatementClient } from "./routingDriver.ts";
 export { PrivateTargetSchemaError, routingDriver } from "./routingDriver.ts";
 export type { PoolSizeSource, PoolSizingDecision, PoolSizingInput } from "./pool.ts";
+export {
+  ClickHouseWritesHeldError,
+  OrganizationMoveUnknownError,
+} from "./organizationMoveErrors.ts";
+export type { RequestedMutation, TrackedMutation } from "./mutationStatement.ts";
+export {
+  ClickHouseMutationFailedError,
+  ClickHouseMutationRunningError,
+} from "./trackedMutations.ts";
+export {
+  isMoveFenceRefusal,
+  isMoveNameOf,
+  MOVE_NAME_PREFIX,
+  moveNameOf,
+} from "./organizationMoveFence.ts";
+export type {
+  OrganizationMovePhase,
+  OrganizationMoveReport,
+  OrganizationMoveState,
+  StagedServer,
+} from "./organizationMoves.ts";
+export { OrganizationMoves } from "./organizationMoves.ts";
 export {
   DEFAULT_CLIENTS_PER_PROCESS,
   DEFAULT_SERVER_MAX_CONCURRENT_QUERIES,
@@ -133,6 +158,8 @@ export type {
   RoutingTable,
   TenantDirectory,
   TenantRoute,
+  ClickHouseTenantPlacement,
+  TenantPlacement,
   TenantRouter,
   TenantRouterOptions,
 } from "./tenancy.ts";
@@ -141,11 +168,15 @@ export {
   DuplicateRouteError,
   PLATFORM_TENANT,
   PRIVATE_ROUTE_ENV_PREFIX,
+  parseRetiredRoutingTable,
   parseRoutingTable,
+  parseStagedRoutingTable,
   PrivateRouteRefusalFactory,
   PrivateRouteUnavailableError,
   privateRouteNameOf,
   privateRouteVariableOf,
+  RETIRED_ROUTE_ENV_PREFIX,
+  STAGED_ROUTE_ENV_PREFIX,
   UnknownTenantError,
 } from "./tenancy.ts";
 export type {
@@ -175,7 +206,15 @@ export {
   TenantGuard,
   TenantScopeError,
 } from "./tenantGuard.ts";
-export type { QueryErrorDescriptor, QueryOutcome, Span, TraceOptions, Tracer } from "./tracing.ts";
+export type {
+  QueryErrorDescriptor,
+  QueryOutcome,
+  Span,
+  StatementPlace,
+  TracedWrite,
+  TraceOptions,
+  Tracer,
+} from "./tracing.ts";
 export { describeQueryError, QueryTracer, SPAN_ATTRIBUTES } from "./tracing.ts";
 export type {
   RetentionDaysProvider,
@@ -197,6 +236,33 @@ export {
   DEFAULT_CLICKHOUSE_SCHEMA_LOCK_PATH,
   type ClickHouseSchemaLockOptions,
 } from "./schema-lock.ts";
+
+export {
+  administeredRouteOf,
+  ADMIN_ROUTE_ENV_PREFIX,
+  AdminRouteUnusableError,
+  type AdministeredRoute,
+} from "./adminUrl.ts";
+export {
+  MANAGED_SERVER_CLUSTER,
+  MANAGED_SERVER_QUERY_SETTINGS,
+  parseServerKinds,
+  SERVER_KIND_ENV_PREFIX,
+  ServerKindUnreadableError,
+  serverKindOf,
+  serverKindsWithoutRoute,
+} from "./serverKind.ts";
+export type { ClickHouseServerKind, ServerKinds } from "./serverKind.ts";
+export {
+  MANAGED_SERVER_STARTING_STATEMENTS,
+  managedStatementShare,
+  QUERY_LIMIT_QUERY,
+  type ManagedStatementShare,
+  type StatementLimits,
+  statementLimitsOf,
+  SERVER_QUERY_LIMIT_QUERY,
+} from "./queryLimit.ts";
+export { THREAD_CAP_QUERY, threadCapOf } from "./threadCap.ts";
 
 /** Every time-partitioned table's prunable columns — the one map the cold-scan
  * detector and the analytics-server JOIN bound guard both read, so they can't
@@ -261,6 +327,7 @@ export {
   ID_INDEX_RETENTION_RAISE,
   idIndexRetentionDays,
   idIndexRetentionRaises,
+  idIndexTenantsStatement,
 } from "./idIndexRetention.ts";
 export type {
   FillIdIndexesOptions,
@@ -282,6 +349,7 @@ export {
   fillStatement,
   IdIndexFillIncompleteError,
   idIndexFillTargets,
+  isBatchTooLarge,
   sortKeyLeadsWith,
 } from "./idIndexFill.ts";
 export type { ClickHouseClientResolver, ReadResource } from "./authorized-reads.ts";
@@ -294,10 +362,30 @@ export type {
   IdIndexRegistryStatements,
 } from "./idBound.ts";
 export { hasIdBound, ID_BOUND_MARKER, idBoundOf, IdIndexRegistry, readIdBound } from "./idBound.ts";
-export type { TenantScopeTimeColumn } from "@langwatch/clickhouse-markers";
-export { tenantScope, tenantSet } from "@langwatch/clickhouse-markers";
+export type {
+  HeldTraceBound,
+  TenantScopeTimeColumn,
+  TraceBearingTimeColumn,
+} from "@langwatch/clickhouse-markers";
+export {
+  keepingArchivedTraces,
+  tenantScope,
+  tenantScopeForLatestVersion,
+  tenantScopeKeepingArchivedTraces,
+  tenantScopeWithConditions,
+  tenantSet,
+  lastTraceRemoval,
+  removedTraceKeys,
+  TRACE_REMOVAL_READ_COLUMNS,
+  TRACE_REMOVALS_TABLE,
+  withoutLogsOfRemovedTraces,
+  withoutRemovedTraces,
+} from "@langwatch/clickhouse-markers";
+export { refuseOverBudget, STATEMENT_BYTE_BUDGET } from "./statementBudget.ts";
 export {
   AuthorizedClickHouse,
+  braidConditionExpression,
+  conditionsExpression,
   expandFragment,
   expandStatement,
   fenceExpression,
@@ -309,3 +397,21 @@ export {
   TenantScopedReader,
   tenantScopeKey,
 } from "./authorized-reads.ts";
+export {
+  identityOf,
+  SystemIdentityAbsentError,
+  SystemIdentityAbsentErrorFactory,
+  type ClickHouseIdentity,
+  type IdentityOperation,
+} from "./identity/statementIdentity.ts";
+export {
+  ShadowSampler,
+  type ShadowDivergence,
+  type ShadowSamplerOptions,
+} from "./identity/shadowSampler.ts";
+export {
+  TENANT_IDS_SETTING,
+  TENANT_SETTING_PREFIX,
+  TenantSettingError,
+  type TenantSettingViolation,
+} from "./identity/tenantSetting.ts";

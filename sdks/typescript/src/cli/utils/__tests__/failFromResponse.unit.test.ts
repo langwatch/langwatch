@@ -101,4 +101,26 @@ describe("failSpinnerFromResponse", () => {
       expect(error.message).toContain("Bad Gateway");
     });
   });
+
+  describe("given a 403 that carries no error body", () => {
+    /** @scenario "A refusal the CLI could not read says access is missing, not that the login lapsed" */
+    /** @scenario "A refusal the CLI could not read is neither a plan limit nor a network failure" */
+    it("reads as missing access with no sign-in, plan or network advice", async () => {
+      await failSpinnerFromResponse({
+        spinner: spinner(),
+        response: new Response(null, { status: 403 }),
+        action: "list triggers",
+        format: "json",
+      });
+
+      const { error } = documentFrom(log);
+      const advice = (error.suggestions ?? []).join(" ");
+
+      expect(error.code).toBe("forbidden");
+      expect(error.httpStatus).toBe(403);
+      expect(advice).not.toBe("");
+      expect(advice).not.toMatch(/log ?in|sign in|re-authenticate/i);
+      expect(advice).not.toMatch(/\bplan\b|upgrade|network|reachable/i);
+    });
+  });
 });

@@ -58,6 +58,7 @@ import {
   type DatasetColumns,
   type DatasetRecordPage,
 } from "@langwatch/dataset-contract";
+import { markForeignText } from "@langwatch/observability";
 import { resolveRequestBound } from "@langwatch/plans";
 
 import { datasetAuthorOf } from "../rules/dataset-version-author.rules.ts";
@@ -65,14 +66,14 @@ import { datasetAuthorOf } from "../rules/dataset-version-author.rules.ts";
 /**
  * The two column refusals an append raises, given their HTTP grain here rather
  * than in the family's `onError`: both answer with the application's own
- * sentence in `error`, which the shared domain table cannot express.
+ * sentence in `error`. It names the customer's columns, so no log line keeps it.
  */
 function rethrowColumnRefusal(error: unknown): never {
   if (error instanceof Error && error.name === "InvalidColumnError") {
-    throw new BadRequestError(error.message);
+    throw markForeignText(new BadRequestError(error.message));
   }
   if (error instanceof Error && error.name === "MalformedColumnTypesError") {
-    throw new InternalServerError(error.message);
+    throw markForeignText(new InternalServerError(error.message));
   }
 
   throw error;
@@ -195,13 +196,22 @@ export function createDatasetRest(): Readonly<{
       .withMiddlewareContext(projectRequestContext)
       .withStatus(201)
       .withOutput(datasetRestSummarySchema)
-      .withDocs({ description: "Create a new dataset" })
-      .handle(async ({ app, input, scope }, project) => {
-        const dataset = await app.upsertDataset({
-          projectId: scope.id,
-          name: input.name,
-          columnTypes: input.columnTypes,
-        });
+      .withDocs({
+        description:
+          "Create a new dataset, optionally with its first rows in `entries`, written in the same call.",
+      })
+      .handle(async ({ app, input, scope, actor }, project) => {
+        const dataset = await app
+          .upsertDataset({
+            projectId: scope.id,
+            name: input.name,
+            columnTypes: input.columnTypes,
+            ...(input.entries && input.entries.length > 0
+              ? { datasetRecords: input.entries, enforceBatchBound: true }
+              : {}),
+            editedBy: datasetAuthorOf({ actor }),
+          })
+          .catch(rethrowColumnRefusal);
 
         return {
           id: dataset.id,
@@ -451,7 +461,10 @@ export function createDatasetRest(): Readonly<{
       .withPermission("datasets:manage")
       .withMiddlewareContext(projectRequestContext)
       .withOutput(datasetRestSummarySchema)
-      .withDocs({ description: "Update a dataset by its slug or id" })
+      .withDocs({
+        description:
+          "Update a dataset by its slug or id. New `columnTypes` re-key every record; send `columnRenames` to say which existing column each renamed column came from, so a save that deletes one column and renames another moves the right values.",
+      })
       .handle(async ({ app, input, scope }, project) => {
         // Naming the dataset by slug is enough: the application resolves it and
         // takes the name and columns this patch did not send from the row it is
@@ -461,6 +474,7 @@ export function createDatasetRest(): Readonly<{
           slugOrId: input.slugOrId,
           name: input.name,
           columnTypes: input.columnTypes as DatasetColumns | undefined,
+          ...(input.columnRenames ? { columnRenames: input.columnRenames } : {}),
         });
 
         return {

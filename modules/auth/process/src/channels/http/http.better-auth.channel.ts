@@ -1,13 +1,9 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
 import { passkey } from "@better-auth/passkey";
-import type {
-  SSOOptions,
-  SSOUserResolution,
-  SSOUserResolutionContext,
-  SSOUserResolutionInput,
-} from "@better-auth/sso";
+import type { SSOOptions, SSOUserResolution, SSOUserResolutionInput } from "@better-auth/sso";
 import { sso } from "@better-auth/sso";
+import { promoteStoreFailure } from "@langwatch/api";
 import {
   isCredentialMutationPath,
   isEmailAuthPath,
@@ -19,8 +15,10 @@ import {
   type AuthApi,
   type SocialProviderBases,
 } from "@langwatch/auth-contract";
+import { CLAUDE_PROVIDER_ID } from "@langwatch/enterprise-sso-contract/sign-in-providers";
 import { HandledError } from "@langwatch/handled-error";
 import {
+  type AdoptionRetirement,
   type AssertedEmailVerification,
   assertedEmailVerification,
   type IdentityApi,
@@ -33,15 +31,25 @@ import { createLogger } from "@langwatch/observability";
 import { fromDate } from "@langwatch/time";
 import type { UserApi } from "@langwatch/user-contract";
 import { compare, hash } from "bcrypt";
-import { type Auth, type BetterAuthOptions, betterAuth } from "better-auth";
+import {
+  type Auth,
+  type BetterAuthOptions,
+  betterAuth,
+  type GenericEndpointContext,
+} from "better-auth";
 import type { AdapterFactory } from "better-auth/adapters";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import type { genericOAuth } from "better-auth/plugins/generic-oauth";
 import { twoFactor } from "better-auth/plugins/two-factor";
+import { z } from "zod";
 
 import type { BetterAuthHooksRepository } from "../../repositories/better-auth-hooks.repository.ts";
 import { findRegisteredRefusals } from "../../rules/better-auth-error-code.rules.ts";
+import { isClaudeCallbackWithoutIssuer } from "../../rules/claude-callback-issuer.rules.ts";
+import { isClaudeIdTokenRequest } from "../../rules/claude-id-token-route.rules.ts";
+import { isClaudeSignInStart } from "../../rules/claude-sign-in-start.rules.ts";
 import { getAccountIssuer } from "../../rules/provider-account-issuer.rules.ts";
+import { isSignInCallbackPath } from "../../rules/sign-in-callback-failure.rules.ts";
 import {
   ID_TOKEN_MAX_AGE_SECONDS,
   SIGN_IN_CLOCK_TOLERANCE_SECONDS,
@@ -50,7 +58,12 @@ import {
   findSubmittedAddresses,
   isLockoutCountedPath,
 } from "../../rules/sign-in-identifier-hash.rules.ts";
-import { withSocialProviderBases } from "../../rules/social-provider-bases.rules.ts";
+import {
+  trimSocialBase,
+  withGenericOAuthBases,
+  withSocialProviderBases,
+} from "../../rules/social-provider-bases.rules.ts";
+import { findSsoDiscoveryRefusals } from "../../rules/sso-discovery-refusal.rules.ts";
 import { resolveTrustedOrigins } from "../../rules/trusted-origins.rules.ts";
 import type {
   BetterAuthAnnouncements,
@@ -62,14 +75,19 @@ import {
   afterAccountUpdate,
   afterSessionCreate,
   afterUserCreate,
+  createAfterSessionUpdateHook,
   createBeforeAccountCreateHook,
   createBeforeSessionCreateHook,
   createBeforeUserCreateHook,
+  cannotResetPassword,
   type BetterAuthHookCollaborators,
   type FindGoverningConnections,
+  linkCreatedUserScreening,
+  NO_SIGN_UP_REQUEST_SCOPE,
   PASSWORD_RESET_REQUIRED_CODE,
   type SessionMintClaims,
   type SignUpPolicy,
+  type SignUpRequestScope,
   toConcretePath,
 } from "./http.better-auth-hooks.channel.ts";
 import type { CredentialSessionGuard } from "./http.credential-session-guard.channel.ts";
@@ -81,7 +99,9 @@ import {
 } from "./http.passkey-sign-up.channel.ts";
 import {
   PasswordResetSessionChannel,
-  replaceLiveResetLink,
+  refuseDeactivatedAccountReset,
+  beforeResetLinkCreate,
+  findResetLink,
 } from "./http.password-reset-session.channel.ts";
 import { resilientGenericOAuth } from "./http.resilient-generic-oauth.channel.ts";
 import { samlOwnOriginRepost } from "./http.saml-own-origin-repost.channel.ts";
@@ -206,6 +226,29 @@ export function refuseDirectTwoStepDisable(pathname: string): void {
   throw APIError.from("NOT_FOUND", { code: "NOT_FOUND", message: "Not found" });
 }
 
+/** The columns better-auth's profile update writes; it checks neither before the store does. */
+const profileUpdateSchema = z.object({
+  name: z.string().nullish(),
+  image: z.string().nullish(),
+});
+
+/** A profile update whose fields the store has no type for is the caller's 400. */
+export function refuseMistypedProfile({
+  pathname,
+  body,
+}: {
+  pathname: string;
+  body: unknown;
+}): void {
+  if (!pathname.endsWith("/update-user")) return;
+  if (profileUpdateSchema.validate(body ?? {})) return;
+
+  throw APIError.from("BAD_REQUEST", {
+    code: "VALIDATION_ERROR",
+    message: "name and image must be text",
+  });
+}
+
 /**
  * Whether a licensed deployment should refuse this credential route, the
  * ADR-027 gate site #3 decision.
@@ -304,6 +347,20 @@ async function countSignInAttempt({
   }
 }
 
+/** Logs the SSO engine's discovery refusals, which otherwise reach only the browser. */
+export function logSsoDiscoveryRefusal(ctx: {
+  request?: { url?: string };
+  body?: unknown;
+  context?: { returned?: unknown };
+}): void {
+  const url = ctx.request?.url;
+  if (url === undefined) return;
+  const returned = ctx.context?.returned;
+  for (const refusal of findSsoDiscoveryRefusals({ url, body: ctx.body, returned })) {
+    logger.warn(refusal, "an sso sign-in was refused");
+  }
+}
+
 /**
  * A refusal on a translated route family re-thrown as its handled error, so the host renders
  * it in the canonical envelope at its own status (main's handled-errors table).
@@ -335,13 +392,26 @@ export function answerAuthRefusalByRegisteredCode(ctx: {
 }
 
 /** The handled refusal a request released, kept until its Better Auth handler returns. */
-const releasedRefusals = new AsyncLocalStorage<{ refusal?: HandledError }>();
+type ReleasedRefusal = { refusal?: HandledError; isCallback: boolean };
+const releasedRefusals = new AsyncLocalStorage<ReleasedRefusal>();
+
+/**
+ * A value the store cannot hold is the caller's to fix; every other failure stays as raised. A
+ * sign-in callback keeps its 5xx, which the door turns into the sign-in error screen.
+ */
+function refusalOf(raised: unknown): unknown {
+  if (releasedRefusals.getStore()?.isCallback) return raised;
+  const promoted = promoteStoreFailure(raised);
+  const isUnstorable = HandledError.isHandled(promoted) && promoted.code === "validation_error";
+  return isUnstorable ? promoted : raised;
+}
 
 /**
  * better-auth's router error hook: a handled refusal leaves its handler for the host's
  * renderer; every other failure keeps better-auth's own answer and is logged here.
  */
-export function releaseHandledRefusal(error: unknown): void {
+export function releaseHandledRefusal(raised: unknown): void {
+  const error = refusalOf(raised);
   if (HandledError.isHandled(error)) {
     // Better Auth 1.7.9+ logs and drops what this hook throws, so the refusal waits for
     // `answeringReleasedRefusals` to throw it past the router instead.
@@ -357,8 +427,9 @@ export function releaseHandledRefusal(error: unknown): void {
 /** Runs a Better Auth handler and throws the handled refusal it released, for the host. */
 export async function answeringReleasedRefusals(
   handle: () => Promise<Response>,
+  { isCallback = false }: { isCallback?: boolean } = {},
 ): Promise<Response> {
-  const slot: { refusal?: HandledError } = {};
+  const slot: ReleasedRefusal = { isCallback };
   const response = await releasedRefusals.run(slot, handle);
   if (slot.refusal !== undefined) throw slot.refusal;
   return response;
@@ -386,27 +457,101 @@ async function refuseLockedOutAddress({
   await signInLockout.refuseIfLockedOut({ identifier: attempted });
 }
 
+/**
+ * Anthropic sends `iss` on every Claude redirect and requires it checked; better-auth compares it
+ * only when present, so a Claude callback without one goes no further (ADR-268 decision 4).
+ */
+export function refuseClaudeCallbackWithoutIssuer({
+  pathname,
+  query,
+  body,
+  redirect,
+  errorPageUrl,
+}: {
+  pathname: string;
+  query: unknown;
+  body: unknown;
+  redirect: (url: string) => unknown;
+  errorPageUrl: string;
+}): void {
+  if (!isClaudeCallbackWithoutIssuer({ pathname, query, body })) return;
+  logger.warn({ path: pathname }, "Refused a Claude callback that carried no issuer");
+  throw redirect(`${errorPageUrl}?error=issuer_missing`);
+}
+
+/** A Claude ID token posted straight to better-auth goes no further (ADR-268 decision 3). */
+export function refuseClaudeIdTokenRequest({
+  pathname,
+  body,
+}: {
+  pathname: string;
+  body: unknown;
+}): void {
+  if (!isClaudeIdTokenRequest({ pathname, body })) return;
+  logger.warn({ path: pathname }, "Refused a Claude ID token posted outside the callback");
+  throw APIError.from("BAD_REQUEST", {
+    code: "CLAUDE_ID_TOKEN_UNSUPPORTED",
+    message: "Sign in with Claude completes only through Claude's own redirect.",
+  });
+}
+
+/** A Claude start goes no further while the deployment does not offer Claude (ADR-268 v4). */
+export async function refuseUnofferedClaudeStart({
+  pathname,
+  body,
+  offeredSocialMethodIds,
+}: {
+  pathname: string;
+  body: unknown;
+  offeredSocialMethodIds: () => Promise<readonly string[]>;
+}): Promise<void> {
+  if (!isClaudeSignInStart({ pathname, body })) return;
+  if ((await offeredSocialMethodIds()).includes(CLAUDE_PROVIDER_ID)) return;
+  logger.info({ path: pathname }, "Refused a Claude start while Claude is not offered");
+  throw APIError.from("FORBIDDEN", {
+    code: "CLAUDE_SIGN_IN_UNAVAILABLE",
+    message: "Sign in with Claude is not available here. Sign in another way.",
+  });
+}
+
 function createBeforeRequestHook({
   federation,
   shadow,
   signInLockout,
   addressRoutesToConnection,
+  offeredSocialMethodIds,
+  repo,
+  errorPageUrl,
 }: {
+  errorPageUrl: string;
   federation: BetterAuthFederation;
   shadow: SignInRouterShadow;
   signInLockout: SignInAttemptCounter;
   addressRoutesToConnection: AddressRoutesToConnection;
+  offeredSocialMethodIds: () => Promise<readonly string[]>;
+  repo: BetterAuthHooksRepository;
 }): NonNullable<BetterAuthOptions["hooks"]>["before"] {
-  return async (ctx) => {
+  return createAuthMiddleware(async (ctx) => {
     const url = ctx.request?.url ?? "";
     const pathname = normalizedRequestPathname(url);
 
+    refuseClaudeCallbackWithoutIssuer({
+      pathname,
+      query: ctx.query,
+      body: ctx.body,
+      redirect: (target) => ctx.redirect(target),
+      errorPageUrl,
+    });
+    refuseClaudeIdTokenRequest({ pathname, body: ctx.body });
+    await refuseUnofferedClaudeStart({ pathname, body: ctx.body, offeredSocialMethodIds });
     await refuseLockedOutAddress({ pathname, body: ctx.body, signInLockout });
     refuseDirectEmailSignUp(pathname);
     refuseDirectTwoStepDisable(pathname);
+    refuseMistypedProfile({ pathname, body: ctx.body });
     await runSignInRouterShadow({ pathname, url, body: ctx.body, shadow });
 
     await refuseConnectionGovernedReset({ pathname, body: ctx.body, addressRoutesToConnection });
+    await refuseDeactivatedAccountReset({ ctx, repo });
 
     if (!federation.federationCapable()) return;
 
@@ -444,7 +589,7 @@ function createBeforeRequestHook({
           "SSO is not available on this deployment — sign in with your email and password instead.",
       });
     }
-  };
+  });
 }
 
 /** The row with the issuer it is stored under: its own, else the one this sign-in proved. */
@@ -495,6 +640,40 @@ export function recordCallbackAccount({ evidence, account, context }: CallbackEv
   });
 }
 
+/** The address the SSO plugin's provider asserted for this written account, in this request. */
+function findAssertedEmails({
+  evidence,
+  account,
+}: Pick<CallbackEvidenceArgs, "evidence" | "account">): string[] {
+  if (typeof account.providerId !== "string" || typeof account.accountId !== "string") return [];
+  return evidence.findSsoAssertedEmails({
+    providerId: account.providerId,
+    providerAccountId: account.accountId,
+  });
+}
+
+/**
+ * The session this request minted for the person, once its row is committed. The SSO plugin queues
+ * the account hooks until its transaction, session included, has committed.
+ */
+async function findMintedSessionId({
+  evidence,
+  userId,
+  context,
+}: {
+  evidence: SessionMintClaims["evidence"];
+  userId: string;
+  context: GenericEndpointContext | null;
+}): Promise<string | undefined> {
+  const [token] = evidence.findMintedSessionTokens({ userId });
+  if (!token || !context) return undefined;
+  const row = await context.context.adapter.findOne<{ id: string }>({
+    model: "session",
+    where: [{ field: "token", value: token }],
+  });
+  return row?.id;
+}
+
 /**
  * Builds the Better Auth transport around the process-owned mailer.
  */
@@ -510,7 +689,9 @@ export const createAuthOptions = ({
   credentialGuard,
   signInLockout,
   findGoverningConnections,
+  offeredSocialMethodIds,
   signUpPolicy,
+  signUpRequest = NO_SIGN_UP_REQUEST_SCOPE,
   passwordResetSession,
   idTokenIssuerRefusals,
   sessionClaims,
@@ -526,8 +707,12 @@ export const createAuthOptions = ({
   credentialGuard: CredentialSessionGuard;
   signInLockout: SignInAttemptCounter;
   findGoverningConnections: FindGoverningConnections;
+  /** The social methods offered now; a start for a mounted one held back is refused. */
+  offeredSocialMethodIds: () => Promise<readonly string[]>;
   /** Who the installation lets create an account; asked before every user row is written. */
   signUpPolicy: SignUpPolicy;
+  /** This request's provider facts and screening, for the sign-up screening. */
+  signUpRequest?: SignUpRequestScope;
   /** Opens the session a completed password reset earned. */
   passwordResetSession?: PasswordResetSessionChannel;
   /** Keeps the issuer of an ID token the engine refused, so the redirect can name it. */
@@ -734,8 +919,12 @@ export const createAuthOptions = ({
   databaseHooks: {
     user: {
       create: {
-        before: createBeforeUserCreateHook({ policy: signUpPolicy, findGoverningConnections }),
-        after: async (user) => {
+        before: createBeforeUserCreateHook({
+          policy: signUpPolicy,
+          findGoverningConnections,
+          request: signUpRequest,
+        }),
+        after: async (user, context) => {
           await afterUserCreate({
             user: {
               id: user.id,
@@ -744,6 +933,12 @@ export const createAuthOptions = ({
               emailVerified: user.emailVerified,
             },
             collaborators: hooks,
+          });
+          await linkCreatedUserScreening({
+            policy: signUpPolicy,
+            user,
+            request: signUpRequest,
+            context,
           });
         },
       },
@@ -789,6 +984,13 @@ export const createAuthOptions = ({
               providerId: account.providerId as string,
               accountId: account.accountId as string,
             },
+            assertedEmail:
+              findAssertedEmails({ evidence: sessionClaims.evidence, account })[0] ?? null,
+            mintedSessionId: await findMintedSessionId({
+              evidence: sessionClaims.evidence,
+              userId: account.userId,
+              context,
+            }),
             collaborators: hooks,
           });
         },
@@ -811,6 +1013,13 @@ export const createAuthOptions = ({
               providerId: account.providerId as string,
               accountId: account.accountId as string,
             },
+            assertedEmail:
+              findAssertedEmails({ evidence: sessionClaims.evidence, account })[0] ?? null,
+            mintedSessionId: await findMintedSessionId({
+              evidence: sessionClaims.evidence,
+              userId: account.userId,
+              context,
+            }),
             collaborators: hooks,
             findGoverningConnections,
           });
@@ -833,8 +1042,7 @@ export const createAuthOptions = ({
             verification: { ...verification, expiresAt: fromDate(verification.expiresAt) },
             context,
           });
-          await replaceLiveResetLink({ verification, storage: context?.context.adapter });
-          return undefined;
+          return beforeResetLinkCreate({ verification, repo, storage: context?.context.adapter });
         },
       },
     },
@@ -847,7 +1055,8 @@ export const createAuthOptions = ({
             context,
           );
         },
-        after: async (session) => {
+        after: async (session, context) => {
+          await credentialGuard.afterSessionCreate({ session, context });
           await afterSessionCreate({
             repo,
             organizations: hooks.organizations,
@@ -855,6 +1064,12 @@ export const createAuthOptions = ({
             announcements: hooks.announcements,
           });
         },
+      },
+      update: {
+        after: createAfterSessionUpdateHook({
+          organizations: hooks.organizations,
+          announcements: hooks.announcements,
+        }),
       },
     },
   },
@@ -881,11 +1096,14 @@ export const createAuthOptions = ({
    */
   hooks: {
     before: createBeforeRequestHook({
+      errorPageUrl: `${deployment.baseUrl}/auth/error`,
       federation,
       shadow,
       signInLockout,
       addressRoutesToConnection: async ({ email }) =>
         (await findGoverningConnections({ email })).length > 0,
+      offeredSocialMethodIds,
+      repo,
     }),
     /** `createAuthMiddleware` is load-bearing, not ceremony: the after-hook
      *  runner reads `.headers` off whatever the hook returns, unguarded, so a
@@ -894,6 +1112,7 @@ export const createAuthOptions = ({
     after: createAuthMiddleware(async (ctx) => {
       await passwordResetSession?.signInAfterPasswordReset(ctx);
       await countSignInAttempt({ ctx, signInLockout });
+      logSsoDiscoveryRefusal(ctx);
       answerAuthRefusalByRegisteredCode(ctx);
     }),
   },
@@ -919,7 +1138,16 @@ function genericOAuthPlugins(
   deployment: BetterAuthDeploymentConfiguration,
 ): NonNullable<BetterAuthOptions["plugins"]> {
   if (deployment.genericOAuthConfigs.length === 0) return [];
-  return [resilientGenericOAuth({ config: [...deployment.genericOAuthConfigs] })];
+  const bases = deployment.socialProviderBases ?? {};
+  if (deployment.isProduction && trimSocialBase(bases.claude)) {
+    logger.warn("CLAUDE_SIGN_IN_BASE is ignored in production: Claude reads Anthropic's discovery");
+  }
+  const config = withGenericOAuthBases({
+    configs: deployment.genericOAuthConfigs,
+    bases,
+    isProduction: deployment.isProduction,
+  });
+  return [resilientGenericOAuth({ config })];
 }
 
 /**
@@ -951,9 +1179,18 @@ export const ssoSamlOptions: NonNullable<SSOOptions["saml"]> = {
 function ssoPlugin({
   assertions,
   evidence,
+  users,
+  sessions,
+  identity,
 }: {
   assertions: SsoAssertions;
   evidence: Pick<SessionCallbackEvidenceChannel, "recordAuthenticatedSsoAccount">;
+  users: Pick<UserApi, "adoptByFederatedSignIn" | "markEmailConfirmed">;
+  sessions: Pick<AuthApi, "revokeAllBrowserSessions">;
+  identity: Pick<
+    BetterAuthIdentityCeremonies,
+    "retireWaysInAfterAdoption" | "verifyProvedAddressAfterAdoption"
+  >;
 }): ReturnType<typeof sso> {
   return sso({
     /**
@@ -977,14 +1214,15 @@ function ssoPlugin({
       clockTolerance: SIGN_IN_CLOCK_TOLERANCE_SECONDS,
       maxTokenAge: ID_TOKEN_MAX_AGE_SECONDS,
     },
-    resolveUser: async (input, context) => {
-      const resolution = await resolveSsoUser({ assertions, input, context });
+    resolveUser: async (input) => {
+      const resolution = await resolveSsoUser({ assertions, input, users, sessions, identity });
       // The exact account admitted here is the one the session it mints is attributed to.
       if (resolution.action !== "reject") {
         evidence.recordAuthenticatedSsoAccount({
           providerId: input.providerId,
           providerAccountId: input.accountKey.accountId,
           issuer: input.accountKey.issuer,
+          email: input.providerUser.email,
         });
       }
       return resolution;
@@ -1011,11 +1249,20 @@ function emailVerificationOf(input: SSOUserResolutionInput): AssertedEmailVerifi
 export async function resolveSsoUser({
   assertions,
   input,
-  context,
+  users,
+  sessions,
+  identity,
 }: {
   assertions: SsoAssertions;
   input: SSOUserResolutionInput;
-  context: SSOUserResolutionContext;
+  /** user's adoption, asked when the connection's domain proof vouches for an account. */
+  users: Pick<UserApi, "adoptByFederatedSignIn" | "markEmailConfirmed">;
+  sessions: Pick<AuthApi, "revokeAllBrowserSessions">;
+  /** identity's half of that adoption, for a person whose ways in identity serves. */
+  identity: Pick<
+    BetterAuthIdentityCeremonies,
+    "retireWaysInAfterAdoption" | "verifyProvedAddressAfterAdoption"
+  >;
 }): Promise<SSOUserResolution> {
   try {
     const decision = await assertions.decide({
@@ -1038,12 +1285,7 @@ export async function resolveSsoUser({
       emailVerification: emailVerificationOf(input),
     });
     if (resolution.action !== "link" || !resolution.confirmAddress) return resolution;
-    // Inside the library's callback transaction, so a failed link leaves the address unconfirmed.
-    await context.database.update({
-      model: "user",
-      where: [{ field: "id", value: resolution.userId }],
-      update: { emailVerified: true },
-    });
+    await adoptBySsoProof({ users, sessions, identity, userId: resolution.userId, input });
     return { action: "link", userId: resolution.userId, profile: resolution.profile };
   } catch (error) {
     /** We log our own failure because nobody else will: the plugin discards
@@ -1054,6 +1296,81 @@ export async function resolveSsoUser({
     );
     throw error;
   }
+}
+
+/**
+ * ADR-220 decision 6: the domain proof vouches for an unconfirmed account. Its sessions end, every
+ * way in goes from user's and identity's tables and only then is it confirmed, before the library
+ * writes the link. A way only that link could replace waits for the arrival, unconfirmed (v13).
+ */
+async function adoptBySsoProof({
+  users,
+  sessions,
+  identity,
+  userId,
+  input,
+}: {
+  users: Pick<UserApi, "adoptByFederatedSignIn" | "markEmailConfirmed">;
+  sessions: Pick<AuthApi, "revokeAllBrowserSessions">;
+  identity: Pick<
+    BetterAuthIdentityCeremonies,
+    "retireWaysInAfterAdoption" | "verifyProvedAddressAfterAdoption"
+  >;
+  userId: string;
+  input: SSOUserResolutionInput;
+}): Promise<void> {
+  const email = input.providerUser.email;
+  await sessions.revokeAllBrowserSessions({ userId });
+  // Before the library writes the link, so no competing adoption can have removed it yet.
+  const adoption = await users.adoptByFederatedSignIn({
+    userId,
+    email,
+    vouchedBy: { provider: input.providerId, providerAccountId: input.accountKey.accountId },
+    vouchingLinkWritten: false,
+  });
+  if (adoption.outcome === "already_confirmed") return;
+  if (adoption.outcome !== "adopted") {
+    throw new Error("the account no longer holds the address the connection vouched for");
+  }
+  const retirement = await identity.retireWaysInAfterAdoption({
+    userId,
+    keep: {
+      kind: "link",
+      providerId: input.providerId,
+      providerAccountId: input.accountKey.accountId,
+    },
+    removedAccountIds: adoption.removedAccountIds,
+  });
+  await finishAdoption({ users, sessions, identity, userId, email, retirement });
+}
+
+/**
+ * The last steps of an adoption (ADR-220 v14): its sessions end again, whatever an earlier run
+ * dropped, then, once nothing removed is left live, identity verifies and user confirms the
+ * address. False when a way in is still live, so nothing is verified or confirmed.
+ */
+async function finishAdoption({
+  users,
+  sessions,
+  identity,
+  userId,
+  email,
+  retirement,
+}: {
+  users: Pick<UserApi, "markEmailConfirmed">;
+  sessions: Pick<AuthApi, "revokeAllBrowserSessions">;
+  identity: Pick<BetterAuthIdentityCeremonies, "verifyProvedAddressAfterAdoption">;
+  userId: string;
+  email: string;
+  retirement: AdoptionRetirement;
+}): Promise<boolean> {
+  await sessions.revokeAllBrowserSessions({ userId });
+  if (!retirement.complete) return false;
+  await identity.verifyProvedAddressAfterAdoption({ userId, provedAddress: email });
+  if ((await users.markEmailConfirmed({ userId, email })) === "not_held") {
+    throw new Error("the account no longer holds the address the proof confirmed");
+  }
+  return true;
 }
 
 /**
@@ -1114,8 +1431,12 @@ type BetterAuthTransportOptions = Readonly<{
   signInLockout: SignInAttemptCounter;
   /** The organization connections that govern an address (D04). */
   findGoverningConnections: FindGoverningConnections;
+  /** The social methods offered now: mounted, and out of any release flag (ADR-268 v4). */
+  offeredSocialMethodIds: () => Promise<readonly string[]>;
   /** Who the installation lets create an account. */
   signUpPolicy: SignUpPolicy;
+  /** This request's provider facts and screening, for the sign-up screening. */
+  signUpRequest?: SignUpRequestScope;
   /** Whether a proven address still enrols a passkey here, asked at both ends of the ceremony. */
   passkeySignUpEligibility: PasskeySignUpEligibility;
   /** Identity's answer to what a session records at mint (D06). */
@@ -1154,7 +1475,9 @@ const transportOptions = ({
   ssoIssuers,
   signInLockout,
   findGoverningConnections,
+  offeredSocialMethodIds,
   signUpPolicy,
+  signUpRequest,
   passkeySignUpEligibility,
   ssoMigration,
   linkProposals,
@@ -1178,7 +1501,9 @@ const transportOptions = ({
     credentialGuard,
     signInLockout,
     findGoverningConnections,
+    offeredSocialMethodIds,
     signUpPolicy,
+    signUpRequest,
     passwordResetSession,
     idTokenIssuerRefusals,
     sessionClaims: { identity: mintClaims, evidence: callbackEvidence },
@@ -1191,6 +1516,7 @@ const transportOptions = ({
       ssoActivity,
       ssoMigration,
       linkProposals,
+      users,
     },
   });
   return {
@@ -1214,7 +1540,13 @@ const transportOptions = ({
             }),
           ]
         : []),
-      ssoPlugin({ assertions: ssoAssertions, evidence: callbackEvidence }),
+      ssoPlugin({
+        assertions: ssoAssertions,
+        evidence: callbackEvidence,
+        users,
+        sessions: auth,
+        identity,
+      }),
       signUpConfirmationPlugin({ verification: signUpVerification, users }),
     ],
     secondaryStorage,
@@ -1225,16 +1557,50 @@ const transportOptions = ({
     emailAndPassword: {
       ...authOptions.emailAndPassword,
       sendResetPassword: async ({ user, token }) => {
+        // A deactivated account is sent nothing; the endpoint answers as for an unknown address.
+        if (await cannotResetPassword({ repo: database, userId: user.id })) return;
         await sendResetPassword({ email: user.email, token });
       },
       onPasswordReset: async ({ user }, request) => {
         await database.clearPasswordResetRequirement({ userId: user.id });
-        await auth.revokeAllBrowserSessions({ userId: user.id });
+        await adoptByReset({ users, sessions: auth, identity, user });
         passwordResetSession.recordPasswordReset({ userId: user.id, request });
       },
     },
   } satisfies BetterAuthOptions;
 };
+
+/**
+ * Spending the mailed link proves the mailbox (ADR-220, 6): sessions end, an unconfirmed account
+ * drops every way in but the new password in user's and then identity's tables, and is confirmed
+ * last. A failure fails the reset unconfirmed, and the next one runs it all again (v13).
+ */
+async function adoptByReset({
+  users,
+  sessions,
+  identity,
+  user,
+}: {
+  users: Pick<UserApi, "adoptByPasswordReset" | "markEmailConfirmed">;
+  sessions: Pick<AuthApi, "revokeAllBrowserSessions">;
+  identity: Pick<
+    BetterAuthIdentityCeremonies,
+    "retireWaysInAfterAdoption" | "verifyProvedAddressAfterAdoption"
+  >;
+  user: { id: string; email: string };
+}): Promise<void> {
+  await sessions.revokeAllBrowserSessions({ userId: user.id });
+  const adoption = await users.adoptByPasswordReset({ userId: user.id, email: user.email });
+  if (adoption.outcome !== "adopted") return;
+  const retirement = await identity.retireWaysInAfterAdoption({
+    userId: user.id,
+    keep: { kind: "password" },
+    removedAccountIds: adoption.removedAccountIds,
+  });
+  const userId = user.id;
+  if (!(await finishAdoption({ users, sessions, identity, userId, email: user.email, retirement })))
+    throw new Error("identity left a way in the reset's adoption removed, so nothing is confirmed");
+}
 
 export type BetterAuthTransport = Auth<TransportOptions>;
 
@@ -1244,12 +1610,26 @@ export const createBetterAuthTransport = (
   options: BetterAuthTransportOptions,
 ): BetterAuthTransport => {
   const callbackEvidence = SessionCallbackEvidenceChannel.create();
-  const instance = betterAuth(transportOptions({ ...options, callbackEvidence }));
+  const instance: BetterAuthTransport = betterAuth(
+    transportOptions({
+      ...options,
+      callbackEvidence,
+      sendResetPassword: async (mail) => {
+        // Better Auth calls the sender even when the verification create hook refused the write.
+        const { internalAdapter } = await instance.$context;
+        if (await findResetLink({ adapter: internalAdapter, token: mail.token })) {
+          await options.sendResetPassword(mail);
+        }
+      },
+    }),
+  );
   return {
     ...instance,
     handler: (request: Request) =>
       callbackEvidence.runWithScope(() =>
-        answeringReleasedRefusals(() => instance.handler(request)),
+        answeringReleasedRefusals(() => instance.handler(request), {
+          isCallback: isSignInCallbackPath({ pathname: new URL(request.url).pathname }),
+        }),
       ),
   };
 };

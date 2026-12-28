@@ -2,6 +2,7 @@ import { createLogger } from "@langwatch/observability";
 import type {
   SimulationRunEvaluatedEventData,
   SimulationRunFinishedEventData,
+  SimulationRunHooksRecordedEventData,
   SimulationRunStartedEventData,
 } from "@langwatch/scenario-contract";
 import { isSuiteSetId } from "@langwatch/suite-contract";
@@ -19,7 +20,10 @@ export interface ScenarioRunFactContext {
 
 type SuiteRunItemSenders = Pick<
   SuiteRunItemCommandsService,
-  "recordSuiteRunItemStarted" | "completeSuiteRunItem" | "regradeSuiteRunItem"
+  | "recordSuiteRunItemStarted"
+  | "completeSuiteRunItem"
+  | "regradeSuiteRunItem"
+  | "recordSuiteRunItemTeardown"
 >;
 
 /**
@@ -104,6 +108,28 @@ export class SuiteRunScenarioFactsService {
       status: data.status,
       verdict: data.verdict,
       idempotencyKey: context.eventId,
+      occurredAt: context.occurredAt,
+    });
+  }
+
+  /** Only a reported teardown moves the item; a run that declared none reports no teardown. */
+  async recordHooks(
+    data: SimulationRunHooksRecordedEventData,
+    context: ScenarioRunFactContext,
+  ): Promise<void> {
+    if (!SuiteRunScenarioFactsService.belongsToSuite(data) || !data.hooks.teardown) return;
+    if (!data.batchRunId || !data.scenarioId) {
+      logger.debug(
+        { tenantId: context.tenantId, scenarioRunId: data.scenarioRunId },
+        "Skipped a scenario run's hooks that carry no suite item identity",
+      );
+      return;
+    }
+    await this.runItems.recordSuiteRunItemTeardown({
+      tenantId: context.tenantId,
+      batchRunId: data.batchRunId,
+      scenarioRunId: data.scenarioRunId,
+      scenarioId: data.scenarioId,
       occurredAt: context.occurredAt,
     });
   }

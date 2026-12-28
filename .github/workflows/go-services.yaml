@@ -34,7 +34,7 @@ on:
       - "cmd/**"
       - "*/go.mod"
       - "*/go.sum"
-      - "infra/docker/Dockerfile.go_service"
+      - "infra/docker/Dockerfile.go-services"
       - ".github/workflows/go-services.yaml"
       # from `chart`
       - "charts/gateway/**"
@@ -48,9 +48,9 @@ on:
       - "skills/**"
       - "feature-map.json"
       - "modules/trace/contract/src/trace-format.schemas.ts"
+      - "modules/evaluator/contract/src/evaluators.catalogue.ts"
       - "modules/evaluator/contract/src/evaluators.native.ts"
       - "modules/model-provider/contract/src/catalog/model-catalog.json"
-      - "services/langevals/ts-integration/evaluators.generated.ts"
   workflow_dispatch:
 
 permissions:
@@ -66,6 +66,7 @@ concurrency:
 
 jobs:
   changes:
+    timeout-minutes: 5
     runs-on: ubuntu-latest
     outputs:
       service: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.service }}
@@ -101,7 +102,7 @@ jobs:
               - 'cmd/**'
               - '*/go.mod'
               - '*/go.sum'
-              - 'infra/docker/Dockerfile.go_service'
+              - 'infra/docker/Dockerfile.go-services'
               - '.github/workflows/go-services.yaml'
             chart:
               - 'charts/gateway/**'
@@ -116,7 +117,7 @@ jobs:
               # The langyagent image bakes in the langwatch CLI, and that CLI is
               # generated AT IMAGE-BUILD TIME from inputs OUTSIDE the Go tree:
               # sdks/typescript/ + skills/ + feature-map.json + a handful of
-              # packages + apps/api + services/langevals source files (sdks/typescript/copy-types.sh +
+              # packages + modules + apps/api source files (sdks/typescript/copy-types.sh +
               # generate-skills-bundle.mjs). A change to any of those can break
               # `docker build -f infra/docker/Dockerfile.langyagent` with no Go source
               # touched — exactly the gap that shipped a broken build once
@@ -135,9 +136,9 @@ jobs:
               - 'skills/**'
               - 'feature-map.json'
               - 'modules/trace/contract/src/trace-format.schemas.ts'
+              - 'modules/evaluator/contract/src/evaluators.catalogue.ts'
               - 'modules/evaluator/contract/src/evaluators.native.ts'
               - 'modules/model-provider/contract/src/catalog/model-catalog.json'
-              - 'services/langevals/ts-integration/evaluators.generated.ts'
               - '.github/workflows/go-services.yaml'
 
   docker:
@@ -147,11 +148,15 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/docker-hub-mirror
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@bb05f3f5519dd87d3ba754cc423b652a5edd6d2c # v4.2.0
         with:
           driver-opts: image=moby/buildkit:buildx-stable-1
+          buildkitd-config-inline: |
+            [registry."docker.io"]
+              mirrors = ["mirror.gcr.io"]
 
       - name: Compute version
         id: meta
@@ -166,7 +171,8 @@ jobs:
         uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v6
         with:
           context: .
-          file: infra/docker/Dockerfile.go_service
+          file: infra/docker/Dockerfile.go-services
+          target: gateway
           push: false
           platforms: linux/amd64
           build-args: |
@@ -181,11 +187,15 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/docker-hub-mirror
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@bb05f3f5519dd87d3ba754cc423b652a5edd6d2c # v4.2.0
         with:
           driver-opts: image=moby/buildkit:buildx-stable-1
+          buildkitd-config-inline: |
+            [registry."docker.io"]
+              mirrors = ["mirror.gcr.io"]
 
       # Build-only guard: this image is NEVER pushed from here. The langyagent
       # image is published solely by publish-docker-app.yml on a `langwatch@*`
@@ -219,6 +229,10 @@ jobs:
         uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v4
         with:
           version: v3.18.0
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.work
+          cache-dependency-path: "*/go.sum"
 
       - name: helm lint (gateway)
         working-directory: charts/gateway
@@ -269,9 +283,9 @@ jobs:
             echo "shutdown.timeoutSeconds ($graceful) must exceed the ${heartbeat}s non-streaming heartbeat interval"; exit 1
           fi
 
-      - name: helm dependency update (umbrella)
-        working-directory: charts/langwatch
-        run: helm dependency update
+      - uses: ./.github/actions/helm-subchart-cache
+      - name: helm dependency build (umbrella)
+        run: go run ./cmd/chartdeps -chart charts/langwatch
 
       - name: helm template (umbrella includes gateway)
         working-directory: charts/langwatch

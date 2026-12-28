@@ -17,6 +17,7 @@ import {
   type InstantEvalSearchTarget,
   type KnownProjectSignals,
   type ModelFailure,
+  type Protections,
   type RouteSearchAvailability,
   type RouteSearchInput,
   type RouteSearchResult,
@@ -24,6 +25,8 @@ import {
   type SearchRouteKind,
   CONVERSATIONS_LENS_ID,
 } from "@langwatch/trace-contract";
+
+import { isSearchQuestion } from "../rules/trace-search-question.rules.ts";
 
 const logger = createLogger("langwatch:traces:search-router");
 
@@ -39,6 +42,8 @@ export interface TraceSearchRouterDeps {
   buildFilter: (input: {
     projectId: string;
     authorization: Authorization;
+    /** The viewer's protections: a facet they may not list never reaches the prompt. */
+    protections: Protections;
     prompt: string;
     timeRange: { from: number; to: number };
   }) => Promise<AiActionResult>;
@@ -53,6 +58,7 @@ export interface TraceSearchRouterDeps {
   routeWithModel: (input: {
     projectId: string;
     authorization: Authorization;
+    protections: Protections;
     text: string;
     timeRange: { from: number; to: number };
     target: InstantEvalSearchTarget;
@@ -69,14 +75,22 @@ export interface TraceSearchRouterDeps {
   recordDecision: (decision: { route: SearchRouteKind; decidedBy: SearchRouteDecidedBy }) => void;
 }
 
+/** A sentence on behalf of a viewer, whose protections decide which facet values the model sees. */
+type RouteSearchRequest = RouteSearchInput & {
+  authorization: Authorization;
+  protections: Protections;
+};
+
 /** The sentence and the explicit terms as one shared context for the routes. */
 interface RouteContext {
-  input: RouteSearchInput & { authorization: Authorization };
+  input: RouteSearchRequest;
   sentence: string;
   explicitQuery: string;
   target: InstantEvalSearchTarget;
   known: KnownProjectSignals;
   available: RouteSearchAvailability;
+  /** A question about each trace: judged when Instant Evals are open, never matched as a phrase. */
+  isQuestion: boolean;
 }
 
 /**
@@ -92,6 +106,9 @@ const MODEL_UNAVAILABLE_CODES: readonly string[] = [
 function modelFailureOf(error: unknown): ModelFailure {
   if (!(error instanceof HandledError)) return { modelTrouble: "model_failed" };
   if (MODEL_UNAVAILABLE_CODES.includes(error.code)) return { modelTrouble: "no_model" };
+  if (error.meta.keyRefused === true) {
+    return { modelTrouble: "key_refused", modelErrorCode: error.code };
+  }
   return { modelTrouble: "model_failed", modelErrorCode: error.code };
 }
 
@@ -132,9 +149,7 @@ export class TraceSearchRouterService {
     return new TraceSearchRouterService(deps);
   }
 
-  async route(
-    input: RouteSearchInput & { authorization: Authorization },
-  ): Promise<RouteSearchResult> {
+  async route(input: RouteSearchRequest): Promise<RouteSearchResult> {
     const { sentence, explicitQuery } = splitBareWords(input.text);
     if (!sentence) {
       this.deps.recordDecision({ route: "filter", decidedBy: "fallback" });
@@ -152,6 +167,7 @@ export class TraceSearchRouterService {
         isLangyAvailable: input.isLangyAvailable ?? true,
         isInstantEvalAvailable: input.isInstantEvalAvailable ?? false,
       },
+      isQuestion: isSearchQuestion(sentence),
     };
     if (input.classified) {
       return this.applyClassified({
@@ -183,10 +199,17 @@ export class TraceSearchRouterService {
           ? this.buildInstantEvalRoute({ context, decidedBy })
           : this.buildFilterRoute({ context, decidedBy });
       case "free_text":
-        return this.freeText({ context, decidedBy });
+        return this.judgesQuestion(context)
+          ? this.buildInstantEvalRoute({ context, decidedBy: "fallback" })
+          : this.freeText({ context, decidedBy });
       case "langy":
         return this.langy({ context, decidedBy });
     }
+  }
+
+  /** A question no route answered as a judgement still is one while Instant Evals are open. */
+  private judgesQuestion(context: RouteContext): boolean {
+    return context.isQuestion && context.available.isInstantEvalAvailable;
   }
 
   /** The model both decides and builds when the browser brought no classification. */
@@ -197,6 +220,7 @@ export class TraceSearchRouterService {
       decision = await this.deps.routeWithModel({
         projectId: input.projectId,
         authorization: input.authorization,
+        protections: input.protections,
         text: context.sentence,
         timeRange: input.timeRange,
         target: context.target,
@@ -205,11 +229,19 @@ export class TraceSearchRouterService {
       });
     } catch (error) {
       const failure = modelFailureOf(error);
-      if (failure.modelTrouble === "model_failed") {
+      if (failure.modelTrouble !== "no_model") {
         logger.warn(
           { projectId: input.projectId, err: error },
           `Model could not route the search; searching the phrase instead (${describeCause(error)})`,
         );
+      }
+      if (this.judgesQuestion(context)) {
+        return this.instantEval({
+          context,
+          question: { instructions: context.sentence },
+          decidedBy: "fallback",
+          failure,
+        });
       }
       return this.freeText({
         context,
@@ -233,7 +265,9 @@ export class TraceSearchRouterService {
       case "langy":
         return this.langy({ context, decidedBy });
       case "free_text":
-        return this.freeText({ context, decidedBy });
+        return this.judgesQuestion(context)
+          ? this.buildInstantEvalRoute({ context, decidedBy: "fallback" })
+          : this.freeText({ context, decidedBy });
     }
   }
 
@@ -325,6 +359,7 @@ export class TraceSearchRouterService {
       built = await this.deps.buildFilter({
         projectId: context.input.projectId,
         authorization: context.input.authorization,
+        protections: context.input.protections,
         prompt: context.sentence,
         timeRange: context.input.timeRange,
       });
@@ -369,6 +404,13 @@ export class TraceSearchRouterService {
         question: { instructions: context.sentence },
         decidedBy: "fallback",
         failure: modelFailureOf(error),
+      });
+    }
+    if (built.kind === "filter" && built.query.trim() === "") {
+      return this.instantEval({
+        context,
+        question: { instructions: context.sentence },
+        decidedBy: "fallback",
       });
     }
     if (built.kind === "filter") {

@@ -16,16 +16,25 @@ import {
   type ShareProjectScope,
   type ShareResourceInput,
   type SharedPayloadCacheInput,
+  type SharePictureAddressesInput,
+  type SharePictureRequest,
   type ShareWithProject,
   type TracePinInput,
 } from "@langwatch/share-contract";
+import { StoredObjectApi } from "@langwatch/stored-object-contract";
 
+import {
+  buildShareTraceRemovalHoldsPipeline,
+  type ShareTraceRemovalHoldsPipeline,
+} from "../eventing/share-trace-removal-holds.pipeline.ts";
 import {
   buildShareTraceSharingRevocationPipeline,
   type ShareTraceSharingRevocationPipeline,
 } from "../eventing/share-trace-sharing-revocation.pipeline.ts";
 import { LedgerShareRepository } from "../repositories/ledger/ledger.share.repository.ts";
 import type { ShareRepositories } from "../repositories/share.repositories.ts";
+import { SharePersonalProjectService } from "../services/share-personal-project.service.ts";
+import { ShareRemovedTraceService } from "../services/share-removed-trace.service.ts";
 import { ShareService } from "../services/share.service.ts";
 
 type ShareSetup = FeatureSetup<typeof ShareModule.dependencies, undefined, ShareRepositories>;
@@ -36,18 +45,28 @@ export class ShareModule implements ShareApiContract {
     dataRetention: DataRetentionApi,
     authorization: AuthzApi,
     projects: ProjectApi,
+    storedObjects: StoredObjectApi,
   };
 
   readonly #shares: ShareService;
+  readonly #removedTraces: ShareRemovedTraceService;
   readonly #retention: DataRetentionApi;
+  readonly #personalProjects: SharePersonalProjectService;
 
-  private constructor(shares: ShareService, retention: DataRetentionApi) {
-    this.#shares = shares;
-    this.#retention = retention;
+  private constructor(options: {
+    shares: ShareService;
+    personalProjects: SharePersonalProjectService;
+    removedTraces: ShareRemovedTraceService;
+    retention: DataRetentionApi;
+  }) {
+    this.#shares = options.shares;
+    this.#removedTraces = options.removedTraces;
+    this.#retention = options.retention;
+    this.#personalProjects = options.personalProjects;
   }
 
   static create(setup: ShareSetup): ShareModule {
-    const { dataRetention, authorization, projects } = setup.dependencies;
+    const { dataRetention, authorization, projects, storedObjects } = setup.dependencies;
     const repository = LedgerShareRepository.create({
       head: setup.repositories.shares,
       grants: setup.repositories.grants,
@@ -55,21 +74,31 @@ export class ShareModule implements ShareApiContract {
       projects,
     });
 
-    return new ShareModule(
-      ShareService.create({
+    const { cache } = setup.repositories;
+
+    return new ShareModule({
+      shares: ShareService.create({
         repository,
         dataRetention,
         permissions: authorization,
         projects,
-        cache: setup.repositories.cache,
+        cache,
+        pictures: storedObjects,
       }),
-      dataRetention,
-    );
+      removedTraces: ShareRemovedTraceService.create({ repository, cache }),
+      retention: dataRetention,
+      personalProjects: SharePersonalProjectService.create(authorization),
+    });
   }
 
   /** Revokes a project's trace links once project records trace sharing disabled. */
   revocationPipeline(): ShareTraceSharingRevocationPipeline {
     return buildShareTraceSharingRevocationPipeline({ shares: this.#shares });
+  }
+
+  /** Holds the cached share pages of traces archived, restored or marked for erasure. */
+  traceRemovalHoldsPipeline(): ShareTraceRemovalHoldsPipeline {
+    return buildShareTraceRemovalHoldsPipeline({ shares: this.#removedTraces });
   }
 
   listForResource(input: ShareResourceInput): Promise<ShareLink[]> {
@@ -101,11 +130,13 @@ export class ShareModule implements ShareApiContract {
   }
 
   /** A pin is retention state; share only guards the trace's release. */
-  pinTrace(input: PinTraceInput): Promise<PinnedTrace> {
+  async pinTrace(input: PinTraceInput, by: { id: string }): Promise<PinnedTrace> {
+    await this.#personalProjects.authorizePin({ projectId: input.projectId, userId: by.id });
     return this.#retention.pin(input);
   }
 
-  unpinTrace(input: TracePinInput): Promise<void> {
+  async unpinTrace(input: TracePinInput, by: { id: string }): Promise<void> {
+    await this.#personalProjects.authorizePin({ projectId: input.projectId, userId: by.id });
     return this.#shares.unpinTrace(input);
   }
 
@@ -115,6 +146,15 @@ export class ShareModule implements ShareApiContract {
 
   listTracePins(input: ShareProjectScope): Promise<PinnedTrace[]> {
     return this.#retention.listByProject(input);
+  }
+
+  getPictureAddresses(input: SharePictureAddressesInput): Promise<Record<string, string>> {
+    return this.#shares.getPictureAddresses(input);
+  }
+
+  /** `GET /api/share/picture`: a share page's outside picture, for a viewer with no session. */
+  proxyPicture(input: SharePictureRequest & { callerAddress: string | null }): Promise<Response> {
+    return this.#shares.proxyPicture(input);
   }
 
   findCachedPayload(input: SharedPayloadCacheInput): Promise<unknown> {

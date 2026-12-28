@@ -10,6 +10,11 @@ import type {
   ConnectedInvoiceRecord,
   ConnectedSeatChangeRecord,
 } from "../connected-billing.repository.ts";
+import type {
+  AutoTopUpAgreementRecord,
+  AutoTopUpAttemptRecord,
+} from "../credit-auto-top-up.repository.ts";
+import type { CreditPurchaseDispute, CreditPurchaseRecord } from "../credit-purchase.repository.ts";
 import type { BillingSubscriptionRecord } from "../subscription.repository.ts";
 
 /** An organization as every billing row in the memory tier sees it. */
@@ -24,6 +29,9 @@ export type MemoryBillingOrganization = {
   teamIds: string[];
   signupData: Record<string, unknown>;
   sentPlanLimitAlert?: Instant | null;
+  /** When an admin accepted the PII Redaction Model's price; absent reads as never. */
+  piiRedactionModelAcceptedAt?: Instant | null;
+  piiChecksPriceAcceptedAt?: Instant | null;
 };
 
 /** A membership as organization's shared OrganizationUser table shows it to billing. */
@@ -54,6 +62,8 @@ type MemoryBillingProject = {
 /** One request's row in gateway's shared spend ledger, at its latest status. */
 type MemoryBillingSpendRow = {
   tenantId: string;
+  /** The gateway request id; a row without one is named by its place in the ledger. */
+  requestId?: string;
   requestType: string;
   status: string;
   costNanoUsd: number;
@@ -68,6 +78,15 @@ type MemoryBillingBudgetLedgerRow = {
   status: string;
   amountNanoUsd: number;
   occurredAtMs: number;
+};
+
+/** A pending seat line repair as the Subscription row's repair columns hold it. */
+type MemorySeatRepair = {
+  quantity: number;
+  liftedQuantity: number;
+  since: Instant;
+  attempts: number;
+  flaggedAt: Instant | null;
 };
 
 /**
@@ -88,7 +107,32 @@ export class MemoryBillingStore {
   readonly connectedInvoices = new Map<string, ConnectedInvoiceRecord & { accountId: string }>();
   /** When each account's statement for a month went out, keyed `accountId|month`. */
   readonly connectedStatements = new Map<string, string>();
+  /** Prepaid credits purchases (ADR-250), in the order they were recorded. */
+  readonly creditPurchases: Omit<CreditPurchaseRecord, "disputes">[] = [];
+  /** Each dispute on a purchase (ADR-250 decision 18), by purchase id. */
+  readonly creditPurchaseDisputes: (CreditPurchaseDispute & { creditPurchaseId: string })[] = [];
+  readonly autoTopUpAgreements: AutoTopUpAgreementRecord[] = [];
+  readonly autoTopUpAttempts: AutoTopUpAttemptRecord[] = [];
   readonly subscriptions: BillingSubscriptionRecord[] = [];
+  /** The Subscription rows an operator gave a limit beyond seats (a custom deal), by id. */
+  readonly customLimitSubscriptions = new Set<string>();
+  /** The Subscription row's seat line repair columns, keyed by subscription id while one is pending. */
+  readonly seatRepairs = new Map<string, MemorySeatRepair>();
+  /** The Subscription row's seatLineQuantity and seatLineQuantityAt, once a seat change set them. */
+  readonly seatLineTargets = new Map<string, { quantity: number; at: Instant }>();
+  /** The Subscription row's seat line write-ahead columns, keyed by id while a write is pending. */
+  readonly seatLineWrites = new Map<
+    string,
+    {
+      quantities: number[];
+      since: Instant;
+      at: Instant;
+      attempts: number;
+      flaggedAt: Instant | null;
+    }
+  >();
+  /** The Subscription row's seat line lease columns, keyed by subscription id while one is held. */
+  readonly seatLineLeases = new Map<string, { token: string; until: Instant }>();
   readonly checkpoints = new Map<string, BillingCheckpoint>();
   readonly organizationOfTenant = new Map<string, string>();
   /** Project's rows and gateway's ledger, as their shares show them to billing. */

@@ -12,6 +12,8 @@ import {
 } from "@langwatch/browser-host/capabilities";
 import type { UiDrawerToken } from "@langwatch/browser-host/declarations";
 import { useDrawer } from "@langwatch/browser-host/drawer";
+import { useLentHooks } from "@langwatch/browser-host/lent";
+import { FirstTouchAttributionToken } from "@langwatch/onboarding-client";
 import { useMemo, type ReactNode } from "react";
 
 import {
@@ -31,8 +33,6 @@ import {
 } from "../model/api-key-host.ts";
 import { useApiKeyOrganizationGraph } from "./api-key-organization-graph.ts";
 import { approveCliDeviceCode, denyCliDeviceCode, lookupCliDeviceCode } from "./cli-device-flow.ts";
-
-const LEAD_SOURCE_STORAGE_KEY = "lw_attrib.leadSource";
 
 /**
  * The one DOM ability neither port's capabilities carry: writing to the
@@ -96,6 +96,8 @@ class HostServiceApiKeyHost extends ApiKeyHostApi {
       failed: (failure: ApiKeyFailureNotice) => void;
       openDrawer: ReturnType<typeof useDrawer>["openDrawer"];
       apiEndpoint: string;
+      /** Onboarding's first touch, which a CLI sign-up stamps when it arrived with none. */
+      rememberLeadSource: (source: string) => void;
     },
   ) {
     super();
@@ -178,14 +180,7 @@ class HostServiceApiKeyHost extends ApiKeyHostApi {
   }
 
   recordLeadSourceIfAbsent(source: string): void {
-    if (typeof window === "undefined") return;
-    try {
-      if (window.sessionStorage.getItem(LEAD_SOURCE_STORAGE_KEY) !== null) return;
-      window.sessionStorage.setItem(LEAD_SOURCE_STORAGE_KEY, source);
-    } catch {
-      // Attribution is a nicety; a storage refusal is not the screen's failure.
-      return;
-    }
+    this.deps.rememberLeadSource(source);
   }
 
   openDrawerByToken<Props>(drawer: UiDrawerToken<Props>, props?: Partial<Props>): void {
@@ -217,6 +212,7 @@ export default function ApiKeyHostMount({ children }: { children?: ReactNode }) 
   });
   const sessionActor = session.currentUser();
   const reading = route.reading();
+  const firstTouch = useLentHooks(FirstTouchAttributionToken);
 
   const host = useMemo(
     () =>
@@ -239,6 +235,7 @@ export default function ApiKeyHostMount({ children }: { children?: ReactNode }) 
         failed: (failure) => feedback.failed(failure),
         openDrawer,
         apiEndpoint,
+        rememberLeadSource: (source) => firstTouch?.rememberLeadSource({ source }),
       }),
     [
       apiEndpoint,
@@ -253,6 +250,7 @@ export default function ApiKeyHostMount({ children }: { children?: ReactNode }) 
       navigation,
       feedback,
       openDrawer,
+      firstTouch,
     ],
   );
 

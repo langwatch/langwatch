@@ -79,8 +79,11 @@ type Holder = Readonly<{
   bindings: CollectedBinding[];
 }>;
 
-/** An authz port whose answers are the real engine's decisions over `holder`'s grants. */
-function engineBackedAuthz(holder: Holder): AuthzApi {
+/**
+ * An authz port whose answers are the real engine's decisions over `holder`'s grants. With an
+ * owner named, the project is that person's personal one, and overseer access is on.
+ */
+function engineBackedAuthz(holder: Holder, personalOwnerId: string | null): AuthzApi {
   const grants: CollectedGrants = {
     principal: { type: "user", id: VIEWER_ID },
     organizationId: ORG,
@@ -93,10 +96,13 @@ function engineBackedAuthz(holder: Holder): AuthzApi {
 
   return createApiFixture<AuthzApi>({
     hasPermission: async ({ permission }) =>
-      engine.decide({
-        grants,
+      engine.decideWithCeiling({
+        keyGrants: grants,
+        ownerGrants: null,
         permission,
         scope: { type: "project", id: PROJECT, teamId: TEAM, organizationId: ORG },
+        personalProject:
+          personalOwnerId === null ? null : { ownerUserId: personalOwnerId, isOpen: true },
       }).allowed,
   });
 }
@@ -113,10 +119,24 @@ function inputRestrictedTo(audience: Partial<typeof EMPTY_AUDIENCE>): ResolvedDa
   };
 }
 
-function protectionsFor({ holder, policy }: { holder: Holder; policy: ResolvedDataPrivacy }) {
+function protectionsFor({
+  holder,
+  policy,
+  personalOwnerId = null,
+}: {
+  holder: Holder;
+  policy: ResolvedDataPrivacy;
+  personalOwnerId?: string | null;
+}) {
   return TraceViewerProtectionService.create({
-    authz: engineBackedAuthz(holder),
-    projects: createApiFixture<ProjectApi>({ findWithTeam: async () => project }),
+    authz: engineBackedAuthz(holder, personalOwnerId),
+    projects: createApiFixture<ProjectApi>({
+      findWithTeam: async () => ({
+        ...project,
+        isPersonal: personalOwnerId !== null,
+        ownerUserId: personalOwnerId,
+      }),
+    }),
     plans: createApiFixture<PlanProvider>({}),
     dataPrivacy: createApiFixture<DataPrivacyApi>({
       getResolvedForProjects: async () => policy,
@@ -207,6 +227,47 @@ describe("given an organization member the engine denies trace access on the pro
       });
 
       expect(protections.canSeeCapturedInput).toBe(false);
+    });
+  });
+});
+
+describe("given input restricted to admins and overseer access on", () => {
+  const policy = inputRestrictedTo({ admins: true });
+
+  describe("when an organization admin opens a trace", () => {
+    /** @scenario "PP62 In somebody else's personal project an overseer reads as a Viewer" */
+    it("hides the input in somebody else's personal project and keeps the output", async () => {
+      const protections = await protectionsFor({
+        holder: organizationAdmin,
+        policy,
+        personalOwnerId: "user-olive",
+      });
+
+      expect(protections.canSeeCapturedInput).toBe(false);
+      expect(protections.canSeeCapturedOutput).toBe(true);
+    });
+
+    /** @scenario "PP62 In somebody else's personal project an overseer reads as a Viewer" */
+    it("shows the input in a shared project", async () => {
+      const protections = await protectionsFor({ holder: organizationAdmin, policy });
+
+      expect(protections.canSeeCapturedInput).toBe(true);
+    });
+  });
+
+  describe("when the owner opens a trace of their own personal project", () => {
+    /** @scenario "PP62 In somebody else's personal project an overseer reads as a Viewer" */
+    it("shows the input by the owner's admin role on it", async () => {
+      const protections = await protectionsFor({
+        holder: {
+          organizationRole: "MEMBER",
+          bindings: [{ roleKey: "admin", scopeType: "TEAM", scopeId: TEAM }],
+        },
+        policy,
+        personalOwnerId: VIEWER_ID,
+      });
+
+      expect(protections.canSeeCapturedInput).toBe(true);
     });
   });
 });

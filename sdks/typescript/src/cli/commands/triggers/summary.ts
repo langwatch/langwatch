@@ -14,6 +14,8 @@ export interface TriggerRecord {
   actionParams: Record<string, unknown>;
   filters: Record<string, unknown>;
   filterQuery?: string | null;
+  query?: string | null;
+  monitorId?: string | null;
   kind?: string;
   customGraphId?: string | null;
   graphAlert?: Loose;

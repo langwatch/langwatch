@@ -97,3 +97,19 @@ export const EVALUATION_PROJECTION_VERSIONS = {
 export const EVALUATION_RUN_PROJECTION_VERSION_LATEST = EVALUATION_PROJECTION_VERSIONS.STATE;
 
 export const EVALUATION_RUN_PROJECTION_VERSIONS = [EVALUATION_PROJECTION_VERSIONS.STATE] as const;
+
+/** Why an online evaluation past its daily cap was skipped, as its reported result records it. */
+export const EVALUATION_DAILY_CAP_SKIP_REASON = "daily_cap_reached";
+
+/** Why an online evaluation was skipped while a budget that blocks is spent (ADR-275). */
+export const EVALUATION_BUDGET_SKIP_REASON = "budget_exceeded";
+
+/** Why a PII check was skipped at the organization's monthly maximum: nothing was checked. */
+export const EVALUATION_PII_MONTHLY_MAXIMUM_SKIP_REASON = "pii_monthly_maximum_reached";
+
+/** Every reason a run was skipped because its spending limit was reached: nothing was judged. */
+export const EVALUATION_SPEND_SKIP_REASONS: readonly string[] = [
+  EVALUATION_DAILY_CAP_SKIP_REASON,
+  EVALUATION_BUDGET_SKIP_REASON,
+  EVALUATION_PII_MONTHLY_MAXIMUM_SKIP_REASON,
+];

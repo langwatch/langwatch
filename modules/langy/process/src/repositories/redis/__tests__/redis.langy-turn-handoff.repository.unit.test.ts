@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   LANGY_HANDOFF_TTL_SECONDS,
+  LANGY_PARKED_HANDOFF_TTL_SECONDS,
   type LangyTurnHandoff,
 } from "../../langy-live-turn.repository.ts";
 import {
@@ -29,7 +30,6 @@ const handoff: LangyTurnHandoff = {
     organizationId: "org_1",
   },
   runToken: "run_token",
-  permitReserved: false,
 };
 
 /** Keys that lapse on the (fake) clock; EXPIRE only touches a key that still exists. */
@@ -51,7 +51,9 @@ function makeExpiringRedis() {
     expire: async (...args: unknown[]) => {
       const entry = live(String(args[0]));
       if (!entry) return 0;
-      entry.expiresAt = Date.now() + Number(args[1]) * 1000;
+      const expiresAt = Date.now() + Number(args[1]) * 1000;
+      if (args[2] === "GT" && expiresAt <= entry.expiresAt) return 0;
+      entry.expiresAt = expiresAt;
       return 1;
     },
   });
@@ -94,6 +96,55 @@ describe("LangyTurnHandoffRedisRepository", () => {
       expect(refreshed).toBe(false);
       expect(set).not.toHaveBeenCalled();
       expect(await repository.read(ids)).toEqual({ kind: "miss" });
+    });
+  });
+
+  describe("given a finished turn whose worker is still delivering the answer", () => {
+    /** @scenario "A finished turn stays finished while its answer is still being delivered" */
+    it("keeps the finished mark for as long as heartbeats keep the record parked", async () => {
+      const { redis } = makeExpiringRedis();
+      const repository = LangyTurnHandoffRedisRepository.create({ redis });
+      await repository.stash(handoff);
+      await repository.markStopped(ids);
+
+      const longestDeliveryMinutes = 12;
+      for (let minute = 0; minute < longestDeliveryMinutes; minute++) {
+        vi.advanceTimersByTime(60 * 1000);
+        await repository.refresh(ids);
+      }
+      vi.advanceTimersByTime((LANGY_HANDOFF_TTL_SECONDS - 1) * 1000);
+
+      expect(await repository.read(ids)).toEqual({ kind: "hit", handoff });
+      expect(await repository.isStopped(ids)).toBe(true);
+    });
+  });
+
+  describe("given the record holds a worker's checkpoint", () => {
+    let repository: LangyTurnHandoffRedisRepository;
+    let parked: LangyTurnHandoff;
+
+    beforeEach(async () => {
+      repository = LangyTurnHandoffRedisRepository.create({ redis: makeExpiringRedis().redis });
+      parked = { ...handoff, resumeToken: "resume_1", resumeParkedAt: Date.now() };
+      await repository.stash(parked);
+    });
+
+    /** @scenario "A checkpoint outlasts a late liveness check" */
+    it("is still parked after the queue's longest retry wait", async () => {
+      vi.advanceTimersByTime((LANGY_HANDOFF_TTL_SECONDS + 10 * 60) * 1000);
+      expect(await repository.read(ids)).toEqual({ kind: "hit", handoff: parked });
+
+      vi.advanceTimersByTime(LANGY_PARKED_HANDOFF_TTL_SECONDS * 1000);
+      expect(await repository.read(ids)).toEqual({ kind: "miss" });
+    });
+
+    /** @scenario "A checkpoint outlasts a late liveness check" */
+    it("gets its full lifetime back when a revived worker's heartbeat refreshes it late", async () => {
+      vi.advanceTimersByTime(16 * 60 * 1000);
+      await repository.refresh(ids);
+      vi.advanceTimersByTime((LANGY_HANDOFF_TTL_SECONDS + 10 * 60) * 1000);
+
+      expect(await repository.read(ids)).toEqual({ kind: "hit", handoff: parked });
     });
   });
 });

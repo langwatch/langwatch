@@ -19,11 +19,10 @@ export class DataPrivacyScopeAuthorizationService {
   /** The permission a rule write at one tier demands. */
   static requiredWritePermission(
     scopeType: DataPrivacyScopeType,
-  ): "organization:manage" | "team:manage" | "project:update" {
-    // Departments are an organization-level lens, managed by whoever manages
-    // the organization. A team MEMBER holds `project:update` but not
-    // `project:manage`, and the snapshot already shows them their own project
-    // as writable, so PROJECT gates on the narrower of the two.
+  ): "organization:manage" | "team:manage" | "project:manage" {
+    // Departments are an organization-level lens, managed by whoever manages the organization.
+    // PROJECT is `project:manage`: a Member holds `project:update`, and a project rule beats
+    // the tiers above it, so `project:update` would let a Member lift an Admins-only rule.
     if (scopeType === "ORGANIZATION" || scopeType === "DEPARTMENT") {
       return "organization:manage";
     }
@@ -32,7 +31,7 @@ export class DataPrivacyScopeAuthorizationService {
       return "team:manage";
     }
 
-    return "project:update";
+    return "project:manage";
   }
 
   static create(options: {
@@ -83,6 +82,25 @@ export class DataPrivacyScopeAuthorizationService {
     return projectOrganizationId;
   }
 
+  /** The organization-anchored check: the target exists and lives in this organization. */
+  async assertScopeBelongsToOrganization(input: {
+    organizationId: string;
+    scope: DataPrivacyScope;
+  }): Promise<string> {
+    const scopeOrganizationId = await this.directory.findScopeOrganizationId({
+      scope: input.scope,
+    });
+    if (!scopeOrganizationId) {
+      throw new ScopeTargetNotFoundError();
+    }
+
+    if (scopeOrganizationId !== input.organizationId) {
+      throw new ScopeOutsideOrganizationError();
+    }
+
+    return scopeOrganizationId;
+  }
+
   private async canWriteScope(input: {
     userId: string;
     scope: DataPrivacyScope;
@@ -115,7 +133,7 @@ export class DataPrivacyScopeAuthorizationService {
       return decisions.get(scope.scopeId) === true;
     }
 
-    const decisions = await this.permissions.canUpdateProjects({
+    const decisions = await this.permissions.canManageProjects({
       userId,
       organizationId: await this.directory.findScopeOrganizationId({ scope }),
       projectIds: [scope.scopeId],

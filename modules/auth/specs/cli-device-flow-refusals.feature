@@ -1,13 +1,27 @@
 Feature: CLI device flow refusals keep the RFC 8628 wire
   Released `langwatch` CLI builds and the browser approval page parse the
-  device flow's two-field refusal body, `{ error, error_description }`, at the
-  status the flow names. Every refusal on the family keeps that body exactly.
+  device flow's refusal body, `{ error, error_description }`, at the status the
+  flow names. Every refusal on the family keeps those two fields. The lookup's
+  410 expired refusal may add `client` when a known app (Laze) asked for the
+  code, so the approval page can send the person back to that app.
 
   @integration
   Scenario: An unknown device code polled at exchange answers expired_token
     Given a device code that was never minted or has been evicted
     When the CLI polls "/api/auth/cli/exchange" with it
     Then it is answered 408 with error "expired_token" and "Device code expired or unknown"
+
+  @integration
+  Scenario: An exchange without a well-formed device code answers invalid_request
+    Given a body that is not a JSON object, or a device code that is absent, not text or holds a character no code is minted with
+    When it is posted to "/api/auth/cli/exchange"
+    Then it is answered 400 with error "invalid_request"
+
+  @integration
+  Scenario: An approval stream without a well-formed device code is refused as invalid
+    Given a device code that is absent or holds a character no code is minted with
+    When "/api/auth/cli/device-approval" is opened with it
+    Then it is answered 422 with the code validation_error and no stream opens
 
   @integration
   Scenario: The approval page's lookup of an unknown code says it may have expired
@@ -49,4 +63,4 @@ Feature: CLI device flow refusals keep the RFC 8628 wire
   Scenario: A CLI login is not approved while an operator acts as another member
     Given an operator signed in as a member through impersonation
     When they approve a device code for the member's organization
-    Then it is answered 403 with error "permission_denied" before any membership is read
+    Then it is answered 403 with error "impersonation_cannot_mint_credential" before any membership is read

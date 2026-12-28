@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../../behavior/navigation-api.ts", () => ({
   navigationApi: {
+    workflow: { hasStandalone: { useQuery: () => ({ data: true }) } },
     annotation: { getPendingItemsCount: { useQuery: () => ({}) } },
     limits: { getUsage: { useQuery: () => ({}) } },
     user: { getSsoStatus: { useQuery: () => ({}) } },
@@ -48,8 +49,10 @@ function readyState(overrides: Partial<NavigationShellReadyState> = {}): Navigat
     activeProductId: "llm-ops",
     isSettingsRoute: false,
     seatRefusal: null,
+    openBoard: null,
     showDevelopmentIndicator: false,
     isCompactSidebar: false,
+    isSidebarCollapsible: true,
     isMobile: true,
     menuWidth: SHELL_SIDEBAR_WIDTH_EXPANDED,
     ...overrides,

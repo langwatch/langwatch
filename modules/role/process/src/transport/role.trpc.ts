@@ -4,6 +4,7 @@
  * the service too: with no scope to resolve, it cannot be declared.
  */
 import { defineTrpcRouter, type TrpcRouterDeclaration } from "@langwatch/api/trpc";
+import { givenInPerson } from "@langwatch/authz-contract";
 import { RoleApi, roleTrpc } from "@langwatch/role-contract";
 
 const ROLE_ORGANIZATION_IS_DATA =
@@ -13,12 +14,9 @@ export const roleTrpcTransport: TrpcRouterDeclaration<RoleApi, typeof roleTrpc> 
   RoleApi,
   roleTrpc,
 )
-  /**
-   * Role definitions are an admin-surface read: every screen that lists them
-   * already requires manage, so a member session cannot reach them directly.
-   */
+  /** Every organization role reads the definitions (Roles & access, read-only); writes manage. */
   .procedure("getAll")
-  .withPermission("organization:manage")
+  .withPermission("members:view")
   .handle(async ({ app, input }) =>
     app.listRoles({ organizationId: input.organizationId, builtIn: false }),
   )
@@ -43,7 +41,7 @@ export const roleTrpcTransport: TrpcRouterDeclaration<RoleApi, typeof roleTrpc> 
           permissions: input.permissions,
         },
       },
-      actor,
+      { ...actor, ...givenInPerson(actor) },
     ),
   )
 
@@ -62,7 +60,7 @@ export const roleTrpcTransport: TrpcRouterDeclaration<RoleApi, typeof roleTrpc> 
           permissions: input.permissions,
         },
       },
-      actor,
+      { ...actor, ...givenInPerson(actor) },
     ),
   )
 

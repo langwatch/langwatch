@@ -15,6 +15,7 @@ import { ensureSetup } from "@/observability-sdk/setup/node";
 import { createLangWatchSpan } from "@/observability-sdk/span/implementation";
 import type { LangWatchSpan } from "@/observability-sdk/span/types";
 
+import { EVALUATE_ACCEPT, settledEvaluateResponse } from "../evaluations/evaluate-stream.ts";
 import type { CapturedTargetOutput } from "./comparison.ts";
 import {
   COMPARISON_EVALUATOR_SLUG,
@@ -644,12 +645,13 @@ export class Experiment {
     spanId?: string | null;
     asGuardrail?: boolean;
   }): Promise<RunEvaluatorResponse> {
-    const response = await langwatchFetch(
+    const sent = await langwatchFetch(
       `${this.endpoint}/api/v1/evaluations/${evaluatorSlug}/evaluate`,
       {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
+          Accept: EVALUATE_ACCEPT,
           ...buildRequestHeaders({ apiKey: this.apiKey }),
         },
         body: JSON.stringify({
@@ -663,6 +665,7 @@ export class Experiment {
         signal: AbortSignal.timeout(EVALUATOR_TIMEOUT_MS),
       },
     );
+    const response = await settledEvaluateResponse(sent);
 
     if (!response.ok) {
       const text = await response.text();

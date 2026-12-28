@@ -46,7 +46,6 @@ function handoff(): LangyTurnHandoff {
       organizationId: "organization-1",
     },
     runToken: "run-token",
-    permitReserved: false,
   };
 }
 
@@ -90,6 +89,7 @@ function makeDispatchPorts() {
     worker: createApiFixture<LangyWorker>({ dispatch }, "worker"),
     mintSessionKey: vi.fn(),
     revokeSessionKey: vi.fn(),
+    isSessionKeyRetired: async () => false,
     titleGenerator: vi.fn(),
     saveTitle: vi.fn(),
     failTurn: { failTurn: vi.fn() },

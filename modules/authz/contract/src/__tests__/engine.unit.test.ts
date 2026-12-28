@@ -415,8 +415,11 @@ describe("authz engine decide()", () => {
           customRolePermissions: adminCustomRole,
         });
         expect(
-          engine.decide({ grants: customOnly, permission: "datasets:manage", scope: projectScope })
-            .allowed,
+          engine.decide({
+            grants: customOnly,
+            permission: "datasets:manage",
+            scope: { ...projectScope, isPersonal: false },
+          }).allowed,
         ).toBe(true);
       });
     });
@@ -461,6 +464,7 @@ describe("authz engine decide()", () => {
       expect(denied.denialReason).toBe("developer-restricted");
     });
 
+    /** @scenario "A Developer seat can open the library" */
     it("still receives the organization floor at organization scope", () => {
       const grants = makeGrants({ organizationRole: "DEVELOPER" });
       expect(
@@ -731,6 +735,7 @@ describe("authz engine decideWithCeiling()", () => {
     /** @scenario "An API key is capped by its owner's current grants" */
     it("denies what the key alone would grant (owner ceiling)", () => {
       const decision = engine.decideWithCeiling({
+        personalProject: null,
         keyGrants,
         ownerGrants,
         permission: "datasets:manage",
@@ -743,6 +748,7 @@ describe("authz engine decideWithCeiling()", () => {
     it("still grants what both hold", () => {
       expect(
         engine.decideWithCeiling({
+          personalProject: null,
           keyGrants,
           ownerGrants,
           permission: "traces:view",
@@ -758,6 +764,7 @@ describe("authz engine decideWithCeiling()", () => {
     /** @scenario A key cannot regain access from legacy membership */
     it("refuses what the key's own binding carries, whatever the old membership rows held", () => {
       const decision = engine.decideWithCeiling({
+        personalProject: null,
         keyGrants,
         ownerGrants,
         permission: "traces:view",
@@ -776,6 +783,7 @@ describe("authz engine decideWithCeiling()", () => {
     /** @scenario "Promotion does not grow a scoped API key" */
     it("denies what only the owner holds — a scoped key never grows", () => {
       const decision = engine.decideWithCeiling({
+        personalProject: null,
         keyGrants,
         ownerGrants,
         permission: "project:delete",
@@ -805,6 +813,7 @@ describe("authz engine decideWithCeiling()", () => {
         bindings: [binding({ roleKey: "member", scopeType: "TEAM", scopeId: TEAM })],
       });
       const decision = engine.decideWithCeiling({
+        personalProject: null,
         keyGrants,
         ownerGrants,
         permission: "datasets:manage",
@@ -846,6 +855,7 @@ describe("authz engine decideWithCeiling()", () => {
         scope: AuthzScopeRef;
       }) =>
         engine.decideWithCeiling({
+          personalProject: null,
           keyGrants: key,
           ownerGrants: owner,
           permission: "traces:view",
@@ -870,6 +880,7 @@ describe("authz engine decideWithCeiling()", () => {
     it("applies no ceiling", () => {
       expect(
         engine.decideWithCeiling({
+          personalProject: null,
           keyGrants,
           ownerGrants: null,
           permission: "datasets:manage",
@@ -1017,6 +1028,7 @@ describe("authz engine explain()", () => {
       // point (a revoked person must not keep a live credential), and is the
       // one consequence of disabling that reaches beyond their own session.
       const decision = engine.decideWithCeiling({
+        personalProject: null,
         keyGrants: makeGrants({
           principal: { type: "apiKey", id: "key-1" },
           organizationRole: null,
@@ -1034,6 +1046,7 @@ describe("authz engine explain()", () => {
     /** @scenario A disabled member's API keys stop working */
     it("leaves a service key alone, because it has no owner to disable", () => {
       const decision = engine.decideWithCeiling({
+        personalProject: null,
         keyGrants: makeGrants({
           principal: { type: "apiKey", id: "key-2" },
           organizationRole: null,
@@ -1083,7 +1096,7 @@ describe("migrated custom bindings", () => {
         engine.decide({
           grants,
           permission: "traces:view",
-          scope: projectScope,
+          scope: { ...projectScope, isPersonal: false },
         }).allowed,
       ).toBe(true);
       expect(

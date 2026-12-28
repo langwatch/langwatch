@@ -35,6 +35,20 @@ Feature: Hosted services on the gateway host
     And the response carries no provider cost
 
   @unit
+  Scenario: A hosted judgement that was routed is charged at the summed cost of its calls
+    Given LangWatch Cloud's route table names no hosted classifier, so the call was routed
+    When the judgement names what its calls cost
+    Then the customer is charged that cost at the markup, not its input tokens at the list rate
+
+  @unit
+  Scenario: A hosted judgement that was routed is metered whatever way it ends
+    Given a hosted call that was routed
+    When it is stopped after some of its calls were paid, or its cost names no input tokens,
+      or the judge gave up on one of its sends and that send's cost came later
+    Then what it spent is still metered under the calling key
+    And a call that cost nothing is not metered
+
+  @unit
   Scenario: A license without the entitlement is refused
     Given the license is not entitled to "instant_evals"
     When the install calls the classify route
@@ -85,11 +99,22 @@ Feature: Hosted services on the gateway host
     Given the spend pipeline is not accepting writes
     When classify calls are judged
     Then their spend is written once the pipeline accepts writes again
+    And a batch tried again keeps its id, so one that had landed is not billed twice
 
   @integration
   Scenario: A caller cannot name another customer's key in its request
     When the install sends another key id and organization id inside its request body
     Then the spend is still recorded under its own managed key
+
+  # ADR-220 decision 11: the gateway's call names no person, so the door judges the customer
+  # organization the gateway signed into the envelope, never anything inside the payload.
+  @unit
+  Scenario: A classify call is judged by the customer organization the gateway resolved
+    Given the hosted installation sends email
+    When the gateway forwards a classify call for a resolved customer organization
+    Then the door asks whether that organization holds a confirmed member before it is judged
+    And an organization holding none is refused with code "email_confirmation_required"
+    And a call that also names a project is judged by the organization it is charged to
 
   # ============================================================================
   # GET /v1/usage

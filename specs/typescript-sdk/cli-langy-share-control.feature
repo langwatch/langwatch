@@ -178,6 +178,81 @@ Feature: `langwatch langy --share-control` shares this folder with a Langy sessi
       Then the terminal reads that it is waiting for a Langy conversation to ask for this folder
       And a request recorded later appears without restarting the command
 
+    # The terminal lists only its login's own requests, so a login that is not
+    # the person who asked Langy waits for ever. The card's command names who
+    # asked with --as, and the terminal compares that with its login.
+    @unit
+    Scenario: A login that is not the asker's offers to sign in as the asker
+      Given a device session on this machine as riley@acme.test
+      When I run "langwatch langy --share-control --as sam@acme.test"
+      Then the CLI prints "Signed in as riley@acme.test, the request came from sam@acme.test."
+      And asks "Sign in as sam@acme.test?"
+      When I answer yes
+      Then the CLI runs the device login right away
+      And the request list is read with the new login's key
+
+    @unit
+    Scenario: A sign-in that lands on the same login says so and keeps waiting
+      Given a device session on this machine as riley@acme.test
+      When I run "langwatch langy --share-control --as sam@acme.test" and answer yes
+      And the browser approves the login as riley@acme.test again
+      Then the CLI says it is still signed in as riley@acme.test
+      And keeps waiting with the key that sign-in saved
+
+    @unit
+    Scenario: A sign-in that lands on a third login names it and waits with it
+      Given a device session on this machine as riley@acme.test
+      When I run "langwatch langy --share-control --as sam@acme.test" and answer yes
+      And the browser approves the login as jo@acme.test
+      Then the CLI prints "Now signed in as jo@acme.test, not sam@acme.test."
+      And keeps waiting with the login as jo@acme.test
+
+    @unit
+    Scenario: A sign-in that fails after saving a login names the saved login
+      Given a device session on this machine as riley@acme.test
+      When I run "langwatch langy --share-control --as sam@acme.test" and answer yes
+      And the sign-in saves a login as sam@acme.test and then fails
+      Then the CLI says it could not finish and is now signed in as sam@acme.test
+      And keeps waiting with the login as sam@acme.test
+
+    @unit
+    Scenario: A login that recorded no email asks nothing
+      Given a device session on this machine that recorded no email
+      When I run "langwatch langy --share-control --as sam@acme.test"
+      Then the CLI asks no question about the login
+      And the thirty-second notice is what names the login
+
+    @unit
+    Scenario: Keeping the other login keeps waiting
+      Given a device session on this machine as riley@acme.test
+      When I run "langwatch langy --share-control --as sam@acme.test" and answer no
+      Then the CLI says requests made by sam@acme.test do not reach this terminal
+      And keeps waiting with the login as riley@acme.test
+
+    @unit
+    Scenario: The asker's own login asks nothing
+      Given a device session on this machine as riley@acme.test
+      When I run "langwatch langy --share-control --as Riley@ACME.test"
+      Then the CLI asks no question about the login
+
+    @unit
+    Scenario: Output that is not a terminal says how to switch instead of asking
+      Given a device session on this machine as riley@acme.test
+      And the command's input is not a terminal
+      When I run "langwatch langy --share-control --as sam@acme.test"
+      Then the CLI prints the mismatch and what to run to sign in as sam@acme.test
+      And asks nothing and keeps waiting
+
+    # The fallback for a command run without --as, or a request that never comes.
+    @unit
+    Scenario: Nothing arriving for thirty seconds names the login and how to switch
+      Given a device session on this machine as riley@acme.test at ACME
+      And no conversation recorded a control request for me
+      When I run "langwatch langy --share-control" and thirty seconds pass
+      Then the CLI prints "No Langy request has reached riley@acme.test at ACME yet."
+      And says how to sign in as the account that asked Langy
+      And keeps waiting, and says this only once
+
     @unit
     Scenario: The folder is the current directory, reported as its real path
       Given I run the command from a directory reached through a symlink
@@ -467,10 +542,18 @@ Feature: `langwatch langy --share-control` shares this folder with a Langy sessi
     # command can reach around them, and what the CLI does about each.
 
     @unit
+    Scenario: An env that empties the environment or unsets a git variable asks
+      Given a connected folder
+      When Langy runs a command through env -i, env --ignore-environment or env -, or through an env that unsets a GIT_ variable as -u NAME, -uNAME, --unset NAME or --unset=NAME
+      Then the command asks for permission
+      And env -u with any other name still runs a read-only command
+
+    @unit
     Scenario: An env option that can carry a program asks
       Given a connected folder
       When Langy runs a command through env
       Then only the forms that prepare the environment of a read-only command run
+      And a variable set for it runs only when it is one that changes how output reads, such as the language or the time zone
       And an option that can carry a program, a directory or a signal asks
       And a bare env asks, because the environment may hold secrets
 
@@ -538,7 +621,13 @@ Feature: `langwatch langy --share-control` shares this folder with a Langy sessi
     Scenario: The log directory is kept out of git
       Given a connected folder that is a git repository
       When the CLI writes its first log file
-      Then the log directory is excluded from git through the repository's own exclude file
+      Then the log directory holds its own ignore file, so git leaves it out in a repository, a worktree and a submodule
+      And the ignore file is written once, never through a link, and nothing under the git directory is touched
+      And a command whose log place goes through a link, or whose call id is not a plain name, runs without a log and the session says so
+      And a command runs without a log when the ignore file there is a link or not a plain file, and a plain one is left as it is
+      And a background command that cannot start answers that it could not start, and the list printed when sharing ends names a log only when there is one
+      And a folder removed before a command starts, also between its card and its start, is made again, the command runs and the session takes the next one
+      And a command that cannot start because something else holds the folder's name answers that it could not start, and the session takes the next one
 
   Rule: The command is a live session, not a query
 

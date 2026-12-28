@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/langwatch/langwatch/infra/clickhouse-serverless/internal/config"
 	"github.com/langwatch/langwatch/infra/clickhouse-serverless/internal/render"
@@ -17,7 +18,7 @@ import (
 const gb1 int64 = 1 << 30
 
 func testInput() *config.Input {
-	return &config.Input{
+	i := &config.Input{
 		CPU:                  4,
 		RAMBytes:             16 * gb1,
 		Replicated:           false,
@@ -32,6 +33,7 @@ func testInput() *config.Input {
 		S3Region:             "us-east-1",
 		LogLevel:             "warning",
 		LogFormat:            "json",
+		LogToFile:            true,
 		SystemLogTTLDays:     30,
 		EnableQueryLog:       true,
 		QueryLogTTLDays:      7,
@@ -58,13 +60,17 @@ func testInput() *config.Input {
 		MetricLogCollectMs:   10000,
 		TextLogLevel:         "warning",
 	}
+	i.ReadTierMaxExecutionTime = 300
+	i.AccessSidecar = "embedded"
+	i.AccessListen = "127.0.0.1:8124"
+	return i
 }
 
 func testLogger() *zap.Logger {
 	return zap.NewNop()
 }
 
-// @scenario "Standalone mode writes no keeper-backed storage configuration"
+// @scenario "Standalone mode writes no keeper-backed storage configuration while SQL access storage is off"
 func TestRenderAll_CreatesExpectedFiles(t *testing.T) {
 	dir := t.TempDir()
 	input := testInput()
@@ -148,9 +154,12 @@ func replicatedInput() *config.Input {
 	return input
 }
 
+// @scenario "The cluster secret is applied only when asked for"
 func TestRenderAll_KeeperWrittenForReplicated(t *testing.T) {
 	dir := t.TempDir()
 	input := replicatedInput()
+	input.ClusterSecretEnabled = true
+	input.ClusterSecret = "cluster-secret-value"
 	computed := config.ComputeFromResources(input.CPU, input.RAMBytes, input)
 
 	if err := render.RenderAll(testLogger(), input, computed, dir); err != nil {
@@ -171,11 +180,58 @@ func TestRenderAll_KeeperWrittenForReplicated(t *testing.T) {
 		"shard_01",
 		"node-0",
 		"internal_replication: true",
-		"from_file",
-		"/mnt/secrets/cluster-secret",
+		"secret: cluster-secret-value",
 	} {
 		if !strings.Contains(content, want) {
 			t.Errorf("keeper.yaml missing %q\n--- actual content ---\n%s", want, content)
+		}
+	}
+	// ClickHouse has no from_file substitution; the attribute would leave the secret empty.
+	if strings.Contains(content, "from_file") {
+		t.Errorf("keeper.yaml must carry the secret value, not a from_file attribute\n%s", content)
+	}
+}
+
+// Without the opt-in the secret renders as before (an ignored from_file
+// attribute), so a rolling upgrade never mixes secret and no-secret pods.
+// @scenario "The cluster secret is applied only when asked for"
+func TestRenderAll_ClusterSecretOffKeepsEarlierShape(t *testing.T) {
+	dir := t.TempDir()
+	input := replicatedInput()
+	computed := config.ComputeFromResources(input.CPU, input.RAMBytes, input)
+
+	core, logs := observer.New(zap.WarnLevel)
+	if err := render.RenderAll(zap.New(core), input, computed, dir); err != nil {
+		t.Fatalf("RenderAll: %v", err)
+	}
+	if logs.FilterMessageSnippet("CLICKHOUSE_CLUSTER_SECRET_ENABLED").Len() != 1 {
+		t.Errorf("want one warning naming CLICKHOUSE_CLUSTER_SECRET_ENABLED, got %v", logs.All())
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "config.d/keeper.yaml"))
+	if err != nil {
+		t.Fatalf("read keeper.yaml: %v", err)
+	}
+	if !strings.Contains(string(data), "'@from_file': /mnt/secrets/cluster-secret") {
+		t.Errorf("keeper.yaml should keep the from_file attribute without the opt-in\n%s", data)
+	}
+}
+
+// @scenario "A deployment that still sets CACHE_MAX_SIZE is told it is no longer read"
+func TestRenderAll_RetiredCacheMaxSizeWarns(t *testing.T) {
+	for _, tc := range []struct {
+		value string
+		warns int
+	}{{"", 0}, {"10737418240", 1}} {
+		input := testInput()
+		input.RetiredCacheMaxSize = tc.value
+		computed := config.ComputeFromResources(input.CPU, input.RAMBytes, input)
+
+		core, logs := observer.New(zap.WarnLevel)
+		if err := render.RenderAll(zap.New(core), input, computed, t.TempDir()); err != nil {
+			t.Fatalf("RenderAll: %v", err)
+		}
+		if got := logs.FilterMessageSnippet("CACHE_MAX_SIZE").Len(); got != tc.warns {
+			t.Errorf("CACHE_MAX_SIZE=%q: %d warnings, want %d: %v", tc.value, got, tc.warns, logs.All())
 		}
 	}
 }
@@ -226,6 +282,48 @@ func TestRenderAll_LimitsContainsMergeTreeSettings(t *testing.T) {
 	for _, check := range checks {
 		if !strings.Contains(content, check) {
 			t.Errorf("limits.yaml missing %q", check)
+		}
+	}
+}
+
+// @scenario "The image holds 25.10 behaviour on ClickHouse 26.8"
+func TestRenderAll_UpgradePinsHold25_10Behaviour(t *testing.T) {
+	dir := t.TempDir()
+	input := testInput()
+	computed := config.ComputeFromResources(input.CPU, input.RAMBytes, input)
+
+	if err := render.RenderAll(testLogger(), input, computed, dir); err != nil {
+		t.Fatalf("RenderAll: %v", err)
+	}
+
+	files := map[string][]string{
+		"config.d/limits.yaml": {
+			"propagate_types_serialization_versions_to_nested_types: 0",
+			"escape_index_filenames: 0",
+			"serialization_info_version: basic",
+			"string_serialization_version: single_stream",
+			"patch_parts_version: v1",
+			"packed_skip_index_max_bytes: 0",
+			`auto_statistics_types: ""`,
+			"asynchronous_metrics_key_values_mode: legacy_names",
+			"memory_worker_dynamic_hard_limit: 0",
+		},
+		"users.d/profiles.yaml": {
+			`compatibility: "25.10"`,
+			"input_format_read_datetime_number_as_raw_value: 1",
+			"deduplicate_insert: backward_compatible_choice",
+		},
+	}
+
+	for file, checks := range files {
+		data, err := os.ReadFile(filepath.Join(dir, file))
+		if err != nil {
+			t.Fatalf("read %s: %v", file, err)
+		}
+		for _, check := range checks {
+			if !strings.Contains(string(data), check) {
+				t.Errorf("%s missing %q", file, check)
+			}
 		}
 	}
 }
@@ -424,8 +522,8 @@ func TestRenderAll_LangWatchQLAccessPrerequisites(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read custom-settings-prefixes.yaml: %v", err)
 	}
-	if !strings.Contains(string(prefixData), "custom_settings_prefixes: custom_") {
-		t.Error("custom-settings-prefixes.yaml should declare the custom_ prefix")
+	if !strings.Contains(string(prefixData), "custom_settings_prefixes: SQL_,custom_") {
+		t.Error("custom-settings-prefixes.yaml should declare the SQL_ and custom_ prefixes")
 	}
 
 	// The zz- name is load-bearing: users.d merges lexicographically and the
@@ -476,8 +574,8 @@ func TestRenderAll_AccessPrerequisitesPresentInBothModes(t *testing.T) {
 			if err != nil {
 				t.Fatalf("read custom-settings-prefixes.yaml: %v", err)
 			}
-			if !strings.Contains(string(prefixData), "custom_settings_prefixes: custom_") {
-				t.Error("custom-settings-prefixes.yaml should declare the custom_ prefix")
+			if !strings.Contains(string(prefixData), "custom_settings_prefixes: SQL_,custom_") {
+				t.Error("custom-settings-prefixes.yaml should declare the SQL_ and custom_ prefixes")
 			}
 
 			accessData, err := os.ReadFile(filepath.Join(dir, "users.d/zz-access-management.yaml"))
@@ -494,13 +592,10 @@ func TestRenderAll_AccessPrerequisitesPresentInBothModes(t *testing.T) {
 	}
 }
 
-// Design C (issue langwatch-saas#1168) deletes the keeper-backed access and
-// named-collection stores outright: a chart-managed server renders the
-// LangWatchQL access model as config rather than accepting SQL-created
-// entities into a replicated directory. renderUserDirectories and
-// renderNamedCollectionsStorage no longer exist, so neither file is ever
-// written — asserted for both modes by TestRenderAll_NoKeeperBackedAccessStores.
-// @scenario "No keeper-backed access or named-collection store is written in any mode"
+// The user-directories and named-collections-storage files are written only
+// with CLICKHOUSE_SQL_ACCESS_STORAGE on (ADR-259, see sqlaccess_test.go). With
+// it off, a chart-managed server writes neither, in either mode.
+// @scenario "No keeper-backed access or named-collection store is written while SQL access storage is off"
 func TestRenderAll_NoKeeperBackedAccessStores(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -517,14 +612,14 @@ func TestRenderAll_NoKeeperBackedAccessStores(t *testing.T) {
 				t.Fatalf("RenderAll: %v", err)
 			}
 
-			// No chart-written user_directories anywhere: the merge/precedence
-			// hazard (AC8) that file caused is deleted, not mitigated.
+			// With the flag off, no chart-written user_directories exists to
+			// merge with or override the server's default directories.
 			for _, f := range []string{
 				"config.d/user-directories.yaml",
 				"config.d/named-collections-storage.yaml",
 			} {
 				if _, err := os.Stat(filepath.Join(dir, f)); err == nil {
-					t.Errorf("%s must never be written under Design C", f)
+					t.Errorf("%s must not be written while SQL access storage is off", f)
 				}
 			}
 		})

@@ -5,6 +5,7 @@ import {
   ModelProviderNotFoundError,
   type ModelProvider,
   type ModelProviderApi,
+  type PrivateEndpointsHeaders,
 } from "@langwatch/model-provider-contract";
 import { projectSchema, type ProjectApi } from "@langwatch/project-contract";
 import { versionedPromptSchema, type PromptApi } from "@langwatch/prompt-contract";
@@ -26,12 +27,15 @@ import {
 import { vi } from "vitest";
 
 import { type ScenarioSecretCipher } from "../../app/scenario.app.ts";
+import type { JudgePreviewAvailabilityService } from "../../features/judge-preview/services/judge-preview-availability.service.ts";
+import type { ConnectorTargetReader } from "../../features/prefetch/services/scenario-connector-target.service.ts";
 import {
   ScenarioExecutionPrefetcherService,
   type ScenarioExecutionPrefetchConfig,
 } from "../../features/prefetch/services/scenario-execution-prefetcher.service.ts";
 import type { VoiceTargetReader } from "../../features/prefetch/services/scenario-target-prefetch.service.ts";
 import type { ScenarioService } from "../../services/scenario.service.ts";
+import { judgePreviewAvailabilityFixture } from "./judge-preview.fixture.ts";
 
 export interface ScenarioFetcher {
   getById(input: { projectId: string; id: string }): Promise<{
@@ -42,6 +46,8 @@ export interface ScenarioFetcher {
     labels: string[];
     simulatorModel?: string | null;
     judgeModel?: string | null;
+    traceQuietPeriodMs?: number | null;
+    traceWaitTimeoutMs?: number | null;
     parameters?: unknown;
     maxTurns?: number | null;
     minTurns?: number | null;
@@ -98,6 +104,8 @@ export interface ModelParamsProvider {
 
 export interface TraceWaitBudgetResolver {
   resolveTraceWaitTimeoutMs: (input: { projectId: string }) => Promise<number>;
+  /** The project's recommended quiet period; seven seconds when a test names none. */
+  quietPeriodMs?: number;
 }
 
 export interface ScenarioPrefetchFixture {
@@ -111,6 +119,8 @@ export interface ScenarioPrefetchFixture {
   projectSecretsFetcher: ProjectSecretsFetcher;
   traceWaitBudgetResolver: TraceWaitBudgetResolver;
   disabledProviders?: ReadonlySet<string>;
+  /** The organization's signed private endpoint headers (ADR-203); none when absent. */
+  privateEndpointsHeaders?: PrivateEndpointsHeaders;
   /**
    * A real model-provider service in place of the in-memory stand-in. A
    * case whose subject IS the model-provider boundary (the codex execution
@@ -118,12 +128,15 @@ export interface ScenarioPrefetchFixture {
    */
   modelProviders?: ModelProviderApi;
   voiceTargets?: VoiceTargetReader;
+  connectorTargets?: ConnectorTargetReader;
   /** The project's organization; absent, it is "organization_1". */
   organizationId?: string;
   /** The run-key mint; unconfigured, every key is "run-key". */
   apiKeys?: Partial<Pick<ApiKeyApi, "mintRunKey" | "mintAgentSandboxKey">>;
   /** Whether workflow reports per-project engines; absent, it does not. */
   perProjectEngines?: boolean;
+  /** Whether LangWatch Judge (preview) may judge; absent, it may not, as when self-hosted. */
+  judgePreviewAvailability?: JudgePreviewAvailabilityService;
 }
 
 class TestScenarioSecretCipher implements ScenarioSecretCipher {
@@ -358,6 +371,7 @@ function modelProviderService(deps: ScenarioPrefetchFixture): ModelProviderApi {
       source: "feature_override",
       scope: "project",
     }),
+    privateEndpointsHeadersForProject: async () => deps.privateEndpointsHeaders ?? {},
     findProviderForProject: async (input) =>
       deps.disabledProviders?.has(input.provider) ? disabledProvider(input.provider) : null,
     prepareExecution: async (input) => {
@@ -385,6 +399,7 @@ export function createTestScenarioExecutionPrefetcherService(
   },
 ): ScenarioExecutionPrefetcherService {
   return ScenarioExecutionPrefetcherService.create({
+    judgePreviewAvailability: deps.judgePreviewAvailability ?? judgePreviewAvailabilityFixture(),
     runSecretSeal: {
       sealRunSecret: ({ plain }) => cipher.encrypt(plain),
       openRunSecret: ({ sealed }) => cipher.decrypt(sealed),
@@ -415,8 +430,11 @@ export function createTestScenarioExecutionPrefetcherService(
         })),
     }),
     traces: createApiFixture<TraceApi>({
-      resolveIngestWaitTimeout: (input) =>
-        deps.traceWaitBudgetResolver.resolveTraceWaitTimeoutMs(input),
+      resolveTraceSettleSettings: async (input) => ({
+        waitTimeoutMs: await deps.traceWaitBudgetResolver.resolveTraceWaitTimeoutMs(input),
+        waitExtensionMs: 30_000,
+        quietPeriodMs: deps.traceWaitBudgetResolver.quietPeriodMs ?? 7_000,
+      }),
     }),
     apiKeys: createApiFixture<ApiKeyApi>({
       mintRunKey: vi.fn().mockResolvedValue("run-key"),
@@ -435,5 +453,6 @@ export function createTestScenarioExecutionPrefetcherService(
         maxCallSeconds: 300,
       }),
     },
+    connectorTargets: deps.connectorTargets ?? null,
   });
 }

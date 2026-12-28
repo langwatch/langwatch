@@ -123,6 +123,21 @@ Feature: Explicit application origin for race condition prevention
     And when the evaluation trigger subscriber fires at normal debounce
     Then evaluation commands are dispatched for matching monitors
 
+  @unit
+  Scenario: A REST collector trace without an origin is an application trace on arrival
+    Given a trace posted to the REST collector with no origin and no legacy marker
+    When the fold projection processes its root span
+    Then it sets langwatch.origin = "application" in the fold state
+    And the online evaluation trigger offers the trace once it settles, without the deferred wait
+
+  @unit
+  Scenario: A REST collector trace keeps the origin its spans name
+    Given a trace posted to the REST collector whose body carries a legacy scenario label
+    When the fold projection processes its root span
+    Then langwatch.origin is "simulation"
+    And when a child span with a legacy marker or an explicit origin folds after the root
+    Then that origin replaces the REST collector's application fallback
+
   @unit @unimplemented
   Scenario: Old SDK evaluation traces are dispatched with evaluation origin
     Given a trace arrives from an old Python SDK running an experiment

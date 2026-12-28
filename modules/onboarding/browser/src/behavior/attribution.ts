@@ -1,115 +1,168 @@
 /**
- * First-touch acquisition attribution.
+ * First-touch attribution, held in memory for one page load and never written to the device. It
+ * travels between loads in URLs: the landing URL, a sign-in's `callbackUrl`, the paths
+ * `carryFirstTouch` marks and the sign-up confirmation link (posthog-campaign-conversion.feature).
  */
+import {
+  ATTRIBUTION_FIELDS,
+  type Attribution,
+  type AttributionField,
+  FIRST_TOUCH_LINK_MARKER,
+  type FirstTouch,
+  firstTouchLinkParams,
+  firstTouchSchema,
+  POSTHOG_DISTINCT_ID,
+  URL_PARAM_TO_FIELD,
+} from "@langwatch/onboarding-contract";
 
-let storageErrorReported = false;
+export {
+  ATTRIBUTION_FIELDS,
+  ATTRIBUTION_FIELD_TO_PROPERTY,
+  type Attribution,
+  type AttributionField,
+  type AttributionProperty,
+  toAttributionProperties,
+  URL_PARAM_TO_FIELD,
+} from "@langwatch/onboarding-contract";
 
-/**
- * Canonical list of attribution fields. Single source of truth — add a
- * field here plus one line in `URL_PARAM_TO_FIELD` below if it's
- * URL-sourced, and everything downstream (types, readers, pickers) follows.
- */
-export const ATTRIBUTION_FIELDS = [
-  "leadSource",
-  "utmSource",
-  "utmMedium",
-  "utmCampaign",
-  "utmTerm",
-  "utmContent",
-  "referrer",
-] as const;
+let held: Partial<Record<AttributionField, string>> = {};
 
-export type AttributionField = (typeof ATTRIBUTION_FIELDS)[number];
-export type Attribution = Record<AttributionField, string | null>;
+/** Keeps the value only if the field is unset (first touch). Empty values are ignored. */
+function hold({ field, value }: { field: AttributionField; value: string }): void {
+  if (value.length === 0 || held[field] !== undefined) return;
+  held[field] = value;
+}
 
-/**
- * Maps URL search param → internal Attribution field. `referrer` is
- * intentionally absent because it comes from `document.referrer`, not the
- * query string.
- */
-export const URL_PARAM_TO_FIELD = {
-  ref: "leadSource",
-  utm_source: "utmSource",
-  utm_medium: "utmMedium",
-  utm_campaign: "utmCampaign",
-  utm_term: "utmTerm",
-  utm_content: "utmContent",
-} as const satisfies Record<string, AttributionField>;
+/** Forgets the held first touch, as a new page load does. */
+export function forgetFirstTouch(): void {
+  held = {};
+}
 
-/**
- * Analytics property name for each attribution field. UTM fields keep their
- * URL param name, which is also the name PostHog and Customer.io use.
- */
-export const ATTRIBUTION_FIELD_TO_PROPERTY = {
-  leadSource: "lead_source",
-  utmSource: "utm_source",
-  utmMedium: "utm_medium",
-  utmCampaign: "utm_campaign",
-  utmTerm: "utm_term",
-  utmContent: "utm_content",
-  referrer: "referrer",
-} as const satisfies Record<AttributionField, string>;
+/** The lead source a screen stamps itself with when the reader arrived with none (the CLI). */
+export function rememberLeadSource({ source }: { source: string }): void {
+  hold({ field: "leadSource", value: source });
+}
 
-export type AttributionProperty = (typeof ATTRIBUTION_FIELD_TO_PROPERTY)[AttributionField];
-
-/**
- * Converts attribution fields to analytics event properties. Unset and empty
- * fields are left out, so an event without attribution carries no such keys.
- */
-export function toAttributionProperties(
-  attribution: Partial<Record<AttributionField, string | null | undefined>>,
-): Partial<Record<AttributionProperty, string>> {
-  const properties: Partial<Record<AttributionProperty, string>> = {};
+/** Every attribution field this page load holds. Unset fields → null. */
+export function readAttribution(): Attribution {
+  const result = {} as Attribution;
   for (const field of ATTRIBUTION_FIELDS) {
-    const value = attribution[field];
-    if (value) properties[ATTRIBUTION_FIELD_TO_PROPERTY[field]] = value;
+    result[field] = held[field] ?? null;
   }
-  return properties;
+  return result;
 }
 
-const STORAGE_PREFIX = "lw_attrib.";
-
-function storageKey(field: AttributionField): string {
-  return STORAGE_PREFIX + field;
+/**
+ * The held first touch as a sign-up request carries it to the server for its confirmation link;
+ * fields the contract would refuse are left out rather than failing the sign-up.
+ */
+export function readFirstTouch(): FirstTouch {
+  const firstTouch: FirstTouch = {};
+  for (const field of ATTRIBUTION_FIELDS) {
+    const value = held[field];
+    if (!value) continue;
+    const parsed = firstTouchSchema.shape[field].safeParse(value);
+    if (parsed.success && parsed.data) firstTouch[field] = parsed.data;
+  }
+  return firstTouch;
 }
 
-function reportStorageError(_error: unknown): void {
-  if (storageErrorReported) return;
-  storageErrorReported = true;
+/** A path on this site, the only kind of address the first touch is ever added to. */
+function isSitePath(address: string): boolean {
+  return address.startsWith("/") && !address.startsWith("//") && !address.startsWith("/\\");
 }
 
-function safeGet(field: AttributionField): string | null {
-  if (typeof window === "undefined") return null;
+const CAMPAIGN_PARAMS = new Set([
+  "utm_source",
+  "utm_medium",
+  "utm_campaign",
+  "utm_term",
+  "utm_content",
+]);
+
+/**
+ * The address with the held first touch added to its query, so the page load it leads to holds it
+ * again. Params already on the address win, and an address naming a campaign keeps its campaign
+ * whole. Anything but a path on this site, before and after normalising, is left untouched.
+ */
+export function carryFirstTouch({ path }: { path: string }): string {
+  const firstTouch = readFirstTouch();
+  if (!isSitePath(path) || Object.keys(firstTouch).length === 0) return path;
+  const url = new URL(path, "https://site.invalid");
+  const namesCampaign = [...url.searchParams.keys()].some((param) => CAMPAIGN_PARAMS.has(param));
+  for (const [param, value] of firstTouchLinkParams({ firstTouch })) {
+    if (namesCampaign && CAMPAIGN_PARAMS.has(param)) continue;
+    if (!url.searchParams.has(param)) url.searchParams.set(param, value);
+  }
+  const carried = `${url.pathname}${url.search}${url.hash}`;
+  return isSitePath(carried) ? carried : path;
+}
+
+/**
+ * Drops the query and fragment so a referrer's own parameters never travel onward. Returns null
+ * when the referrer is not a URL, or is a page of this app (a sign-in page, a bot check's reload).
+ */
+export function sanitizeReferrer(referrer: string): string | null {
   try {
-    return window.sessionStorage.getItem(storageKey(field));
-  } catch (error) {
-    reportStorageError(error);
+    const url = new URL(referrer);
+    if (typeof window !== "undefined" && url.origin === window.location.origin) return null;
+    url.search = "";
+    url.hash = "";
+    return url.toString();
+  } catch {
     return null;
   }
 }
 
-/**
- * Writes the value only if the key is currently unset (first-touch
- * semantics). Empty strings are ignored. No-op on SSR or when storage is
- * unavailable (private browsing).
- */
-export function setAttributionIfAbsent(field: AttributionField, value: string): void {
-  if (typeof window === "undefined") return;
-  if (value.length === 0) return;
-  try {
-    const key = storageKey(field);
-    if (window.sessionStorage.getItem(key) !== null) return;
-    window.sessionStorage.setItem(key, value);
-  } catch (error) {
-    reportStorageError(error);
-  }
+function urlParamValue({
+  field,
+  value,
+}: {
+  field: AttributionField;
+  value: string;
+}): string | null {
+  if (field === "referrer") return sanitizeReferrer(value);
+  if (field === "websiteDistinctId") return POSTHOG_DISTINCT_ID.test(value) ? value : null;
+  return value;
 }
 
-/** Reads every attribution field from sessionStorage. Unset fields → null. */
-export function readAttribution(): Attribution {
-  const result = {} as Attribution;
-  for (const field of ATTRIBUTION_FIELDS) {
-    result[field] = safeGet(field);
+/** The attribution a query string carries, normalised the same way for every reader. */
+export function readUrlAttribution(search: string): Partial<Record<AttributionField, string>> {
+  const params = new URLSearchParams(search);
+  const result: Partial<Record<AttributionField, string>> = {};
+  for (const [urlParam, field] of Object.entries(URL_PARAM_TO_FIELD) as [
+    string,
+    AttributionField,
+  ][]) {
+    const raw = params.get(urlParam);
+    const value = raw ? urlParamValue({ field, value: raw }) : null;
+    if (value) result[field] = value;
   }
   return result;
+}
+
+/** The query of the `callbackUrl` a sign-in page carries: where the visitor first landed. */
+function callbackSearch(search: string): string {
+  const callbackUrl = new URLSearchParams(search).get("callbackUrl");
+  if (!callbackUrl || !isSitePath(callbackUrl)) return "";
+  return new URL(callbackUrl, "https://site.invalid").search;
+}
+
+/**
+ * Holds the first touch the current page load carries: the URL's attribution params, then those
+ * of its `callbackUrl`, then the document's referrer when it is another site and no URL marked
+ * itself as carrying the whole first touch (a confirmation mail's link). Run before any navigation.
+ */
+export function captureFirstTouch(): void {
+  if (typeof window === "undefined") return;
+  const searches = [window.location.search, callbackSearch(window.location.search)];
+  for (const search of searches) {
+    const fromUrl = readUrlAttribution(search);
+    for (const [field, value] of Object.entries(fromUrl) as [AttributionField, string][]) {
+      hold({ field, value });
+    }
+  }
+  if (searches.some((search) => new URLSearchParams(search).has(FIRST_TOUCH_LINK_MARKER))) return;
+  const referrer = document.referrer ? sanitizeReferrer(document.referrer) : null;
+  if (referrer) hold({ field: "referrer", value: referrer });
 }

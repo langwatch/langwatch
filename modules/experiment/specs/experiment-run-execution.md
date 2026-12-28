@@ -77,9 +77,19 @@ within an experiment, and a run without one is keyed by its runId anyway (D3).
 
 ## 5. Concurrency: the manager is the window (D1, ruled (b))
 
-`concurrency = request.concurrency ?? config.runConcurrency ?? 10`. `runConcurrency` is a new leaf on
-`experimentConfig` reading `EVAL_V3_CONCURRENCY`, restoring main's knob (the branch hard-codes 10). It
-is fixed at start and recorded in `started`. The manager sends the first `concurrency` cell intents on
+`concurrency = request.concurrency ?? default`. `ExperimentRunConcurrencyService` splits the project
+budget (`EVAL_V3_PROJECT_CELL_BUDGET`, 24 when unset) between the runs active in the project, this one included, and the same for the
+optional `EVAL_V3_GLOBAL_CELL_BUDGET` across projects: `clamp(min(floor(project / (projectActive + 1)),
+floor(global / (globalActive + 1))), 1, 24)`. The budget is soft: runs keep the value they started
+with, so the cells in flight can exceed it (three runs on 24 hold 24 + 12 + 8 = 44); the group queue's
+per-project cap limits dispatch. Active runs live in `ExperimentRunActivityRepository`
+(Redis sorted sets `eval_v3_active_runs:{active}:project:<id>` and `eval_v3_active_runs:{active}:global`,
+one hash slot, scored by expiry). The api claims the run while resolving its concurrency, pinned or
+not: one Lua script prunes expired members, counts the others and adds the run to both sets, so runs
+started together each see the ones claimed before them. The `experimentRunActivity` subscriber
+re-adds it on `started` (idempotent) and removes it on `completed`. A failed read falls back to
+`runConcurrency`. Scenarios: `experiment-run-dynamic-concurrency.feature`. The value is fixed at start
+and recorded in `started`. The manager sends the first `concurrency` cell intents on
 `started`, then the next unsent ordinal on each `cell_finished`, so at most `concurrency` cells of one
 run are in flight; phase 2 opens only once phase 1 has drained. Each cell is its own
 queue group (`__routing.groupKey = <run key>:cell:<ordinal>:<phase>`, `dedupId =
@@ -138,7 +148,12 @@ domainError, traceId`), `recentEvents` (last 50, each `{seq, eventId, frame}`), 
     `execution_started, target_result, evaluator_result, progress, stopped, done, error`). The fold
     is unbatched (`coalesceMaxBatch: 1`), so its subscriber `experimentRunFrames` (worker) publishes
     exactly its event's `{seq, frame}` on `experiment_run:<runId>` through `ExperimentRunEventStream`.
-    A redelivery republishes the same `seq`; a listener drops a `seq` it has seen.
+    Each event's frames are published by a job of its own, so they reach the channel in any order,
+    and a redelivery republishes the same `seq`. The api stream sends them in `seq` order, each
+    once: a frame that arrives early waits for the ones before it. After a second it reads the
+    missing ones from `recentEvents`, and passes over one no longer kept there. A stream quiet for
+    five seconds reads them too, so a lost last frame still ends it. A read is given up after a
+    second.
   - `cell_started` is published by the cell command straight onto the channel, not appended. It is
     ephemeral, as main's was. It carries the last folded `seq` without advancing it, and the api
     stream passes it through undeduplicated, since only folded frames are deduplicated.

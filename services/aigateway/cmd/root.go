@@ -74,6 +74,7 @@ func Run(ctx context.Context, overrides Options) error {
 		// Hosted services are implemented once, on the control plane. The
 		// gateway authenticates, applies the budget stop and carries the call.
 		app.WithHostedServices(deps.ControlPlane),
+		app.WithModelsOrgLimit(deps.ModelsOrgLimiter, cfg.ModelsOrgRPM),
 	}
 	// Appended conditionally on the concrete type: a nil adapter wrapped in
 	// the interface would defeat the app's nil check.

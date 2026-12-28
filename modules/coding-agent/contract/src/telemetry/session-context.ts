@@ -15,6 +15,14 @@ export const SESSION_CONTEXT_ATTR = {
   WORKTREE: "vcs.worktree.name",
 } as const;
 
+/** The subagent a record came from; Claude Code stamps it on subagent calls and declarations. */
+export const SUBAGENT_ID_ATTR = "agent_id";
+
+/** The subagent a record came from, or "" for the main thread. */
+export function getSubagentId(facts: ContributionFacts): string {
+  return str(facts[SUBAGENT_ID_ATTR]).trim();
+}
+
 /**
  * The working context a declaration names: repository and branch. Worktree
  * is deliberately absent — attribution matches on repository/branch, and

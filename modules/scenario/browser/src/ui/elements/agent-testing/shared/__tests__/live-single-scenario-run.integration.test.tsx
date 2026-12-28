@@ -57,6 +57,8 @@ vi.mock("../../../../../behavior/scenario-api.ts", () => ({
       },
     }),
     suites: {
+      cancelRun: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
+      getHeldBackRuns: { useQuery: () => ({ data: [] }) },
       testSuites: {
         getAll: { useQuery: mockTestSuitesGetAll },
         create: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
@@ -284,6 +286,7 @@ function scenarioRow(overrides: Record<string, unknown> = {}) {
     labels: [],
     testSuiteId: REFUNDS.id,
     parameters: null,
+    situation: "",
     createdAt: new Date("2026-07-06T12:00:00.000Z"),
     lastUpdatedById: null,
     version: 1,

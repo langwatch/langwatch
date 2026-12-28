@@ -2,6 +2,7 @@ import {
   annotationQueueProvider,
   datasetProvider,
   emailProvider,
+  labelProvider,
   slackProvider,
   TriggerAction,
   webhookProvider,
@@ -33,6 +34,7 @@ export type ProviderClients = {
   SEND_WEBHOOK: NotifyProviderClientShape;
   ADD_TO_DATASET: ProviderClientShape;
   ADD_TO_ANNOTATION_QUEUE: ProviderClientShape;
+  ADD_LABEL: ProviderClientShape;
 };
 
 export type ClientProviderRegistry<C extends ProviderClients = ProviderClients> = {
@@ -48,6 +50,7 @@ const sharedProviders = {
   [TriggerAction.SEND_WEBHOOK]: webhookProvider,
   [TriggerAction.ADD_TO_DATASET]: datasetProvider,
   [TriggerAction.ADD_TO_ANNOTATION_QUEUE]: annotationQueueProvider,
+  [TriggerAction.ADD_LABEL]: labelProvider,
 } as const;
 
 export type SliceFor<C extends ProviderClients, A extends TriggerAction> = C[A] extends {
@@ -92,6 +95,10 @@ export function createClientProviderRegistry<C extends ProviderClients>(
       shared: annotationQueueProvider,
       client: clients[TriggerAction.ADD_TO_ANNOTATION_QUEUE],
     },
+    [TriggerAction.ADD_LABEL]: {
+      shared: labelProvider,
+      client: clients[TriggerAction.ADD_LABEL],
+    },
   } as ClientProviderRegistry<C>;
 }
 
@@ -106,6 +113,7 @@ export function initialSlices<C extends ProviderClients>(
     [TriggerAction.ADD_TO_DATASET]: registry[TriggerAction.ADD_TO_DATASET].client.initialSlice(),
     [TriggerAction.ADD_TO_ANNOTATION_QUEUE]:
       registry[TriggerAction.ADD_TO_ANNOTATION_QUEUE].client.initialSlice(),
+    [TriggerAction.ADD_LABEL]: registry[TriggerAction.ADD_LABEL].client.initialSlice(),
   } as AllSlices<C>;
 }
 

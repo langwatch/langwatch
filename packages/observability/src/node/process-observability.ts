@@ -1,5 +1,5 @@
 import { context, propagation, trace, type Context } from "@opentelemetry/api";
-import type { ReadableSpan, Span, SpanProcessor } from "@opentelemetry/sdk-trace-base";
+import type { ReadableSpan, Span, SpanProcessor } from "@opentelemetry/sdk-trace";
 import { getLangWatchTracer } from "langwatch";
 import {
   setupObservability,
@@ -73,6 +73,8 @@ export function createProcessObservability(
   const logger = createLogger(options.loggerName ?? `langwatch:${options.serviceName}`);
   const sdkLogger = createSdkLogger(logger);
   const sdkHandle = setupObservability({
+    // Our spans record only what code sets explicitly: return values may hold customer data
+    dataCapture: "none",
     ...options.setup,
     serviceName: options.serviceName,
     debug: {

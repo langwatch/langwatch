@@ -6,6 +6,12 @@ import {
   slackWebhookBase,
   type ConfigOf,
 } from "@langwatch/config";
+import {
+  defineBrowserConfig,
+  parsePublicConfigSlice,
+  type PublicAppConfig,
+} from "@langwatch/config/public-app-config";
+import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
 const positiveCount = z.coerce.number().int().positive();
@@ -33,3 +39,33 @@ export const automationServerConfig = Config.define((c) => ({
 }));
 
 export type AutomationServerConfig = ConfigOf<typeof automationServerConfig>;
+
+/** All the browser learns: whether a webhook URL may use http or a port, as the server allows. */
+const automationWebConfigSchemaDefinition = z.strictObject({
+  allowInsecureLocalUrls: z.boolean(),
+});
+export interface AutomationWebConfigSchema extends Named<
+  typeof automationWebConfigSchemaDefinition
+> {}
+export const automationWebConfigSchema: AutomationWebConfigSchema =
+  automationWebConfigSchemaDefinition;
+
+export const automationBrowserConfig = defineBrowserConfig({
+  schema: automationWebConfigSchema,
+  project: (config: AutomationServerConfig) => ({
+    allowInsecureLocalUrls: config.allowInsecureLocalUrls,
+  }),
+});
+
+/** Whether the page's config lets a webhook URL use http or a port; no when it says nothing. */
+export function publicAllowsInsecureLocalUrls(config: PublicAppConfig): boolean {
+  try {
+    return parsePublicConfigSlice({
+      config,
+      owner: "automation",
+      schema: automationWebConfigSchema,
+    }).allowInsecureLocalUrls;
+  } catch {
+    return false;
+  }
+}

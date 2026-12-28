@@ -19,6 +19,8 @@ const protections: Protections = {
   canSeeCapturedOutput: true,
 } as Protections;
 
+const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+
 function buildExportRequest(overrides?: Partial<ExportRequest>): ExportRequest {
   return {
     projectId: "proj-1",
@@ -96,7 +98,11 @@ describe("TraceExportService hides what the Explorer hides", () => {
 
     expect(seen).toHaveLength(2);
     for (const options of seen) {
-      expect(options.filterWhere?.params).toEqual({ hiddenOrigins: ["langy"] });
+      expect(options.filterWhere?.params).toEqual({
+        hiddenOrigins: ["langy"],
+        hiddenOriginsFrom: buildExportRequest().startDate - ONE_DAY_MS,
+        hiddenOriginsTo: buildExportRequest().endDate + ONE_DAY_MS,
+      });
       // The repository expands the filter's tenant markers from this proof.
       expect(options.authorization).toBe(authorization);
     }
@@ -136,6 +142,36 @@ describe("TraceExportService hides what the Explorer hides", () => {
     await drainExport(service, buildExportRequest({ query: "origin:langy" }));
 
     expect(built.optionsSeen[0]?.filterWhere).toBeUndefined();
+  });
+});
+
+describe("TraceExportService hides what the over-plan state withholds", () => {
+  /** @scenario "A trace list answers only the count of traces recorded after the cutoff" */
+  it("ends the count and every batch just before the cutoff", async () => {
+    const inputs: { endDate?: number }[] = [];
+    const traceService = legacyReadAnswering(async (input: unknown) => {
+      inputs.push(input as { endDate?: number });
+      return { groups: [], totalHits: 1, traceChecks: {}, scrollId: undefined } as never;
+    });
+    const service = TraceExportService.create({
+      authorizeOwnRead: async () => authorization,
+      traceService,
+      compileFilter: hiddenOriginsOnly,
+    });
+    const cutoff = 1_700_000_050_000;
+    const withheld = { ...protections, withheldFromMs: cutoff } as Protections;
+    const request = buildExportRequest();
+
+    await service.getTotalCount({ request, protections: withheld, authorization });
+    for await (const _chunk of service.exportTraces({
+      request,
+      protections: withheld,
+      authorization,
+    })) {
+      // consume the generator
+    }
+
+    expect(inputs.map((input) => input.endDate)).toEqual([cutoff - 1, cutoff - 1]);
   });
 });
 

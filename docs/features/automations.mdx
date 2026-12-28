@@ -5,7 +5,7 @@ description: Configure Alerts and Automations in LangWatch to detect regressions
 
 An automation watches something in your project and acts when it happens. There are three kinds:
 
-- **Automations** act on each trace that matches a filter: send an email, a Slack message or a webhook, add the trace to a dataset, or send it to an annotation queue.
+- **Automations** act on each trace that matches a filter: send an email, a Slack message or a webhook, add the trace to a dataset, send it to an annotation queue, or add a label to it.
 - **Alerts** watch a series on a custom graph and fire when it crosses a threshold, for example p95 latency above 8 seconds.
 - **Reports** send a dashboard, a single graph or a table of traces on a schedule, for example every Monday at 09:00.
 
@@ -39,6 +39,12 @@ A condition on an evaluation result names the **monitor** that ran the evaluatio
 <Frame>
   <img className="block" src="/images/trigger-screenshot-settings.png" alt="LangWatch" />
 </Frame>
+
+## Add a label
+
+An automation with the **Add a label** action (`ADD_LABEL`) writes a label on each trace it matches. Filter on it in the traces view with `label:<name>`, the same filter that reads the labels your SDK sends. Over the API, `actionParams` is `{"label": "needs-review"}`. A label automation needs a `query`: one saved with filters only, or an update that clears its query, is refused with `automation_label_query_required`.
+
+On a query over evaluations, the label comes off again when a later result of the same evaluation on that trace passes. Send `"removeOnPass": false` to keep it. In LangWatchQL, the labels automations write are the `trace_platform_labels` view.
 
 ## Slack
 

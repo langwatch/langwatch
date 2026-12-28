@@ -178,6 +178,26 @@ describe("healRevokedIngestKey", () => {
     });
   });
 
+  describe("given a platform that says the person's account was suspended", () => {
+    it("withholds the repair as it would for a person's revoke", async () => {
+      const d = deps({
+        describeIngestionKey: vi
+          .fn()
+          .mockResolvedValue({ status: "revoked", revocationCause: "suspended" }),
+      });
+
+      const healed = await healRevokedIngestKey({
+        sourceType: "claude_code",
+        rejectedToken: CACHED,
+        deps: d,
+      });
+
+      expect(healed).toEqual({ status: "withheld" });
+      expect(d.resolveLiveIngestionKey).not.toHaveBeenCalled();
+      expect(d.saveConfig).not.toHaveBeenCalled();
+    });
+  });
+
   describe("given a key revoked before the platform recorded causes", () => {
     /** @scenario "A key revoked before the cause was recorded is not re-minted" */
     it("withholds the repair as it would for a person's revoke", async () => {

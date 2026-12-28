@@ -54,8 +54,8 @@ describe("evaluator contract", () => {
           envVars: [],
           result: {},
           settings: {
-            model: { default: "wrong" },
-            embeddings_model: { default: "wrong" },
+            model: { default: "openai/wrong" },
+            embeddings_model: { default: "openai/wrong" },
           },
         },
         { defaultModel: "provider/chat", embeddingsModel: "provider/embed" },
@@ -66,7 +66,16 @@ describe("evaluator contract", () => {
     });
   });
 
-  it.each(["lingua/language_detection", "langevals/exact_match"])(
+  /** @scenario "A fixed model default is kept instead of the project chat model" */
+  it("keeps a fixed model default, such as moderation's, instead of the project chat model", () => {
+    const defaults = getEvaluatorDefaultSettings(AVAILABLE_EVALUATORS["openai/moderation"], {
+      defaultModel: "openai/gpt-5",
+    });
+
+    expect(defaults.model).toBe("text-moderation-stable");
+  });
+
+  it.each(["langevals/valid_format", "langevals/exact_match"])(
     "creates %s from its bare body with defaults the row can store as JSON",
     (evaluatorType) => {
       const body = { name: "vd", config: { evaluatorType } };
@@ -89,7 +98,7 @@ describe("evaluator contract", () => {
   });
 
   /** @scenario "Evaluator vocabulary has one portable source" */
-  it("merges native and generated evaluators into one catalogue", () => {
+  it("merges native and catalogue evaluators into one catalogue", () => {
     const native = AVAILABLE_EVALUATORS[API_KEYS_AND_SECRETS_DETECTION];
     if (!native) throw new Error("Missing native evaluator definition");
 

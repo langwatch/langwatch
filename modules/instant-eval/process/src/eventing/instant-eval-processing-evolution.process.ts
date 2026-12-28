@@ -13,7 +13,12 @@ import type {
   WakeHandler,
 } from "@langwatch/eventing";
 import type { InstantEvalProcessingEvent } from "@langwatch/instant-eval-contract";
-import { pickInstantEvalRoutedSpend } from "@langwatch/instant-eval-judge-contract";
+import {
+  instantEvalSpentCostUsd,
+  NANO_USD_PER_USD,
+  pickInstantEvalRoutedSpend,
+} from "@langwatch/instant-eval-judge-contract";
+import type { z } from "zod";
 
 import {
   INSTANT_EVAL_CANCEL_GRACE_MS,
@@ -90,6 +95,7 @@ function instantEvalLatePageJudged({
   const late: InstantEvalLatePage = {
     page: data.page,
     inputTokens: data.inputTokens,
+    outputTokens: data.outputTokens,
     requests: data.requests,
     costNanoUsd: data.costNanoUsd,
     routedInputTokens: data.routedInputTokens,
@@ -168,6 +174,29 @@ function instantEvalUnchanged(
   return { state, ...instantEvalWakeFor(state) };
 }
 
+/**
+ * A routed run's part of a judgePage intent: its frozen ceiling, what it has spent and what sends
+ * with no usage back used up, from the pages counted so far. Nothing, not a null, for an unrouted
+ * run, so its intent is today's.
+ */
+function instantEvalRoutedPartOf(
+  state: InstantEvalProcessState,
+): Pick<z.infer<typeof instantEvalJudgePageIntentSchema>, "routed"> {
+  if (state.routedCeilingNanoUsd === null) return {};
+  const spentUsd = instantEvalSpentCostUsd({
+    inputTokens: state.inputTokens,
+    costNanoUsd: state.costNanoUsd,
+    routedInputTokens: state.routedInputTokens,
+  });
+  return {
+    routed: {
+      ceilingNanoUsd: state.routedCeilingNanoUsd,
+      spentNanoUsd: Math.round(spentUsd * NANO_USD_PER_USD),
+      ...(state.unbilledNanoUsd > 0 ? { unbilledNanoUsd: state.unbilledNanoUsd } : {}),
+    },
+  };
+}
+
 /** Rows one page judges, bounded by what the run may still judge. */
 function instantEvalPageSizeFor(state: InstantEvalProcessState): number {
   return Math.max(1, Math.min(state.pageSize, state.remaining));
@@ -182,9 +211,14 @@ export const handleInstantEvalRequested: EventHandler<
   // A redelivered request must not re-plan a run already under way: the
   // aggregate is the run, so anything past idle has already been planned.
   if (state.phase !== "idle") return instantEvalUnchanged(state);
+  // A request held back past the stall bound (a paused or drained queue) has
+  // already read as stalled to its caller, so it ends that way rather than start.
+  if (ctx.now - ctx.at >= INSTANT_EVAL_STALL_THRESHOLD_MS) {
+    return instantEvalStalled({ state, ctx, runId: data.runId });
+  }
 
   return instantEvalActive({
-    state: { ...state, phase: "planning" },
+    state: { ...state, phase: "planning", routedCeilingNanoUsd: data.routedCeilingNanoUsd },
     refMs: instantEvalSchedulingRef(ctx),
     intents: [
       ctx.intent("plan", instantEvalPlanKey(data.runId), {
@@ -202,6 +236,8 @@ export const handleInstantEvalPlanned: EventHandler<
 > = (state, payload, ctx) => {
   const data = instantEvalProcessEventViewSchema.parse(payload);
   if (state.phase === "terminal") return instantEvalUnchanged(state);
+  if (instantEvalHasStalled({ state, ctx }))
+    return instantEvalStalled({ state, ctx, runId: data.runId });
   const refMs = instantEvalSchedulingRef(ctx);
 
   // A statement that matched nothing is a finished run, not a failed one: the
@@ -217,6 +253,7 @@ export const handleInstantEvalPlanned: EventHandler<
           outcome: "finished",
           errorCode: null,
           inputTokens: state.inputTokens,
+          outputTokens: state.outputTokens,
           requests: state.requests,
           costNanoUsd: state.costNanoUsd,
           routedInputTokens: state.routedInputTokens,
@@ -248,6 +285,7 @@ export const handleInstantEvalPlanned: EventHandler<
           outcome: "cancelled",
           errorCode: null,
           inputTokens: state.inputTokens,
+          outputTokens: state.outputTokens,
           requests: state.requests,
           costNanoUsd: state.costNanoUsd,
           routedInputTokens: state.routedInputTokens,
@@ -269,6 +307,7 @@ export const handleInstantEvalPlanned: EventHandler<
         pageSize: instantEvalPageSizeFor(planned),
         remaining: planned.remaining,
         keyColumns: [...planned.keyColumns],
+        ...instantEvalRoutedPartOf(planned),
       }),
     ],
   });
@@ -294,10 +333,16 @@ export const handleInstantEvalPageJudged: EventHandler<
     cursorSpanId: data.cursorSpanId,
     remaining: Math.max(0, state.remaining - data.rows),
     inputTokens: state.inputTokens + data.inputTokens,
+    outputTokens: state.outputTokens + data.outputTokens,
     requests: state.requests + data.requests,
     costNanoUsd: state.costNanoUsd + data.costNanoUsd,
     routedInputTokens: state.routedInputTokens + data.routedInputTokens,
+    unbilledNanoUsd: state.unbilledNanoUsd + data.unbilledNanoUsd,
   };
+  // The page's spend is counted into the stall's finish, so it is billed once.
+  if (instantEvalHasStalled({ state, ctx })) {
+    return instantEvalStalled({ state: advanced, ctx, runId: data.runId });
+  }
 
   const isCancelling = state.phase === "cancelling";
   const isDone = !data.hasNextPage || advanced.remaining <= 0;
@@ -318,6 +363,7 @@ export const handleInstantEvalPageJudged: EventHandler<
             outcome: isCancelling ? "cancelled" : "finished",
             errorCode: null,
             inputTokens: advanced.inputTokens,
+            outputTokens: advanced.outputTokens,
             requests: advanced.requests,
             costNanoUsd: advanced.costNanoUsd,
             routedInputTokens: advanced.routedInputTokens,
@@ -342,6 +388,40 @@ export const handleInstantEvalPageJudged: EventHandler<
         pageSize: instantEvalPageSizeFor(advanced),
         remaining: advanced.remaining,
         keyColumns: [...advanced.keyColumns],
+        ...instantEvalRoutedPartOf(advanced),
+      }),
+    ],
+  });
+};
+
+/**
+ * A page failed for good. The run ends as failed with what its judged pages summed, the same
+ * finish the stall wake asks for, so the finish bills them once and drops the hold (ADR-174
+ * decision 24). A page the run already counted, or a run already ended, changes nothing.
+ */
+export const handleInstantEvalPageFailed: EventHandler<
+  InstantEvalProcessState,
+  unknown,
+  InstantEvalIntents
+> = (state, payload, ctx) => {
+  const data = instantEvalProcessEventViewSchema.parse(payload);
+  if (state.phase === "terminal" || state.phase === "idle") return instantEvalUnchanged(state);
+  if (data.page <= state.page) return instantEvalUnchanged(state);
+
+  return instantEvalActive({
+    state: { ...state, phase: "terminal" },
+    refMs: instantEvalSchedulingRef(ctx),
+    intents: [
+      ctx.intent("finish", instantEvalFinishKey({ runId: data.runId, reason: "failed" }), {
+        runId: data.runId,
+        projectId: ctx.projectId,
+        outcome: "failed",
+        errorCode: data.errorCode ?? "internal_error",
+        inputTokens: state.inputTokens,
+        outputTokens: state.outputTokens,
+        requests: state.requests,
+        costNanoUsd: state.costNanoUsd,
+        routedInputTokens: state.routedInputTokens,
       }),
     ],
   });
@@ -450,6 +530,7 @@ export const instantEvalWake: WakeHandler<InstantEvalProcessState, InstantEvalIn
           outcome: "cancelled",
           errorCode: null,
           inputTokens: state.inputTokens,
+          outputTokens: state.outputTokens,
           requests: state.requests,
           costNanoUsd: state.costNanoUsd,
           routedInputTokens: state.routedInputTokens,
@@ -462,8 +543,35 @@ export const instantEvalWake: WakeHandler<InstantEvalProcessState, InstantEvalIn
     return { state, nextWakeAt: state.lastActivityAtMs + INSTANT_EVAL_STALL_THRESHOLD_MS };
   }
 
-  // The stall is recorded as a durable outcome rather than derived at read
-  // time, so a run that stopped says so instead of reading as still running.
+  return instantEvalStalled({ state, ctx, runId });
+};
+
+/** Activity past the stall bound: callers already read the run as stalled. */
+function instantEvalHasStalled({
+  state,
+  ctx,
+}: {
+  state: InstantEvalProcessState;
+  ctx: InstantEvalContext;
+}): boolean {
+  return (
+    state.phase !== "idle" && ctx.now - state.lastActivityAtMs >= INSTANT_EVAL_STALL_THRESHOLD_MS
+  );
+}
+
+/**
+ * The stall as a durable outcome, so a run that stopped says so instead of
+ * reading as still running once its commands flow again.
+ */
+function instantEvalStalled({
+  state,
+  ctx,
+  runId,
+}: {
+  state: InstantEvalProcessState;
+  ctx: InstantEvalContext;
+  runId: string;
+}): ProcessEvolution<InstantEvalProcessState> {
   return {
     state: { ...state, phase: "terminal" },
     nextWakeAt: null,
@@ -474,13 +582,14 @@ export const instantEvalWake: WakeHandler<InstantEvalProcessState, InstantEvalIn
         outcome: "failed",
         errorCode: "instant_eval_stalled",
         inputTokens: state.inputTokens,
+        outputTokens: state.outputTokens,
         requests: state.requests,
         costNanoUsd: state.costNanoUsd,
         routedInputTokens: state.routedInputTokens,
       }),
     ],
   };
-};
+}
 
 /**
  * The view of an event the process is given: ids, counts and nothing else.
@@ -505,11 +614,16 @@ export function buildInstantEvalProcessEventView(
     failed: number("failed"),
     skipped: number("skipped"),
     inputTokens: number("inputTokens"),
+    outputTokens: number("outputTokens"),
     requests: number("requests"),
     costNanoUsd: number("costNanoUsd"),
     routedInputTokens: number("routedInputTokens"),
+    unbilledNanoUsd: number("unbilledNanoUsd"),
+    routedCeilingNanoUsd:
+      typeof data.routedCeilingNanoUsd === "number" ? data.routedCeilingNanoUsd : null,
     cursor: typeof data.cursor === "string" ? data.cursor : null,
     cursorSpanId: typeof data.cursorSpanId === "string" ? data.cursorSpanId : null,
     hasNextPage: data.hasNextPage === true,
+    errorCode: typeof data.errorCode === "string" ? data.errorCode : null,
   };
 }

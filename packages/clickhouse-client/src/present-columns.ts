@@ -6,6 +6,12 @@ export const CLICKHOUSE_COLUMNS_QUERY =
 export const CLICKHOUSE_COLUMNS_REFRESH_MS = 30_000;
 
 type ColumnRow = Readonly<{ table: string; name: string }>;
+
+/** ClickHouse's sentences for a name that resolved to no column, analyzer and legacy form. */
+const MISSING_COLUMN_PATTERNS: readonly RegExp[] = [
+  /Unknown (?:expression or function |expression |column )?identifier [`'"]([^`'"]{1,128})[`'"]/,
+  /Missing columns: [`'"]([^`'"]{1,128})[`'"]/,
+];
 type Tables = ReadonlyMap<string, ReadonlySet<string>>;
 
 /**
@@ -56,6 +62,12 @@ export class ClickHouseColumns {
     });
   }
 
+  /** Which columns of `table` the target holds, for `fn.heldOr`; an unreadable list holds all. */
+  async holds({ table }: { table: string }): Promise<(name: string) => boolean> {
+    const present = (await this.tables().catch(() => undefined))?.get(table);
+    return (name) => present === undefined || present.has(name);
+  }
+
   /** A select list naming every column `has` keeps (all by default), the rest as defaults. */
   static named({
     alias,
@@ -72,6 +84,19 @@ export class ClickHouseColumns {
         return alias === undefined ? `\`${name}\`` : `${alias}.\`${name}\` AS \`${name}\``;
       })
       .join(", ");
+  }
+
+  /**
+   * True when a statement failed because `column` is not on the target. A read whose column list
+   * could not be read names the real column, so this is the confirmed-missing signal it retries
+   * on with the default.
+   */
+  static isMissing({ error, column }: { error: unknown; column: string }): boolean {
+    if (!(error instanceof Error)) return false;
+    return MISSING_COLUMN_PATTERNS.some((pattern) => {
+      const name = pattern.exec(error.message)?.[1];
+      return name === column || name?.endsWith(`.${column}`) === true;
+    });
   }
 
   private tables(): Promise<Tables> {

@@ -10,6 +10,7 @@ import { UI_ASSET_URL_GLOBAL } from "./vite/asset-base";
 import { bootSplash } from "./vite/boot-splash";
 import { bootTags } from "./vite/boot-tags";
 import { chunkImportRetry } from "./vite/chunk-import-retry";
+import { codeEditorFilesPlugin } from "./vite/code-editor-files";
 import { designSystemStorybook } from "./vite/design-system-storybook";
 import { createDevLogger } from "./vite/dev-logging";
 import { entryCoreChunkGroup, hostMountsChunkGroup } from "./vite/entry-core-chunks";
@@ -299,6 +300,7 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
       mailPreview({ appPort: FRONTEND_PORT }),
       workspaceSourcePlugin(),
       pushServiceWorker(),
+      codeEditorFilesPlugin(),
       shikiReachGuard(),
       chunkImportRetry({ repoRoot }),
     ],
@@ -454,6 +456,12 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
           secure: false,
         },
         "^/mcp/health(?:\\?.*)?$": {
+          target: API_TARGET,
+          changeOrigin: true,
+          secure: false,
+        },
+        // The docs-only MCP endpoint, which takes no credential.
+        "^/mcp/docs(?:\\?.*)?$": {
           target: API_TARGET,
           changeOrigin: true,
           secure: false,

@@ -8,6 +8,7 @@ import {
   type TopicClusteringRunHistoryPage,
   type TopicClusteringRunHistoryPageInput,
   type TopicClusteringStatus,
+  type TopicDefaultEvaluation,
   type TopicNamesInput,
   type TopicProjectInput,
   TOPIC_CLUSTERING_STALE_RUN_MS,
@@ -16,20 +17,40 @@ import {
 import type { TopicClusteringScheduleReader } from "../app/topic.app.ts";
 import type { TopicRepository } from "../repositories/topic.repository.ts";
 
+type ActiveEvaluations = (input: TopicProjectInput) => Promise<TopicDefaultEvaluation[]>;
+
 export class TopicService {
   static create(options: {
     repository: TopicRepository;
     schedule: TopicClusteringScheduleReader;
+    /** The evaluation the project's topics come from once it moved (ADR-266). */
+    activeEvaluations?: ActiveEvaluations;
     now?: () => number;
   }): TopicService {
-    return new TopicService(options.repository, options.schedule, options.now ?? Date.now);
+    return new TopicService({
+      repository: options.repository,
+      schedule: options.schedule,
+      activeEvaluations: options.activeEvaluations ?? (() => Promise.resolve([])),
+      now: options.now ?? Date.now,
+    });
   }
 
-  private constructor(
-    private readonly repository: TopicRepository,
-    private readonly schedule: TopicClusteringScheduleReader,
-    private readonly now: () => number,
-  ) {}
+  private readonly repository: TopicRepository;
+  private readonly schedule: TopicClusteringScheduleReader;
+  private readonly activeEvaluations: ActiveEvaluations;
+  private readonly now: () => number;
+
+  private constructor(deps: {
+    repository: TopicRepository;
+    schedule: TopicClusteringScheduleReader;
+    activeEvaluations: ActiveEvaluations;
+    now: () => number;
+  }) {
+    this.repository = deps.repository;
+    this.schedule = deps.schedule;
+    this.activeEvaluations = deps.activeEvaluations;
+    this.now = deps.now;
+  }
 
   getAll(input: TopicProjectInput): Promise<Topic[]> {
     return this.repository.findAll(topicProjectInputSchema.parse(input));
@@ -41,9 +62,10 @@ export class TopicService {
 
   async getClusteringStatus(input: TopicProjectInput): Promise<TopicClusteringStatus> {
     const parsed = topicProjectInputSchema.parse(input);
-    const [result, nextWakeAt] = await Promise.all([
+    const [result, nextWakeAt, [evaluation]] = await Promise.all([
       this.repository.findClusteringStatus(parsed),
       this.schedule.findNextWakeAt(parsed),
+      this.activeEvaluations(parsed),
     ]);
     const { projection } = result;
     const lastRequestedAt = projection?.lastRequestedAt ?? null;
@@ -74,6 +96,7 @@ export class TopicService {
           lastRequestTrigger: projection?.lastRequestTrigger ?? null,
         }),
       nextRunAt: nextWakeAt?.epochMilliseconds ?? null,
+      topicsEvaluationId: evaluation?.monitorId ?? null,
     };
 
     return topicClusteringStatusSchema.parse(status);

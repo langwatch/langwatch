@@ -113,6 +113,6 @@ Feature: The deployment's sign-in providers mount on Better Auth
 
   @regression @integration
   Scenario: Every provider mark on a sign-in button declares its own size
-    Given the sign-in screen offers google, github and microsoft
+    Given the sign-in screen offers google, github, gitlab, microsoft and claude
     When their buttons render
     Then each provider mark is an svg with a width and height equal to its box

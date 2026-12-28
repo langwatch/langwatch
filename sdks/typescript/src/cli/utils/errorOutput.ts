@@ -12,6 +12,7 @@ import chalk from "chalk";
 import { redactSecrets } from "../telemetry/events";
 import { fallbackSuggestionsFor, withFallbackSuggestions } from "./errorSuggestions";
 import { loginPermissionsHint, usesLoginCredential } from "./loginScopeHint";
+import { withOrganizationLoginAdvice } from "./organizationLoginAdvice";
 import { currentOutputScope, getOutputFormat, resolveOutputFormat } from "./outputScope";
 
 /**
@@ -126,7 +127,9 @@ const withLoginProjectAdvice = (domain: LangWatchHandledErrorShape): LangWatchHa
  * agent are told the same thing about why a 403 happened.
  */
 const withCliAdvice = (domain: LangWatchHandledErrorShape): LangWatchHandledErrorShape => {
-  const enriched = withLoginProjectAdvice(withFallbackSuggestions(domain));
+  const enriched = withOrganizationLoginAdvice(
+    withLoginProjectAdvice(withFallbackSuggestions(domain)),
+  );
   const hint = loginPermissionsHint(enriched.code, enriched.meta);
   if (!hint) return enriched;
   return { ...enriched, suggestions: [...(enriched.suggestions ?? []), hint] };

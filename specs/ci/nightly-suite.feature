@@ -33,6 +33,14 @@ Feature: One nightly suite runs the slow checks and reports them on one dashboar
       Then the nightly has no concurrency group that cancels a run in progress
       And a called workflow cancels a run in progress only for a pull request or a branch push
 
+    # A called workflow cannot ask for more than its calling job grants; a missing
+    # grant makes the whole run fail at startup, with no job to read a log from.
+    @regression @unit
+    Scenario: Each nightly call grants every permission its called workflow asks for
+      Given each job in the nightly workflow that calls another workflow
+      Then the call grants every scope the called workflow requests, at the same level or higher
+      And a scope the call does not mention counts as none
+
     # Each called workflow is its own job: a red smoke does not stop the lint report.
     # Proved by a dispatched run, not by a unit test.
     @unimplemented
@@ -185,6 +193,19 @@ Feature: One nightly suite runs the slow checks and reports them on one dashboar
       When only B1 and N4 failed and I5 was inconclusive
       Then the upgrade lab stays green and its section still lists them
       But any other result that is not a pass, I5 failing outright, or a cell that could not judge turns it red
+
+    @unit
+    Scenario: A cell that judged nothing turns the upgrade lab red, whatever its exit code
+      Given a cell report with an error, or one without a single verdict
+      When the cell's exit code is 0 or 1
+      Then the upgrade lab is red and its section says which step stopped the cell
+
+    @unit
+    Scenario: The upgrade lab's section shows the saved evaluators
+      Given the report of the run that judged one saved evaluator of every type
+      Then the section lists the checks that did not pass and how many types ended in each state
+      And it names each type that is not the same, with its reason
+      But a run without a report says so and points at the job log
 
     # Not checkable by a unit test: it needs the hosted runner and two builds.
     @unimplemented

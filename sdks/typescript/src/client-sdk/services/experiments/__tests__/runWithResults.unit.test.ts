@@ -263,8 +263,8 @@ describe("ExperimentsFacade.runWithResults", () => {
           pollInterval: 0,
         });
 
-        // start + poll + results (empty) + results (materialized)
-        expect(mockFetch).toHaveBeenCalledTimes(4);
+        // start + poll + results (empty) + results (materialized) + feedback
+        expect(mockFetch).toHaveBeenCalledTimes(5);
         expect(result.rows).toHaveLength(1);
       });
     });
@@ -380,6 +380,52 @@ describe("ExperimentsFacade.run concurrency", () => {
       await makeFacade().run("my-experiment", { pollInterval: 0 });
 
       expect(await requestAt(0).clone().text()).toBe("");
+    });
+  });
+
+  describe("given people rated the run's outputs", () => {
+    const verdict = {
+      id: "f1",
+      rowIndex: 0,
+      targetId: "target_a",
+      traceId: "trace_0",
+      verdict: "down",
+      comment: "Wrong",
+      author: { id: "u1", name: "Ana" },
+      createdAt: 1,
+      updatedAt: 1,
+    };
+
+    /** @scenario "The TypeScript SDK reads the verdicts from the feedback route" */
+    it("reads them from the feedback route and puts them on the rows", async () => {
+      mockFetch
+        .mockResolvedValueOnce(jsonResponse(startResponse))
+        .mockResolvedValueOnce(jsonResponse(completedStatus))
+        .mockResolvedValueOnce(jsonResponse(resultsResponse))
+        .mockResolvedValueOnce(jsonResponse({ feedback: [verdict], isTruncated: true }));
+
+      const result = await makeFacade().runWithResults("my-experiment", { pollInterval: 0 });
+
+      expect(requestAt(3).url).toBe(
+        `${ENDPOINT}/api/v1/experiments/my-experiment/runs/run_1/feedback`,
+      );
+      expect(result.rows[0]!.feedback).toEqual([verdict]);
+      expect(result.feedbackStatus).toBe("truncated");
+    });
+
+    /** @scenario "The TypeScript SDK reads the verdicts from the feedback route" */
+    it("still answers the results when the key may not read the feedback", async () => {
+      mockFetch
+        .mockResolvedValueOnce(jsonResponse(startResponse))
+        .mockResolvedValueOnce(jsonResponse(completedStatus))
+        .mockResolvedValueOnce(jsonResponse(resultsResponse))
+        .mockResolvedValueOnce(jsonResponse({ error: "forbidden" }, { status: 403 }));
+
+      const result = await makeFacade().runWithResults("my-experiment", { pollInterval: 0 });
+
+      expect(result.rows).toHaveLength(1);
+      expect(result.rows[0]!.feedback).toEqual([]);
+      expect(result.feedbackStatus).toBe("unavailable");
     });
   });
 });

@@ -2,6 +2,7 @@
  * The experiment feature's application: what both of its doors call.
  */
 import { AgentApi } from "@langwatch/agent-contract";
+import { AnnotationApi } from "@langwatch/annotation-contract";
 import { ApiKeyApi } from "@langwatch/api-key-contract";
 import { AuthzApi } from "@langwatch/authz-contract";
 import { DataRetentionApi } from "@langwatch/data-retention-contract";
@@ -13,13 +14,23 @@ import {
 } from "@langwatch/dataset-contract";
 import { EntitlementApi } from "@langwatch/entitlement-contract";
 import { EvaluationApi } from "@langwatch/evaluation-contract";
+import type {
+  StoredErrorLeftoversPage,
+  StoredErrorLeftoversQuery,
+} from "@langwatch/evaluation-contract/stored-error-leftovers";
 import { EvaluatorApi } from "@langwatch/evaluator-contract";
-import type { EventingCommands } from "@langwatch/eventing";
+import type { EventingCommands, OwnEventStore } from "@langwatch/eventing";
 import {
   ExperimentApi,
   ExperimentNotFoundError,
   type ExperimentCaller,
   type ExperimentRunLookupInput,
+  type ListResultFeedbackInput,
+  type RunFeedbackResponse,
+  type RemoveResultFeedbackInput,
+  type ResultFeedbackEntry,
+  type ResultFeedbackList,
+  type SetResultFeedbackInput,
   type ExperimentUpdateFrame,
   type ExperimentWithRuns,
   type ExperimentWorkflowCopyInput,
@@ -78,6 +89,9 @@ import {
   type SaveWorkbenchStateBySlugRequest,
   type WorkbenchVersionsPage,
   type ExperimentUsageCount,
+  type ExperimentKind,
+  type ExperimentRunSizes,
+  type ExperimentRunTotalsRead,
   type ExperimentCopied,
   type ExperimentCopyInput,
   experimentConfig,
@@ -88,7 +102,7 @@ import {
   type ExperimentWizardSaveInput,
   type TargetConfig,
 } from "@langwatch/experiment-contract";
-import { generate } from "@langwatch/ksuid";
+import { generate, KSUID_RESOURCES } from "@langwatch/ksuid";
 import { ModelProviderApi, type ModelCostRate } from "@langwatch/model-provider-contract";
 import { MonitorApi } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
@@ -111,8 +125,10 @@ import {
   type ExperimentLifecyclePipeline,
 } from "../eventing/experiment-lifecycle.pipeline.ts";
 import type { ExperimentRunProcessingPipeline } from "../eventing/experiment-run-processing.pipeline.ts";
+import type { ExperimentTraceErasurePipeline } from "../eventing/experiment-trace-erasure.pipeline.ts";
 import { ExperimentRunCommandDispatcherService } from "../features/run/services/experiment-run-command-dispatcher.service.ts";
 import type { ExperimentRunModelCostService } from "../features/run/services/experiment-run-model-cost.service.ts";
+import { ExperimentRunSizeService } from "../features/run/services/experiment-run-size.service.ts";
 import {
   ExperimentRunService,
   type ExperimentRunProcessing,
@@ -145,7 +161,10 @@ import { ExperimentDatasetEvaluationService } from "../services/experiment-datas
 import { ExperimentDspyRetentionService } from "../services/experiment-dspy-retention.service.ts";
 import { ExperimentFindOrCreateService } from "../services/experiment-find-or-create.service.ts";
 import { ExperimentListingService } from "../services/experiment-listing.service.ts";
+import { ExperimentResultFeedbackService } from "../services/experiment-result-feedback.service.ts";
+import { ExperimentStoredErrorRedactionService } from "../services/experiment-stored-error-redaction.service.ts";
 import { ExperimentTargetEntityNamesService } from "../services/experiment-target-entity-names.service.ts";
+import { ExperimentTraceErasureService } from "../services/experiment-trace-erasure.service.ts";
 import {
   ExperimentUpdateStreamService,
   type ExperimentUpdateEmitters,
@@ -154,6 +173,8 @@ import { ExperimentService } from "../services/experiment.service.ts";
 
 /** What the process composes this feature's application from. */
 export interface ExperimentAppDependencies {
+  /** Experiment's part of a GDPR erasure (ADR-217): its own pipeline and subscriber. */
+  traceErasure?: ExperimentTraceErasureService;
   experiments: ExperimentService;
   /** The ONE find-or-create rule this deployment resolves an SDK slug through. */
   runLookup: ExperimentFindOrCreateService;
@@ -190,8 +211,14 @@ export interface ExperimentAppDependencies {
   runProcessing?: ExperimentRunProcessing;
   /** The SDK's batch result log; absent where a suite builds none. */
   batchLog?: Pick<ExperimentBatchLogService, "assertWithinLimit" | "log">;
+  /** How big experiments' runs are; absent where a suite builds none. */
+  runSizes?: Pick<ExperimentRunSizeService, "findKinds" | "readRunTotals" | "findRunSizes">;
+  /** Stored result errors that still hold a key; absent where a suite builds none. */
+  storedErrors?: Pick<ExperimentStoredErrorRedactionService, "listLeftovers">;
   /** The SDK's dataset evaluation; absent where a suite builds none. */
   datasetEvaluation?: Pick<ExperimentDatasetEvaluationService, "evaluate">;
+  /** People's thumbs and comments on stored outputs; absent where a suite builds none. */
+  resultFeedback?: Pick<ExperimentResultFeedbackService, "set" | "remove" | "list" | "listBySlug">;
 }
 
 /** An experiment nobody has run yet. Defaulted here so no door decides it. */
@@ -231,6 +258,8 @@ export class ExperimentModule implements ExperimentApi {
     storedObjects: StoredObjectApi,
     /** A settled experiment trace's fold, and the summary costs a run's unpriced rows take. */
     traces: TraceApi,
+    /** Where a rating on a traced result is also kept as the person's annotation of the trace. */
+    annotations: AnnotationApi,
   };
   static readonly config = experimentConfig;
 
@@ -248,6 +277,7 @@ export class ExperimentModule implements ExperimentApi {
       execution: commands,
       slugify: slugifyExperimentName,
       newId: () => generate(EXPERIMENT_DISAMBIGUATOR_KSUID_RESOURCE).toString(),
+      newExperimentId: () => generate(KSUID_RESOURCES.EXPERIMENT).toString(),
       references: { prompts, agents, evaluators, workflows, dataset },
       traces: dependencies.traces,
       updates: ExperimentWorkbenchPresenceUpdatesService.create({
@@ -267,8 +297,20 @@ export class ExperimentModule implements ExperimentApi {
     const targetNames = ExperimentWorkbenchTargetNamesService.create();
     const entities = ExperimentTargetEntityNamesService.create({ agents, evaluators });
     const runLookup = ExperimentFindOrCreateService.create(experiments);
+    const resultFeedback = ExperimentResultFeedbackService.create({
+      feedback: repositories.resultFeedback,
+      runs: repositories.runHistory,
+      experiments,
+      people: repositories.people,
+      traceAnnotations: dependencies.annotations,
+      newId: () => generate(KSUID_RESOURCES.EXPERIMENT_RESULT_FEEDBACK).toString(),
+    });
 
     return new ExperimentModule({
+      traceErasure: ExperimentTraceErasureService.create({
+        rows: repositories.runHistory,
+        feedback: repositories.resultFeedback,
+      }),
       experiments,
       runLookup,
       slugify: slugifyExperimentName,
@@ -283,7 +325,12 @@ export class ExperimentModule implements ExperimentApi {
       workflowAuthoring: ExperimentWorkflowAuthoringService.create(workflows),
       workflowEvaluations: runs.workflowEvaluations,
       workbenchObserver: ExperimentWorkbenchObserverService.create({ logger, senders }),
-      lifecycle: { pipeline: buildExperimentLifecyclePipeline(), senders },
+      lifecycle: {
+        pipeline: buildExperimentLifecyclePipeline({
+          forgetUser: (input) => resultFeedback.forgetUser(input),
+        }),
+        senders,
+      },
       runProcessing: runs.processing,
       batchLog: ExperimentBatchLogService.create({
         runLookup,
@@ -291,10 +338,19 @@ export class ExperimentModule implements ExperimentApi {
         report: dependencies.evaluation,
         limits: dataset,
       }),
+      runSizes: ExperimentRunSizeService.create({
+        experiments: repositories.experiments,
+        sizes: repositories.runSizes,
+      }),
+      storedErrors: ExperimentStoredErrorRedactionService.create({
+        storedErrors: repositories.storedErrors,
+        traces: dependencies.traces,
+      }),
       datasetEvaluation: ExperimentDatasetEvaluationService.create({
         experiments,
         evaluation: dependencies.evaluation,
       }),
+      resultFeedback,
     });
   }
 
@@ -324,6 +380,7 @@ export class ExperimentModule implements ExperimentApi {
     this.#workbenchVersions = ExperimentWorkbenchVersionService.create({
       experiments: dependencies.experiments,
       workbenchTargetNames: (input) => dependencies.workbenchTargetNames(input),
+      datasets: dependencies.dataset,
     });
     this.#workflowLinks = ExperimentWorkflowLinkService.create({
       experiments: dependencies.experiments,
@@ -363,6 +420,59 @@ export class ExperimentModule implements ExperimentApi {
     since?: number;
   }): Promise<ExperimentUsageCount> {
     return this.#dependencies.experiments.countUsage(input);
+  }
+
+  findKinds(input: { projectId: string; slug?: string }): Promise<ExperimentKind[]> {
+    return this.#runSizes().findKinds(input);
+  }
+
+  readRunTotals(input: {
+    projectId: string;
+    experimentIds: readonly string[];
+    asOfMs: number;
+    deadlineAtMs: number;
+  }): Promise<ExperimentRunTotalsRead> {
+    return this.#runSizes().readRunTotals(input);
+  }
+
+  findRunSizes(input: {
+    projectId: string;
+    experimentIds: readonly string[];
+    deadlineAtMs: number;
+  }): Promise<ExperimentRunSizes[]> {
+    return this.#runSizes().findRunSizes(input);
+  }
+
+  listStoredErrorLeftovers(input: StoredErrorLeftoversQuery): Promise<StoredErrorLeftoversPage> {
+    const storedErrors = this.#dependencies.storedErrors;
+    if (!storedErrors) throw new Error("this experiment process composes no stored errors");
+    return storedErrors.listLeftovers(input);
+  }
+
+  /** experiment_trace_erasure: this owner's part of a GDPR erasure (ADR-217). */
+  traceErasurePipeline({
+    eventStore,
+  }: { eventStore?: OwnEventStore } = {}): ExperimentTraceErasurePipeline {
+    const traceErasure = this.#traceErasure();
+    traceErasure.bindErasureEvents(eventStore);
+    return traceErasure.pipeline;
+  }
+
+  connectTraceErasure(commands: EventingCommands<ExperimentTraceErasurePipeline>): void {
+    this.#traceErasure().connect(commands);
+  }
+
+  #traceErasure(): ExperimentTraceErasureService {
+    const traceErasure = this.#dependencies.traceErasure;
+    if (!traceErasure) throw new Error("this experiment process composes no trace erasure");
+    return traceErasure;
+  }
+
+  #runSizes(): NonNullable<ExperimentAppDependencies["runSizes"]> {
+    const runSizes = this.#dependencies.runSizes;
+    if (!runSizes) throw new Error("this experiment process composes no run sizes");
+
+    return runSizes;
   }
 
   list(input: Readonly<{ projectId: string }>): Promise<Experiment[]> {
@@ -485,6 +595,38 @@ export class ExperimentModule implements ExperimentApi {
     return this.#dependencies.experiments.findRun(input);
   }
 
+  setResultFeedback(
+    input: SetResultFeedbackInput,
+    by: Readonly<{ id: string }>,
+  ): Promise<ResultFeedbackEntry> {
+    return this.#resultFeedback().set(input, by);
+  }
+
+  removeResultFeedback(
+    input: RemoveResultFeedbackInput,
+    by: Readonly<{ id: string }>,
+  ): Promise<void> {
+    return this.#resultFeedback().remove(input, by);
+  }
+
+  listResultFeedback(input: ListResultFeedbackInput): Promise<ResultFeedbackList> {
+    return this.#resultFeedback().list(input);
+  }
+
+  /** The verified verdicts on a run's outputs, for the experiment a slug or id names. */
+  listResultFeedbackBySlug(
+    input: Readonly<{ projectId: string; slug: string; runId: string }>,
+  ): Promise<RunFeedbackResponse> {
+    return this.#resultFeedback().listBySlug(input);
+  }
+
+  #resultFeedback(): NonNullable<ExperimentAppDependencies["resultFeedback"]> {
+    const resultFeedback = this.#dependencies.resultFeedback;
+    if (!resultFeedback) throw new Error("this experiment process composes no result feedback");
+
+    return resultFeedback;
+  }
+
   /** The runs of each named experiment, keyed by experiment id, with their aggregate. */
   getRunAggregates(input: ExperimentRunListInput): Promise<Record<string, ExperimentRunAggregate>> {
     return this.#dependencies.experiments.getRunAggregates(input);
@@ -580,8 +722,11 @@ export class ExperimentModule implements ExperimentApi {
     return batchLog;
   }
 
-  /** The pipeline `experiment_run_processing` registers, built once by {@link create}. */
-  eventingPipeline(): ExperimentRunProcessingPipeline {
+  /** The run pipeline, built once by {@link create}; its event store goes to the trace erasure. */
+  eventingPipeline({
+    eventStore,
+  }: { eventStore?: OwnEventStore } = {}): ExperimentRunProcessingPipeline {
+    this.#dependencies.traceErasure?.bindRunEvents(eventStore);
     return this.#runProcessing().pipeline;
   }
 
@@ -968,6 +1113,7 @@ export class ExperimentModule implements ExperimentApi {
     projectId: string;
     slug: string;
     includeResults?: boolean;
+    includeDatasetRows?: boolean;
   }): Promise<SavedWorkbenchRead> {
     return this.#workbenchVersions.projectSavedBySlug(input);
   }

@@ -8,22 +8,17 @@ import { PrismaRepository } from "@langwatch/prisma-client";
 import { Prisma } from "@langwatch/prisma-client/generated";
 
 import type { InsightState } from "../../eventing/insight.projection.ts";
+import { insightTurnSourceKey } from "../../rules/insight-turn-source-key.rules.ts";
 import {
   boardColumns,
   type InsightRow,
-  insightEntryFromRows,
+  insightRecordFromRow,
   replayColumns,
 } from "./prisma.insight.mapper.ts";
 
-/** The folded record is the inbox entry without a reader, so the read mapper serves both. */
+/** The folded record is the insight record without its id, so the read mapper serves both. */
 function fromRow(row: InsightRow): StoredProjection<InsightState> {
-  const {
-    id: _id,
-    seenAt: _seenAt,
-    archivedAt: _archivedAt,
-    keptAt: _keptAt,
-    ...state
-  } = insightEntryFromRows({ insight: row, reader: undefined });
+  const { id: _id, ...state } = insightRecordFromRow(row);
   return {
     state,
     cursor: { acceptedAt: row.acceptedAt, eventId: row.lastEventId },
@@ -57,7 +52,7 @@ export class PrismaInsightProjectionRepository
   ): Promise<void> {
     const id = context.key ?? context.aggregateId;
     const projectId = String(context.tenantId);
-    const { source, board, replay, ...state } = projection.state;
+    const { source, board, replay, actions, draft, turnSource, ...state } = projection.state;
     const { replayContext, ...window } = replayColumns(replay);
     const data = {
       ...state,
@@ -65,8 +60,12 @@ export class PrismaInsightProjectionRepository
       sourceMessageId: source?.messageId ?? null,
       ...boardColumns(board),
       ...window,
+      actions,
       // A JSON column takes SQL NULL only by name.
       replayContext: replayContext ?? Prisma.DbNull,
+      draft: draft ?? Prisma.DbNull,
+      turnSource: turnSource ?? Prisma.DbNull,
+      turnSourceKey: turnSource === null ? null : insightTurnSourceKey(turnSource),
       createdAt: projection.createdAt,
       updatedAt: projection.updatedAt,
       occurredAt: projection.occurredAt,

@@ -32,6 +32,7 @@ vi.mock("../../../../behavior/personal-workspace-api.ts", () => {
   const api = {
     useUtils: () => ({
       auth: { browserSessions: { invalidate: () => Promise.resolve() } },
+      digest: { getMyPreference: { invalidate: () => Promise.resolve() } },
       user: { getLinkedAccounts: { invalidate: vi.fn() }, hasPassword: { invalidate: vi.fn() } },
     }),
     routingPolicy: { personalContext: { useQuery: () => ({ error: null, isFetching: false }) } },
@@ -58,6 +59,10 @@ vi.mock("../../../../behavior/personal-workspace-api.ts", () => {
         }),
       },
     },
+    digest: {
+      getMyPreference: { useQuery: () => ({ data: { subscribed: true } }) },
+      setMyPreference: mutation(),
+    },
     license: { getSsoGateStatus: { useQuery: () => ({ data: void 0, isLoading: false }) } },
     plan: { getActivePlan: { useQuery: () => ({ data: { type: "LAUNCH" }, isLoading: false }) } },
     user: {
@@ -67,6 +72,7 @@ vi.mock("../../../../behavior/personal-workspace-api.ts", () => {
           isLoading: false,
         }),
       },
+      getHeldBackSignInMethods: { useQuery: () => ({ data: { heldBack: [] }, isLoading: false }) },
       hasPassword: { useQuery: () => ({ data: { hasPassword: true }, isLoading: false }) },
       secureAccountNudge: { useQuery: () => ({ data: void 0, dataUpdatedAt: 0 }) },
       updateName: mutation(),

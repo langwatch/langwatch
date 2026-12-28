@@ -200,11 +200,11 @@ func TestParseCredentialFromHeaders_APIKeyOnlyProviders(t *testing.T) {
 	// (XAI_API_KEY, GROQ_API_KEY, ...). A default model like xai/grok-4.3
 	// must route instead of 400ing with missing_provider.
 	cases := map[string]domain.ProviderID{
-		"xai/grok-4.3":                               domain.ProviderXAI,
-		"groq/llama-3.3-70b":                         domain.ProviderGroq,
-		"cerebras/llama-3.3-70b":                     domain.ProviderCerebras,
-		"deepseek/deepseek-chat":                     domain.ProviderDeepSeek,
-		"doubleword/deepseek-ai/DeepSeek-V4.1-Flash": domain.ProviderDoubleword,
+		"xai/grok-4.3":                                    domain.ProviderXAI,
+		"groq/llama-3.3-70b":                              domain.ProviderGroq,
+		"cerebras/llama-3.3-70b":                          domain.ProviderCerebras,
+		"deepseek/deepseek-chat":                          domain.ProviderDeepSeek,
+		"doubleword/deepseek-ai/DeepSeek-V4.1-Flash-1017": domain.ProviderDoubleword,
 	}
 	for model, want := range cases {
 		t.Run(model, func(t *testing.T) {
@@ -279,7 +279,7 @@ func TestBareModel_StripsProviderPrefix(t *testing.T) {
 		"bedrock/anthropic.claude-3-sonnet-20240229-v1:0": "anthropic.claude-3-sonnet-20240229-v1:0",
 		"vertex_ai/gemini-2.0-flash":                      "gemini-2.0-flash",
 		"no-prefix-here":                                  "no-prefix-here",
-		"doubleword/deepseek-ai/DeepSeek-V4.1-Flash":      "deepseek-ai/DeepSeek-V4.1-Flash",
+		"doubleword/deepseek-ai/DeepSeek-V4.1-Flash-1017": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
 	}
 	for in, want := range cases {
 		if got := gatewayproxy.BareModel(in); got != want {
@@ -294,7 +294,7 @@ func TestBareModel_StripsProviderPrefix(t *testing.T) {
 // @scenario "Playground and workflow calls route to Doubleword"
 func TestParseCredentialFromHeaders_Doubleword(t *testing.T) {
 	cred, err := gatewayproxy.ParseCredentialFromHeaders(mkHeader(
-		"x-litellm-model", "doubleword/deepseek-ai/DeepSeek-V4.1-Flash",
+		"x-litellm-model", "doubleword/deepseek-ai/DeepSeek-V4.1-Flash-1017",
 		"x-litellm-api_key", "sk-dw",
 	))
 	if err != nil {
@@ -306,7 +306,88 @@ func TestParseCredentialFromHeaders_Doubleword(t *testing.T) {
 	if cred.APIKey != "sk-dw" {
 		t.Errorf("APIKey = %q", cred.APIKey)
 	}
-	if got := gatewayproxy.BareModel("doubleword/deepseek-ai/DeepSeek-V4.1-Flash"); got != "deepseek-ai/DeepSeek-V4.1-Flash" {
+	if got := gatewayproxy.BareModel("doubleword/deepseek-ai/DeepSeek-V4.1-Flash-1017"); got != "deepseek-ai/DeepSeek-V4.1-Flash-1017" {
 		t.Errorf("BareModel = %q, want the vendor slash kept", got)
+	}
+}
+
+// The app's playground and Vercel AI calls reach the engine's proxy as
+// x-litellm-* headers naming "openrouter/<vendor>/<model>".
+//
+// @scenario "Playground calls through the engine's proxy route to OpenRouter"
+func TestParseCredentialFromHeaders_OpenRouter(t *testing.T) {
+	cred, err := gatewayproxy.ParseCredentialFromHeaders(mkHeader(
+		"x-litellm-model", "openrouter/anthropic/claude-haiku-4.5",
+		"x-litellm-api_key", "sk-or",
+	))
+	if err != nil {
+		t.Fatalf("err = %v", err)
+	}
+	if cred.ProviderID != domain.ProviderOpenAI {
+		t.Errorf("ProviderID = %q, want openai (OpenAI-compatible)", cred.ProviderID)
+	}
+	if cred.APIKey != "sk-or" {
+		t.Errorf("APIKey = %q", cred.APIKey)
+	}
+	if cred.Extra["api_base"] != "https://openrouter.ai/api/v1" {
+		t.Errorf("api_base = %q, want OpenRouter's endpoint", cred.Extra["api_base"])
+	}
+	if got := gatewayproxy.BareModel("openrouter/anthropic/claude-haiku-4.5"); got != "anthropic/claude-haiku-4.5" {
+		t.Errorf("BareModel = %q, want the vendor slash kept", got)
+	}
+}
+
+// @scenario "Playground calls through the engine's proxy route to OpenRouter"
+func TestParseCredentialFromHeaders_OpenRouterHeaderPrecedence(t *testing.T) {
+	cases := []struct {
+		name         string
+		headers      http.Header
+		wantProvider domain.ProviderID
+		wantBase     string
+	}{
+		{
+			name: "a configured base URL wins over OpenRouter's",
+			headers: mkHeader(
+				"x-litellm-model", "openrouter/anthropic/claude-haiku-4.5",
+				"x-litellm-api_key", "sk-or",
+				"x-litellm-api_base", "https://or-relay.acme.test/api/v1",
+			),
+			wantProvider: domain.ProviderOpenAI,
+			wantBase:     "https://or-relay.acme.test/api/v1",
+		},
+		{
+			name: "custom_llm_provider openrouter names OpenRouter for a bare model",
+			headers: mkHeader(
+				"x-litellm-model", "anthropic/claude-haiku-4.5",
+				"x-litellm-custom_llm_provider", "openrouter",
+				"x-litellm-api_key", "sk-or",
+			),
+			wantProvider: domain.ProviderOpenAI,
+			wantBase:     "https://openrouter.ai/api/v1",
+		},
+		{
+			name: "a known custom_llm_provider outranks an openrouter model prefix",
+			headers: mkHeader(
+				"x-litellm-model", "openrouter/anthropic/claude-haiku-4.5",
+				"x-litellm-custom_llm_provider", "anthropic",
+				"x-litellm-api_key", "sk-ant",
+			),
+			wantProvider: domain.ProviderAnthropic,
+			wantBase:     "",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cred, err := gatewayproxy.ParseCredentialFromHeaders(tc.headers)
+			if err != nil {
+				t.Fatalf("err = %v", err)
+			}
+			if cred.ProviderID != tc.wantProvider {
+				t.Errorf("ProviderID = %q, want %q", cred.ProviderID, tc.wantProvider)
+			}
+			if cred.Extra["api_base"] != tc.wantBase {
+				t.Errorf("api_base = %q, want %q", cred.Extra["api_base"], tc.wantBase)
+			}
+		})
 	}
 }

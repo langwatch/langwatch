@@ -56,4 +56,16 @@ describe.skipIf(!databaseUrl)("the gateway change feed", () => {
     expect(second.revision).toBeGreaterThan(first.revision);
     expect(events.map((event) => event.kind)).toEqual(["VK_REVOKED", "VK_CREATED"]);
   });
+
+  it("names the organizations past a revision for the long-poll's wake scan", async () => {
+    const changes = PrismaGatewayChangeEventsRepository.create(prisma);
+    const before = await changes.latestRevision();
+
+    const appended = await changes.append({ organizationId: ORG_ID, kind: "VK_CONFIG_UPDATED" });
+    const heads = await changes.headsAfter({ after: before, limit: 1_000 });
+
+    expect(await changes.latestRevision()).toBeGreaterThanOrEqual(appended.revision);
+    expect(heads).toContainEqual({ organizationId: ORG_ID, revision: appended.revision });
+    expect(heads.every((head) => head.revision > before)).toBe(true);
+  });
 });

@@ -26,6 +26,7 @@ import type {
   ListAnnotationQueuesWithItemsInput,
   MarkAnnotationQueueItemDoneInput,
 } from "../annotation-queue-item.repository.ts";
+import type { EraseTracesInput } from "../annotation.repository.ts";
 
 const reviewerSelect = { select: { id: true, name: true, image: true } };
 
@@ -272,6 +273,14 @@ export class PrismaAnnotationQueueItemRepository
       },
     });
 
+    return result.count;
+  }
+
+  async eraseTraces({ projectId, traceIds }: EraseTracesInput): Promise<number> {
+    if (traceIds.length === 0) return 0;
+    const result = await this.prisma.annotationQueueItem.deleteMany({
+      where: { projectId, traceId: { in: [...traceIds] } },
+    });
     return result.count;
   }
 

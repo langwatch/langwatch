@@ -6,6 +6,7 @@ import { InMemoryProcessStore, type IntentContext } from "@langwatch/eventing";
 import { isValidEventSelector } from "@langwatch/webhook-contract";
 import { describe, expect, it } from "vitest";
 
+import { ErasedTraces } from "../../__tests__/fixtures/erased-traces.fixture.ts";
 import type { WebhookId, WebhookSecret } from "../../app/webhook.app.ts";
 import { MemorySqsWebhookDestinationChannel } from "../../channels/memory/memory.sqs-webhook-destination.channel.ts";
 import type { HttpWebhookSender } from "../../channels/webhook-destination.channel.ts";
@@ -58,6 +59,7 @@ async function deliverOneAlert({ legacy }: { legacy: boolean }) {
     endpoints,
     getPlan: async () => ({ webhookEndpointsEnabled: true }),
     stream: WebhookEndpointStreamService.create({ processStore, now: () => NOW }),
+    erasedCallers: new ErasedTraces().erasedCallers,
     now: () => NOW,
   }).requestDelivery({
     organizationId: ORGANIZATION_ID,
@@ -101,6 +103,8 @@ async function deliverOneAlert({ legacy }: { legacy: boolean }) {
     processStore,
     endpoints,
     pruneExpiredIdempotencyReceipts: async () => 0,
+    erasedCallers: new ErasedTraces().erasedCallers,
+    erasure: new ErasedTraces().erasure,
     getPlan: async () => ({ webhookEndpointsEnabled: true }),
     dispatch: WebhookDeliveryService.dispatchThrough({
       destinations: WebhookDestinationDispatchService.create({

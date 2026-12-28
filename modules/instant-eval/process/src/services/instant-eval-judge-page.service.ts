@@ -6,31 +6,32 @@
  */
 
 import {
-  instantEvalSpentPriceUsd,
-  isInstantEvalSpendBillable,
-  NANO_USD_PER_USD,
-} from "@langwatch/instant-eval-judge-contract";
+  InstantEvalDecisionModelKeyInvalidError,
+  InstantEvalDecisionModelNotFoundError,
+} from "@langwatch/instant-eval-contract";
+import type { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
 import { createLogger } from "@langwatch/observability";
-import { nowInstant } from "@langwatch/time";
+import { nowInstant, Temporal } from "@langwatch/time";
 
 import type { InstantEvalJudgeChannel } from "../channels/instant-eval-judging.channel.ts";
+import { INSTANT_EVAL_STALL_THRESHOLD_MS } from "../eventing/instant-eval-processing-data.process.ts";
 import type {
   InstantEvalPageOutcome,
   InstantEvalRunExecutor,
 } from "../eventing/instant-eval-processing.intent.ts";
 import type { InstantEvalCancellationRepository } from "../repositories/instant-eval-cancellation.repository.ts";
 import type { InstantEvalJudgmentsRepository } from "../repositories/instant-eval-judgments.repository.ts";
+import type { InstantEvalPageAttemptsRepository } from "../repositories/instant-eval-page-attempts.repository.ts";
 import {
-  INSTANT_EVAL_PAGE_FAILURE_CEILING,
-  instantEvalPageFailureRate,
-  instantEvalSkipReason,
-  mapInstantEvalPage,
-  type InstantEvalPageCounters,
-} from "../rules/instant-eval-judgments.rules.ts";
+  emptyInstantEvalJudgeUsage,
+  instantEvalOwnModelRefusal,
+} from "../rules/instant-eval-judge-page.rules.ts";
+import type { InstantEvalPageCounters } from "../rules/instant-eval-judgments.rules.ts";
 import {
   cutPageAtStop,
-  INSTANT_EVAL_CANCEL_POLL_MS,
+  EMPTY_INSTANT_EVAL_PAGE,
   pageDeadlineMs,
+  pageOutcomeFor,
   pageStopFor,
   pageStopReason,
   type InstantEvalPageStop,
@@ -40,14 +41,21 @@ import {
   type InstantEvalKeyPage,
 } from "../rules/instant-eval-row-keys.rules.ts";
 import { instantEvalHydrationPlan } from "../rules/instant-eval-run-sizing.rules.ts";
+import { isInstantEvalRunStalled } from "../rules/instant-eval-run-stall.rules.ts";
+import type { EvalResultsRecallService } from "./eval-results-recall.service.ts";
+import { InstantEvalCancellationWatchService } from "./instant-eval-cancellation-watch.service.ts";
 import type { InstantEvalTextSource } from "./instant-eval-estimate.service.ts";
 import type { InstantEvalFreeBudgetService } from "./instant-eval-free-budget.service.ts";
+import type { InstantEvalGatewayBudgetService } from "./instant-eval-gateway-budget.service.ts";
+import { InstantEvalJudgePageRoutingService } from "./instant-eval-judge-page-routing.service.ts";
 import {
   INSTANT_EVAL_JUDGE_CONCURRENCY,
   InstantEvalJudgeRowsService,
-  type InstantEvalJudgeUsage,
   type InstantEvalRowsJudgement,
 } from "./instant-eval-judge-rows.service.ts";
+import type { InstantEvalJudgedSpendService } from "./instant-eval-judged-spend.service.ts";
+import { InstantEvalPageWriteService } from "./instant-eval-page-write.service.ts";
+import type { InstantEvalQueryCostCeilingService } from "./instant-eval-query-cost-ceiling.service.ts";
 import {
   InstantEvalReadAheadService,
   type InstantEvalReadPage,
@@ -60,61 +68,90 @@ import type {
 
 const logger = createLogger("langwatch:instant-eval:judge-page");
 
-/** A page that judged nothing, which is also what a cancelled run answers. */
-const EMPTY_INSTANT_EVAL_PAGE: InstantEvalPageOutcome = {
-  rows: 0,
-  matched: 0,
-  matchedByQuestion: {},
-  failed: 0,
-  skipped: 0,
-  inputTokens: 0,
-  requests: 0,
-  costNanoUsd: 0,
-  routedInputTokens: 0,
-  cursor: null,
-  cursorSpanId: null,
-  hasNextPage: false,
+type InstantEvalJudgePageInput = Parameters<InstantEvalRunExecutor["judgePage"]>[0];
+
+/** Whether a project judges on its own decision model rather than LangWatch's. */
+type InstantEvalOwnDecisionModels = {
+  isOwnDecisionModel(input: { projectId: string }): Promise<boolean>;
+  /** Own and resolved, so a "not found" came from its provider, not from a missing setting. */
+  isReachableOwnDecisionModel(input: { projectId: string }): Promise<boolean>;
 };
 
-type InstantEvalJudgePageInput = Parameters<InstantEvalRunExecutor["judgePage"]>[0];
+type InstantEvalJudgePageDeps = {
+  context: InstantEvalRunContextService;
+  rowSource: Pick<InstantEvalRowSourceService, "keys">;
+  textSource: InstantEvalTextSource;
+  judge: InstantEvalJudgeChannel;
+  judgments: Pick<InstantEvalJudgmentsRepository, "insert">;
+  cancellation: InstantEvalCancellationRepository;
+  /** What failed attempts used up of the run's ceiling, which the next attempt reads. */
+  pageAttempts: InstantEvalPageAttemptsRepository;
+  budget: Pick<InstantEvalFreeBudgetService, "assertWithinBudget">;
+  gatewayBudget: Pick<InstantEvalGatewayBudgetService, "assertWithinGatewayBudget">;
+  /** The next page of each run, read while the current one judges. */
+  readAhead?: InstantEvalReadAheadService;
+  /** Only an own model's refused key fails a run; LangWatch's is not the customer's to fix. */
+  ownModels: InstantEvalOwnDecisionModels;
+  /** The leaf's routed read, asked again before a routed page sends its route. */
+  routing: Pick<InstantEvalJudgeApi, "routedSearchCall">;
+  /** Bills what a page spent that its run never counts. */
+  spend: Pick<InstantEvalJudgedSpendService, "recordBeside">;
+  concurrency?: number;
+  /** Recalls a page's texts before judging and keeps what it judged (ADR-189). */
+  results?: Pick<EvalResultsRecallService, "recall" | "write">;
+  now?: () => number;
+};
 
 export class InstantEvalJudgePageService {
   private readonly context: InstantEvalRunContextService;
   private readonly rowSource: Pick<InstantEvalRowSourceService, "keys">;
   private readonly textSource: InstantEvalTextSource;
-  private readonly judge: InstantEvalJudgeChannel;
-  private readonly judgments: Pick<InstantEvalJudgmentsRepository, "insert">;
+  private readonly pageWrites: InstantEvalPageWriteService;
   private readonly cancellation: InstantEvalCancellationRepository;
+  private readonly cancellationWatch: InstantEvalCancellationWatchService;
   private readonly budget: Pick<InstantEvalFreeBudgetService, "assertWithinBudget">;
+  private readonly gatewayBudget: InstantEvalJudgePageDeps["gatewayBudget"];
   private readonly readAhead: InstantEvalReadAheadService;
   private readonly judgeRows: InstantEvalJudgeRowsService;
+  private readonly ownModels: InstantEvalOwnDecisionModels;
+  private readonly pageRouting: InstantEvalJudgePageRoutingService;
+  private readonly spend: InstantEvalJudgePageDeps["spend"];
   private readonly now: () => number;
 
-  private constructor(options: {
-    context: InstantEvalRunContextService;
-    rowSource: Pick<InstantEvalRowSourceService, "keys">;
-    textSource: InstantEvalTextSource;
-    judge: InstantEvalJudgeChannel;
-    judgments: Pick<InstantEvalJudgmentsRepository, "insert">;
-    cancellation: InstantEvalCancellationRepository;
-    budget: Pick<InstantEvalFreeBudgetService, "assertWithinBudget">;
-    readAhead: InstantEvalReadAheadService;
-    concurrency: number;
-    now: () => number;
-  }) {
+  private constructor(
+    options: Required<Omit<InstantEvalJudgePageDeps, "results">> & {
+      results: InstantEvalJudgePageDeps["results"] | undefined;
+    },
+  ) {
     this.context = options.context;
     this.rowSource = options.rowSource;
     this.textSource = options.textSource;
-    this.judge = options.judge;
-    this.judgments = options.judgments;
     this.cancellation = options.cancellation;
+    this.cancellationWatch = InstantEvalCancellationWatchService.create({
+      cancellation: options.cancellation,
+    });
     this.budget = options.budget;
+    this.gatewayBudget = options.gatewayBudget;
     this.readAhead = options.readAhead;
+    this.ownModels = options.ownModels;
+    this.pageRouting = InstantEvalJudgePageRoutingService.create({
+      judge: options.judge,
+      ownModels: options.ownModels,
+      routing: options.routing,
+      attempts: options.pageAttempts,
+      spend: options.spend,
+    });
     this.judgeRows = InstantEvalJudgeRowsService.create({
       judge: options.judge,
       concurrency: options.concurrency,
+      ...(options.results ? { results: options.results } : {}),
     });
+    this.spend = options.spend;
     this.now = options.now;
+    this.pageWrites = InstantEvalPageWriteService.create({
+      judgments: options.judgments,
+      now: options.now,
+    });
   }
 
   static create({
@@ -124,23 +161,17 @@ export class InstantEvalJudgePageService {
     judge,
     judgments,
     cancellation,
+    pageAttempts,
     budget,
+    gatewayBudget,
     readAhead = InstantEvalReadAheadService.create(),
+    ownModels,
+    routing,
+    spend,
     concurrency = INSTANT_EVAL_JUDGE_CONCURRENCY,
+    results,
     now = () => nowInstant().epochMilliseconds,
-  }: {
-    context: InstantEvalRunContextService;
-    rowSource: Pick<InstantEvalRowSourceService, "keys">;
-    textSource: InstantEvalTextSource;
-    judge: InstantEvalJudgeChannel;
-    judgments: Pick<InstantEvalJudgmentsRepository, "insert">;
-    cancellation: InstantEvalCancellationRepository;
-    budget: Pick<InstantEvalFreeBudgetService, "assertWithinBudget">;
-    /** The next page of each run, read while the current one judges. */
-    readAhead?: InstantEvalReadAheadService;
-    concurrency?: number;
-    now?: () => number;
-  }): InstantEvalJudgePageService {
+  }: InstantEvalJudgePageDeps): InstantEvalJudgePageService {
     return new InstantEvalJudgePageService({
       context,
       rowSource,
@@ -148,9 +179,15 @@ export class InstantEvalJudgePageService {
       judge,
       judgments,
       cancellation,
+      pageAttempts,
       budget,
+      gatewayBudget,
       readAhead,
+      ownModels,
+      routing,
+      spend,
       concurrency,
+      results,
       now,
     });
   }
@@ -179,30 +216,75 @@ export class InstantEvalJudgePageService {
     this.#leaseMsLeft(input);
     const loaded = await this.context.load({ projectId, runId });
 
-    // Checked before the page rather than during it: a page is seconds of
-    // judging, and stopping between pages is what the cancel contract
-    // promises. The watch below is what stops one already under way.
-    if (await this.cancellation.isRequested({ runId })) {
-      this.readAhead.discard({ runId });
-      return EMPTY_INSTANT_EVAL_PAGE;
-    }
+    const stopped = await this.#stoppedBeforeStart({ loaded, runId });
+    if (stopped) return stopped;
 
-    // Thrown rather than answered empty: a run stopped by the budget did not
-    // finish its selection, and recording it as complete would report a
-    // partial answer as the whole one.
-    await this.budget.assertWithinBudget({
-      projectId,
-      reservationId: runId,
-      inFlightUsd: this.#spentSoFarUsd(loaded.row),
-    });
+    // Thrown rather than answered empty: a run stopped by the budget did not finish its
+    // selection, and recording it as complete would report a partial answer as the whole one.
+    const inFlightUsd = this.pageRouting.inFlightUsd({ row: loaded.row, routed: input.routed });
+    await this.budget.assertWithinBudget({ projectId, reservationId: runId, inFlightUsd });
+    await this.gatewayBudget.assertWithinGatewayBudget({ projectId, inFlightUsd });
 
     const startedPage = this.now();
     const { keyPage, rows, isReadAhead } = await this.#takePageAndReadAhead({ loaded, input });
     if (keyPage.keys.length === 0) return EMPTY_INSTANT_EVAL_PAGE;
 
-    const { judged, stop } = await this.#judgeKeys({ loaded, rows, input });
+    const judging = await this.#judgeKeys({ loaded, rows, input });
+    const { judged, stop } = judging;
+    try {
+      const { counters, cut } = await this.#keepJudged({ loaded, input, keyPage, ...judging });
+      // A run slower than its judging is explained per page, not by the total.
+      logger.debug(
+        {
+          projectId,
+          runId,
+          page,
+          rows: counters.rows,
+          inputTokens: judged.usage.inputTokens,
+          isReadAhead,
+          limiterWaitMs: judged.usage.limiterWaitMs,
+          pageMs: this.now() - startedPage,
+        },
+        "Instant Eval page profile",
+      );
+      const outcome = pageOutcomeFor({ input, cut, keyPage, counters, usage: judged.usage, stop });
+      const { unbilledNanoUsd } = judging;
+      return unbilledNanoUsd > 0 ? { ...outcome, unbilledNanoUsd } : outcome;
+    } catch (error) {
+      const { costCeiling } = judging;
+      await this.pageRouting.billFailedAttempt({ input, costCeiling, spent: judged.usage });
+      throw error;
+    }
+  }
+
+  /** The judged page written with its counters, unless the run's own model refused every row. */
+  async #keepJudged({
+    loaded,
+    input,
+    keyPage,
+    judged,
+    stop,
+  }: {
+    loaded: InstantEvalLoadedRun;
+    input: InstantEvalJudgePageInput;
+    keyPage: InstantEvalKeyPage;
+    judged: InstantEvalRowsJudgement;
+    stop: InstantEvalPageStop | null;
+  }): Promise<{ counters: InstantEvalPageCounters; cut: ReturnType<typeof cutPageAtStop> }> {
+    const { projectId, runId, page } = input;
+    // A run whose own model refused every row cannot judge anything; a stopped page is cut instead.
+    const refusal = stop === null ? instantEvalOwnModelRefusal(judged) : "none";
+    if (refusal === "key_invalid" && (await this.ownModels.isOwnDecisionModel({ projectId }))) {
+      throw new InstantEvalDecisionModelKeyInvalidError();
+    }
+    if (
+      refusal === "not_found" &&
+      (await this.ownModels.isReachableOwnDecisionModel({ projectId }))
+    ) {
+      throw new InstantEvalDecisionModelNotFoundError();
+    }
     const cut = cutPageAtStop({ judged, keys: keyPage.keys });
-    const counters = await this.#write({
+    const counters = await this.pageWrites.write({
       loaded,
       input,
       judged,
@@ -218,22 +300,30 @@ export class InstantEvalJudgePageService {
         "Instant Eval page stopped part way; what was judged is written",
       );
     }
-    // A run slower than its judging is explained per page, not by the total.
-    logger.debug(
-      {
-        projectId,
-        runId,
-        page,
-        rows: counters.rows,
-        inputTokens: judged.usage.inputTokens,
-        isReadAhead,
-        limiterWaitMs: judged.usage.limiterWaitMs,
-        pageMs: this.now() - startedPage,
-      },
-      "Instant Eval page profile",
-    );
+    return { counters, cut };
+  }
 
-    return outcomeFor({ input, cut, keyPage, counters, usage: judged.usage, stop });
+  /**
+   * Checked before the page rather than during it: a page is seconds of judging, and stopping
+   * between pages is what the cancel contract promises. A run its callers already read as
+   * stalled spends nothing more; the process stalls it.
+   */
+  async #stoppedBeforeStart({
+    loaded,
+    runId,
+  }: {
+    loaded: InstantEvalLoadedRun;
+    runId: string;
+  }): Promise<InstantEvalPageOutcome | undefined> {
+    const isCancelled = await this.cancellation.isRequested({ runId });
+    const isStalled = isInstantEvalRunStalled({
+      row: loaded.row,
+      now: Temporal.Instant.fromEpochMilliseconds(this.now()),
+      stallThresholdMs: INSTANT_EVAL_STALL_THRESHOLD_MS,
+    });
+    if (!isCancelled && !isStalled) return undefined;
+    this.readAhead.discard({ runId });
+    return isCancelled ? EMPTY_INSTANT_EVAL_PAGE : { ...EMPTY_INSTANT_EVAL_PAGE, stalled: true };
   }
 
   /**
@@ -308,17 +398,6 @@ export class InstantEvalJudgePageService {
     };
   }
 
-  /**
-   * What the run has spent so far, off the run row the judging processes share. The row keeps no
-   * routed token count, so every token is also priced at the published rate: never below the bill.
-   */
-  #spentSoFarUsd({ tokens, costUsd }: { tokens: number; costUsd: number }): number {
-    const costNanoUsd = Math.round(costUsd * NANO_USD_PER_USD);
-    if (!isInstantEvalSpendBillable({ inputTokens: tokens, costNanoUsd })) return 0;
-    const { pricing } = this.judge;
-    return instantEvalSpentPriceUsd({ inputTokens: tokens, costNanoUsd, pricing });
-  }
-
   /** The page's texts, judged, with a cancel or the lease able to stop it. */
   async #judgeKeys({
     loaded,
@@ -328,22 +407,52 @@ export class InstantEvalJudgePageService {
     loaded: InstantEvalLoadedRun;
     rows: readonly Record<string, unknown>[];
     input: InstantEvalJudgePageInput;
-  }): Promise<{ judged: InstantEvalRowsJudgement; stop: InstantEvalPageStop | null }> {
+  }): Promise<{
+    judged: InstantEvalRowsJudgement;
+    stop: InstantEvalPageStop | null;
+    unbilledNanoUsd: number;
+    costCeiling: InstantEvalQueryCostCeilingService | undefined;
+  }> {
     // Measured again after the reads, which spent part of the same lease.
     const deadlineMs = this.#leaseMsLeft(input);
     const deadline = Number.isFinite(deadlineMs) ? AbortSignal.timeout(deadlineMs) : null;
-    const watch = this.#watchForCancellation(input);
+    const watch = this.cancellationWatch.watch(input);
     const stops = [watch.signal, deadline].filter((candidate) => candidate !== null);
     const signal = stops.length > 0 ? AbortSignal.any(stops) : null;
+    const spentBy = { projectId: input.projectId, runId: input.runId };
+    let costCeiling: InstantEvalQueryCostCeilingService | undefined;
+    const usage = emptyInstantEvalJudgeUsage();
     try {
+      const routing = await this.pageRouting.routingOf({
+        ...input,
+        routed: input.routed,
+        questions: loaded.questions,
+        requestTokens: () =>
+          this.judgeRows.sizeOf({ rows, questions: loaded.questions }).requestTokens,
+      });
+      costCeiling = routing.costCeiling;
+      // A recalled verdict is still written to the run's own judgements, so its page stays whole.
       const judged = await this.judgeRows.judgeRows({
         projectId: input.projectId,
         rows,
         questions: loaded.questions,
         signal,
+        usage,
+        source: { kind: "run", id: input.runId },
+        onLateSpend: (spent) => void this.spend.recordBeside({ ...spentBy, spent }),
+        isReasked: true,
+        ...routing,
       });
 
-      return { judged, ...pageStopFor({ watch: watch.signal, deadline }) };
+      const unbilledNanoUsd = this.pageRouting.unbilledNanoUsd({
+        costCeiling,
+        usage: judged.usage,
+      });
+      const stopped = pageStopFor({ watch: watch.signal, deadline });
+      return { judged, unbilledNanoUsd, costCeiling, ...stopped };
+    } catch (error) {
+      await this.pageRouting.billFailedAttempt({ input, costCeiling, spent: usage });
+      throw error;
     } finally {
       watch.stop();
     }
@@ -383,115 +492,4 @@ export class InstantEvalJudgePageService {
       traceIds,
     });
   }
-
-  /** An abort signal that fires once the run has been asked to stop. */
-  #watchForCancellation({ projectId, runId }: InstantEvalJudgePageInput): {
-    signal: AbortSignal;
-    stop: () => void;
-  } {
-    const controller = new AbortController();
-    const timer = setInterval(() => {
-      void this.cancellation
-        .isRequested({ runId })
-        .then((isRequested) => {
-          if (isRequested) controller.abort();
-        })
-        .catch((error: unknown) => {
-          // A read that fails leaves the page running, which is the safe
-          // direction: the between-pages check still stops the run.
-          logger.warn(
-            { projectId, runId, error },
-            "Instant Eval cancellation check failed mid-page",
-          );
-        });
-    }, INSTANT_EVAL_CANCEL_POLL_MS);
-    timer.unref?.();
-
-    return { signal: controller.signal, stop: () => clearInterval(timer) };
-  }
-
-  /**
-   * The judgements, then the counters. Written BEFORE the page is recorded as
-   * judged, keyed so a redelivery re-inserts the same rows rather than
-   * doubling them; a page that mostly failed is thrown instead of written.
-   */
-  async #write({
-    loaded,
-    input,
-    judged,
-    rows,
-    keys,
-    unjudgedRows,
-  }: {
-    loaded: InstantEvalLoadedRun;
-    input: InstantEvalJudgePageInput;
-    judged: InstantEvalRowsJudgement;
-    rows: readonly Record<string, unknown>[];
-    keys: Parameters<typeof mapInstantEvalPage>[0]["keys"];
-    unjudgedRows?: Parameters<typeof mapInstantEvalPage>[0]["unjudgedRows"];
-  }): Promise<InstantEvalPageCounters> {
-    const mapping = mapInstantEvalPage({
-      tenantId: input.projectId,
-      runId: input.runId,
-      questions: loaded.questions,
-      rows,
-      keys,
-      skipReason: instantEvalSkipReason(judged.usage.skipped),
-      ...(unjudgedRows ? { unjudgedRows } : {}),
-      now: this.now(),
-    });
-    const failureRate = instantEvalPageFailureRate({
-      counters: mapping.counters,
-      questions: loaded.questions.length,
-    });
-    if (failureRate > INSTANT_EVAL_PAGE_FAILURE_CEILING) {
-      throw new Error(
-        `instant eval page ${input.page} of run ${input.runId} lost ${Math.round(failureRate * 100)}% of its judgements`,
-      );
-    }
-    await this.judgments.insert(mapping.records);
-
-    return mapping.counters;
-  }
-}
-
-/**
- * Where the next page starts and whether there is one. A page cut short ends
- * where its judging did; one that judged nothing stays where it started, so
- * the next intent asks for the same rows. A cancelled run has no next page.
- */
-function outcomeFor({
-  input,
-  cut,
-  keyPage,
-  counters,
-  usage,
-  stop,
-}: {
-  input: InstantEvalJudgePageInput;
-  cut: ReturnType<typeof cutPageAtStop>;
-  keyPage: InstantEvalKeyPage;
-  counters: InstantEvalPageCounters;
-  usage: InstantEvalJudgeUsage;
-  stop: InstantEvalPageStop | null;
-}): InstantEvalPageOutcome {
-  const resumeFrom = cut.last ?? (cut.isCutShort ? null : keyPage.keys.at(-1));
-  const cursor =
-    resumeFrom === null || resumeFrom === undefined
-      ? { traceId: input.afterTraceId, spanId: input.afterSpanId }
-      : { traceId: resumeFrom.traceId, spanId: resumeFrom.spanId || null };
-  const hasRowsLeft = (cut.isCutShort || keyPage.hasMore) && input.remaining - counters.rows > 0;
-
-  return {
-    ...counters,
-    inputTokens: usage.inputTokens,
-    requests: usage.requests,
-    costNanoUsd: usage.costNanoUsd,
-    routedInputTokens: usage.routedInputTokens,
-    cursor: cursor.traceId,
-    // Empty when the statement has one row per trace, which is what tells the
-    // next key pass to compare the trace alone.
-    cursorSpanId: cursor.spanId,
-    hasNextPage: stop === "cancelled" ? false : hasRowsLeft,
-  };
 }

@@ -1,14 +1,16 @@
 import { computeMetricStats, type MetricStats } from "@langwatch/experiment-contract";
 
+import { rowCostOf } from "../../model/batch-evaluation-results.row-cost.ts";
 /**
  * Compute aggregate statistics from batch evaluation data.
  */
-import type {
-  BatchEvaluationData,
-  BatchEvaluatorResult,
-  BatchResultRow,
-  BatchTargetColumn,
-  BatchTargetOutput,
+import {
+  type BatchEvaluationData,
+  type BatchEvaluatorResult,
+  type BatchResultRow,
+  type BatchTargetColumn,
+  type BatchTargetOutput,
+  rowsInRun,
 } from "./batch-evaluation-results.types.ts";
 
 /**
@@ -65,11 +67,13 @@ export type BatchTargetAggregate = {
 /**
  * One evaluator's tally from its results against one target. The pass rate
  * counts only explicit pass/fail (`passed` true or false), not score-only results.
+ * An errored result counts only as an error: never in the pass rate or the average.
  */
 const batchEvaluatorAggregate = (results: BatchEvaluatorResult[]): BatchEvaluatorAggregate => {
   const passed = results.filter((r) => r.status !== "error" && r.passed === true).length;
   const failed = results.filter((r) => r.status !== "error" && r.passed === false).length;
   const scores = results
+    .filter((r) => r.status !== "error")
     .map((r) => r.score)
     .filter((score): score is number => score !== null && score !== void 0);
 
@@ -91,6 +95,7 @@ const batchEvaluatorAggregate = (results: BatchEvaluatorResult[]): BatchEvaluato
 export const computeBatchTargetAggregates = (
   targetColumn: BatchTargetColumn,
   rows: BatchResultRow[],
+  plannedRows?: number,
 ): BatchTargetAggregate => {
   const targetId = targetColumn.id;
   const outputs = rows
@@ -103,7 +108,13 @@ export const computeBatchTargetAggregates = (
   const latencyStats = computeMetricStats(
     outputs.flatMap((o) => (o.duration !== null ? [o.duration] : [])),
   );
-  const costStats = computeMetricStats(outputs.flatMap((o) => (o.cost !== null ? [o.cost] : [])));
+  // The same total each row's badge shows: its target plus its evaluations.
+  const costStats = computeMetricStats(
+    outputs.flatMap((o) => {
+      const cost = rowCostOf(o);
+      return cost ? [cost.total] : [];
+    }),
+  );
 
   const resultsByEvaluator = new Map<string, BatchEvaluatorResult[]>();
   for (const result of outputs.flatMap((o) => o.evaluatorResults)) {
@@ -124,7 +135,8 @@ export const computeBatchTargetAggregates = (
   return {
     targetId,
     completedRows,
-    totalRows: rows.length,
+    // The plan counts rows that never answered; the held rows cover carried cells beyond it.
+    totalRows: Math.max(rowsInRun(rows).length, plannedRows ?? 0),
     errorRows: outputs.filter((o) => !!o.error).length,
     evaluators: evaluatorAggregates,
     overallPassRate: totalPassFail > 0 ? (totalPassed / totalPassFail) * 100 : null,
@@ -148,7 +160,10 @@ export const computeAllBatchAggregates = (
   const aggregates = new Map<string, BatchTargetAggregate>();
 
   for (const targetCol of data.targetColumns) {
-    aggregates.set(targetCol.id, computeBatchTargetAggregates(targetCol, data.rows));
+    aggregates.set(
+      targetCol.id,
+      computeBatchTargetAggregates(targetCol, data.rows, data.plannedRows),
+    );
   }
 
   return aggregates;

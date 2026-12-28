@@ -43,8 +43,9 @@ class CreateAgentResponse201:
             when the agent is personal or shared.
         last_seen_at (datetime.datetime | None): When an instance of a connected agent was last connected. Null for
             every other kind.
-        parameters (list[CreateAgentResponse201ParametersItem]): The run parameters a connected agent declares from its
-            function signature: name, type, options, default and description. Empty for every other kind.
+        parameters (list[CreateAgentResponse201ParametersItem]): The run parameters the agent declares: a connected
+            agent from its function signature, any other kind except voice from runParameters in its config. Each has a
+            name, type, options, default and description. Empty when it declares none.
         owner (CreateAgentResponse201OwnerType0 | None): The person a personal development agent belongs to. Null when
             the agent is shared or host-scoped.
         status (CreateAgentResponse201Status): online while at least one process running the connected agent is

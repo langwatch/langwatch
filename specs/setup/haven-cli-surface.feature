@@ -106,6 +106,21 @@ Feature: haven CLI surface
     When the agent runs "haven browser record export flow.json --playwright flow.spec.ts"
     Then the spec imports "expect" and "test" from "../test.ts" and asserts each step's path
 
+  # Bound by browser-observe.test.ts.
+  Scenario: A browser action waits for what it brings about after it acts
+    Given a lane runs "haven browser click 'Save' --wait-for 'text=Saved' --lane qa-1"
+    When the click lands
+    Then the lane waits for "text=Saved" after the click, never before it
+    And "open", "goto", "snapshot" and "screenshot" still wait before they run
+    And an action that navigated answers with the page the wait ended on
+
+  # Bound by browser-observe.test.ts.
+  Scenario: A browser action whose wait fails stays recorded and says it ran
+    Given a lane runs "haven browser click 'Save' --wait-for 'text=Saved' --lane qa-1"
+    When the click lands but "text=Saved" never appears
+    Then the command fails with an error that says the action ran, then the wait failed
+    And the click is still kept as a step of the walk and of a recording
+
   Rule: Agent mode is automatic
 
     @unit @unimplemented
@@ -399,6 +414,14 @@ Feature: haven CLI surface
       When the agent runs "haven browser login --as admin"
       Then a Playwright storage-state file for admin is written
       And no password appears in the output
+
+    @unit
+    Scenario: The browser never prints what a credential field holds
+      Given a page with a password, one-time-code or new-password field that holds a value
+      When the agent reads the page through a snapshot, a diff, eval output or a network body
+      Then the field's value reads "***"
+      And a long credential value is hidden wherever else it appears on the page
+      And other field values, such as an email, are printed as they are
 
     @unit
     Scenario Outline: auth and mfa point under browser

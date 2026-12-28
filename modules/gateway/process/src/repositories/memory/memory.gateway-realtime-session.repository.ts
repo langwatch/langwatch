@@ -5,11 +5,19 @@ import type {
 } from "@langwatch/gateway-contract";
 import { nowInstant, type Instant } from "@langwatch/time";
 
+import { realtimeReportSpendRecordId } from "../../rules/gateway-realtime-session-metering.rules.ts";
 import {
+  isClientMeteredRealtimeSession,
+  REALTIME_EXPIRY_CLOSE_REASON,
+  REALTIME_UNREPORTED_CLOSE_REASONS,
+} from "../../rules/gateway-realtime-unreported-session.rules.ts";
+import {
+  type ErasedSessionSpendRecords,
   GatewayRealtimeSessionRepository,
   type NewGatewayRealtimeSession,
   type NewGatewayRealtimeSessionReport,
   type ReserveResult,
+  type UnreportedSessionFilter,
 } from "../gateway-realtime-session.repository.ts";
 
 /** The Postgres twin's rows in a map; a key's cap is what the test names, or none. */
@@ -23,8 +31,31 @@ export class MemoryGatewayRealtimeSessionRepository extends GatewayRealtimeSessi
   readonly rows = new Map<string, GatewayRealtimeSession>();
   readonly reports: GatewayRealtimeSessionReport[] = [];
 
-  private constructor(private readonly maxOpenSessions: Readonly<Record<string, number>>) {
+  protected constructor(private readonly maxOpenSessions: Readonly<Record<string, number>>) {
     super();
+  }
+
+  async eraseTraces({
+    projectId,
+    traceIds,
+  }: {
+    projectId: string;
+    traceIds: readonly string[];
+  }): Promise<number> {
+    let erased = 0;
+    for (const [id, row] of this.rows) {
+      if (row.projectId !== projectId || row.traceId === null) continue;
+      if (!traceIds.includes(row.traceId)) continue;
+      this.rows.set(id, {
+        ...row,
+        traceId: null,
+        vendorCostRaw: null,
+        endUserId: row.status === "OPEN" ? row.endUserId : null,
+        erasurePending: true,
+      });
+      erased += 1;
+    }
+    return erased;
   }
 
   async reserve({
@@ -61,6 +92,7 @@ export class MemoryGatewayRealtimeSessionRepository extends GatewayRealtimeSessi
       lastReportAt: null,
       reportedCostNanoUsd: 0,
       reportCount: 0,
+      erasurePending: false,
       createdAt: now,
       updatedAt: now,
     });
@@ -99,6 +131,7 @@ export class MemoryGatewayRealtimeSessionRepository extends GatewayRealtimeSessi
       status: input.status,
       closedAt: now,
       closeReason: input.closeReason,
+      endUserId: row.erasurePending ? null : row.endUserId,
       updatedAt: now,
     });
 
@@ -179,11 +212,16 @@ export class MemoryGatewayRealtimeSessionRepository extends GatewayRealtimeSessi
     projectId: string;
     closedAt: Instant;
     closeReason: string;
+    restates?: readonly string[];
+    unreportedOnly?: boolean;
     vendorCostRaw?: unknown;
     settledCostNanoUsd?: number;
   }): Promise<number> {
     const row = this.owned(input);
-    if (row?.status !== "OPEN" && row?.status !== "EXPIRED") return 0;
+    if (!row || (input.unreportedOnly && row.reportCount > 0)) return 0;
+    const isRestated =
+      row.status === "CLOSED" && (input.restates ?? []).includes(row.closeReason ?? "");
+    if (row.status !== "OPEN" && row.status !== "EXPIRED" && !isRestated) return 0;
     this.rows.set(row.id, {
       ...row,
       status: "CLOSED",
@@ -192,10 +230,77 @@ export class MemoryGatewayRealtimeSessionRepository extends GatewayRealtimeSessi
       closeReason: input.closeReason,
       vendorCostRaw:
         input.vendorCostRaw === undefined ? row.vendorCostRaw : toJson(input.vendorCostRaw),
+      endUserId: row.erasurePending ? null : row.endUserId,
       updatedAt: nowInstant(),
     });
 
     return 1;
+  }
+
+  async countUnreported(input: UnreportedSessionFilter): Promise<number> {
+    const unreportedReasons: readonly string[] = Object.values(REALTIME_UNREPORTED_CLOSE_REASONS);
+
+    return this.all().filter(
+      (row) =>
+        input.projectIds.includes(row.projectId) &&
+        isClientMeteredRealtimeSession(row) &&
+        row.reportCount === 0 &&
+        row.mintedAt.epochMilliseconds >= input.since.epochMilliseconds &&
+        (input.virtualKeyIds?.includes(row.virtualKeyId) ?? true) &&
+        (input.modelProviderId ?? row.modelProviderId) === row.modelProviderId &&
+        (input.endUserId ?? row.endUserId) === row.endUserId &&
+        (input.endUsersOf === undefined ||
+          (row.endUserId !== null &&
+            [row.virtualKeyId, row.projectId].includes(input.endUsersOf))) &&
+        (row.status === "OPEN" ||
+          (row.status === "EXPIRED" && row.closeReason === REALTIME_EXPIRY_CLOSE_REASON) ||
+          (row.status === "CLOSED" && unreportedReasons.includes(row.closeReason ?? ""))),
+    ).length;
+  }
+
+  async deleteErasedEndedBefore(input: { endedBefore: Instant; limit: number }): Promise<number> {
+    const due = this.all()
+      .filter((row) => row.erasurePending)
+      .filter(
+        (row) =>
+          (row.closedAt ?? row.mintedAt).epochMilliseconds < input.endedBefore.epochMilliseconds,
+      )
+      .slice(0, input.limit);
+    for (const row of due) {
+      this.rows.delete(row.id);
+    }
+    return due.length;
+  }
+
+  async findErasedSpendRecords(input: {
+    closedFrom: Instant;
+    closedBefore: Instant;
+    afterId?: string | undefined;
+    limit: number;
+  }): Promise<ErasedSessionSpendRecords[]> {
+    return this.all()
+      .filter((row) => {
+        const closedAt = row.closedAt?.epochMilliseconds;
+        return (
+          row.erasurePending &&
+          closedAt !== undefined &&
+          closedAt >= input.closedFrom.epochMilliseconds &&
+          closedAt < input.closedBefore.epochMilliseconds &&
+          row.id > (input.afterId ?? "")
+        );
+      })
+      .toSorted((left, right) => (left.id < right.id ? -1 : 1))
+      .slice(0, input.limit)
+      .map((row) => ({
+        sessionId: row.id,
+        projectId: row.projectId,
+        gatewayRequestIds: [
+          row.id,
+          ...this.reportsOf({ sessionId: row.id, projectId: row.projectId }).map(({ reportKey }) =>
+            realtimeReportSpendRecordId({ sessionId: row.id, reportKey }),
+          ),
+        ],
+      }));
   }
 
   async findReport(input: {
@@ -309,6 +414,7 @@ export class MemoryGatewayRealtimeSessionRepository extends GatewayRealtimeSessi
         status: "EXPIRED",
         closedAt: input.now,
         closeReason: input.closeReason,
+        endUserId: row.erasurePending ? null : row.endUserId,
         updatedAt: nowInstant(),
       });
     }

@@ -10,7 +10,12 @@ import type {
   VirtualKeyWithScopes,
   ModelProvider,
 } from "@langwatch/gateway-contract";
-import { llmModels, toLegacyCompatibleCustomModels } from "@langwatch/model-provider-contract";
+import {
+  apiKeyHeaderValue,
+  bareModelIdOf,
+  getModelsForProvider,
+  toLegacyCompatibleCustomModels,
+} from "@langwatch/model-provider-contract";
 import { createLogger } from "@langwatch/observability";
 import type { ProjectApi } from "@langwatch/project-contract";
 
@@ -38,31 +43,37 @@ const API_KEY_ONLY_FIELDS: Record<string, string> = {
   cerebras: "CEREBRAS_API_KEY",
   doubleword: "DOUBLEWORD_API_KEY",
   groq: "GROQ_API_KEY",
+  mistral: "MISTRAL_API_KEY",
   cloudflare: "CLOUDFLARE_API_KEY",
 };
 
-const HOSTED_CATALOG_PREFIXES: Record<string, string> = {
-  openai: "openai",
-  anthropic: "anthropic",
-  gemini: "gemini",
-  deepseek: "deepseek",
-  doubleword: "doubleword",
-  xai: "xai",
-  voyage: "voyageai",
-};
+/** Providers whose catalogue models a key serves undeclared; the contract maps their vendors. */
+const HOSTED_CATALOG_PROVIDERS = [
+  "openai",
+  "anthropic",
+  "gemini",
+  "deepseek",
+  "doubleword",
+  "xai",
+  "mistral",
+  "voyage",
+] as const;
 
 const hostedCatalogByProvider = buildHostedCatalog();
 
 function buildHostedCatalog(): Record<string, string[]> {
-  const out: Record<string, string[]> = {};
-  for (const [providerKey, prefix] of Object.entries(HOSTED_CATALOG_PREFIXES)) {
-    const marker = `${prefix}/`;
-    out[providerKey] = Object.keys(llmModels.models)
-      .filter((id) => id.startsWith(marker))
-      .map((id) => id.slice(marker.length))
-      .filter((id) => id.length > 0);
-  }
-  return out;
+  return Object.fromEntries(
+    HOSTED_CATALOG_PROVIDERS.map((provider) => [
+      provider,
+      [
+        ...new Set(
+          getModelsForProvider(provider)
+            .map((model) => bareModelIdOf(model.id))
+            .filter((id) => id.length > 0),
+        ),
+      ],
+    ]),
+  );
 }
 
 export class GatewayConfigAssemblyService implements GatewayConfigAssembly {
@@ -166,19 +177,10 @@ export class GatewayConfigAssemblyService implements GatewayConfigAssembly {
 
     switch (provider) {
       case "azure": {
-        return {
-          api_key: pick("AZURE_OPENAI_API_KEY") || pick("api-key"),
-          endpoint: pick("AZURE_OPENAI_ENDPOINT") || pick("AZURE_API_GATEWAY_BASE_URL"),
-          api_version: pick("AZURE_OPENAI_API_VERSION") || pick("AZURE_API_GATEWAY_VERSION"),
-        };
+        return azureCredentials(pick, mp.extraHeaders);
       }
       case "bedrock": {
-        return {
-          access_key: pick("AWS_ACCESS_KEY_ID"),
-          secret_key: pick("AWS_SECRET_ACCESS_KEY"),
-          session_token: pick("AWS_SESSION_TOKEN"),
-          region: pick("AWS_REGION_NAME") || pick("AWS_REGION"),
-        };
+        return bedrockCredentials(pick);
       }
       case "vertex_ai":
       case "vertex": {
@@ -222,6 +224,34 @@ export class GatewayConfigAssemblyService implements GatewayConfigAssembly {
       }
     }
   }
+}
+
+/** A gateway row with no key field uses its saved `api-key` header, as the drawer saves it. */
+function azureCredentials(
+  pick: (k: string) => string,
+  extraHeaders: unknown,
+): Record<string, string> {
+  const gatewayOnly = !pick("AZURE_OPENAI_ENDPOINT") && pick("AZURE_API_GATEWAY_BASE_URL") !== "";
+  return {
+    api_key:
+      pick("AZURE_OPENAI_API_KEY") ||
+      pick("api-key") ||
+      (gatewayOnly ? apiKeyHeaderValue(extraHeaders) : ""),
+    endpoint: pick("AZURE_OPENAI_ENDPOINT") || pick("AZURE_API_GATEWAY_BASE_URL"),
+    api_version: pick("AZURE_OPENAI_API_VERSION") || pick("AZURE_API_GATEWAY_VERSION"),
+  };
+}
+
+/** A managed row's private endpoint rides the Bedrock field; a hosted gateway refuses base_url. */
+function bedrockCredentials(pick: (k: string) => string): Record<string, unknown> {
+  const runtimeEndpoint = pick("AWS_BEDROCK_RUNTIME_ENDPOINT");
+  return {
+    access_key: pick("AWS_ACCESS_KEY_ID"),
+    secret_key: pick("AWS_SECRET_ACCESS_KEY"),
+    session_token: pick("AWS_SESSION_TOKEN"),
+    region: pick("AWS_REGION_NAME") || pick("AWS_REGION"),
+    ...(runtimeEndpoint ? { bedrock_runtime_endpoint: runtimeEndpoint } : {}),
+  };
 }
 
 // Maps ModelProvider.customKeys (UPPER_SNAKE_CASE, from the LiteLLM

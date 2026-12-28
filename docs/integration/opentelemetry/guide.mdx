@@ -222,6 +222,16 @@ public class LLMService {
 }
 ```
 
+## Evaluation Results
+
+LangWatch reads OpenTelemetry's standard evaluation event, `gen_ai.evaluation.result`, and shows it as an evaluation on the trace. Send it as a span event, or as a log record with the span's trace and span ids to the logs endpoint:
+
+```text
+https://app.langwatch.ai/api/otel/v1/logs
+```
+
+Add `langwatch.evaluation.*` attributes for what the convention has no attribute for, such as `langwatch.evaluation.passed` for a pass or fail. See [Custom Scoring](/evaluations/evaluators/custom-scoring#from-any-opentelemetry-sdk) for a full example and every attribute it reads.
+
 ## Environment Variables
 
 Set these environment variables for authentication:
@@ -253,6 +263,14 @@ After setting up your instrumentation, you can verify that traces are being sent
     - Check that the endpoint URL is correct: `https://app.langwatch.ai/api/otel/v1/traces`
     - Ensure your application is making LLM calls after instrumentation is set up
     - Check network connectivity to the LangWatch endpoint
+  </Accordion>
+
+  <Accordion title="Some spans are rejected for their trace ID">
+    LangWatch refuses a span whose trace ID cannot name a trace: an empty ID, one made only of spaces, one holding a NUL byte, or the all-zero ID (`00000000000000000000000000000000`) that OpenTelemetry defines as invalid. The rest of the batch is still stored.
+
+    The response is HTTP 200 with `partialSuccess.rejectedSpans` counting the refused spans and `partialSuccess.errorMessage` naming each reason, for example `span trace id holds a NUL byte (3 spans)`.
+
+    Spans created by an OpenTelemetry SDK always carry a valid ID, so a refused span usually means custom code sets the trace ID by hand.
   </Accordion>
 
 <Accordion title="Authentication errors">

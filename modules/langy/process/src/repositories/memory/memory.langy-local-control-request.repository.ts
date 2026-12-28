@@ -1,5 +1,11 @@
 import { nowInstant } from "@langwatch/time";
 
+import {
+  decodeOutcome,
+  encodeSettled,
+  type RequestOutcome,
+  type SettledOutcome,
+} from "../../rules/langy-local-control-keys.rules.ts";
 import type { LocalRecordLookup } from "../langy-local-call.repository.ts";
 import {
   LangyLocalControlRequestRepository,
@@ -107,8 +113,33 @@ export class LangyLocalControlRequestMemoryRepository extends LangyLocalControlR
     return true;
   }
 
+  async settleRequest({
+    requestId,
+    outcome,
+    ttlSeconds,
+  }: {
+    requestId: string;
+    outcome: SettledOutcome;
+    ttlSeconds: number;
+  }): Promise<boolean> {
+    if (this.#live(this.#claims, requestId) !== null) return false;
+    this.#claims.set(requestId, {
+      value: encodeSettled(outcome),
+      expiresAt: this.#expiry(ttlSeconds),
+    });
+    return true;
+  }
+
+  async findOutcome(requestId: string): Promise<RequestOutcome | null> {
+    return decodeOutcome(this.#live(this.#claims, requestId));
+  }
+
   async isClaimed(requestId: string): Promise<boolean> {
-    return this.#live(this.#claims, requestId) !== null;
+    return (await this.findOutcome(requestId)) === "approved";
+  }
+
+  async releaseClaim(requestId: string): Promise<void> {
+    this.#claims.delete(requestId);
   }
 
   async saveKeyBinding({

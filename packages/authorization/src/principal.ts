@@ -51,8 +51,12 @@ export type RestResolvedProjectCredential =
       ingestionTemplateId: string | null;
       /** Set when the key belongs to an agent session rather than a person. */
       isLangySessionKey?: boolean;
+      /** Set on a team conversation's key, which no person owns: its removals need the click. */
+      isLangyTeamKey?: boolean;
       /** Set on an ownerless run key minted for a run nobody started: it acts as the system. */
       isUnattendedRunKey?: boolean;
+      /** Set on an approved staff agent's key (ADR-202): every request passes the staff gate. */
+      isStaffAccessKey?: boolean;
       project: RestProjectIdentity;
     }
   | {
@@ -74,6 +78,10 @@ export type RestResolvedOrganizationCredential = {
   organizationId: string;
   /** Set when the key belongs to an agent session rather than a person. */
   isLangySessionKey?: boolean;
+  /** Set on a team conversation's key, which no person owns: its removals need the click. */
+  isLangyTeamKey?: boolean;
+  /** Set on an approved staff agent's key (ADR-202): every request passes the staff gate. */
+  isStaffAccessKey?: boolean;
 };
 
 // The credential a REST request arrived with. Handlers that ask secondary permission
@@ -94,6 +102,7 @@ export type RestProjectCredentialPrincipal =
       projectId: string;
       teamId: string;
       isLangySessionKey?: boolean;
+      isStaffAccessKey?: boolean;
     }>
   | Readonly<{
       kind: "cliAccessToken";
@@ -134,6 +143,12 @@ export type RestKeyCredentialPrincipal =
       resolvedProject?: Readonly<{ id: string; teamId: string }>;
       /** Set when the key belongs to an agent session, so its removals still need the click. */
       isLangySessionKey?: boolean;
+      /** Set on a team conversation's key, which no person owns: the same click is needed. */
+      isLangyTeamKey?: boolean;
+      /** Set on an approved staff agent's key (ADR-202): every request passes the staff gate. */
+      isStaffAccessKey?: boolean;
+      /** On a staff key the gate admitted: whether its session was approved to spend. */
+      staffSpendApproved?: boolean;
     }>;
 
 /**

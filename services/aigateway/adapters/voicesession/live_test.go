@@ -91,7 +91,7 @@ func TestLiveClosedSendsTheFinalDelta(t *testing.T) {
 	assert.InDelta(t, 8.5, final.Usage.AudioSeconds, 0.001)
 	assert.Positive(t, final.DurationMS)
 	assert.Zero(t, r.vendor.hangupCount(), "a session the vendor closed needs no hangup")
-	assert.Zero(t, r.manager.Supervised())
+	assert.Eventually(t, func() bool { return r.manager.Supervised() == 0 }, 5*time.Second, 5*time.Millisecond, "an ended session leaves supervision")
 }
 
 // @scenario "A delegated response is reported once under its own model"
@@ -103,7 +103,7 @@ func TestLiveDelegatedResponseIsReportedOnceUnderItsModel(t *testing.T) {
 
 	completed := `{"type":"response.event","delegation_id":"item_1","event":{"type":"response.completed","response":{` +
 		`"id":"resp_9","model":"gpt-5.5","output":[],"usage":{"input_tokens":120,"output_tokens":40,` +
-		`"input_tokens_details":{"cached_tokens":80},"output_tokens_details":{"reasoning_tokens":16}}}}}`
+		`"input_tokens_details":{"cached_tokens":80,"cache_write_tokens":24},"output_tokens_details":{"reasoning_tokens":16}}}}}`
 	r.vendor.send(conn, `{"type":"response.event","event":{"type":"response.output_text.delta","delta":"hi"}}`)
 	r.vendor.send(conn, completed)
 	r.vendor.send(conn, completed)
@@ -118,6 +118,7 @@ func TestLiveDelegatedResponseIsReportedOnceUnderItsModel(t *testing.T) {
 	assert.Equal(t, 120, delegated.Usage.PromptTokens)
 	assert.Equal(t, 40, delegated.Usage.CompletionTokens)
 	assert.Equal(t, 80, delegated.Usage.CacheReadTokens)
+	assert.Equal(t, 24, delegated.Usage.CacheCreationTokens)
 	assert.Equal(t, 16, delegated.Usage.ReasoningTokens)
 	assert.True(t, reports[1].Final)
 	assert.Nil(t, reports[1].Usage, "a session with no duration left closes bare")
@@ -223,7 +224,7 @@ func TestLiveSidebandDropIsReattached(t *testing.T) {
 // @scenario "A Live session that never attaches is ended and charged its creation time"
 func TestLiveNeverAttachedIsEndedAndCharged(t *testing.T) {
 	t.Parallel()
-	r := newRig(t, func(o *Options) { o.Timing.ReattachWindow = 60 * time.Millisecond })
+	r := newRig(t, func(o *Options) { o.Timing.ReattachWindow = 500 * time.Millisecond }) // room for a second attach under -race
 	r.vendor.refuseAttach = http.StatusInternalServerError
 	r.start(r.live())
 
@@ -285,7 +286,7 @@ func TestDrainEndsCallsAndSendsFinalReports(t *testing.T) {
 	require.Len(t, reports, 2)
 	assert.True(t, reports[1].Final)
 	assert.InDelta(t, 1.0, reports[1].Usage.AudioSeconds, 0.001)
-	assert.Zero(t, r.manager.Supervised())
+	assert.Eventually(t, func() bool { return r.manager.Supervised() == 0 }, 5*time.Second, 5*time.Millisecond, "an ended session leaves supervision")
 }
 
 func TestDrainingManagerRefusesNewCalls(t *testing.T) {

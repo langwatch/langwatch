@@ -1,4 +1,11 @@
-import { NOTIFICATION_CADENCES, triggerSchema, type Trigger } from "@langwatch/automation-contract";
+import {
+  NOTIFICATION_CADENCES,
+  triggerMatchPlanSchema,
+  triggerQueryMigrationSchema,
+  triggerSchema,
+  type Trigger,
+  type TriggerMatchPlan,
+} from "@langwatch/automation-contract";
 import { createLogger } from "@langwatch/observability";
 
 const logger = createLogger("langwatch:automation:trigger-mapper");
@@ -36,6 +43,15 @@ export function normaliseJsonObject(
   return {};
 }
 
+/** A stored plan this release cannot read is no plan: the trigger then matches nothing by it. */
+function parseMatchPlan(value: unknown, triggerId: unknown): TriggerMatchPlan | undefined {
+  if (value === null || value === undefined) return undefined;
+  const parsed = triggerMatchPlanSchema.safeParse(value);
+  if (parsed.success) return parsed.data;
+  logger.warn({ triggerId }, "trigger match plan could not be read, reading no plan");
+  return undefined;
+}
+
 export function mapTriggerRow(row: unknown): Trigger {
   const value = row as Record<string, unknown>;
   return triggerSchema.parse({
@@ -46,6 +62,10 @@ export function mapTriggerRow(row: unknown): Trigger {
     }),
     filters: normaliseJsonObject(value.filters, { column: "filters", triggerId: value.id }),
     filterQuery: value.filterQuery ?? null,
+    query: value.query ?? null,
+    monitorId: value.monitorId ?? null,
+    matchPlan: parseMatchPlan(value.matchPlan, value.id) ?? null,
+    queryMigration: triggerQueryMigrationSchema.safeParse(value.queryMigration).data ?? null,
     pausedReason: value.pausedReason ?? null,
     pausedAt: value.pausedAt ?? null,
     message: value.message ?? null,

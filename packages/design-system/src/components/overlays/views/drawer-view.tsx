@@ -17,6 +17,8 @@ import * as React from "react";
 import { DrawerFooterBand, DrawerHeaderBand } from "../../../overlays/drawer-chrome.tsx";
 import { useDrawerFocusRestore } from "../../../overlays/drawer-focus.ts";
 import { DrawerOffsetContext, useDrawerEndInset } from "../../../overlays/drawer-inset.ts";
+import { DrawerResizeEdge } from "../../../overlays/drawer-resize-edge.tsx";
+import { drawerWidthStyle, useDrawerWidth } from "../../../overlays/drawer-width.ts";
 import { lastInputWasPointer, useInputModality } from "../../../overlays/input-modality.ts";
 import { useHasOpenModal } from "../../../overlays/modal-stack.ts";
 import { BOUNDED_BODY, OverlayBodyState } from "../../../overlays/overlay-body.tsx";
@@ -64,6 +66,10 @@ export interface DrawerContentProps extends Omit<
   withErrorBoundary?: boolean;
   /** The label the error fallback shows when the crash carries no code. */
   errorScope?: string;
+  /** A left-edge grip resizes the content; needs `widthKey`. The shape's `resizable` sets it. */
+  resizable?: boolean;
+  /** The localStorage key the resized width is remembered under. */
+  widthKey?: string;
 }
 
 /** A wide screen floats the drawer by `value`, or the default 2; a phone sheet reaches the edge. */
@@ -83,6 +89,8 @@ export const DrawerContent = React.forwardRef<HTMLDivElement, DrawerContentProps
       marginBottom,
       withErrorBoundary = true,
       errorScope,
+      resizable = false,
+      widthKey,
       children,
       ...contentProps
     },
@@ -90,6 +98,8 @@ export const DrawerContent = React.forwardRef<HTMLDivElement, DrawerContentProps
   ) {
     const context = React.useContext(DrawerOffsetContext);
     const inset = useDrawerEndInset();
+    const resizeKey = resizable ? widthKey : undefined;
+    const drawerWidth = useDrawerWidth({ widthKey: resizeKey, inset });
     const topOffset =
       marginTop ?? (context.marginTop == null ? undefined : `${context.marginTop}px`);
     const guarded = withErrorBoundary;
@@ -113,6 +123,7 @@ export const DrawerContent = React.forwardRef<HTMLDivElement, DrawerContentProps
                 pointerEvents="auto"
                 borderRadius={{ base: 0, md: "lg" }}
                 {...contentProps}
+                {...drawerWidthStyle(drawerWidth.width)}
               >
                 {contentProps.asChild ? (
                   children
@@ -128,6 +139,8 @@ export const DrawerContent = React.forwardRef<HTMLDivElement, DrawerContentProps
                     ) : (
                       children
                     )}
+                    {/* After the children, so opening the drawer never focuses the grip first. */}
+                    {resizeKey ? <DrawerResizeEdge {...drawerWidth} /> : null}
                     <div ref={portalTarget} data-overlay-portal-target="" />
                   </>
                 )}
@@ -416,7 +429,23 @@ interface DrawerBaseProps {
   "data-testid"?: string;
 }
 
-export type DrawerProps = DrawerBaseProps & DrawerFooterChoice & DrawerChromeChoice;
+/** Opt-in resizing; every other drawer keeps the width its `size` gives it. */
+type DrawerResizeChoice =
+  | { resizable?: false; widthKey?: never }
+  | {
+      /**
+       * The reader drags the left edge, or uses the arrow keys on it, between 360px and about
+       * 90vw; a double-click returns to `size`. For drawers opening from the end.
+       */
+      resizable: true;
+      /** The localStorage key the width is remembered under; drawers sharing it share a width. */
+      widthKey: string;
+    };
+
+export type DrawerProps = DrawerBaseProps &
+  DrawerFooterChoice &
+  DrawerChromeChoice &
+  DrawerResizeChoice;
 
 type DrawerFrameProps = Pick<
   DrawerProps,
@@ -717,6 +746,8 @@ export function Drawer({
   preventScroll = false,
   footerAppearance,
   companionMotion,
+  resizable = false,
+  widthKey,
   "data-testid": testId,
 }: DrawerProps) {
   const inset = useDrawerEndInset();
@@ -783,6 +814,8 @@ export function Drawer({
         }}
         width="full"
         withErrorBoundary={false}
+        resizable={resizable}
+        widthKey={widthKey}
         aria-label={title}
         data-size={size}
         data-testid={testId}
@@ -798,6 +831,8 @@ export function Drawer({
             display="contents"
             onSubmit={(event) => {
               event.preventDefault();
+              // Portalled, but React bubbles submit along the tree into an opener's own form.
+              event.stopPropagation();
               if (!busy) onSubmit(event);
             }}
           >

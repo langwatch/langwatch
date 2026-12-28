@@ -7,9 +7,11 @@ import type {
   TraceSummaryListQuery,
   TraceSummaryPage,
   TracesForProjectResult,
+  ThreadTraceIds,
 } from "@langwatch/trace-contract";
 
 import type { TraceLegacyRead } from "../../../services/trace-viewer.service.ts";
+import type { TraceByIdRead } from "../../legacy/rules/trace-id-lookup.rules.ts";
 
 /** The content reads over the legacy read; every store read carries the caller's own-only proof. */
 export class TraceContentReadService {
@@ -51,7 +53,7 @@ export class TraceContentReadService {
     traceId: string;
     protections: unknown;
     withEditOverlay?: boolean;
-  }): Promise<Trace | undefined> {
+  }): Promise<TraceByIdRead | undefined> {
     return this.read.findById({
       authorization: input.authorization,
       projectId: input.projectId,
@@ -72,6 +74,8 @@ export class TraceContentReadService {
     protections: unknown;
     occurredAt?: { from: number; to: number };
     withEditOverlay?: boolean;
+    /** Called when a value stored apart could not be read and its preview is answered. */
+    onPreviewKept?: () => void;
   }): Promise<Trace[]> {
     return this.read.getTracesWithSpans({
       authorization: input.authorization,
@@ -82,6 +86,7 @@ export class TraceContentReadService {
       opts: {
         full: true,
         ...(input.withEditOverlay !== undefined ? { withEditOverlay: input.withEditOverlay } : {}),
+        ...(input.onPreviewKept ? { onPreviewKept: input.onPreviewKept } : {}),
       },
     });
   }
@@ -148,6 +153,7 @@ export class TraceContentReadService {
     protections: unknown;
     withEditOverlay?: boolean;
     maxTraces?: number;
+    maxBytesPerThread?: number;
   }): Promise<Trace[]> {
     return this.read.getTracesWithSpansByThreadIds({
       authorization: input.authorization,
@@ -158,8 +164,21 @@ export class TraceContentReadService {
         full: true,
         ...(input.withEditOverlay !== undefined ? { withEditOverlay: input.withEditOverlay } : {}),
         ...(input.maxTraces !== undefined ? { maxTraces: input.maxTraces } : {}),
+        ...(input.maxBytesPerThread !== undefined
+          ? { maxBytesPerThread: input.maxBytesPerThread }
+          : {}),
       },
     });
+  }
+
+  readThreadsTraceIds(input: {
+    /** The own-only proof every store read goes through (ruling TRACE-PROOF-SHARE). */
+    authorization: Authorization;
+    projectId: string;
+    threadIds: string[];
+    maxTraces?: number;
+  }): Promise<ThreadTraceIds[]> {
+    return this.read.getTraceIdsByThreadIds(input);
   }
 
   async readSampleTraces(input: {

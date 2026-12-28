@@ -32,6 +32,7 @@ import {
   OpsMetricsWindowService,
   THROUGHPUT_BUFFER_SIZE,
 } from "./ops-metrics-window.service.ts";
+import { OpsRedisMemoryReportService } from "./ops-redis-memory-report.service.ts";
 import { OpsTenantBacklogService } from "./ops-tenant-backlog.service.ts";
 
 const logger = createLogger("langwatch:ops:metrics-collector");
@@ -58,6 +59,7 @@ export class OpsMetricsCollectorService {
    * instance measured. See {@link reconcilePending}.
    */
   private isCollecting = false;
+  private readonly redisMemory = OpsRedisMemoryReportService.create();
   private starting: Promise<void> | null = null;
   private isStopped = false;
   /** Ticks still talking to Redis; `stop` waits for them so none runs on a closed client. */
@@ -288,9 +290,9 @@ export class OpsMetricsCollectorService {
   }
 
   /**
-   * One cycle: win the lease or stand down, scan, fold the deltas into the window, then publish.
-   * A pod that does not hold the lease pays for nothing — the early return is the whole saving,
-   * since otherwise every pod would still scan and merely skip the write.
+   * One cycle: every pod reads Redis INFO and reports its memory, then only the lease holder
+   * scans, folds the deltas into the window and publishes. The scan is the costly part, so a pod
+   * without the lease returns before it.
    */
   async collect(): Promise<void> {
     if (this.isCollecting) {
@@ -299,14 +301,14 @@ export class OpsMetricsCollectorService {
 
     this.isCollecting = true;
     try {
+      // Read before the lease: a full Redis refuses the lease write, and INFO is a read it serves.
+      const redisInfo = await this.sampling.getRedisInfo();
+      this.redisMemory.record(redisInfo);
       if (!(await this.claimLease())) {
         return;
       }
 
-      const [queues, redisInfo] = await Promise.all([
-        this.ops.scanQueues({ queueNames: this.groupQueueNames }),
-        this.sampling.getRedisInfo(),
-      ]);
+      const queues = await this.ops.scanQueues({ queueNames: this.groupQueueNames });
       this.window.latestQueues = queues;
       this.window.latestRedisInfo = redisInfo;
       this.recordRedisCpu(redisInfo);

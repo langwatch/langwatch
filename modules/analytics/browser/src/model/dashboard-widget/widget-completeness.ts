@@ -10,6 +10,7 @@ import {
 } from "@langwatch/analytics-contract/chart-frame-protocol";
 
 import { PROJECT_GATE } from "./widget-access.ts";
+import { nextMemoryRefusals } from "./widget-refresh-pause.ts";
 
 /** The code of the one answer a missing, foreign or unreadable project gets. */
 const PROJECT_NOT_FOUND_CODE = "project_not_found";
@@ -21,6 +22,8 @@ export interface WidgetQueryRecord {
   readonly hasResult: boolean;
   /** Failures since the last result, and the latest of them. */
   readonly failure?: { readonly error: ChartQueryError; readonly attempts: number };
+  /** Memory refusals in a row; any other outcome starts it over (`widget-refresh-pause.ts`). */
+  readonly memoryRefusals?: number;
 }
 
 /** Each query's record, by query name. */
@@ -53,7 +56,23 @@ export function recordQueryFailure({
 }): WidgetQueryRecords {
   const record = records[queryName] ?? UNANSWERED;
   const attempts = (record.failure?.attempts ?? 0) + 1;
-  return { ...records, [queryName]: { ...record, failure: { error, attempts } } };
+  const memoryRefusals = nextMemoryRefusals({
+    refusals: record.memoryRefusals ?? 0,
+    code: error.code,
+  });
+  return { ...records, [queryName]: { ...record, failure: { error, attempts }, memoryRefusals } };
+}
+
+/** Each query's memory refusals in a row. */
+export function memoryRefusalStreaks(records: WidgetQueryRecords): number[] {
+  return Object.values(records).map((record) => record.memoryRefusals ?? 0);
+}
+
+/** The records with every memory-refusal streak started over, as a member's refresh does. */
+export function forgetMemoryRefusals(records: WidgetQueryRecords): WidgetQueryRecords {
+  return Object.fromEntries(
+    Object.entries(records).map(([name, record]) => [name, { ...record, memoryRefusals: 0 }]),
+  );
 }
 
 /** No query has answered since the frame (re)started, so the card has nothing to draw yet. */

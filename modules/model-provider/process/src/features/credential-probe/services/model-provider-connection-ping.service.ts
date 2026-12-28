@@ -12,6 +12,7 @@ import {
   findModelProviderDefinition,
   type ModelProvider,
   type ModelProviderCredentialVerdict,
+  type PrivateEndpointBindingWire,
 } from "@langwatch/model-provider-contract";
 import { createLogger } from "@langwatch/observability";
 import { LANGY_VK_SECRET_NAME, type SecretApi } from "@langwatch/secret-contract";
@@ -25,8 +26,11 @@ import {
   UNPINGABLE_CREDENTIALS,
   classifyPingRefusal,
   findPingModels,
+  isRetiredModelReply,
+  PING_MODEL_ATTEMPTS,
 } from "../../../rules/provider-ping.rules.ts";
 import type { ModelProviderExecutionService } from "../../../services/model-provider-execution.service.ts";
+import type { PrivateModelEndpointService } from "../../private-endpoint/services/private-model-endpoint.service.ts";
 
 const logger = createLogger("langwatch:modelProviders:connectionPing");
 
@@ -39,6 +43,8 @@ type ModelProviderConnectionPingOptions = {
   secrets: Pick<SecretApi, "getValues">;
   /** Prepares the row itself: a `<row id>/<model>` reference only resolves `mp_` ids. */
   execution: Pick<ModelProviderExecutionService, "prepareRow">;
+  /** Signs the organization's bindings for the ping's project; absent, the ping carries none. */
+  privateEndpoints?: Pick<PrivateModelEndpointService, "headersForProject">;
 };
 
 const NO_GATEWAY_CREDENTIAL =
@@ -65,23 +71,31 @@ export class ModelProviderConnectionPingService {
     row,
     projectId,
     credential,
+    privateEndpoints,
   }: {
     row: Pick<ModelProvider, "id" | "provider" | "customModels">;
     projectId: string | undefined;
     credential: ModelProviderCredentialVerdict;
+    /** The row's organization's bound hostnames, which the ping carries to nlpgo. */
+    privateEndpoints?: readonly PrivateEndpointBindingWire[];
   }): Promise<ModelProviderCredentialVerdict> {
     if (credential.outcome === "refused") return credential;
     if (credential.outcome === "unchecked" && UNPINGABLE_CREDENTIALS.includes(credential.reason)) {
       return credential;
     }
     const definition = findModelProviderDefinition(row.provider);
-    const [model] = findPingModels(row);
-    if (!projectId || !model || definition?.type !== "llm") return credential;
+    const models = findPingModels(row).slice(0, PING_MODEL_ATTEMPTS);
+    if (!projectId || models.length === 0 || definition?.type !== "llm") return credential;
 
-    const reply =
-      row.provider === CODEX_PROVIDER_KEY
-        ? await this.sendThroughGateway({ model, projectId })
-        : await this.send({ row, model, projectId });
+    let reply: ModelProviderPingReply = { outcome: "generated" };
+    for (const model of models) {
+      reply =
+        row.provider === CODEX_PROVIDER_KEY
+          ? await this.sendThroughGateway({ model, projectId })
+          : await this.send({ row, model, projectId, privateEndpoints });
+      if (reply.outcome === "generated") return { outcome: "verified", valid: true };
+      if (!isRetiredModelReply(reply)) break;
+    }
     if (reply.outcome === "generated") return { outcome: "verified", valid: true };
     return this.refusalOf({
       provider: row.provider,
@@ -94,17 +108,28 @@ export class ModelProviderConnectionPingService {
     row,
     model,
     projectId,
+    privateEndpoints,
   }: {
     row: Pick<ModelProvider, "id" | "provider">;
     model: string;
     projectId: string;
+    privateEndpoints: readonly PrivateEndpointBindingWire[] | undefined;
   }): Promise<ModelProviderPingReply> {
+    // nlpgo takes bindings only in an envelope signed for this project (ADR-203). Outside the
+    // catch: a deployment that cannot sign refuses by name, not as an unreachable provider.
+    const privateEndpointsHeaders =
+      privateEndpoints && privateEndpoints.length > 0
+        ? await this.options.privateEndpoints?.headersForProject({ projectId })
+        : undefined;
     try {
       const parameters = await this.options.execution.prepareRow({ id: row.id, model, projectId });
       return await this.options.channel.ping({
         providerKey: row.provider,
         model: `${row.provider}/${model}`,
         parameters,
+        ...(privateEndpointsHeaders && Object.keys(privateEndpointsHeaders).length > 0
+          ? { privateEndpointsHeaders }
+          : {}),
       });
     } catch (error) {
       return {

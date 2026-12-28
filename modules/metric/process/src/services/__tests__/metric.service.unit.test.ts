@@ -1,6 +1,7 @@
 import type { MetricDataPointPreparation } from "@langwatch/metric-contract";
 import { describe, expect, it } from "vitest";
 
+import { MemoryMetricRepositories } from "../../repositories/memory/memory.metric.repositories.ts";
 import type { MetricPreparation, MetricPreparationInput } from "../metric.service.ts";
 import { MetricService } from "../metric.service.ts";
 
@@ -16,7 +17,10 @@ class RecordingPreparation implements MetricPreparation {
 describe("MetricService", () => {
   it("delegates canonical preparation to its composed preparation service", async () => {
     const preparation = new RecordingPreparation();
-    const service = MetricService.create({ preparation });
+    const service = MetricService.create({
+      preparation,
+      cumulativeIncreases: MemoryMetricRepositories.create().cumulativeIncreases,
+    });
 
     await service.prepareMetricDataPoints({
       tenantId: "project_1",

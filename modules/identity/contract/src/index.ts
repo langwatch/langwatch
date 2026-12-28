@@ -478,6 +478,7 @@ export {
   type JoinCandidateOrganization,
   type JoinLookupDecision,
   type JoinLookupInput,
+  type JoinCompanyOrganization,
   type JoinOffer,
   extractJoinDomain,
   organizationAdmitsDomain,
@@ -587,6 +588,12 @@ export {
   IDENTITY_COMMAND_TYPES,
   IDENTITY_EVENT_TYPES,
   IDENTITY_EVENT_VERSION_LATEST,
+  RECORD_SSO_JOINED_COMMAND_TYPE,
+  SSO_JOINED_EVENT_TYPE,
+  SSO_JOINED_EVENT_VERSION,
+  type SsoJoinedEventData,
+  ssoJoinedEventDataSchema,
+  type SsoJoinedEventDataSchema,
   type IdentifierFact,
   type IdentityCommand,
   type IdentityCommandType,
@@ -877,3 +884,5 @@ export * from "./features/join-request/join-request.trpc.ts";
 export * from "./two-step-verification.ts";
 export * from "./two-step-verification.trpc.ts";
 export * from "./identity.config.ts";
+export * from "./refused-sign-in.ts";
+export * from "./sign-in-idp-names.ts";

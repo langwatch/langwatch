@@ -13,11 +13,12 @@ const directory = {
   organizationForTenant: () => Promise.resolve("organization-1"),
 };
 
-/** event_log's settings: async, waiting for the flush, async deduplication off. */
+/** event_log's settings: async, waiting for the flush, deduplication off, bad escapes kept. */
 const SHARED = {
   async_insert: 1,
   wait_for_async_insert: 1,
   async_insert_deduplicate: 0,
+  input_format_json_throw_on_bad_escape_sequence: 0,
 };
 
 let server: Server;

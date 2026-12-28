@@ -228,8 +228,8 @@ describe("WorkflowsApiService.run", () => {
           pollInterval: 0,
         });
 
-        // evaluate + poll + results (empty) + results (materialized)
-        expect(mockFetch).toHaveBeenCalledTimes(4);
+        // evaluate + poll + results (empty) + results (materialized) + feedback
+        expect(mockFetch).toHaveBeenCalledTimes(5);
         expect(result.rows).toHaveLength(1);
       });
     });

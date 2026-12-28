@@ -2,6 +2,7 @@
  * @vitest-environment node
  */
 import { EvaluatorExecutionError } from "@langwatch/evaluation-contract";
+import { errorFacts, holdsForeignText } from "@langwatch/observability";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -69,6 +70,51 @@ afterEach(() => {
 });
 
 describe("LangevalsEvaluatorService", () => {
+  describe("given the model call goes through nlpgo's proxy", () => {
+    /** @scenario "The engine credential reaches langevals in a header, never in the body" */
+    it("posts the engine headers as headers and keeps them out of the body", async () => {
+      const fetchMock = vi.fn((_url: string, _init: RequestInit) =>
+        Promise.resolve(Response.json([{ status: "processed", passed: true, score: 1 }])),
+      );
+      vi.stubGlobal("fetch", fetchMock);
+
+      await httpService().evaluate({
+        ...params,
+        headers: { "X-LangWatch-NLP-Secret": "engine-secret" },
+        idempotencyKey: "key-1",
+      });
+
+      const init = fetchMock.mock.calls[0]![1];
+      expect(init.headers).toMatchObject({
+        "X-LangWatch-NLP-Secret": "engine-secret",
+        "Idempotency-Key": "key-1",
+      });
+      expect(init.body).toBeInstanceOf(Uint8Array);
+      expect(new TextDecoder().decode(init.body as Uint8Array)).not.toContain("engine-secret");
+    });
+  });
+
+  describe("given a trace whose output is a JSON object", () => {
+    /** @scenario "Structured trace output reaches a text evaluator as text" */
+    it("sends the output to langevals as its JSON text", async () => {
+      const fetchMock = vi.fn((_url: string, _init: RequestInit) =>
+        Promise.resolve(Response.json([{ status: "processed", passed: true, score: 1 }])),
+      );
+      vi.stubGlobal("fetch", fetchMock);
+
+      await httpService().evaluate({
+        ...params,
+        data: { input: "hi", output: { answer: "refund sent", items: [1, 2] } },
+      });
+
+      const sent = JSON.parse(
+        new TextDecoder().decode(fetchMock.mock.calls[0]![1].body as Uint8Array),
+      );
+      expect(typeof sent.data[0].output).toBe("string");
+      expect(JSON.parse(sent.data[0].output)).toEqual({ answer: "refund sent", items: [1, 2] });
+    });
+  });
+
   describe("given the evaluator service does not answer before the timeout", () => {
     describe("when the failure reaches the caller", () => {
       /** @scenario "An evaluator timeout names the evaluator, not the address dialled" */
@@ -142,6 +188,25 @@ describe("LangevalsEvaluatorService", () => {
           retryable: true,
         });
         expect(broken).toMatchObject({ httpStatus: 502, retryable: false });
+      });
+    });
+  });
+
+  describe("given the evaluator service answers with the text it was sent", () => {
+    describe("when the failure is logged", () => {
+      /** @scenario "An error that quotes another service's answer is logged without it" */
+      it("states the failure by its code and status, and the caller still reads the answer", async () => {
+        answerStatus(500, JSON.stringify({ detail: "cannot judge zq7marka" }));
+
+        const error = await evaluationFailure();
+
+        expect(error.message).toContain("zq7marka");
+        expect(holdsForeignText(error)).toBe(true);
+        expect(JSON.stringify(errorFacts(error))).not.toContain("zq7marka");
+        expect(errorFacts(error)).toMatchObject({
+          code: "evaluator_execution_error",
+          meta: { httpStatus: 500 },
+        });
       });
     });
   });

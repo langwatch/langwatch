@@ -11,7 +11,10 @@ import { traceQueryTranslation } from "../../services/__tests__/fixtures/trace-q
 import {
   andFilterConditions,
   findHiddenOriginConditions,
+  HIDDEN_ORIGINS_FROM_PARAM,
   HIDDEN_ORIGINS_PARAM,
+  HIDDEN_ORIGINS_TO_PARAM,
+  HIDDEN_ORIGINS_WINDOW_MARGIN_MS,
 } from "../trace-filter-hidden-origins.rules.ts";
 
 const timeRange = { from: 1_700_000_000_000, to: 1_700_086_400_000 };
@@ -75,7 +78,7 @@ describe("explorerHiddenOrigins", () => {
 describe("findHiddenOriginConditions", () => {
   describe("given nothing to hide", () => {
     it("adds no condition, and a filter alone is left as it is", () => {
-      expect(findHiddenOriginConditions({ hiddenOrigins: [] })).toEqual([]);
+      expect(findHiddenOriginConditions({ hiddenOrigins: [], timeRange })).toEqual([]);
       const filterWhere = { sql: "1 = 1", params: { a: 1 } };
       expect(andFilterConditions([filterWhere])).toBe(filterWhere);
       expect(andFilterConditions([])).toEqual({ sql: "1 = 1", params: {} });
@@ -83,16 +86,86 @@ describe("findHiddenOriginConditions", () => {
   });
 
   describe("given origins to hide and no filter", () => {
-    /** @scenario "The list leaves out Langy's turns by default" */
-    it("is the exclusion alone, reading the origin with its default", () => {
+    it("looks the hidden traces up by their analytics row's origin, never the attributes", () => {
       const where = andFilterConditions(
-        findHiddenOriginConditions({ hiddenOrigins: [LANGY_TRACE_ORIGIN] }),
+        findHiddenOriginConditions({ hiddenOrigins: [LANGY_TRACE_ORIGIN], timeRange }),
       );
 
-      expect(where.sql).toBe(
-        `if(Attributes['langwatch.origin'] = '', 'application', Attributes['langwatch.origin']) NOT IN ({${HIDDEN_ORIGINS_PARAM}:Array(String)})`,
+      expect(where.sql).not.toContain("Attributes");
+      expect(where.sql).toContain(
+        "sipHash128(TenantId, TraceId) NOT IN (SELECT sipHash128(TenantId, TraceId) FROM trace_analytics",
       );
-      expect(where.params).toEqual({ [HIDDEN_ORIGINS_PARAM]: [LANGY_TRACE_ORIGIN] });
+      expect(where.sql).toContain(`{{tenantSet}}`);
+      expect(where.sql).toContain(
+        `GROUP BY sipHash128(TenantId, TraceId) HAVING argMax(if(Origin = '', 'application', Origin) IN ({${HIDDEN_ORIGINS_PARAM}:Array(String)}), UpdatedAt) = 1`,
+      );
+      expect(where.sql).toContain(
+        `if(Origin = '', 'application', Origin) IN ({${HIDDEN_ORIGINS_PARAM}:Array(String)})`,
+      );
+      expect(where.params).toEqual({
+        [HIDDEN_ORIGINS_PARAM]: [LANGY_TRACE_ORIGIN],
+        [HIDDEN_ORIGINS_FROM_PARAM]: timeRange.from - HIDDEN_ORIGINS_WINDOW_MARGIN_MS,
+        [HIDDEN_ORIGINS_TO_PARAM]: timeRange.to + HIDDEN_ORIGINS_WINDOW_MARGIN_MS,
+      });
+    });
+
+    it("bounds the lookup by when the traces occurred, with a margin each side", () => {
+      const [condition] = findHiddenOriginConditions({
+        hiddenOrigins: [LANGY_TRACE_ORIGIN],
+        timeRange,
+        dateField: "occurred",
+      });
+
+      expect(condition?.sql).toContain(
+        `OccurredAt >= fromUnixTimestamp64Milli({${HIDDEN_ORIGINS_FROM_PARAM}:Int64})`,
+      );
+      expect(condition?.sql).toContain(
+        `OccurredAt <= fromUnixTimestamp64Milli({${HIDDEN_ORIGINS_TO_PARAM}:Int64})`,
+      );
+    });
+  });
+
+  describe("given a search by when traces were last updated", () => {
+    it("keeps Langy's turns that occurred before the window in the lookup", () => {
+      const [condition] = findHiddenOriginConditions({
+        hiddenOrigins: [LANGY_TRACE_ORIGIN],
+        timeRange,
+        dateField: "updated",
+      });
+
+      expect(condition?.sql).not.toContain(`{${HIDDEN_ORIGINS_FROM_PARAM}:Int64}`);
+      expect(condition?.sql).toContain(
+        `OccurredAt <= fromUnixTimestamp64Milli({${HIDDEN_ORIGINS_TO_PARAM}:Int64})`,
+      );
+      expect(condition?.params).toEqual({
+        [HIDDEN_ORIGINS_PARAM]: [LANGY_TRACE_ORIGIN],
+        [HIDDEN_ORIGINS_TO_PARAM]: timeRange.to + HIDDEN_ORIGINS_WINDOW_MARGIN_MS,
+      });
+    });
+  });
+
+  describe("given a read that names its trace ids", () => {
+    const conditionFor = (traceIds: readonly string[]) =>
+      findHiddenOriginConditions({ hiddenOrigins: [LANGY_TRACE_ORIGIN], timeRange, traceIds })[0];
+
+    /** @scenario "A search that names its traces checks only those for a hidden origin" */
+    it("bounds both inner reads by those ids, beside the tenant and the window", () => {
+      const condition = conditionFor(["trace-1", "trace-2"]);
+      const innerReads = condition?.sql.split("FROM trace_analytics WHERE ").slice(1) ?? [];
+
+      expect(innerReads).toHaveLength(2);
+      for (const innerRead of innerReads) {
+        expect(innerRead.startsWith("{{tenantSet}} AND OccurredAt >= ")).toBe(true);
+        expect(innerRead).toContain("AND TraceId IN ({traceIds:Array(String)}) AND ");
+      }
+      expect(condition?.params.traceIds).toEqual(["trace-1", "trace-2"]);
+    });
+
+    it("looks the whole window up when the list of ids is empty", () => {
+      const condition = conditionFor([]);
+
+      expect(condition?.sql).not.toContain("traceIds");
+      expect(condition?.params).not.toHaveProperty("traceIds");
     });
   });
 
@@ -107,20 +180,22 @@ describe("findHiddenOriginConditions", () => {
 
       const where = andFilterConditions([
         ...(compiled ? [compiled] : []),
-        ...findHiddenOriginConditions({ hiddenOrigins: [LANGY_TRACE_ORIGIN] }),
+        ...findHiddenOriginConditions({ hiddenOrigins: [LANGY_TRACE_ORIGIN], timeRange }),
       ]);
 
       expect(where.sql.startsWith(`(${compiled?.sql}) AND `)).toBe(true);
-      expect(where.sql).toContain(`NOT IN ({${HIDDEN_ORIGINS_PARAM}:Array(String)})`);
+      expect(where.sql).toContain(`IN ({${HIDDEN_ORIGINS_PARAM}:Array(String)})`);
       expect(where.params).toEqual({
         ...compiled?.params,
         [HIDDEN_ORIGINS_PARAM]: [LANGY_TRACE_ORIGIN],
+        [HIDDEN_ORIGINS_FROM_PARAM]: timeRange.from - HIDDEN_ORIGINS_WINDOW_MARGIN_MS,
+        [HIDDEN_ORIGINS_TO_PARAM]: timeRange.to + HIDDEN_ORIGINS_WINDOW_MARGIN_MS,
       });
     });
 
     it("does not let the filter's params carry the hidden list", () => {
       const hiddenOrigins = [LANGY_TRACE_ORIGIN];
-      const [condition] = findHiddenOriginConditions({ hiddenOrigins });
+      const [condition] = findHiddenOriginConditions({ hiddenOrigins, timeRange });
 
       expect(condition?.params[HIDDEN_ORIGINS_PARAM]).not.toBe(hiddenOrigins);
     });

@@ -1,3 +1,4 @@
+import { isFailedResponse } from "@/client-sdk/services/_shared/failed-response";
 import {
   extractStatusFromResponse,
   formatApiErrorForOperation,
@@ -91,8 +92,7 @@ export class InstantEvalsApiService {
     error: unknown;
     response?: Response;
   }): T {
-    const failed = response !== undefined && !response.ok;
-    if (error || failed || data === undefined) {
+    if (isFailedResponse({ error, response }) || data === undefined) {
       this.handleApiError(operation, error ?? undefined, response);
     }
     return data as T;

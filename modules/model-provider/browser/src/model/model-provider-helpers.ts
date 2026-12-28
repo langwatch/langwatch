@@ -212,12 +212,22 @@ export function buildCustomKeyState({
  */
 export function hasUserEnteredNewApiKey(customKeys: Record<string, string>): boolean {
   return Object.entries(customKeys).some(
-    ([key, value]) =>
-      isSecretCredentialField(key) &&
-      value &&
-      value.trim() !== "" &&
-      value !== MASKED_KEY_PLACEHOLDER,
+    ([key, value]) => isSecretCredentialField(key) && isTypedSecret(value),
   );
+}
+
+/** What is left of the mask after a partial edit: a real key never holds this run. */
+const MASK_RUN = "••••";
+
+/** A secret value the user typed: not empty, and not the mask or what is left of it. */
+export function isTypedSecret(value: unknown): value is string {
+  return typeof value === "string" && value.trim() !== "" && !value.includes(MASK_RUN);
+}
+
+/** An edit to a masked field keeps only what was typed: the mask is never part of a key. */
+export function withoutMask(value: string): string {
+  if (!value.includes(MASK_RUN)) return value;
+  return value.replace(MASKED_KEY_PLACEHOLDER.replace(/•+$/, ""), "").replace(/•/g, "");
 }
 
 /**
@@ -257,9 +267,9 @@ export function hasUserModifiedNonApiKeyFields(
 }
 
 /**
- * Whether any credential the customer can actually see has changed. Fields
- * still holding the masked placeholder are ones they never touched, so
- * they're skipped rather than compared against a secret the browser never receives.
+ * Whether any credential has changed: a public field that differs from the stored one, or a
+ * secret the customer typed. An emptied or masked secret is not an edit; removing a stored
+ * secret is its own action.
  */
 export function hasUserModifiedAnyCredential({
   customKeys,
@@ -270,10 +280,10 @@ export function hasUserModifiedAnyCredential({
   /** The stored keys the form was seeded from. */
   initialKeys: Record<string, unknown>;
 }): boolean {
-  return Object.entries(customKeys).some(
-    ([key, value]) =>
-      value !== MASKED_KEY_PLACEHOLDER &&
-      credentialFieldChanged({ value, storedValue: initialKeys[key] }),
+  return Object.entries(customKeys).some(([key, value]) =>
+    isSecretCredentialField(key)
+      ? isTypedSecret(value)
+      : credentialFieldChanged({ value, storedValue: initialKeys[key] }),
   );
 }
 
@@ -286,19 +296,6 @@ export function headerSignature(
   headers: { key: string; value: string }[] | null | undefined,
 ): string {
   return JSON.stringify((headers ?? []).map(({ key, value }) => [key, value]));
-}
-
-/**
- * Filters customKeys to remove masked API keys before sending to backend.
- * Used when env var provider has modified URL fields.
- *
- * @param customKeys - The form state containing API keys and other fields
- * @returns Object with masked API keys removed
- */
-export function filterMaskedApiKeys(customKeys: Record<string, string>): Record<string, string> {
-  return Object.fromEntries(
-    Object.entries(customKeys).filter(([, value]) => value !== MASKED_KEY_PLACEHOLDER),
-  );
 }
 
 /**

@@ -1,4 +1,5 @@
 import {
+  type DecisionAsks,
   createEvaluator as apiCreateEvaluator,
   getEvaluatorType,
 } from "../langwatch-api-evaluators.ts";
@@ -9,7 +10,11 @@ import {
  */
 export async function handleCreateEvaluator(params: {
   name: string;
+  type?: "evaluator" | "code" | "workflow";
   config: Record<string, unknown>;
+  workflowId?: string;
+  failOn?: string[];
+  decisionAsks?: DecisionAsks;
 }): Promise<string> {
   const result = await apiCreateEvaluator(params);
 

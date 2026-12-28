@@ -27,6 +27,12 @@ from ...models.post_api_evaluations_by_evaluator_evaluate_response_403 import (
 from ...models.post_api_evaluations_by_evaluator_evaluate_response_404 import (
     PostApiEvaluationsByEvaluatorEvaluateResponse404,
 )
+from ...models.post_api_evaluations_by_evaluator_evaluate_response_499 import (
+    PostApiEvaluationsByEvaluatorEvaluateResponse499,
+)
+from ...models.post_api_evaluations_by_evaluator_evaluate_response_504 import (
+    PostApiEvaluationsByEvaluatorEvaluateResponse504,
+)
 from ...types import Response, safe_http_status
 
 
@@ -62,6 +68,8 @@ def _parse_response(
     | PostApiEvaluationsByEvaluatorEvaluateResponse401
     | PostApiEvaluationsByEvaluatorEvaluateResponse403
     | PostApiEvaluationsByEvaluatorEvaluateResponse404
+    | PostApiEvaluationsByEvaluatorEvaluateResponse499
+    | PostApiEvaluationsByEvaluatorEvaluateResponse504
     | None
 ):
     if response.status_code == 200:
@@ -119,6 +127,16 @@ def _parse_response(
 
         return response_404
 
+    if response.status_code == 499:
+        response_499 = PostApiEvaluationsByEvaluatorEvaluateResponse499.from_dict(response.json())
+
+        return response_499
+
+    if response.status_code == 504:
+        response_504 = PostApiEvaluationsByEvaluatorEvaluateResponse504.from_dict(response.json())
+
+        return response_504
+
     if client.raise_on_unexpected_status:
         raise errors.UnexpectedStatus(response.status_code, response.content)
     else:
@@ -135,6 +153,8 @@ def _build_response(
     | PostApiEvaluationsByEvaluatorEvaluateResponse401
     | PostApiEvaluationsByEvaluatorEvaluateResponse403
     | PostApiEvaluationsByEvaluatorEvaluateResponse404
+    | PostApiEvaluationsByEvaluatorEvaluateResponse499
+    | PostApiEvaluationsByEvaluatorEvaluateResponse504
 ]:
     # LangWatch override: use safe_http_status to tolerate non-IANA status codes
     # (Cloudflare 520-527, AWS WAF 561, etc). Upstream still crashes here.
@@ -160,12 +180,23 @@ def sync_detailed(
     | PostApiEvaluationsByEvaluatorEvaluateResponse401
     | PostApiEvaluationsByEvaluatorEvaluateResponse403
     | PostApiEvaluationsByEvaluatorEvaluateResponse404
+    | PostApiEvaluationsByEvaluatorEvaluateResponse499
+    | PostApiEvaluationsByEvaluatorEvaluateResponse504
 ]:
-    """Run an evaluator
+    r"""Run an evaluator
 
      Run one evaluator over a single input and get its score back. Built-in evaluators whose id has two
     segments, such as `ragas/faithfulness`, are addressed with the two-segment form of this path. Bodies
-    up to 30MB are accepted.
+    up to 30MB are accepted. A caller that sends `Accept: text/event-stream` gets an event stream
+    instead: a comment line every 25 seconds while the evaluator runs, then one `result` event whose
+    data is `{\"status\": <evaluation status>, \"body\": <the JSON answer>}`. Once the stream is open
+    the response is HTTP 200, and every outcome arrives as the `status` inside the event, including the
+    evaluator input checks (a 400 for invalid settings, data or a missing required field) and any
+    failure. Framework refusals (authentication, body limit, a body that is not JSON) answer as a normal
+    HTTP 4xx before the stream starts, so check the HTTP status before you parse events. Use it when a
+    proxy between you and LangWatch closes requests that stay silent for long. A plain JSON call waits
+    at most 95 seconds for the judge, then answers 504 `evaluation_response_timeout`; the judge keeps
+    going and its result may still be recorded.
 
     Args:
         evaluator (str):
@@ -176,7 +207,7 @@ def sync_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[PostApiEvaluationsByEvaluatorEvaluateResponse200Type0 | PostApiEvaluationsByEvaluatorEvaluateResponse200Type1 | PostApiEvaluationsByEvaluatorEvaluateResponse200Type2 | PostApiEvaluationsByEvaluatorEvaluateResponse400 | PostApiEvaluationsByEvaluatorEvaluateResponse401 | PostApiEvaluationsByEvaluatorEvaluateResponse403 | PostApiEvaluationsByEvaluatorEvaluateResponse404]
+        Response[PostApiEvaluationsByEvaluatorEvaluateResponse200Type0 | PostApiEvaluationsByEvaluatorEvaluateResponse200Type1 | PostApiEvaluationsByEvaluatorEvaluateResponse200Type2 | PostApiEvaluationsByEvaluatorEvaluateResponse400 | PostApiEvaluationsByEvaluatorEvaluateResponse401 | PostApiEvaluationsByEvaluatorEvaluateResponse403 | PostApiEvaluationsByEvaluatorEvaluateResponse404 | PostApiEvaluationsByEvaluatorEvaluateResponse499 | PostApiEvaluationsByEvaluatorEvaluateResponse504]
     """
 
     kwargs = _get_kwargs(
@@ -204,13 +235,24 @@ def sync(
     | PostApiEvaluationsByEvaluatorEvaluateResponse401
     | PostApiEvaluationsByEvaluatorEvaluateResponse403
     | PostApiEvaluationsByEvaluatorEvaluateResponse404
+    | PostApiEvaluationsByEvaluatorEvaluateResponse499
+    | PostApiEvaluationsByEvaluatorEvaluateResponse504
     | None
 ):
-    """Run an evaluator
+    r"""Run an evaluator
 
      Run one evaluator over a single input and get its score back. Built-in evaluators whose id has two
     segments, such as `ragas/faithfulness`, are addressed with the two-segment form of this path. Bodies
-    up to 30MB are accepted.
+    up to 30MB are accepted. A caller that sends `Accept: text/event-stream` gets an event stream
+    instead: a comment line every 25 seconds while the evaluator runs, then one `result` event whose
+    data is `{\"status\": <evaluation status>, \"body\": <the JSON answer>}`. Once the stream is open
+    the response is HTTP 200, and every outcome arrives as the `status` inside the event, including the
+    evaluator input checks (a 400 for invalid settings, data or a missing required field) and any
+    failure. Framework refusals (authentication, body limit, a body that is not JSON) answer as a normal
+    HTTP 4xx before the stream starts, so check the HTTP status before you parse events. Use it when a
+    proxy between you and LangWatch closes requests that stay silent for long. A plain JSON call waits
+    at most 95 seconds for the judge, then answers 504 `evaluation_response_timeout`; the judge keeps
+    going and its result may still be recorded.
 
     Args:
         evaluator (str):
@@ -221,7 +263,7 @@ def sync(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        PostApiEvaluationsByEvaluatorEvaluateResponse200Type0 | PostApiEvaluationsByEvaluatorEvaluateResponse200Type1 | PostApiEvaluationsByEvaluatorEvaluateResponse200Type2 | PostApiEvaluationsByEvaluatorEvaluateResponse400 | PostApiEvaluationsByEvaluatorEvaluateResponse401 | PostApiEvaluationsByEvaluatorEvaluateResponse403 | PostApiEvaluationsByEvaluatorEvaluateResponse404
+        PostApiEvaluationsByEvaluatorEvaluateResponse200Type0 | PostApiEvaluationsByEvaluatorEvaluateResponse200Type1 | PostApiEvaluationsByEvaluatorEvaluateResponse200Type2 | PostApiEvaluationsByEvaluatorEvaluateResponse400 | PostApiEvaluationsByEvaluatorEvaluateResponse401 | PostApiEvaluationsByEvaluatorEvaluateResponse403 | PostApiEvaluationsByEvaluatorEvaluateResponse404 | PostApiEvaluationsByEvaluatorEvaluateResponse499 | PostApiEvaluationsByEvaluatorEvaluateResponse504
     """
 
     return sync_detailed(
@@ -244,12 +286,23 @@ async def asyncio_detailed(
     | PostApiEvaluationsByEvaluatorEvaluateResponse401
     | PostApiEvaluationsByEvaluatorEvaluateResponse403
     | PostApiEvaluationsByEvaluatorEvaluateResponse404
+    | PostApiEvaluationsByEvaluatorEvaluateResponse499
+    | PostApiEvaluationsByEvaluatorEvaluateResponse504
 ]:
-    """Run an evaluator
+    r"""Run an evaluator
 
      Run one evaluator over a single input and get its score back. Built-in evaluators whose id has two
     segments, such as `ragas/faithfulness`, are addressed with the two-segment form of this path. Bodies
-    up to 30MB are accepted.
+    up to 30MB are accepted. A caller that sends `Accept: text/event-stream` gets an event stream
+    instead: a comment line every 25 seconds while the evaluator runs, then one `result` event whose
+    data is `{\"status\": <evaluation status>, \"body\": <the JSON answer>}`. Once the stream is open
+    the response is HTTP 200, and every outcome arrives as the `status` inside the event, including the
+    evaluator input checks (a 400 for invalid settings, data or a missing required field) and any
+    failure. Framework refusals (authentication, body limit, a body that is not JSON) answer as a normal
+    HTTP 4xx before the stream starts, so check the HTTP status before you parse events. Use it when a
+    proxy between you and LangWatch closes requests that stay silent for long. A plain JSON call waits
+    at most 95 seconds for the judge, then answers 504 `evaluation_response_timeout`; the judge keeps
+    going and its result may still be recorded.
 
     Args:
         evaluator (str):
@@ -260,7 +313,7 @@ async def asyncio_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[PostApiEvaluationsByEvaluatorEvaluateResponse200Type0 | PostApiEvaluationsByEvaluatorEvaluateResponse200Type1 | PostApiEvaluationsByEvaluatorEvaluateResponse200Type2 | PostApiEvaluationsByEvaluatorEvaluateResponse400 | PostApiEvaluationsByEvaluatorEvaluateResponse401 | PostApiEvaluationsByEvaluatorEvaluateResponse403 | PostApiEvaluationsByEvaluatorEvaluateResponse404]
+        Response[PostApiEvaluationsByEvaluatorEvaluateResponse200Type0 | PostApiEvaluationsByEvaluatorEvaluateResponse200Type1 | PostApiEvaluationsByEvaluatorEvaluateResponse200Type2 | PostApiEvaluationsByEvaluatorEvaluateResponse400 | PostApiEvaluationsByEvaluatorEvaluateResponse401 | PostApiEvaluationsByEvaluatorEvaluateResponse403 | PostApiEvaluationsByEvaluatorEvaluateResponse404 | PostApiEvaluationsByEvaluatorEvaluateResponse499 | PostApiEvaluationsByEvaluatorEvaluateResponse504]
     """
 
     kwargs = _get_kwargs(
@@ -286,13 +339,24 @@ async def asyncio(
     | PostApiEvaluationsByEvaluatorEvaluateResponse401
     | PostApiEvaluationsByEvaluatorEvaluateResponse403
     | PostApiEvaluationsByEvaluatorEvaluateResponse404
+    | PostApiEvaluationsByEvaluatorEvaluateResponse499
+    | PostApiEvaluationsByEvaluatorEvaluateResponse504
     | None
 ):
-    """Run an evaluator
+    r"""Run an evaluator
 
      Run one evaluator over a single input and get its score back. Built-in evaluators whose id has two
     segments, such as `ragas/faithfulness`, are addressed with the two-segment form of this path. Bodies
-    up to 30MB are accepted.
+    up to 30MB are accepted. A caller that sends `Accept: text/event-stream` gets an event stream
+    instead: a comment line every 25 seconds while the evaluator runs, then one `result` event whose
+    data is `{\"status\": <evaluation status>, \"body\": <the JSON answer>}`. Once the stream is open
+    the response is HTTP 200, and every outcome arrives as the `status` inside the event, including the
+    evaluator input checks (a 400 for invalid settings, data or a missing required field) and any
+    failure. Framework refusals (authentication, body limit, a body that is not JSON) answer as a normal
+    HTTP 4xx before the stream starts, so check the HTTP status before you parse events. Use it when a
+    proxy between you and LangWatch closes requests that stay silent for long. A plain JSON call waits
+    at most 95 seconds for the judge, then answers 504 `evaluation_response_timeout`; the judge keeps
+    going and its result may still be recorded.
 
     Args:
         evaluator (str):
@@ -303,7 +367,7 @@ async def asyncio(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        PostApiEvaluationsByEvaluatorEvaluateResponse200Type0 | PostApiEvaluationsByEvaluatorEvaluateResponse200Type1 | PostApiEvaluationsByEvaluatorEvaluateResponse200Type2 | PostApiEvaluationsByEvaluatorEvaluateResponse400 | PostApiEvaluationsByEvaluatorEvaluateResponse401 | PostApiEvaluationsByEvaluatorEvaluateResponse403 | PostApiEvaluationsByEvaluatorEvaluateResponse404
+        PostApiEvaluationsByEvaluatorEvaluateResponse200Type0 | PostApiEvaluationsByEvaluatorEvaluateResponse200Type1 | PostApiEvaluationsByEvaluatorEvaluateResponse200Type2 | PostApiEvaluationsByEvaluatorEvaluateResponse400 | PostApiEvaluationsByEvaluatorEvaluateResponse401 | PostApiEvaluationsByEvaluatorEvaluateResponse403 | PostApiEvaluationsByEvaluatorEvaluateResponse404 | PostApiEvaluationsByEvaluatorEvaluateResponse499 | PostApiEvaluationsByEvaluatorEvaluateResponse504
     """
 
     return (

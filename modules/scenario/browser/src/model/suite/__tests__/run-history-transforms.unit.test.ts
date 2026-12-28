@@ -22,6 +22,7 @@ import {
   groupRunsByScenarioId,
   groupRunsByTarget,
   groupRunsByTargetKey,
+  runOutcome,
 } from "../run-history-transforms.ts";
 
 function run(overrides: Partial<ScenarioRunData> = {}): ScenarioRunData {
@@ -314,6 +315,48 @@ describe("summarising a batch whose runs called setup", () => {
 
       expect(summary.notScoredCount).toBe(2);
       expect(summary.passRate).toBeNull();
+    });
+  });
+});
+
+describe("summarising a batch that was stopped", () => {
+  function summaryOf(scenarioRuns: ScenarioRunData[]) {
+    return computeBatchRunSummary({
+      batchRun: {
+        groupKey: "batch_1",
+        groupLabel: "batch_1",
+        groupType: "none",
+        batchRunId: "batch_1",
+        timestamp: 0,
+        scenarioRuns,
+      },
+    });
+  }
+
+  describe("when every run was cancelled before it was judged", () => {
+    /** @scenario "A run stopped before anything was judged reads as stopped, not 0%" */
+    it("has no pass rate and reads as stopped", () => {
+      const summary = summaryOf([
+        run({ scenarioRunId: "run_1", status: ScenarioRunStatus.CANCELLED }),
+        run({ scenarioRunId: "run_2", status: ScenarioRunStatus.CANCELLED }),
+      ]);
+
+      expect(summary.passRate).toBeNull();
+      expect(runOutcome(summary)).toEqual({ kind: "stopped" });
+    });
+  });
+
+  describe("when some runs were judged and the rest cancelled", () => {
+    /** @scenario "A partly stopped run rates its judged runs only and names the cancelled ones" */
+    it("rates the judged runs only and carries the cancelled count", () => {
+      const summary = summaryOf([
+        run({ scenarioRunId: "run_1" }),
+        run({ scenarioRunId: "run_2", status: ScenarioRunStatus.FAILED }),
+        run({ scenarioRunId: "run_3", status: ScenarioRunStatus.CANCELLED }),
+        run({ scenarioRunId: "run_4", status: ScenarioRunStatus.CANCELLED }),
+      ]);
+
+      expect(runOutcome(summary)).toEqual({ kind: "rate", passRate: 50, cancelledCount: 2 });
     });
   });
 });

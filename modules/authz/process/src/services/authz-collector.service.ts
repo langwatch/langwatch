@@ -5,6 +5,7 @@
  */
 import type { ShareableResourceKind } from "@langwatch/authorization";
 import type {
+  ApiKeyOrigin,
   AuthzPrincipalRef,
   AuthzScopeRef,
   CollectedGrants,
@@ -13,6 +14,7 @@ import type {
 } from "@langwatch/authz-contract";
 import { type Instant, Temporal, nowInstant } from "@langwatch/time";
 
+import type { AuthzOrganizationPolicyRepository } from "../repositories/authz-organization-policy.repository.ts";
 import type {
   AuthzReadRepository,
   CustomRolePermissionsRow,
@@ -27,6 +29,8 @@ type AuthzCollectorOptions = {
   lineage?: Pick<ScopeLineageRepository, "findProjectLineage" | "findTeamOrganization">;
   /** Injected so binding and share-link liveness are testable at their exact boundary. */
   now?: () => Instant;
+  /** The organisation's settings (ADR-201 §2); required, so no composition reads them as off. */
+  policies: Pick<AuthzOrganizationPolicyRepository, "getPolicy">;
 };
 
 export class AuthzCollectorService {
@@ -36,6 +40,7 @@ export class AuthzCollectorService {
 
   private readonly now: () => Instant;
   private readonly reader: AuthzReadRepository;
+  private readonly policies: AuthzCollectorOptions["policies"];
   private readonly lineage: Pick<
     ScopeLineageRepository,
     "findProjectLineage" | "findTeamOrganization"
@@ -45,6 +50,7 @@ export class AuthzCollectorService {
     this.reader = options.reader;
     this.lineage = options.lineage ?? options.reader;
     this.now = options.now ?? nowInstant;
+    this.policies = options.policies;
   }
 
   /**
@@ -73,6 +79,7 @@ export class AuthzCollectorService {
         teamId: lineage.teamId,
         organizationId: lineage.organizationId,
         ...(lineage.kind === undefined ? {} : { kind: lineage.kind }),
+        ...personalFactsOf(lineage),
       };
     }
 
@@ -86,7 +93,7 @@ export class AuthzCollectorService {
         type: "team",
         id: teamId,
         organizationId: team.organizationId,
-        ...(team.isPersonal === undefined ? {} : { isPersonal: team.isPersonal }),
+        ...personalFactsOf(team),
         ...(team.name === undefined ? {} : { name: team.name }),
       };
     }
@@ -129,19 +136,31 @@ export class AuthzCollectorService {
       projectId,
       teamId: lineage.teamId,
       organizationId: lineage.organizationId,
+      ...personalFactsOf(lineage),
     };
   }
 
   /**
-   * The user an API key belongs to, for the ADR-092 §9 owner ceiling.
+   * Whose a scope a caller built by hand is. An archived project has no lineage of its own, so
+   * its team answers for it. A scope nothing answers for is personal and nobody's, never shared.
+   */
+  async findPersonalOwner(
+    scope: Exclude<AuthzScopeRef, { type: "organization" }>,
+  ): Promise<{ isPersonal: boolean; ownerUserId: string | null }> {
+    const projectId = scope.type === "resource" ? scope.projectId : scope.id;
+    const teamId = scope.type === "team" ? scope.id : scope.teamId;
+    const project =
+      scope.type === "team" ? null : await this.lineage.findProjectLineage({ projectId });
+    const found = project ?? (await this.lineage.findTeamOrganization({ teamId }));
+    return { isPersonal: found?.isPersonal ?? true, ownerUserId: found?.ownerUserId ?? null };
+  }
+
+  /**
+   * The user an API key belongs to, for the ADR-092 §9 owner ceiling, and who made it.
    * AuthzService asks through here rather than holding its own reader: the
    * collector is the one seam in front of storage.
    */
-  async findApiKeyOwner({
-    apiKeyId,
-  }: {
-    apiKeyId: string;
-  }): Promise<{ userId: string | null } | null> {
+  async findApiKeyOwner({ apiKeyId }: { apiKeyId: string }): Promise<ApiKeyOrigin | null> {
     return this.reader.findApiKeyOwner(apiKeyId);
   }
 
@@ -250,6 +269,7 @@ export class AuthzCollectorService {
           organizationId: scope.organizationId,
           projectId: row.projectId,
         }),
+        ...(row.createdByUserId ? { createdByUserId: row.createdByUserId } : {}),
       }));
   }
 
@@ -306,7 +326,7 @@ export class AuthzCollectorService {
     organizationId: string;
     reader: AuthzReadRepository;
   }): Promise<CollectedGrants> {
-    const [membership, directBindings, groupBindings] = await Promise.all([
+    const [membership, directBindings, groupBindings, policy] = await Promise.all([
       reader.findOrganizationMembership({
         userId: principal.id,
         organizationId,
@@ -316,6 +336,7 @@ export class AuthzCollectorService {
         userId: principal.id,
         organizationId,
       }),
+      this.policies.getPolicy({ organizationId }),
     ]);
 
     // Ended bindings drop here, once, for every principal: nothing is written when the moment
@@ -337,6 +358,7 @@ export class AuthzCollectorService {
       organizationRole: isOrgMember ? membership.role : null,
       isOrgMember,
       membershipDisabled: membership?.disabled ?? false,
+      ...(policy.braidsOrganizationAdminsOnly ? { braidsOrganizationAdminsOnly: true } : {}),
       bindings,
       customRolePermissions: await this.prefetchCustomRolePermissions({
         principal,
@@ -459,4 +481,15 @@ export class AuthzCollectorService {
       ),
     );
   }
+}
+
+/** Left out where the lineage does not say, so the rule looks it up rather than guessing. */
+function personalFactsOf({
+  isPersonal,
+  ownerUserId,
+}: {
+  isPersonal?: boolean;
+  ownerUserId?: string | null;
+}): { isPersonal?: boolean; ownerUserId?: string | null } {
+  return isPersonal === undefined ? {} : { isPersonal, ownerUserId: ownerUserId ?? null };
 }

@@ -34,13 +34,22 @@ export class MemoryBatchEvaluationRepository implements BatchEvaluationRepositor
       groups.set(key, [...(groups.get(key) ?? []), row]);
     }
 
-    return [...groups.values()].map((rows) => ({
-      experimentId: rows[0]!.experimentId,
-      datasetSlug: rows[0]!.datasetSlug,
-      _count: { experimentId: rows.length },
-      _sum: { cost: rows.reduce((total, row) => total + row.cost, 0) },
-      _avg: { score: rows.reduce((total, row) => total + row.score, 0) / rows.length },
-    }));
+    return [...groups.values()].map((rows) => {
+      // As SQL AVG reads it: rows with no score are left out, and none scored has no mean.
+      const scores = rows.flatMap((row) => (row.score === null ? [] : [row.score]));
+      return {
+        experimentId: rows[0]!.experimentId,
+        datasetSlug: rows[0]!.datasetSlug,
+        _count: { experimentId: rows.length },
+        _sum: { cost: rows.reduce((total, row) => total + row.cost, 0) },
+        _avg: {
+          score:
+            scores.length === 0
+              ? null
+              : scores.reduce((total, score) => total + score, 0) / scores.length,
+        },
+      };
+    });
   }
 
   async findAllByExperiment(input: {

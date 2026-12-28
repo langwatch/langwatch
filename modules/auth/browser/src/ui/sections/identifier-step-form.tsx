@@ -31,12 +31,15 @@ export function IdentifierStepForm({
   defaultEmail,
   footer,
   alternatives,
+  challenge,
   onSubmit,
 }: {
   submitLabel: string;
   isSubmitting: boolean;
   defaultEmail?: string;
   footer?: ReactNode;
+  /** A human check between the address and the button; only sign-up's steps pass one. */
+  challenge?: ReactNode;
   /** Methods that can be taken without an address, under a thin "or". */
   alternatives?: ReactNode;
   onSubmit: (values: IdentifierStepValues) => undefined | Promise<unknown>;
@@ -106,6 +109,7 @@ export function IdentifierStepForm({
               />
             )}
           </FrontDoorField>
+          {challenge}
           <VStack width="full" align="stretch" gap="3.5" paddingTop="0.5">
             <FrontDoorPrimaryButton type="submit" isBusy={isSubmitting}>
               {submitLabel}

@@ -1,5 +1,7 @@
 import {
+  allowedProxyHosts,
   allowLoopbackVoiceProviders,
+  blockLocalHttpCalls,
   Config,
   foldCacheTtlSeconds,
   gatewayAddressOf,
@@ -7,6 +9,7 @@ import {
   gatewayLegacyUrl,
   gatewayPublicUrl,
   isSaas,
+  nodeEnvironment,
   publicBaseUrl,
   type ConfigOf,
 } from "@langwatch/config";
@@ -35,11 +38,25 @@ export const gatewayConfig = Config.define((c) => ({
   baseUrl: gatewayLegacyUrl,
   /** Where apps outside the deployment reach the gateway. */
   publicUrl: gatewayPublicUrl,
-  /** The process's own leaf, read here only to pick the browser's default address. */
+  /** The process's own leaf: picks the browser's default address, and gates the fence check. */
   isSaas,
+  /** `production` with `isSaas` is a hosted deployment, which refuses to boot without the fence. */
+  nodeEnvironment,
   /** Dev only: an ElevenLabs row may name a loopback stand-in. */
   allowLoopbackVoiceProviders,
   foldCacheTtlSeconds,
+  /** The outbound address fence an A2A target URL is checked against at save time. */
+  blockLocalHttpCalls,
+  allowedProxyHosts,
+  /** The gateway's X25519 public key (base64) secret-bearing answers are sealed to. */
+  configSealingPublicKey: c.env("LW_GATEWAY_CONFIG_SEALING_PUBLIC_KEY", z.string().optional()),
+  /** Refuse v1-only signatures and unsealed secret-bearing asks (ADR-224 decision 9). */
+  internalStrict: c.env("LW_GATEWAY_INTERNAL_STRICT", z.stringbool().default(false)),
+  /** LangWatch models runs per organisation and minute, as the gateway's limit (ADR-276 d8). */
+  modelsOrgRpm: c.env(
+    "LW_GATEWAY_MODELS_ORG_RPM",
+    z.coerce.number().int().nonnegative().default(600),
+  ),
 }));
 
 export type GatewayServerConfig = ConfigOf<typeof gatewayConfig>;
@@ -51,7 +68,15 @@ export const GATEWAY_SECRET_ENVS = [
   "LW_VIRTUAL_KEY_PEPPER",
 ] as const;
 
-export type GatewaySecretEnv = (typeof GATEWAY_SECRET_ENVS)[number];
+/** The rotation values each side also accepts while its secret rotates; optional. */
+export const GATEWAY_PREVIOUS_SECRET_ENVS = [
+  "LW_GATEWAY_INTERNAL_SECRET_PREVIOUS",
+  "LW_GATEWAY_JWT_SECRET_PREVIOUS",
+] as const;
+
+export type GatewaySecretEnv =
+  | (typeof GATEWAY_SECRET_ENVS)[number]
+  | (typeof GATEWAY_PREVIOUS_SECRET_ENVS)[number];
 
 /**
  * The shortest value accepted, in characters — 32 bytes of hex is 64, and the
@@ -86,6 +111,7 @@ export function assertGatewaySecretsAllOrNone(source: Readonly<Record<string, un
     const raw = source[env];
     return typeof raw === "string" ? raw.trim() : "";
   };
+  assertPreviousGatewaySecretsUsable(source);
   const present = GATEWAY_SECRET_ENVS.filter((env) => stated(env) !== "");
   if (present.length === 0) return;
 
@@ -109,6 +135,79 @@ export function assertGatewaySecretsAllOrNone(source: Readonly<Record<string, un
       `gateway needs none. Generate each value with: ${GATEWAY_SECRET_GENERATE_COMMAND}`,
     missing,
   );
+}
+
+/**
+ * A set previous secret shorter than the floor is a placeholder such as
+ * "unset", which would admit anyone who signs with it: refused at boot.
+ */
+export function assertPreviousGatewaySecretsUsable(
+  source: Readonly<Record<string, unknown>>,
+): void {
+  const short = GATEWAY_PREVIOUS_SECRET_ENVS.filter((name) => {
+    const raw = source[name];
+    const value = typeof raw === "string" ? raw.trim() : "";
+    return value !== "" && value.length < GATEWAY_SECRET_MIN_LENGTH;
+  });
+  if (short.length === 0) return;
+
+  throw new GatewaySecretsConfigurationError(
+    `${short.join(", ")} ${short.length === 1 ? "is" : "are"} shorter than the minimum of ` +
+      `${GATEWAY_SECRET_MIN_LENGTH} characters. Unset it, or set it to the old secret it replaces.`,
+    short,
+  );
+}
+
+/** The refusal a hosted control plane gives when the outbound address fence is not whole. */
+export class GatewayEgressConfigurationError extends Error {
+  override readonly name = "GatewayEgressConfigurationError";
+
+  constructor(
+    message: string,
+    readonly env: "BLOCK_LOCAL_HTTP_CALLS" | "ALLOWED_PROXY_HOSTS",
+  ) {
+    super(message);
+  }
+}
+
+/** Whether an allowlist entry names an `.internal` host, as the address policy reads it. */
+function isInternalHost(host: string): boolean {
+  return /\.internal\.?$/i.test(host.trim());
+}
+
+/**
+ * A hosted production deployment refuses to boot with BLOCK_LOCAL_HTTP_CALLS unset or false, or
+ * with an `.internal` host allowlisted, so no variable opens the hosted private network to
+ * customers. Self-hosted and development are not asked (specs/security/ssrf-blocking.feature).
+ */
+export function assertHostedEgressFence({
+  isSaas,
+  nodeEnvironment,
+  blockLocalHttpCalls,
+  allowedProxyHosts: allowedHosts,
+}: Pick<
+  GatewayServerConfig,
+  "isSaas" | "nodeEnvironment" | "blockLocalHttpCalls" | "allowedProxyHosts"
+>): void {
+  if (!isSaas || nodeEnvironment !== "production") return;
+  if (!blockLocalHttpCalls) {
+    throw new GatewayEgressConfigurationError(
+      "A hosted deployment (IS_SAAS, NODE_ENV=production) requires BLOCK_LOCAL_HTTP_CALLS=true: " +
+        "without it, customer-supplied URLs could reach private and loopback addresses.",
+      "BLOCK_LOCAL_HTTP_CALLS",
+    );
+  }
+  if (!allowedHosts.some(isInternalHost)) return;
+  throw new GatewayEgressConfigurationError(
+    "A hosted deployment (IS_SAAS, NODE_ENV=production) may not name an .internal host in " +
+      "ALLOWED_PROXY_HOSTS: customer-supplied URLs could reach it.",
+    "ALLOWED_PROXY_HOSTS",
+  );
+}
+
+/** Whether a previous secret may be accepted beside the current one: set and over the floor. */
+export function isUsablePreviousGatewaySecret(value: string | undefined): value is string {
+  return (value?.trim().length ?? 0) >= GATEWAY_SECRET_MIN_LENGTH;
 }
 
 /** Where this deployment reaches the gateway, and where the gateway should reach back. */

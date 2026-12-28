@@ -8,8 +8,8 @@ export const SEAT_TYPE_COPY = {
   liteMemberExplanation:
     "A lite member can open the projects they are invited to and read what the " +
     "team produces there: traces, analytics, evaluations, scenario runs, " +
-    "datasets, prompts and experiments. They can leave annotations, and that is " +
-    "the only thing they can change. They cannot see costs, and they cannot " +
+    "datasets, prompts and experiments, costs included. They can leave " +
+    "annotations, and that is the only thing they can change. They cannot " +
     "create, edit or delete anything else. The same limits apply wherever they " +
     "reach the data, including the API and the MCP server. Give someone " +
     "permission to change something and they hold a full seat instead.",
@@ -25,5 +25,11 @@ export const SEAT_TYPE_COPY = {
     "They cannot open or be added to any shared project or team, and they are " +
     "never counted against your member seats. Move them to a Member seat if " +
     "they need shared projects.",
+  billingOnlyShortDescription: "Pays for the plan, takes no seat",
+  billingOnlyExplanation:
+    "Billing only is for the person who pays. They can upgrade the plan, update " +
+    "the card, download invoices and approve seat requests. They see no " +
+    "projects, traces or settings, and they never use a seat, on any plan. " +
+    "Give them a seat later from the members list if they need more.",
   seatTypesDocPath: "/ai-governance/roles-and-permissions#seats",
 };

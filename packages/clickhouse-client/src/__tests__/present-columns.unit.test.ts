@@ -63,4 +63,17 @@ describe("ClickHouseColumns", () => {
       expect(aliased).toBe("t.`TraceId` AS `TraceId`, CAST(0 AS Float64) AS `CostUsd`");
     });
   });
+
+  describe("given a statement that failed", () => {
+    it("says the column is missing only when the server named that column", () => {
+      const missing = (message: string) =>
+        ClickHouseColumns.isMissing({ error: new Error(message), column: "Origin" });
+
+      expect(missing("Code: 47. Unknown expression identifier `er.Origin` in scope")).toBe(true);
+      expect(missing("Missing columns: 'Origin' while processing query")).toBe(true);
+      expect(missing("Unknown expression identifier `Originated` in scope")).toBe(false);
+      expect(missing("Code: 241. Memory limit exceeded")).toBe(false);
+      expect(ClickHouseColumns.isMissing({ error: "Origin", column: "Origin" })).toBe(false);
+    });
+  });
 });

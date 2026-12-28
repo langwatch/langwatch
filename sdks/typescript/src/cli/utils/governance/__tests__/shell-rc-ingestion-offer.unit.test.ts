@@ -240,7 +240,7 @@ describe("maybeOfferIngestionShellRcPersist", () => {
           vars: otelVars,
         });
         const written = JSON.parse(fs.readFileSync(claudeSettingsPath(), "utf8"));
-        expect(Object.keys(written.hooks)).toEqual(["SessionStart", "Stop"]);
+        expect(Object.keys(written.hooks)).toEqual(["SessionStart", "Stop", "SessionEnd"]);
       });
     });
 

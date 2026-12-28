@@ -1,3 +1,5 @@
+import type { EvaluatorApi } from "@langwatch/evaluator-contract";
+import type { GatewayApi } from "@langwatch/gateway-contract";
 import { Secret } from "@langwatch/secrets";
 
 import type { WorkflowNlpRuntime } from "../app/workflow.app.ts";
@@ -30,6 +32,8 @@ type WorkflowLambdaEngine = Readonly<{
   resolver: NlpLambdaArnResolver;
   streamInvoke: NlpLambdaStreamInvoke;
   invoke: NlpLambdaInvoke;
+  /** The deployment's shared engine, for LangWatch's own programs only (ADR-287). */
+  sharedRuntime?: WorkflowNlpRuntime | undefined;
   fleet: AwsNlpLambdaFleetChannel;
   imageUri: string;
   /** Where this deployment's image sits in rollout order; absent where the fleet names none. */
@@ -37,13 +41,23 @@ type WorkflowLambdaEngine = Readonly<{
   configFingerprint: string;
   stagingThresholdBytes: number;
   stagingTtlSeconds: number;
-  internalSecret: string | undefined;
   cacheKeySalt: string | undefined;
   /** Releases the AWS clients the channels share. */
   close(): void;
 }>;
 
+/** Where an engine run's provider usage is written: the gateway's spend ledger (ADR-193). */
+export type WorkflowProviderSpend = Pick<GatewayApi, "recordProviderUsage">;
+
+/** Asked before a publish, which changes what the evaluators following a workflow run. */
+export type WorkflowEvaluators = Pick<
+  EvaluatorApi,
+  "assertWorkflowPublishable" | "assertWorkflowUnpublishable"
+>;
+
 /** Every channel workflow holds, as the container hands them to the module class. */
 export interface WorkflowChannels {
   readonly engine: WorkflowSingleEngine | WorkflowLambdaEngine;
+  readonly spend: WorkflowProviderSpend;
+  readonly evaluators: WorkflowEvaluators;
 }

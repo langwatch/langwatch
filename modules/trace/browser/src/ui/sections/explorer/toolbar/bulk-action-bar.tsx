@@ -12,6 +12,7 @@ import { useLangyStore } from "../../../../behavior/langy/langy.store.ts";
 import { useCanAskLangy } from "../../../../behavior/langy/use-can-ask-langy.ts";
 import { SELECT_ALL_MATCHING_CAP } from "../../../../behavior/selection.slice.ts";
 import { useTraceHost } from "../../../../behavior/trace-host.ts";
+import { BulkRemoveActions } from "../../../../features/removal/ui/sections/bulk-remove-actions.tsx";
 import { PersonalFeatureGateDialog } from "../../me/personal-feature-gate-dialog.tsx";
 import { usePersonalFeatureGate } from "../../me/use-personal-feature-gate.ts";
 import { AddToAnnotationQueueDialog } from "../add-to-annotation-queue-dialog.tsx";
@@ -167,6 +168,12 @@ export const BulkActionBar: React.FC<BulkActionBarProps> = ({
             Add to dataset
           </Button>
         </Tooltip>
+
+        <BulkRemoveActions
+          traceIds={idsArray}
+          isAllMatchingMode={isAllMatchingMode}
+          onRemoved={clear}
+        />
       </SelectionActionBar>
       <PersonalFeatureGateDialog state={datasetGate.dialogState} />
       <PersonalFeatureGateDialog state={annotationGate.dialogState} />

@@ -16,7 +16,18 @@ declare module "@tanstack/react-table" {
   interface ColumnMeta<TData extends RowData, TValue> {
     columnType?: DatasetTableColumnType;
     columnId?: string;
+    /** The name a header shows; also its hover title when the name is cut short. */
+    columnName?: string;
+    /** Draws the filter funnel after the name (the dataset page). */
+    hasFilterControl?: boolean;
     dataType?: DatasetColumnType; // The actual data type (string, json, list, etc.)
+    /** What the checkbox column draws and changes; read by its one stable cell and header. */
+    rowSelection?: {
+      selectedRows: Set<number>;
+      allSelected: boolean;
+      onToggleRow: (row: number) => void;
+      onToggleAll: () => void;
+    };
     /**
      * The column sits at a fixed pixel width rather than sharing the flexible
      * remainder, and takes no resize handle. The selection checkbox column is
@@ -33,6 +44,11 @@ type TableCellProps<TData extends DatasetTableRowData> = {
   isLoading?: boolean;
 };
 
+/** Brings the selected cell into view when the keyboard moves it past the grid's edge. */
+const scrollIntoViewNearest = (node: HTMLTableCellElement | null) => {
+  node?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+};
+
 /**
  * Renders a single table cell with selection and interaction support.
  * Handles click/double-click for selection/editing, and applies visual styles.
@@ -43,12 +59,21 @@ export const TableCell = <TData extends DatasetTableRowData>({
   activeDatasetId,
   isLoading,
 }: TableCellProps<TData>) => {
-  const { selectedCell, setSelectedCell, setEditingCell, toggleRowSelection } = useDatasetTable();
+  const { selectedCell, setSelectedCell, setEditingCell, toggleRowSelection, renderRowAction } =
+    useDatasetTable();
 
   const meta = cell.column.columnDef.meta;
+  const lastCellId = cell.row.getVisibleCells().at(-1)?.id;
+  const rowAction = renderRowAction && lastCellId === cell.id ? renderRowAction(rowIndex) : null;
+  const floatingAction = rowAction ? <span data-row-action="">{rowAction}</span> : null;
 
   if (!meta?.columnType || !meta.columnId) {
-    return <td key={cell.id}>{flexRender(cell.column.columnDef.cell, cell.getContext())}</td>;
+    return (
+      <td key={cell.id} style={floatingAction ? { position: "relative" } : undefined}>
+        {flexRender(cell.column.columnDef.cell, cell.getContext())}
+        {floatingAction}
+      </td>
+    );
   }
 
   const { columnId, columnType, dataType } = meta;
@@ -68,10 +93,12 @@ export const TableCell = <TData extends DatasetTableRowData>({
     }
   };
 
+  const selectedRef = isSelected ? scrollIntoViewNearest : undefined;
+
   const selectedStyles = {
     outline: isSelected ? "2px solid var(--chakra-colors-blue-emphasized)" : "none",
     outlineOffset: "-1px",
-    position: isSelected ? ("relative" as const) : void 0,
+    position: isSelected || floatingAction ? ("relative" as const) : void 0,
     zIndex: isSelected ? 5 : void 0,
     height: "100%",
   };
@@ -94,6 +121,7 @@ export const TableCell = <TData extends DatasetTableRowData>({
     return (
       <td
         key={cell.id}
+        ref={selectedRef}
         onClick={handleSelect}
         onDoubleClick={handleActivate}
         style={selectedStyles}
@@ -105,6 +133,7 @@ export const TableCell = <TData extends DatasetTableRowData>({
           datasetId={activeDatasetId}
           dataType={dataType}
         />
+        {floatingAction}
       </td>
     );
   }
@@ -112,6 +141,7 @@ export const TableCell = <TData extends DatasetTableRowData>({
   return (
     <td
       key={cell.id}
+      ref={selectedRef}
       onClick={handleSelect}
       onDoubleClick={handleActivate}
       style={{
@@ -120,6 +150,7 @@ export const TableCell = <TData extends DatasetTableRowData>({
       }}
     >
       {flexRender(cell.column.columnDef.cell, cell.getContext())}
+      {floatingAction}
     </td>
   );
 };

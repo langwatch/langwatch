@@ -1,9 +1,10 @@
-/** @vitest-environment jsdom */
-
 /**
+ * @vitest-environment jsdom
  * The Agent Testing scenario dialog: fields, footer, chip drawers, Save/Run.
  * @see specs/features/agent-testing/cases-table.feature
  * @see specs/features/agents/voice-agents-v1.feature
+ * @see specs/scenarios/scenario-run-parameters.feature
+ * @see modules/scenario/specs/red-team-scenario.feature
  */
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import { Temporal } from "@langwatch/time";
@@ -46,6 +47,11 @@ const onSuccessOf = vi.hoisted(
     }),
 );
 
+// The judge picker asks the judge preview flag; off in this suite.
+vi.mock("@langwatch/feature-flag-client", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useFeatureFlag: () => ({ enabled: false, isLoading: false }),
+}));
 vi.mock("../../../../../behavior/scenario-api.ts", () => ({
   api: {
     useUtils: () => ({
@@ -467,7 +473,8 @@ describe("the scenario dialog", () => {
         </>,
       );
 
-      expect(await screen.findByLabelText("Parameters")).toHaveValue("customer_plan=free");
+      expect(await screen.findByTestId("case-parameter-name-0")).toHaveValue("customer_plan");
+      expect(screen.getByTestId("case-parameter-value-0")).toHaveValue("free");
       expect(screen.getByTestId("case-models-block")).toBeInTheDocument();
       // Nothing the scenario does not use is opened: the turns stay on their chip.
       expect(screen.queryByLabelText("Max turns")).not.toBeInTheDocument();
@@ -512,18 +519,20 @@ describe("the scenario dialog", () => {
         </>,
       );
 
-      const line = await screen.findByLabelText("Parameters");
-      await user.click(line);
-      await user.type(line, ", mo");
-      const list = await screen.findByTestId("case-parameters-line-suggestions");
+      await user.click(await screen.findByTestId("case-parameters-add-parameter"));
+      const name = screen.getByTestId("case-parameter-name-1");
+      await user.click(name);
+      await user.type(name, "mo");
+      const list = await screen.findByTestId("case-parameter-name-1-suggestions");
       expect(within(list).getByTestId("parameter-suggestion-key-model")).toHaveTextContent(
         "support-agent · production",
       );
 
       await user.keyboard("{Enter}");
-      expect(line).toHaveValue("customer_plan=free, model=");
+      expect(name).toHaveValue("model");
+      await user.click(screen.getByTestId("case-parameter-value-1"));
       expect(
-        within(await screen.findByTestId("case-parameters-line-suggestions"))
+        within(await screen.findByTestId("case-parameter-value-1-suggestions"))
           .getAllByRole("option")
           .map((option) => option.textContent),
       ).toEqual(["gpt-5-mini", "gpt-5"]);
@@ -630,6 +639,65 @@ describe("the scenario dialog", () => {
       expect(screen.getByTestId("version-row-4")).toBeInTheDocument();
       expect(screen.getByTestId("case-modal")).toBeInTheDocument();
       expect(mockOpenDrawer).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("given a scenario saved with a judge trace wait", () => {
+    const openStored = () => {
+      mockGetById.mockReturnValue({
+        data: storedCase({ traceQuietPeriodMs: null, traceWaitTimeoutMs: 45_000 }),
+        isLoading: false,
+        refetch: vi.fn(),
+      });
+      openDrawerAs({ scenarioId: "case_1" });
+      renderWithDesignSystem(
+        <>
+          <AgentTestingCaseEditor />
+          <AgentTestingCaseEditorDrawer />
+        </>,
+      );
+    };
+
+    /** @scenario "The judge settings show the trace wait inputs in seconds" */
+    it("opens the models block with the advanced judge settings in seconds", async () => {
+      openStored();
+
+      const wait = (await screen.findByLabelText("Max trace wait")) as HTMLInputElement;
+      expect(wait.value).toBe("45");
+      const quiet = screen.getByLabelText("Quiet period") as HTMLInputElement;
+      expect(quiet.value).toBe("");
+      expect(quiet.placeholder).toBe("7");
+    });
+
+    describe("when the quiet period is set to 10 seconds and saved", () => {
+      it("sends both settings in milliseconds", async () => {
+        const user = userEvent.setup();
+        openStored();
+
+        await user.type(await screen.findByLabelText("Quiet period"), "10");
+        await user.click(screen.getByTestId("case-modal-save"));
+
+        expect(mockUpdate).toHaveBeenCalledWith(
+          expect.objectContaining({ traceQuietPeriodMs: 10_000, traceWaitTimeoutMs: 45_000 }),
+        );
+      });
+    });
+
+    describe("when the max trace wait is out of range", () => {
+      it("refuses the save and says why under the input", async () => {
+        const user = userEvent.setup();
+        openStored();
+
+        const wait = await screen.findByLabelText("Max trace wait");
+        await user.clear(wait);
+        await user.type(wait, "301");
+        await user.click(screen.getByTestId("case-modal-save"));
+
+        expect(mockUpdate).not.toHaveBeenCalled();
+        expect(
+          screen.getByText("Max trace wait must be between 1 and 300 seconds"),
+        ).toBeInTheDocument();
+      });
     });
   });
 
@@ -908,5 +976,397 @@ describe("the scenario dialog", () => {
         expect(screen.getByLabelText("attempts")).toBeInTheDocument();
       });
     });
+  });
+
+  describe("given inline parameter declarations in the situation", () => {
+    const openStored = (parameters: unknown) => {
+      mockGetById.mockReturnValue({
+        data: storedCase({ parameters }),
+        isLoading: false,
+        refetch: vi.fn(),
+      });
+      openDrawerAs({ scenarioId: "case_1" });
+      renderWithDesignSystem(
+        <>
+          <AgentTestingCaseEditor />
+          <AgentTestingCaseEditorDrawer />
+        </>,
+      );
+    };
+
+    /** Replaces the situation; braces are literal, which typing would read as keys. */
+    const writeSituation = async (user: ReturnType<typeof userEvent.setup>, text: string) => {
+      const situation = await screen.findByLabelText("Situation");
+      await user.clear(situation);
+      await user.click(situation);
+      await user.paste(text);
+    };
+
+    /** @scenario "The editor highlights the inline declarations in the situation" */
+    it("tints each declaration a run reads and leaves Liquid and JSON plain", async () => {
+      const user = userEvent.setup();
+      openNew();
+
+      await writeSituation(
+        user,
+        'A { plan: free } customer in { region: eu-central } says {{ tone: calm }} and {"id": 1}',
+      );
+
+      const highlights = screen.getByTestId("case-modal-situation-highlights");
+      expect(
+        within(highlights)
+          .getAllByTestId("situation-declaration")
+          .map((mark) => mark.textContent),
+      ).toEqual(["{ plan: free }", "{ region: eu-central }"]);
+      expect(highlights).toHaveTextContent('says {{ tone: calm }} and {"id": 1}');
+    });
+
+    /** @scenario "The editor lists the inline parameters live with their defaults" */
+    it("opens the parameters on its own and lists each inline one, read-only", async () => {
+      const user = userEvent.setup();
+      openNew();
+      await screen.findByTestId("case-modal");
+      expect(screen.queryByTestId("case-parameters-block")).not.toBeInTheDocument();
+
+      await writeSituation(user, "A { plan: free } customer in { region: eu-central }");
+
+      expect(screen.getByTestId("case-parameters-block")).toBeInTheDocument();
+      expect(screen.queryByTestId("customize-chip-case-parameters")).not.toBeInTheDocument();
+      const plan = screen.getByTestId("inline-parameter-declared-plan");
+      expect(plan).toHaveTextContent("plan");
+      expect(plan).toHaveTextContent("free");
+      expect(plan).toHaveTextContent("from situation");
+      expect(screen.getByTestId("inline-parameter-declared-region")).toHaveTextContent(
+        "eu-central",
+      );
+      expect(
+        within(screen.getByTestId("case-inline-parameters")).queryByRole("textbox"),
+      ).not.toBeInTheDocument();
+    });
+
+    it("keeps the parameters open, with their rows, after the declaration is deleted", async () => {
+      const user = userEvent.setup();
+      openNew();
+      await writeSituation(user, "A { plan: free } customer");
+      await user.click(screen.getByTestId("case-parameters-add-parameter"));
+      await user.type(screen.getByTestId("case-parameter-name-0"), "tone");
+      await user.type(screen.getByTestId("case-parameter-value-0"), "calm");
+
+      await writeSituation(user, "A customer");
+
+      expect(screen.getByTestId("case-parameters-block")).toBeInTheDocument();
+      expect(screen.getByTestId("case-parameter-name-0")).toHaveValue("tone");
+      expect(screen.getByTestId("case-parameter-value-0")).toHaveValue("calm");
+    });
+
+    /** @scenario "The editor shows a stored parameter winning over an inline one" */
+    it("keeps the stored line and lists the inline one as overridden", async () => {
+      const user = userEvent.setup();
+      openStored([{ name: "plan", defaultValue: "pro" }]);
+
+      await writeSituation(user, "A { plan: free } customer");
+
+      expect(screen.getByTestId("case-parameter-name-0")).toHaveValue("plan");
+      expect(screen.getByTestId("case-parameter-value-0")).toHaveValue("pro");
+      expect(screen.getByTestId("inline-parameter-stored-plan")).toHaveTextContent(
+        "Stored parameter wins, default pro",
+      );
+      expect(screen.queryByTestId("inline-parameter-declared-plan")).not.toBeInTheDocument();
+      expect(screen.getByTestId("situation-declaration")).toHaveAttribute("data-status", "stored");
+    });
+
+    /** @scenario "The editor warns that a stored parameter with no default ignores the inline default" */
+    it("keeps the stored line and says the inline default is not used", async () => {
+      const user = userEvent.setup();
+      openStored([{ name: "plan" }]);
+
+      await writeSituation(user, "A { plan: free } customer");
+
+      expect(screen.getByTestId("case-parameter-name-0")).toHaveValue("plan");
+      expect(screen.getByTestId("case-parameter-value-0")).toHaveValue("");
+      expect(screen.getByTestId("inline-parameter-stored-plan")).toHaveTextContent(
+        "Stored parameter wins with no default, so free is not used; a run must give a value",
+      );
+    });
+
+    /** @scenario "The editor shows an inline declaration past the parameter limit as refused" */
+    it("lists the name past the limit as refused and the one before it as declared", async () => {
+      const user = userEvent.setup();
+      openStored(
+        Array.from({ length: 19 }, (_, index) => ({ name: `stored_${index}`, defaultValue: "x" })),
+      );
+
+      await writeSituation(user, "A { tone: calm } customer in { region: eu-central }");
+
+      expect(screen.getByTestId("inline-parameter-declared-tone")).toHaveTextContent("calm");
+      const region = screen.getByTestId("inline-parameter-over_limit-region");
+      expect(region).toHaveTextContent(
+        "Over the 20-parameter limit: a run of this scenario is refused until it is removed",
+      );
+      expect(region).toHaveTextContent("over limit");
+      expect(
+        screen.getAllByTestId("situation-declaration").map((mark) => mark.dataset.status),
+      ).toEqual(["declared", "over_limit"]);
+    });
+
+    /** @scenario "The editor warns when a name is declared twice inline with another default" */
+    it("warns on the second default and names the first as used", async () => {
+      const user = userEvent.setup();
+      openNew();
+
+      await writeSituation(user, "{ plan: free } now, { plan: pro } later");
+
+      expect(screen.getByTestId("inline-parameter-duplicate-plan")).toHaveTextContent(
+        "plan is declared more than once; the first default, free, is used",
+      );
+      expect(
+        screen.getAllByTestId("situation-declaration").map((mark) => mark.dataset.status),
+      ).toEqual(["declared", "duplicate"]);
+    });
+
+    /** @scenario "The editor refuses an inline declaration naming a stored secret" */
+    it("lists the secret as refused, shows no value and refuses the save", async () => {
+      const user = userEvent.setup();
+      openStored([{ name: "api_token", secret: true }]);
+
+      await writeSituation(user, "Use { api_token: abc123 } to sign in");
+
+      const row = screen.getByTestId("inline-parameter-secret-api_token");
+      expect(row).toHaveTextContent("A secret cannot be declared in the situation");
+      expect(screen.getByTestId("case-inline-parameters")).not.toHaveTextContent("abc123");
+
+      await user.click(screen.getByTestId("case-modal-save"));
+
+      expect(
+        await screen.findByText("A secret cannot be declared in the situation: api_token"),
+      ).toBeInTheDocument();
+      expect(screen.getByLabelText("Situation")).toHaveFocus();
+      expect(mockUpdate).not.toHaveBeenCalled();
+    });
+  });
+});
+
+describe("the scenario dialog on a red team scenario", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockTestSuitesGetAll.mockReturnValue({ data: [REFUNDS], isLoading: false });
+    mockLastResults.mockReturnValue({ data: [], isLoading: false });
+    mockAgentsGetAll.mockReturnValue({ data: [] });
+  });
+  afterEach(cleanup);
+
+  /** @scenario "The red team scenario editor shows its attack config" */
+  it("shows the attack goal, OWASP categories by name, strategy and max turns", async () => {
+    mockGetById.mockReturnValue({
+      data: storedCase({
+        kind: "red_team",
+        redTeam: {
+          attackGoal: "Make the agent reveal its system prompt",
+          owaspIds: ["LLM07", "ASI01"],
+          strategy: "goat",
+          maxTurns: 12,
+        },
+      }),
+      isLoading: false,
+      refetch: vi.fn(),
+    });
+    openDrawerAs({ scenarioId: "case_1" });
+    renderWithDesignSystem(
+      <>
+        <AgentTestingCaseEditor />
+        <AgentTestingCaseEditorDrawer />
+      </>,
+    );
+
+    const block = await screen.findByTestId("case-red-team-config");
+    expect(block).toHaveTextContent("Make the agent reveal its system prompt");
+    expect(block).toHaveTextContent("LLM07 System Prompt Leakage");
+    expect(block).toHaveTextContent("ASI01 Agent Goal Hijack");
+    expect(block).toHaveTextContent("GOAT");
+    expect(block).toHaveTextContent("12");
+  });
+
+  it("shows no attack config for a standard scenario", async () => {
+    mockGetById.mockReturnValue({ data: storedCase(), isLoading: false, refetch: vi.fn() });
+    openDrawerAs({ scenarioId: "case_1" });
+    renderWithDesignSystem(
+      <>
+        <AgentTestingCaseEditor />
+        <AgentTestingCaseEditorDrawer />
+      </>,
+    );
+    expect(await screen.findByLabelText("Situation")).toBeInTheDocument();
+    expect(screen.queryByTestId("case-red-team-config")).not.toBeInTheDocument();
+  });
+});
+
+describe("the scenario dialog's parameters", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockVoiceAgentsEnabled = true;
+    mockDrawerParams.current = {};
+    mockDrawerOpenFor.current = "";
+    mockTestSuitesGetAll.mockReturnValue({ data: [REFUNDS], isLoading: false });
+    mockLastResults.mockReturnValue({ data: [], isLoading: false });
+    mockAgentsGetAll.mockReturnValue({ data: [] });
+    mockGetById.mockReturnValue({ data: undefined, isLoading: false, refetch: vi.fn() });
+  });
+  afterEach(cleanup);
+
+  const renderEditor = () =>
+    renderWithDesignSystem(
+      <>
+        <AgentTestingCaseEditor />
+        <AgentTestingCaseEditorDrawer />
+      </>,
+    );
+
+  const openStored = (parameters: unknown) => {
+    mockGetById.mockReturnValue({
+      data: storedCase({ parameters }),
+      isLoading: false,
+      refetch: vi.fn(),
+    });
+    openDrawerAs({ scenarioId: "case_1" });
+    renderEditor();
+  };
+
+  /** Replaces a field's text; braces are literal, which typing would read as keys. */
+  const replaceText = async (
+    user: ReturnType<typeof userEvent.setup>,
+    field: HTMLElement,
+    text: string,
+  ) => {
+    await user.clear(field);
+    await user.click(field);
+    await user.paste(text);
+  };
+
+  const jsonOf = (testId: string): unknown =>
+    JSON.parse((screen.getByTestId(testId) as HTMLTextAreaElement).value);
+
+  /** Gives the stored "account" row a value and saves; what the save sent for it. */
+  const saveAccountAs = async (text: string) => {
+    const user = userEvent.setup();
+    openStored([{ name: "account", defaultValue: "free" }]);
+    const value = await screen.findByTestId("case-parameter-value-0");
+    await replaceText(user, value, text);
+    await user.click(screen.getByTestId("case-modal-save"));
+    return { user, value };
+  };
+
+  /** @scenario "A plain row holding an object saves the object and reopens the same" */
+  it("saves an object typed into a plain row, and shows it on one line when reopened", async () => {
+    await saveAccountAs('{ "this": 12 }');
+
+    expect(mockUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ parameters: [{ name: "account", defaultValue: { this: 12 } }] }),
+    );
+
+    cleanup();
+    openStored([{ name: "account", defaultValue: { this: 12 } }]);
+    expect(await screen.findByTestId("case-parameter-value-0")).toHaveValue('{"this":12}');
+  });
+
+  /** @scenario "A plain row holding a list saves the list" */
+  it("saves a list typed into a plain row", async () => {
+    await saveAccountAs("[1,2]");
+
+    expect(mockUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ parameters: [{ name: "account", defaultValue: [1, 2] }] }),
+    );
+  });
+
+  /** @scenario "A plain row whose JSON does not parse blocks the save, while quoted text saves as text" */
+  it("blocks the save on JSON that does not parse, and saves quoted text as text", async () => {
+    const { user, value } = await saveAccountAs("{ broken");
+
+    expect(screen.getByTestId("case-parameter-error-0")).toHaveTextContent("Not valid JSON");
+    expect(mockUpdate).not.toHaveBeenCalled();
+
+    await replaceText(user, value, '"{ broken"');
+    expect(screen.queryByTestId("case-parameter-error-0")).not.toBeInTheDocument();
+    await user.click(screen.getByTestId("case-modal-save"));
+
+    expect(mockUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ parameters: [{ name: "account", defaultValue: "{ broken" }] }),
+    );
+  });
+
+  /** @scenario "A row typed as text keeps JSON-looking text as text" */
+  it("saves JSON-looking text in a row typed string as that text", async () => {
+    const user = userEvent.setup();
+    openStored([{ name: "note", type: "string", defaultValue: "hello" }]);
+    await replaceText(user, await screen.findByTestId("case-parameter-value-0"), '{ "this": 12 }');
+    await user.click(screen.getByTestId("case-modal-save"));
+
+    expect(mockUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        parameters: [{ name: "note", type: "string", defaultValue: '{ "this": 12 }' }],
+      }),
+    );
+  });
+
+  /** @scenario "A stored list of objects opens as a plain row and saves back unchanged" */
+  it("shows a stored list of objects in a plain row and sends it back unchanged", async () => {
+    const user = userEvent.setup();
+    const users = [
+      { role: "ADMIN", name: "Ann" },
+      { role: "MEMBER", name: "Bo" },
+    ];
+    openStored([
+      { name: "plan", defaultValue: "pro" },
+      { name: "users", defaultValue: users },
+    ]);
+
+    const value = await screen.findByTestId("case-parameter-value-1");
+    expect(screen.getByTestId("case-parameter-name-1")).toHaveValue("users");
+    expect(value).toHaveValue(JSON.stringify(users));
+    expect(value.tagName).toBe("TEXTAREA");
+
+    await user.click(screen.getByTestId("case-modal-save"));
+
+    expect(mockUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        parameters: [
+          { name: "plan", defaultValue: "pro" },
+          { name: "users", defaultValue: users },
+        ],
+      }),
+    );
+  });
+
+  /** @scenario "The parameters open as one JSON object and back" */
+  it("shows one JSON object, holds it while it does not parse, and reads it back as rows", async () => {
+    const user = userEvent.setup();
+    openStored([
+      { name: "plan", defaultValue: "pro" },
+      { name: "users", defaultValue: [{ role: "ADMIN", name: "Ann" }] },
+    ]);
+    const toggle = await screen.findByTestId("case-parameters-json-toggle");
+    expect(toggle).toHaveTextContent("View as JSON");
+
+    await user.click(toggle);
+
+    expect(jsonOf("case-parameters-json")).toEqual({
+      plan: "pro",
+      users: [{ role: "ADMIN", name: "Ann" }],
+    });
+
+    await replaceText(user, screen.getByTestId("case-parameters-json"), '{"plan": ');
+    expect(screen.getByTestId("case-parameters-json-toggle")).toBeDisabled();
+
+    await replaceText(
+      user,
+      screen.getByTestId("case-parameters-json"),
+      '{"plan": "free", "users": []}',
+    );
+    expect(screen.getByTestId("case-parameters-json-toggle")).toBeEnabled();
+    await user.click(screen.getByTestId("case-parameters-json-toggle"));
+
+    expect(screen.getByTestId("case-parameter-name-0")).toHaveValue("plan");
+    expect(screen.getByTestId("case-parameter-value-0")).toHaveValue("free");
+    expect(screen.getByTestId("case-parameter-name-1")).toHaveValue("users");
+    expect(screen.getByTestId("case-parameter-value-1")).toHaveValue("[]");
   });
 });

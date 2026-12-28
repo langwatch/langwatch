@@ -637,7 +637,7 @@ Feature: Connected agents
 
   @unit
   Scenario: An unsupported property type is downgraded to text with a note
-    Given a schema with an "object" property
+    Given a schema with a property typed as either "string" or "number"
     When the schema is normalized
     Then the property is a string
     And the notes say the type was downgraded

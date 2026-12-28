@@ -13,6 +13,8 @@ import { MainMenuSections } from "../main-menu.tsx";
 
 vi.mock("../../../behavior/navigation-api.ts", () => ({
   navigationApi: {
+    featureFlag: { isEnabledForEachOrganization: { useQuery: () => ({}) } },
+    workflow: { hasStandalone: { useQuery: () => ({ data: true }) } },
     annotation: { getPendingItemsCount: { useQuery: () => ({}) } },
   },
 }));

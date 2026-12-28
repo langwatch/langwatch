@@ -11,6 +11,7 @@ import {
   type WorkflowReference,
   type WorkflowVersion,
   type WorkflowWithVersion,
+  WorkflowVersionTakenError,
 } from "@langwatch/workflow-contract";
 
 import {
@@ -230,6 +231,7 @@ export class WorkflowMemoryRepository extends WorkflowRepository {
   }
 
   createVersion(input: PersistWorkflowVersionInput): Promise<WorkflowVersion> {
+    this.#assertVersionFree(input);
     const now = toDate(nowInstant());
     const version: WorkflowVersion = {
       id: input.id,
@@ -254,6 +256,7 @@ export class WorkflowMemoryRepository extends WorkflowRepository {
   ): Promise<WorkflowVersion> {
     const existing = this.store.versions.get(input.id);
     if (!existing) throw new Error(`No workflow version "${input.id}".`);
+    this.#assertVersionFree(input);
     const updated: WorkflowVersion = {
       ...existing,
       version: input.version,
@@ -267,6 +270,22 @@ export class WorkflowMemoryRepository extends WorkflowRepository {
     this.store.versions.set(updated.id, updated);
 
     return Promise.resolve(updated);
+  }
+
+  /** The unique (workflowId, version) key the Prisma table holds. */
+  #assertVersionFree(input: { id: string; workflowId: string; version: string }): void {
+    for (const held of this.store.versions.values()) {
+      if (
+        held.id !== input.id &&
+        held.workflowId === input.workflowId &&
+        held.version === input.version
+      ) {
+        throw new WorkflowVersionTakenError({
+          workflowId: input.workflowId,
+          version: input.version,
+        });
+      }
+    }
   }
 
   updateVersionDslIfUnchanged(input: {

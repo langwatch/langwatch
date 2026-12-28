@@ -19,6 +19,8 @@ vi.mock("../../../behavior/analytics-api.ts", () => ({
         }),
       },
     },
+    // No chart here groups by topic, so the topic names read stays idle.
+    topics: { getTopicCounts: { useQuery: () => ({ data: undefined }) } },
     useUtils: () => ({ analytics: {} }),
   },
 }));

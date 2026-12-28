@@ -12,7 +12,8 @@ import { type TokenIdentity } from "@langwatch/module";
 import { MonitorApi } from "@langwatch/monitor-contract";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
 import { ResourceScope } from "@langwatch/process";
-import type { Encryption } from "@langwatch/process-stores";
+import type { Encryption, RateLimiter } from "@langwatch/process-stores";
+import { gatewayInternalSignatureHeaders } from "@langwatch/process/gateway-internal-signature";
 import { ScopedSecrets } from "@langwatch/secrets";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { redisDouble } from "@langwatch/test-harness/client-doubles/redis";
@@ -29,10 +30,6 @@ import type { GatewayGuardrailCheckRow } from "../../repositories/gateway-guardr
 import type { OpenAdmission } from "../../repositories/gateway-open-admissions.repository.ts";
 import { MemoryGatewayRepositories } from "../../repositories/memory/memory.gateway.repositories.ts";
 import { PrismaGatewayInternalStoreRepository } from "../../repositories/prisma/prisma.gateway-internal-store.repository.ts";
-import {
-  buildGatewayCanonicalString,
-  computeGatewaySignature,
-} from "../../rules/gateway-internal-identity.rules.ts";
 import { GatewayConfigMaterialiserService } from "../../services/gateway-config-materialisation.service.ts";
 import { signedGatewayRequest } from "../../transport/__tests__/support/gateway-internal-rest.harness.ts";
 import { gatewayInternalRest } from "../../transport/gateway-internal.rest.ts";
@@ -104,11 +101,14 @@ const PRIVATE_SERVER = "http://private-clickhouse.test";
 /** The gateway's pipelines build from the app alone; this argument is never read. */
 const unreadRepositories = MemoryGatewayRepositories.create();
 
-function openAdmission(gatewayRequestId: string): OpenAdmission {
+function openAdmission(
+  gatewayRequestId: string,
+  { organizationId = "org-a" }: { organizationId?: string } = {},
+): OpenAdmission {
   return {
     tenantId: `project-${gatewayRequestId}`,
     gatewayRequestId,
-    organizationId: "org-a",
+    organizationId,
     virtualKeyId: "vk-1",
     principalUserId: "user-1",
     endUserId: "",
@@ -120,6 +120,18 @@ function openAdmission(gatewayRequestId: string): OpenAdmission {
     model: "openai/gpt-5",
     providerKey: "prov-1",
   };
+}
+
+/** The rows ClickHouse keeps for the organizations a sweep's read names or leaves out. */
+function servedRows({ request, rows }: { request: QueryRequest; rows: OpenAdmission[] }) {
+  const { organizationIds = [], onlyListed = false } = (request.params ?? {}) as {
+    organizationIds?: string[];
+    onlyListed?: boolean;
+  };
+  return rows.filter(
+    ({ organizationId }) =>
+      organizationId === "" || organizationIds.includes(organizationId) === onlyListed,
+  );
 }
 
 /** Two organizations on one private server, answering per server as the router would. */
@@ -136,10 +148,22 @@ function routedClickHouse(answer: (request: QueryRequest) => Promise<OpenAdmissi
       // The id indexes' boot check finds no marker, so every read here takes today's path.
       if (isIdIndexReadinessStatement(request)) return { rows: [] };
       reads.push(request);
-      return { rows: await answer(request) };
+      return { rows: servedRows({ request, rows: await answer(request) }) };
     }),
   });
   return { clickhouse, reads };
+}
+
+/** What each server holds open once `org-a` and `org-b` moved off the shared one. */
+async function admissionsAfterMove(request: QueryRequest): Promise<OpenAdmission[]> {
+  if (request.organizationId !== void 0) {
+    return [openAdmission("req-moved", { organizationId: "org-b" })];
+  }
+  return [
+    openAdmission("req-left-behind"),
+    openAdmission("req-shared", { organizationId: "org-shared" }),
+    openAdmission("req-unattributed", { organizationId: "" }),
+  ];
 }
 
 /** Builds the worker's spend pipeline, connects its senders, and runs one settlement sweep. */
@@ -207,7 +231,13 @@ async function installGateway({
       config: { spendSettlementGraceMs: undefined },
       repositorySelection: {
         tier: "live",
-        members: { prisma, clickhouse, encryption: createApiFixture<Encryption>(), redis },
+        members: {
+          prisma,
+          clickhouse,
+          encryption: createApiFixture<Encryption>(),
+          redis,
+          rateLimiter: createApiFixture<RateLimiter>({}, "not asked: no Playground run"),
+        },
       },
       role: "api",
       secrets,
@@ -254,18 +284,15 @@ function installedApp(state: InstalledGateway): GatewayModule {
 }
 
 function signedHealthRequest(): Request {
-  const timestamp = String(Math.floor(Date.now() / 1000));
   const path = "/api/internal/gateway/health";
-  const signature = computeGatewaySignature(
-    INTERNAL_SECRET,
-    buildGatewayCanonicalString({ method: "GET", path, timestamp, body: "" }),
-  );
 
   return new Request(`http://api.test${path}`, {
-    headers: {
-      "X-LangWatch-Gateway-Signature": signature,
-      "X-LangWatch-Gateway-Timestamp": timestamp,
-    },
+    headers: gatewayInternalSignatureHeaders({
+      secret: INTERNAL_SECRET,
+      method: "GET",
+      path,
+      nowMs: Date.now(),
+    }),
   });
 }
 
@@ -477,12 +504,28 @@ describe("gateway app installation", () => {
     it("still settles the shared server's admission when a private server refuses", async () => {
       const { clickhouse } = routedClickHouse(async (request) => {
         if (request.organizationId !== void 0) throw new Error("private server unreachable");
-        return [openAdmission("req-shared")];
+        return [openAdmission("req-shared", { organizationId: "org-shared" })];
       });
 
       const settled = await sweepOnce(clickhouse);
 
       expect(settled).toEqual([expect.objectContaining({ gateway_request_id: "req-shared" })]);
+    });
+
+    /** @scenario "An admission left behind on the server an organization moved from is not settled" */
+    it("settles only what each organization's own server still holds open", async () => {
+      const { clickhouse } = routedClickHouse(admissionsAfterMove);
+
+      const settled = await sweepOnce(clickhouse);
+
+      expect(settled).toHaveLength(3);
+      expect(settled).toEqual(
+        expect.arrayContaining(
+          ["req-shared", "req-unattributed", "req-moved"].map((id) =>
+            expect.objectContaining({ gateway_request_id: id }),
+          ),
+        ),
+      );
     });
 
     /** @scenario "The worker's spend fold reads through the Redis fold cache under main's keyspace" */
@@ -551,6 +594,30 @@ describe("gateway app installation", () => {
         await resources.close();
       }
     });
+
+    /** @scenario "The erasure sweep deletes tombstones only past the late-report window" */
+    it("builds the erased voice session sweep as a process manager scheduled once an hour", async () => {
+      const { state, resources } = await installGateway();
+
+      try {
+        const app = state.provided;
+        if (!(app instanceof GatewayModule)) {
+          throw new Error("Gateway installation did not provide GatewayModule");
+        }
+        const maintenance = gatewayRealtimeSessionEventing.build({
+          repositories: unreadRepositories,
+          app,
+          processStore: createApiFixture<ProcessStore>(),
+          participation: "consume",
+        });
+
+        expect(
+          maintenance.processManagers.get("gatewayRealtimeSessionErasureSweep")?.config.schedule,
+        ).toEqual({ everyMs: 60 * 60 * 1000 });
+      } finally {
+        await resources.close();
+      }
+    });
   });
 
   // Each callback's collaborator is built in GatewayModule's own composition; an install that
@@ -597,7 +664,15 @@ describe("gateway app installation", () => {
       }));
       const { state, resources } = await installGateway({
         prisma: relationalWithGuardrails([
-          { id: "gr_1", name: "PII", evaluatorId: "eval_1", failureMode: "FAIL_CLOSED" },
+          {
+            id: "gr_1",
+            name: "PII",
+            evaluatorId: "eval_1",
+            evaluatorLabel: null,
+            variables: null,
+            usesMonitor: true,
+            failureMode: "FAIL_CLOSED",
+          },
         ]),
         peers: new Map<TokenIdentity, unknown>([
           [EvaluationApi, createApiFixture<EvaluationApi>({ checkGuardrail })],

@@ -27,6 +27,20 @@ Feature: The web-state lint rules
       When the query-data-in-state rule runs over it
       Then it reports the copy
 
+  Rule: `langwatch/table-data-is-stable` refuses table data built anew on every render
+
+    @unit
+    Scenario: Table data built in render is reported
+      Given a component that gives useReactTable an array it builds by a call or a literal in render
+      When the table-data-is-stable rule runs over it
+      Then it reports the data
+
+    @unit
+    Scenario: Table data that keeps its identity is left alone
+      Given a component that gives useReactTable a prop, a hook's value or a module constant
+      When the table-data-is-stable rule runs over it
+      Then it reports nothing
+
   Rule: `langwatch/browser-store-containment` keeps each zustand store under behavior/ and private to its module
 
     @unit

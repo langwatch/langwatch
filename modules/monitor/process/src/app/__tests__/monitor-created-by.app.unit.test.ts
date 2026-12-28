@@ -3,7 +3,8 @@
  *
  * Who created and last changed a monitor, and the evaluator label a monitor runs.
  */
-import { evaluatorSchema } from "@langwatch/evaluator-contract";
+import { evaluatorSchema, type EvaluatorApi } from "@langwatch/evaluator-contract";
+import { evaluatorOverMemory } from "@langwatch/evaluator-process/testing";
 import type { MonitorWithEvaluator } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { UserApi } from "@langwatch/user-contract";
@@ -25,7 +26,7 @@ const evaluator = evaluatorSchema.parse({
   name: "Toxicity",
   slug: "toxicity",
   type: "evaluator",
-  config: { evaluatorType: "langevals/toxicity", settings: { threshold: 3 } },
+  config: { evaluatorType: "langevals/llm_boolean", settings: { threshold: 3 } },
   workflowId: null,
   copiedFromEvaluatorId: null,
   archivedAt: null,
@@ -39,7 +40,7 @@ function monitorRow(overrides: Partial<MonitorWithEvaluator> = {}): MonitorWithE
     projectId,
     experimentId: null,
     evaluatorId: "evaluator-1",
-    checkType: "langevals/toxicity",
+    checkType: "langevals/llm_boolean",
     name: "Toxicity monitor",
     slug: "toxicity-monitor-1",
     executionMode: "ON_MESSAGE",
@@ -79,7 +80,7 @@ function harness(seed: MonitorWithEvaluator[] = []) {
 const createInput = {
   projectId,
   name: "Toxicity monitor",
-  checkType: "langevals/toxicity",
+  checkType: "langevals/llm_boolean",
   preconditions: [],
   parameters: {},
   sample: 1,
@@ -131,11 +132,42 @@ describe("a monitor pinned to an evaluator label", () => {
       monitorRow({ id: "monitor-2", slug: "toxicity-monitor-2" }),
     ]);
     evaluators.labelled["evaluator-1"] = {
-      production: { evaluatorType: "langevals/toxicity", settings: { threshold: 1 } },
+      production: { evaluatorType: "langevals/llm_boolean", settings: { threshold: 1 } },
     };
 
     expect(thresholdOf(await app.getById({ id: "monitor-1", projectId }))).toBe(1);
     expect(thresholdOf(await app.getById({ id: "monitor-2", projectId }))).toBe(3);
+  });
+
+  /** @scenario "A run with no label records the latest evaluator version" */
+  it("reads an unlabelled monitor's evaluator at its latest version number", async () => {
+    const evaluators = evaluatorOverMemory();
+    const caller = { type: "user", id: "user_ada" } as const;
+    await evaluators.create({
+      id: evaluator.id,
+      projectId,
+      name: evaluator.name,
+      type: "evaluator",
+      config: { evaluatorType: "langevals/llm_boolean", settings: { threshold: 3 } },
+      caller,
+    });
+    await evaluators.update({
+      id: evaluator.id,
+      projectId,
+      data: { config: { evaluatorType: "langevals/llm_boolean", settings: { threshold: 5 } } },
+      caller,
+    });
+    const app = createMonitorTestApp({
+      repositories: createMonitorTestRepositories(
+        MemoryMonitorRepository.create({ seed: [monitorRow()] }),
+      ),
+      evaluatorApi: evaluators,
+      users,
+    });
+
+    const read = await app.getById({ id: "monitor-1", projectId });
+    expect(read.evaluator?.version).toBe(2);
+    expect(thresholdOf(read)).toBe(5);
   });
 
   /** @scenario "A monitor pinned to a label that was removed keeps running latest" */
@@ -146,23 +178,99 @@ describe("a monitor pinned to an evaluator label", () => {
   });
 
   /** @scenario "A guardrail pinned to a label runs that evaluator version" */
-  it("lists a labelled guardrail with the labelled settings, and an unlabelled one as stored", async () => {
-    const guardrail = { executionMode: "AS_GUARDRAIL" as const, parameters: { threshold: 5 } };
-    const { app, evaluators } = harness([
+  it("lists each guardrail at its label, else the latest version, and a gone evaluator as stored", async () => {
+    const { app } = await guardrailHarness([
       monitorRow({ ...guardrail, evaluatorLabel: "production" }),
       monitorRow({ ...guardrail, id: "monitor-2", slug: "toxicity-monitor-2" }),
+      monitorRow({ ...guardrail, id: "monitor-3", slug: "gone-3", evaluatorId: "evaluator-gone" }),
     ]);
-    evaluators.labelled["evaluator-1"] = {
-      production: { evaluatorType: "langevals/toxicity", settings: { threshold: 1 } },
-    };
 
     const listed = await app.listEnabledGuardrailMonitors({
       projectId,
-      evaluatorIds: ["evaluator-1"],
+      evaluatorIds: ["evaluator-1", "evaluator-gone"],
     });
     expect(listed).toEqual([
-      expect.objectContaining({ id: "monitor-1", parameters: { threshold: 1 } }),
-      expect.objectContaining({ id: "monitor-2", parameters: { threshold: 5 } }),
+      expect.objectContaining({
+        id: "monitor-1",
+        checkType: "langevals/llm_boolean",
+        parameters: { threshold: 3 },
+        evaluatorVersion: 1,
+      }),
+      expect.objectContaining({
+        id: "monitor-2",
+        checkType: "langevals/exact_match",
+        parameters: { case_sensitive: true },
+        evaluatorVersion: 2,
+      }),
+      expect.objectContaining({
+        id: "monitor-3",
+        checkType: "langevals/llm_boolean",
+        parameters: { threshold: 9 },
+      }),
     ]);
+    expect(listed[2]?.evaluatorVersion ?? null).toBeNull();
+  });
+
+  /** @scenario "Listing guardrail monitors reads each evaluator once" */
+  it("reads a shared evaluator once for every guardrail on it", async () => {
+    const { app, reads } = await guardrailHarness([
+      monitorRow({ ...guardrail, evaluatorLabel: "production" }),
+      monitorRow({ ...guardrail, id: "monitor-2", slug: "toxicity-monitor-2" }),
+      monitorRow({ ...guardrail, id: "monitor-3", slug: "toxicity-monitor-3" }),
+    ]);
+
+    await app.listEnabledGuardrailMonitors({ projectId, evaluatorIds: ["evaluator-1"] });
+
+    expect(reads).toEqual(["evaluator-1"]);
   });
 });
+
+const guardrail = { executionMode: "AS_GUARDRAIL" as const, parameters: { threshold: 9 } };
+
+/** Version 1 runs toxicity, version 2 exact match; production points at version 1. */
+async function guardrailHarness(seed: MonitorWithEvaluator[]) {
+  const evaluators = evaluatorOverMemory();
+  const caller = { type: "user", id: "user_ada" } as const;
+  await evaluators.create({
+    id: evaluator.id,
+    projectId,
+    name: evaluator.name,
+    type: "evaluator",
+    config: { evaluatorType: "langevals/llm_boolean", settings: { threshold: 3 } },
+    caller,
+  });
+  await evaluators.update({
+    id: evaluator.id,
+    projectId,
+    data: {
+      config: { evaluatorType: "langevals/exact_match", settings: { case_sensitive: true } },
+    },
+    caller,
+  });
+  await evaluators.assignLabel({
+    projectId,
+    evaluatorId: evaluator.id,
+    label: "production",
+    version: 1,
+    caller,
+  });
+  const reads: string[] = [];
+  const counted = new Proxy(evaluators, {
+    get(target, property, receiver) {
+      if (property !== "findById") {
+        const value: unknown = Reflect.get(target, property, receiver);
+        return typeof value === "function" ? value.bind(target) : value;
+      }
+      return (input: Parameters<EvaluatorApi["findById"]>[0]) => {
+        reads.push(input.id);
+        return target.findById(input);
+      };
+    },
+  });
+  const app = createMonitorTestApp({
+    repositories: createMonitorTestRepositories(MemoryMonitorRepository.create({ seed })),
+    evaluatorApi: counted,
+    users,
+  });
+  return { app, reads };
+}

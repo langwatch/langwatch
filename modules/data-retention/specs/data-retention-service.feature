@@ -58,18 +58,19 @@ Feature: Data Retention service boundary
     Then the save is refused as a missing project
 
   @unit
-  Scenario: A retention length the plan does not offer is refused by name
-    Given a plan that sells a fixed set of retention lengths
-    When the reader saves a length that is not one of them
-    Then the save is refused
-    And the reader is told to choose one of the offered lengths
+  Scenario: Any paid plan may save any whole-week length from one week up
+    Given an organization on any paid plan
+    When the reader saves a retention of 7 days, or a custom whole number of weeks within the plan's maximum
+    Then the plan does not refuse the length
 
   @unit
-  Scenario: A retention length under the plan's floor is told the floor
-    Given a plan with a shortest sellable retention length
-    When the reader saves a shorter one
-    Then the save is refused
-    And the reader is told the shortest length the plan allows
+  Scenario: A paid cloud plan below Enterprise keeps data for at most one year
+    Given an organization on a paid cloud plan that is not Enterprise
+    When the reader saves a retention of 1 year
+    Then the plan does not refuse the length
+    When the reader saves a retention longer than 1 year
+    Then the save is refused with the code "data_retention_length_above_plan_maximum"
+    And an Enterprise plan or a self-hosted deployment is not capped at 1 year
 
   @unit
   Scenario: A request to keep data forever is refused by name
@@ -117,6 +118,27 @@ Feature: Data Retention service boundary
     When the Data Retention service triggers a retroactive update
     Then it routes the mutation through that project's ClickHouse tenant
     And it updates every table belonging to the requested category
+
+  # Stored Objects follows this fact to re-time trace media (stored-object ADR-002).
+  @unit
+  Scenario: Applying retention to existing data records a fact other modules can follow
+    Given a project has a new resolved retention value for a category
+    When the retroactive update is triggered for that category
+    Then a "retention_applied_to_existing_data" fact names the project, the category and the applied days
+    And no fact is recorded when the update is refused
+
+  @unit
+  Scenario: Raising or applying stored retention records the same fact
+    Given a project's stored rows are raised or rewritten to its resolved retention
+    When the rewrite lands
+    Then a "retention_applied_to_existing_data" fact names the project, the category and the resolved days
+    And a raise marks the fact as a raise, so followers never shorten what the rows still keep
+
+  @unit
+  Scenario: Two retention facts in the same millisecond are both recorded
+    Given a project's traces retention is applied twice within one millisecond with different days
+    When both facts are recorded
+    Then each fact has its own idempotency key, and a redelivered fact keeps its key
 
   @unit
   Scenario: The memory and Postgres data retention repositories answer alike

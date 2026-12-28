@@ -10,7 +10,7 @@ import {
   candidatePointCount,
   classifyMetricKind,
 } from "../rules/metric-kinds.rules.ts";
-import { buildPoint } from "../rules/metric-point.rules.ts";
+import { buildPoint, metricRedactionRecordKey } from "../rules/metric-point.rules.ts";
 import { isRecord, type UnknownRecord } from "../rules/metric-serialization.rules.ts";
 import { MetricRedactionService, type MetricRedaction } from "./metric-redaction.service.ts";
 import type { MetricPreparation, MetricPreparationInput } from "./metric.service.ts";
@@ -109,6 +109,7 @@ async function prepareMetric({
         exemplarAttributes: point.exemplars,
         piiRedactionLevel: args.piiRedactionLevel,
         tenantId: args.tenantId,
+        recordKey: metricRedactionRecordKey({ metricName: label, point }),
       });
       accepted.push(
         buildPoint({
@@ -131,25 +132,30 @@ async function prepareMetric({
   }
 }
 
+/** The request's well-formed resources, copied so the caller's own request stays as it was. */
+function copyResourceMetrics(resourceMetrics: readonly unknown[]): UnknownRecord[] {
+  return resourceMetrics.flatMap((raw) => {
+    const parsed = unknownRecordSchema.safeParse(raw);
+
+    return isRecord(raw) && parsed.success ? [structuredClone(parsed.data)] : [];
+  });
+}
+
 async function prepareResourceMetric({
-  resourceMetricRaw,
+  resourceMetric,
   args,
   redaction,
   acceptedAt,
   accepted,
   rejections,
 }: {
-  resourceMetricRaw: unknown;
+  resourceMetric: UnknownRecord;
   args: PrepareMetricDataPointsArgs;
   redaction: MetricRedactionService;
   acceptedAt: number;
   accepted: MetricDataPointPreparation["accepted"];
   rejections: RejectionLog;
 }): Promise<void> {
-  if (!isRecord(resourceMetricRaw)) return;
-  const resourceMetricParsed = unknownRecordSchema.safeParse(resourceMetricRaw);
-  if (!resourceMetricParsed.success) return;
-  const resourceMetric = structuredClone(resourceMetricParsed.data);
   const scopeMetrics = containerArray({
     value: resourceMetric.scopeMetrics,
     label: "scopeMetrics",
@@ -220,9 +226,9 @@ interface PrepareMetricDataPointsArgs {
 }
 
 /**
- * Canonicalizes an OTLP metric request into immutable data points. Nothing here
- * throws for bad input: every malformed container or point becomes a counted
- * rejection so the caller can answer with OTLP partial success.
+ * Canonicalizes an OTLP metric request into immutable data points. It throws only when the
+ * project's drop rules cannot be read, never for bad input: every malformed container or
+ * point becomes a counted rejection, so the caller can answer with OTLP partial success.
  */
 async function prepareMetricDataPoints(
   args: PrepareMetricDataPointsArgs,
@@ -234,14 +240,17 @@ async function prepareMetricDataPoints(
   const acceptedAt = args.acceptedAt ?? nowInstant().epochMilliseconds;
 
   const request = exportMetricsRequestSchema.safeParse(args.request);
-  const resourceMetrics = containerArray({
-    value: request.success ? request.data.resourceMetrics : undefined,
-    label: "resourceMetrics",
-    rejections,
-  });
-  for (const resourceMetricRaw of resourceMetrics) {
+  const resourceMetrics = copyResourceMetrics(
+    containerArray({
+      value: request.success ? request.data.resourceMetrics : undefined,
+      label: "resourceMetrics",
+      rejections,
+    }),
+  );
+  await redaction.dropContent({ resourceMetrics, projectId: args.tenantId });
+  for (const resourceMetric of resourceMetrics) {
     await prepareResourceMetric({
-      resourceMetricRaw,
+      resourceMetric,
       args,
       redaction,
       acceptedAt,

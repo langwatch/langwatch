@@ -8,14 +8,17 @@
 import { HandledError } from "@langwatch/handled-error";
 import {
   DECISION_MODELS,
+  isOfferedDecisionModel,
   findDecisionModel,
   INSTANT_EVAL_DECISION_FEATURE_KEY,
   isDecisionModelId,
   isOwnDecisionModelId,
+  picksLangWatchJudgeModel,
   LANGWATCH_DECISION_MODEL_ID,
   ModelDefaultValidationError,
   ModelProviderInvalidError,
   type BuiltInModel,
+  type DecisionModelChoice,
   type DecisionModelEntry,
   type DecisionModelResolution,
   type ModelDefaultScope,
@@ -25,6 +28,7 @@ import { nowInstant, type Instant } from "@langwatch/time";
 
 import {
   decisionModelResolutionOf,
+  isDecisionModelOnlyForAPick,
   ownDecisionPicksToCheck,
   picksOwnDecisionModel,
 } from "../rules/decision-model.rules.ts";
@@ -49,6 +53,8 @@ type DecisionModelOptions = Readonly<{
   /** The row a Default models scope runs on, from that scope up only. */
   findProviderForScope: RowLookup;
   isOwnModelAllowed: OwnDecisionModelGate;
+  /** The judge preview flag for the organization. */
+  isJudgePreviewAllowed: OwnDecisionModelGate;
   now?: () => Instant;
 }>;
 
@@ -105,16 +111,20 @@ export class ModelProviderDecisionModelService {
   }
 
   /** The decision models this project may be offered: the hosted one, then any that would run. */
-  async listPickable({ projectId }: { projectId: string }): Promise<readonly BuiltInModel[]> {
+  async listPickable({
+    projectId,
+  }: {
+    projectId: string;
+  }): Promise<readonly DecisionModelChoice[]> {
     const hosted = findDecisionModel(LANGWATCH_DECISION_MODEL_ID);
-    const pickable: BuiltInModel[] = hosted ? [choiceOf(hosted)] : [];
+    const pickable: DecisionModelChoice[] = hosted ? [choiceOf(hosted)] : [];
 
     const { organizationId } = await this.options.scopes.getProjectContext(projectId);
     if (!(await this.options.isOwnModelAllowed({ organizationId }))) return pickable;
 
     const rows = new Map<string, ModelProvider | undefined>();
     for (const entry of DECISION_MODELS) {
-      if (!isOwnDecisionModelId(entry.id)) continue;
+      if (!isOwnDecisionModelId(entry.id) || !isOfferedDecisionModel(entry)) continue;
       if (!rows.has(entry.provider)) {
         const row = await this.options.findProviderForProject({
           projectId,
@@ -122,11 +132,11 @@ export class ModelProviderDecisionModelService {
         });
         rows.set(entry.provider, row ?? undefined);
       }
-      const resolution = decisionModelResolutionOf({
-        model: entry.id,
-        row: rows.get(entry.provider),
-      });
-      if (resolution.kind === "own") pickable.push(choiceOf(entry));
+      const row = rows.get(entry.provider);
+      const { id: model } = entry;
+      if (!row || decisionModelResolutionOf({ model, row }).kind !== "own") continue;
+      const onlyIfPicked = isDecisionModelOnlyForAPick({ model, row });
+      pickable.push({ ...choiceOf(entry), ...(onlyIfPicked ? { onlyIfPicked } : {}) });
     }
     return pickable;
   }
@@ -180,7 +190,7 @@ export class ModelProviderDecisionModelService {
 
     const rowFor = this.rowLookup();
     for (const entry of DECISION_MODELS) {
-      if (!isOwnDecisionModelId(entry.id)) continue;
+      if (!isOwnDecisionModelId(entry.id) || !isOfferedDecisionModel(entry)) continue;
       if (await this.runsFromEvery({ model: entry.id, scopes, rowFor })) {
         pickable.push(choiceOf(entry));
       }
@@ -205,13 +215,15 @@ export class ModelProviderDecisionModelService {
     scopes: readonly ModelDefaultScope[];
     storedScopes?: readonly ModelDefaultScope[];
   }): Promise<void> {
+    await this.assertMayStoreJudgePreview({ organizationId, config, stored });
     const picks = ownDecisionPicksToCheck({ config, stored, scopes, storedScopes });
     if (picks.length === 0) return;
 
     const isOwnModelAllowed = await this.options.isOwnModelAllowed({ organizationId });
     if (!isOwnModelAllowed && picksOwnDecisionModel({ config, stored: stored ?? {} })) {
       throw new ModelDefaultValidationError(
-        "Running Instant Evals on your own decision model is not enabled for this organization. Keep LangWatch Instant Preview, or ask LangWatch to enable it.",
+        "Running Instant Evals on your own decision model is not enabled for this organization. " +
+          "Keep LangWatch Instant (preview), or ask LangWatch to enable it.",
       );
     }
     if (!isOwnModelAllowed) return;
@@ -222,9 +234,27 @@ export class ModelProviderDecisionModelService {
       const label = findDecisionModel(pick.model)?.label ?? pick.model;
       throw new ModelDefaultValidationError(
         `${label} can't run for every scope of this config: at least one has no enabled key ` +
-          "for it. Add the key at that scope or above, or keep LangWatch Instant Preview.",
+          "for it. Add the key at that scope or above, or keep LangWatch Instant (preview).",
       );
     }
+  }
+
+  /** A new pick of LangWatch Judge (preview) needs its flag; a value kept as it was is let be. */
+  private async assertMayStoreJudgePreview({
+    organizationId,
+    config,
+    stored,
+  }: {
+    organizationId: string;
+    config: Readonly<Record<string, string>>;
+    stored?: Readonly<Record<string, string>> | undefined;
+  }): Promise<void> {
+    if (!picksLangWatchJudgeModel({ config, stored: stored ?? {} })) return;
+    if (await this.options.isJudgePreviewAllowed({ organizationId })) return;
+    throw new ModelDefaultValidationError(
+      "LangWatch Judge (preview) is not available for this organization yet. " +
+        "Pick another judge model.",
+    );
   }
 
   private async runsFromEvery({

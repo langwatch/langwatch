@@ -37,6 +37,9 @@ import { TraceCanonicalisationService } from "../../../derivation/services/trace
 import { TraceIngestionService } from "../trace-ingestion.service.ts";
 import { type RecordSpanOutcome, TraceIngressCommand } from "../trace-span-collection.service.ts";
 
+/** No trace of these tenants was erased. */
+const NO_ERASURES = { erasedTraceIds: async () => new Set<string>() };
+
 const redisUrl = process.env.LANGWATCH_TEST_REDIS_URL;
 const TENANT_ID = "claude-otel-test-project";
 
@@ -165,6 +168,7 @@ describe.skipIf(!redisUrl)("Claude SDK and Claude API usage, counted once per re
       codingAgentSpanFilterEnabled: false,
       dedup: RedisTraceSpanDedupRepository.create({ connection: redis }),
       commands,
+      erasures: NO_ERASURES,
     });
     const send = async (traceId: string, spans: ClaudeFixtureSpan[]) => {
       const parsed = parseOtlpTraces(otlpJsonBody({ traceId, spans }), "application/json");

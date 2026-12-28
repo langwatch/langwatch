@@ -71,7 +71,7 @@ Feature: Brokered realtime voice sessions on the AI Gateway
       And no provider is called
 
     @unit
-    Scenario: The client-secret route is served only by an OpenAI credential
+    Scenario: The client-secret route is served only by an OpenAI or Azure OpenAI credential
       Given a virtual key whose only credential is ElevenLabs
       When the client POSTs /v1/realtime/client_secrets
       Then the response is 400 model_provider_not_bound naming the openai slot
@@ -121,8 +121,8 @@ Feature: Brokered realtime voice sessions on the AI Gateway
     Scenario: A session with no report is left for the settlement sweeper
       Given a session was minted and no report ever arrived
       Then the mint emitted no confirmation of its own
-      # The spend record stays admitted. A hosted-agent session settles as
-      # cost unknown at the grace; a metered kind settles at its estimate.
+      # The spend record stays admitted and settles as cost unknown at the
+      # grace. Nothing is charged for usage nothing reported.
 
     @integration
     Scenario: A report arriving after the session closed still confirms it
@@ -173,6 +173,51 @@ Feature: Brokered realtime voice sessions on the AI Gateway
       Then the audio counts are reported disjoint from the text counts
       # Audio tokens price around eight times text tokens, so charging both the
       # total and the audio on top bills the audio portion twice.
+
+  # ============================================================
+  # ADR-217 §10: an erased trace's sessions become tombstones. Billing is never reduced, and
+  # the end user's id lives only until the session settles.
+  Rule: A session whose trace was erased keeps only what billing and report matching need
+
+    @integration
+    Scenario: A session whose trace was erased before it settled still bills
+      Given an open session whose trace was erased forever
+      Then the session keeps its ids and usage but no longer names the trace
+      When the vendor's post-call report arrives
+      Then the spend is confirmed against the project and no span is written
+
+    @integration
+    Scenario: A late report for an expired session whose trace was erased still bills
+      Given a session the expiry sweep closed, whose trace was then erased forever
+      When the vendor's report arrives afterwards
+      Then the spend is confirmed against the project and no span is written
+
+    @integration
+    Scenario: A resent webhook for an erased closed session changes nothing
+      Given a closed session whose trace was erased forever
+      And another session open on the same credential
+      When the vendor resends its post-call report
+      Then it matches the erased session's tombstone, closes nothing and writes no span
+      And the other session stays open
+
+    @integration
+    Scenario: An erased session drops its end user once it settles
+      Given an open session with an end user, whose trace was erased forever
+      Then it keeps the end user while it may still debit the end user's budget
+      When it settles
+      Then it no longer names the end user
+
+    @integration
+    Scenario: The erasure sweep deletes tombstones only past the late-report window
+      Given tombstones closed before and within the 30-day late-report window
+      When the erasure sweep runs
+      Then it deletes the ones past the window and keeps the others
+
+    @integration
+    Scenario: The erasure sweep deletes a tombstone that never settled
+      Given a tombstone still open 30 days after it was minted
+      When the erasure sweep runs
+      Then it deletes it, end user included
 
   # ============================================================
   Rule: A call's usage reaches the key's budgets while it runs
@@ -232,11 +277,32 @@ Feature: Brokered realtime voice sessions on the AI Gateway
       And its own spend record is confirmed, not left to settle as cost unknown
 
     @integration
-    Scenario: An unreported realtime session settles at the estimate
+    Scenario: An unreported realtime session closes with its cost unknown
       Given a client-metered realtime session past the open window that never reported
       When the reconciler runs
-      Then an estimate is confirmed as the session's one report and debited to its budgets
+      Then nothing is confirmed for it and no budget is debited
       And the session is CLOSED for the reason that no usage report arrived
+
+    @integration
+    Scenario: A late report replaces the unknown cost of a session
+      Given a client-metered session that closed with no usage report
+      When the client reports its usage afterwards
+      Then the report is confirmed and debited to every budget on the key's chain
+      And the session's own spend record is confirmed, not left as cost unknown
+
+    # A client that connects straight to the provider can stop reporting, and
+    # the gateway cannot measure what it cannot see. A blocking budget cannot
+    # stop such a session, so the mint says how many of them there are.
+
+    @unit
+    Scenario: A mint warns of the sessions a blocking budget has no usage for
+      Given a key with a blocking budget and 30 sessions with no usage report in its period
+      When the client mints another session
+      Then the session is minted
+      And the response body carries a warning with the count beside the session id
+      And the warning names the usage route to report to
+      And the response carries an X-LangWatch-Usage-Warning header
+      And the mint's trace span carries the same count
 
     @integration
     Scenario: A single report with no report key closes the session as it always did
@@ -450,7 +516,7 @@ Feature: Brokered realtime voice sessions on the AI Gateway
 
     # POST /v1/single-use-token/{token_type} mirrors the vendor's path. The
     # token opens a socket client to vendor, so the session is metered by what
-    # the client reports and estimated when it reports nothing.
+    # the client reports, and its cost is unknown when it reports nothing.
 
     @unit
     Scenario: An ElevenLabs single-use token is minted for each socket type
@@ -524,8 +590,8 @@ Feature: Brokered realtime voice sessions on the AI Gateway
       When the client mints a session that declares an input transcription model
       Then the booking carries kind realtime, client metering and the transcription model as a catalog id
       And the credential expiry the vendor answered is recorded after the mint
-      # The expiry only sizes the estimate for a session that never reports,
-      # so a failure to record it does not refuse the mint.
+      # The expiry only documents the session, so a failure to record it
+      # does not refuse the mint.
 
     @unit
     Scenario: A mint books the end user its request named
@@ -602,12 +668,11 @@ Feature: Brokered realtime voice sessions on the AI Gateway
       And the control plane is not called
 
     @unit
-    Scenario: Cached audio tokens stay billed as audio
+    Scenario: Cached audio tokens are billed at the cached audio rate
       When a response.done usage carries input_token_details.cached_tokens_details
-      Then only the cached text tokens are reported as cache-read
-      And the cached audio tokens stay inside the input audio count
-      # The spend vocabulary has no cached-audio quantity, so cached audio
-      # bills at the full audio rate (langwatch/langwatch#7048).
+      Then the cached text and the cached audio tokens are both reported as cache-read
+      And the cached audio is also named on its own, because some models read it at its own rate
+      And neither is counted again in the input text or input audio tokens
 
   # ============================================================
   Rule: A brokered call is set up by the gateway, with the provider key
@@ -800,6 +865,12 @@ Feature: Brokered realtime voice sessions on the AI Gateway
       And a final report closes the session
 
     @unit
+    Scenario: A hangup the vendor fails is tried again
+      When the vendor answers a hangup with an error
+      Then the supervisor calls the hangup route up to three times
+      And the session is closed whether or not the last one is accepted
+
+    @unit
     Scenario: A call the gateway's own budget check blocks is ended
       When the gateway's periodic budget check blocks the key
       Then the call is hung up with reason budget_exceeded
@@ -923,11 +994,9 @@ Feature: Brokered realtime voice sessions on the AI Gateway
 
     @unit
     Scenario: A key with no credential for the socket's vendor is refused
-      Given a key whose only credential is Azure OpenAI
+      Given a key whose only credential is Google Gemini
       When the client upgrades on a Realtime or ElevenLabs socket route
       Then the request answers HTTP 400 and the provider is not dialed
-      # The Realtime socket is served by an OpenAI credential only: no Azure
-      # realtime deployment URL exists in the gateway to dial.
 
     @unit
     Scenario: A budget that is already spent refuses the upgrade
@@ -981,6 +1050,19 @@ Feature: Brokered realtime voice sessions on the AI Gateway
       And the socket closes with code 1008 and a final report is sent
 
     @unit
+    Scenario: A response already on its way reaches the client before the budget error frame
+      Given the relay has a response from the provider that the client has not got yet
+      When the receipt of an earlier response says a budget is exceeded
+      Then the client gets that response, then the error frame, then the close
+      And it has two seconds to take them
+
+    @unit
+    Scenario: A client that stopped reading holds a budget close up for two seconds at most
+      Given the client of a relayed socket takes no more frames
+      When a usage receipt says a budget is exceeded
+      Then the gateway drops the client's connection after two seconds, without what it had not taken yet
+
+    @unit
     Scenario: A relayed socket closes when its key is revoked
       When the virtual key is revoked or disabled during the session
       Then the socket closes with code 1008 and reason key_revoked within the key refresh interval
@@ -994,6 +1076,220 @@ Feature: Brokered realtime voice sessions on the AI Gateway
     Scenario: A draining gateway closes relayed sockets with 1012
       Given a relayed socket is still open when the drain budget ends
       Then it keeps relaying until then, closes with code 1012 and its final report is sent
+
+  # ============================================================
+  Rule: A Google Live Interactions socket is relayed and billed by the second
+
+    # gemini-live-duplex-1 is priced per second of open session, silence
+    # included, plus the tokens it spends thinking. Google states running
+    # totals about every 15 seconds and when the interaction ends.
+
+    @unit
+    Scenario: A duplex socket is relayed to Google with the provider key
+      When a client opens /v1beta/interactions/live and sends interaction.create with a Gemini alias
+      Then Google's socket is opened with the provider key and the resolved model
+      And every later frame passes with its bytes unchanged
+      And the session is booked for the gemini vendor, priced per second
+
+    @unit
+    Scenario: A duplex client resumes an interaction on a new connection
+      Given a client that names the model in the URL
+      When its first frame is interaction.connect
+      Then the frame reaches Google unchanged and a new session is booked for that model
+
+    @unit
+    Scenario: A duplex first frame the gateway cannot book is refused
+      When the first frame opens nothing, names no model, or names a model the key does not allow
+      Or it names a Google live model that has no price per second
+      Then the client receives an error event in Google's shape and close 1008
+      And nothing is booked and Google is not dialed
+
+    @unit
+    Scenario: A Google Cloud key does not serve the duplex socket
+      Given a key whose Gemini credential names a Google Cloud project and region
+      When a client opens the duplex socket
+      Then the session is refused as model_provider_not_bound
+
+    @unit
+    Scenario: A duplex session is billed by the seconds Google reports
+      When Google reports 15, 30 and finally 42 seconds of audio
+      Then the session's reports add up to 42 seconds
+      And the gateway closes both sockets once Google states the interaction has ended
+
+    @unit
+    Scenario: Video, standby and thinking are billed at their own rates
+      When Google reports seconds with video, seconds on standby and thinking tokens
+      Then each is reported once under a rate id of its own
+      And the tokens of audio output are not billed again
+
+    @unit
+    Scenario: The parts of a duplex session have a price
+      Then a minute of audio costs 0.09 USD, with video 0.105 USD and on standby 0.02 USD
+      And a million thinking tokens cost 1.50 USD in and 7.50 USD out
+
+    @unit
+    Scenario: A duplex session that drops is billed by the gateway's clock
+      When Google's socket drops before the final totals
+      Then the seconds the socket was open and Google had not stated are billed as audio
+
+    @unit
+    Scenario: A session Google refuses is not billed
+      When Google answers the first frame with an error and closes
+      Then the client receives both unchanged and the session closes with no usage
+
+    @unit
+    Scenario: A duplex session is ended by the budget even when Google reports nothing
+      Given a session Google has stated no usage of
+      When the gateway's clock takes the key's budget to its limit
+      Then the client receives a budget_exceeded error event and close 1008
+      And Google is asked to end the interaction
+
+    @unit
+    Scenario: A client that leaves ends the duplex session at Google
+      When the client closes its socket
+      Then the gateway sends interaction.complete and bills the final totals
+
+    @unit
+    Scenario: Leaving for the next connection does not end the interaction
+      Given Google asked the client to reconnect, or the client sent interaction.disconnect
+      When the client closes its socket
+      Then the interaction is not completed
+
+    @unit
+    Scenario: Seconds billed by the clock are not billed again when Google states them
+      Given a duplex session billed by the gateway's clock while Google was silent
+      When Google states those seconds later, as audio or as video
+      Then only the seconds beyond the clock's are added
+
+    @unit
+    Scenario: A duplex session is billed in full when the client's socket breaks
+      Given a duplex client whose socket breaks without a close
+      When the gateway can no longer send it a frame
+      Then the gateway asks Google to end the interaction
+      And the final totals Google states are billed
+
+    @unit
+    Scenario: A resumed duplex session is not billed twice
+      Given an interaction billed on an earlier connection
+      When Google's totals on the new connection include the earlier one
+      Then only the new connection's seconds and tokens are billed
+
+    @unit
+    Scenario: The control plane books a session for Google
+      When the gateway reserves a session with the gemini vendor
+      Then the reservation is accepted
+
+  # ============================================================
+  Rule: An Azure OpenAI resource serves the Realtime routes too
+
+    # Azure speaks OpenAI's Realtime protocol on the customer's own resource
+    # and picks the model by deployment name. The client keeps the same route
+    # and the same virtual key and names the model azure/<deployment>. OpenAI
+    # Live stays on OpenAI: Azure does not serve it.
+
+    @unit
+    Scenario: An Azure Realtime socket is dialed on the customer's resource
+      Given a key with an Azure OpenAI credential
+      When the client upgrades on GET /v1/realtime with model azure/gpt-realtime-2.1
+      Then the gateway dials wss://<resource>/openai/v1/realtime with the deployment name as the model
+      And the handshake carries the key as api-key and no Authorization header
+
+    @unit
+    Scenario: A model named without a provider stays on the OpenAI credential
+      Given a key with an OpenAI and an Azure OpenAI credential
+      When the client names gpt-realtime-2.1 with no provider
+      Then the session runs on the OpenAI credential
+
+    @unit
+    Scenario: An Azure credential that cannot be dialed is refused before booking
+      Given an Azure OpenAI credential with no key or no endpoint
+      When the client opens a Realtime session on it
+      Then the request answers HTTP 400 and nothing is booked
+
+    @unit
+    Scenario: The transcription model reaches Azure by its deployment name
+      # Every other session field, truncation and fields the gateway does not
+      # know included, passes with its bytes unchanged.
+      Given the credential maps gpt-4o-transcribe to a deployment with another name
+      When the client declares that model for input transcription at the mint or in session.update
+      Then the deployment name is what Azure receives
+      And every other field and every other frame is passed on as the client wrote it
+
+    @unit
+    Scenario: An unknown Azure deployment answers Azure's own 404
+      When the model names no deployment on the resource
+      Then the client receives Azure's 404 and its error body, and the booking is released
+
+    @unit
+    Scenario: An Azure limit answers 429 with Azure's retry time
+      When Azure refuses the socket because the deployment is at its limit
+      Then the client receives 429 with Azure's error body and Retry-After
+      And the booking is released
+
+    @unit
+    Scenario: A long Azure refusal reaches the caller whole
+      When Azure refuses the socket with an error body longer than one kilobyte
+      Then the client receives the whole body
+
+    @unit
+    Scenario: A relayed socket does not dial an endpoint the gateway's policy refuses
+      Given a gateway that requires https for customer endpoints
+      When a client opens a socket on a credential whose endpoint is http
+      Then the socket is refused as bad_request and the provider key is not sent
+      And the booking is released
+
+    @unit
+    Scenario: An Azure error during the call reaches the client and the call goes on
+      Given a session whose transcription deployment does not exist, or whose limit is hit mid call
+      When Azure sends an error event
+      Then the client receives it unchanged and the socket stays open
+
+    @unit
+    Scenario: An Azure client secret is minted on the customer's resource
+      When the client POSTs /v1/realtime/client_secrets with an azure/ model
+      Then the secret is minted at the resource's /openai/v1/realtime/client_secrets with the api-key
+
+    @unit
+    Scenario: An Azure WebRTC call is created with an ephemeral secret
+      When the client POSTs a WebRTC offer to /v1/realtime/calls with an azure/ model
+      Then the gateway mints a client secret and posts the offer to the resource with it
+      And the client receives the SDP answer and never the secret
+
+    @unit
+    Scenario: An Azure socket that drops bills what was reported
+      Given two responses were reported
+      When the Azure socket drops without a close frame
+      Then the client is closed with 1011 and the two responses stay billed
+
+    @unit
+    Scenario: An Azure session over budget is ended
+      When a receipt says the key's budget is exceeded
+      Then the client gets an error frame of type budget_exceeded and close 1008
+
+    @unit
+    Scenario: Azure sessions are booked under Azure's own model ids
+      When a session on azure/gpt-realtime-2.1 is booked
+      Then the billed model is azure/gpt-realtime-2.1 and its transcriber azure/gpt-4o-transcribe
+      And a deployment with a name of its own is booked under the model it deploys
+
+    @unit
+    Scenario: Transcription is priced under the model the session runs
+      Given the client chose or changed the transcription model after the socket opened
+      When the vendor states the session's transcription model
+      Then transcription usage is reported under that model, not under the voice model
+
+    @unit
+    Scenario: An Azure session is priced at Azure's Data Zone rates
+      When usage under an azure/ voice model is rated
+      Then text, audio, cached and transcription tokens take Azure's Data Zone price
+      And the same model without the azure/ prefix keeps OpenAI's price
+
+    @integration
+    Scenario: An Azure session's reports count against the key's budget
+      Given a key with a blocking budget and an open Azure session
+      When its reports reach the limit at Azure's price
+      Then the usage response says the budget is exceeded
+      And the key's next request is blocked
 
   # ============================================================
   Rule: What the broker deliberately does not do

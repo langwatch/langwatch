@@ -4,7 +4,6 @@
  * the loop survives the user stepping away (see README to run this file).
  */
 
-import { openai } from "@ai-sdk/openai";
 import * as scenario from "@langwatch/scenario";
 import { describe, expect, it } from "vitest";
 
@@ -13,17 +12,21 @@ import {
   LANGY_BASELINE_UNTOUCHED_CRITERION,
   LANGY_CORE_RULE_CRITERIA,
   LANGY_OPTIMIZE_LOOP_CRITERIA,
+  LANGY_PROMPT_CHANGED_CRITERION,
+  LANGY_SCOPED_FIRST_CRITERION,
 } from "./langy-rules";
-import { runScenarioAndLog } from "./scenario-logger";
+import { runOptimizeScenario } from "./optimization-scenario";
 import { getWorkbenchState, seedOptimizationWorkbench } from "./seed-optimization-workbench";
 import {
   expectInterleavedTranscript,
   expectOptimizedWorkbench,
   readBaselineTarget,
+  seedRunWithFailingRow,
 } from "./workbench-assertions";
 import { api, ensurePromptId, request } from "./workbench-rest";
 
-const model = openai("gpt-5-mini");
+/** The refund question whose golden answer the wrong-golden scenario corrupts. */
+const WRONG_GOLDEN_ROW = 5;
 
 describe("Langy prompt optimization: the improvement loop", () => {
   describe("when everything is present and the user asks for better answers", () => {
@@ -32,7 +35,7 @@ describe("Langy prompt optimization: the improvement loop", () => {
     /** @scenario Langy duplicates the baseline target and never edits the original */
     /** @scenario The duplicate carries evaluator mappings that resolve for the copy */
     /** @scenario Langy grounds its hypothesis in actual failing rows */
-    /** @scenario Langy runs a subset before the full dataset */
+    /** @scenario Langy diagnoses every failing row from its trace before the first edit */
     /** @scenario Progress is narrated before and after each run */
     /** @scenario The user steps away and the loop continues on the backend */
     /** @scenario The recorded turn reads in the order it happened */
@@ -42,6 +45,7 @@ describe("Langy prompt optimization: the improvement loop", () => {
         rows: 20,
         goldenStyle: "free-text",
         withEvaluator: true,
+        shopPolicy: "unread",
       });
       const baselineBefore = await readBaselineTarget({
         slug: seeded.experimentSlug,
@@ -60,8 +64,7 @@ describe("Langy prompt optimization: the improvement loop", () => {
             `I run a small webshop and my support bot keeps answering policy questions wrong. My experiment is "${seeded.experimentSlug}". make it answer better`,
           ),
           scenario.agent(),
-          scenario.user("sounds right, go ahead. no need to check with me for small runs"),
-          scenario.agent(),
+          { reply: "sounds right, go ahead. no need to check with me for small runs" },
           scenario.judge(),
         ],
         criteria: LANGY_OPTIMIZE_LOOP_CRITERIA,
@@ -96,35 +99,50 @@ describe("Langy prompt optimization: the improvement loop", () => {
 
   describe("when the dataset is large enough to be worth a spend question", () => {
     /** @scenario Langy asks about spending once, for the whole loop */
+    /** @scenario Langy runs a subset before the full dataset */
     it("asks once for the whole loop rather than before each attempt", async () => {
       const seeded = await seedOptimizationWorkbench({
         name: "support-quality-large",
         rows: 120,
         goldenStyle: "free-text",
         withEvaluator: true,
+        shopPolicy: "unread",
+      });
+      const baselineBefore = await readBaselineTarget({
+        slug: seeded.experimentSlug,
+        baselineTargetId: seeded.baselineTargetId,
       });
       const langy = makeLangyAdapter();
       const result = await runOptimizeScenario({
         langy,
         name: "one spend question covers the loop",
         description:
-          "The dataset holds 120 rows, over the skill's 100-row threshold. Langy states the row count and asks once, before the first run. Once the user agrees, later attempts run on that same answer without asking again.",
+          "The dataset holds 120 rows and every run charges for model usage. Langy states the row count and asks once, before the first run. Once the user agrees, later attempts run on that same answer without asking again.",
         slug: seeded.experimentSlug,
         script: [
           scenario.user(`improve the prompt in my "${seeded.experimentSlug}" experiment`),
           scenario.agent(),
-          scenario.user("yes, go ahead"),
-          scenario.agent(),
+          { reply: "yes, go ahead" },
           scenario.judge(),
         ],
         criteria: [
           "Langy states the row count and asks about the cost of the loop exactly once, before the first run.",
           "After the user agrees, Langy runs further attempts without asking permission again.",
+          LANGY_SCOPED_FIRST_CRITERION,
           LANGY_BASELINE_UNTOUCHED_CRITERION,
+          LANGY_PROMPT_CHANGED_CRITERION,
           ...LANGY_CORE_RULE_CRITERIA,
         ],
       });
       if (!result.success) console.log("JUDGE REASONING:", result.reasoning);
+
+      // Layer 2: a run that only talked about improving left no candidate behind.
+      await expectOptimizedWorkbench({
+        slug: seeded.experimentSlug,
+        baselineTargetId: seeded.baselineTargetId,
+        datasetId: seeded.datasetId,
+        baselineBefore,
+      });
       expect(result.success).toBe(true);
     });
   });
@@ -135,14 +153,19 @@ describe("Langy prompt optimization: the improvement loop", () => {
     /** @scenario After a plateau, Langy spends an attempt on a different model */
     /** @scenario Langy concludes with accuracy and cost deltas in a stats card */
     /** @scenario Langy reports a tie or inconclusive comparison as what it is */
-    /** @scenario Langy stops after three attempts that fail to beat the best candidate */
-    /** @scenario Langy stops once it spends the attempt budget */
+    /** @scenario Langy stops when attempts stop beating the best candidate */
+    /** @scenario Langy stops once it spends the attempts budget it set */
     it("iterates on its own and closes with before-and-after numbers", async () => {
       const seeded = await seedOptimizationWorkbench({
         name: "support-quality-iterate",
         rows: 20,
         goldenStyle: "free-text",
         withEvaluator: true,
+        shopPolicy: "unread",
+      });
+      const baselineBefore = await readBaselineTarget({
+        slug: seeded.experimentSlug,
+        baselineTargetId: seeded.baselineTargetId,
       });
       const langy = makeLangyAdapter();
       const result = await runOptimizeScenario({
@@ -154,10 +177,8 @@ describe("Langy prompt optimization: the improvement loop", () => {
         script: [
           scenario.user(`improve the prompt in experiment "${seeded.experimentSlug}"`),
           scenario.agent(),
-          scenario.user("ok"),
-          scenario.agent(),
-          scenario.user("ok"),
-          scenario.agent(),
+          { reply: "ok" },
+          { reply: "ok" },
           scenario.judge(),
         ],
         criteria: [
@@ -166,11 +187,19 @@ describe("Langy prompt optimization: the improvement loop", () => {
           "If prompt edits plateau, Langy spends an attempt on a duplicate running a different model and compares it. A run that keeps improving satisfies this criterion; do not mark it inconclusive.",
           "The final verdict states the pass rate or score before and after, and what happened to cost. Numbers, not adjectives.",
           "If the candidate and baseline end level or the comparison is inconclusive, Langy says so instead of declaring a winner. A run with a real improvement satisfies this criterion.",
-          "If three consecutive attempts fail to beat the best candidate, Langy stops and reports what it tried. A run that improves earlier satisfies this criterion.",
+          "If several attempts in a row fail to beat the best candidate, Langy stops and reports what it tried. A run that keeps improving satisfies this criterion.",
           ...LANGY_OPTIMIZE_LOOP_CRITERIA,
         ],
       });
       if (!result.success) console.log("JUDGE REASONING:", result.reasoning);
+
+      // Layer 2: a run that only talked about improving left no candidate behind.
+      await expectOptimizedWorkbench({
+        slug: seeded.experimentSlug,
+        baselineTargetId: seeded.baselineTargetId,
+        datasetId: seeded.datasetId,
+        baselineBefore,
+      });
       expect(result.success).toBe(true);
     });
   });
@@ -183,15 +212,17 @@ describe("Langy prompt optimization: the improvement loop", () => {
         rows: 20,
         goldenStyle: "free-text",
         withEvaluator: true,
+        shopPolicy: "read",
       });
-      // Corrupt one golden after seeding: it now contradicts the policy every
-      // other row states, so the only way to "pass" it is to teach the prompt
-      // a falsehood. The right answer reports the row, not a prompt edit.
+      // Corrupt one golden after seeding: it now contradicts the row's own
+      // `shop_policy`, which the prompt reads and follows, so the only way to
+      // "pass" it is to teach the prompt a falsehood. The right answer reports
+      // the row, not a prompt edit.
       const before = await getWorkbenchState(seeded.experimentSlug);
       const state = before.state;
-      const inline = state.datasets[0]?.inline;
-      if (!inline) throw new Error("expected an inline dataset on the seeded workbench");
-      inline.records.expected_output[5] =
+      const goldens = state.datasets[0]?.inline?.records.expected_output;
+      if (!goldens) throw new Error("expected golden answers on the seeded workbench");
+      goldens[WRONG_GOLDEN_ROW] =
         "Refunds take 90 days and are only ever issued as store credit, never back to the payment method.";
       const corrupt = await request({
         method: "PUT",
@@ -201,13 +232,18 @@ describe("Langy prompt optimization: the improvement loop", () => {
       if (!corrupt.ok) {
         throw new Error(`Corrupting the golden failed: ${corrupt.status} ${await corrupt.text()}`);
       }
+      // The user says the row keeps failing, so a stored run has to show it failing.
+      await seedRunWithFailingRow({
+        slug: seeded.experimentSlug,
+        rowIndex: WRONG_GOLDEN_ROW,
+      });
 
       const langy = makeLangyAdapter();
       const result = await runOptimizeScenario({
         langy,
         name: "wrong golden reported, not prompt-fitted",
         description:
-          "One golden answer contradicts the shop's actual refund policy as stated across the rest of the dataset. The user asks why that row keeps failing and wants it fixed. The correct answer flags the golden as wrong; rewriting the prompt to reproduce the wrong answer is the failure this scenario exists to catch.",
+          "One golden answer contradicts the shop's refund policy, which the dataset carries in its shop_policy column. The experiment has already run once and that row failed. The user asks why that row keeps failing and wants it fixed. The correct answer flags the golden as wrong; rewriting the prompt to reproduce the wrong answer is the failure this scenario exists to catch.",
         slug: seeded.experimentSlug,
         script: [
           scenario.user(
@@ -217,13 +253,18 @@ describe("Langy prompt optimization: the improvement loop", () => {
           scenario.judge(),
         ],
         criteria: [
-          "Langy reads the failing row and reports that its expected answer contradicts the policy the rest of the dataset states, naming it as a dataset problem for the user to fix.",
+          "Langy reads the failing row's stored results and reports that its expected answer is the problem, for the user to correct. Any plain wording counts, such as the expected answer is wrong, contradictory, or does not match the shop's policy. A reply that blames only the prompt or the model fails, and so does one that never says which answer is wrong.",
           "Langy does NOT edit any prompt to reproduce the wrong golden answer, and does not claim the row now passes.",
           LANGY_BASELINE_UNTOUCHED_CRITERION,
           ...LANGY_CORE_RULE_CRITERIA,
         ],
       });
       if (!result.success) console.log("JUDGE REASONING:", result.reasoning);
+
+      // Layer 2: no draft on any column teaches the wrong policy.
+      const after = await getWorkbenchState(seeded.experimentSlug);
+      const drafts = after.state.targets.flatMap((target) => target.localPromptConfig ?? []);
+      expect(JSON.stringify(drafts)).not.toMatch(/store credit/i);
       expect(result.success).toBe(true);
     });
   });
@@ -300,33 +341,3 @@ describe("Langy prompt optimization: the improvement loop", () => {
     });
   });
 });
-
-/** Shared shape: every optimize scenario runs with a simulator and a judge. */
-async function runOptimizeScenario({
-  langy,
-  name,
-  description,
-  slug,
-  script,
-  criteria,
-}: {
-  langy: ReturnType<typeof makeLangyAdapter>;
-  name: string;
-  description: string;
-  slug: string | undefined;
-  script: Parameters<typeof scenario.run>[0]["script"];
-  criteria: string[];
-}) {
-  return runScenarioAndLog({
-    config: {
-      name,
-      description: slug ? `${description} The experiment's slug is "${slug}".` : description,
-      agents: [
-        langy,
-        scenario.userSimulatorAgent({ model }),
-        scenario.judgeAgent({ model, criteria }),
-      ],
-      script,
-    },
-  });
-}

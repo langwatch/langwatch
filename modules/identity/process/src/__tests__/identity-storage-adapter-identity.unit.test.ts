@@ -201,6 +201,7 @@ describe("better-auth over the identity storage adapter", () => {
               createdAtMs: attachedAtMs,
             },
           ],
+          storedIdentifierIds: new Set(),
         });
 
         expect(planned.find((plan) => plan.accountId === accountId)?.identifierId).toBe(
@@ -646,9 +647,10 @@ describe("better-auth over the identity storage adapter", () => {
         // the claim: a replay rebuilds these identifiers and never touches
         // the credential row.
         expect(statedIdentifiers(stack)).toEqual(identifiersBefore);
+        // Never stored: modules/identity/specs/oauth-tokens-not-stored.feature.
         expect(stack.storage.credentials.get(google?.id as string)?.secrets).toMatchObject({
-          accessToken: "at-2",
-          refreshToken: "rt-2",
+          accessToken: null,
+          refreshToken: null,
         });
       });
     });
@@ -677,7 +679,7 @@ describe("better-auth over the identity storage adapter", () => {
       });
 
       /** @scenario "A sign-in that echoes the account's own provider back is served, not refused" */
-      it("writes the tokens instead of refusing the echo", async () => {
+      it("applies the token write instead of refusing the echo", async () => {
         const statedBefore = stack.commands.length;
 
         // better-auth 1.7's `oauth2/link-account` sends `providerId` in the
@@ -694,9 +696,10 @@ describe("better-auth over the identity storage adapter", () => {
           },
         });
 
+        // Never stored: modules/identity/specs/oauth-tokens-not-stored.feature.
         expect(stack.storage.credentials.get(google?.id as string)?.secrets).toMatchObject({
-          accessToken: "at-2",
-          refreshToken: "rt-2",
+          accessToken: null,
+          refreshToken: null,
         });
         // The restated provider wrote nothing: linkage is still the fold's,
         // so no command was stated for it.
@@ -771,8 +774,8 @@ describe("better-auth over the identity storage adapter", () => {
         expect(result.error).toBeFalsy();
         expect(result.data?.session).toBeDefined();
         expect(stack.storage.credentials.get(google?.id as string)?.secrets).toMatchObject({
-          accessToken: "at-rotated",
-          refreshToken: "rt-rotated",
+          accessToken: null,
+          refreshToken: null,
         });
       });
     });
@@ -1027,14 +1030,16 @@ describe("better-auth over the identity storage adapter", () => {
         const google = (stack.db.account ?? []).find((row) => row.providerId === "google");
         await context.internalAdapter.updateAccount(google?.id as string, {
           accessToken: "at-2",
+          scope: "openid email",
         });
 
         // Degraded, not errored: the writes landed, on the branch that is
-        // always able to serve them.
+        // always able to serve them (the token itself is never stored).
         expect(google).toBeDefined();
-        expect((stack.db.account ?? []).find((row) => row.id === google?.id)?.accessToken).toBe(
-          "at-2",
-        );
+        expect((stack.db.account ?? []).find((row) => row.id === google?.id)).toMatchObject({
+          scope: "openid email",
+          accessToken: null,
+        });
         expect(stack.commands).toHaveLength(statedBefore);
         expect(stack.storage.credentials.size).toBe(credentialsBefore);
       });

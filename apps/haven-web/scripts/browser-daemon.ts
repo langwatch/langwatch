@@ -29,10 +29,16 @@ import {
   type Route,
 } from "playwright";
 
+import {
+  CREDENTIAL_AUTOCOMPLETE,
+  credentialValuesOnPage,
+  redactCredentials,
+} from "./browser-credentials.ts";
 import { stampStderr } from "./browser-log.ts";
 import {
   consoleLine,
   diffSnapshots,
+  finishAction,
   netLine,
   pickConsole,
   pickNet,
@@ -40,6 +46,8 @@ import {
   redactBody,
   shortUrl,
   summariseTrace,
+  waitAfterAction,
+  waitForStage,
   type ConsoleEntry,
   type NetEntry,
   type TraceEvent,
@@ -733,10 +741,7 @@ const actions: Record<string, Act> = {
     url: page.url(),
     title: await page.title(),
     snapshot: filterSnapshot({
-      text: redactSecrets({
-        text: await page.ariaSnapshot({ mode: "ai", timeout }),
-        secrets: await shownSecrets({ page, lane }),
-      }),
+      text: (await hiderFor({ page, lane }))(await page.ariaSnapshot({ mode: "ai", timeout })),
       grep: body.grep,
       depth: body.depth,
       maxChars: body.maxChars,
@@ -805,12 +810,9 @@ const actions: Record<string, Act> = {
   },
   eval: async ({ lane, page, body }) => {
     const value: unknown = await page.evaluate(body.expression ?? "undefined");
-    const secrets = await shownSecrets({ page, lane });
+    const hide = await hiderFor({ page, lane });
     const text = JSON.stringify(value);
-    return {
-      url: page.url(),
-      value: text === undefined ? value : JSON.parse(redactSecrets({ text, secrets })),
-    };
+    return { url: page.url(), value: text === undefined ? value : JSON.parse(hide(text)) };
   },
 };
 
@@ -848,6 +850,15 @@ const totpFile = ({ lane }: { lane: Lane }) =>
 function readTotp({ lane }: { lane: Lane }): Totp | undefined {
   const file = totpFile({ lane });
   return existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as Totp) : undefined;
+}
+
+/** Hides shown TOTP secrets and the values of the page's password and credential fields. */
+async function hiderFor({ page, lane }: { page: Page; lane?: Lane }) {
+  const secrets = await shownSecrets({ page, lane });
+  const values = await page
+    .evaluate(credentialValuesOnPage, CREDENTIAL_AUTOCOMPLETE)
+    .catch(() => [] as string[]);
+  return (text: string) => redactCredentials({ text: redactSecrets({ text, secrets }), values });
 }
 
 /** A snapshot ref (`e12`, `f1e3`) or, failing that, a CSS selector. */
@@ -994,7 +1005,7 @@ async function perform({
   timeout: number;
   observe?: boolean;
 }) {
-  const act = actions[verb];
+  const act = Object.hasOwn(actions, verb) ? actions[verb] : undefined;
   if (!act) throw new Error(`unknown verb ${verb}`);
   const walking = !observe;
   if (walking) settleWalk({ walk: lane.walk, url: pagePath({ page: lane.page }) });
@@ -1004,14 +1015,46 @@ async function perform({
   const before = diffed ? await ariaText({ lane, timeout }) : "";
   const blank = lane.page.url() === "about:blank";
   const url = body.url || (blank ? "/" : "");
-  await visit({ lane, url, waitFor: body.waitFor ?? "", timeout });
+  const waitsAfter = waitForStage({ verb }) === "after";
+  await visit({ lane, url, waitFor: waitsAfter ? "" : (body.waitFor ?? ""), timeout });
   const describing = { page: lane.page, app: lane.stack.app, verb, body, url };
   const step = await stepOf({ lane, describing, walking });
-  const result = await act({ lane, page: lane.page, body, timeout });
-  if (observe || lane.recording) await quiet({ lane, timeout });
-  if (step) keepStep({ lane, step, walking });
+  const acted = await act({ lane, page: lane.page, body, timeout });
+  const result = await finishAction({
+    settle: () => settleAfter({ lane, body, timeout, acted, waitsAfter }),
+    quiet: async () => {
+      if (observe || lane.recording) await quiet({ lane, timeout });
+    },
+    keep: () => {
+      if (step) keepStep({ lane, step, walking });
+    },
+  });
   if (!diffed) return result;
   return { ...result, ...(await changesSince({ lane, before, marks, timeout })) };
+}
+
+/** The post-action --wait-for, when this verb waits after it acts (waitAfterAction). */
+async function settleAfter({
+  lane,
+  body,
+  timeout,
+  acted,
+  waitsAfter,
+}: {
+  lane: Lane;
+  body: Request;
+  timeout: number;
+  acted: Record<string, unknown>;
+  waitsAfter: boolean;
+}): Promise<{ result: Record<string, unknown>; failure?: Error }> {
+  const waitFor = body.waitFor;
+  if (!waitsAfter || !waitFor) return { result: acted };
+  return waitAfterAction({
+    waitFor,
+    acted,
+    wait: () => settle({ page: lane.page, waitFor, timeout }),
+    landed: async () => ({ url: lane.page.url(), title: await lane.page.title() }),
+  });
 }
 
 /** The step an action stands for: required while recording, best effort for the walk. */
@@ -1072,7 +1115,7 @@ const DIFFED = new Set([
 async function ariaText({ lane, timeout }: { lane: Lane; timeout: number }) {
   try {
     const text = await lane.page.ariaSnapshot({ mode: "ai", timeout: Math.min(timeout, 5_000) });
-    return redactSecrets({ text, secrets: await shownSecrets({ page: lane.page, lane }) });
+    return (await hiderFor({ page: lane.page, lane }))(text);
   } catch {
     return "";
   }
@@ -1547,8 +1590,8 @@ async function networkShow({ lane, id }: { lane: Lane; id: number }) {
     response && textual
       ? await response.text().catch((error: unknown) => `(body gone: ${String(error)})`)
       : "";
-  const secrets = await shownSecrets({ page: lane.page, lane });
-  const hide = (text: string) => redactSecrets({ text: redactBody({ text }), secrets });
+  const hideShown = await hiderFor({ page: lane.page, lane });
+  const hide = (text: string) => hideShown(redactBody({ text }));
   return {
     line: netLine({ entry, appHost: lane.stack.app.host }),
     url: entry.url,

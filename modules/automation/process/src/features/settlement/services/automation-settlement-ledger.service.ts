@@ -106,6 +106,14 @@ export class AutomationSettlementLedgerService extends AutomationSettlementLedge
     return this.triggers.findClaimedTraceIds(input);
   }
 
+  findLapsedSends(input: {
+    triggerId: string;
+    traceIds: string[];
+    projectId: string;
+  }): Promise<Map<string, number>> {
+    return this.triggers.findLapsedSends(input);
+  }
+
   updateLastRunAt(input: { triggerId: string; projectId: string }): Promise<void> {
     return this.triggers.updateLastRunAt(input);
   }

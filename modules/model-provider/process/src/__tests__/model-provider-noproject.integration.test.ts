@@ -24,6 +24,7 @@ import {
   createTestPrismaClient,
   createTestAuthzApi,
   idService,
+  lineageCollaborators,
   noopConnectionRateLimiter,
   noopOnboardingDefaults,
   testNamespace,
@@ -89,15 +90,19 @@ describe.skipIf(!DB_URL)(
       return {
         catalog,
         command: ModelProviderCommandService.create({
+          privateEndpoints: { bindingsForOrganization: async () => [] },
           repository,
           scopes,
           writeAuthorization,
           credentialPolicy: ModelProviderKeysService.create(),
           catalog,
           connectionRateLimiter: noopConnectionRateLimiter,
+          // The generation ping is its own suite's; this one asks who reaches the catalog.
+          connectionPing: { verify: async ({ credential }: { credential: unknown }) => credential },
           onboardingDefaults: noopOnboardingDefaults,
           ids: idService,
           defaults: {} as never,
+          ...lineageCollaborators,
         } as never),
       };
     }
@@ -275,6 +280,7 @@ describe.skipIf(!DB_URL)(
             customKeys: { CUSTOM_API_KEY: "x", CUSTOM_BASE_URL: "https://example.invalid/v1" },
             scopes: [{ scopeType: "ORGANIZATION", scopeId: organizationId }],
           }),
+          { userId: null, apiKeyId: null },
         );
         void adminCommand;
 
@@ -304,6 +310,7 @@ describe.skipIf(!DB_URL)(
             customKeys: { CUSTOM_API_KEY: "x", CUSTOM_BASE_URL: "https://example.invalid/v1" },
             scopes: [{ scopeType: "ORGANIZATION", scopeId: organizationId }],
           }),
+          { userId: null, apiKeyId: null },
         );
 
         const { command, catalog } = commandFor(adminUserId);

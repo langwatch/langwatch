@@ -5,6 +5,8 @@
  */
 import { identifierCodeChallengeSchema } from "@langwatch/identity-contract";
 import type { Named } from "@langwatch/module";
+import { firstTouchSchema } from "@langwatch/onboarding-contract";
+import { inviteCodeSchema } from "@langwatch/organization-contract";
 import { z } from "zod";
 
 /**
@@ -37,6 +39,10 @@ export type FrontDoorEmailInput = z.infer<typeof frontDoorEmailInputSchema>;
 const signUpVerificationInputSchemaDefinition = z.object({
   ...frontDoorEmailInputSchema.shape,
   callbackUrl: z.string().max(2048).optional(),
+  /** The first touch the sign-up began with, which its confirmation link carries. */
+  firstTouch: firstTouchSchema.optional(),
+  /** The Turnstile token the address step's challenge returned (ADR-211); at most 2048 long. */
+  captchaToken: z.string().max(2048).optional(),
 });
 export interface SignUpVerificationInputSchema extends Named<
   typeof signUpVerificationInputSchemaDefinition
@@ -68,7 +74,7 @@ export const frontDoorTokenInputSchema: FrontDoorTokenInputSchema =
 export type FrontDoorTokenInput = z.infer<typeof frontDoorTokenInputSchema>;
 
 /** The invitation code whose landing page is being read, or reissued. */
-const frontDoorInviteCodeInputSchemaDefinition = z.object({ inviteCode: z.string().min(1) });
+const frontDoorInviteCodeInputSchemaDefinition = z.object({ inviteCode: inviteCodeSchema });
 export interface FrontDoorInviteCodeInputSchema extends Named<
   typeof frontDoorInviteCodeInputSchemaDefinition
 > {}
@@ -102,3 +108,6 @@ export function isSafeReturnToPath(value: unknown): value is string {
   if (value.startsWith("//") || value.startsWith("/\\")) return false;
   return !/[\r\n\t\0]/.test(value);
 }
+
+/** The header a provider start or password sign-in carries its Turnstile token in (ADR-211). */
+export const SIGN_IN_CHALLENGE_HEADER = "x-turnstile-token";

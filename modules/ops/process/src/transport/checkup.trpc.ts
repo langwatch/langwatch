@@ -16,6 +16,7 @@ export const checkupTrpcTransport: TrpcRouterDeclaration<OpsApi, typeof checkupT
     .handle(({ app, input }, operator) => app.getCheckup({ ...input, operator }))
 
     .procedure("run")
+    .spends()
     .withMiddlewareContext(opsOperatorContext)
     .withPermission("organization:manage")
     .handle(({ app, input, actor }, operator) =>

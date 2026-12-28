@@ -33,6 +33,47 @@ export type BugReport = {
   cliVersion: string | null;
   linkedProjectId: string | null;
   metadata: BugReportJsonValue | null;
+  /** What intake screening decided; null on reports filed before screening existed. */
+  screeningVerdict: BugReportScreeningVerdict | null;
+  screeningReasons: BugReportScreeningReason[];
+  /** A hash of the caller's rate-limit bucket, never the address itself. */
+  callerBucket: string | null;
+  /** A hash of the title's shape: lowercased, digits, punctuation and spacing collapsed. */
+  titleFingerprint: string | null;
+};
+
+/**
+ * Intake screening (spec: modules/ops/specs/bug-report-screening.feature). A suspicious report is
+ * stored and answered like any other, but sends no Slack alert.
+ */
+export const BUG_REPORT_SCREENING_VERDICTS = ["ok", "suspicious"] as const;
+export type BugReportScreeningVerdict = (typeof BUG_REPORT_SCREENING_VERDICTS)[number];
+
+export const BUG_REPORT_SCREENING_REASONS = [
+  "caller_daily_volume",
+  "repeated_shape",
+  "slack_markup",
+  "staff_instruction",
+  "call_to_action",
+  "foreign_link",
+  "no_linked_project",
+] as const;
+export type BugReportScreeningReason = (typeof BUG_REPORT_SCREENING_REASONS)[number];
+
+/** The screening facts of the reports in a range, without any reporter text. */
+export type BugReportScreeningSummary = {
+  reports: number;
+  /** True when the range held more reports than one read takes; counts cover the newest. */
+  truncated: boolean;
+  /** Keyed by verdict; reports filed before screening count as `unscreened`. */
+  byVerdict: Record<string, number>;
+  byReason: Record<string, number>;
+  linked: number;
+  unlinked: number;
+  /** Most reports first. */
+  callers: { callerBucket: string; reports: number; suspicious: number }[];
+  /** Most reports first; `callers` counts distinct caller buckets. */
+  titleShapes: { titleFingerprint: string; reports: number; callers: number }[];
 };
 
 /** The columns a filed report is written with. */
@@ -48,6 +89,10 @@ export type BugReportCreateInput = {
   cliVersion?: string | null;
   linkedProjectId?: string | null;
   metadata?: BugReportJsonValue | null;
+  screeningVerdict?: BugReportScreeningVerdict | null;
+  screeningReasons?: BugReportScreeningReason[];
+  callerBucket?: string | null;
+  titleFingerprint?: string | null;
 };
 
 /**
@@ -75,6 +120,10 @@ const bugReportRowSchemaDefinition = z.object({
   cliVersion: z.string().nullable(),
   linkedProjectId: z.string().nullable(),
   metadata: z.unknown(),
+  screeningVerdict: z.enum(BUG_REPORT_SCREENING_VERDICTS).nullable(),
+  screeningReasons: z.array(z.enum(BUG_REPORT_SCREENING_REASONS)),
+  callerBucket: z.string().nullable(),
+  titleFingerprint: z.string().nullable(),
 });
 export interface BugReportRowSchema extends Named<typeof bugReportRowSchemaDefinition> {}
 export const bugReportRowSchema: BugReportRowSchema = bugReportRowSchemaDefinition;

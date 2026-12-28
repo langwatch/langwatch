@@ -1,4 +1,7 @@
 import type { Event } from "../domain/types.ts";
+import { ConfigurationError } from "../services/errorHandling.ts";
+import { compareEventLogPageOrder } from "../stores/event-log-page-order.ts";
+import type { EventEraseScope } from "../stores/eventEraseScope.ts";
 import type {
   EventStore,
   EventStoreEventReadInput,
@@ -37,6 +40,49 @@ class UpcastingEventStore<EventType extends Event> implements EventStore<EventTy
     aggregateType: string,
   ): Promise<void> {
     return this.store.storeEvents(events, context, aggregateType);
+  }
+
+  /** Finds them under the current type and every type they were stored under, each id once. */
+  async findAggregateIdsOfTraces(request: {
+    tenantId: string;
+    aggregateType: string;
+    traceIdPath: readonly string[];
+    traceIds: readonly string[];
+    receivedAtFromMs?: number | undefined;
+  }): Promise<readonly string[]> {
+    if (!this.store.findAggregateIdsOfTraces) {
+      throw new ConfigurationError(
+        "UpcastingEventStore.findAggregateIdsOfTraces",
+        "This event log cannot find aggregates by trace.",
+        { aggregateType: request.aggregateType },
+      );
+    }
+    const found = new Set<string>();
+    for (const aggregateType of this.#aggregateTypes(request.aggregateType)) {
+      const ids = await this.store.findAggregateIdsOfTraces({ ...request, aggregateType });
+      for (const id of ids) found.add(id);
+    }
+    return [...found];
+  }
+
+  /** Erases the aggregates under the current type and every type they were stored under. */
+  async eraseAggregates(
+    request: {
+      tenantId: string;
+      aggregateType: string;
+      aggregateIds: readonly string[];
+    } & EventEraseScope,
+  ): Promise<void> {
+    if (!this.store.eraseAggregates) {
+      throw new ConfigurationError(
+        "UpcastingEventStore.eraseAggregates",
+        "This event log cannot erase an aggregate's events.",
+        { aggregateType: request.aggregateType },
+      );
+    }
+    for (const aggregateType of this.#aggregateTypes(request.aggregateType)) {
+      await this.store.eraseAggregates({ ...request, aggregateType });
+    }
   }
 
   async getEvent(input: EventStoreEventReadInput): Promise<EventType> {
@@ -82,7 +128,9 @@ class UpcastingEventStore<EventType extends Event> implements EventStore<EventTy
       const merged = await this.#merged(request.aggregateType, (aggregateType) =>
         paged({ ...request, aggregateType }),
       );
-      return merged.slice(0, request.limit);
+      // Each type's page is the first `limit` after the cursor in page order, so the merged
+      // page is the first `limit` of their union in that same order, not in log order.
+      return merged.toSorted(compareEventLogPageOrder).slice(0, request.limit);
     };
   }
 
@@ -95,6 +143,23 @@ class UpcastingEventStore<EventType extends Event> implements EventStore<EventTy
       ),
     );
     return counts.reduce((sum, count) => sum + count, 0);
+  }
+
+  /** Across the renamed types too: an aggregate's earlier events may sit under a former type. */
+  get probeEventsBefore(): EventStore<EventType>["probeEventsBefore"] {
+    const probe = this.store.probeEventsBefore?.bind(this.store);
+    if (!probe) return undefined;
+    return async (request) => {
+      const probes = await Promise.all(
+        this.#aggregateTypes(request.aggregateType).map((aggregateType) =>
+          probe({ ...request, aggregateType }),
+        ),
+      );
+      return {
+        hasEvent: probes.some((each) => each.hasEvent),
+        hasEarlierEvents: probes.some((each) => each.hasEarlierEvents),
+      };
+    };
   }
 
   /** The pipeline's own aggregate type and those it renamed; any other aggregate reads as asked. */

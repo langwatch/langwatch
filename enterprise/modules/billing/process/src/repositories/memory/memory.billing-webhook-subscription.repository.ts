@@ -2,7 +2,6 @@
 
 import {
   type ActivateSubscriptionResult,
-  type CancelledSubscription,
   type SubscriptionMutationResult,
   type SubscriptionWithOrg,
   BillingWebhookSubscriptionRepository,
@@ -10,6 +9,8 @@ import {
 import type {
   BillingSubscriptionRepository,
   BillingSubscriptionRecord,
+  LiveUnlinkedSubscription,
+  SupersededSubscription,
 } from "../subscription.repository.ts";
 import type { MemoryBillingStore } from "./memory.billing.store.ts";
 
@@ -92,16 +93,38 @@ export class MemoryBillingWebhookSubscriptionRepository extends BillingWebhookSu
     await this.subscriptions.cancelTrialSubscriptions(organizationId);
   }
 
-  async migrateToSeatEvent(input: {
+  async findSupersededBySeatEvent(input: {
     organizationId: string;
     excludeSubscriptionId: string;
-  }): Promise<CancelledSubscription[]> {
-    return this.subscriptions.migrateToSeatEvent(input);
+  }): Promise<SupersededSubscription[]> {
+    return this.subscriptions.findSupersededBySeatEvent(input);
+  }
+
+  findLiveUnlinkedBeside(input: { pendingId: string }): Promise<LiveUnlinkedSubscription[]> {
+    return this.subscriptions.findLiveUnlinkedBeside(input);
+  }
+
+  findLiveLinkedBeside(input: { pendingId: string }): Promise<BillingSubscriptionRecord[]> {
+    return this.subscriptions.findLiveLinkedBeside(input);
+  }
+
+  adoptCheckout(input: {
+    pendingId: string;
+    liveId: string;
+    stripeSubscriptionId: string;
+  }): Promise<void> {
+    return this.subscriptions.adoptCheckout(input);
+  }
+
+  cancelPendingCheckout(input: { id: string }): Promise<BillingSubscriptionRecord[]> {
+    return this.subscriptions.cancelPendingCheckout(input);
   }
 
   async updateQuantities(input: {
     id: string;
     maxMembers: number | null;
+    /** Undefined leaves the stored cap alone: only a seat-priced subscription states it. */
+    maxMembersDeveloper?: number;
     maxMessagesPerMonth: number | null;
   }): Promise<SubscriptionMutationResult<SubscriptionWithOrg>> {
     if (!this.present(input.id)) return { outcome: "missing_subscription" };

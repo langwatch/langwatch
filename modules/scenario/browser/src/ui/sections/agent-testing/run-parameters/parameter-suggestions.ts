@@ -74,6 +74,8 @@ export function parameterFieldState({
     return { open: true, mode: "field", query, tokenStart: 0 };
   }
   if (mode.name.trim() === "") return { open: false };
+  // JSON is edited over several lines; a list there would take Enter and the arrows.
+  if (/^\s*[{[]/.test(text)) return { open: false };
   return { open: true, mode: "value", field: mode.name, query, tokenStart: 0 };
 }
 

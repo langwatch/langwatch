@@ -408,6 +408,59 @@ describe("OtlpSpanPiiRedactionService scoped-policy native redaction", () => {
     });
   });
 
+  describe("given the strict PII level and a text over 250,000 characters", () => {
+    const filler = "the agent wrote a summary. ".repeat(12_000);
+
+    /** @scenario A long Strict text gets the native pass before the analysis service */
+    it("sends the analysis service the text with its identifiers masked", async () => {
+      const batchSpy = vi.fn<BatchClearPIIFunction>(async (texts) => [...texts]);
+      const service = OtlpSpanPiiRedactionService.create({
+        transport: transportFor(batchSpy),
+        isLangevalsConfigured: async () => true,
+        isProduction: false,
+        nativePolicyEnforced: true,
+        piiRedactionMaxAttributeLength: 400_000,
+        dataPrivacy: resolverFor(mkPolicy({ piiLevel: "strict" })),
+      });
+      const span = spanWith({ input: `${filler}write to jane@example.com` });
+
+      await service.redactSpan({
+        span,
+        resource: null,
+        piiRedactionLevel: "ESSENTIAL",
+        tenantId: TENANT,
+      });
+
+      expect(batchSpy).toHaveBeenCalled();
+      expect(JSON.stringify(batchSpy.mock.calls)).not.toContain("jane@example.com");
+      expect(attr(span, "input")).toBe(`${filler}write to [EMAIL_ADDRESS]`);
+    });
+
+    /** @scenario A long Strict text gets the native pass before the analysis service */
+    it("masks its identifiers when the analysis service is unavailable", async () => {
+      const batchSpy = vi.fn<BatchClearPIIFunction>(async (texts) => texts.map(() => "[REDACTED]"));
+      const service = OtlpSpanPiiRedactionService.create({
+        transport: transportFor(batchSpy),
+        isLangevalsConfigured: async () => false,
+        isProduction: false,
+        nativePolicyEnforced: true,
+        piiRedactionMaxAttributeLength: 250_000,
+        dataPrivacy: resolverFor(mkPolicy({ piiLevel: "strict" })),
+      });
+      const span = spanWith({ input: `${filler}write to jane@example.com` });
+
+      await service.redactSpan({
+        span,
+        resource: null,
+        piiRedactionLevel: "ESSENTIAL",
+        tenantId: TENANT,
+      });
+
+      expect(attr(span, "input")).toBe(`${filler}write to [EMAIL_ADDRESS]`);
+      expect(batchSpy).not.toHaveBeenCalled();
+    });
+  });
+
   describe("given PII redaction disabled", () => {
     /** @scenario Disabling PII keeps personal data */
     it("keeps an email address while secrets stay scrubbed", async () => {
@@ -578,12 +631,67 @@ describe("OtlpSpanPiiRedactionService scoped-policy native redaction", () => {
       expect(batchSpy).toHaveBeenCalled();
     });
 
+    it("keeps an answered span's redaction when a later call of the batch errors", async () => {
+      const batchSpy = vi
+        .fn<BatchClearPIIFunction>(async () => {
+          throw new Error("503 service unavailable");
+        })
+        .mockImplementationOnce(async (texts) => texts.map((text) => text.replace("John", "<P>")));
+      const service = strictService({
+        isLangevalsConfigured: true,
+        isProduction: false,
+        batchClearPII: batchSpy,
+      });
+      const first = { ...spanWith({ input: `I am John ${"x".repeat(5_000)}` }), spanId: "s1" };
+      const second = { ...spanWith({ input: `I am Ann ${"y".repeat(5_000)}` }), spanId: "s2" };
+
+      await service.redactSpans({
+        spans: [first, second].map((span) => ({
+          span,
+          resource: null,
+          piiRedactionLevel: "STRICT" as const,
+        })),
+        tenantId: TENANT,
+      });
+
+      expect(attr(first, "input")).toContain("<P>");
+      expect(attr(first, PII_INCOMPLETE)).toBeUndefined();
+      expect(attr(second, PII_INCOMPLETE)).toBe("strict");
+    });
+
+    it("still tries a later call of the batch after an earlier one errors", async () => {
+      const batchSpy = vi.fn<BatchClearPIIFunction>(async (texts) => {
+        if (texts.some((text) => text.includes("John"))) throw new Error("503");
+        return texts.map((text) => text.replace("Ann", "<P>"));
+      });
+      const service = strictService({
+        isLangevalsConfigured: true,
+        isProduction: false,
+        batchClearPII: batchSpy,
+      });
+      const first = { ...spanWith({ input: `I am John ${"x".repeat(5_000)}` }), spanId: "s1" };
+      const second = { ...spanWith({ input: `I am Ann ${"y".repeat(5_000)}` }), spanId: "s2" };
+
+      await service.redactSpans({
+        spans: [first, second].map((span) => ({
+          span,
+          resource: null,
+          piiRedactionLevel: "STRICT" as const,
+        })),
+        tenantId: TENANT,
+      });
+
+      expect(attr(first, PII_INCOMPLETE)).toBe("strict");
+      expect(attr(second, "input")).toContain("<P>");
+      expect(attr(second, PII_INCOMPLETE)).toBeUndefined();
+    });
+
     it("does not mark the span when PII redaction is intentionally disabled by the kill switch", async () => {
       // The strict-PII analysis kill switch is on, so buildOptions returns null
       // even though langevals is configured. That is a deliberate opt-out, not an
       // outage, so the incomplete marker must NOT show.
       const switches = flagSwitches();
-      switches.setFlag("ops_pii_strict_presidio_redaction_disabled", true);
+      switches.setFlag("ops_pii_strict_redaction_disabled", true);
       const batchSpy = vi.fn<BatchClearPIIFunction>(async (texts) => texts.map(() => "[REDACTED]"));
       const service = OtlpSpanPiiRedactionService.create({
         isLangevalsConfigured: async () => true,
@@ -982,5 +1090,46 @@ describe("OtlpSpanPiiRedactionService strict-only exception scoping", () => {
     });
 
     expect(attr(span, "conversation.text")).toBe("reservation 00528000043000 confirmed");
+  });
+
+  describe("given strict PII and Presidio fails on one span of a shared call", () => {
+    /** @scenario "A trace's spans share one PII model call" */
+    it("sends only that span's texts to Google DLP, and the other keeps its Presidio result", async () => {
+      const dlpTexts: string[] = [];
+      const service = OtlpSpanPiiRedactionService.create({
+        transport: {
+          clearPresidio: async ({ texts }: { texts: string[] }) => {
+            if (texts.some((text) => text.includes("Ann"))) throw new Error("presidio failed");
+            return texts.map((text) => text.replace("John", "<PRESIDIO>"));
+          },
+          clearGoogleDlp: async ({ text }: { text: string }): Promise<PiiClearing> => {
+            dlpTexts.push(text);
+            return { kind: "redacted", text: text.replace("Ann", "<DLP>") };
+          },
+          close: async () => undefined,
+        },
+        isLangevalsConfigured: async () => true,
+        isProduction: true,
+        nativePolicyEnforced: true,
+        piiRedactionMaxAttributeLength: 250_000,
+        dataPrivacy: resolverFor(mkPolicy({ piiLevel: "strict" })),
+        featureFlags: allFlagsOff,
+      });
+      const failing = { ...spanWith({ input: "I am Ann" }), spanId: "a" };
+      const answered = { ...spanWith({ input: "I am John" }), spanId: "b" };
+
+      await service.redactSpans({
+        spans: [failing, answered].map((span) => ({
+          span,
+          resource: null,
+          piiRedactionLevel: "STRICT" as const,
+        })),
+        tenantId: TENANT,
+      });
+
+      expect(dlpTexts).toEqual(["I am Ann"]);
+      expect(attr(failing, "input")).toBe("I am <DLP>");
+      expect(attr(answered, "input")).toBe("I am <PRESIDIO>");
+    });
   });
 });

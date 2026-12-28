@@ -365,6 +365,47 @@ describe("EvaluationFilterMatchingService.matchesEvaluationFilters", () => {
     });
   });
 
+  describe("when filtering by an evaluations.score range", () => {
+    const rangeOf = (bounds: string[]): TriggerFilters => ({
+      "evaluations.score": { "eval-abc": { score: bounds } },
+    });
+    const scoring = (score: number) => [makeEval({ evaluatorId: "eval-abc", score })];
+
+    /** @scenario "A score range condition fires for a score between its bounds" */
+    it("matches a score between the bounds and on a bound, not outside them", () => {
+      const filters = rangeOf(["0.2", "0.8"]);
+      const match = (score: number) =>
+        SUBJECT.matchesEvaluationFilters({ evaluations: scoring(score), filters });
+      expect(match(0.5)).toBe(true);
+      expect(match(0.8)).toBe(true);
+      expect(match(0.2)).toBe(true);
+      expect(match(0.9)).toBe(false);
+    });
+
+    /** @scenario "A score range reads its bounds as the match preview does" */
+    it("parses each bound the way the preview's range does", () => {
+      const filters = rangeOf(["0.10", "1e0"]);
+      expect(SUBJECT.matchesEvaluationFilters({ evaluations: scoring(0.5), filters })).toBe(true);
+      const hexLike = rangeOf(["0x1", "0.6"]);
+      expect(
+        SUBJECT.matchesEvaluationFilters({ evaluations: scoring(0.5), filters: hexLike }),
+      ).toBe(true);
+    });
+
+    /** @scenario "A score range whose bounds cannot hold matches nothing" */
+    it("matches nothing when the bounds are reversed or not numbers", () => {
+      for (const bounds of [
+        ["0.8", "0.2"],
+        ["low", "0.8"],
+        ["0.1", "0.5", "0.9"],
+      ]) {
+        expect(
+          SUBJECT.matchesEvaluationFilters({ evaluations: scoring(0.5), filters: rangeOf(bounds) }),
+        ).toBe(false);
+      }
+    });
+  });
+
   describe("when filtering by evaluations.state (keyed)", () => {
     it("matches when status matches", () => {
       const evals = [makeEval({ evaluatorId: "eval-abc", status: "processed" })];

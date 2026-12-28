@@ -1,3 +1,4 @@
+import type { ExhaustedOutcome } from "@langwatch/group-queue";
 import { z } from "zod";
 
 import { EventSchema, type Event } from "../domain/types.ts";
@@ -77,6 +78,8 @@ export interface SubscriberDispatchOptions {
   runIn?: ExecutionTarget[];
   /** Custom queue routing key function; overrides the domain part of hierarchical key. */
   groupKeyFn?: (payload: { event: Event; foldState: unknown }) => string;
+  /** A spent job blocks its group (the default) or is dead-lettered; order-tolerant lanes only. */
+  onExhausted?: ExhaustedOutcome;
 }
 
 /**

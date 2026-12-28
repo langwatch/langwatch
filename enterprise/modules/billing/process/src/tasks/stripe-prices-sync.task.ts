@@ -2,6 +2,8 @@ import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import {
+  euroUsagePriceErrors,
+  usagePriceIntervalErrors,
   OPTIONAL_STRIPE_METER_NAMES,
   OPTIONAL_STRIPE_PRICE_NAMES,
   STRIPE_METER_NAMES,
@@ -134,7 +136,7 @@ const withRetry = async <T>(action: () => Promise<T>, description: string): Prom
           attempt,
           backoffMs,
           description,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Retrying Stripe request",
       );
@@ -219,6 +221,8 @@ const resolveRequiredMappings = (params: {
     const selectedDetail = lookupMappedId ? fetchedPricesById[lookupMappedId] : undefined;
 
     if (!lookupMappedId || !selectedDetail) {
+      // An optional price not yet provisioned in this mode stays unmapped.
+      if (OPTIONAL_STRIPE_PRICE_NAMES.includes(key)) continue;
       errors.push(`Missing required lookup_key mapping for ${key} in ${environment} mode`);
       continue;
     }
@@ -311,7 +315,11 @@ export const validateMappings = (
     }
   }
 
-  return errors;
+  return [
+    ...errors,
+    ...euroUsagePriceErrors({ file, environment }),
+    ...usagePriceIntervalErrors({ file, environment }),
+  ];
 };
 
 export const mergeWithExisting = (params: {

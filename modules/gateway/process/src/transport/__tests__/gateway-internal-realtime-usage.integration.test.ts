@@ -4,10 +4,14 @@
  * reservation stores and what a usage report answers.
  * Spec: modules/gateway/specs/gateway-realtime-session-metering.feature
  */
+import type { GatewayBudgetResource, GatewayResolvedBudget } from "@langwatch/gateway-contract";
+import { nowInstant } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
+import { ErasedTraces } from "../../__tests__/support/erased-traces.fixture.ts";
 import type { ConfirmSpendCommandData } from "../../eventing/gateway-spend-commands.process.ts";
 import type { GatewaySpendConfirmation } from "../../features/realtime-session/services/gateway-realtime-session.service.ts";
+import { GatewayErasedSpendService } from "../../features/spend/services/gateway-erased-spend.service.ts";
 import { ModelCatalogGatewaySpendRatingService } from "../../features/spend/services/model-catalog-gateway-spend-rating.service.ts";
 import { MemoryGatewayRealtimeSessionRepository } from "../../repositories/memory/memory.gateway-realtime-session.repository.ts";
 import { EMPTY_SPEND_USAGE } from "../../rules/gateway-spend-projection.rules.ts";
@@ -28,7 +32,24 @@ class RecordingSpendConfirmation implements GatewaySpendConfirmation {
   }
 }
 
-function door() {
+/** One blocking budget on the key, or none. */
+function budgetsOf(applicable: GatewayBudgetResource[]) {
+  return {
+    checkBudget: async () => {
+      throw new Error("no budget read in this test");
+    },
+    resolveApplicableBudgets: async (): Promise<GatewayResolvedBudget[]> =>
+      applicable.map((budget) => ({
+        budget,
+        bucketScopeId: "key-1",
+        principalUserId: null,
+        groupId: null,
+        endUserId: null,
+      })),
+  };
+}
+
+function door({ budgets = [] }: { budgets?: GatewayBudgetResource[] } = {}) {
   const sessions = MemoryGatewayRealtimeSessionRepository.create();
   const spend = new RecordingSpendConfirmation();
   const app = mountGatewayInternalRest({
@@ -36,7 +57,9 @@ function door() {
       sessions,
       spendRating: rating,
       spendConfirmation: spend,
+      erasedSpend: GatewayErasedSpendService.create({ traces: new ErasedTraces().api }),
       spanIngestion: { ingestNormalizedSpan: async () => {} },
+      budgets: budgets.length > 0 ? budgetsOf(budgets) : undefined,
     },
   });
   const send = async (input: { method: string; path: string; body: unknown }) => {
@@ -95,6 +118,40 @@ describe("the internal realtime reserve route", () => {
       expect(refused.status).toBe(400);
       expect(sessions.rows.size).toBe(0);
     });
+  });
+});
+
+describe("a reservation on a key whose sessions go unreported", () => {
+  /** @scenario "The internal reserve route states the unreported sessions" */
+  it("books every session and states the count from the twentieth", async () => {
+    const createdAt = nowInstant().subtract({ hours: 24 });
+    const blocking = {
+      id: "budget-1",
+      scopeType: "VIRTUAL_KEY",
+      window: "TOTAL",
+      onBreach: "BLOCK",
+      providerKey: null,
+      timezone: null,
+      cycleAnchorAt: null,
+      lastResetAt: null,
+      createdAt,
+      currentPeriodStartedAt: createdAt,
+      resetsAt: createdAt,
+    } as GatewayBudgetResource;
+    const { reserve } = door({ budgets: [blocking] });
+    const book = (index: number) =>
+      reserve({ session_id: `session-${index}`, kind: "realtime", metering: "client" });
+
+    const booked = [];
+    for (let index = 1; index <= 26; index += 1) booked.push(await book(index));
+
+    expect(booked[18]?.body).toEqual({ session_id: "session-19", status: "OPEN" });
+    expect(booked[19]?.body).toEqual({
+      session_id: "session-20",
+      status: "OPEN",
+      unreported_sessions: { count: 20 },
+    });
+    expect(booked[25]).toMatchObject({ status: 200, body: { unreported_sessions: { count: 26 } } });
   });
 });
 

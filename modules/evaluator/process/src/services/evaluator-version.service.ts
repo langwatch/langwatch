@@ -4,11 +4,9 @@ import {
   EVALUATOR_SEEDED_LABELS,
   EVALUATOR_LATEST_LABEL,
   EvaluatorDeployedLabelProtectedError,
-  EvaluatorLabelInvalidError,
   EvaluatorNotFoundError,
   EvaluatorVersionNotFoundError,
   EvaluatorVersionSelectorConflictError,
-  checkEvaluatorLabel,
   evaluatorSchema,
   parseEvaluatorAddress,
   type Evaluator,
@@ -25,6 +23,7 @@ import type {
   EvaluatorRepository,
   EvaluatorVersionRecord,
 } from "../repositories/evaluator.repository.ts";
+import { evaluatorAtVersion } from "../rules/evaluator-at-version.rules.ts";
 
 /** An evaluator as a version holds it; `pinned` is the version selected, null for the head. */
 type ResolvedEvaluatorVersion = { evaluator: Evaluator; pinned: number | null };
@@ -118,83 +117,51 @@ export class EvaluatorVersionService {
         name: row.name,
         type: row.type,
         config: row.config,
+        engine: row.engine,
         workflowId: row.workflowId,
+        workflowVersionId: row.workflowVersionId,
       }),
       pinned: row.version,
     };
   }
 
-  /** The evaluator at a label, or the latest when the label points nowhere (a monitor's pin). */
-  async atLabelOrLatest(input: { evaluator: Evaluator; label: string }): Promise<Evaluator> {
+  /**
+   * The evaluator at a label, or the latest when none is given or it points nowhere. An archived
+   * evaluator keeps its stored row with no version, so none of its version rows runs.
+   */
+  async atLabelOrLatest(input: { evaluator: Evaluator; label: string | null }): Promise<Evaluator> {
+    const { evaluator, label } = input;
+    if (evaluator.archivedAt) return { ...evaluator, version: null };
+    const atLabel = label === null ? null : await this.#atLabel({ evaluator, label });
+    return atLabel ?? this.#atLatest(evaluator);
+  }
+
+  /** The latest version row, read once so its config and number always match. */
+  async #atLatest(evaluator: Evaluator): Promise<Evaluator> {
+    if (typeof evaluator.version === "number") return evaluator;
+    const latest = await this.#deps.repository.findVersion({
+      projectId: evaluator.projectId,
+      evaluatorId: evaluator.id,
+    });
+    if (!latest) return { ...evaluator, version: null };
+    return evaluatorAtVersion({ evaluator, row: latest });
+  }
+
+  async #atLabel(input: { evaluator: Evaluator; label: string }): Promise<Evaluator | null> {
     const [label] = (
       await this.#deps.repository.findLabels({
         projectId: input.evaluator.projectId,
         ids: [input.evaluator.id],
       })
     ).filter((row) => row.label === input.label);
-    if (!label) return input.evaluator;
+    if (!label) return null;
     const row = await this.#deps.repository.findVersion({
       projectId: input.evaluator.projectId,
       evaluatorId: input.evaluator.id,
       versionId: label.versionId,
     });
-    if (!row) return input.evaluator;
-    return evaluatorSchema.parse({
-      ...input.evaluator,
-      name: row.name,
-      type: row.type,
-      config: row.config,
-      workflowId: row.workflowId,
-      version: row.version,
-    });
-  }
-
-  async assignLabel(input: {
-    projectId: string;
-    evaluatorId: string;
-    label: string;
-    version: number;
-    caller?: EvaluatorCaller;
-  }): Promise<EvaluatorLabel> {
-    const check = checkEvaluatorLabel(input.label);
-    if (!check.valid) {
-      throw new EvaluatorLabelInvalidError({ label: input.label, reason: check.reason });
-    }
-    await this.#require({ id: input.evaluatorId, projectId: input.projectId });
-    const row = await this.#deps.repository.findVersion({
-      projectId: input.projectId,
-      evaluatorId: input.evaluatorId,
-      version: input.version,
-    });
-    if (!row) {
-      throw new EvaluatorVersionNotFoundError({
-        evaluatorId: input.evaluatorId,
-        version: input.version,
-      });
-    }
-    const { evaluatorId: _evaluatorId, ...label } = await this.#deps.repository.assignLabel({
-      projectId: input.projectId,
-      evaluatorId: input.evaluatorId,
-      label: input.label,
-      versionId: row.id,
-      actorId: input.caller?.type === "user" ? input.caller.id : null,
-    });
-    return { ...label, updatedAt: toDate(label.updatedAt) };
-  }
-
-  async removeLabel(input: {
-    projectId: string;
-    evaluatorId: string;
-    label: string;
-  }): Promise<void> {
-    await this.#require({ id: input.evaluatorId, projectId: input.projectId });
-    const removed = await this.#deps.repository.removeLabel(input);
-    if (!removed) {
-      throw new EvaluatorVersionNotFoundError({
-        evaluatorId: input.evaluatorId,
-        label: input.label,
-      });
-    }
+    if (!row) return null;
+    return evaluatorAtVersion({ evaluator: input.evaluator, row });
   }
 
   /** The latest number and the labels of each evaluator, for list rows. */

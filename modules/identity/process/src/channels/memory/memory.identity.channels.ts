@@ -1,6 +1,5 @@
 import { AuthApi } from "@langwatch/auth-contract";
 import type { IdentityServerConfig } from "@langwatch/identity-contract";
-import type { SlackNoticeMessage } from "@langwatch/internal-slack";
 import type { MailSender } from "@langwatch/mail";
 import { NotificationService } from "@langwatch/notification-contract";
 import type { BoundApis } from "@langwatch/process";
@@ -10,7 +9,6 @@ import { SesAddressConfirmationMailChannel } from "../ses/ses.address-confirmati
 import { SesJoinRequestNotificationMailChannel } from "../ses/ses.join-request-notification-mail.channel.ts";
 import { SesOrganizationMfaRequirementMailChannel } from "../ses/ses.organization-mfa-requirement-mail.channel.ts";
 import { SesSsoDomainProofMailChannel } from "../ses/ses.sso-domain-proof-mail.channel.ts";
-import { SignupAnnouncementChannel } from "../signup-announcement.channel.ts";
 import { SsoBreakGlassWarningChannel } from "../sso-break-glass-warning.channel.ts";
 import { MemorySsoDomainProofFileChannel } from "./memory.sso-domain-proof-file.channel.ts";
 import { MemorySsoDomainProofChannel } from "./memory.sso-domain-proof.channel.ts";
@@ -34,36 +32,21 @@ export class MemoryIdentityChannels {
   }): IdentityChannels {
     const mailer: MailSender = { send: (content) => bound.notifications.sendEmail(content) };
     const baseUrl = config.publicBaseUrl ?? "";
+    // In memory there is no network route to differ by: both lookups read what a test seeded.
+    const issuerDiscovery = MemorySsoIssuerDiscoveryChannel.create();
     return {
       authReads: bound.authReads,
       authCommands: bound.authCommands,
-      signupAnnouncements: MemorySignupAnnouncementChannel.create(),
       addressConfirmationMail: SesAddressConfirmationMailChannel.create({ mailer, baseUrl }),
       joinRequestMail: SesJoinRequestNotificationMailChannel.create({ mailer, baseUrl }),
       organizationMfaMail: SesOrganizationMfaRequirementMailChannel.create({ mailer }),
       ssoDomainProofMail: SesSsoDomainProofMailChannel.create({ mailer, baseUrl }),
       ssoDomainProofs: MemorySsoDomainProofChannel.create(),
       ssoDomainProofFiles: MemorySsoDomainProofFileChannel.create(),
-      ssoIssuerDiscovery: MemorySsoIssuerDiscoveryChannel.create(),
+      ssoRegistrationIssuerDiscovery: issuerDiscovery,
+      ssoSignInIssuerDiscovery: issuerDiscovery,
       ssoBreakGlassWarnings: MemorySsoBreakGlassWarningChannel.create(),
     };
-  }
-}
-
-/** Records what would have been posted to the sign-ups channel, without a network call. */
-class MemorySignupAnnouncementChannel extends SignupAnnouncementChannel {
-  readonly posted: SlackNoticeMessage[] = [];
-
-  private constructor() {
-    super();
-  }
-
-  static create(): MemorySignupAnnouncementChannel {
-    return new MemorySignupAnnouncementChannel();
-  }
-
-  async post(message: SlackNoticeMessage): Promise<void> {
-    this.posted.push(message);
   }
 }
 

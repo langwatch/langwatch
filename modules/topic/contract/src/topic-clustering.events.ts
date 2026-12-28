@@ -84,6 +84,7 @@ const topicClusteringRunCompletedEventDataSchemaDefinition = z.object({
       TOPIC_CLUSTERING_SKIP_REASON.RECENTLY_CLUSTERED,
       TOPIC_CLUSTERING_SKIP_REASON.NOT_ENOUGH_TRACES,
       TOPIC_CLUSTERING_SKIP_REASON.NOT_CONFIGURED,
+      TOPIC_CLUSTERING_SKIP_REASON.ORGANIZATION_SUSPENDED,
     ])
     .optional(),
   nextSearchAfter: topicClusteringSearchAfterSchema.optional(),

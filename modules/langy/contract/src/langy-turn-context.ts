@@ -60,6 +60,7 @@ export const LANGY_TURN_SKILL_IDS = [
   "setup-lw",
   "test-cli-usability",
   "test-compliance",
+  "owasp-red-team",
   "observability.analytics",
   "observability.annotations",
   "evaluations.online-evaluation",
@@ -147,6 +148,7 @@ export const MAX_LANGY_CONTEXT_LABEL_LENGTH = 200;
 const maxRefLength = 4_000;
 const maxResourceChips = 12;
 const maxSkillChips = 6;
+const maxPageActionFamilies = 8;
 
 const langyResourceContextSchema = z.object({
   kind: z.enum(LANGY_RESOURCE_KINDS),
@@ -163,6 +165,11 @@ const langySkillContextSchema = z.object({
 const langyTurnContextSchemaDefinition = z.object({
   pageContext: z.array(langyResourceContextSchema).max(maxResourceChips).optional(),
   skills: z.array(langySkillContextSchema).max(maxSkillChips).optional(),
+  /** The page families whose live actions the open page answers, such as `monitor`. */
+  pageActions: z
+    .array(z.string().regex(/^[a-z]{1,40}$/))
+    .max(maxPageActionFamilies)
+    .optional(),
 });
 export interface LangyTurnContextSchema extends Named<typeof langyTurnContextSchemaDefinition> {}
 export const langyTurnContextSchema: LangyTurnContextSchema = langyTurnContextSchemaDefinition;
@@ -194,6 +201,10 @@ function describeResource(chip: LangyResourceContext): string | null {
         : null;
     case "trace":
       return ref ? `- the trace they have open, id: ${ref}` : `- ${label}`;
+    case "dashboard":
+      return ref
+        ? `- the dashboard they are on; a chart they ask for here goes on it unless they name a separate board, ref: ${ref}`
+        : `- ${label}`;
     default:
       return ref ? `- the ${chip.kind} they have open, ref: ${ref}` : `- ${label}`;
   }
@@ -203,6 +214,23 @@ function describeSkill(skill: LangySkillContext): string | null {
   const label = sanitizeLangyPromptValue(skill.label, MAX_LANGY_CONTEXT_LABEL_LENGTH) || skill.id;
   const on = skill.on ? sanitizeLangyPromptValue(skill.on, MAX_LANGY_CONTEXT_LABEL_LENGTH) : "";
   return on ? `- ${label} — applied to: ${on}` : `- ${label}`;
+}
+
+/**
+ * One line, only where the open page can be driven live: it says which actions it answers, or a
+ * chip's kind maps to a page that has some. The catalogue stays behind `langwatch ui actions`.
+ */
+function liveActionsLine(context: LangyTurnContext): string[] {
+  const families = context.pageActions ?? [];
+  const hasChip = (context.pageContext ?? []).some((chip) =>
+    (LANGY_UI_ACTION_CHIP_KINDS as readonly string[]).includes(chip.kind),
+  );
+  if (families.length === 0 && !hasChip) return [];
+
+  const named = families.length > 0 ? ` (${families.map((name) => `${name}.*`).join(", ")})` : "";
+  return [
+    `This page accepts live UI actions${named}: run \`langwatch ui actions\` to list them, and \`langwatch ui call <kind> --payload '<json>'\` to drive the page the user is watching.`,
+  ];
 }
 
 /**
@@ -223,7 +251,9 @@ export function renderLangyTurnContext({
   const skills = (context.skills ?? [])
     .map(describeSkill)
     .filter((line): line is string => line !== null);
-  if (resources.length === 0 && skills.length === 0) return null;
+  const liveActions = isUiActionSurfaceOpen ? liveActionsLine(context) : [];
+  const isDescribed = resources.length > 0 || skills.length > 0;
+  if (!isDescribed) return liveActions.length > 0 ? liveActions.join("\n\n") : null;
 
   const blocks: string[] = [];
   if (skills.length > 0) {
@@ -247,20 +277,7 @@ export function renderLangyTurnContext({
       ].join("\n"),
     );
   }
-  // One line, only when the surface is open AND a chip's kind maps to a page
-  // with a UI-action manifest: the page the user is on can be driven live. The
-  // full catalog stays behind `langwatch ui actions` so this block never grows
-  // with it.
-  if (
-    isUiActionSurfaceOpen &&
-    (context.pageContext ?? []).some((chip) =>
-      (LANGY_UI_ACTION_CHIP_KINDS as readonly string[]).includes(chip.kind),
-    )
-  ) {
-    blocks.push(
-      "This page accepts live UI actions: run `langwatch ui actions` to list them, and `langwatch ui call <kind> --payload '<json>'` to drive the page the user is watching.",
-    );
-  }
+  blocks.push(...liveActions);
 
   blocks.push(
     [

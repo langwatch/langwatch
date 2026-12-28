@@ -18,16 +18,16 @@ export interface Logger {
 }
 
 export class NoOpLogger implements Logger {
-  debug: () => void = () => {
+  debug: Logger["debug"] = () => {
     /* noop */
   };
-  info: () => void = () => {
+  info: Logger["info"] = () => {
     /* noop */
   };
-  warn: () => void = () => {
+  warn: Logger["warn"] = () => {
     /* noop */
   };
-  error: () => void = () => {
+  error: Logger["error"] = () => {
     /* noop */
   };
 }

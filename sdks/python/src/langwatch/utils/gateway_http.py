@@ -31,6 +31,14 @@ MAX_CURSOR_WALK_PAGES = 1000
 """More pages than any real listing has, so passing it is evidence of a
 page chain that never ends."""
 
+# The 402 codes that mean credits or a budget ran out, worded as such.
+_PAYMENT_SUMMARY = {
+    "credits_required": "credits needed",
+    "credits_exhausted": "out of credits",
+    "pii_credits_required": "credits needed",
+    "budget_exceeded": "budget spent",
+}
+
 
 def raise_for_status(response: httpx.Response, *, operation: str = "") -> None:
     """Raise a typed :class:`LangWatchApiError` for a refused request.
@@ -55,7 +63,8 @@ def raise_for_status(response: httpx.Response, *, operation: str = "") -> None:
     # A 403 is not an authentication failure: the credential was read and
     # accepted, and the answer is that this call is not allowed with it. The
     # 401 wording would send the reader to rotate a key that is fine.
-    summary = {
+    # A 402 for money already spent is not a plan gate: name what ran out.
+    summary = (_PAYMENT_SUMMARY.get(code) if status == 402 and code else None) or {
         400: "bad request",
         422: "bad request",
         401: "authentication failed",

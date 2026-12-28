@@ -1,6 +1,10 @@
 import type { FrontendFeatureFlag } from "@langwatch/feature-flag-contract";
+import { CODING_AGENTS_PATH } from "@langwatch/user-contract";
 
+import type { DashboardsSidebarHint } from "./dashboards-sidebar-hint.ts";
+import { isOrganizationCuratedPath } from "./open-board.ts";
 import {
+  isOrganizationDashboardsPath,
   isOrganizationScopedProduct,
   isPathUnder,
   isSettingsShellRoute,
@@ -67,20 +71,34 @@ function seatRefusalAt({
 }
 
 /**
- * The product the chrome draws. Dashboards wins over the personal plane: its
- * sidebar is the saved-dashboards list, which the Me sidebar does not carry.
+ * The chrome is in the address (ADR-003, Revisions R4): the organization's Dashboards pages draw
+ * Dashboards, a From LangWatch board there LLM Ops (D5), a project's LLM Ops (D1), the own
+ * personal project's Coding agents. With the library off the LLM Ops hint holds.
  */
 function activeProductFor({
   isSettingsRoute,
   isPersonalScopeRoute,
+  isOrganizationLibrary,
+  isOrganizationCurated,
   addressedProductId,
+  sidebarHint,
+  hasOrganizationLibrary,
 }: {
   isSettingsRoute: boolean;
   isPersonalScopeRoute: boolean;
+  isOrganizationLibrary: boolean;
+  isOrganizationCurated: boolean;
   addressedProductId: ProductId | null;
+  sidebarHint: DashboardsSidebarHint | null;
+  hasOrganizationLibrary: boolean;
 }): ProductId | null {
   if (isSettingsRoute) return null;
-  if (addressedProductId === "dashboards") return "dashboards";
+  if (addressedProductId === "dashboards") {
+    if (isOrganizationCurated && hasOrganizationLibrary) return "llm-ops";
+    if (isOrganizationLibrary) return "dashboards";
+    if (hasOrganizationLibrary) return isPersonalScopeRoute ? "me" : "llm-ops";
+    return sidebarHint === "llm-ops" ? "llm-ops" : "dashboards";
+  }
   if (isPersonalScopeRoute) return "me";
   return addressedProductId ?? "llm-ops";
 }
@@ -110,6 +128,8 @@ export function resolveShellRoute({
   isOrgScope,
   isOnOwnPersonalProject,
   organizationRole,
+  sidebarHint = null,
+  hasOrganizationLibrary = false,
 }: {
   pathname: string;
   isPersonalScope: boolean;
@@ -117,23 +137,39 @@ export function resolveShellRoute({
   isOnOwnPersonalProject: boolean;
   /** The viewer's seat; the seat gate refuses a product it does not reach. */
   organizationRole: string | null | undefined;
+  /** The sidebar this tab last came from; only a Dashboards address reads it. */
+  sidebarHint?: DashboardsSidebarHint | null;
+  /** Whether the organization's Dashboards library is on (ADR-002). */
+  hasOrganizationLibrary?: boolean;
 }): ShellRoute {
   const isSettingsRoute = isSettingsShellRoute(pathname);
   // The product the ADDRESS names, before any sticky scope is applied.
   const addressedProductId = productFromPathname(pathname);
   /** Org-scoped products: exclude personal scope to avoid wrong shell at /gateway */
   const isOrgScopedProduct = isOrganizationScopedProduct(addressedProductId);
+  // The organization's Dashboards library needs no project, and draws no project chip.
+  const isOrganizationLibrary = isOrganizationDashboardsPath(pathname);
   const isPersonalScopeRoute =
     !isSettingsRoute &&
     !isOrgScopedProduct &&
-    (isPersonalScope || isPathUnder({ pathname, base: "/me" }) || isOnOwnPersonalProject);
+    !isOrganizationLibrary &&
+    (isPersonalScope ||
+      isPathUnder({ pathname, base: CODING_AGENTS_PATH }) ||
+      isOnOwnPersonalProject);
   const activeProductId = activeProductFor({
     isSettingsRoute,
     isPersonalScopeRoute,
+    isOrganizationLibrary,
+    isOrganizationCurated: isOrganizationCuratedPath(pathname),
     addressedProductId,
+    sidebarHint,
+    hasOrganizationLibrary,
   });
   const isOrgScopeRoute =
-    isOrgScope || isSettingsRoute || isOrganizationScopedProduct(activeProductId);
+    isOrgScope ||
+    isSettingsRoute ||
+    isOrganizationLibrary ||
+    isOrganizationScopedProduct(activeProductId);
 
   return {
     isSettingsRoute,

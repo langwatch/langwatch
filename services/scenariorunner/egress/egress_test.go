@@ -2,10 +2,12 @@ package egress
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -54,19 +56,19 @@ func TestValidatorRefusals(t *testing.T) {
 		url  string
 		want string
 	}{
-		{"private IP literal", strict, "http://10.0.0.1/", msgPrivateLiteral},
-		{"loopback literal", strict, "http://127.0.0.1:8080/", msgPrivateLiteral},
-		{"IPv6 loopback literal", strict, "http://[::1]/", msgPrivateLiteral},
-		{"name resolving to private", strict, "https://private.example/", msgResolvesPrivate},
-		{"metadata literal even when local is allowed", open, "http://169.254.169.254/latest", msgMetadataHost},
-		{"metadata name even when local is allowed", open, "http://metadata.google.internal/", msgMetadataHost},
-		{"metadata through an allowlisted name", strict, "http://imds.example/", msgResolvesMetadata},
-		{"name resolving to metadata when local is allowed", open, "http://imds.example/", msgResolvesMetadata},
-		{"cloud internal domain", open, "https://bucket.s3.amazonaws.com/", msgCloudDomain},
-		{"cloud internal domain with a doubled trailing dot", open, "https://s3.amazonaws.com../", msgCloudDomain},
+		{"private IP literal", strict, "http://10.0.0.1/", msgAddressRefused},
+		{"loopback literal", strict, "http://127.0.0.1:8080/", msgAddressRefused},
+		{"IPv6 loopback literal", strict, "http://[::1]/", msgAddressRefused},
+		{"name resolving to private", strict, "https://private.example/", msgAddressRefused},
+		{"metadata literal even when local is allowed", open, "http://169.254.169.254/latest", msgAddressRefused},
+		{"metadata name even when local is allowed", open, "http://metadata.google.internal/", msgAddressRefused},
+		{"metadata through an allowlisted name", strict, "http://imds.example/", msgAddressRefused},
+		{"name resolving to metadata when local is allowed", open, "http://imds.example/", msgAddressRefused},
+		{"cloud internal domain", open, "https://bucket.s3.amazonaws.com/", msgAddressRefused},
+		{"cloud internal domain with a doubled trailing dot", open, "https://s3.amazonaws.com../", msgAddressRefused},
 		{"unparseable URL", open, "not a url", msgInvalidURL},
 		{"unsupported protocol", open, "ftp://public.example/", "Unsupported protocol: ftp:"},
-		{"unresolvable when local is blocked", strict, "http://nowhere.example/", `Unable to resolve hostname "nowhere.example"`},
+		{"unresolvable when local is blocked", strict, "http://nowhere.example/", msgAddressRefused},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -114,12 +116,46 @@ func TestValidatorAdmitsAnAllowlistedOnPremiseHost(t *testing.T) {
 func TestValidatorRefusesAnOnPremiseHostTheAllowlistDoesNotName(t *testing.T) {
 	v := NewValidator(Policy{BlockLocal: true, AllowedHosts: []string{"llm.corp.local"}}, fakeDNS(nil))
 	_, err := v.Validate(context.Background(), "http://other.corp.local/api")
-	require.ErrorContains(t, err, msgCloudDomain)
+	require.ErrorContains(t, err, msgAddressRefused)
+}
+
+// @scenario "An allowlisted on-premise .internal host is reachable"
+func TestValidatorAdmitsAnAllowlistedInternalHost(t *testing.T) {
+	policy := Policy{BlockLocal: true, AllowedHosts: []string{"llm.corp.internal"}}
+
+	private := NewValidator(policy, fakeDNS(map[string]string{"llm.corp.internal": "10.0.5.9"}))
+	dest, err := private.Validate(context.Background(), "https://llm.corp.internal/v1")
+	require.NoError(t, err)
+	assert.Equal(t, KindAllowlisted, dest.Kind)
+	assert.Equal(t, netip.MustParseAddr("10.0.5.9"), dest.Pinned)
+
+	metadata := NewValidator(policy, fakeDNS(map[string]string{"llm.corp.internal": "169.254.169.254"}))
+	_, err = metadata.Validate(context.Background(), "https://llm.corp.internal/v1")
+	require.ErrorContains(t, err, msgAddressRefused)
+}
+
+// @scenario "A .internal host the allowlist does not name stays refused"
+func TestValidatorRefusesAnInternalHostTheAllowlistDoesNotName(t *testing.T) {
+	for _, blockLocal := range []bool{true, false} {
+		v := NewValidator(Policy{BlockLocal: blockLocal, AllowedHosts: []string{"llm.corp.internal"}}, fakeDNS(nil))
+		_, err := v.Validate(context.Background(), "https://other.corp.internal/v1")
+		require.ErrorContains(t, err, msgAddressRefused)
+	}
 }
 
 // @scenario "A cloud internal domain cannot be allowlisted"
 func TestValidatorRefusesAnAllowlistedCloudDomain(t *testing.T) {
-	assertAllowlistRefusesCloudDomains(t, "s3.amazonaws.com", "ip-10-0-0-1.ec2.compute.internal", "grafana.internal")
+	assertAllowlistRefusesCloudDomains(t,
+		"s3.amazonaws.com",
+		"ip-10-0-0-1.ec2.compute.internal",
+		"ip-10-0-0-1.ec2.internal",
+		"vm.google.internal",
+	)
+}
+
+// @scenario "A host name longer than DNS allows cannot be allowlisted"
+func TestValidatorRefusesAnAllowlistedNameLongerThanDNSAllows(t *testing.T) {
+	assertAllowlistRefusesCloudDomains(t, "xx"+strings.Repeat(".local", 42))
 }
 
 // @scenario "A cloud internal domain with an on-premise suffix added cannot be allowlisted"
@@ -129,7 +165,10 @@ func TestValidatorRefusesACloudDomainDressedAsOnPremise(t *testing.T) {
 		"metadata.google.internal.local.local",
 		"s3.amazonaws.com.localhost.local",
 		"s3.amazonaws.com.local.localhost",
-		"grafana.internal.local",
+		"metadata.google.internal.internal",
+		"ip-10-0-0-1.ec2.compute.internal.local",
+		"ip-10-0-0-1.ec2.compute.internal.internal",
+		"metadata.internal",
 		"metadata.google.internal..local",
 		"s3.amazonaws.com..local",
 		"metadata.local",
@@ -145,7 +184,7 @@ func assertAllowlistRefusesCloudDomains(t *testing.T, hosts ...string) {
 		t.Run(host, func(t *testing.T) {
 			v := NewValidator(Policy{BlockLocal: true, AllowedHosts: []string{host}}, fakeDNS(nil))
 			_, err := v.Validate(context.Background(), "http://"+host+"/")
-			require.ErrorContains(t, err, msgCloudDomain)
+			require.ErrorContains(t, err, msgAddressRefused)
 		})
 	}
 }
@@ -212,8 +251,8 @@ func TestClientRevalidatesEachRedirectHop(t *testing.T) {
 		location string
 		wantErr  string
 	}{
-		{"to a private address", "http://private.example/", msgResolvesPrivate},
-		{"to cloud metadata", "http://169.254.169.254/latest/meta-data", msgMetadataHost},
+		{"to a private address", "http://private.example/", msgAddressRefused},
+		{"to cloud metadata", "http://169.254.169.254/latest/meta-data", msgAddressRefused},
 		{"to an allowed host", "http://next.example:" + serverPort(t, final) + "/", ""},
 	}
 	for _, tc := range cases {
@@ -243,4 +282,31 @@ func TestClientWordsARefusedConnectionAsPackagesEgressDoes(t *testing.T) {
 
 	_, err := client.Do(context.Background(), Request{Method: http.MethodGet, URL: "http://agent.example:" + port + "/"})
 	require.ErrorContains(t, err, "Connection refused - is the server running at agent.example:"+port+"?")
+}
+
+// @scenario "A scenario HTTP target refusal reads the same whatever the reason"
+func TestEveryAddressRefusalReadsTheSameAndKeepsItsReason(t *testing.T) {
+	dns := fakeDNS(map[string]string{"private.example": "10.1.2.3", "imds.example": "169.254.169.254"})
+	strict := NewValidator(Policy{BlockLocal: true}, dns)
+	cases := map[string]string{
+		"http://169.254.169.254/":          reasonMetadata,
+		"http://imds.example/":             reasonMetadata,
+		"https://bucket.s3.amazonaws.com/": reasonCloudDomain,
+		"http://agents.corp.local/":        reasonOnPremise,
+		"http://10.0.0.1/":                 reasonPrivate,
+		"http://private.example/":          reasonPrivate,
+		"http://nowhere.example/":          reasonUnresolvable,
+	}
+	for url, reason := range cases {
+		_, err := strict.Validate(context.Background(), url)
+		require.EqualError(t, err, msgAddressRefused, url)
+		assert.Equal(t, reason, RefusalReason(err), url)
+	}
+}
+
+// @scenario "A scenario HTTP target refusal reads the same whatever the reason"
+func TestAConnectTimeRefusalKeepsItsReasonThroughTheSocketWording(t *testing.T) {
+	err := connectionError(fmt.Errorf("dial: %w", addressRefusal{reasonMetadata}), Destination{RequestHost: "imds.example", Port: 80})
+	require.EqualError(t, err, msgAddressRefused)
+	assert.Equal(t, reasonMetadata, RefusalReason(err))
 }

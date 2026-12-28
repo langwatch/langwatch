@@ -2,6 +2,7 @@ package render
 
 import (
 	"path/filepath"
+	"strings"
 
 	"github.com/langwatch/langwatch/infra/clickhouse-serverless/internal/config"
 )
@@ -11,61 +12,62 @@ type customSettingsPrefixesConfig struct {
 	CustomSettingsPrefixes string `yaml:"custom_settings_prefixes"`
 }
 
-// renderCustomSettingsPrefixes writes custom-settings-prefixes.yaml declaring
-// the `custom_` settings prefix. A LangWatchQL deployment prerequisite: the
-// per-query tenant capability travels as a `custom_`-prefixed setting, and
-// without the declared prefix the server rejects the settings profile with
-// UNKNOWN_SETTING (115) before any of the access model can be created.
-// Unconditional — the prefix declaration alone changes nothing for a server
-// that never uses such a setting.
+// customSettingsPrefixes: `custom_` carries LangWatchQL's tenant capability,
+// `SQL_` the app reader's tenant set and enforce switch (ADR-272).
+var customSettingsPrefixes = []string{"SQL_", "custom_"}
+
+// renderCustomSettingsPrefixes declares them; undeclared, the server refuses
+// either settings profile with UNKNOWN_SETTING (115). Unconditional.
 func renderCustomSettingsPrefixes(configD string) error {
 	return writeYAML(filepath.Join(configD, "custom-settings-prefixes.yaml"), customSettingsPrefixesConfig{
-		CustomSettingsPrefixes: "custom_",
+		CustomSettingsPrefixes: strings.Join(customSettingsPrefixes, ","),
 	})
 }
 
-// accessManagementConfig maps to zz-access-management.yaml: the access-DDL
-// grants the `default` (admin) user needs to create the LangWatchQL access
-// model through SQL.
-type accessManagementConfig struct {
-	Users accessManagementUsers `yaml:"users"`
+// accessManagementFile sets what the `default` (admin) user may do with access
+// entities and named collections. The `zz-` prefix is load-bearing: users.d
+// merges in lexicographic order and the later file wins over the stock
+// users.xml, which grants both flags.
+const accessManagementFile = "zz-access-management.yaml"
+
+// renderedCollectionGrants is what default keeps in rendered mode: use and see
+// the collections the rendered model delivers (lwql_postgres and its
+// per-database aliases), never create, alter or drop one.
+var renderedCollectionGrants = []string{
+	"GRANT ALL ON *.*",
+	"REVOKE ACCESS MANAGEMENT, NAMED COLLECTION ADMIN ON *.*",
+	"GRANT NAMED COLLECTION, SHOW NAMED COLLECTIONS ON lwql_postgres*",
 }
 
-type accessManagementUsers struct {
-	Default accessManagementGrants `yaml:"default"`
-}
-
-type accessManagementGrants struct {
-	AccessManagement       int `yaml:"access_management"`
-	NamedCollectionControl int `yaml:"named_collection_control"`
-	ShowNamedCollections   int `yaml:"show_named_collections"`
-	// show_named_collections_secrets is deliberately absent — see the doc on
-	// renderAccessManagement.
-}
-
-// renderAccessManagement writes zz-access-management.yaml granting the
-// `default` (admin) user the right to create users, profiles, row policies and
-// named collections through SQL — what the app's LangWatchQL self-provisioning
-// runs at boot. Nothing here widens what any *other* user can do.
-//
-// show_named_collections_secrets is deliberately NOT granted: the
-// lwql_postgres named collection the app provisions holds a plaintext
-// PostgreSQL password (ClickHouse must dial PG with the real value), and that
-// grant would expose it through SHOW CREATE NAMED COLLECTION. show_named_collections
-// (existence, secrets redacted) is enough for administration.
-//
-// The `zz-` prefix is load-bearing: users.d files merge in lexicographic
-// order and the later file wins, so this must sort after any file declaring
-// `access_management: 0` for the same user.
-func renderAccessManagement(usersD string) error {
-	return writeYAML(filepath.Join(usersD, "zz-access-management.yaml"), accessManagementConfig{
-		Users: accessManagementUsers{
-			Default: accessManagementGrants{
-				AccessManagement:       1,
-				NamedCollectionControl: 1,
-				ShowNamedCollections:   1,
-			},
-		},
+// renderAccessManagement: sql mode gets the access-DDL flags; rendered mode
+// (LWQL_ACCESS_DIR) and SQL access storage, where the admin user runs the
+// DDL, get a grants list instead, and ClickHouse refuses one beside the
+// flags, so they are removed; DEFAULT_USER_ACCESS_MANAGEMENT=false sets both
+// to 0, and =true keeps the flags in every mode. The secrets grant is never
+// given: it would expose the PostgreSQL password via SHOW CREATE.
+func renderAccessManagement(input *config.Input, usersD string) error {
+	var user map[string]any
+	explicit := input.DefaultUserAccessManagement != nil
+	switch {
+	case !input.GrantsDefaultAccessManagement():
+		user = map[string]any{"access_management": 0, "named_collection_control": 0}
+	case (input.LWQLAccessDir != "" || input.SQLAccessStorage) && !explicit:
+		remove := map[string]string{"@remove": "1"}
+		user = map[string]any{
+			"access_management":        remove,
+			"named_collection_control": remove,
+			"show_named_collections":   remove,
+			"grants":                   map[string]any{"query": renderedCollectionGrants},
+		}
+	default:
+		user = map[string]any{
+			"access_management":        1,
+			"named_collection_control": 1,
+			"show_named_collections":   1,
+		}
+	}
+	return writeYAML(filepath.Join(usersD, accessManagementFile), map[string]any{
+		"users": map[string]any{"default": user},
 	})
 }
 
@@ -107,8 +109,9 @@ type accessControlImprovements struct {
 // else. Pointing the store at Keeper makes one create reach every replica,
 // and makes a replica rebuilt or rejoined later pick the functions up at
 // boot — which an ON CLUSTER broadcast, writing each local store at the
-// moment it runs, would not. The app reads system.server_settings to confirm
-// this path is set before relying on it.
+// moment it runs, would not. ClickHouse does not list this key in
+// system.server_settings, so the app looks for this node in system.zookeeper
+// before relying on it: keep the path in step with the app's probe (ADR-136).
 const serverUserDefinedZooKeeperPath = "/clickhouse/user_defined"
 
 // renderAccessControl writes access-control.yaml, unconditionally (no LWQL

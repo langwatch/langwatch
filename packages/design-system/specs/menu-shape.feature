@@ -10,3 +10,10 @@ Feature: Menu shape
     Given a menu whose items include a submenu trigger
     Then the trigger's arrow is the same size as the arrow on a plain menu item
     And both arrows sit on the same right edge of their item
+
+  @integration
+  Scenario: A titled radio group tells its pick
+    Given a menu with two radio groups, one titled "Datasets"
+    When an item of the titled group is picked
+    Then that group is named "Datasets"
+    And its pick is told

@@ -19,7 +19,9 @@ export class ApiKeyGrantsService {
     private readonly authz: Pick<AuthzApi, "listApiKeyBindings" | "listScopeBindings">,
   ) {}
 
-  async attach(rows: readonly ApiKeyRow[]): Promise<StoredApiKey[]> {
+  async attach<Row extends Pick<ApiKeyRow, "id" | "organizationId">>(
+    rows: readonly Row[],
+  ): Promise<(Row & Pick<StoredApiKey, "grants">)[]> {
     const byOrganization = new Map<string, string[]>();
     for (const row of rows) {
       byOrganization.set(row.organizationId, [

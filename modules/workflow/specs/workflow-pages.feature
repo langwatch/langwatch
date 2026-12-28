@@ -2,6 +2,7 @@
 #   modules/workflow/browser/src/workflow.web.ts
 #   packages/browser/src/module/ui-module-screens.ts
 #   modules/workflow/browser/src/ui/sections/workflow-drag-preview.tsx
+#   modules/workflow/browser/src/ui/elements/workflow-canvas-initial-fit.tsx
 
 Feature: Workflow pages are guarded as they were on main
   The workflows list sat behind `withPermissionGuard("workflows:view")` on
@@ -20,6 +21,15 @@ Feature: Workflow pages are guarded as they were on main
     When the canvas renders before any palette node is picked up
     Then the drag preview renders nothing
     And the Studio does not fall back to the error screen
+
+  @integration
+  Scenario: The Studio canvas fits every node once all of them are measured
+    Given a workflow with several nodes opened in the Studio
+    When React Flow has measured only some of the nodes
+    Then the canvas does not fit the view yet
+    When every node has been measured
+    Then the canvas fits the whole graph once, capped at the Studio's maximum zoom
+    And later renders leave the reader's viewport alone
 
   @integration
   Scenario: The archive dialog names the evaluators the workflow backs

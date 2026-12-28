@@ -3,6 +3,7 @@ import type * as providerTypesModule from "./provider-types.ts";
 import { annotationQueueActionParamsSchema } from "./providers/annotation-queue.ts";
 import { datasetActionParamsSchema } from "./providers/dataset.ts";
 import { emailActionParamsSchema } from "./providers/email.ts";
+import { labelActionParamsSchema } from "./providers/label.ts";
 import { slackActionParamsSchema } from "./providers/slack.ts";
 import { webhookActionParamsSchema } from "./providers/webhook.ts";
 import type * as triggerModule from "./trigger.ts";
@@ -25,6 +26,7 @@ export {
 export {
   datasetActionParamsSchema,
   datasetMappingSchema,
+  datasetSampleRateSchema,
   traceMappingEntrySchema,
   type DatasetActionParams,
   type DatasetMappingSchema,
@@ -38,6 +40,12 @@ export {
   type EmailPreview,
   type EmailActionParamsSchema,
 } from "./providers/email.ts";
+export {
+  AUTOMATION_LABEL_MAX_LENGTH,
+  labelActionParamsSchema,
+  type LabelActionParams,
+  type LabelActionParamsSchema,
+} from "./providers/label.ts";
 export {
   SLACK_BOT_TOKEN_KEPT,
   SLACK_DELIVERY_METHODS,
@@ -71,6 +79,7 @@ export const providerActionValues = [
   "ADD_TO_ANNOTATION_QUEUE",
   "SEND_SLACK_MESSAGE",
   "SEND_WEBHOOK",
+  "ADD_LABEL",
 ] as const;
 
 /**
@@ -83,6 +92,7 @@ export const TriggerAction = {
   ADD_TO_ANNOTATION_QUEUE: "ADD_TO_ANNOTATION_QUEUE",
   SEND_SLACK_MESSAGE: "SEND_SLACK_MESSAGE",
   SEND_WEBHOOK: "SEND_WEBHOOK",
+  ADD_LABEL: "ADD_LABEL",
 } as const;
 
 export const AlertType = {
@@ -108,6 +118,13 @@ export const datasetProvider: providerTypesModule.SharedDef = {
   label: "Add to dataset",
   description: "Append matched traces to a dataset for later evaluation.",
   actionParamsSchema: datasetActionParamsSchema,
+};
+export const labelProvider: providerTypesModule.SharedDef = {
+  action: TriggerAction.ADD_LABEL,
+  category: "action",
+  label: "Add a label",
+  description: "Label matched traces so you can filter them in the traces view.",
+  actionParamsSchema: labelActionParamsSchema,
 };
 export const emailProvider: providerTypesModule.SharedDef = {
   action: TriggerAction.SEND_EMAIL,

@@ -4,9 +4,10 @@ import { SkeletonRows } from "@langwatch/design-system/skeletons";
 import { evaluatorClient } from "@langwatch/evaluator-client";
 import { type EvaluatorEditorValues, type EvaluatorOutputs } from "@langwatch/evaluator-client";
 import {
-  AVAILABLE_EVALUATORS,
-  type EvaluatorTypes,
+  findEvaluatorDefinitions,
   evaluatorSettingsSchemaFor,
+  savedEvaluatorSettingsOf,
+  savedSettingsForEditing,
 } from "@langwatch/evaluator-contract";
 import type { Evaluator, Field } from "@langwatch/workflow-contract";
 import { type Node, useUpdateNodeInternals } from "@xyflow/react";
@@ -121,11 +122,16 @@ function DbEvaluatorForm({
 
   const evaluatorType = config?.evaluatorType;
   const dbName = evaluator?.name ?? "";
-  const dbSettings = useMemo(() => config?.settings ?? {}, [config?.settings]);
+  const dbSettings = useMemo(
+    () =>
+      savedSettingsForEditing({
+        evaluatorType,
+        settings: savedEvaluatorSettingsOf(config).settings,
+      }),
+    [evaluatorType, config],
+  );
 
-  const evaluatorDef = evaluatorType
-    ? AVAILABLE_EVALUATORS[evaluatorType as EvaluatorTypes]
-    : undefined;
+  const [evaluatorDef] = evaluatorType ? findEvaluatorDefinitions(evaluatorType) : [];
 
   const effectiveEvaluatorDef = useMemo(() => {
     const fields = evaluator?.fields;
@@ -154,7 +160,9 @@ function DbEvaluatorForm({
   const localConfig = node.data.localConfig;
   const valuesRef = useRef<EvaluatorEditorValues>({
     name: localConfig?.name ?? dbName,
-    settings: localConfig?.settings ?? dbSettings,
+    settings: localConfig?.settings
+      ? savedSettingsForEditing({ evaluatorType, settings: localConfig.settings })
+      : dbSettings,
   });
   const [editorGeneration, setEditorGeneration] = useState(0);
 

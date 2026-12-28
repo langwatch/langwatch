@@ -1,4 +1,4 @@
-import { handledErrorFromHerr } from "@langwatch/handled-error";
+import { HandledError, handledErrorFromHerr } from "@langwatch/handled-error";
 import {
   LangyModelNotConfiguredError,
   AGENT_CHAT_TIMEOUT_MS,
@@ -9,6 +9,8 @@ import {
   LangyGithubNotConnectedError,
   LangyGithubRepoNotAccessibleError,
   LangyTurnErrors,
+  LangyTurnIdleError,
+  LangyTurnTimeoutError,
   LangyWorkerRestartingError,
   LangyWorkerStoppedError,
 } from "@langwatch/langy-contract";
@@ -45,6 +47,34 @@ describe("LangyTurnErrors.fromFrame", () => {
       // `post_error` is the older code for the same thing.
       for (const code of ["worker_stopped", "post_error"]) {
         expect(LangyTurnErrors.fromFrame(code), code).toBeInstanceOf(LangyWorkerStoppedError);
+      }
+    });
+
+    /** @scenario "A turn that produces nothing but heartbeats is stopped as idle" */
+    it("maps the turn watchdog's idle code onto its own domain error", () => {
+      const error = LangyTurnErrors.fromFrame("turn_idle");
+
+      expect(error).toBeInstanceOf(LangyTurnIdleError);
+      expect(error).toMatchObject({ code: "langy_turn_idle", httpStatus: 504 });
+    });
+
+    it("maps the turn cap's code onto the timed-out domain error", () => {
+      const error = LangyTurnErrors.fromFrame("turn_timeout");
+
+      expect(error).toBeInstanceOf(LangyTurnTimeoutError);
+      expect(error).toMatchObject({ code: "langy_turn_timeout" });
+      expect(error).not.toHaveProperty("meta.timeoutMs");
+    });
+
+    /** @scenario "A turn the watchdog stopped tells the user its work is kept" */
+    it("tells the user a cut turn keeps its work and continues with a follow-up", () => {
+      for (const frameCode of ["turn_timeout", "turn_idle"]) {
+        const error = LangyTurnErrors.fromFrame(frameCode);
+        const tips = HandledError.isHandled(error) ? error.tips : [];
+
+        expect(tips.join(" ")).toContain("kept");
+        expect(tips.join(" ")).toContain("follow-up");
+        expect(tips.join(" ")).not.toContain("time range");
       }
     });
 
@@ -134,6 +164,60 @@ describe("LangyTurnErrors.fromFrame", () => {
             meta: { message: "rate limited" },
           },
         ]);
+      });
+
+      describe("when the agent_error carries no reasons", () => {
+        /** @scenario "A failed reply with no recorded cause does not claim an upstream rejection" */
+        it("is retryable and its tips claim no upstream rejection", () => {
+          const cause = handledErrorFromHerr({
+            type: "agent_error",
+            message: "the agent hit an error before finishing",
+            reasons: [],
+          });
+
+          const error = LangyTurnErrors.fromErrorFrame({ code: "agent_error", cause });
+
+          expect(error).toBeInstanceOf(LangyAgentErroredError);
+          const serialized = JSON.parse(LangyTurnErrors.serialize(error)) as {
+            retryable: boolean;
+            fault: string;
+            tips: string[];
+            reasons: unknown[];
+          };
+          expect(serialized.retryable).toBe(true);
+          expect(serialized.fault).not.toBe("provider");
+          expect(serialized.reasons).toEqual([]);
+          expect(serialized.tips.join(" ")).not.toMatch(/upstream|rejected/i);
+        });
+      });
+
+      it("is retryable when a captured cause is retryable", () => {
+        const cause = handledErrorFromHerr({
+          type: "agent_error",
+          message: "the agent hit an error before finishing",
+          reasons: [
+            { type: "upstream_rate_limited", message: "rate limited", meta: {}, retryable: true },
+          ],
+        });
+
+        const serialized = JSON.parse(
+          LangyTurnErrors.serialize(LangyTurnErrors.fromErrorFrame({ code: "agent_error", cause })),
+        ) as { retryable: boolean };
+        expect(serialized.retryable).toBe(true);
+      });
+
+      it("keeps a captured cause non-retryable unless the frame says otherwise", () => {
+        const cause = handledErrorFromHerr({
+          type: "agent_error",
+          message: "the agent hit an error before finishing",
+          reasons: [{ type: "upstream_bad_request", message: "bad request", meta: {} }],
+        });
+
+        const serialized = JSON.parse(
+          LangyTurnErrors.serialize(LangyTurnErrors.fromErrorFrame({ code: "agent_error", cause })),
+        ) as { retryable: boolean; fault: string };
+        expect(serialized.retryable).toBe(false);
+        expect(serialized.fault).toBe("provider");
       });
 
       it("falls back to the bare-code mapping without a cause", () => {

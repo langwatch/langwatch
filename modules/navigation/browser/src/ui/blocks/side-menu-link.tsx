@@ -11,6 +11,16 @@ import { LegacyPill } from "../elements/legacy-pill.tsx";
 import { NavigationLink } from "../elements/navigation-link.tsx";
 import { SIDE_MENU_DENSITIES, useSideMenuDensity } from "../elements/side-menu-density.tsx";
 
+/**
+ * A count reads in white, on a fill deep enough to carry it in both modes; the solid badge pairs
+ * green's brighter fill with dark text.
+ */
+const COUNT_BADGE = {
+  colorPalette: "green",
+  color: "green.contrast",
+  backgroundColor: "green.700",
+} as const;
+
 export const MENU_ITEM_HEIGHT = SIDE_MENU_DENSITIES.comfortable.height;
 
 // Base props for the visual menu item styling
@@ -94,7 +104,7 @@ export const SideMenuItem = ({
   ) : null;
   const badge =
     badgeNumber && badgeNumber > 0 ? (
-      <Badge variant="solid" colorPalette="green" borderRadius="full" paddingX={1.5} fontSize="xs">
+      <Badge variant="solid" {...COUNT_BADGE} borderRadius="full" paddingX={1.5} fontSize="xs">
         {badgeNumber}
       </Badge>
     ) : null;
@@ -147,6 +157,7 @@ export const SideMenuItem = ({
             flex={1}
             overflow="hidden"
             textOverflow="ellipsis"
+            title={label}
           >
             {label}
           </Text>

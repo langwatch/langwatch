@@ -38,6 +38,8 @@ spec:
         - name: gateway
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          # The image runs whichever service its first argument names.
+          args: ["aigateway"]
           securityContext: {{- toYaml .Values.containerSecurityContext | nindent 12 }}
           ports:
             - name: http
@@ -72,6 +74,29 @@ spec:
             {{- if .Values.security.extraCACertsConfigMap }}
             - name: SSL_CERT_DIR
               value: /etc/langwatch/ca
+            {{- end }}
+            {{- if .Values.secrets.internalSecretPreviousKey }}
+            - name: LW_GATEWAY_INTERNAL_SECRET_PREVIOUS
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.existingSecretName }}
+                  key: {{ .Values.secrets.internalSecretPreviousKey }}
+            {{- end }}
+            {{- with .Values.configSealing }}
+            {{- if .existingSecretName }}
+            - name: LW_GATEWAY_CONFIG_SEALING_PRIVATE_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .existingSecretName }}
+                  key: {{ .privateKeyKey }}
+            {{- if .previousPrivateKeyKey }}
+            - name: LW_GATEWAY_CONFIG_SEALING_PRIVATE_KEY_PREVIOUS
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .existingSecretName }}
+                  key: {{ .previousPrivateKeyKey }}
+            {{- end }}
+            {{- end }}
             {{- end }}
             {{- if .Values.secrets.jwtSecretPreviousKey }}
             - name: LW_GATEWAY_JWT_SECRET_PREVIOUS

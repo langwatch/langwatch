@@ -18,7 +18,7 @@ export function useBlockPickerAddress() {
   const query = host.route().query;
   return {
     isOpen: query[WIDGET_PICKER_QUERY_KEY] === OPEN,
-    open: () => host.setQuery({ ...query, [WIDGET_PICKER_QUERY_KEY]: OPEN }),
-    close: () => host.setQuery({ ...query, [WIDGET_PICKER_QUERY_KEY]: void 0 }),
+    open: () => host.setQuery({ ...host.addressNow().query, [WIDGET_PICKER_QUERY_KEY]: OPEN }),
+    close: () => host.setQuery({ ...host.addressNow().query, [WIDGET_PICKER_QUERY_KEY]: void 0 }),
   };
 }

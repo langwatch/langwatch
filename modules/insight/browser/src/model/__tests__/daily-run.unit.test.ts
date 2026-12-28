@@ -4,18 +4,25 @@
  */
 
 import {
-  INSIGHT_RUN_SKIP_REASONS,
+  type InsightDailyRunSetting,
+  INSIGHT_DAILY_RUN_EXPIRY_MS,
+  INSIGHT_RUN_FAILURE_REASONS,
+  INSIGHT_RUN_RECORDED_SKIP_REASONS,
   INSIGHT_SCHEDULE_OFF_REASONS,
   type InsightRunReason,
 } from "@langwatch/insight-contract";
 import { describe, expect, it } from "vitest";
 
 import {
+  deadlineReadOf,
   defaultRunSettings,
   hourWords,
   type InsightLastRun,
   lastRunWords,
+  lostRunWords,
   OFF_REASON_WORDS,
+  requestedRunEndWords,
+  requestedRunOf,
   RUN_HOURS,
   RUN_MAXIMUMS,
   runMaximum,
@@ -39,6 +46,7 @@ function lastRun(overrides: Partial<InsightLastRun> = {}): InsightLastRun {
     filedCount: 0,
     renewedCount: 0,
     conversationId: null,
+    runId: "run-earlier",
     ...overrides,
   };
 }
@@ -157,28 +165,71 @@ describe("given a board that is on", () => {
       expect(words({ outcome: "nothing", renewedCount: 3 })).toBe("Ran 12:34 · seen again 3");
     });
 
+    /** @scenario "A failed run names its cause on the board" */
+    /** @scenario "A run that fails before it files anything says nothing was filed" */
+    it.each<[InsightRunReason | null, string]>([
+      ["timeout", "Timed out 12:34 · nothing was filed"],
+      [
+        "needs_input",
+        "Stopped 12:34 · Langy asked a question nobody was there to answer; nothing was filed",
+      ],
+      ["turn_failed", "Failed 12:34 · Langy's turn ended in an error; nothing was filed"],
+      [
+        "turn_stopped",
+        "Stopped 12:34 · Langy's turn was stopped before it finished; nothing was filed",
+      ],
+      [
+        "bad_output",
+        "Failed 12:34 · Langy couldn't read the board's data, or gave no answer to file; nothing was filed",
+      ],
+      ["rate_limited", "Failed 12:34 · Langy was too busy to take the run; nothing was filed"],
+      ["error", "Failed 12:34 · the run hit an error; nothing was filed"],
+      [null, "Failed 12:34 · nothing was filed"],
+    ])("names why a run that failed as %s filed nothing", (reason, said) => {
+      expect(words({ outcome: "failed", reason })).toBe(`${said}, the next run tries again`);
+    });
+
+    /** @scenario "A run that times out says it timed out" */
+    it("says how long a timed-out run waited, from its start", () => {
+      const startedAt = NOW - 25 * 60_000;
+
+      expect(words({ outcome: "failed", reason: "timeout", startedAt })).toBe(
+        "Timed out 12:34 after 25 min · nothing was filed, the next run tries again",
+      );
+    });
+
+    /** @scenario "A failed run names its cause on the board" */
+    it("has words of its own for every failure reason, and never says nothing new", () => {
+      const said = INSIGHT_RUN_FAILURE_REASONS.map((reason) =>
+        words({ outcome: "failed", reason }),
+      );
+
+      expect(new Set(said).size).toBe(INSIGHT_RUN_FAILURE_REASONS.length);
+      for (const line of said) expect(line).not.toContain("nothing new");
+    });
+
+    /** @scenario "A run that never finished says so on the board" */
+    it("says a run never finished, and nothing of what it filed", () => {
+      expect(lostRunWords({ lostRun: { startedAt: NOW }, now: NOW, timezone: AMSTERDAM })).toBe(
+        "Started 12:34, never finished · the next run tries again",
+      );
+    });
+
     /** @scenario "The dropdown says how the last run ended" */
-    it.each<InsightRunReason | null>(["turn_failed", "timeout", "rate_limited", null])(
-      "says a failed run filed nothing and the next one tries again (%s)",
+    it.each(INSIGHT_RUN_RECORDED_SKIP_REASONS)(
+      "says a run skipped as %s did not run, and why",
       (reason) => {
-        expect(words({ outcome: "failed", reason })).toBe(
-          "Failed 12:34 · nothing was filed, and the next run tries again",
+        expect(SKIP_REASON_WORDS[reason]).not.toBe("");
+        expect(words({ outcome: "skipped", reason })).toBe(
+          `Did not run 12:34 · ${SKIP_REASON_WORDS[reason]}`,
         );
       },
     );
 
     /** @scenario "The dropdown says how the last run ended" */
-    it.each(INSIGHT_RUN_SKIP_REASONS)("says a run skipped as %s did not run, and why", (reason) => {
-      expect(SKIP_REASON_WORDS[reason]).not.toBe("");
-      expect(words({ outcome: "skipped", reason })).toBe(
-        `Did not run 12:34 · ${SKIP_REASON_WORDS[reason]}`,
-      );
-    });
-
-    /** @scenario "The dropdown says how the last run ended" */
-    it("has words of its own for every skip reason", () => {
-      const said = INSIGHT_RUN_SKIP_REASONS.map((reason) => SKIP_REASON_WORDS[reason]);
-      expect(new Set(said).size).toBe(INSIGHT_RUN_SKIP_REASONS.length);
+    it("has words of its own for every skip reason, retired ones included", () => {
+      const said = INSIGHT_RUN_RECORDED_SKIP_REASONS.map((reason) => SKIP_REASON_WORDS[reason]);
+      expect(new Set(said).size).toBe(INSIGHT_RUN_RECORDED_SKIP_REASONS.length);
     });
 
     /** @scenario "The dropdown says how the last run ended" */
@@ -188,12 +239,83 @@ describe("given a board that is on", () => {
       );
     });
 
-    /** @scenario "A From LangWatch board takes the control and is named by its template id" */
-    it("says calmly that Langy cannot read a From LangWatch board yet", () => {
+    /** @scenario "The dropdown says how the last run ended" */
+    it("says why a run recorded with the retired template_board reason did not run", () => {
       expect(words({ outcome: "skipped", reason: "template_board" })).toBe(
-        "Did not run 12:34 · Langy cannot read From LangWatch boards yet",
+        "Did not run 12:34 · Langy could not read From LangWatch boards then",
       );
     });
+  });
+
+  describe("when a run filed what it found wrong with the board, then failed or was skipped", () => {
+    /** @scenario "A run that filed a board problem never says nothing was filed" */
+    it("says how many it filed on the board's line and to the person who asked for it", () => {
+      const failed = { outcome: "failed", reason: "timeout", filedCount: 2 } as const;
+      const skipped = { outcome: "skipped", reason: "langy_off", filedCount: 1 } as const;
+
+      expect(words(failed)).toBe("Timed out 12:34 · filed 2 new, the next run tries again");
+      expect(words(skipped)).toBe(
+        "Ended 12:34 · Langy is not available to you in this project; filed 1 new",
+      );
+      expect(requestedRunEndWords(lastRun(failed))).toBe(
+        "The run timed out. Filed 2 new; the next run tries again.",
+      );
+      expect(requestedRunEndWords(lastRun(skipped))).toBe(
+        "The run ended: Langy is not available to you in this project; filed 1 new.",
+      );
+    });
+
+    /** @scenario "A run that filed a board problem never says nothing was filed" */
+    it("says the run failed as Langy was too busy, and how many it filed", () => {
+      const tooBusy = { outcome: "failed", reason: "rate_limited", filedCount: 2 } as const;
+
+      expect(words(tooBusy)).toBe(
+        "Failed 12:34 · Langy was too busy to take the run; filed 2 new, the next run tries again",
+      );
+      expect(requestedRunEndWords(lastRun(tooBusy))).toBe(
+        "The run failed: Langy was too busy to take it. Filed 2 new; the next run tries again.",
+      );
+    });
+  });
+
+  describe("when what the run filed is not known", () => {
+    const unknown = { filedCount: null } as const;
+
+    /** @scenario "A run whose filed cards cannot be read makes no claim about their number" */
+    it.each([
+      [{ outcome: "failed", reason: "timeout" }, "Timed out 12:34 · the next run tries again"],
+      [
+        { outcome: "failed", reason: "error" },
+        "Failed 12:34 · the run hit an error; the next run tries again",
+      ],
+      [
+        { outcome: "skipped", reason: "langy_off" },
+        "Ended 12:34 · Langy is not available to you in this project",
+      ],
+      [{ outcome: "skipped", reason: null }, "Ended 12:34 · it did not finish"],
+      [{ outcome: "nothing", reason: null }, "Ran 12:34"],
+      [{ outcome: "nothing", reason: null, renewedCount: 1 }, "Ran 12:34 · seen again 1"],
+    ] satisfies [Partial<InsightLastRun>, string][])(
+      "says of %o only what is sure on the board's line",
+      (ended, said) => {
+        expect(words({ ...ended, ...unknown })).toBe(said);
+      },
+    );
+
+    /** @scenario "A run whose filed cards cannot be read makes no claim about their number" */
+    it.each([
+      [{ outcome: "failed", reason: "timeout" }, "The run timed out. The next run tries again."],
+      [
+        { outcome: "skipped", reason: "langy_off" },
+        "The run ended: Langy is not available to you in this project.",
+      ],
+      [{ outcome: "nothing", reason: null }, "The run ended."],
+    ] satisfies [Partial<InsightLastRun>, string][])(
+      "says of %o only what is sure to the person who asked for it",
+      (ended, said) => {
+        expect(requestedRunEndWords(lastRun({ ...ended, ...unknown }))).toBe(said);
+      },
+    );
   });
 
   describe("when the last run was on an earlier day", () => {
@@ -217,6 +339,262 @@ describe("given a daily run the system turned off", () => {
       expect(OFF_REASON_WORDS.skipped_days).toBe(
         "Turned off after 7 days in a row without a run. Turn it on to try again.",
       );
+    });
+  });
+});
+
+describe("given a member chose Run now, and the server answered request-1", () => {
+  const EARLIER = NOW - DAY_MS;
+  const REQUESTED_AT = NOW;
+  const BEFORE_REQUEST = NOW - 60_000;
+  const REQUEST = "request-1";
+  const setting = (overrides: Partial<InsightDailyRunSetting>): InsightDailyRunSetting => ({
+    state: "on",
+    settings: { hour: 9, timezone: AMSTERDAM, maxInsights: 3 },
+    lastRun: lastRun({ at: EARLIER }),
+    offReason: null,
+    runInFlight: null,
+    ...overrides,
+  });
+  const awaited = (read: InsightDailyRunSetting) =>
+    requestedRunOf({ setting: read, requestId: REQUEST, requestedAt: REQUESTED_AT });
+
+  describe("when the read shows its run in flight", () => {
+    it("follows that run to its conversation, also one that started before the request", () => {
+      const running = setting({
+        runInFlight: {
+          runId: REQUEST,
+          conversationId: "conversation-7",
+          startedAt: BEFORE_REQUEST,
+        },
+      });
+
+      expect(awaited(running)).toEqual({ conversationId: "conversation-7" });
+    });
+  });
+
+  describe("when its run settled before a read saw it start", () => {
+    it("follows the settled run to its conversation", () => {
+      const run = lastRun({ at: NOW, runId: REQUEST, conversationId: "conversation-8" });
+
+      expect(awaited(setting({ lastRun: run }))).toEqual({
+        conversationId: "conversation-8",
+        settled: run,
+      });
+    });
+
+    it("ends the wait with no conversation for a run that never reached Langy", () => {
+      const run = lastRun({ at: NOW, runId: REQUEST, outcome: "skipped", reason: "board_empty" });
+
+      expect(awaited(setting({ lastRun: run }))).toEqual({ conversationId: null, settled: run });
+    });
+  });
+
+  describe("when another run started or settled after the request, so it started none", () => {
+    it("follows that run to its conversation", () => {
+      const started = setting({
+        runInFlight: { runId: "run-scheduled", conversationId: "conversation-6", startedAt: NOW },
+      });
+      const run = lastRun({
+        at: NOW,
+        startedAt: NOW,
+        runId: "run-scheduled",
+        conversationId: "conversation-6",
+      });
+
+      expect(awaited(started)).toEqual({ conversationId: "conversation-6" });
+      expect(awaited(setting({ lastRun: run }))).toEqual({
+        conversationId: "conversation-6",
+        settled: run,
+      });
+    });
+  });
+
+  describe("when a lost run is settled after the request, before its own run starts", () => {
+    it("keeps waiting, then follows its own run once that starts", () => {
+      const lostSettled = lastRun({ at: NOW, runId: "run-lost", conversationId: null });
+
+      expect(awaited(setting({ lastRun: lostSettled }))).toBeUndefined();
+      expect(
+        awaited(
+          setting({
+            lastRun: lostSettled,
+            runInFlight: { runId: REQUEST, conversationId: "conversation-7", startedAt: NOW },
+          }),
+        ),
+      ).toEqual({ conversationId: "conversation-7" });
+    });
+  });
+
+  describe("when a run that started before the request settles in Langy after it", () => {
+    /** @scenario "Run now waits past a run that started before the click and settled after it" */
+    it("keeps waiting, and follows a run that started after the request", () => {
+      const lateSettle = lastRun({
+        at: NOW + 1_000,
+        startedAt: BEFORE_REQUEST,
+        runId: "run-lost",
+        conversationId: "conversation-5",
+      });
+      const startedAfter = lastRun({
+        at: NOW + 2_000,
+        startedAt: NOW + 1_000,
+        runId: "run-scheduled",
+        conversationId: "conversation-6",
+      });
+
+      expect(awaited(setting({ lastRun: lateSettle }))).toBeUndefined();
+      expect(awaited(setting({ lastRun: startedAfter }))).toEqual({
+        conversationId: "conversation-6",
+        settled: startedAfter,
+      });
+    });
+  });
+
+  describe("when another run settles in Langy after the request and the read keeps no start", () => {
+    /** @scenario "Run now does not take a run whose start is not known for the one it asked for" */
+    it("keeps waiting, as that run may have started before the request", () => {
+      const settledBefore = lastRun({ at: BEFORE_REQUEST, conversationId: "conversation-5" });
+      const settledAfter = lastRun({ at: NOW + 1_000, conversationId: "conversation-5" });
+
+      expect(awaited(setting({ lastRun: settledBefore }))).toBeUndefined();
+      expect(awaited(setting({ lastRun: settledAfter }))).toBeUndefined();
+    });
+
+    /** @scenario "Run now does not take a run whose start is not known for the one it asked for" */
+    it("still follows a settled run with the request's own id", () => {
+      const own = lastRun({ at: NOW + 1_000, runId: REQUEST, conversationId: "conversation-8" });
+
+      expect(awaited(setting({ lastRun: own }))).toEqual({
+        conversationId: "conversation-8",
+        settled: own,
+      });
+    });
+  });
+
+  describe("when a scheduled run settled before the request and before the first read", () => {
+    it("keeps waiting, then follows its own run once that starts", () => {
+      const scheduledSettled = lastRun({
+        at: BEFORE_REQUEST,
+        runId: "run-scheduled",
+        conversationId: "conversation-6",
+      });
+      const raced = setting({ lastRun: scheduledSettled });
+      const ownStarted = setting({
+        lastRun: scheduledSettled,
+        runInFlight: { runId: REQUEST, conversationId: "conversation-7", startedAt: NOW },
+      });
+
+      expect(awaited(raced)).toBeUndefined();
+      expect(awaited(ownStarted)).toEqual({ conversationId: "conversation-7" });
+    });
+
+    it("does not take another run that started before the request for its own", () => {
+      const other = setting({
+        runInFlight: {
+          runId: "run-scheduled",
+          conversationId: "conversation-6",
+          startedAt: BEFORE_REQUEST,
+        },
+      });
+
+      expect(awaited(other)).toBeUndefined();
+    });
+  });
+
+  describe("when the read shows neither its run in flight nor settled", () => {
+    it("keeps waiting, with or without a run before", () => {
+      expect(awaited(setting({}))).toBeUndefined();
+      expect(awaited(setting({ lastRun: null }))).toBeUndefined();
+    });
+  });
+
+  describe("when the deadline fired its read and the verdict is owed", () => {
+    // The deadline on the server's clock, whatever the browser's says.
+    const OWED_SINCE = REQUESTED_AT + INSIGHT_DAILY_RUN_EXPIRY_MS;
+    const atDeadline = (read: InsightDailyRunSetting) =>
+      deadlineReadOf({
+        setting: read,
+        requestId: REQUEST,
+        requestedAt: REQUESTED_AT,
+      });
+
+    it("follows its own run by id, however late it started", () => {
+      const own = setting({
+        runInFlight: {
+          runId: REQUEST,
+          conversationId: "conversation-7",
+          startedAt: OWED_SINCE + 1_000,
+        },
+      });
+
+      expect(atDeadline(own)).toEqual({ kind: "run", run: { conversationId: "conversation-7" } });
+    });
+
+    it("follows a run that started before the deadline", () => {
+      const started = setting({
+        runInFlight: {
+          runId: "run-scheduled",
+          conversationId: "conversation-6",
+          startedAt: OWED_SINCE - 1_000,
+        },
+      });
+
+      expect(atDeadline(started)).toEqual({
+        kind: "run",
+        run: { conversationId: "conversation-6" },
+      });
+    });
+
+    it("follows a run that started before the deadline and settled after it", () => {
+      const run = lastRun({
+        at: OWED_SINCE + 1_000,
+        startedAt: OWED_SINCE - 1_000,
+        runId: "run-scheduled",
+        conversationId: "conversation-6",
+      });
+
+      expect(atDeadline(setting({ lastRun: run }))).toEqual({
+        kind: "run",
+        run: { conversationId: "conversation-6", settled: run },
+      });
+    });
+
+    it("says nothing of a run that started or settled after the deadline", () => {
+      const started = setting({
+        runInFlight: {
+          runId: "run-scheduled",
+          conversationId: "conversation-6",
+          startedAt: OWED_SINCE + 1_000,
+        },
+      });
+      const settled = setting({
+        lastRun: lastRun({
+          at: OWED_SINCE + 2_000,
+          startedAt: OWED_SINCE + 1_000,
+          runId: "run-scheduled",
+          conversationId: "conversation-6",
+        }),
+      });
+
+      expect(atDeadline(started)).toEqual({ kind: "unrelated" });
+      expect(atDeadline(settled)).toEqual({ kind: "unrelated" });
+    });
+
+    it("says no run when the read shows none", () => {
+      expect(atDeadline(setting({}))).toEqual({ kind: "none" });
+    });
+
+    /** @scenario "Run now does not take a run whose start is not known for the one it asked for" */
+    it("says no run when the only settled run keeps no start", () => {
+      const settled = setting({
+        lastRun: lastRun({
+          at: REQUESTED_AT + 1_000,
+          runId: "run-scheduled",
+          conversationId: "conversation-6",
+        }),
+      });
+
+      expect(atDeadline(settled)).toEqual({ kind: "none" });
     });
   });
 });

@@ -63,7 +63,7 @@ Read the project structure, find the main application code:
 - What does the system do? What's its purpose?
 - What frameworks/SDKs are used?
 - What are the input/output formats?
-- Are there any existing test fixtures or example data?
+- Is there existing test data or example data?
 - Are there tool/function definitions the agent can call?
 - Is it a multi-turn conversational system or single-shot?
 

@@ -1,6 +1,9 @@
 import type { GatewayPersistenceTransaction } from "./gateway-transaction.repository.ts";
 
 export type GatewayChangeEventKind =
+  | "A2A_TARGET_CREATED"
+  | "A2A_TARGET_UPDATED"
+  | "A2A_TARGET_DELETED"
   | "BUDGET_CREATED"
   | "BUDGET_UPDATED"
   | "BUDGET_DELETED"
@@ -36,6 +39,9 @@ export type AppendGatewayChangeEventInput = {
   payload?: unknown;
 };
 
+/** One committed revision of the feed, as the cross-organization scan sees it. */
+export type GatewayChangeHead = { organizationId: string; revision: bigint };
+
 /** Durable revision feed consumed by the Gateway configuration long-poll. */
 export interface GatewayChangeEventsRepository {
   append(
@@ -48,4 +54,8 @@ export interface GatewayChangeEventsRepository {
     limit?: number,
   ): Promise<{ currentRevision: bigint; events: GatewayChangeEvent[] }>;
   currentRevision(organizationId: string): Promise<bigint>;
+  /** The newest revision across every organization; 0 when the feed is empty. */
+  latestRevision(): Promise<bigint>;
+  /** Revisions past `after` across every organization, oldest first: a wake hint, not the feed. */
+  headsAfter(input: { after: bigint; limit: number }): Promise<GatewayChangeHead[]>;
 }

@@ -75,6 +75,8 @@ function deliveryServiceDeps(processStore: InMemoryProcessStore): WebhookDeliver
     pruneExpiredIdempotencyReceipts: unreachable("pruneExpiredIdempotencyReceipts"),
     dispatch: unreachable("dispatch"),
     getPlan: unreachable("getPlan"),
+    erasedCallers: unreachable("erasedCallers"),
+    erasure: unreachable("erasure"),
     now: () => NOW,
   };
 }

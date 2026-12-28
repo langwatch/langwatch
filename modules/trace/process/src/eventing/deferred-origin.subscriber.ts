@@ -1,8 +1,10 @@
 import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 import {
+  BLANK_TRACE_ID_SKIPPED,
   isSpanReceivedEvent,
   STALE_TRACE_THRESHOLD_MS,
+  traceAddressingOf,
   type ResolveOriginCommandData,
   type TraceProcessingEvent,
   type TraceSummaryData,
@@ -46,6 +48,8 @@ export type DeferredOriginPayload = {
   id: string;
   tenantId: string;
   traceId: string;
+  /** The trace's storage anchor, when its summary was found: the event's time (ADR-087). */
+  traceAnchorMs?: number;
 };
 
 const logger = createLogger("langwatch:trace-processing:origin-gate");
@@ -85,17 +89,28 @@ export function needsOriginResolution({
   return !foldState.attributes?.["langwatch.origin"];
 }
 
+/** Whether a deferred check's trace id addresses a trace; logs the skip once when it does not. */
+export function deferredOriginAddressesATrace({
+  tenantId,
+  traceId,
+}: {
+  tenantId: string;
+  traceId: string;
+}): boolean {
+  const addressing = traceAddressingOf({
+    traceId,
+    tenantId,
+    consumer: `trace_processing.${DEFERRED_ORIGIN_SUBSCRIBER_NAME}`,
+  });
+  if (!addressing.addresses) logger.warn(addressing.skip, BLANK_TRACE_ID_SKIPPED);
+  return addressing.addresses;
+}
+
+/** Sends resolveOrigin for a trace id `deferredOriginAddressesATrace` has already let through. */
 export function createDeferredOriginHandler(
   resolveOrigin: (data: ResolveOriginCommandData) => Promise<void>,
 ): (payload: DeferredOriginPayload) => Promise<void> {
   return async (payload) => {
-    if (!payload.traceId) {
-      logger.warn(
-        { tenantId: payload.tenantId },
-        "Skipping deferred origin resolution: empty traceId on trace event",
-      );
-      return;
-    }
     logger.debug(
       { tenantId: payload.tenantId, traceId: payload.traceId },
       "Deferred origin resolution: dispatching resolveOrigin command",
@@ -105,7 +120,12 @@ export function createDeferredOriginHandler(
       traceId: payload.traceId,
       origin: "application",
       reason: "deferred_fallback",
-      occurredAt: nowInstant().epochMilliseconds,
+      // The folds read back within a window around the event's time; stamped now, an event for
+      // a backfilled trace misses its row and folds an empty one over it.
+      occurredAt:
+        payload.traceAnchorMs !== undefined && payload.traceAnchorMs > 0
+          ? payload.traceAnchorMs
+          : nowInstant().epochMilliseconds,
     });
   };
 }

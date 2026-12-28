@@ -167,7 +167,7 @@ export const organizationManagementRest = defineRestRouter(OrganizationApi)
   .withDocs({
     tags: ["Organization"],
     description:
-      "Read the organization profile: name, slug, support contact, presence and trace sharing settings, and the S3 storage shape. The single sign-on fields and the S3 secret are never returned.",
+      "Read the organization profile: name, slug, support contact, presence and trace sharing settings, the seat new directory members land on, and the S3 storage shape. The single sign-on fields and the S3 secret are never returned.",
   })
   .withEntitlement("enterprise", { feature: "MANAGEMENT_API" })
   .handle(({ app, scope }) => app.getSettings({ organizationId: scope.id }))

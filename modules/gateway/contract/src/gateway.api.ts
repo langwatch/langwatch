@@ -1,9 +1,10 @@
-import type { RestIdentity } from "@langwatch/api/hosting";
+import type { RestIdentity } from "@langwatch/api/hosting/door";
 /**
  * The AI Gateway's portable capability: operations a process's own doors
  * call, plus the one budget-resolution read the spend graph makes. Replaces
  * the abstract `GatewayService` — an interface plus its token, not a class.
  */
+import type { Evaluator } from "@langwatch/evaluator-contract";
 import { moduleApi } from "@langwatch/module";
 import type { Instant } from "@langwatch/time";
 import type { z } from "zod";
@@ -16,6 +17,7 @@ import type {
   GatewayBudgetCheckResult,
   GatewayBudgetDebitRow,
   GatewayBudgetDetail,
+  GatewayBudgetUnreportedSessions,
   GatewayBudgetListWithHealth,
   GatewayBudgetPageWithHealth,
   GatewayBudgetResolutionTarget,
@@ -30,6 +32,10 @@ import type {
   GatewayBudgetScopeReachResult,
 } from "./features/budget/gateway.budget.ts";
 import type {
+  OnlineEvaluationBudgetCheck,
+  OnlineEvaluationBudgetCheckInput,
+} from "./features/budget/online-evaluation-budget.ts";
+import type {
   GatewayPrincipalDailySpend,
   GatewayPrincipalModelSpend,
   GatewayPrincipalSpendSummary,
@@ -38,11 +44,21 @@ import type {
 import type {
   GatewayPricedSpend,
   GatewayPricedSpendResult,
+  GatewayProviderUsage,
+  GatewayProviderUsageResult,
   SpendEventRow,
   SpendEventStatus,
   SpendFilters,
   SpendUsage,
 } from "./features/spend/gateway-spend.schemas.ts";
+import type {
+  CreateGatewayA2aTargetInput,
+  GatewayA2aTargetDto,
+  SetGatewayA2aTargetBlockedInput,
+  SetProjectGatewayA2aTargetBlockedInput,
+  UpdateGatewayA2aTargetInput,
+  UpdateProjectGatewayA2aTargetInput,
+} from "./gateway-a2a-target.ts";
 import type {
   ArchiveGatewayCacheRuleInput,
   CreateGatewayCacheRuleInput,
@@ -53,21 +69,26 @@ import type {
 import type {
   ArchiveGatewayGuardrailInput,
   CreateGatewayGuardrailInput,
+  GatewayGuardrailEvaluator,
   GatewayGuardrailResource,
+  ListedGatewayGuardrail,
   UpdateGatewayGuardrailInput,
 } from "./gateway-guardrail.ts";
 import type { GatewayInternalSpendCommandRecord } from "./gateway-internal.schemas.ts";
 import type {
   GatewayAuthorizedKeyCaller,
   GatewayAuthorizedVirtualKeyCaller,
+  GatewayCredentialRequester,
   GatewayKeyCaller,
   GatewayVirtualKeyCaller,
   gatewayRequestCredentialSchema,
+  LangwatchModelList,
 } from "./gateway-platform.schemas.ts";
 import type { GatewayDeploymentAddresses } from "./gateway.config.ts";
 import type {
   GatewayPersonalBudget,
   GatewaySpendEventPage,
+  GatewayLangWatchModelsUsage,
   GatewayUsageSummary,
   GatewayVirtualKeyUsageSummary,
   VirtualKeyCamelDtoResponse,
@@ -76,9 +97,17 @@ import type {
 import type {
   GatewayVirtualKeyRecord,
   GatewayVirtualKeyScope,
+  VirtualKeyPurpose,
+  VirtualKeyRoutingMode,
+  VirtualKeyStatus,
   VirtualKeyWithScopes,
 } from "./gateway.rows.ts";
+import type { PlaygroundRunInput, PlaygroundRunResult } from "./langwatch-models-playground.ts";
 import type { VirtualKeyConfig } from "./virtual-key-config.ts";
+import type {
+  GatewayVirtualKeyProviderCredentialDto,
+  VirtualKeyProviderCredentialInput,
+} from "./virtual-key-provider-credential.ts";
 import type {
   VirtualKeyApiApplicableBudgetsInput,
   VirtualKeyBudgetInput,
@@ -108,6 +137,7 @@ export type GatewayVirtualKeySnakeDto = {
   routing_policy_id: string | null;
   routing_mode: "none" | "fallback_all" | "policy";
   config: unknown;
+  provider_credential: GatewayVirtualKeyProviderCredentialDto | null;
   revision: string;
   created_at: string;
   updated_at: string;
@@ -150,11 +180,15 @@ export type GatewayVirtualKeyCreateCommand = Readonly<{
   config?: Partial<VirtualKeyConfig>;
   externalId?: string | null;
   metadata?: Record<string, string>;
+  /** The key's own provider credential: it then routes only to it. */
+  providerCredential?: VirtualKeyProviderCredentialInput;
   actorUserId: string;
   /** Anything other than USER marks the key product-managed. */
   purpose?: "USER" | "LANGY" | "CONNECT";
   /** Also park the secret under a one-time reveal id, for a reader other than this caller. */
   revealOnce?: boolean;
+  /** The API key and person the create came in as; absent records the principal alone (ADR-210). */
+  requestedBy?: GatewayCredentialRequester;
 }>;
 
 /** Editing a key: an absent field is left alone, null clears it. */
@@ -162,6 +196,8 @@ export type GatewayVirtualKeyUpdateCommand = Readonly<{
   id: string;
   organizationId: string;
   actorUserId: string;
+  /** The revision this edit was made from; a key saved since is refused. Absent: not checked. */
+  seenRevision?: string;
   name?: string;
   description?: string | null;
   scopes?: GatewayVirtualKeyScope[];
@@ -173,12 +209,27 @@ export type GatewayVirtualKeyUpdateCommand = Readonly<{
   config?: Partial<VirtualKeyConfig>;
   externalId?: string | null;
   metadata?: Record<string, string>;
+  /** Undefined leaves it alone; a value replaces it in place; null clears it. */
+  providerCredential?: VirtualKeyProviderCredentialInput | null;
 }>;
 
 /** One key addressed by id inside its organization, by the person asking. */
 export type GatewayVirtualKeyCommand = Readonly<{
   id: string;
   organizationId: string;
+  actorUserId: string;
+}>;
+
+/** Every key of one organization, by the operator suspending its only member (ADR-209). */
+export type GatewayOrganizationVirtualKeysRevokeCommand = Readonly<{
+  organizationId: string;
+  actorUserId: string;
+}>;
+
+/** One person's keys in these organizations, by the operator suspending them (ADR-209). */
+export type GatewayUserVirtualKeysRevokeCommand = Readonly<{
+  organizationIds: readonly string[];
+  userId: string;
   actorUserId: string;
 }>;
 
@@ -312,8 +363,12 @@ export type GatewayJwtClaimsInput = {
   principal_id: string | null;
   revision: string;
   notAfter?: Instant | null;
+  /** Ends the token alone, with no claim: the gateway re-resolves rather than ending the key. */
+  tokenNotAfter?: Instant | null;
   /** The hosted services of the license a CONNECT key runs under; absent otherwise. */
   connect_services?: string[];
+  /** A LangWatch API key's managed model key: it may call only the LangWatch models (ruling 2). */
+  langwatch_models_only?: boolean;
 };
 
 export type GatewaySignedJwt = { jwt: string; expiresAt: number };
@@ -359,6 +414,7 @@ export type GatewayGuardrailCheckResult =
         reason: string | null;
         modified_content: Record<string, unknown> | null;
         policies_triggered: string[];
+        failed_open: { id: string; reason: string }[];
       };
     };
 
@@ -390,7 +446,8 @@ export type GatewayRealtimeReservation = {
 export type GatewayRealtimeMetering = "client" | "gateway";
 
 export type GatewayRealtimeReservationResult =
-  | { ok: true }
+  /** `unreported` counts the sessions the key's blocking budgets cannot see, from the 20th on. */
+  | { ok: true; unreported?: { count: number } }
   | { ok: false; reason: "session_limit"; open: number; limit: number }
   | { ok: false; reason: "unavailable" };
 
@@ -457,6 +514,26 @@ export type GatewaySpendByRequestTypeQuery = {
   toMs?: number;
 };
 
+/**
+ * One organization's PII redaction model batches on one UTC day, from the confirmed
+ * `pii_redaction` rows of the spend ledger (ADR-201): one row per batch the model answered or
+ * held, priced or free. Failed calls are never recorded there.
+ */
+export type GatewayPiiRedactionSpendDay = {
+  /** Start of the UTC day, epoch milliseconds. */
+  day: number;
+  organizationId: string;
+  batches: number;
+  texts: number;
+  characters: number;
+  /** Characters of batches recorded at price zero: the free list, a free plan or self-hosted. */
+  freeCharacters: number;
+  /** The customer price, integer nano-USD. */
+  priceNanoUsd: number;
+  /** Our own estimated model cost (Lambda duration at 7 GB plus the request fee), nano-USD. */
+  costNanoUsd: number;
+};
+
 /** One page of these tenants' confirmed rows of one request type, oldest change first. */
 export type GatewayConfirmedSpendQuery = {
   tenantIds: readonly string[];
@@ -514,8 +591,21 @@ export type GatewaySpendEventAcrossTenantsQuery = {
   statuses: readonly SpendEventStatus[];
 };
 
+/**
+ * A key found by a presented secret: `presentedPreviousSecret` when it is the one a
+ * rotation replaced.
+ */
+export type GatewayPresentedVirtualKey = GatewayVirtualKeyRecord & {
+  presentedPreviousSecret: boolean;
+};
+
+/** How a /changes long-poll's wait ended: the organization's feed moved, or time ran out. */
+export type GatewayChangeWait = { outcome: "moved"; head: bigint } | { outcome: "timed_out" };
+
 export interface GatewayInternalProtocol {
-  findVirtualKeyBySecret(secret: string): Promise<GatewayVirtualKeyRecord | null>;
+  findVirtualKeyBySecret(secret: string): Promise<GatewayPresentedVirtualKey | null>;
+  /** Whether the person a key descends from is in standing in its organisation (ADR-210). */
+  getPersonStanding(input: { organizationId: string; userId: string }): Promise<boolean>;
   /** Resolves an `lwl_` token by the facts licensing wrote onto its managed key. */
   resolveLicenseToken(input: {
     token: string;
@@ -530,6 +620,12 @@ export interface GatewayInternalProtocol {
   materialiseConfig(input: VirtualKeyWithScopes): Promise<unknown>;
   listChanges(organizationId: string, since: bigint, limit: number): Promise<GatewayChangeFeed>;
   currentRevision(organizationId: string): Promise<bigint>;
+  /** Waits until the organization's feed passes `after`, or until the deadline. */
+  awaitChange(input: {
+    organizationId: string;
+    after: bigint;
+    deadline: Instant;
+  }): Promise<GatewayChangeWait>;
   checkGuardrails(input: GatewayGuardrailCheckInput): Promise<GatewayGuardrailCheckResult>;
   budgetBucketSpend(input: GatewayBucketSpendInput): Promise<GatewayBucketSpendResult>;
   submitSpendCommands(
@@ -558,6 +654,73 @@ export interface GatewayUsageCount {
   readonly firstRequestAt?: number;
 }
 
+/**
+ * One project's gateway requests on one UTC day, per virtual key and provider row, for staff
+ * investigation reads (ADR-202): ids, counts and USD only. `day` is the day's start, epoch ms.
+ */
+export interface GatewayDailyKeySpend {
+  readonly projectId: string;
+  readonly day: number;
+  readonly virtualKeyId: string;
+  /** The model provider row the gateway dispatched to; empty when unresolved. */
+  readonly providerId: string;
+  readonly requests: number;
+  readonly failedRequests: number;
+  readonly spendUsd: number;
+}
+
+/** One provider in a key's dispatch chain: the row's id and provider type, never its keys. */
+export interface GatewayDispatchChainEntry {
+  readonly modelProviderId: string;
+  readonly provider: string;
+}
+
+/** A key a project reaches, by id and creation time (epoch milliseconds), for staff paging. */
+export interface GatewayProjectKeyRef {
+  id: string;
+  createdAt: number;
+}
+
+/**
+ * One key's owner and lifecycle, for staff investigation reads (ADR-202): ids, states, times
+ * (epoch milliseconds) and scopes. Never its secret, hash, display prefix or config.
+ */
+export interface GatewayVirtualKeyOpsFacts {
+  readonly id: string;
+  readonly organizationId: string;
+  readonly name: string;
+  readonly status: VirtualKeyStatus;
+  readonly purpose: VirtualKeyPurpose;
+  readonly createdAt: number;
+  readonly revokedAt: number | null;
+  readonly disabledAt: number | null;
+  readonly principalUserId: string | null;
+  readonly traceProjectId: string | null;
+  readonly scopes: readonly GatewayVirtualKeyScope[];
+}
+
+/**
+ * Which providers one virtual key dispatches to, in order, and why the others it reaches were
+ * dropped, for staff investigation reads (ADR-202): ids, types and settings only, no secrets.
+ */
+export interface GatewayKeyDispatchChain {
+  readonly virtualKeyId: string;
+  readonly traceProjectId: string | null;
+  readonly status: VirtualKeyStatus;
+  readonly purpose: VirtualKeyPurpose;
+  readonly routingMode: VirtualKeyRoutingMode;
+  readonly routingPolicyId: string | null;
+  readonly routingPolicyName: string | null;
+  /** The key's provider allowlist; null allows every provider it reaches. */
+  readonly providersAllowed: readonly string[] | null;
+  /** The order the gateway tries providers in, as its config bundle ships it. */
+  readonly chain: readonly GatewayDispatchChainEntry[];
+  /** Reached and allowed, but the routing policy leaves them out. */
+  readonly routingExcluded: readonly GatewayDispatchChainEntry[];
+  /** Reached, but the allowlist leaves them out. */
+  readonly accessExcluded: readonly GatewayDispatchChainEntry[];
+}
+
 /** One UTC day of the metered lane: charged requests at their latest status, nano-USD. */
 export interface GatewaySpendDay {
   readonly day: string;
@@ -566,6 +729,17 @@ export interface GatewaySpendDay {
   readonly pricedRequestCount: number;
   readonly requestsWithoutAmount: number;
 }
+
+/** What one guardrail runs: its evaluator at its label, or what the evaluator's monitor says. */
+export type GatewayAttachedGuardrail = Readonly<{
+  projectId: string;
+  evaluatorId: string;
+  evaluatorLabel: string | null;
+  usesMonitor: boolean;
+}>;
+
+/** A guardrail an evaluator's save would leave without a verdict, as its refusal names it. */
+export type GatewayStoppedGuardrail = Readonly<Pick<GatewayGuardrailResource, "id" | "name">>;
 
 export interface GatewayApi extends GatewayInternalProtocol {
   /**
@@ -631,6 +805,10 @@ export interface GatewayApi extends GatewayInternalProtocol {
   }): Promise<GatewayBudgetDetail | null>;
   /** The budget's detail; throws the handled 404 when this organization holds none by that id. */
   getBudgetDetail(input: { id: string; organizationId: string }): Promise<GatewayBudgetDetail>;
+  /** The voice sessions in the budget's scope with no usage report; null when there are none. */
+  findBudgetUnreportedSessions(input: {
+    budget: GatewayBudgetResource;
+  }): Promise<GatewayBudgetUnreportedSessions | null>;
   createBudget(input: CreateGatewayBudgetInput): Promise<GatewayBudgetResource>;
   updateBudget(input: UpdateGatewayBudgetInput): Promise<GatewayBudgetResource>;
   archiveBudget(input: ArchiveGatewayBudgetInput): Promise<GatewayBudgetResource>;
@@ -663,6 +841,13 @@ export interface GatewayApi extends GatewayInternalProtocol {
   resolveApplicableBudgets(input: GatewayBudgetResolutionTarget): Promise<GatewayResolvedBudget[]>;
   /** Main's `GatewayBudgetService.check` (budget.service.ts:1241), read by the CLI. */
   checkBudget(input: GatewayBudgetCheckInput): Promise<GatewayBudgetCheckResult>;
+  /**
+   * Whether an online evaluation may call its judge: its daily cap and the project's, team's and
+   * organization's blocking budgets, against a ledger reading a few seconds old (ADR-275).
+   */
+  checkOnlineEvaluationBudget(
+    input: OnlineEvaluationBudgetCheckInput,
+  ): Promise<OnlineEvaluationBudgetCheck>;
   /** Main's ClickHouse budget `insertDebit` (budget.clickhouse.repository.ts:615). */
   insertSpendDebit(rows: readonly GatewayBudgetDebitRow[]): Promise<void>;
   /** Main's ingest `BUDGET_UPDATED` append (ingestionRoutes.ts:825). */
@@ -685,11 +870,56 @@ export interface GatewayApi extends GatewayInternalProtocol {
   updateCacheRule(input: UpdateGatewayCacheRuleInput): Promise<GatewayCacheRuleResource>;
   archiveCacheRule(input: ArchiveGatewayCacheRuleInput): Promise<GatewayCacheRuleResource>;
 
-  listGuardrails(projectId: string): Promise<GatewayGuardrailResource[]>;
+  /** Org-wide and project-scoped A2A targets; each A2A operation refuses a missing organization. */
+  listA2aTargets(organizationId: string): Promise<GatewayA2aTargetDto[]>;
+  createA2aTarget(input: CreateGatewayA2aTargetInput): Promise<GatewayA2aTargetDto>;
+  updateA2aTarget(input: UpdateGatewayA2aTargetInput): Promise<GatewayA2aTargetDto>;
+  /** The kill switch for one target: the gateway refuses calls to a blocked target. */
+  setA2aTargetBlocked(input: SetGatewayA2aTargetBlockedInput): Promise<GatewayA2aTargetDto>;
+  archiveA2aTarget(input: {
+    id: string;
+    organizationId: string;
+    actorUserId: string;
+  }): Promise<GatewayA2aTargetDto>;
+  /** The project's own targets; org-wide ones stay with the organization. */
+  listProjectA2aTargets(input: { projectId: string }): Promise<GatewayA2aTargetDto[]>;
+  updateProjectA2aTarget(input: UpdateProjectGatewayA2aTargetInput): Promise<GatewayA2aTargetDto>;
+  setProjectA2aTargetBlocked(
+    input: SetProjectGatewayA2aTargetBlockedInput,
+  ): Promise<GatewayA2aTargetDto>;
+  archiveProjectA2aTarget(input: {
+    id: string;
+    projectId: string;
+    actorUserId: string;
+  }): Promise<GatewayA2aTargetDto>;
+
+  listGuardrails(projectId: string): Promise<ListedGatewayGuardrail[]>;
   findGuardrail(input: { id: string; projectId: string }): Promise<GatewayGuardrailResource | null>;
+  /** Every evaluator of the project as a guardrail may run it, the refused ones included. */
+  listGuardrailEvaluators(projectId: string): Promise<GatewayGuardrailEvaluator[]>;
+  /** One evaluator at a label, or its latest version. */
+  getGuardrailEvaluator(input: {
+    projectId: string;
+    evaluatorId: string;
+    label: string | null;
+  }): Promise<GatewayGuardrailEvaluator>;
   createGuardrail(input: CreateGatewayGuardrailInput): Promise<GatewayGuardrailResource>;
   updateGuardrail(input: UpdateGatewayGuardrailInput): Promise<GatewayGuardrailResource>;
   archiveGuardrail(input: ArchiveGatewayGuardrailInput): Promise<void>;
+  /** Guardrails on these evaluators that a working key attaches, in any project (staff reads). */
+  findAttachedGuardrails(input: {
+    evaluatorIds: readonly string[];
+  }): Promise<GatewayAttachedGuardrail[]>;
+  /**
+   * The guardrails on this evaluator that check calls today and could not once it is as given:
+   * those on its latest version, or those on the named label. Evaluator asks before it writes.
+   * `nothingRuns` says no run of it can answer any more, so each one that checks calls stops.
+   */
+  findGuardrailsStoppedBy(input: {
+    evaluator: Evaluator;
+    label?: string;
+    nothingRuns?: boolean;
+  }): Promise<GatewayStoppedGuardrail[]>;
 
   // ── Virtual keys: visibility, projection, and the writes ─────────────────
 
@@ -781,6 +1011,23 @@ export interface GatewayApi extends GatewayInternalProtocol {
   updateVirtualKey(input: GatewayVirtualKeyUpdateCommand): Promise<GatewayVirtualKeyRecord>;
   rotateVirtualKey(input: GatewayVirtualKeyCommand): Promise<GatewayMintedVirtualKey>;
   revokeVirtualKey(input: GatewayVirtualKeyCommand): Promise<GatewayVirtualKeyRecord>;
+  /**
+   * Ends a product-managed key for the feature that minted it, which `revokeVirtualKey` refuses.
+   * A key that is not product-managed or already gone is left alone, so it is safe to repeat.
+   */
+  revokeManagedVirtualKey(input: GatewayVirtualKeyCommand): Promise<void>;
+  /**
+   * Suspension (ADR-209): every unrevoked key of the organization, product-managed ones too,
+   * each through `revokeVirtualKey`'s path. Answers how many this call revoked; a rerun, 0.
+   */
+  revokeOrganizationVirtualKeys(
+    input: GatewayOrganizationVirtualKeysRevokeCommand,
+  ): Promise<{ revoked: number }>;
+  /**
+   * Revokes the live virtual keys in these organizations created by or attributed to this
+   * person (ADR-209), each through `revokeVirtualKey`'s path. A rerun answers 0.
+   */
+  revokeVirtualKeysOfUser(input: GatewayUserVirtualKeysRevokeCommand): Promise<{ revoked: number }>;
 
   disableVirtualKey(input: GatewayVirtualKeyDisableCommand): Promise<GatewayVirtualKeyRecord>;
   enableVirtualKey(input: GatewayVirtualKeyCommand): Promise<GatewayVirtualKeyRecord>;
@@ -805,6 +1052,8 @@ export interface GatewayApi extends GatewayInternalProtocol {
     traceProjectId?: string | null;
     guardrailAttachments?: unknown;
     callerProjectId?: string;
+    /** The key carries its own provider credential, which needs provider manage. */
+    setsProviderCredential?: boolean;
   }): Promise<void>;
   /**
    * The update pre-flight: standing on the key, plus manage on any new scope.
@@ -818,6 +1067,13 @@ export interface GatewayApi extends GatewayInternalProtocol {
     scopes?: readonly GatewayVirtualKeyScope[];
     traceProjectId?: string | null;
     guardrailAttachments?: unknown;
+    /** These too say where the key's calls go, which in a personal project may be its owner's to
+     *  decide (ADR-272). */
+    routingPolicyId?: string | null;
+    routingMode?: VirtualKeyRoutingMode;
+    config?: Partial<VirtualKeyConfig>;
+    /** The update sets, replaces or clears the key's own provider credential. */
+    setsProviderCredential?: boolean;
   }): Promise<GatewayVirtualKeyRecord>;
   /** One permission on one of the key's existing scopes, over the same read. */
   authorizeVirtualKeyOperation(input: {
@@ -846,6 +1102,20 @@ export interface GatewayApi extends GatewayInternalProtocol {
     window: GatewayUsageWindow;
     model?: string;
   }): Promise<GatewayVirtualKeyUsageSummary>;
+  /**
+   * What the organization's projects spent on LangWatch's own models, in whole UTC days. An
+   * organization admin reads every project; anyone else only the projects they may see usage of.
+   */
+  langwatchModelsUsage(input: {
+    organizationId: string;
+    userId: string;
+    fromDay: string;
+    toDay: string;
+  }): Promise<GatewayLangWatchModelsUsage>;
+  /** One Models Playground run through the models door, paid-only (ADR-276). */
+  runLangwatchModelsPlayground(input: PlaygroundRunInput): Promise<PlaygroundRunResult>;
+  /** The LangWatch models offered on the gateway with their prices; none while they are off. */
+  listLangwatchModels(input: { organizationId: string }): Promise<LangwatchModelList>;
   /** Every budget binding this member's own keys in this organization, with
    * spend and scope phrasing. */
   budgetOverviewForUser(input: {
@@ -911,11 +1181,27 @@ export interface GatewayApi extends GatewayInternalProtocol {
   recordPricedSpend(input: GatewayPricedSpend): Promise<GatewayPricedSpendResult>;
 
   /**
+   * Appends one call LangWatch made with stored provider credentials, rated against the model
+   * registry and debited from the project's, team's and organization's budgets (ADR-193).
+   */
+  recordProviderUsage(input: GatewayProviderUsage): Promise<GatewayProviderUsageResult>;
+
+  /**
    * What one request type has cost these tenants, in integer nano-USD, over the
    * whole ledger or the window given. Confirmed rows only, and 0 where this
    * deployment has no spend source: an absent ledger was never written to.
    */
   sumSpendNanoUsdByRequestType(input: GatewaySpendByRequestTypeQuery): Promise<number>;
+
+  /**
+   * Staff investigation read (ADR-202): every organization's PII redaction model batches per UTC
+   * day in `[fromMs, toMs)`, across every ClickHouse server; a server that cannot be read is
+   * named in `unreadServers` rather than failing the read.
+   */
+  findPiiRedactionSpendDays(input: { fromMs: number; toMs: number }): Promise<{
+    days: GatewayPiiRedactionSpendDay[];
+    unreadServers: number;
+  }>;
 
   /**
    * The confirmed rows `sumSpendNanoUsdByRequestType` sums, one page at a time, for a copy that
@@ -954,6 +1240,33 @@ export interface GatewayApi extends GatewayInternalProtocol {
   }): Promise<GatewaySpendDay[]>;
   /** The usage report's figures (ADR-156, section 10). */
   countUsage(input: { projectIds: readonly string[]; since?: number }): Promise<GatewayUsageCount>;
+  /**
+   * Requests in `[since, until)` per project, UTC day, virtual key and provider row.
+   * The projects are one organization's, read as one set.
+   */
+  findDailyKeySpend(input: {
+    projectIds: readonly string[];
+    since: number;
+    until: number;
+  }): Promise<GatewayDailyKeySpend[]>;
+  /**
+   * Staff investigation reads (ADR-202): each key's dispatch chain as its config bundle resolves
+   * it. Ids of another organization's keys, or of no key, are left out.
+   */
+  findKeyDispatchChains(input: {
+    organizationId: string;
+    virtualKeyIds: readonly string[];
+  }): Promise<GatewayKeyDispatchChain[]>;
+  /** Every key of the organization scoped to, or tracing into, one project, oldest first. */
+  findVirtualKeysForProject(input: {
+    organizationId: string;
+    projectId: string;
+  }): Promise<GatewayProjectKeyRef[]>;
+  /**
+   * Staff investigation reads (ADR-202): the keys among these ids in any organization, oldest
+   * first. An id no key has is left out.
+   */
+  findVirtualKeyOpsFacts(input: { ids: readonly string[] }): Promise<GatewayVirtualKeyOpsFacts[]>;
   /** One user's principal-scope ledger totals and most-used model (main's personal usage). */
   getPrincipalSpendSummary(input: {
     projectId: string;

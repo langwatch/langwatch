@@ -1,7 +1,7 @@
 Feature: The worker mounts the gateway spend and governance signal pipelines
   Every request the AI Gateway serves is recorded by the gateway spend
   pipeline, and every budget it crosses is reported by the governance signal
-  log. The frozen job registry lists seven routing keys for the first and three
+  log. The frozen job registry lists eight routing keys for the first and three
   for the second. A worker process that registers fewer does not degrade: the
   queue keeps redelivering the jobs nothing claimed, forever.
 
@@ -27,7 +27,7 @@ Feature: The worker mounts the gateway spend and governance signal pipelines
 
     @unit
     Scenario: The worker mounts every gateway spend and governance routing key
-      Given the byte-frozen job registry's seven spend keys and three governance keys
+      Given the byte-frozen job registry's eight spend keys and five governance keys
       When the worker builds both pipelines
       Then every key is claimed
       And no key is registered that the registry does not list

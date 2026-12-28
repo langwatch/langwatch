@@ -1,5 +1,34 @@
 # Changelog
 
+## [1.4.0](https://github.com/langwatch/langwatch/compare/agent-plugin@v1.3.0...agent-plugin@v1.4.0) (2026-12-26)
+
+
+### Features
+
+* **data-privacy:** ask before a financed organization changes PII, and cap what we pay ([#10935](https://github.com/langwatch/langwatch/issues/10935)) ([5038a9d](https://github.com/langwatch/langwatch/commit/5038a9d344cb16edb2cf5eb9c8c214b73e0888bd))
+
+
+### Bug Fixes
+
+* **coding-agent:** charge a subagent's work to the branch it declared ([#10707](https://github.com/langwatch/langwatch/issues/10707)) ([fcbe164](https://github.com/langwatch/langwatch/commit/fcbe16427780663b594a59d01dac04cef49557f0))
+* **sdk-typescript:** attribute each context declaration to the Bash call that ran it ([#10840](https://github.com/langwatch/langwatch/issues/10840)) ([8331160](https://github.com/langwatch/langwatch/commit/8331160b4830aea5f688301012d2844809036925))
+
+## [1.3.0](https://github.com/langwatch/langwatch/compare/agent-plugin@v1.2.1...agent-plugin@v1.3.0) (2026-12-07)
+
+
+### Features
+
+* **coding-agent:** custom attributes per session turn ([#10363](https://github.com/langwatch/langwatch/issues/10363)) ([4c365ba](https://github.com/langwatch/langwatch/commit/4c365bad0f9e68779836f1a9aa390721db37f2b4))
+* **evaluation:** run the PII evaluator and guardrail on the LangWatch PII model (re-land [#10239](https://github.com/langwatch/langwatch/issues/10239)) ([#10326](https://github.com/langwatch/langwatch/issues/10326)) ([d3a8b71](https://github.com/langwatch/langwatch/commit/d3a8b71a8480e48e0f98b6f8251a00252744c324))
+
+## [1.2.1](https://github.com/langwatch/langwatch/compare/agent-plugin@v1.2.0...agent-plugin@v1.2.1) (2026-12-06)
+
+
+### Bug Fixes
+
+* **agent-plugin,cli:** keep claude helper runs whose model call failed off the Sessions list ([#10260](https://github.com/langwatch/langwatch/issues/10260)) ([76a6fa0](https://github.com/langwatch/langwatch/commit/76a6fa0577ab0462737c1789588301488c55b63d))
+* **skills:** trace search defaults to 7 days, find-traces falls back outside Langy, tracing checks use the installing interpreter and the run's start time ([#9835](https://github.com/langwatch/langwatch/issues/9835)) ([c6f7733](https://github.com/langwatch/langwatch/commit/c6f77331bcc987e36e4ad10f595ada7518cb8118))
+
 ## [1.2.0](https://github.com/langwatch/langwatch/compare/agent-plugin@v1.1.0...agent-plugin@v1.2.0) (2026-09-13)
 
 

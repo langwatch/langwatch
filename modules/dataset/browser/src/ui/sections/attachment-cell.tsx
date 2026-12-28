@@ -189,7 +189,7 @@ function FilledActions({
  * The chip a filled file cell shows; opens the file in a new tab. A browser
  * refuses to navigate to a `data:` URL, so one opens as a blob of its bytes.
  */
-function AttachmentChip({ href, name }: { href: string; name: string }) {
+export function AttachmentChip({ href, name }: { href: string; name: string }) {
   const body = (
     <Box
       display="inline-flex"
@@ -297,7 +297,7 @@ function UploadError({ error }: { error: unknown }) {
 }
 
 /** What the cell shows for a value it can render, or null for anything else. */
-function readFilledValue({
+export function readFilledValue({
   value,
   columnType,
 }: {

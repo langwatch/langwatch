@@ -9,7 +9,9 @@ import { clearTimeout, setTimeout } from "node:timers";
 import {
   CHILD_PROCESS,
   ScenarioAgentInstanceSchema,
+  redTeamRunReportSchema,
   scenarioRunHooksSchema,
+  type RedTeamRunReport,
   type ChildProcessJobData,
   type ScenarioExecutionResult,
   type ScenarioRunHooks,
@@ -17,6 +19,7 @@ import {
 import { z } from "zod";
 
 import type { ScenarioChildExecutionSession } from "../app/scenario.app.ts";
+import { childLineLog } from "../rules/scenario-child-line-log.rules.ts";
 import type { ExecutionJobData } from "../services/scenario-execution-pool.service.ts";
 import type { ScenarioChildRunPool } from "./scenario-child.channel.ts";
 
@@ -33,6 +36,7 @@ type ScenarioChildProcessResult = {
   agentInstance?: { hostname: string; label: string | null };
   isCutAtLimit?: boolean;
   hooks?: ScenarioRunHooks;
+  redTeam?: RedTeamRunReport;
 };
 
 const scenarioChildProcessResultSchema = z.object({
@@ -45,6 +49,8 @@ const scenarioChildProcessResultSchema = z.object({
   isCutAtLimit: z.boolean().optional(),
   /** The setup and teardown results, on a passing and a failing line alike (ADR-180). */
   hooks: scenarioRunHooksSchema.optional(),
+  /** A red team run's held or broke report. */
+  redTeam: redTeamRunReportSchema.optional(),
 });
 
 /** Registers a spawned child with the pool and reads its exit, whichever runner it is. */
@@ -83,18 +89,27 @@ function observeChild(input: {
       resolve({ success: false, error: "Scenario execution timed out" });
     }, CHILD_PROCESS.TIMEOUT_MS);
 
+    const stdoutLines = childLineLog({
+      level: "info",
+      log,
+      isResult: (line) => parseResultLine(line) !== null,
+    });
+    const stderrLines = childLineLog({ level: "warn", log });
+
     child.stdout?.on("data", (data: Buffer) => {
       const chunk = data.toString();
       stdout += chunk;
-      logChildChunk(chunk, "info", log);
+      stdoutLines.write(chunk);
     });
     child.stderr?.on("data", (data: Buffer) => {
       const chunk = data.toString();
       stderr += chunk;
-      logChildChunk(chunk, "warn", log);
+      stderrLines.write(chunk);
     });
     child.on("close", (code) => {
       clearTimeout(timeout);
+      stdoutLines.flush();
+      stderrLines.flush();
       pool.deregisterChild(input.jobData.scenarioRunId);
       if (settled) return;
       settled = true;
@@ -114,12 +129,12 @@ function observeChild(input: {
       pool.deregisterChild(input.jobData.scenarioRunId);
       if (settled) return;
       settled = true;
-      log("error", `Child process error: ${error.message}`);
+      log("error", "Child process error", { err: error });
       resolve({ success: false, error: `Child process error: ${error.message}` });
     });
 
     child.stdin?.on("error", (error) => {
-      log("warn", "Child stdin error", { error: error.message });
+      log("warn", "Child stdin error", { err: error });
     });
   });
 }
@@ -160,9 +175,7 @@ class NodeScenarioChildExecutionSession implements ScenarioChildExecutionSession
       this.options.child.stdin?.write(JSON.stringify(data));
       this.options.child.stdin?.end();
     } catch (error) {
-      this.options.log("warn", "Child stdin write failed", {
-        error: error instanceof Error ? error.message : String(error),
-      });
+      this.options.log("warn", "Child stdin write failed", { err: error });
     }
     return this.options.completion;
   }
@@ -194,14 +207,6 @@ function parseResultLine(line: string): ScenarioChildProcessResult | null {
   }
 }
 
-function logChildChunk(chunk: string, level: "info" | "warn", log: ChildLog): void {
-  for (const line of chunk.trim().split("\n")) {
-    if (line) {
-      log(level, line);
-    }
-  }
-}
-
 function childExitResult({
   code,
   stdout,
@@ -224,9 +229,10 @@ function childExitResult({
     const error = childResult?.error?.trim()
       ? childResult.error
       : `Child process exited with code ${code}: ${stderr}`;
+    // Its lines are logged one by one: here only how much it wrote.
     log("error", `Child process exited with code ${code}`, {
       exitCode: code,
-      stderr,
+      stderrLength: stderr.length,
     });
     // A failed run still ran its teardown, and its record matters most then.
     return { success: false, error, ...(childResult?.hooks ? { hooks: childResult.hooks } : {}) };
@@ -243,5 +249,6 @@ function childExitResult({
     ...(childResult?.agentInstance ? { agentInstance: childResult.agentInstance } : {}),
     ...(childResult?.isCutAtLimit ? { isCutAtLimit: true } : {}),
     ...(childResult?.hooks ? { hooks: childResult.hooks } : {}),
+    ...(childResult?.redTeam ? { redTeam: childResult.redTeam } : {}),
   };
 }

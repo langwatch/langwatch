@@ -6,8 +6,12 @@ import {
   type GatewayInternalSpendSubmission,
   type GatewayPricedSpend,
   type GatewayPricedSpendResult,
+  type GatewayProviderUsage,
+  type GatewayProviderUsageResult,
+  spendUsageSchema,
   type SpendUsage,
 } from "@langwatch/gateway-contract";
+import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import { createLogger } from "@langwatch/observability";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { nowInstant, type Instant } from "@langwatch/time";
@@ -22,12 +26,15 @@ import {
   asString,
   attributedIdentity,
   pricedSpendCommandData,
+  providerUsageCommandData,
   rejectedRecordIdentity,
 } from "../../../rules/gateway-spend-command.rules.ts";
+import type { GatewayGovernanceEventsService } from "../../../services/gateway-governance-events.service.ts";
 import type {
   GatewayInternalSpendPipeline,
   GatewaySpendCommandSender,
 } from "../../../services/gateway-internal-protocol.service.ts";
+import { GatewayServingProviderService } from "../../../services/gateway-serving-provider.service.ts";
 import type { GatewaySpendRating } from "./model-catalog-gateway-spend-rating.service.ts";
 
 const logger = createLogger("langwatch:gateway-internal");
@@ -36,7 +43,11 @@ const logger = createLogger("langwatch:gateway-internal");
 type GatewaySpendCommandIngestMembers = Readonly<{
   spend: GatewayInternalSpendPipeline | undefined;
   store: GatewayInternalStoreRepository;
-  projects: Pick<ProjectApi, "listNamesByIds">;
+  projects: Pick<ProjectApi, "listNamesByIds" | "findWithTeam">;
+  /** The stored provider row a platform call ran on, when its caller did not name one. */
+  providerRows?: Pick<ModelProviderApi, "findRowServingModel" | "getExecutionProviders">;
+  /** Records a key's first admitted request; absent records none. */
+  firstRequests?: Pick<GatewayGovernanceEventsService, "recordVkFirstRequest">;
 }>;
 
 export class GatewaySpendCommandIngestService {
@@ -45,6 +56,11 @@ export class GatewaySpendCommandIngestService {
   }
 
   private constructor(private readonly members: GatewaySpendCommandIngestMembers) {}
+
+  private servingProviderId(input: { projectId: string; model: string }): Promise<string> {
+    const { providerRows } = this.members;
+    return GatewayServingProviderService.create({ providerRows }).servingProviderIdOfSpend(input);
+  }
 
   async submitSpendCommands(
     records: GatewayInternalSpendCommandRecord[],
@@ -55,6 +71,8 @@ export class GatewaySpendCommandIngestService {
     await enrichAttributedCommands({
       store: this.members.store,
       projects: this.members.projects,
+      // Only an admission can be a key's first request.
+      firstRequests: perCommand.admitSpend.length > 0 ? this.members.firstRequests : undefined,
       admits: perCommand.admitSpend,
       outcomes: [...perCommand.confirmSpend, ...perCommand.failSpend],
     });
@@ -72,6 +90,43 @@ export class GatewaySpendCommandIngestService {
     const sender = this.members.spend?.commands.confirmSpend;
     if (!sender) return { status: "unavailable" } as const;
     await sender.send(pricedSpendCommandData(input));
+
+    return { status: "recorded" } as const;
+  }
+
+  /**
+   * Appends one call LangWatch made with stored provider credentials. Rated here, at the same
+   * seam that prices a drained outcome, unless it carries the project's own price; attributed to
+   * the project's team and organization so the debit writer charges every budget (ADR-193).
+   */
+  async recordProviderUsage(input: GatewayProviderUsage): Promise<GatewayProviderUsageResult> {
+    const pipeline = this.members.spend;
+    const sender = pipeline?.commands.confirmSpend;
+    if (!pipeline || !sender) return { status: "unavailable" } as const;
+    const project = await this.members.projects.findWithTeam(input.projectId);
+    if (!project) {
+      logger.error(
+        { projectId: input.projectId, requestId: input.requestId, model: input.model },
+        "provider usage not written to the ledger: the project has no team",
+      );
+      return { status: "unattributed" } as const;
+    }
+    const usage = spendUsageSchema.parse(input.usage);
+    // The project's own price is the run's price for the call (10986). Without one, an entry may
+    // sum a run's calls per model and cannot say one call's prompt: base rates.
+    const rated =
+      input.projectPrice ??
+      pipeline.rating.rate({ model: input.model, usage, promptTokensForTier: 0 });
+    await sender.send(
+      providerUsageCommandData({
+        input,
+        usage,
+        rated,
+        organizationId: project.team.organizationId,
+        teamId: project.team.id,
+        modelProviderId: input.modelProviderId ?? (await this.servingProviderId(input)),
+      }),
+    );
 
     return { status: "recorded" } as const;
   }
@@ -228,6 +283,7 @@ type AttributionVirtualKey = {
   id: string;
   organizationId: string;
   principalUserId: string | null;
+  traceProjectId: string | null;
   lastUsedAt: Instant | null;
 };
 
@@ -251,6 +307,23 @@ async function touchAdmittedVirtualKeys(
   // billing records over it would cost the drainer a retry of records that
   // already appended.
   await store.touchVirtualKeysLastUsed({ virtualKeyIds: staleIds, now });
+}
+
+/**
+ * An admitted key whose `lastUsedAt` is still empty is serving its first request. Best effort
+ * like the touch: the recorder logs its own failure, and its idempotency key makes two batches
+ * that both saw the key unused record it once.
+ */
+async function recordFirstRequests(
+  firstRequests: Pick<GatewayGovernanceEventsService, "recordVkFirstRequest"> | undefined,
+  virtualKeys: AttributionVirtualKey[],
+): Promise<void> {
+  if (!firstRequests) return;
+  await Promise.all(
+    virtualKeys
+      .filter((vk) => vk.lastUsedAt === null)
+      .map((vk) => firstRequests.recordVkFirstRequest(vk)),
+  );
 }
 
 /**
@@ -289,11 +362,13 @@ function reportAttributionGaps({
 async function enrichAttributedCommands({
   store,
   projects: projectDirectory,
+  firstRequests,
   admits,
   outcomes,
 }: {
   store: GatewayInternalStoreRepository;
   projects: Pick<ProjectApi, "listNamesByIds">;
+  firstRequests: Pick<GatewayGovernanceEventsService, "recordVkFirstRequest"> | undefined;
   admits: Record<string, unknown>[];
   outcomes: Record<string, unknown>[];
 }): Promise<void> {
@@ -335,11 +410,9 @@ async function enrichAttributedCommands({
   // a second time, so touching on both would double the writes to say the same
   // thing.
   const admittedKeyIds = new Set(identities.slice(0, admits.length).map((i) => i.virtualKeyId));
-  await touchAdmittedVirtualKeys(
-    store,
-    virtualKeys.filter((vk) => admittedKeyIds.has(vk.id)),
-    nowInstant(),
-  );
+  const admittedKeys = virtualKeys.filter((vk) => admittedKeyIds.has(vk.id));
+  await recordFirstRequests(firstRequests, admittedKeys);
+  await touchAdmittedVirtualKeys(store, admittedKeys, nowInstant());
 }
 
 /**

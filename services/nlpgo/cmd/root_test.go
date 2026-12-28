@@ -1,15 +1,16 @@
 package cmd
 
 import (
+	"context"
+	"fmt"
 	"os"
+	"os/exec"
+	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
-	"go.uber.org/zap/zapcore"
-	"go.uber.org/zap/zaptest/observer"
 
 	nlpgo "github.com/langwatch/langwatch/services/nlpgo"
 	"github.com/langwatch/langwatch/services/nlpgo/app/engine/blocks/codeblock"
@@ -20,7 +21,7 @@ import (
 // logger: these tests are about which operator knob reaches which option, and
 // the logger only ever reports a teardown that did not finish.
 func newCodeExecutorForTest(engineCfg nlpgo.EngineConfig, getenv func(string) string) (*codeblock.Executor, error) {
-	return newCodeExecutor(engineCfg, getenv, zap.NewNop())
+	return newCodeExecutor(&nlpgo.Config{Engine: engineCfg}, getenv, zap.NewNop())
 }
 
 // TestResolveLangWatchBaseURL_FallsBackToLangwatchEndpoint pins the
@@ -164,6 +165,79 @@ func TestNewCodeExecutor_AppliesConfiguredCodeBlockTimeout(t *testing.T) {
 	}
 	if got, want := exec.DefaultTimeout(), 5*time.Minute; got != want {
 		t.Errorf("DefaultTimeout() = %v; want %v (NLPGO_ENGINE_CODE_BLOCK_TIMEOUT_SECONDS=300)", got, want)
+	}
+}
+
+// @scenario "The operator's limit on code runs at once reaches the executor"
+func TestNewCodeExecutor_AppliesTheConfiguredRunLimit(t *testing.T) {
+	limitFor := func(configured int) int {
+		exec, err := newCodeExecutorForTest(nlpgo.EngineConfig{
+			SandboxPython:              nlpgo.DefaultSandboxPython,
+			CodeBlockMaxConcurrentRuns: configured,
+		}, func(string) string { return "" })
+		if err != nil {
+			t.Fatalf("newCodeExecutor: %v", err)
+		}
+		return exec.MaxConcurrentRuns()
+	}
+	if got := limitFor(3); got != 3 {
+		t.Errorf("MaxConcurrentRuns() = %d with 3 configured; want 3", got)
+	}
+	// The default follows the machine the test runs on.
+	if unset, negative := limitFor(0), limitFor(-1); unset < 2 || negative != unset {
+		t.Errorf("MaxConcurrentRuns() = %d with 0 and %d with -1 configured; want the same default", unset, negative)
+	}
+}
+
+// Four runs on a limit of 3 that the environment names: three run side by side,
+// and the fourth gets no turn.
+//
+// @scenario "The operator's limit on code runs at once reaches the executor"
+func TestCodeBlockRunLimit_ReachesTheExecutorFromTheEnvironment(t *testing.T) {
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("python3 not installed")
+	}
+	t.Setenv("NLPGO_ENGINE_CODE_BLOCK_MAX_CONCURRENT_RUNS", "3")
+	cfg, err := nlpgo.LoadConfig(t.Context())
+	if err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+	executor, err := newCodeExecutorForTest(cfg.Engine, os.Getenv)
+	if err != nil {
+		t.Fatalf("newCodeExecutor: %v", err)
+	}
+
+	dir := t.TempDir()
+	finish := filepath.Join(dir, "finish")
+	var running sync.WaitGroup
+	for i := range 3 {
+		running.Go(func() {
+			_, _ = executor.Execute(context.Background(), codeblock.Request{
+				Code: "import os, time\ndef execute(started: str, finish: str):\n    open(started, 'w').close()\n" +
+					"    while not os.path.exists(finish):\n        time.sleep(0.01)\n    return {}\n",
+				Inputs: map[string]any{"started": filepath.Join(dir, fmt.Sprintf("started-%d", i)), "finish": finish},
+			})
+		})
+	}
+	defer running.Wait()
+	defer func() { _ = os.WriteFile(finish, nil, 0o600) }()
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if started, _ := filepath.Glob(filepath.Join(dir, "started-*")); len(started) == 3 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("three runs must be in progress at once on a limit of 3")
+		}
+	}
+
+	res, err := executor.Execute(t.Context(), codeblock.Request{
+		Code: "def execute():\n    return {}\n", Timeout: time.Second,
+	})
+	if err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if res.Error == nil || res.Error.NotStarted != codeblock.NotStartedBusy {
+		t.Errorf("fourth run = %+v; want it to get no turn", res.Error)
 	}
 }
 
@@ -327,60 +401,31 @@ func TestCodeBlockTimeout_ReachesTheExecutorFromTheEnvironment(t *testing.T) {
 	}
 }
 
-// The table test below owns the rule and its warning; this proves the options
-// are built from it, so passing the raw setting through would turn this red.
-// @scenario "the engine warns when the visible-process setting is ignored off Lambda"
-func TestCodeExecutorOptions_IgnoreVisibleProcessSettingOffLambda(t *testing.T) {
-	t.Setenv("NLPGO_ENGINE_CODE_BLOCK_ALLOW_VISIBLE_PROCESS", "true")
-	cfg, err := nlpgo.LoadConfig(t.Context())
-	require.NoError(t, err)
-	require.True(t, cfg.Engine.CodeBlockAllowVisibleProcess, "the variable must reach the config")
-	core, logs := observer.New(zapcore.DebugLevel)
-
-	opts := codeExecutorOptions(cfg.Engine, func(string) string { return "" }, zap.New(core))
-
-	assert.False(t, opts.AllowVisibleProcess)
-	assert.NotEmpty(t, logs.FilterMessage("nlpgo_code_block_allow_visible_process_ignored").All())
-}
-
-// @scenario "the engine warns when the visible-process setting is ignored off Lambda"
-func TestAllowVisibleProcess_HonoredOnlyOnLambdaAndWarnsWhenIgnored(t *testing.T) {
-	lambdaEnv := map[string]string{"AWS_LAMBDA_FUNCTION_NAME": "fn", "AWS_LAMBDA_RUNTIME_API": "127.0.0.1:9001"}
-	cases := []struct {
-		name    string
-		setting bool
-		env     map[string]string
-		honored bool
-		warned  bool
-	}{
-		{"on, off Lambda", true, nil, false, true},
-		{"on, only the function name", true, map[string]string{"AWS_LAMBDA_FUNCTION_NAME": "fn"}, false, true},
-		{"on, only the runtime API", true, map[string]string{"AWS_LAMBDA_RUNTIME_API": "127.0.0.1:9001"}, false, true},
-		{"on, on Lambda", true, lambdaEnv, true, false},
-		{"off, on Lambda", false, lambdaEnv, false, false},
-		{"off, off Lambda", false, nil, false, false},
+// @scenario "a code block reaches a host the operator allow-listed"
+func TestCodeBlock_OperatorAllowListReachesTheExecutor(t *testing.T) {
+	cfg := &nlpgo.Config{AllowedProxyHosts: "internal.example, other.example"}
+	got := resolveAllowedProxyHosts(cfg)
+	exec, err := newCodeExecutor(cfg, os.Getenv, zap.NewNop())
+	if err != nil {
+		t.Fatalf("newCodeExecutor: %v", err)
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			core, logs := observer.New(zapcore.DebugLevel)
-
-			got := allowVisibleProcess(tc.setting, func(k string) string { return tc.env[k] }, zap.New(core))
-
-			assert.Equal(t, tc.honored, got)
-			entries := logs.FilterMessage("nlpgo_code_block_allow_visible_process_ignored").All()
-			if !tc.warned {
-				assert.Empty(t, entries)
-				return
-			}
-			require.Len(t, entries, 1)
-			assert.Equal(t, zapcore.WarnLevel, entries[0].Level)
-			assert.Equal(t, codeblock.AllowVisibleProcessSetting, entries[0].ContextMap()["setting"])
-		})
+	if exec == nil || len(got) != 2 || got[0] != "internal.example" {
+		t.Errorf("allow-list = %v; want the two configured hosts", got)
 	}
 }
 
-func TestAllowVisibleProcess_NilLoggerIgnoresSettingOffLambda(t *testing.T) {
-	assert.NotPanics(t, func() {
-		assert.False(t, allowVisibleProcess(true, func(string) string { return "" }, nil))
-	})
+// @scenario "with local calls allowed, a code block reaches the operator's own network but never metadata"
+func TestCodeBlock_EgressFollowsTheOperatorsLocalCallsSetting(t *testing.T) {
+	open := codeExecutorOptionsFor(&nlpgo.Config{}, os.Getenv, zap.NewNop())
+	if !open.EgressAllowLocal || open.EgressStrictPublicOnly {
+		t.Errorf("default install: AllowLocal=%v Strict=%v; want local calls allowed as for HTTP nodes", open.EgressAllowLocal, open.EgressStrictPublicOnly)
+	}
+	blocked := codeExecutorOptionsFor(&nlpgo.Config{BlockLocalHTTPCalls: true}, os.Getenv, zap.NewNop())
+	if blocked.EgressAllowLocal {
+		t.Error("BLOCK_LOCAL_HTTP_CALLS=true must refuse private addresses to code blocks too")
+	}
+	strict := codeExecutorOptionsFor(&nlpgo.Config{Engine: nlpgo.EngineConfig{EgressStrictPublicOnly: true}}, os.Getenv, zap.NewNop())
+	if !strict.EgressStrictPublicOnly {
+		t.Error("the operator's strict mode must reach code blocks, whatever BLOCK_LOCAL_HTTP_CALLS says")
+	}
 }

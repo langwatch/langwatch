@@ -23,6 +23,11 @@ haven machine run --sh 'pnpm test:unit'    # the heavy pool; one quoted argument
 `HAVEN_TYPECHECK_MAX_RSS_MB` (kills a run over 6 GiB or 10 minutes), `HAVEN_TEST_WORKERS`,
 `CHECK_QUEUE_HELD` (set to the holder's pid inside a run: already admitted, so nested haven commands do not queue again). See `haven-env`.
 
+The units on offer follow the machine and are re-read every second while a run waits: memory pressure halves
+them (amber) or quarters them (red), a load above one task per core cuts them to two thirds of the cores at least, and
+a boot someone waits on halves them for up to ten minutes. The waiting line names the cause, and whether an
+earlier run goes first. `CHECK_PRESSURE` only hints the level a run starts with.
+
 ## Machine settings
 
 ```bash

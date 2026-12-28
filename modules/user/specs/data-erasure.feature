@@ -57,6 +57,12 @@ Feature: Erasing a user removes their personal data everywhere
     And it is keyed by the user alone, so a redelivery records nothing new
 
   @unit
+  Scenario: The erased fact names the projects deleted with the account
+    Given a user who solely owns a project
+    When their erasure runs
+    Then the erased fact names that project, so each module deletes its own rows in it
+
+  @unit
   Scenario: An erasure that rolls back records no erased fact
     Given the erase transaction fails part-way, or its fact cannot be written
     When erasure runs with execute set

@@ -17,6 +17,14 @@ import type { ZodError } from "zod";
 import { fromZodError } from "zod-validation-error";
 
 import { maybeAddIdsToContextList } from "../../../rules/rag-context-ids.rules.ts";
+import {
+  TRACE_ID_REFUSED,
+  type TraceIdRefusal,
+  type TraceIdVerdict,
+  traceIdRefusalCounts,
+  traceIdRefusalMessage,
+  traceIdVerdictOf,
+} from "./trace-id-admission.rules.ts";
 
 const logger = createLogger("langwatch.collector");
 
@@ -110,7 +118,7 @@ export function findEvaluationRejection(
   const evaluations = Array.isArray(body.evaluations) ? body.evaluations : [];
   for (const evaluation of evaluations.filter(isRecord)) {
     if (hasNoVerdict(evaluation)) {
-      logger.error(
+      logger.warn(
         { projectId, evaluationId: evaluation.id },
         "evaluation has no passed, score or label",
       );
@@ -129,7 +137,7 @@ export function findEvaluationRejection(
     }
 
     if (evaluationTimestampsNotMilliseconds(evaluation)) {
-      logger.error(
+      logger.warn(
         { projectId, evaluationId: evaluation.id },
         "evaluation timestamps not in milliseconds",
       );
@@ -207,10 +215,11 @@ export function findEvaluationsCapRejection(
   };
 }
 
-/** The reserved and the custom halves of a body's metadata, or the refusal parsing it earned. */
+/** The reserved and the custom halves of a body's metadata, and the origin the body names. */
 export type CollectorMetadata = Readonly<{
   reservedTraceMetadata: ReservedTraceMetadata;
   customMetadata: CustomMetadata;
+  origin?: string;
 }>;
 
 /** What the span fan-out rejected, in the vocabulary `partialSuccess` answers with. */
@@ -264,10 +273,11 @@ export function parseCollectorMetadata(
   params: CollectorRESTParamsValidator,
   input: Readonly<{ projectId: string; reportError?: CollectorErrorReport | undefined }>,
 ): CollectorMetadata | CollectorRejection {
-  if (!params.metadata) return { reservedTraceMetadata: {}, customMetadata: {} };
+  const origin = params.origin ? { origin: params.origin } : {};
+  if (!params.metadata) return { reservedTraceMetadata: {}, customMetadata: {}, ...origin };
 
   try {
-    return splitMetadata(params.metadata);
+    return { ...splitMetadata(params.metadata), ...origin };
   } catch (error) {
     const validationError = fromZodError(error as ZodError);
     const validation = validationMeta(error);
@@ -372,8 +382,24 @@ export function resolveTraceId(
 ): string | CollectorRejection {
   const { projectId, nullableTraceId } = input;
   const traceId = nullableTraceId ?? spans[0]?.trace_id;
+
+  // One id that names no trace refuses the whole request (ADR-251).
+  const refusals = collectorTraceIdRefusals({ traceId, spans });
+  const [refusal] = refusals;
+  if (refusal) {
+    logger.warn(
+      { entry: "collector", projectId, refused: traceIdRefusalCounts(refusals) },
+      TRACE_ID_REFUSED,
+    );
+    return {
+      rejected: true,
+      body: { message: traceIdRefusalMessage({ refusal, subject: "Trace ID" }) },
+      status: 400,
+    };
+  }
+
   if (!traceId) {
-    logger.error(
+    logger.warn(
       {
         projectId,
         traceId: nullableTraceId,
@@ -390,7 +416,7 @@ export function resolveTraceId(
     new Set(spans.filter((span) => span.trace_id).map((span) => span.trace_id)),
   );
   if (traceIds[0] && (traceIds.length > 1 || traceIds[0] !== traceId)) {
-    logger.error({ projectId, traceId, traceIds }, "trace ids are not the same");
+    logger.warn({ projectId, traceId, traceIds }, "trace ids are not the same");
 
     return {
       rejected: true,
@@ -400,6 +426,34 @@ export function resolveTraceId(
   }
 
   return traceId;
+}
+
+/** Each span's refusal: its own id's, else the request's; with no span, the request's alone. */
+function collectorTraceIdRefusals({
+  traceId,
+  spans,
+}: {
+  traceId: unknown;
+  spans: readonly Span[];
+}): TraceIdRefusal[] {
+  const requestVerdict = freeFormTraceIdVerdictOf(traceId);
+  const verdicts =
+    spans.length === 0
+      ? [requestVerdict]
+      : spans.map((span) => {
+          // A span that inherited the request's id is not judged again: ids can be megabytes.
+          if (span.trace_id === traceId) return requestVerdict;
+          const own = freeFormTraceIdVerdictOf(span.trace_id);
+          return own === "names_a_trace" ? requestVerdict : own;
+        });
+  return verdicts.filter((verdict): verdict is TraceIdRefusal => verdict !== "names_a_trace");
+}
+
+/** Spans are not schema-checked yet: an id that is not a string is left to findSpanRejection. */
+function freeFormTraceIdVerdictOf(traceId: unknown): TraceIdVerdict {
+  return typeof traceId === "string"
+    ? traceIdVerdictOf({ traceId, format: "free_form" })
+    : "names_a_trace";
 }
 
 function moveExtraneousMetricsToParams(span: Span): void {
@@ -472,7 +526,7 @@ export function findSpanRejection(
     if (invalid) return invalid;
 
     if (spanTimestampsNotMilliseconds(span)) {
-      logger.error(
+      logger.warn(
         { traceId: input.traceId, projectId: input.projectId },
         "timestamps not in milliseconds for span",
       );

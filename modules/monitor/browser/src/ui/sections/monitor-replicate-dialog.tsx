@@ -8,6 +8,7 @@ import { createListCollection, Field, Text, VStack } from "@langwatch/design-sys
 import { Select } from "@langwatch/design-system/select";
 import { useRef, useState } from "react";
 
+import { LentReplicateNote } from "../../behavior/lent-follow-up.tsx";
 import { monitorApi } from "../../behavior/monitor-api.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
 
@@ -56,13 +57,13 @@ export function MonitorReplicateDialog({
         sourceProjectId: projectId,
       });
       host.succeeded({
-        title: "Online evaluator replicated",
-        description: `Online evaluator "${monitorName}" replicated successfully.`,
+        title: "Online evaluation replicated",
+        description: `Online evaluation "${monitorName}" replicated successfully.`,
       });
       onSuccess?.();
       onClose();
     } catch (error) {
-      host.failed({ error, fallbackTitle: "Couldn't replicate the online evaluator" });
+      host.failed({ error, fallbackTitle: "Couldn't replicate the online evaluation" });
     }
   };
 
@@ -70,7 +71,7 @@ export function MonitorReplicateDialog({
     <Dialog
       open={open}
       onClose={onClose}
-      title="Replicate online evaluator"
+      title="Replicate online evaluation"
       busy={copyMonitor.isPending}
       onSubmit={(event) => {
         event.preventDefault();
@@ -120,6 +121,9 @@ export function MonitorReplicateDialog({
           </Select.Root>
           <Field.ErrorText>Choose a project to replicate into.</Field.ErrorText>
         </Field.Root>
+        {projectId && chosen && chosen.id !== projectId && (
+          <LentReplicateNote projectId={projectId} monitorId={monitorId} />
+        )}
       </VStack>
     </Dialog>
   );

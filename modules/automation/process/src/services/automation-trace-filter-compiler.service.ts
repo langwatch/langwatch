@@ -5,8 +5,8 @@ import type { AutomationTraceFilterCompiler } from "../app/automation.app.ts";
 import type { AutomationLogger } from "./automation.service.ts";
 
 /**
- * ADR-043's filter-query dry run, over trace's own translator as main's
- * readFilterQuery used it. The translator's account can name internal
+ * ADR-043's filter-query dry run, over trace's own translator as
+ * normaliseFilterQuery uses it. The translator's account can name internal
  * columns, so it goes to the log and the author gets the handled error.
  */
 export class AutomationTraceFilterCompilerService implements AutomationTraceFilterCompiler {
@@ -31,10 +31,7 @@ export class AutomationTraceFilterCompilerService implements AutomationTraceFilt
       });
     } catch (error) {
       if (!(error instanceof FilterParseError)) throw error;
-      this.logger.warn(
-        { projectId, error: error.message },
-        "trace query refused by the translator",
-      );
+      this.logger.warn({ projectId, error }, "trace query refused by the translator");
       throw new TriggerFilterQueryInvalidError();
     }
   }

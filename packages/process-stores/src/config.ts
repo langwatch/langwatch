@@ -4,7 +4,11 @@
  * eventing's store/queue factory and the process store a process-manager role supplies.
  */
 import type { PoolSizingInput } from "@langwatch/clickhouse-client";
-import type { EventingParticipation, ExecutionTarget } from "@langwatch/eventing";
+import type {
+  EventingParticipation,
+  ExecutionTarget,
+  OutboxDatabasePressureOptions,
+} from "@langwatch/eventing";
 import type { EventLogRetentionClassifier } from "@langwatch/eventing/server";
 import type { GroupQueuePolicy, GroupQueueStorage } from "@langwatch/group-queue";
 
@@ -28,6 +32,8 @@ export interface ClickHousePrivateRoute {
   /** The variable's human label and its name, never its value. */
   readonly label?: string;
   readonly variable?: string;
+  /** A managed service runs it, as `CLICKHOUSE_SERVER_KIND__<label>__<orgId>` declares. */
+  readonly isManaged?: boolean;
 }
 
 /** A private route or S3 account variable present but unusable: its organization is refused. */
@@ -37,14 +43,55 @@ export interface MalformedPrivateVariable {
   readonly variable: string;
 }
 
+export interface ClickHouseRetiredRoute {
+  readonly organizationId: string;
+  readonly label: string;
+}
+
 /** ClickHouse, as the endpoints this process may reach. */
 export interface ClickHouseConfig {
   /** `CLICKHOUSE_URL` — the shared server. Absent where every tenant is private. */
   readonly url?: string;
+  /**
+   * `CLICKHOUSE_PASSWORD_FILE` — a file holding the shared server's password, re-read while
+   * running so a rotation needs no restart. The URL still names the user. Private routes ignore it.
+   */
+  readonly passwordFile?: string;
+  /** `CLICKHOUSE_CLUSTER`: the name the shared server's replicas go by, where it has several. */
+  readonly cluster?: string;
   /** `CLICKHOUSE_URL__<label>__<orgId>`, the stores' secret family parsed once at boot. */
   readonly privateRoutes?: readonly ClickHousePrivateRoute[];
   /** Route variables that did not parse: those organizations are refused, never shared. */
   readonly malformedRoutes?: readonly MalformedPrivateVariable[];
+  /** `CLICKHOUSE_RETIRED_URL__<label>__<orgId>`: organizations moved back to shared, by label. */
+  readonly retiredRoutes?: readonly ClickHouseRetiredRoute[];
+  /**
+   * `CLICKHOUSE_STAGED_URL__<label>__<orgId>`: servers this process starts to serve once their
+   * label is recorded on the organization (specs/private-dataplane/clickhouse-live-switch.feature).
+   */
+  readonly stagedRoutes?: readonly ClickHousePrivateRoute[];
+  /**
+   * `CLICKHOUSE_READER_URL` — the shared server as the app reader (ADR-272). With any reader
+   * credential set, tenant reads go as the reader and a target lacking one refuses them by name.
+   */
+  readonly readerUrl?: string;
+  /** `CLICKHOUSE_READER_URL__<label>__<orgId>`: each private server as the app reader. */
+  readonly readerPrivateRoutes?: readonly ClickHousePrivateRoute[];
+  /** Reader route variables that did not parse: refused, never shared. */
+  readonly malformedReaderRoutes?: readonly MalformedPrivateVariable[];
+  /**
+   * `CLICKHOUSE_WRITER_URL` — the shared server as the insert-only writer (ADR-272 Decided 12).
+   * Connected only where the system identity is absent: the api's inserts go as the writer.
+   */
+  readonly writerUrl?: string;
+  /** `CLICKHOUSE_WRITER_URL__<label>__<orgId>`: each private server as the writer. */
+  readonly writerPrivateRoutes?: readonly ClickHousePrivateRoute[];
+  /** Writer route variables that did not parse: refused, never shared. */
+  readonly malformedWriterRoutes?: readonly MalformedPrivateVariable[];
+  /** `CLICKHOUSE_ENFORCING_READER_URL`: the shared server as the shadow sampler's reader. */
+  readonly enforcingReaderUrl?: string;
+  /** `CLICKHOUSE_SHADOW_SAMPLE_RATE`: share of reader reads re-run enforced; 0 samples none. */
+  readonly shadowSampleRate?: number;
   /** What sizes the per-endpoint pool, as main's `CLICKHOUSE_*` pool variables state it. */
   readonly poolSizing?: PoolSizingInput;
   /** How long one statement may take before the driver abandons it. */
@@ -53,6 +100,8 @@ export interface ClickHouseConfig {
   readonly maxConcurrentStatements?: number;
   /** Share of those statements each of reads and inserts keeps from the other. */
   readonly statementLaneReserveShare?: number;
+  /** `CLICKHOUSE_FAST_STATEMENT_TRACE_SHARE`: share of fast statements that get a span. */
+  readonly fastStatementTraceShare?: number;
   /** Settings applied to every statement, before a statement's own. */
   readonly settings?: Readonly<Record<string, string>>;
   /** How many tenant-to-organization answers the router keeps. */
@@ -112,14 +161,22 @@ export interface EventingConfig {
   readonly executionTarget: ExecutionTarget;
   /** Whether this role runs the process managers its pipelines declare. */
   readonly processManagerMode?: "run" | "producer-only";
+  /** The gate over the outboxes of a role that runs process managers (ADR-279). */
+  readonly outboxDatabasePressure?: OutboxDatabasePressureOptions;
   /** Overrides the half this process's role would otherwise install. */
   readonly participation?: EventingParticipation;
 }
 
+/**
+ * Where clients send an upload's bytes: straight to the bucket on a signed URL, or to
+ * LangWatch's own signed route when browsers cannot reach the bucket (issue #9666).
+ */
+export type ObjectStorageUploads = "direct" | "through-langwatch";
+
 /** Where one S3 account's objects are written, and under whose credentials. */
 export interface ObjectStorageAccount {
   readonly bucket: string;
-  /** Absent leaves AWS endpoints on the SDK's own chain and names `auto` for any other. */
+  /** Absent: `auto` off AWS; on AWS, AWS_REGION or the profile, else the bucket's own region. */
   readonly region?: string;
   /** A non-AWS endpoint (MinIO, R2, a dev container). Absent uses AWS itself. */
   readonly endpoint?: string;
@@ -133,6 +190,8 @@ export interface ObjectStorageAccount {
   readonly roleArn?: string;
   /** Absent keeps the bucket in the path, which every S3-compatible endpoint accepts. */
   readonly forcePathStyle?: boolean;
+  /** Absent uploads direct. */
+  readonly uploads?: ObjectStorageUploads;
 }
 
 /** One organization writing to its own S3 account rather than the shared backend. */
@@ -163,6 +222,8 @@ export interface ObjectStorageAzureConfig {
   /** Plaintext token endpoints for emulator tests; the boot seam never sets it in production. */
   readonly allowInsecureTokenEndpointForTests?: boolean;
   readonly identity?: ObjectStorageAzureIdentity;
+  /** Absent uploads direct. */
+  readonly uploads?: ObjectStorageUploads;
 }
 
 /**
@@ -186,6 +247,11 @@ export type ObjectStorageConfig = (
 export interface ProcessConfig {
   /** Names the process in every log line and every metric these members write. */
   readonly processName: string;
+  /**
+   * Which role this process boots as, as `ProcessServer.boot` states it. Only the api warns
+   * about the system ClickHouse credential beside the reader and the writer (ADR-272 Decided 14).
+   */
+  readonly role?: "api" | "worker" | "tasks";
   /** The 32-byte key stored values are encrypted under, hex-encoded. */
   readonly encryptionKey: string;
   /** The key before a rotation, hex-encoded: stored values open under it, none is sealed. */

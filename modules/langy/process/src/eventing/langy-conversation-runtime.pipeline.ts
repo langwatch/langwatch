@@ -14,11 +14,12 @@ import type {
 } from "@langwatch/langy-contract";
 import { nowInstant } from "@langwatch/time";
 
-import type { LangyWorker } from "../channels/langy-worker.channel.ts";
+import type { LangyTurnHolder, LangyWorker } from "../channels/langy-worker.channel.ts";
 import type { LangySessionKeyService } from "../features/session-key/services/langy-session-key.service.ts";
 import { RedisLangyEffectRepository } from "../repositories/redis/redis.langy-effect.repository.ts";
 import type { LangyTokenBufferRedisRepository } from "../repositories/redis/redis.langy-token-buffer.repository.ts";
 import type { LangyTurnHandoffRedisRepository } from "../repositories/redis/redis.langy-turn-handoff.repository.ts";
+import type { LangyPullRequestsOpenedRecord } from "../rules/langy-ci-follow-up.rules.ts";
 import type { ControlTurnStarter } from "../rules/langy-local-session-contract.rules.ts";
 import type { LangyTitleGenerator } from "../services/langy-title-generator.service.ts";
 import type { LangyAnalyticsEventProjectionRecord } from "./langy-analytics-event.projection.ts";
@@ -32,6 +33,10 @@ import {
   createLangyTurnAdmissionLifecycleSubscriber,
   type LangyConversationUpdateChannel,
 } from "./langy-conversation.subscriber.ts";
+import {
+  createLangyFirstMessageSeenSubscriber,
+  type LangyFirstMessageSeenFacts,
+} from "./langy-first-message-seen.subscriber.ts";
 import {
   createGuidedOnboardingTurnFailedSubscriber,
   type GuidedOnboardingFacts,
@@ -47,8 +52,15 @@ import {
   type LangyWebPushSubscriberDeps,
 } from "./langy-web-push.subscriber.ts";
 
-/** The two command senders this pipeline's own effects need back. */
+/** The command senders this pipeline's own effects need back. */
 interface RedisLangyConversationRuntimeRepository {
+  recordTurnHandoff(data: {
+    tenantId: string;
+    occurredAt: number;
+    conversationId: string;
+    turnId: string;
+    token: string;
+  }): Promise<void>;
   failAgentResponse(data: {
     tenantId: string;
     occurredAt: number;
@@ -72,6 +84,8 @@ interface EventingLangyConversationAdapterOptions {
   langyConversationProjectionStore: StateProjectionStore<LangyConversationStateData>;
   /** Direct Postgres per-turn operational projection. */
   langyConversationTurnProjectionStore: StateProjectionStore<LangyConversationTurnData>;
+  /** Postgres rows of the pull requests Langy opened, one each. */
+  langyPullRequestStore: AppendStore<LangyPullRequestsOpenedRecord>;
   /** Postgres per-message operational projection. */
   langyMessageProjectionStore: AppendStore<LangyMessageProjectionRecord>;
   /** Content-free ClickHouse event-grain analytics. */
@@ -81,15 +95,22 @@ interface EventingLangyConversationAdapterOptions {
   broadcast: LangyConversationUpdateChannel;
   /** Postgres-authoritative logical-send receipts and active-turn claims. */
   admissions: Pick<LangyTurnAdmissionCapability, "confirmAccepted" | "release">;
-  buffer: Pick<LangyTokenBufferRedisRepository, "liveness" | "appendStatus" | "markError">;
+  buffer: Pick<
+    LangyTokenBufferRedisRepository,
+    "liveness" | "appendStatus" | "markError" | "markEnd"
+  >;
   handoffStore: Pick<LangyTurnHandoffRedisRepository, "read" | "stash" | "isStopped">;
   worker: LangyWorker;
+  turnHolder: LangyTurnHolder;
   titleGenerator: LangyTitleGenerator;
-  sessionKeys: Pick<LangySessionKeyService, "mintForUser" | "revoke">;
+  sessionKeys: Pick<LangySessionKeyService, "mintForUser" | "revoke" | "isRetired">;
   /** The folder's owed connect turn (ADR-129); presence is read at handle time. */
   localConnectTurn: { presence: () => LocalConnectTurnPresence; turns: ControlTurnStarter };
-  /** Onboarding's answer for a project, and where its failed turns are recorded as facts. */
-  guidedOnboarding: { reader: GuidedOnboardingReader; facts: GuidedOnboardingFacts };
+  /** Onboarding's answer for a project; where failed turns and first answers are recorded. */
+  guidedOnboarding: {
+    reader: GuidedOnboardingReader;
+    facts: GuidedOnboardingFacts & LangyFirstMessageSeenFacts;
+  };
   /** Who a notification goes to and whether they want it, and notification's Web Push. */
   webPush: Pick<LangyWebPushSubscriberDeps, "users" | "projects" | "notifications">;
 }
@@ -105,6 +126,15 @@ export class EventingLangyConversationAdapter {
   ): EventingLangyConversationAdapter {
     return new EventingLangyConversationAdapter(options);
   }
+
+  private readonly recordHandoff = new Deferred<
+    (args: {
+      projectId: string;
+      conversationId: string;
+      turnId: string;
+      token: string;
+    }) => Promise<void>
+  >("langyRecordTurnHandoff");
 
   private readonly failTurn = new Deferred<
     (args: {
@@ -134,10 +164,10 @@ export class EventingLangyConversationAdapter {
     const effectPorts = RedisLangyEffectRepository.create({
       handoffStore: options.handoffStore,
       worker: options.worker,
-      mintSessionKey: ({ userId, projectId, organizationId, conversation }) =>
-        options.sessionKeys.mintForUser({ userId, projectId, organizationId, conversation }),
+      mintSessionKey: (input) => options.sessionKeys.mintForUser(input),
       revokeSessionKey: ({ apiKeyId, projectId }) =>
         options.sessionKeys.revoke({ apiKeyId, projectId }),
+      isSessionKeyRetired: (input) => options.sessionKeys.isRetired(input),
       titleGenerator: options.titleGenerator,
       saveTitle: (args) => this.saveTitle.fn(args),
       failTurn: { failTurn: (args) => this.failTurn.fn(args) },
@@ -170,6 +200,7 @@ export class EventingLangyConversationAdapter {
           lastActivityAtMs: projection.state.LastActivityAt,
           ownerUserId: projection.state.UserId,
           isShared: projection.state.IsShared,
+          visibility: projection.state.Visibility,
         };
       },
     };
@@ -178,8 +209,10 @@ export class EventingLangyConversationAdapter {
       buffer: options.buffer,
       conversations: conversationReader,
       failTurn: { failTurn: (args) => this.failTurn.fn(args) },
-      worker: options.worker,
+      turnDispatch: effectPorts.workerDispatch,
+      recordHandoff: { recordTurnHandoff: (args) => this.recordHandoff.fn(args) },
       handoffStore: options.handoffStore,
+      turnHolder: options.turnHolder,
     });
     const broadcastSubscriber = createLangyConversationUpdateBroadcastSubscriber({
       broadcast: options.broadcast,
@@ -190,6 +223,10 @@ export class EventingLangyConversationAdapter {
     });
     const guidedOnboardingTurnFailedSubscriber = createGuidedOnboardingTurnFailedSubscriber({
       guidedOnboarding: options.guidedOnboarding.reader,
+      conversations: conversationReader,
+      facts: options.guidedOnboarding.facts,
+    });
+    const firstMessageSeenSubscriber = createLangyFirstMessageSeenSubscriber({
       conversations: conversationReader,
       facts: options.guidedOnboarding.facts,
     });
@@ -210,6 +247,7 @@ export class EventingLangyConversationAdapter {
     return buildLangyConversationPipeline({
       langyConversationProjectionStore: conversationStore,
       langyConversationTurnProjectionStore: options.langyConversationTurnProjectionStore,
+      langyPullRequestStore: options.langyPullRequestStore,
       langyMessageProjectionStore: options.langyMessageProjectionStore,
       langyAnalyticsEventProjectionStore: options.langyAnalyticsEventProjectionStore,
       ...(options.retention === undefined ? {} : { retention: options.retention }),
@@ -219,6 +257,7 @@ export class EventingLangyConversationAdapter {
         broadcastSubscriber,
         admissionLifecycleSubscriber,
         guidedOnboardingTurnFailedSubscriber,
+        firstMessageSeenSubscriber,
         localConnectTurnSubscriber,
         webPushSubscriber,
       ],
@@ -226,6 +265,15 @@ export class EventingLangyConversationAdapter {
   }
 
   connectCommands(commands: RedisLangyConversationRuntimeRepository): void {
+    this.recordHandoff.resolve(({ projectId, conversationId, turnId, token }) =>
+      commands.recordTurnHandoff({
+        tenantId: projectId,
+        occurredAt: nowInstant().epochMilliseconds,
+        conversationId,
+        turnId,
+        token,
+      }),
+    );
     this.failTurn.resolve((args) =>
       commands.failAgentResponse({
         tenantId: args.projectId,

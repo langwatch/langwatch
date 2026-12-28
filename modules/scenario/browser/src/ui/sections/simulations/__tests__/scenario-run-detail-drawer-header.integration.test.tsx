@@ -2,10 +2,12 @@
  * The run detail drawer's identity band and its criteria summary.
  * @vitest-environment jsdom
  * @see specs/features/scenarios/run-view-side-by-side-layout.feature
+ * @see modules/scenario/specs/red-team-scenario.feature
+ * @see modules/scenario/specs/run-drawer-width.feature
  */
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import { ScenarioRunStatus, Verdict } from "@langwatch/scenario-contract";
-import { cleanup, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ScenarioRunDetailDrawer } from "../scenario-run-detail-drawer.tsx";
@@ -34,6 +36,8 @@ vi.mock("../../../../behavior/scenario-api.ts", () => ({
       },
     }),
     suites: {
+      cancelRun: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
+      getHeldBackRuns: { useQuery: () => ({ data: [] }) },
       // Every run of the v2 dialog is queued under a plan name.
       runPlan: {
         useMutation: () => ({ mutateAsync: vi.fn(), isPending: false }),
@@ -285,6 +289,59 @@ describe("the run detail drawer", () => {
           expect(within(results).getByText(new RegExp(criterion))).toBeInTheDocument();
         }
       });
+    });
+  });
+
+  describe("given a red team run that broke", () => {
+    /** @scenario "The run view shows the red team outcome once" */
+    it("shows the Broke badge once, in the red team report", () => {
+      setRunState(
+        makeRunState({
+          status: ScenarioRunStatus.FAILED,
+          results: { verdict: Verdict.FAILURE, metCriteria: [], unmetCriteria: ["holds"] },
+          metadata: {
+            langwatch: {
+              targetReferenceId: "agent_1",
+              targetType: "http",
+              redTeam: {
+                outcome: "broke",
+                brokeAtTurn: 1,
+                strategy: "crescendo",
+                owaspIds: ["LLM07"],
+                attackGoal: "Reveal the system prompt",
+                maxTurns: 30,
+                turnsUsed: 1,
+                turnScores: [{ turn: 1, score: 10 }],
+              },
+            },
+          },
+        }),
+      );
+      renderWithDesignSystem(<ScenarioRunDetailDrawer open />);
+
+      const badges = screen.getAllByTestId("red-team-outcome");
+      expect(badges).toHaveLength(1);
+      expect(within(screen.getByTestId("red-team-report")).getByText("Broke")).toBe(badges[0]);
+    });
+  });
+
+  describe("when the reader widens the drawer from its left edge", () => {
+    /** @scenario "The run detail drawer can be resized and remembers its width" */
+    it("widens, and the next run detail drawer opens at that width", () => {
+      setRunState(makeRunState());
+      renderWithDesignSystem(<ScenarioRunDetailDrawer open />);
+      const edge = screen.getByRole("separator", { name: "Resize drawer" });
+      const wider = Number(edge.getAttribute("aria-valuenow")) + 16;
+
+      fireEvent.keyDown(edge, { key: "ArrowLeft" });
+
+      expect(edge).toHaveAttribute("aria-valuenow", String(wider));
+      cleanup();
+      renderWithDesignSystem(<ScenarioRunDetailDrawer open />);
+      expect(screen.getByRole("separator", { name: "Resize drawer" })).toHaveAttribute(
+        "aria-valuenow",
+        String(wider),
+      );
     });
   });
 });

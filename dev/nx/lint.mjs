@@ -3,17 +3,20 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, matchesGlob } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { PUBLISHED_WIRE } from "../../packages/oxlint-rules/src/rules/rest-route-published.mjs";
 import { mergeDiagnostics } from "../../packages/oxlint-rules/src/unused-directives.mjs";
 import { memberRoots } from "./workspace-members.mjs";
 
-// `pnpm lint`: oxlint's native rules and the langwatch plugin as two parallel
-// processes over the tree; `--types` adds the type-aware rules as a third, over the
-// TypeScript projects. One unused-directive check spans the processes. `--changed`
-// and `--base <sha>` narrow a plain run to the changed files, a `--types` run to the
-// projects a change reached. ADR-150, TOOLING.md.
+// `pnpm lint`: oxlint's native rules and the langwatch plugin as two parallel processes;
+// `--types` adds the type-aware rules as a third. One unused-directive check spans them.
+// `--changed` lints the working tree's changes itself. Otherwise a plain run lints its
+// scope (`--base <sha>`: the changed files) through the cached `workspace:lint:tree`
+// target, and `--types` runs every project's cached `lint:types`. ADR-150, TOOLING.md.
 const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const OXLINT = join(root, "node_modules/.bin/oxlint");
 const LINTABLE = /\.(?:[cm]?[jt]sx?)$/;
+// oxlint exits 1 with this line when every path it got is ignored: nothing to lint.
+const NO_FILES = "No files found to lint.";
 const UPSTREAM_FALLBACK = "origin/feat/strict-feature-layout-v0";
 const PLAIN = [".oxlintrc.native.jsonc", ".oxlintrc.plugin.jsonc"];
 const TYPES = [...PLAIN, ".oxlintrc.types.jsonc"];
@@ -73,9 +76,14 @@ function judgedWithoutTypes() {
   };
 }
 
-/** Workspace roots a change reached, dependents included; every root when unscoped. */
+/**
+ * Workspace roots a change reached, dependents included; every root when unscoped or a lint
+ * global changed (`nx show --affected` does not see JSON and runtime inputs).
+ */
 function affectedRoots({ roots, files, base }) {
   if (files === undefined && base === undefined) return roots;
+  const changed = files ?? changedFiles(base);
+  if (changesLintGlobal({ files: changed, globals: lintGlobals() })) return roots;
   const affected = base === undefined ? `--files=${files.join(",")}` : `--base=${base}`;
   const show = ["exec", "nx", "show", "projects", "--affected", affected, "--json"];
   const listed = spawnSync("pnpm", show, { cwd: root, encoding: "utf8" });
@@ -84,23 +92,39 @@ function affectedRoots({ roots, files, base }) {
   const nameOf = (member) =>
     JSON.parse(readFileSync(join(root, member, "package.json"), "utf8")).name;
 
-  return roots.filter((member) => names.has(nameOf(member)));
+  return widenedScope({ roots, reached: roots.filter((member) => names.has(nameOf(member))) });
 }
 
-/** nx.json's `lintGlobals` as root-relative globs: editing one re-lints everything. */
-function lintGlobals() {
+/**
+ * Past half the projects a scoped type-aware run costs about a full one, and the full
+ * scope is the one main runs, so main replays the pull request's result from the cache.
+ */
+export function widenedScope({ roots, reached }) {
+  return reached.length * 2 > roots.length ? roots : reached;
+}
+
+/**
+ * nx.json's `lintGlobals` as root-relative globs, whole files even where Nx hashes a part
+ * (a JSON input, the published routes): editing one re-lints everything the run can reach.
+ */
+export function lintGlobals() {
   const { namedInputs } = JSON.parse(readFileSync(join(root, "nx.json"), "utf8"));
   const expand = (input) =>
     (namedInputs[input] ?? [input]).flatMap((i) => (i === input ? [i] : expand(i)));
+  const globs = expand("lintGlobals").map((input) => input.json ?? input);
 
-  return expand("lintGlobals").map((glob) => glob.replace("{workspaceRoot}/", ""));
+  return [...globs.filter((glob) => typeof glob === "string"), PUBLISHED_WIRE].map((glob) =>
+    glob.replace("{workspaceRoot}/", ""),
+  );
+}
+
+export function changesLintGlobal({ files, globals }) {
+  return files.some((file) => globals.some((glob) => matchesGlob(file, glob)));
 }
 
 /** A plain run's scope: the changed lintable files, or the tree when a lint global changed. */
 export function plainScope({ files, globals }) {
-  const isGlobal = (file) => globals.some((glob) => matchesGlob(file, glob));
-  const globalChanged = files.some(isGlobal);
-  if (globalChanged) return ["."];
+  if (changesLintGlobal({ files, globals })) return ["."];
 
   return files.filter((file) => LINTABLE.test(file) && existsSync(join(root, file)));
 }
@@ -118,7 +142,8 @@ function scopes({ types, files, base }) {
 }
 
 /** The diagnostics of a `-f json` run; undefined when oxlint printed an error instead. */
-function parseReport(out) {
+export function parseReport(out) {
+  if (out.startsWith(NO_FILES)) return [];
   try {
     return JSON.parse(out).diagnostics;
   } catch {
@@ -154,17 +179,78 @@ function print(diagnostic) {
   return `${diagnostic.filename}:${line}:${column}: ${diagnostic.message}${rule}${help}`;
 }
 
-async function main() {
-  const flags = process.argv.slice(2);
+/** Runs one Nx command; resolves its exit status. */
+function nxStatus(args) {
+  const env = { ...process.env, FORCE_COLOR: "0", NX_LOAD_DOT_ENV_FILES: "false" };
+  const run = spawnSync("pnpm", ["exec", "nx", ...args, "--outputStyle=static"], {
+    cwd: root,
+    stdio: "inherit",
+    env,
+  });
+
+  return run.status ?? 1;
+}
+
+const nx = (args) => process.exit(nxStatus(args));
+
+/**
+ * Every project's `lint:types`, with no typecheck first: tsgolint reads a referenced
+ * dependency's source (ADR-150). Every one waits for the same few builds (nx.json), so Nx
+ * still batches the misses into one oxlint run (dev/nx/executors/lint-types.mjs).
+ */
+export const LINT_TYPES_ARGS = ["run-many", "-t", "lint:types"];
+
+const lintProjects = () => nx(LINT_TYPES_ARGS);
+
+/** Lints the resolved paths through Nx, which replays a run whose inputs and paths it saw. */
+function lintThroughNx({ paths }) {
+  nx(["run", "workspace:lint:tree", "--", "--resolved", ...paths]);
+}
+
+/**
+ * Lint the paths Nx handed back (`resolved`), the working tree's changes (`direct`), every
+ * project's cached `lint:types` (`projects`, `--base` ignored), or a resolved plain scope
+ * through Nx (`nx`).
+ */
+export function routeFlags(flags) {
   const baseFlag = flags.indexOf("--base");
   const types = flags.includes("--types");
   const base = baseFlag === -1 ? undefined : flags[baseFlag + 1];
-  const files = flags.includes("--changed") ? changedFiles(mergeBase()) : undefined;
-  if (files?.length === 0) process.exit(0);
+  if (flags.includes("--resolved")) {
+    const paths = flags.filter((flag, i) => !flag.startsWith("--") && flags[i - 1] !== "--base");
+    return { route: "resolved", types, paths };
+  }
+  if (flags.includes("--changed")) return { route: "direct", types };
+  if (types) return { route: "projects", types };
+
+  return { route: "nx", types, base };
+}
+
+/** The scopes this process lints itself; a run Nx should cache is handed to it instead. */
+function ownScopes(flags) {
+  const decision = routeFlags(flags);
+  const { types } = decision;
+  if (decision.route === "resolved") return [{ paths: decision.paths, ignores: [] }];
+  if (decision.route === "direct") {
+    const files = changedFiles(mergeBase());
+    if (files.length === 0) process.exit(0);
+    return scopes({ types, files, base: undefined });
+  }
+  if (decision.route === "projects") return lintProjects();
+  const paths = scopes({ types, files: undefined, base: decision.base }).flatMap((s) => s.paths);
+  if (paths.length === 0) process.exit(0);
+
+  return lintThroughNx({ paths });
+}
+
+async function main() {
+  const flags = process.argv.slice(2);
+  const types = flags.includes("--types");
+  const resolvedScopes = ownScopes(flags);
 
   const ignored = ignoreArgs();
   const configs = types ? TYPES : PLAIN;
-  const runs = scopes({ types, files, base })
+  const runs = resolvedScopes
     .filter((scope) => scope.paths.length > 0)
     .map(async ({ paths, ignores }) => {
       const args = [...ignored, ...ignores, ...paths];
@@ -194,7 +280,8 @@ async function main() {
   );
   process.stdout.write(`\n${diagnostics.length} problem(s)\n`);
 
-  process.exit(diagnostics.length === 0 && !results.includes(undefined) ? 0 : 1);
+  // exitCode, not exit(): a piped stdout flushes before the process ends.
+  process.exitCode = diagnostics.length === 0 && !results.includes(undefined) ? 0 : 1;
 }
 
 const runDirectly = process.argv[1] === fileURLToPath(import.meta.url);

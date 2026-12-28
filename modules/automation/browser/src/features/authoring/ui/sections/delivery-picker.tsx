@@ -48,8 +48,11 @@ export function DeliveryPicker({
   const notifyOnly = source === "customGraph" || source === "report";
   // The scheduled-report dispatch is email/Slack only.
   const hasEndpointDelivery = source !== "report";
+  // A label needs a query, which this drawer has no field for: it edits one, but offers no new one.
   const entries = Object.values(CLIENT_PROVIDERS).filter(
-    (e) => e.shared.action !== TriggerAction.SEND_WEBHOOK || hasEndpointDelivery,
+    (e) =>
+      e.shared.action !== TriggerAction.ADD_LABEL &&
+      (e.shared.action !== TriggerAction.SEND_WEBHOOK || hasEndpointDelivery),
   );
   const notify = entries.filter((e) => e.shared.category === "notify");
   const action = entries.filter((e) => e.shared.category === "action");

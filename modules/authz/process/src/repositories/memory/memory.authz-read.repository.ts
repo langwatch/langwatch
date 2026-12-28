@@ -1,14 +1,20 @@
 import { grantConditionSchema, type ShareableResourceKind } from "@langwatch/authorization";
-import type { AuthzPrincipalRef, CollectedBinding } from "@langwatch/authz-contract";
+import type { ApiKeyOrigin, AuthzPrincipalRef, CollectedBinding } from "@langwatch/authz-contract";
+import { type Instant, Temporal } from "@langwatch/time";
 
+import { clearOwnerOf, type PersonalOwner } from "../../rules/personal-owner.rules.ts";
 import {
   AuthzReadRepository,
   type CustomRolePermissionsRow,
   type OrganizationMembership,
+  type PersonalProjectRow,
+  type PersonalTeamRow,
+  type ProjectOwnershipRow,
   type SharedReadRow,
   type ShareLinkRow,
 } from "../authz-read.repository.ts";
 import {
+  findApiKeyOriginIn,
   BINDING_SCOPE_TYPES,
   collectBindings,
   rolesExclusiveTo,
@@ -55,6 +61,21 @@ export class MemoryAuthzReadRepository extends AuthzReadRepository {
       .filter(([key, row]) => key.startsWith(prefix) && row.role === "ADMIN" && !row.disabled)
       .map(([key]) => key.slice(prefix.length))
       .toSorted();
+  };
+
+  findActiveMemberIds = async ({
+    organizationId,
+    limit,
+  }: {
+    organizationId: string;
+    limit: number;
+  }): Promise<string[]> => {
+    const prefix = this.memory.membershipKey(organizationId, "");
+    return [...this.memory.memberships]
+      .filter(([key, row]) => key.startsWith(prefix) && !row.disabled)
+      .map(([key]) => key.slice(prefix.length))
+      .toSorted()
+      .slice(0, limit);
   };
 
   findUserBindings = async ({
@@ -137,9 +158,32 @@ export class MemoryAuthzReadRepository extends AuthzReadRepository {
       .map(({ id, permissions }) => ({ id, permissions }));
   };
 
-  findApiKeyOwner = async (apiKeyId: string): Promise<{ userId: string | null } | null> => {
-    const row = this.memory.apiKeys.find((candidate) => candidate.id === apiKeyId);
-    return row ? { userId: row.userId } : null;
+  findApiKeyOwner = async (apiKeyId: string): Promise<ApiKeyOrigin | null> =>
+    findApiKeyOriginIn({
+      apiKeyId,
+      rows: this.memory.apiKeys.map((row) => ({
+        id: row.id,
+        userId: row.userId,
+        createdByUserId: row.createdByUserId ?? null,
+        lineageApiKeyId: row.lineageApiKeyId ?? null,
+        isSystemManaged: row.isSystemManaged ?? false,
+      })),
+    });
+
+  findApiKeyName = async (apiKeyId: string): Promise<string | null> =>
+    this.memory.apiKeys.find((candidate) => candidate.id === apiKeyId)?.name ?? null;
+
+  findNewestAuditRowAt = async ({
+    organizationId,
+    ids,
+  }: {
+    organizationId: string;
+    ids: readonly string[];
+  }): Promise<Instant | null> => {
+    const [newest] = this.memory.auditLogs
+      .filter((row) => row.organizationId === organizationId && ids.includes(row.id))
+      .toSorted((a, b) => Temporal.Instant.compare(b.createdAt, a.createdAt));
+    return newest?.createdAt ?? null;
   };
 
   findShareLinks = async ({
@@ -186,15 +230,87 @@ export class MemoryAuthzReadRepository extends AuthzReadRepository {
     projectId,
   }: {
     projectId: string;
-  }): Promise<{ teamId: string; organizationId: string; kind: string } | null> => {
-    const project = this.memory.projects.find((row) => row.id === projectId && !row.archivedAt);
-    const team = this.memory.teams.find((row) => row.id === project?.teamId);
-    if (!project || !team) return null;
+  }): Promise<{
+    teamId: string;
+    organizationId: string;
+    kind: string;
+    isPersonal: boolean;
+    ownerUserId: string | null;
+  } | null> => {
+    const lineage = this.lineageOf({ projectId });
+    if (!lineage) return null;
+    const [personal] = await this.findPersonalProjects({ projectIds: [projectId] });
     return {
-      teamId: team.id,
-      organizationId: team.organizationId,
-      kind: project.kind ?? "application",
+      ...lineage,
+      isPersonal: personal !== undefined,
+      ownerUserId: personal?.ownerUserId ?? null,
     };
+  };
+
+  findPersonalProjects = async ({
+    projectIds,
+  }: {
+    projectIds: readonly string[];
+  }): Promise<PersonalProjectRow[]> =>
+    this.memory.projects.flatMap((project) => {
+      const team = this.memory.teams.find((row) => row.id === project.teamId);
+      if (!team || !projectIds.includes(project.id)) return [];
+      if (!project.isPersonal && !team.isPersonal) return [];
+      return [
+        {
+          projectId: project.id,
+          teamId: team.id,
+          organizationId: team.organizationId,
+          ...clearOwnerOf({ named: [project.ownerUserId, team.ownerUserId] }),
+        },
+      ];
+    });
+
+  findProjectOwnerships = async ({
+    projectIds,
+  }: {
+    projectIds: readonly string[];
+  }): Promise<ProjectOwnershipRow[]> =>
+    this.memory.projects.flatMap((project) => {
+      const team = this.memory.teams.find((row) => row.id === project.teamId);
+      if (!team || !projectIds.includes(project.id)) return [];
+      return [
+        {
+          projectId: project.id,
+          teamId: team.id,
+          isPersonal: project.isPersonal || team.isPersonal,
+          ...clearOwnerOf({ named: [project.ownerUserId, team.ownerUserId] }),
+        },
+      ];
+    });
+
+  findPersonalTeams = async ({
+    teamIds,
+  }: {
+    teamIds: readonly string[];
+  }): Promise<PersonalTeamRow[]> =>
+    this.memory.teams
+      .filter((team) => team.isPersonal && teamIds.includes(team.id))
+      .map((team) => ({ teamId: team.id, ...this.teamOwnerOf(team) }));
+
+  private teamOwnerOf({ id, ownerUserId }: { id: string } & PersonalOwner): PersonalOwner {
+    const projects = this.memory.projects.filter((project) => project.teamId === id);
+    return clearOwnerOf({
+      named: [ownerUserId, ...projects.map((project) => project.ownerUserId)],
+    });
+  }
+
+  findProjectLineages = async ({
+    projectIds,
+  }: {
+    projectIds: readonly string[];
+  }): Promise<Map<string, { teamId: string; organizationId: string; kind: string }>> => {
+    const lineages = new Map<string, { teamId: string; organizationId: string; kind: string }>();
+    for (const projectId of new Set(projectIds)) {
+      const lineage = this.lineageOf({ projectId });
+      if (lineage) lineages.set(projectId, lineage);
+    }
+    return lineages;
   };
 
   findLiveSharedReads = async ({
@@ -205,22 +321,26 @@ export class MemoryAuthzReadRepository extends AuthzReadRepository {
     readerProjectId: string;
   }): Promise<SharedReadRow[]> => {
     const wanted = sharedProjectReadsOf({ organizationId, readerProjectId });
+    const replaced = this.memory.replacedGrantIds({ organizationId });
     return this.memory.grants.flatMap((row) => {
       const matches =
         !row.revokedAt &&
+        !replaced.has(row.id) &&
         row.organizationId === wanted.organizationId &&
         row.principalType === wanted.principalType &&
         row.principalId === wanted.principalId &&
         row.scopeType === wanted.scopeType &&
         row.roleKey === wanted.roleKey;
       const condition = grantConditionSchema.safeParse(row.condition);
-      if (!matches || !condition.success) return [];
+      if (!matches || (!condition.success && !row.replacesGrantId)) return [];
       return [
         {
           grantId: row.id,
           memberProjectId: row.scopeId,
-          condition: condition.data,
+          condition: condition.success ? condition.data : ("unreadable" as const),
           expiresAt: row.expiresAt,
+          ...(row.replacesGrantId ? { replacesGrantId: row.replacesGrantId } : {}),
+          ...(row.createdByUserId ? { createdByUserId: row.createdByUserId } : {}),
         },
       ];
     });
@@ -230,11 +350,16 @@ export class MemoryAuthzReadRepository extends AuthzReadRepository {
     teamId,
   }: {
     teamId: string;
-  }): Promise<{ organizationId: string; isPersonal: boolean; name: string } | null> => {
+  }): Promise<{
+    organizationId: string;
+    isPersonal: boolean;
+    ownerUserId: string | null;
+    name: string;
+  } | null> => {
     const team = this.memory.teams.find((row) => row.id === teamId);
-    return team
-      ? { organizationId: team.organizationId, isPersonal: team.isPersonal, name: team.name }
-      : null;
+    if (!team) return null;
+    const { organizationId, isPersonal, name } = team;
+    return { organizationId, isPersonal, ...this.teamOwnerOf(team), name };
   };
 
   /** A seat-disabled membership confers no grants, exactly as a removed one does. */
@@ -272,5 +397,20 @@ export class MemoryAuthzReadRepository extends AuthzReadRepository {
         ids.includes(row.principalId) &&
         (BINDING_SCOPE_TYPES as readonly string[]).includes(row.scopeType),
     );
+  }
+
+  private lineageOf({
+    projectId,
+  }: {
+    projectId: string;
+  }): { teamId: string; organizationId: string; kind: string } | null {
+    const project = this.memory.projects.find((row) => row.id === projectId && !row.archivedAt);
+    const team = this.memory.teams.find((row) => row.id === project?.teamId);
+    if (!project || !team) return null;
+    return {
+      teamId: team.id,
+      organizationId: team.organizationId,
+      kind: project.kind ?? "application",
+    };
   }
 }

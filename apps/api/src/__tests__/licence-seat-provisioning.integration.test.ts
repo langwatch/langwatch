@@ -9,6 +9,7 @@ import { createHash, createSign, generateKeyPairSync, randomBytes } from "node:c
 import { API_KEY_PREFIX } from "@langwatch/api-key-contract";
 import { AUTHZ_ENGINE_MIGRATION_NAME } from "@langwatch/authz-contract";
 import type { LicenseData } from "@langwatch/enterprise-licensing-contract";
+import { emptySsoConnection } from "@langwatch/identity-contract";
 import { generate } from "@langwatch/ksuid";
 import { createLogger } from "@langwatch/observability";
 import {
@@ -42,7 +43,7 @@ const connection = stores
 const prisma = connection?.client as PrismaClient;
 
 const ns = generate("test").toString().toLowerCase();
-const DOMAIN = `acme-${ns}.example`;
+const DOMAIN = `acme-${ns.replace(/[^a-z0-9]/g, "")}.example`;
 const FULL_SEAT_ROLES: readonly string[] = ["ADMIN", "MEMBER"];
 const mintedToken = z.looseObject({ token: z.string() });
 
@@ -96,13 +97,16 @@ describe.skipIf(!stores)("given SCIM provisioning on a licensed organization", (
     name,
     maxMembers,
     maxMembersLite,
+    directorySeat,
   }: {
     name: string;
     maxMembers: number;
     maxMembersLite?: number;
+    directorySeat?: "FULL" | "LITE";
   }) {
     const organization = await prisma.organization.create({
       data: {
+        ...(directorySeat === undefined ? {} : { directorySeat }),
         name: `${name} ${ns}`,
         slug: `--test-org-${name}-${ns}`,
         license: signedEnterpriseLicense({
@@ -178,6 +182,29 @@ describe.skipIf(!stores)("given SCIM provisioning on a licensed organization", (
         updatedAt: now,
       },
     });
+    // SCIM reads its own fold of the connection facts, so the live connection is seeded there.
+    const connection = emptySsoConnection({ connectionId });
+    await prisma.scimSsoConnectionView.create({
+      data: {
+        id: connectionId,
+        organizationId,
+        folded: {
+          ...connection,
+          organizationId,
+          state: "ACTIVE",
+          claimedDomains: [DOMAIN],
+          approvedDomains: [DOMAIN],
+          verifiedDomains: [DOMAIN],
+          createdAtMs: now.getTime(),
+          updatedAtMs: now.getTime(),
+          LastEventOccurredAt: now.getTime(),
+        },
+        // SCIM_SSO_CONNECTION_PROJECTION_VERSION in scim-sso-connection.repository.ts.
+        projectionVersion: "2026-10-07",
+        createdAt: now,
+        updatedAt: now,
+      },
+    });
     const minted = await api.fetch("/api/scim-tokens", {
       method: "POST",
       headers: {
@@ -187,7 +214,11 @@ describe.skipIf(!stores)("given SCIM provisioning on a licensed organization", (
       body: JSON.stringify({ description: `Directory ${ns}`, connectionId }),
     });
 
-    return { organizationId, scimToken: mintedToken.parse(await minted.json()).token };
+    return {
+      organizationId,
+      scimToken: mintedToken.parse(await minted.json()).token,
+      apiKeyToken: `${API_KEY_PREFIX}${lookupId}_${secret}`,
+    };
   }
 
   async function provision({ scimToken, email }: { scimToken: string; email: string }) {
@@ -225,6 +256,7 @@ describe.skipIf(!stores)("given SCIM provisioning on a licensed organization", (
       const provisioned = members.map((member) => member.userId).filter((id) => id !== adminUserId);
       await prisma.scimToken.deleteMany({ where });
       await prisma.ssoConnection.deleteMany({ where });
+      await prisma.scimSsoConnectionView.deleteMany({ where });
       await prisma.grant.deleteMany({ where });
       await prisma.systemMigrationTenantState.deleteMany({
         where: { tenantId: { in: organizationIds } },
@@ -250,6 +282,74 @@ describe.skipIf(!stores)("given SCIM provisioning on a licensed organization", (
 
       expect(status).toBe(201);
       expect(FULL_SEAT_ROLES).toContain(membership?.role);
+    });
+  });
+
+  describe("when the organization lands new directory members on a Lite Member seat", () => {
+    /** @scenario "A SCIM create lands on a Lite Member seat when the organization chose Lite" */
+    it("admits the person as a Lite Member though full seats are free", async () => {
+      const { scimToken } = await seedOrganization({
+        name: "dirlite",
+        maxMembers: 5,
+        directorySeat: "LITE",
+      });
+
+      const { status, membership } = await provision({
+        scimToken,
+        email: `reader-${ns}@${DOMAIN}`,
+      });
+
+      expect(status).toBe(201);
+      expect(membership?.role).toBe("EXTERNAL");
+      expect(membership?.disabledAt).toBeNull();
+    });
+
+    /** @scenario "An admin chooses Lite for new directory members through the REST API" */
+    it("takes the choice over the REST API and lands the next create on it", async () => {
+      const { organizationId, scimToken, apiKeyToken } = await seedOrganization({
+        name: "dirrest",
+        maxMembers: 5,
+      });
+      const headers = {
+        Authorization: `Bearer ${apiKeyToken}`,
+        "Content-Type": "application/json",
+      };
+
+      const patched = await api.fetch("/api/organization", {
+        method: "PATCH",
+        headers,
+        body: JSON.stringify({ directorySeat: "LITE" }),
+      });
+      const read = await api.fetch("/api/organization", { headers });
+      const { membership } = await provision({ scimToken, email: `rest-${ns}@${DOMAIN}` });
+
+      expect(patched.status).toBe(200);
+      expect(z.looseObject({ directorySeat: z.string() }).parse(await read.json())).toMatchObject({
+        directorySeat: "LITE",
+      });
+      expect(membership?.organizationId).toBe(organizationId);
+      expect(membership?.role).toBe("EXTERNAL");
+    });
+
+    /** @scenario "An unknown seat for new directory members is refused" */
+    it("refuses a seat that does not exist and keeps the stored one", async () => {
+      const { organizationId, apiKeyToken } = await seedOrganization({
+        name: "dirbad",
+        maxMembers: 5,
+      });
+
+      const refused = await api.fetch("/api/organization", {
+        method: "PATCH",
+        headers: { Authorization: `Bearer ${apiKeyToken}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ directorySeat: "ADMIN" }),
+      });
+      const stored = await prisma.organization.findUnique({
+        where: { id: organizationId },
+        select: { directorySeat: true },
+      });
+
+      expect(refused.status).toBe(422);
+      expect(stored?.directorySeat).toBe("FULL");
     });
   });
 

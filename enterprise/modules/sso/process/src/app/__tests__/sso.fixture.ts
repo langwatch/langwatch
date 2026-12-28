@@ -30,6 +30,7 @@ export function createSsoTestConfig(overrides: Partial<SsoConfig> = {}): SsoConf
     gitlabClientId: undefined,
     azureAdClientId: undefined,
     azureAdTenantId: undefined,
+    claudeClientId: undefined,
     auth0ClientId: "client",
     auth0Issuer: "https://acme.auth0.com",
     oktaClientId: undefined,

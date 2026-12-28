@@ -10,6 +10,7 @@ import { z } from "zod";
 import { attemptCredentialSignIn } from "../../behavior/attempt-credential-sign-in.ts";
 import { authApi as api } from "../../behavior/auth-api.ts";
 import { hardNavigate } from "../../behavior/browser-navigation.ts";
+import { useAuthHumanCheck } from "../../behavior/use-auth-human-check.ts";
 import { useFocusWhenSettled } from "../../behavior/use-focus-when-settled.ts";
 
 import "../elements/auth-front-door.css";
@@ -23,6 +24,7 @@ import { EmailPill } from "../elements/email-pill.tsx";
 import { FIELD_FOCUS, FIELD_SURFACE, FrontDoorField } from "../elements/front-door-field.tsx";
 import { FrontDoorPrimaryButton } from "../elements/front-door-primary-button.tsx";
 import { HandledErrorAlert } from "../elements/handled-error-alert.tsx";
+import { HumanCheckWidget } from "../elements/human-check-widget.tsx";
 import { PasswordInput } from "../elements/password-input.tsx";
 
 const credentialSchema = z.object({
@@ -113,15 +115,19 @@ export function CredentialSignInForm({
   // submit stays down until it runs out, so the one thing that cannot help is
   // also the one thing they cannot do.
   const { secondsToWait, startWait } = useRetryCountdown();
+  // Each attempt spends one fresh Turnstile token, where the page runs the check (ADR-211 v6).
+  const humanCheck = useAuthHumanCheck();
 
   const onSubmit = async (values: CredentialValues) => {
     const address = asksForAddress ? values.email.trim() : email;
     setSubmitError(null);
     setIsSubmitting(true);
+    const challengeToken = await humanCheck.takeToken();
     const attempt = await attemptCredentialSignIn({
       email: address,
       password: values.password,
       callbackUrl,
+      challengeToken,
       addressHasNoAccount: onSignUpStarted
         ? async ({ email: address }) =>
             (await route.mutateAsync({ identifier: address })).outcome === "route_to_signup"
@@ -241,6 +247,7 @@ export function CredentialSignInForm({
             />
           )}
         </FrontDoorField>
+        <HumanCheckWidget widget={humanCheck.widget} />
         <FrontDoorPrimaryButton
           type="submit"
           isBusy={isSubmitting}

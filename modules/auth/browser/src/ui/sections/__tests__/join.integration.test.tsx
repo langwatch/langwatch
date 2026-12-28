@@ -43,6 +43,14 @@ const {
   };
 });
 
+const lentRef = vi.hoisted(() => ({ current: undefined as unknown }));
+
+// Onboarding's lent first touch: absent unless a test holds one, as in a build without onboarding.
+vi.mock("@langwatch/browser-host/lent", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useLentHooks: () => lentRef.current,
+}));
+
 vi.mock("@langwatch/identity-client", () => ({
   identityClient: {
     useUtils: () => ({ identity: { joinRequests: { mine: { invalidate: invalidateMock } } } }),
@@ -71,6 +79,7 @@ vi.mock("../../../behavior/hard-redirect.ts", () => ({
 }));
 
 import Join from "../join-screen.tsx";
+import { carried, heldFirstTouch } from "./held-first-touch.test-helpers.ts";
 
 const renderScreen = () => renderWithDesignSystem(<Join />);
 
@@ -258,5 +267,48 @@ describe("given a lookup that could not be made", () => {
 
       expect(screen.queryByTestId("join-lookup-failed")).toBeNull();
     });
+  });
+});
+
+describe("given a first touch held when sign-up reaches the join step", () => {
+  beforeEach(() => {
+    lentRef.current = heldFirstTouch();
+  });
+
+  afterEach(() => {
+    lentRef.current = undefined;
+  });
+
+  /** @scenario "The join step's departures carry the held first touch" */
+  it("carries it on to workspace creation when nothing is open to the address", async () => {
+    lookupRef.current = { data: { outcome: "none" } };
+    renderScreen();
+
+    await vi.waitFor(() => expect(hardRedirectMock).toHaveBeenCalledWith(carried("/")));
+  });
+
+  /** @scenario "The join step's departures carry the held first touch" */
+  it("carries it on to workspace creation after a declined offer", async () => {
+    renderScreen();
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: /^Create a new organization$/ }),
+    );
+    const options = dismissMock.mock.calls[0]?.[1] as { onSettled: () => void };
+    options.onSettled();
+
+    expect(hardRedirectMock).toHaveBeenCalledWith(carried("/"));
+  });
+
+  /** @scenario "The join step's departures carry the held first touch" */
+  it("carries it into the app after joining automatically", async () => {
+    lookupRef.current = { data: { outcome: "auto", organization: acme } };
+    renderScreen();
+
+    await vi.waitFor(() => expect(requestMock).toHaveBeenCalledTimes(1));
+    const options = requestMock.mock.calls[0]?.[1] as { onSettled: () => void };
+    options.onSettled();
+
+    expect(hardRedirectMock).toHaveBeenCalledWith(carried("/"));
   });
 });

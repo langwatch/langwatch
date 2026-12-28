@@ -30,6 +30,8 @@ vi.mock("../../../../../../behavior/explorer/use-trace-query-args.ts", () => ({
   useTraceQueryArgs: () => ({ projectId: "project_test", tenantId: null }),
 }));
 
+import { getEvalChipDisplay } from "../../../../../../model/evaluation-results.ts";
+import { evalCardView } from "../eval-card-view.ts";
 import { EvalCard } from "../eval-card.tsx";
 import type { EvalEntry } from "../utils.ts";
 
@@ -296,6 +298,64 @@ describe("given an evaluator that returned no label", () => {
       expect(screen.getByText("Topic Adherence")).toBeInTheDocument();
       expect(screen.getByText("8.2")).toBeInTheDocument();
       expect(screen.getByText("/ 10")).toBeInTheDocument();
+    });
+  });
+});
+
+describe("EvalCard scores on an evaluator's own scale", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getEvaluationInputsUseQueryMock.mockReturnValue({ data: undefined, isLoading: false });
+  });
+
+  const piiFailed: EvalEntry = {
+    name: "PII in support chats",
+    evaluatorType: "presidio/pii_detection",
+    score: 4,
+    scoreType: "numeric",
+    passed: false,
+    status: "fail",
+    evaluationId: "eval-pii",
+  };
+
+  describe("given a PII detection run that found four values", () => {
+    /** @scenario "A PII detection result leads with its verdict and what it found" */
+    it("leads with FAIL and what it found, with no bar and no mark out of 10", () => {
+      renderCard(piiFailed);
+
+      expect(screen.getAllByText("FAIL").length).toBeGreaterThan(0);
+      expect(screen.getByText("4 found")).toBeInTheDocument();
+      expect(screen.queryByText("/ 10")).not.toBeInTheDocument();
+      expect(evalCardView(piiFailed).showScoreBar).toBe(false);
+      expect(getEvalChipDisplay({ ...piiFailed, status: "processed" }).scoreText).toBe("4 found");
+    });
+  });
+
+  describe("given a PII detection run that found nothing", () => {
+    /** @scenario "A PII detection result that found nothing says so" */
+    it("leads with PASS and says nothing was found", () => {
+      renderCard({ ...piiFailed, score: 0, passed: true, status: "pass" });
+
+      expect(screen.getAllByText("PASS").length).toBeGreaterThan(0);
+      expect(screen.getByText("nothing found")).toBeInTheDocument();
+    });
+  });
+
+  describe("given a content safety run with a severity of 4", () => {
+    /** @scenario "A content safety severity reads out of 7" */
+    it("reads the severity out of 7", () => {
+      renderCard({
+        name: "Content safety",
+        evaluatorType: "azure/content_safety",
+        score: 4,
+        scoreType: "numeric",
+        passed: false,
+        status: "fail",
+        evaluationId: "eval-safety",
+      });
+
+      expect(screen.getByText("4.0")).toBeInTheDocument();
+      expect(screen.getByText("/ 7")).toBeInTheDocument();
     });
   });
 });

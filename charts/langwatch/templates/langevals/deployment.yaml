@@ -111,6 +111,21 @@ spec:
             - name: CPU_COUNT
               value: {{ include "langwatch.langevals.cpuCount" . | quote }}
             {{- end }}
+            {{- /* Outbound policy for evaluator model calls; extraEnvs may override it. */}}
+            {{- if not (has "BLOCK_LOCAL_HTTP_CALLS" $envNames) }}
+            - name: BLOCK_LOCAL_HTTP_CALLS
+              value: {{ include "langwatch.langevals.blockLocalHTTPCalls" . | quote }}
+            {{- end }}
+            {{- $allowed := include "langwatch.langevals.allowedProxyHosts" . }}
+            {{- if and $allowed (not (has "ALLOWED_PROXY_HOSTS" $envNames)) }}
+            - name: ALLOWED_PROXY_HOSTS
+              value: {{ $allowed | quote }}
+            {{- end }}
+            {{- /* The engine proxy a bound evaluator call may go through (ADR-203). */}}
+            {{- if not (has "LANGWATCH_NLP_SERVICE" $envNames) }}
+            - name: LANGWATCH_NLP_SERVICE
+              value: {{ include "langwatch.nlpServiceUrl" . | quote }}
+            {{- end }}
             {{- with .Values.langevals.extraEnvs}}
             {{- toYaml . | nindent 12 }}
             {{- end }}

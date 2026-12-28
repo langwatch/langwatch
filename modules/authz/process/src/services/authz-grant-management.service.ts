@@ -137,7 +137,13 @@ export class AuthzGrantManagementService {
     return grant;
   }
 
-  async create({ organizationId, grant, caller, actor }: AuthzCreateGrantInput): Promise<Grant> {
+  async create({
+    organizationId,
+    grant,
+    caller,
+    actor,
+    givenInPersonBy,
+  }: AuthzCreateGrantInput): Promise<Grant> {
     const { role, customRoleId } = storedRole(grant.roleId);
     const created = await speakingGrants({
       context: { grant },
@@ -152,6 +158,7 @@ export class AuthzGrantManagementService {
           ...(grant.expiresAt === undefined ? {} : { expiresAt: grant.expiresAt }),
           actor,
           caller,
+          givenInPersonBy,
         }),
     });
     const [readBack] = await this.findGrant({ organizationId, grantId: created.id });
@@ -165,6 +172,7 @@ export class AuthzGrantManagementService {
     roleId,
     caller,
     actor,
+    givenInPersonBy,
   }: AuthzChangeGrantRoleInput): Promise<Grant> {
     const { role, customRoleId } = storedRole(roleId);
     await speakingGrants({
@@ -177,6 +185,7 @@ export class AuthzGrantManagementService {
           ...(customRoleId === null ? {} : { customRoleId }),
           actor,
           caller,
+          givenInPersonBy,
         }),
     });
     const [grant] = await this.findGrant({ organizationId, grantId });

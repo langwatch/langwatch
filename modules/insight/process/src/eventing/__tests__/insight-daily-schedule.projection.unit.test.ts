@@ -2,8 +2,10 @@
  * @vitest-environment node
  * The run's row as its events fold onto it: the board, whose it is and how the last run ended.
  * @see modules/insight/specs/insight-daily-run.feature
+ * @see modules/insight/specs/insight-feed-card-actions.feature
  */
 
+import { buildIntentAccessor } from "@langwatch/eventing";
 import {
   INSIGHT_DAILY_RUN_EVENT_TYPES,
   INSIGHT_DAILY_RUN_EVENT_VERSION,
@@ -15,6 +17,8 @@ import { describe, expect, it } from "vitest";
 import { InsightMemoryStore } from "../../repositories/memory/insight-memory.store.ts";
 import { MemoryInsightDailyScheduleProjectionRepository } from "../../repositories/memory/memory.insight-daily-schedule-projection.repository.ts";
 import { dailyScheduleId } from "../../rules/insight-daily-run.rules.ts";
+import { dailyRunSettingFromState } from "../../rules/insight-daily-schedule-row.rules.ts";
+import { NO_RUN_STARTED } from "../../rules/insight-run-in-flight.rules.ts";
 import {
   InsightRunRequestedEventSchema,
   InsightRunSettledEventSchema,
@@ -22,6 +26,11 @@ import {
   InsightScheduleRearmRequestedEventSchema,
   InsightScheduleTurnedOffEventSchema,
 } from "../insight-daily-run.events.ts";
+import { runBoardIntentSchema } from "../insight-daily-run.intent.ts";
+import {
+  INITIAL_INSIGHT_DAILY_RUN_STATE,
+  insightRunSettled,
+} from "../insight-daily-run.process.ts";
 import {
   applyInsightDailyRunEvent,
   createInsightDailyScheduleProjection,
@@ -35,6 +44,15 @@ const PROJECTION = createInsightDailyScheduleProjection({
   store: MemoryInsightDailyScheduleProjectionRepository.create({
     rows: InsightMemoryStore.create(),
   }),
+});
+
+/** The schedule's process as it takes an event at `at`. */
+const processContext = (at: number) => ({
+  at,
+  now: at,
+  key: SCHEDULE.scheduleId,
+  projectId: OWNER.projectId,
+  intent: buildIntentAccessor({ runBoard: { schema: runBoardIntentSchema, run: async () => {} } }),
 });
 
 const envelope = (at: number) => ({
@@ -77,6 +95,7 @@ describe("given a run that settled", () => {
       hour: null,
       timezone: null,
       maxInsights: null,
+      instructions: null,
       lastRunId: "run-1",
       lastRunAt: T0 + 60_000,
       lastRunOutcome: "filed",
@@ -84,6 +103,7 @@ describe("given a run that settled", () => {
       lastRunFiled: 2,
       lastRunRenewed: 0,
       lastRunConversationId: "conversation-1",
+      conversationId: "conversation-1",
       consecutiveSkips: 0,
       skipStreakSlot: T0,
     });
@@ -139,6 +159,49 @@ describe("given a run that settled", () => {
         lastRunReason: "no_access",
         lastRunFiled: 0,
         lastRunConversationId: null,
+      });
+    });
+  });
+});
+
+describe("given a schedule whose runs settle in conversations of their own", () => {
+  describe("when a later run settles in another conversation", () => {
+    /** @scenario "A schedule keeps the first conversation a run used" */
+    it("keeps the first run's conversation for the card's clicks", () => {
+      const first = applyInsightDailyRunEvent(PROJECTION.init(), settled(T0 + 60_000));
+
+      const later = applyInsightDailyRunEvent(
+        first,
+        settled(T0 + 86_400_000, { runId: "run-2", conversationId: "conversation-2" }),
+      );
+
+      expect(later).toMatchObject({
+        lastRunConversationId: "conversation-2",
+        conversationId: "conversation-1",
+      });
+    });
+  });
+
+  describe("when the first run settled in none and a later one in a conversation", () => {
+    it("takes the later run's conversation, and a run with none after it changes nothing", () => {
+      const skipped = applyInsightDailyRunEvent(
+        PROJECTION.init(),
+        settled(T0 + 60_000, { outcome: "skipped", reason: "no_access", conversationId: null }),
+      );
+      const filed = applyInsightDailyRunEvent(
+        skipped,
+        settled(T0 + 86_400_000, { runId: "run-2", conversationId: "conversation-2" }),
+      );
+      const failed = applyInsightDailyRunEvent(
+        filed,
+        settled(T0 + 2 * 86_400_000, { runId: "run-3", conversationId: null }),
+      );
+
+      expect(skipped.conversationId).toBeNull();
+      expect(filed.conversationId).toBe("conversation-2");
+      expect(failed).toMatchObject({
+        lastRunConversationId: null,
+        conversationId: "conversation-2",
       });
     });
   });
@@ -357,5 +420,68 @@ describe("given a setting on a stream that is not its person's and board's", () 
       PROJECTION.init(),
     );
     expect(applyInsightDailyRunEvent(on, turnedOff(T0 + 60_000, other))).toBe(on);
+  });
+});
+
+describe("given a skipped scheduled run, then an operator's and a late wake's run, skipped", () => {
+  const DAY = 24 * 60 * 60_000;
+  // The operator asked after the next slot was due, so the late wake's run is for an earlier slot.
+  const ASKED_AT = T0 + DAY + 3 * 60 * 60_000;
+  const skipped = { outcome: "skipped", reason: "no_access", filedCount: 0 } as const;
+  const outcomes = [
+    settled(T0 + 60_000, { ...skipped, runId: `slot:${T0}`, slot: T0, since: T0 }),
+    settled(ASKED_AT + 60_000, { ...skipped, runId: "request-1", slot: ASKED_AT, since: ASKED_AT }),
+    settled(ASKED_AT + 120_000, {
+      ...skipped,
+      runId: `slot:${T0 + DAY}`,
+      slot: T0 + DAY,
+      since: ASKED_AT + 100_000,
+    }),
+  ];
+
+  describe("when the run's row and the schedule's process fold the three outcomes", () => {
+    /** @scenario "The run's row counts the skipped days the schedule's process counts" */
+    it("counts 2 skipped days on both", () => {
+      const row = outcomes.reduce(
+        (state, event) => applyInsightDailyRunEvent(state, event),
+        PROJECTION.init(),
+      );
+      const instance = outcomes.reduce(
+        (state, { data, occurredAt }) =>
+          insightRunSettled(state, data, processContext(occurredAt)).state,
+        INITIAL_INSIGHT_DAILY_RUN_STATE,
+      );
+
+      expect(row.consecutiveSkips).toBe(2);
+      expect(instance.skipStreak.count).toBe(row.consecutiveSkips);
+    });
+  });
+});
+
+describe("given a person turned their daily run on with writing notes", () => {
+  const settingOf = (row: ReturnType<typeof applyInsightDailyRunEvent>) =>
+    dailyRunSettingFromState(row, NO_RUN_STARTED).settings;
+
+  /** @scenario "Writing notes fold onto the schedule's row" */
+  it("holds the notes on the row, and the setting read back names them", () => {
+    const on = applyInsightDailyRunEvent(
+      PROJECTION.init(),
+      configured(T0, { instructions: "Shorter, in Dutch." }),
+    );
+
+    expect(on).toMatchObject({ state: "on", ...SETTINGS, instructions: "Shorter, in Dutch." });
+    expect(settingOf(on)).toEqual({ ...SETTINGS, instructions: "Shorter, in Dutch." });
+  });
+
+  /** @scenario "Writing notes fold onto the schedule's row" */
+  it("holds none once they cleared them, and names none when they never wrote any", () => {
+    const on = applyInsightDailyRunEvent(PROJECTION.init(), configured(T0, { instructions: "x" }));
+    const cleared = applyInsightDailyRunEvent(on, configured(T0 + 1, { instructions: null }));
+    const never = applyInsightDailyRunEvent(PROJECTION.init(), configured(T0));
+
+    expect(cleared.instructions).toBeNull();
+    expect(never.instructions).toBeNull();
+    expect(settingOf(cleared)).toEqual(SETTINGS);
+    expect(settingOf(never)).toEqual(SETTINGS);
   });
 });

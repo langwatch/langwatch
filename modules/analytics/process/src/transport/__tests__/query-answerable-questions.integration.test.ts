@@ -10,6 +10,10 @@ import { MAX_LWQL_LENGTH } from "@langwatch/analytics-contract";
 import { Temporal } from "@langwatch/time";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import {
+  ADMIT_EVERY_PLACEMENT,
+  TEST_RUN_TELEMETRY,
+} from "../../app/__tests__/analytics.fixture.ts";
 import { LangWatchQLViewProvisioningService } from "../../features/provisioning/services/langwatch-ql-view-provisioning.service.ts";
 import { SHIPPED_LWQL_DEDUP } from "../../features/provisioning/services/langwatch-ql-view-statements.service.ts";
 import {
@@ -34,6 +38,7 @@ const lwqlCapability = LangWatchQLCapabilityService.create();
 
 // ---------------------------------------------------------------------------
 // The windows. One day per question, so no fixture is part of another answer.
+// The days are fixed, so every row is kept forever (`_retention_days: 0`), out of the TTL's reach.
 // ---------------------------------------------------------------------------
 
 const DAY = {
@@ -153,6 +158,7 @@ function traceRow(
   }: TraceSeed,
 ): Record<string, unknown> {
   return {
+    _retention_days: 0,
     ProjectionId: `${tenantId}/${traceId}`,
     TenantId: tenantId,
     TraceId: traceId,
@@ -193,6 +199,7 @@ function spanRow(
   { traceId, spanId, spanName, startTime, durationMs = 250, statusCode = 1 }: SpanSeed,
 ): Record<string, unknown> {
   return {
+    _retention_days: 0,
     ProjectionId: `${tenantId}/${spanId}`,
     TenantId: tenantId,
     TraceId: traceId,
@@ -225,6 +232,7 @@ function evaluationRow(
   { evaluationId, traceId, score, passed, scheduledAt }: EvaluationSeed,
 ): Record<string, unknown> {
   return {
+    _retention_days: 0,
     ProjectionId: `${tenantId}/${evaluationId}`,
     TenantId: tenantId,
     EvaluationId: evaluationId,
@@ -257,6 +265,7 @@ function simulationRow(
   { runId, batchRunId, verdict, durationMs, startedAt }: SimulationSeed,
 ): Record<string, unknown> {
   return {
+    _retention_days: 0,
     ProjectionId: `${tenantId}/${runId}`,
     TenantId: tenantId,
     ScenarioRunId: runId,
@@ -669,6 +678,8 @@ describe("given the /api/v1/query REST door and a seed with known answers", () =
 
   const shippedService = () =>
     LangWatchQLService.create({
+      runTelemetry: TEST_RUN_TELEMETRY,
+      placement: ADMIT_EVERY_PLACEMENT,
       executor: ClickHouseLangWatchQLExecutorRepository.create({
         connection: {
           ...harness.restrictedConnection(),
@@ -774,18 +785,15 @@ describe("given the /api/v1/query REST door and a seed with known answers", () =
       [asking, SEEDED_PROMPT_ID],
       [other, `${other.id}-prompt`],
     ] as const) {
-      for (const statement of postgresTenantSeedStatements({
-        tenantId: tenant.id,
-        traceIds: annotatedTraceIds(tenant.id),
-        thumbsUp: ANNOTATION_THUMBS,
-        scores: EXPERIMENT_RUN_SCORES,
-        promptId,
-      })) {
-        const result = await postgres.asAdmin(statement);
-        if (result.exitCode !== 0) {
-          throw new Error(result.stderr);
-        }
-      }
+      await postgres.applyAsAdmin(
+        postgresTenantSeedStatements({
+          tenantId: tenant.id,
+          traceIds: annotatedTraceIds(tenant.id),
+          thumbsUp: ANNOTATION_THUMBS,
+          scores: EXPERIMENT_RUN_SCORES,
+          promptId,
+        }),
+      );
     }
 
     service = shippedService();
@@ -1316,6 +1324,8 @@ describe("given the /api/v1/query REST door and a seed with known answers", () =
       // for: the claim is about the relationship between the result and the
       // instant, and a wall clock would make it true only once.
       service = LangWatchQLService.create({
+        runTelemetry: TEST_RUN_TELEMETRY,
+        placement: ADMIT_EVERY_PLACEMENT,
         executor: ClickHouseLangWatchQLExecutorRepository.create({
           connection: {
             ...harness.restrictedConnection(),
@@ -1342,6 +1352,74 @@ describe("given the /api/v1/query REST door and a seed with known answers", () =
       // The same query once that period has closed: the seed and the SQL are
       // unchanged, so the diagnostic is about the instant and nothing else.
       expect(codes(await ask(sql))).toEqual([]);
+    });
+  });
+
+  describe("when a run earns the SLOW_QUERY note", () => {
+    /** @scenario "The SLOW_QUERY note carries the statistics ClickHouse reported for the run" */
+    it("carries the rows and bytes ClickHouse reported for the run", async () => {
+      // Lowered so this small seed qualifies: the claim is that ClickHouse's own statistics
+      // reach the note, which a 5 s fixture run could only prove by sleeping.
+      service = LangWatchQLService.create({
+        runTelemetry: TEST_RUN_TELEMETRY,
+        placement: ADMIT_EVERY_PLACEMENT,
+        executor: ClickHouseLangWatchQLExecutorRepository.create({
+          connection: {
+            ...harness.restrictedConnection(),
+            database,
+            tenantSetting: harness.names.tenantSetting,
+          },
+        }),
+        database,
+        slowQueryThresholds: { slowQueryMs: 0, heavyReadShare: 1 },
+      });
+      try {
+        const result = await ask(`SELECT uniqExact(TraceId) AS value FROM ${database}.traces`);
+        const note = diagnostic(result, "SLOW_QUERY");
+
+        expect(result.statistics.rowsRead).toBeGreaterThan(0);
+        expect(result.statistics.bytesRead).toBeGreaterThan(0);
+        expect(note.meta).toMatchObject({
+          rowsRead: result.statistics.rowsRead,
+          bytesRead: result.statistics.bytesRead,
+        });
+        expect(note.meta.elapsedMs).toBeLessThanOrEqual(result.statistics.elapsedMs);
+        expect(note.message).toContain(
+          `Slow query: the database spent ${(note.meta.elapsedMs / 1000).toFixed(1)} s on it`,
+        );
+      } finally {
+        service = shippedService();
+      }
+    });
+  });
+
+  describe("when ClickHouse answers quickly and hydration and judging take 8 seconds", () => {
+    /** @scenario "Time spent judging eval columns does not make a query slow" */
+    it("answers without the SLOW_QUERY note, its elapsed time still counting that step", async () => {
+      // Every read of this clock moves it 8 s, so the step after the read (hydration and
+      // judging) takes 8 s. The thresholds are the shipped ones, which this seed stays under.
+      let clock = 0;
+      service = LangWatchQLService.create({
+        runTelemetry: TEST_RUN_TELEMETRY,
+        placement: ADMIT_EVERY_PLACEMENT,
+        executor: ClickHouseLangWatchQLExecutorRepository.create({
+          connection: {
+            ...harness.restrictedConnection(),
+            database,
+            tenantSetting: harness.names.tenantSetting,
+          },
+        }),
+        database,
+        stopwatch: () => (clock += 8_000),
+      });
+      try {
+        const result = await ask(`SELECT uniqExact(TraceId) AS value FROM ${database}.traces`);
+
+        expect(codes(result)).not.toContain("SLOW_QUERY");
+        expect(result.statistics.elapsedMs).toBeGreaterThanOrEqual(8_000);
+      } finally {
+        service = shippedService();
+      }
     });
   });
 
@@ -1493,7 +1571,6 @@ describe("given the /api/v1/query REST door and a seed with known answers", () =
       const reference = buildQueryReference({
         protections,
         lwqlEnabled: true,
-        database,
         schema: service.describeSchema({ protections }),
         limits: {
           maxStatementLength: MAX_LWQL_LENGTH,

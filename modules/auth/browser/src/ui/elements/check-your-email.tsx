@@ -1,20 +1,20 @@
 import { Box, Button, Text, VStack } from "@langwatch/design-system/primitives";
+import { ProviderMark } from "@langwatch/design-system/provider-mark";
 import { Mail } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { findInboxProvider, type InboxProviderId } from "../../model/inbox-providers.ts";
 import { AuthCard } from "./auth-card.tsx";
-import { Google } from "./google-icon.tsx";
-import { BRAND_MARK_SIZE, Microsoft } from "./sign-in-method-icon.tsx";
+import { BRAND_MARK_SIZE } from "./sign-in-method-icon.tsx";
 
 /** The mark on the inbox door; a provider we hold no mark for wears a plain envelope. */
 const INBOX_MARKS: Record<InboxProviderId, ReactNode> = {
-  gmail: <Google size={BRAND_MARK_SIZE} />,
-  outlook: <Microsoft size={BRAND_MARK_SIZE} />,
-  yahoo: <Mail size={18} />,
-  icloud: <Mail size={18} />,
-  proton: <Mail size={18} />,
-  aol: <Mail size={18} />,
+  gmail: <ProviderMark provider="google" size={BRAND_MARK_SIZE} />,
+  outlook: <ProviderMark provider="microsoft" size={BRAND_MARK_SIZE} />,
+  yahoo: <Mail size={BRAND_MARK_SIZE} />,
+  icloud: <Mail size={BRAND_MARK_SIZE} />,
+  proton: <Mail size={BRAND_MARK_SIZE} />,
+  aol: <Mail size={BRAND_MARK_SIZE} />,
 };
 
 /** Verification link confirmation screen; includes back option for wrong address. */

@@ -12,6 +12,7 @@ import {
   SilentLogger,
   TestDispatchErrors,
 } from "../../__tests__/fixtures/graph-activity.fixture.ts";
+import { fixedQueryFlag } from "../../__tests__/testing.ts";
 import type { AutomationGraphActivity } from "../../features/graph-alert/services/automation-graph-activity.service.ts";
 import { AutomationGraphActivityService } from "../../features/graph-alert/services/automation-graph-activity.service.ts";
 import { AutomationGraphDeliveryService } from "../../features/graph-alert/services/automation-graph-delivery.service.ts";
@@ -101,6 +102,7 @@ describe("createGraphTriggerActivityHandler", () => {
           }),
           logger: new SilentLogger(),
           dispatchErrors: new TestDispatchErrors(),
+          queryFlag: fixedQueryFlag(false),
           latestEvaluations: { record: async () => undefined },
           baseHost: "https://app.langwatch.test",
           emailHourlyCap: 100,

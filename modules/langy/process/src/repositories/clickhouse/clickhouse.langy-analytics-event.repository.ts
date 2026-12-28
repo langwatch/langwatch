@@ -171,7 +171,7 @@ export class LangyAnalyticsEventClickHouseRepository extends LangyAnalyticsEvent
           eventCount: records.length,
           eventId: records.length === 1 ? records[0]?.eventId : undefined,
           eventType: records.length === 1 ? records[0]?.eventType : undefined,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Failed to insert Langy analytics events",
       );

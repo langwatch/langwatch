@@ -5,6 +5,7 @@ import { SsoConnectionStringEditRetiredError } from "@langwatch/identity-contrac
 import {
   ORGANIZATION_DATASET_ATTACHMENT_MAX_MB_REFUSAL,
   adminOperationInputSchema,
+  adminUserSortFieldSchema,
   type AdminOperationInput,
   type AdminOperationResult,
 } from "@langwatch/ops-contract";
@@ -16,6 +17,10 @@ import type { InstanceAdminRepository } from "../repositories/instance-admin.rep
 import { legacySsoStringWritesToRefuse } from "../rules/legacy-sso-string-writes.rules.ts";
 import { isOrganizationDatasetLimitWriteAllowed } from "../rules/organization-dataset-limit.rules.ts";
 import type { AdminAccess } from "./admin-access.service.ts";
+import {
+  type AdminSubscriptionRule,
+  AdminSubscriptionWriteService,
+} from "./admin-subscription-write.service.ts";
 import type { AdminAuditSink } from "./impersonation.service.ts";
 
 const MUTATING_METHODS = new Set(["create", "update", "updateMany", "delete", "deleteMany"]);
@@ -38,10 +43,14 @@ interface InstanceAdminServiceOptions {
   /** Absent only where no sharing switch is edited; a switch then refuses by name. */
   projects?: InstanceAdminProjects | undefined;
   shares?: InstanceAdminShares | undefined;
+  /** Billing's one-live-plan rule; absent where no subscription is edited, a write then fails. */
+  billing?: AdminSubscriptionRule | undefined;
   audit: AdminAuditSink;
   /** Whether an organization's own connection decides its sign-in, asked of
    *  the module that owns connections. */
   ssoRouting?: OrganizationSsoRouting | undefined;
+  /** Where only staff operate, an operator's address is fixed; elsewhere they change their own. */
+  operatorAddressesFixed?: boolean | undefined;
 }
 
 /**
@@ -59,6 +68,11 @@ const STRINGS_STILL_DECIDE: OrganizationSsoRouting = {
   connectionDecides: async () => false,
 };
 
+const NO_BILLING: AdminSubscriptionRule = {
+  assertSubscriptionWriteAllowed: () =>
+    Promise.reject(new Error("instance admin composed without billing")),
+};
+
 const NO_SHARING_DOOR: InstanceAdminProjects & InstanceAdminShares = {
   setTraceSharing: () => Promise.reject(new Error("instance admin composed without project")),
   countTraceShares: () => Promise.reject(new Error("instance admin composed without share")),
@@ -74,8 +88,10 @@ export class InstanceAdminService {
   private readonly operators: InstanceAdminOperators;
   private readonly projects: InstanceAdminProjects;
   private readonly shares: InstanceAdminShares;
+  private readonly subscriptions: AdminSubscriptionWriteService;
   private readonly audit: AdminAuditSink;
   private readonly ssoRouting: OrganizationSsoRouting;
+  private readonly operatorAddressesFixed: boolean;
 
   private constructor(deps: {
     repository: InstanceAdminRepository;
@@ -84,8 +100,10 @@ export class InstanceAdminService {
     operators: InstanceAdminOperators;
     projects: InstanceAdminProjects;
     shares: InstanceAdminShares;
+    subscriptions: AdminSubscriptionWriteService;
     audit: AdminAuditSink;
     ssoRouting: OrganizationSsoRouting;
+    operatorAddressesFixed: boolean;
   }) {
     this.repository = deps.repository;
     this.users = deps.users;
@@ -93,8 +111,10 @@ export class InstanceAdminService {
     this.operators = deps.operators;
     this.projects = deps.projects;
     this.shares = deps.shares;
+    this.subscriptions = deps.subscriptions;
     this.audit = deps.audit;
     this.ssoRouting = deps.ssoRouting;
+    this.operatorAddressesFixed = deps.operatorAddressesFixed;
   }
 
   static create(options: InstanceAdminServiceOptions): InstanceAdminService {
@@ -105,13 +125,30 @@ export class InstanceAdminService {
       operators: options.operators,
       projects: options.projects ?? NO_SHARING_DOOR,
       shares: options.shares ?? NO_SHARING_DOOR,
+      subscriptions: AdminSubscriptionWriteService.create({
+        billing: options.billing ?? NO_BILLING,
+      }),
       audit: options.audit,
       ssoRouting: options.ssoRouting ?? STRINGS_STILL_DECIDE,
+      operatorAddressesFixed: options.operatorAddressesFixed ?? true,
+    });
+  }
+
+  /** The users list orders in SQL, so only a known column may name the order. */
+  private refuseUnknownUserSort(input: AdminOperationInput): void {
+    if (input.resource !== "user" || input.method !== "getList") return;
+    const field = input.params.sort?.field;
+    if (field === undefined || adminUserSortFieldSchema.validate(field)) return;
+    throw new ValidationError("The users list cannot be sorted by that field", {
+      meta: {
+        fieldErrors: { sort: [`Sort by one of: ${adminUserSortFieldSchema.options.join(", ")}.`] },
+      },
     });
   }
 
   async execute(input: AdminOperationInput): Promise<AdminOperationResult> {
     const parsed = adminOperationInputSchema.parse(input);
+    this.refuseUnknownUserSort(parsed);
     if (parsed.resource === "user") await this.refuseUserWrite(parsed);
     if (
       "traceSharingEnabled" in (parsed.params.data ?? {}) &&
@@ -133,6 +170,7 @@ export class InstanceAdminService {
     }
 
     this.refuseOutOfRangeDatasetLimit(parsed);
+    const subscriptionWrites = await this.subscriptions.check(parsed);
     const normalized = await this.normalizeOrganizationDomain(parsed);
     await this.auditMutation(normalized);
 
@@ -143,7 +181,10 @@ export class InstanceAdminService {
       return this.projectWithTraceShareCount(normalized);
     }
 
-    return this.repository.execute(normalized);
+    return this.subscriptions.written({
+      writes: subscriptionWrites,
+      write: () => this.repository.execute(normalized),
+    });
   }
 
   /** The sharing switch goes through project's door; every other field stays a generic write. */
@@ -265,14 +306,29 @@ export class InstanceAdminService {
     await this.refuseOperatorAccount(input);
   }
 
-  /** Operators manage each other on the Operators page; the grant is revoked there first. */
+  /**
+   * Operators manage each other on the Operators page; the grant is revoked there first. Where
+   * operating is not kept to staff, an operator may still change their own address.
+   */
   private async refuseOperatorAccount(input: AdminOperationInput): Promise<void> {
     if (!MUTATING_METHODS.has(input.method) || input.params.id === undefined) return;
+    if (this.isOwnAddressChange(input)) return;
     if (!(await this.operators.isAdmin({ id: String(input.params.id) }))) return;
 
     throw new ValidationError("An operator's account is not edited in the Back office", {
       meta: { fieldErrors: { id: ["Revoke the operator on the Operators page first."] } },
     });
+  }
+
+  private isOwnAddressChange(input: AdminOperationInput): boolean {
+    const fields = Object.keys(input.params.data ?? {});
+    return (
+      !this.operatorAddressesFixed &&
+      input.method === "update" &&
+      String(input.params.id) === input.actorId &&
+      fields.length === 1 &&
+      fields[0] === "email"
+    );
   }
 
   /** Refused before the audit entry, so a refused write leaves nothing recorded. */

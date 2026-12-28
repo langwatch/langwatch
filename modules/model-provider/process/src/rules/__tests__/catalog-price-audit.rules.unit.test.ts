@@ -4,11 +4,12 @@ import { describe, expect, it } from "vitest";
 import {
   auditCatalog,
   blockingFindings,
+  findMultiUnitModels,
   findUnpricedModels,
   isPricedElsewhere,
   pricedUnits,
   renderAuditMarkdown,
-  withoutAcceptedCrossSource,
+  withoutAcceptedFindings,
   type AuditBaseline,
 } from "../catalog-price-audit.rules.ts";
 
@@ -196,6 +197,8 @@ describe("blockingFindings", () => {
         source: "litellm",
       },
     ],
+    unitChanges: [],
+    multiUnit: [],
     drift: [
       {
         modelId: "elevenlabs/eleven_multilingual_v2",
@@ -230,16 +233,55 @@ describe("blockingFindings", () => {
     },
   };
 
-  it("blocks only on findings the baseline does not already carry", () => {
-    expect(blockingFindings(report, baseline)).toEqual(["no price: openai/brand-new"]);
+  it("blocks on nothing the baseline already carries", () => {
+    expect(blockingFindings(report, baseline)).toEqual([]);
   });
 
-  it("blocks on everything when there is no baseline", () => {
-    expect(blockingFindings(report, {})).toHaveLength(4);
+  /** @scenario "A price in the wrong unit still blocks" */
+  it("blocks on a wrong unit the baseline does not carry, and on nothing else", () => {
+    expect(blockingFindings(report, {})).toEqual([
+      "wrong unit: openai/gpt-4o-transcribe prices second, litellm bills token",
+    ]);
+  });
+
+  /** @scenario "A changed billing unit always stops the weekly update" */
+  it("blocks on a unit change without a second source, also when the baseline lists the model", () => {
+    const id = "elevenlabs/scribe_v2";
+    const previous = { inputCostPerToken: 0, outputCostPerToken: 0, inputCostPerSecond: 1e-4 };
+    const audit = auditCatalog({
+      overlay: {},
+      generated: { [id]: model(id, previous) },
+      upstream: {},
+      unitChanges: [
+        { modelId: id, previous, upstream: { inputCostPerToken: 1e-6, outputCostPerToken: 0 } },
+      ],
+    });
+    const blocking = blockingFindings(audit, { unitMismatch: { [id]: "accepted" } });
+
+    expect(blocking).toEqual([
+      "unit change: elevenlabs/scribe_v2 keeps its price per second, the source now bills per token",
+    ]);
+    // The scheduled job reads these words as "a person is needed".
+    expect(renderAuditMarkdown(audit, blocking)).toContain(
+      "**1 new finding(s) need a decision before this merges.**",
+    );
+  });
+
+  /** @scenario "A missing price and overlay drift are reported without blocking" */
+  it("reports a missing price and overlay drift without blocking on them", () => {
+    const reportOnly = { ...report, unitMismatch: [] };
+    const blocking = blockingFindings(reportOnly, {});
+    expect(blocking).toEqual([]);
+
+    const markdown = renderAuditMarkdown(reportOnly, blocking);
+    expect(markdown).toContain("`openai/brand-new`");
+    expect(markdown).toContain("`elevenlabs/eleven_multilingual_v2` | inputCostPerCharacter");
+    // The scheduled job reads these words as "a person is needed".
+    expect(markdown).not.toContain("need a decision before this merges");
   });
 
   it("never blocks on a disagreement between the two sources", () => {
-    const onlyCrossSource = { ...report, unpriced: [], unitMismatch: [], drift: [] };
+    const onlyCrossSource = { ...report, unitMismatch: [] };
     expect(blockingFindings(onlyCrossSource, {})).toEqual([]);
   });
 });
@@ -248,6 +290,8 @@ describe("renderAuditMarkdown", () => {
   const empty = {
     unpriced: [],
     unitMismatch: [],
+    unitChanges: [],
+    multiUnit: [],
     drift: [],
     crossSource: [],
     overriding: [],
@@ -255,7 +299,7 @@ describe("renderAuditMarkdown", () => {
   };
 
   it("says so plainly when there is nothing to report", () => {
-    expect(renderAuditMarkdown(empty, [])).toContain("No findings");
+    expect(renderAuditMarkdown(empty, [])).toContain("No new findings");
   });
 
   it("leads with the findings that need a decision", () => {
@@ -263,6 +307,7 @@ describe("renderAuditMarkdown", () => {
       {
         ...empty,
         unpriced: ["openai/brand-new"],
+        multiUnit: [{ modelId: "openai/two-units", units: ["second", "token"] }],
         crossSource: [
           {
             modelId: "openai/gpt-audio-mini",
@@ -275,9 +320,9 @@ describe("renderAuditMarkdown", () => {
           },
         ],
       },
-      ["no price: openai/brand-new"],
+      ["two units: openai/two-units"],
     );
-    expect(markdown).toContain("1 new finding(s) need a decision");
+    expect(markdown).toContain("1 new finding(s) need a decision before this merges");
     expect(markdown).toContain("### No price (1)");
     expect(markdown).toContain("### The two price sources disagree (1)");
     expect(markdown).toContain("94%");
@@ -350,7 +395,7 @@ describe("auditCatalog, cache writes and overridden ids", () => {
   });
 });
 
-describe("withoutAcceptedCrossSource", () => {
+describe("withoutAcceptedFindings", () => {
   it("drops only the cross-source rows the baseline accepts", () => {
     const row = (modelId: string, field: string) => ({
       modelId,
@@ -364,6 +409,8 @@ describe("withoutAcceptedCrossSource", () => {
     const report = {
       unpriced: [],
       unitMismatch: [],
+      unitChanges: [],
+      multiUnit: [],
       drift: [],
       crossSource: [
         row("inception/mercury-2.5", "inputCostPerToken"),
@@ -375,10 +422,37 @@ describe("withoutAcceptedCrossSource", () => {
     const baseline: AuditBaseline = {
       disagreements: { "inception/mercury-2.5::inputCostPerToken": "vendor page confirms" },
     };
-    expect(withoutAcceptedCrossSource(report, baseline).crossSource.map((d) => d.field)).toEqual([
+    expect(withoutAcceptedFindings(report, baseline).crossSource.map((d) => d.field)).toEqual([
       "outputCostPerToken",
     ]);
-    expect(withoutAcceptedCrossSource(report, {}).crossSource).toHaveLength(2);
+    expect(withoutAcceptedFindings(report, {}).crossSource).toHaveLength(2);
+  });
+
+  it("drops the missing prices and overlay drift the baseline accepts", () => {
+    const report = {
+      unpriced: ["gemini/lyria-3-pro-preview", "openai/brand-new"],
+      unitMismatch: [],
+      unitChanges: [],
+      multiUnit: [],
+      drift: ["inputCostPerToken", "outputCostPerToken"].map((field) => ({
+        modelId: "openai/gpt-realtime-2",
+        origin: "overlay" as const,
+        field,
+        catalog: 2.4e-5,
+        upstream: 1.6e-5,
+        gap: 0.33,
+        source: "litellm",
+      })),
+      crossSource: [],
+      overriding: [],
+      unrepresentable: [],
+    };
+    const remaining = withoutAcceptedFindings(report, {
+      unpriced: { "gemini/lyria-3-pro-preview": "priced per song" },
+      disagreements: { "openai/gpt-realtime-2::outputCostPerToken": "vendor page confirms" },
+    });
+    expect(remaining.unpriced).toEqual(["openai/brand-new"]);
+    expect(remaining.drift.map((d) => d.field)).toEqual(["inputCostPerToken"]);
   });
 });
 
@@ -413,9 +487,7 @@ describe("auditCatalog, image rates", () => {
         source: "litellm",
       },
     ]);
-    expect(blockingFindings(report, {})).toEqual([
-      "overlay drift: openai/gpt-image-1::imageOutputCostPerToken is 0.00004, litellm says 0.00008",
-    ]);
+    expect(blockingFindings(report, {})).toEqual([]);
   });
 
   it("stays quiet when the overlay and upstream agree on the image rates", () => {
@@ -441,5 +513,64 @@ describe("auditCatalog, image rates", () => {
     expect(report.drift).toEqual([]);
     expect(report.unitMismatch).toEqual([]);
     expect(report.unpriced).toEqual([]);
+  });
+});
+
+describe("auditCatalog, a model priced in two units", () => {
+  const diarize = model("openai/gpt-4o-transcribe-diarize", {
+    inputCostPerToken: 2.5e-6,
+    outputCostPerToken: 1e-5,
+    inputCostPerSecond: 1e-4,
+  });
+
+  /** @scenario "The audit blocks on an entry priced in two units" */
+  it("blocks on it, whatever the baseline accepts", () => {
+    const report = auditCatalog({
+      overlay: {},
+      generated: { [diarize.id]: diarize },
+      upstream: {},
+    });
+    expect(report.multiUnit).toEqual([
+      { modelId: "openai/gpt-4o-transcribe-diarize", units: ["second", "token"] },
+    ]);
+    const baseline: AuditBaseline = {
+      unitMismatch: { "openai/gpt-4o-transcribe-diarize": "accepted" },
+      unpriced: { "openai/gpt-4o-transcribe-diarize": "accepted" },
+    };
+    expect(blockingFindings(report, baseline)).toEqual([
+      "two units: openai/gpt-4o-transcribe-diarize prices second+token, a request would be charged twice",
+    ]);
+    expect(renderAuditMarkdown(report, blockingFindings(report, baseline))).toContain(
+      "Priced in more than one unit (1)",
+    );
+  });
+
+  it("checks the entry in force, so an overlay that fixes the unit clears it", () => {
+    const fixed = model(diarize.id, { inputCostPerToken: 2.5e-6, outputCostPerToken: 1e-5 });
+    const report = auditCatalog({
+      overlay: { [diarize.id]: fixed },
+      generated: { [diarize.id]: diarize },
+      upstream: {},
+    });
+    expect(report.multiUnit).toEqual([]);
+  });
+
+  it("does not count cache or audio token rates as a second unit", () => {
+    const tokensOnly = model("openai/gpt-audio", {
+      inputCostPerToken: 2.5e-6,
+      audioCostPerToken: 4e-5,
+      inputCacheReadPerToken: 1e-6,
+    });
+    expect(findMultiUnitModels({ [tokensOnly.id]: tokensOnly })).toEqual([]);
+  });
+
+  it("counts an audio output token rate against a per-second rate", () => {
+    const audioOut = model("openai/speech-out", {
+      audioOutputCostPerToken: 1.2e-5,
+      inputCostPerSecond: 1e-4,
+    });
+    expect(findMultiUnitModels({ [audioOut.id]: audioOut })).toEqual([
+      { modelId: "openai/speech-out", units: ["second", "token"] },
+    ]);
   });
 });

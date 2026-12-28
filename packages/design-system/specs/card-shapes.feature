@@ -11,6 +11,18 @@ Feature: Card, resource tile, load more and the one-line empty state
     And the footer sits under the body
 
   @integration
+  Scenario: A card can set its badge beside the title and rule off its footer
+    Given a card with a badge placed beside the title and a divided footer
+    Then the badge follows the title before the header's spacer
+    And a rule separates the body from the footer
+
+  @integration
+  Scenario: A boxed setting list is a small bordered table with values at the right end
+    Given a setting list in the boxed variant
+    Then the list draws a border round its rows in the same grey as the lines between them
+    And each row's values sit at the right end of the row
+
+  @integration
   Scenario: A card takes only the named looks
     Given a card for each variant and padding
     Then each card says which look and padding it drew
@@ -48,6 +60,12 @@ Feature: Card, resource tile, load more and the one-line empty state
     Given a resource tile with a native opener and a menu
     Then the opener is named by the tile's title
     And the menu is a separate control above the opener
+
+  @integration
+  Scenario: A resource tile sets its title beside the icon
+    Given a resource tile with its title placed beside the icon and a tag
+    Then the title and the tag share the icon's row
+    And the title is written once
 
   @integration
   Scenario: An appending list shows how far it has loaded
@@ -116,3 +134,9 @@ Feature: Card, resource tile, load more and the one-line empty state
     Given a banded card per band tone, a panel-fill card and an image-frame card
     Then each band carries its subtle fill and foreground, the panel fill keeps the panel ground and the image frame is bg.subtle with the lg radius
     And a banded or image-frame card given an opener is refused
+
+  @integration
+  Scenario: A card shows its ground through a half-strength tint without blurring it
+    Given a card in the outline, elevated and showcase variants
+    Then each card renders no backdrop blur
+    And each card's tint is the card colour at half strength, in light and dark

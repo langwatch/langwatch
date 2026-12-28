@@ -31,6 +31,54 @@ function scoreRequest(range: { min?: number; max?: number }) {
 }
 
 describe("buildInstantEvalJudgeRequest", () => {
+  describe("given a judge whose prompt reads {{conversation}} and a transcript under that name", () => {
+    /** @scenario "A decision judge reads the conversation its prompt names" */
+    it("asks about the transcript as its own section and points the prompt at it", () => {
+      const transcript = "# Conversation `c-1`\n\n**User:**\n\nI asked twice already";
+      const request = askOf(
+        buildInstantEvalJudgeRequest({
+          judge: {
+            evaluatorType: "langevals/llm_boolean",
+            settings: { prompt: "Read {{conversation}}.\nAnswer true if the user got frustrated." },
+          },
+          inputs: { named: [{ name: "conversation", text: transcript }] },
+        }),
+      );
+      expect(request.text).toBe(`# Conversation\n${transcript}`);
+      expect(request.question.instructions).toBe(
+        "Read the conversation below.\nAnswer true if the user got frustrated.",
+      );
+    });
+  });
+
+  describe("given a judge whose prompt names a variable that came back empty", () => {
+    /** @scenario "A decision judge whose named variable is empty is skipped" */
+    it("leaves nothing to judge", () => {
+      const request = buildInstantEvalJudgeRequest({
+        judge: {
+          evaluatorType: "langevals/llm_boolean",
+          settings: { prompt: "Read {{conversation}}." },
+        },
+        inputs: { named: [{ name: "conversation", text: "  " }] },
+      });
+      expect(request.kind).toBe("nothing_to_judge");
+    });
+
+    it("keeps the braces when other text is still judged, never pointing at a missing section", () => {
+      const request = askOf(
+        buildInstantEvalJudgeRequest({
+          judge: {
+            evaluatorType: "langevals/llm_boolean",
+            settings: { prompt: "Compare {{output}} with {{conversation}}." },
+          },
+          inputs: { output: "an answer", named: [{ name: "conversation", text: "  " }] },
+        }),
+      );
+      expect(request.text).toBe("# Output\nan answer");
+      expect(request.question.instructions).toBe("Compare {{output}} with {{conversation}}.");
+    });
+  });
+
   describe("given a judge mapped to an input, an output and two contexts", () => {
     /** @scenario "Input, output and contexts are labelled sections" */
     it("writes each as a labelled section", () => {
@@ -48,7 +96,7 @@ describe("buildInstantEvalJudgeRequest", () => {
     it("cuts the input and keeps the output whole", () => {
       const output = "the short answer";
       const { text, question } = askOf(boolean({ input: "x".repeat(500_000), output }));
-      const room = instantEvalJudgeTextRoomBytes({ question });
+      const room = instantEvalJudgeTextRoomBytes({ questions: [question] });
       expect(new TextEncoder().encode(text).length).toBeLessThanOrEqual(room);
       expect(text.endsWith(`# Output\n${output}`)).toBe(true);
     });
@@ -59,7 +107,7 @@ describe("buildInstantEvalJudgeRequest", () => {
     it("keeps its first and its last lines", () => {
       const output = ["FIRST LINE", "y".repeat(500_000), "LAST LINE"].join("\n");
       const { text, question } = askOf(boolean({ output }));
-      const room = instantEvalJudgeTextRoomBytes({ question });
+      const room = instantEvalJudgeTextRoomBytes({ questions: [question] });
       expect(new TextEncoder().encode(text).length).toBeLessThanOrEqual(room);
       expect(text.startsWith("# Output\nFIRST LINE")).toBe(true);
       expect(text.endsWith("LAST LINE")).toBe(true);
@@ -187,7 +235,7 @@ describe("scoreOnJudgeRange", () => {
 describe("instantEvalJudgeTextRoomBytes", () => {
   it("leaves less room than the classifier's state cap", () => {
     const { question } = askOf(boolean({ output: "a" }));
-    expect(instantEvalJudgeTextRoomBytes({ question })).toBeLessThan(
+    expect(instantEvalJudgeTextRoomBytes({ questions: [question] })).toBeLessThan(
       INSTANT_EVAL_CLASSIFIER_LIMITS.stateTokens *
         INSTANT_EVAL_CLASSIFIER_LIMITS.fitBytesPerInputToken,
     );

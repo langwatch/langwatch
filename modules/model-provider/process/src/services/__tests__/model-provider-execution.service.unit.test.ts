@@ -183,4 +183,100 @@ describe("ModelProviderExecutionService.prepare", () => {
       expect(prepared).toMatchObject({ api_base: "http://127.0.0.1:21651" });
     });
   });
+
+  describe("given a Vertex AI row", () => {
+    const vertexService = (credentials: string) => {
+      const vertex = {
+        provider: "vertex_ai",
+        enabled: true,
+        models: ["gemini-2.5-flash"],
+        customKeys: {
+          GOOGLE_APPLICATION_CREDENTIALS: credentials,
+          VERTEXAI_PROJECT: "acme-project",
+          VERTEXAI_LOCATION: "us-central1",
+        } as Record<string, string>,
+      };
+      return ModelProviderExecutionService.create({
+        query: {
+          getExecutionProviders: async () => ({ vertex_ai: vertex }),
+          getByIdForProject: async () => vertex,
+          findRowServingModel: async () => null,
+        },
+        catalog: {
+          prepareExecution: async ({ parameters }: { parameters: Record<string, unknown> }) =>
+            parameters,
+          pickExecutionDefinition: () => ({ apiKey: "GOOGLE_APPLICATION_CREDENTIALS" }),
+          pickExecutionValue: ({ key }: { key: string }) => vertex.customKeys[key] ?? null,
+          pickStoredExecutionValue: ({ key }: { key: string }) => vertex.customKeys[key] || null,
+        },
+      } as never);
+    };
+
+    /** @scenario "A Vertex AI row stored with something other than a service account key is refused when it runs" */
+    it("refuses a stored key that is not a service account key", async () => {
+      const oauthClient = JSON.stringify({ installed: { client_id: "x" } });
+
+      await expect(
+        prepare(vertexService(oauthClient), "vertex_ai/gemini-2.5-flash"),
+      ).rejects.toMatchObject({
+        code: "model_provider_invalid",
+      });
+    });
+
+    /** @scenario "A Vertex AI row stored with something other than a service account key is refused when it runs" */
+    it("sends a service account key on", async () => {
+      const serviceAccount = JSON.stringify({
+        type: "service_account",
+        project_id: "acme-project",
+      });
+
+      const prepared = await prepare(vertexService(serviceAccount), "vertex_ai/gemini-2.5-flash");
+
+      expect(prepared).toMatchObject({ vertex_credentials: serviceAccount });
+    });
+  });
+  describe("given a Bedrock row with no key pair", () => {
+    const bedrockService = (allowAmbientBedrockCredentials: boolean) => {
+      const bedrock = {
+        provider: "bedrock",
+        enabled: true,
+        models: ["anthropic.claude-sonnet-4"],
+        customKeys: { AWS_REGION_NAME: "eu-central-1" } as Record<string, string>,
+      };
+      return ModelProviderExecutionService.create({
+        query: {
+          getExecutionProviders: async () => ({ bedrock }),
+          getByIdForProject: async () => bedrock,
+          findRowServingModel: async () => null,
+        },
+        catalog: {
+          prepareExecution: async ({ parameters }: { parameters: Record<string, unknown> }) =>
+            parameters,
+          pickExecutionDefinition: () => null,
+          pickExecutionValue: ({ key }: { key: string }) => bedrock.customKeys[key] ?? null,
+          pickStoredExecutionValue: ({ key }: { key: string }) => bedrock.customKeys[key] ?? null,
+        },
+        allowAmbientBedrockCredentials,
+      } as never);
+    };
+
+    /** @scenario "A keyless Bedrock row never runs as the server's own AWS identity" */
+    it("sends placeholder keys so no runner signs as the server", async () => {
+      const prepared = await prepare(bedrockService(false), "bedrock/anthropic.claude-sonnet-4");
+
+      expect(prepared).toMatchObject({
+        aws_access_key_id: "invalid",
+        aws_secret_access_key: "invalid",
+      });
+    });
+
+    /** @scenario "An operator opt-in lets a keyless Bedrock row use the server's AWS identity" */
+    it("leaves the keys out when the operator opted into ambient credentials", async () => {
+      const prepared = await prepare(bedrockService(true), "bedrock/anthropic.claude-sonnet-4");
+
+      expect(prepared).not.toHaveProperty("aws_access_key_id");
+      expect(prepared).not.toHaveProperty("aws_secret_access_key");
+      expect(prepared).toMatchObject({ aws_region_name: "eu-central-1" });
+    });
+  });
 });

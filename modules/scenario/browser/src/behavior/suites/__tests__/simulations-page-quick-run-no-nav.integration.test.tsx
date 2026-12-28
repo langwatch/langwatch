@@ -148,6 +148,8 @@ vi.mock("../../scenario-api.ts", () => ({
       },
     }),
     suites: {
+      cancelRun: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
+      getHeldBackRuns: { useQuery: () => ({ data: [] }) },
       getAll: {
         useQuery: () => ({
           data: [

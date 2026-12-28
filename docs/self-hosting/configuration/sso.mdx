@@ -96,6 +96,48 @@ Register the client with the authorization code flow and the `openid`,
 `email` and `profile` scopes. GitHub sign-in is OAuth without OpenID Connect,
 so it cannot be a connection.
 
+### Behind a corporate proxy
+
+If your installation reaches the internet only through an HTTP proxy, set the
+standard `HTTPS_PROXY` (or `HTTP_PROXY`) and `NO_PROXY` variables on the app and
+the workers. When you register or edit a connection, LangWatch fetches the
+discovery document through the proxy, and it fetches the domain verification
+file through the proxy too. It still checks that the address is public first,
+and checks every redirect again.
+
+`NO_PROXY` only chooses a direct connection: it does not lift that check. An
+identity provider inside your network needs its origin in
+`SSO_TRUSTED_IDP_ORIGINS`. LangWatch then reads its discovery document
+directly, never through the proxy, so that read needs no `NO_PROXY` entry. If
+you also turn on Node's environment proxy (below), add the identity provider's
+hosts to `NO_PROXY` so the rest of sign-in reaches them directly too.
+
+The proxy looks up the hostname itself, so LangWatch cannot hold the connection
+to the address it checked. Configure the proxy to refuse every address that is
+not public: loopback (such as `127.0.0.1` and `::1`), private and link-local
+ranges, and cloud metadata addresses (such as `169.254.169.254`).
+
+Only these two requests use the proxy by default, and neither is part of
+signing in. By default, every request made during sign-in goes direct, not
+through `HTTPS_PROXY`:
+
+- the discovery document, read again at every sign-in to learn which addresses
+  your identity provider signs people in from (such as `oauth2.googleapis.com`
+  for Google)
+- the token exchange
+- the signing keys
+- the user info, when the provider has a user info endpoint
+
+So by default the app and workers must reach your identity provider's
+discovery, token, keys and user info endpoints directly for sign-in to work.
+
+If you start the app and workers with `NODE_USE_ENV_PROXY=1` (or
+`--use-env-proxy` in `NODE_OPTIONS`), Node sends these sign-in requests through
+`HTTPS_PROXY` too (unless `NO_PROXY` names the host), and LangWatch reads the
+sign-in discovery document through the proxy to match. Then the proxy must
+allow your identity provider's discovery, token, keys and user info endpoints,
+unless `NO_PROXY` names their hosts.
+
 ### Microsoft Entra ID
 
 - Register LangWatch as an app in Entra ID and add the redirect URI under the
@@ -112,6 +154,58 @@ If you see "Your identity provider names a different issuer" on the test
 sign-in, compare the two issuers it lists. A guest user's token can carry
 their home tenant. Set the issuer on the connection to the app's tenant
 issuer.
+
+## Sign in with Claude
+
+People with a Claude account can sign in, or link Claude to their LangWatch
+account from settings, with Anthropic's
+[Sign in with Claude](https://platform.claude.com/docs/en/manage-claude/oauth-apps/sign-in-with-claude).
+It is a social sign-in method like Google and GitHub, not a connection, and is
+offered wherever those are.
+
+1. In Claude Console, create a sign-in OAuth app as a confidential client that
+   uses a client secret. Its name may not start with "Claude".
+2. Add this redirect URI:
+
+   ```text
+   https://<your LangWatch host>/api/auth/callback/claude
+   ```
+
+3. Set `CLAUDE_CLIENT_ID` and `CLAUDE_CLIENT_SECRET` on the app and the
+   workers, with `AUTH_PROVIDER` set to a provider other than `email`, and
+   restart. The "Continue with Claude" button then appears on the sign-in
+   screen, and Claude joins the "Connect" menu under Linked Accounts in
+   settings. An installation with
+   exactly one active SSO connection still sends the sign-in page straight to
+   that connection, so the button shows only on the break-glass sign-in there.
+4. Until Anthropic approves the app, only its test users (at most 10) can sign
+   in; everyone else is told the Claude sign-in didn't complete.
+
+The release flag `release_sign_in_with_claude` is on by default on a self-hosted
+installation. To hold Claude back while it is mounted, set
+`RELEASE_SIGN_IN_WITH_CLAUDE=0` and restart: the button and the "Connect" menu
+item go, and a Claude sign-in or link is refused. Accounts already linked keep
+their Claude row.
+
+Keep one Claude OAuth app for the life of the installation. Claude gives each
+app a different user id for the same person, so after a switch to a new app
+each person is linked again only by a verified email address.
+
+Only an address Claude has verified signs anybody in. People whose Claude
+address is not verified, and members of a Claude Enterprise organization that
+does not allow Sign in with Claude, sign in another way.
+
+Give every account another way in: with Claude turned off, a person who only ever signed in with
+Claude gets back in by resetting a password to their address, or with another
+social method that holds the same verified address. A password reset needs local
+passwords on: with another federated provider configured, set
+`LOCAL_PASSWORDS_ENABLED=on`, and an address an organization manages through
+its own SSO signs in there instead. An installation with neither way has no way
+back for them.
+
+Anthropic's Linked Identity Terms ask you to show a privacy policy that covers
+sign-in data before an account is created, and to delete that data within 30
+days of an account closing.
 
 ## Existing email and password accounts
 

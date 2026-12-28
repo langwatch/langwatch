@@ -11,6 +11,7 @@ import type {
   CheckupFacts,
   ProviderTestOutcome,
 } from "../../../rules/checkup-facts.rules.ts";
+import { signUpScreeningKeysVerdict } from "../../../rules/checkup-sign-up-screening-keys.rules.ts";
 import {
   NOT_ASKED_FOR,
   bodyText,
@@ -20,6 +21,11 @@ import {
   portOf,
   reasonOf,
 } from "../../../rules/checkup-text.rules.ts";
+import {
+  CHECKUP_PROJECT_NOT_SET_UP_DETAIL,
+  CHECKUP_PROJECT_NOT_SET_UP_FIX,
+  CheckupProjectNotSetUpError,
+} from "./checkup-canary-project.service.ts";
 
 const UNTESTED_REASONS: Record<string, string> = {
   no_credential: "no key stored",
@@ -38,6 +44,15 @@ function untestedReason(result: ProviderTestOutcome): string {
   return UNTESTED_REASONS[result.reason] ?? result.reason.replaceAll("_", " ");
 }
 
+function projectNotSetUp(): CheckVerdict {
+  return {
+    outcome: "unchecked",
+    detail: CHECKUP_PROJECT_NOT_SET_UP_DETAIL,
+    fix: CHECKUP_PROJECT_NOT_SET_UP_FIX,
+    docsPath: CHECKUP_DOCS.checkup,
+  };
+}
+
 /** The checks that cost egress or money, run only because someone asked. */
 export class CheckupPaidService {
   private constructor(private readonly facts: CheckupFacts) {}
@@ -54,6 +69,9 @@ export class CheckupPaidService {
         return this.reachLangWatch("gatewayHost");
       case "gateway_control_plane":
         return this.gatewayControlPlane();
+      case "sign_up_screening_keys":
+        // Asks the gateway once per key that is set (ADR-223); a key never reaches the verdict.
+        return signUpScreeningKeysVerdict(await this.facts.signUpScreeningKeys());
       case "storage_probe":
         return this.storageProbe();
       case "smtp_verify":
@@ -127,8 +145,15 @@ export class CheckupPaidService {
     if (probe.kind === "unreachable") {
       return {
         outcome: "unchecked",
-        detail: `The gateway did not answer GET /debug/control-plane: ${probe.reason}. An older gateway build has no such route.`,
-        fix: "Upgrade the gateway to the release that ships with this app, then run this check again.",
+        detail:
+          "The checkup could not read the gateway's control plane from the signed " +
+          `GET /internal/control-plane: ${probe.reason}. An older gateway build has no such ` +
+          "route. A 401 means the gateway refused the signature: the two sides hold different " +
+          "secrets, or their clocks are more than 300 seconds apart.",
+        fix:
+          "Upgrade the gateway to the release that ships with this app, set the same " +
+          "LW_GATEWAY_INTERNAL_SECRET on the app and the gateway, keep both hosts' clocks in " +
+          "sync, then run this check again.",
         docsPath: CHECKUP_DOCS.gateway,
       };
     }
@@ -165,6 +190,7 @@ export class CheckupPaidService {
         detail: `One object was written to ${destination} and deleted.`,
       };
     } catch (error) {
+      if (error instanceof CheckupProjectNotSetUpError) return projectNotSetUp();
       return {
         outcome: "refused",
         code: "checkup_storage_write_failed",
@@ -264,6 +290,12 @@ export class CheckupPaidService {
         outcome: "unchecked",
         detail: "Langy is not enabled for this project, so there is no turn to send.",
       };
+    }
+    if (
+      answer.status === 412 &&
+      bodyText(answer.body).includes(CHECKUP_PROJECT_NOT_SET_UP_DETAIL)
+    ) {
+      return projectNotSetUp();
     }
     if (answer.status >= 200 && answer.status < 300) {
       return { outcome: "verified", detail: `The ${name} canary came back healthy.` };

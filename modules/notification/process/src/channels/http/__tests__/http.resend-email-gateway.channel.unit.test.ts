@@ -109,6 +109,7 @@ describe("given a Resend deployment with no API key", () => {
 
 describe("given the vendor rejects a send", () => {
   describe("when the response is not ok", () => {
+    /** @scenario "A refusal of another service is logged by its status" */
     it("raises the status without reading a body that echoes recipients", async () => {
       const cancel = vi.fn().mockResolvedValue(undefined);
       const json = vi.fn();
@@ -129,7 +130,7 @@ describe("given the vendor rejects a send", () => {
           content: { to: "public@acme.example", subject: "Alert", html: "<p>Alert</p>" },
           defaultFrom: "noreply@acme.example",
         }),
-      ).rejects.toThrow(/Resend responded 422/);
+      ).rejects.toThrow(/^Resend responded 422$/);
       expect(cancel).toHaveBeenCalledOnce();
       expect(json).not.toHaveBeenCalled();
     });

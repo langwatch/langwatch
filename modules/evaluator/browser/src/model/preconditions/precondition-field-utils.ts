@@ -70,7 +70,7 @@ export function getFieldOptionsByCategory(): {
 
 /** Get the allowed rules for a given field */
 export function getAllowedRulesForField(field: CheckPreconditionFields): CheckPreconditionRule[] {
-  return PRECONDITION_ALLOWED_RULES[field as PreconditionField] ?? [];
+  return [...(PRECONDITION_ALLOWED_RULES[field as PreconditionField] ?? [])];
 }
 
 /**

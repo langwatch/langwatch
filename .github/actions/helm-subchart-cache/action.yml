@@ -1,0 +1,21 @@
+# Restores the langwatch chart's remote subchart archives (prometheus) for
+# cmd/chartdeps, which builds the chart's dependencies from this cache and
+# downloads, with bounded retries, only on a miss. Without it every
+# helm dependency build fetched the archive from GitHub releases, and one bad
+# answer there (618 jwt:expired) failed the job.
+#
+# The key follows Chart.yaml; the restore key falls back to any earlier entry,
+# which cmd/chartdeps reuses only for archives whose name, version and
+# recorded sha256 still match. Spec: specs/ci/helm-subchart-cache.feature
+name: helm-subchart-cache
+description: Restore the langwatch chart's remote subchart archives, saving them on a miss.
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/langwatch/helm-subcharts
+        key: helm-subcharts-${{ runner.os }}-${{ hashFiles('charts/langwatch/Chart.yaml') }}
+        restore-keys: |
+          helm-subcharts-${{ runner.os }}-

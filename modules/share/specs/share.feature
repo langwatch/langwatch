@@ -57,7 +57,72 @@ Feature: Share a trace behind a secret, scoped, expiring link
       When a member of the organization outside the project opens the link
       Then access is denied
 
+  Rule: A public link shows the trace's outside pictures without opening the image proxy to everyone
+
+    @unit
+    Scenario: A shared trace hands its viewer a short-lived signed address for each outside picture
+      Given a share link with public visibility for a trace whose content names a picture at an outside address
+      When an unauthenticated person opens the link
+      Then the payload carries, for that address, a share picture address sealed for that address and that share
+      And the sealed address lapses after an hour, or when the link expires if that comes first
+
+    @integration
+    Scenario: An anonymous viewer of a public link sees the trace's outside pictures
+      Given a share link with public visibility for a trace that shows a picture from an outside address
+      When an unauthenticated person opens the link
+      Then the picture is drawn from the signed image proxy address the payload carries
+      And not from the signed-in image proxy address, which refuses them
+
+    @integration
+    Scenario: A titled markdown picture in a shared trace still loads from its signed address
+      Given a share link with public visibility for a trace whose markdown shows a picture with a title
+      When an unauthenticated person opens the link
+      Then the picture is drawn from the signed image proxy address for its source alone
+
+    @integration
+    Scenario: A message's picture at an outside address in a shared trace loads from its signed address
+      Given a share link with public visibility for a trace whose message shows a picture part at an outside address
+      When an unauthenticated person opens the link and reads the conversation
+      Then the picture is drawn from the signed image proxy address the payload carries for that address
+      And so it stops loading once the link is turned off or expires
+
+    @unit
+    Scenario: A message's picture whose address holds brackets keeps its signed address
+      Given a share link with public visibility for a trace whose message shows a picture at an outside address holding brackets, such as "Cat_(sleeping).png"
+      When an unauthenticated person opens the link
+      Then the payload carries a signed address for that whole address, not for the part before the bracket
+
+    @integration
+    Scenario: A turned-off link's outside pictures stop loading at once
+      Given a share link whose page handed its viewer a picture address
+      When the link is revoked, either trace sharing switch is turned off with the links kept paused, or its project is archived
+      Then the picture address answers 401 "unauthorized" on its next ask
+      And the outside picture is not relayed
+      And the link's page hands out no picture address
+
+    @integration
+    Scenario: An expired link's outside pictures stop loading at once
+      Given a share link that expires in ten minutes, whose page handed its viewer a picture address
+      When the link expires
+      Then the picture address answers 401 "unauthorized" from that moment
+      And every picture address the page hands out lapses no later than the link
+
+    @integration
+    Scenario: A share picture asked past its allowance is refused before the link is read
+      Given a picture address a share page handed its viewer
+      When one network address, or all callers of that link together, ask for it past the minute's allowance
+      Then the picture address answers 429 "image_proxy_rate_limited" with a Retry-After header
+      And the link is not read and the outside picture is not relayed
+      And each ask is counted against the network address the door resolved for it
+
   Rule: Links expire by time or by view count
+
+    @unit
+    Scenario: A link created with an expiry from the share dialog is minted with that expiry
+      Given I am viewing a trace in the new Trace Explorer
+      When I create a share link that expires in one hour
+      Then the link is created
+      And it expires at the instant I chose
 
     @integration
     Scenario: A timed link stops resolving after its expiry
@@ -93,6 +158,12 @@ Feature: Share a trace behind a secret, scoped, expiring link
       When a different viewer opens the link
       Then access is denied because the link has been consumed
 
+    @unit
+    Scenario: Only a counted viewing is remembered
+      Given a share link with a maximum of one view that a viewer has opened
+      When the link is opened by that viewer and by a different one
+      Then only the viewer whose viewing was counted sees the trace
+
     @integration
     Scenario: One viewing session counts as a single view
       Given a share link with a maximum of one view
@@ -127,6 +198,38 @@ Feature: Share a trace behind a secret, scoped, expiring link
       Given two viewers of the same link whose permissions differ
       When both open the link
       Then each is served the payload built for their own permissions
+
+  Rule: Only someone who may view a trace may share it or list its links
+
+    # A link shows the trace, so making one or reading the list asks to share and to view traces.
+    # A thread is read under the same view permission as its traces.
+
+    @unit
+    Scenario: A member who may share traces but not view them makes no link
+      Given a member whose role may share traces and may not view them
+      When they create a share link for a trace
+      Then they are refused at the door
+      And no link, no grant and no pin is written
+
+    @unit
+    Scenario: A member who may share traces but not view them is shown no links
+      Given a member whose role may share traces and may not view them
+      When they ask for the share links of a trace or of a thread
+      Then they are refused at the door, and no link is read
+
+    @unit
+    Scenario: A member who may share and view traces still makes and lists links
+      Given a member whose role may share and view traces
+      When they create a share link for a trace and ask for its links
+      Then the link is made in their name
+      And the links of a trace or of a thread are answered
+
+    @integration
+    Scenario: The Share button is offered only to a member who may share and view traces
+      Given the trace drawer is open
+      When the member may share and view traces
+      Then the header offers the Share button
+      But a member who may only share, or only view, is offered no Share button
 
   Rule: Authorization is by token possession, not by resource existence
 
@@ -202,6 +305,14 @@ Feature: Share a trace behind a secret, scoped, expiring link
       Given a share link for a trace ingested with a project API key
       When the holder opens the link
       Then the payload carries no API key identifier
+
+    # A braid (ADR-201) shows another project's spans to that project's own
+    # members; it never reaches past them to a link's holder.
+    @integration @unimplemented
+    Scenario: A shared link shows only the project's own spans, never braided ones
+      Given a share link for a trace that holds spans braided in from another project
+      When the holder opens the link
+      Then the payload carries only the sharing project's own spans
 
   Rule: The shared link renders the new Trace Explorer, read-only
 

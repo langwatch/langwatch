@@ -1,6 +1,9 @@
 import {
+  deriveWebhookContext,
+  rendersDefaultLayout,
   renderTriggerSlack,
   resolveSlackTemplateType,
+  TRACE_DEFAULTS_WITH_MESSAGE,
   type TemplateContext,
   type TriggerSummary,
 } from "@langwatch/automation-contract";
@@ -74,14 +77,20 @@ export class TriggerSettlementSlackService {
       return;
     }
 
-    if (input.trigger.templates.slackTemplate !== null) {
+    // The legacy message has no place for the ceiling notice, so such a digest renders the default
+    // with the configured message the legacy message would have shown.
+    const context = input.context();
+    const { slackTemplate } = input.trigger.templates;
+    const isTemplated = slackTemplate !== null || rendersDefaultLayout(input.trigger);
+    if (isTemplated || context.digest.unlisted > 0) {
       const rendered = await renderTriggerSlack({
         templateType: resolveSlackTemplateType({
           configured: input.trigger.templates.slackTemplateType,
           deliveryMethod: "webhook",
         }),
-        template: input.trigger.templates.slackTemplate,
-        context: input.context(),
+        template: slackTemplate,
+        context: deriveWebhookContext({ context, slackTemplate, message: input.trigger.message }),
+        defaults: TRACE_DEFAULTS_WITH_MESSAGE,
       });
       await this.composition.delivery.sendSlackWebhook({
         webhook: destination.url,

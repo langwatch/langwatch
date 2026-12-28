@@ -4,16 +4,22 @@
  * Run button's only value source; the built-in `sources` row leads them, as the query runs.
  */
 
-import { effectiveSources, TRACE_SOURCES, type TraceSource } from "@langwatch/analytics-contract";
+import {
+  effectiveSources,
+  readsSourcesParameter,
+  TRACE_SOURCES,
+  type TraceSource,
+} from "@langwatch/analytics-contract";
 import {
   type DashboardWidgetQuery,
   type DashboardWidgetQueryParameterDeclaration,
   RESERVED_PARAMETERS,
 } from "@langwatch/analytics-contract/dashboard-widget-definition";
+import { useContext } from "react";
 
 import { useReadableProjects } from "../../../../behavior/use-readable-projects.ts";
 import { useAnalyticsHost } from "../../../../model/analytics-host.ts";
-import { readsSourcesParameter } from "../../../dashboards/model/sources-parameter.ts";
+import { BoardDataFromNameContext } from "../../behavior/use-dashboard-widget-executor.ts";
 import { queryProjectsView, withoutProjectAt } from "../../model/query-projects.ts";
 import {
   type QueryParameterRowVM,
@@ -122,6 +128,7 @@ export function DashboardWidgetQueryParamsEditor({
 }: DashboardWidgetQueryParamsEditorProps) {
   const host = useAnalyticsHost();
   const readable = useReadableProjects({ projectId: host.project()?.id ?? "" });
+  const dataFromName = useContext(BoardDataFromNameContext);
   const picked = projects ?? [];
 
   return (
@@ -134,7 +141,9 @@ export function DashboardWidgetQueryParamsEditor({
       }}
       projects={{
         view: queryProjectsView({ picked: projects, readable }),
-        boardProjectName: host.project()?.name ?? "this project",
+        follows: dataFromName
+          ? `${dataFromName} (the board's Data from)`
+          : `${host.project()?.name ?? "this project"} (the board's project)`,
         onAdd: (projectId) => onProjectsChange([...picked, projectId]),
         onRemove: (index) => onProjectsChange(withoutProjectAt({ picked, index })),
       }}

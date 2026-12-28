@@ -26,6 +26,8 @@ const SUITE_NAME = `Journey Suite ${RUN}`;
 const SCENARIO_TITLE = `Journey Scenario ${RUN}`;
 const WORKFLOW_NAME = `Journey Workflow ${RUN}`;
 const PROMPT_HANDLE = `journey-prompt-${RUN}`;
+// modules/auth/browser/src/behavior/held-address-proof.ts
+const HELD_ADDRESS_PROOF_KEY = "langwatch.auth.signUpAddressProof";
 
 // One input, so the monitor that runs it has one field to map and the run's
 // own output is the whole of it.
@@ -53,6 +55,8 @@ test.describe("browser product journey", () => {
       // A haven stack serves https under a local certificate authority.
       ignoreHTTPSErrors: true,
     });
+    // The code editor's files come from the stack itself (specs/ui/code-editor-files.feature).
+    await context.route("https://cdn.jsdelivr.net/**", (route) => route.abort());
     page = await context.newPage();
     // A password sign-in is offered a passkey once; the walk declines it wherever it opens.
     const nudge = page.getByTestId("secure-account-nudge");
@@ -160,11 +164,12 @@ test.describe("browser product journey", () => {
   // @scenario "Creating an HTTP agent pointed at the echo agent"
   test("creates an HTTP agent pointed at the echo agent", async () => {
     await createHttpAgent(AGENT_NAME, echoAgentUrl);
-    await openProjectPage("agents", "Agents");
+    await openProjectPage("agents", "Connected agents");
     await expect(page.getByText(AGENT_NAME).first()).toBeVisible({ timeout: 30000 });
   });
 
   // @scenario "Creating a custom code evaluator"
+  // @scenario "A code editor opens where the outside server cannot be reached"
   test("creates a Custom (Code) evaluator", async () => {
     await openProjectPage("evaluators", "Evaluators");
     await page
@@ -381,7 +386,7 @@ test.describe("browser product journey", () => {
  * confirmation a person goes through.
  */
 async function deleteEveryAgent(): Promise<void> {
-  await openProjectPage("agents", "Agents");
+  await openProjectPage("agents", "Connected agents");
   const actions = page.locator('[aria-label^="Actions for "]');
   const noAgents = page.getByText("No agents yet", { exact: true });
   for (let removed = 0; removed < 10; removed++) {
@@ -509,6 +514,8 @@ async function openSignUp(): Promise<void> {
   try {
     await heading.waitFor({ state: "visible", timeout: 45000 });
   } catch {
+    // A reload restores the address proof an earlier sign-up held in this tab.
+    await page.evaluate((key) => window.sessionStorage.removeItem(key), HELD_ADDRESS_PROOF_KEY);
     await page.reload({ waitUntil: "domcontentloaded" });
     await heading.waitFor({ state: "visible", timeout: 90000 });
   }
@@ -636,9 +643,9 @@ async function openPage(path: string, proof: Locator): Promise<void> {
 
 /** Creates an HTTP agent through the drawer a person uses. */
 async function createHttpAgent(name: string, url: string): Promise<void> {
-  await openProjectPage("agents", "Agents");
+  await openProjectPage("agents", "Connected agents");
   await page
-    .getByRole("button", { name: /new agent|create your first agent/i })
+    .getByRole("button", { name: /new connected agent|create your first agent/i })
     .first()
     .click();
   const httpCard = page.getByTestId("agent-type-http");

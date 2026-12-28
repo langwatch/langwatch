@@ -53,7 +53,7 @@ export const listTriggersCommand = async (): Promise<CommandResult | void> => {
           Status: t.active ? chalk.green("active") : chalk.gray("inactive"),
           Alert: t.alertType ?? chalk.gray("—"),
           Rule: summariseRule(t),
-          Query: t.filterQuery ?? "-",
+          Query: t.query ?? t.filterQuery ?? "-",
         }));
 
         formatTable({

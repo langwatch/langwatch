@@ -1,6 +1,12 @@
+import { memoryRedisDouble, memoryRedisStore } from "@langwatch/test-harness/client-doubles/redis";
 import { describe, expect, it } from "vitest";
 
-import { DONE_MARKER_TTL_SECONDS, doneMarkerKey } from "../replayConstants.ts";
+import {
+  DONE_MARKER_TTL_SECONDS,
+  doneMarkerKey,
+  REPLAY_LEASE_TTL_SECONDS,
+  replayLeaseKey,
+} from "../replayConstants.ts";
 import {
   aggregateKey,
   cleanupAll,
@@ -12,6 +18,10 @@ import {
   markCutoffBatch,
   markPendingBatch,
   removeInFlightMarkers,
+  markCutoffForProjections,
+  markPendingForProjections,
+  renewReplayLease,
+  takeReplayLease,
   unmarkBatch,
 } from "../replayMarkers.ts";
 
@@ -224,6 +234,64 @@ describe("replayMarkers", () => {
         });
         expect(await redis.hlen("projection-replay:cutoff:x")).toBe(0);
       });
+    });
+  });
+
+  describe("when a run takes and renews its replay lease", () => {
+    const leaseOf = (projectionName: string) => replayLeaseKey({ projectionName, runId: "run-1" });
+
+    /** @scenario "A killed replay stops holding live folds back once its lease lapses" */
+    it("sets a short-lived lease of the run's own on each projection it replays", async () => {
+      const store = memoryRedisStore();
+      const redis = memoryRedisDouble({ store });
+
+      await takeReplayLease({
+        redis,
+        projectionNames: ["traceSummary", "spanStorage"],
+        runId: "run-1",
+      });
+
+      for (const name of ["traceSummary", "spanStorage"]) {
+        expect(await redis.get(leaseOf(name))).toBe("1");
+        expect(store.expiries.get(leaseOf(name))).toBe(REPLAY_LEASE_TTL_SECONDS * 1000);
+      }
+    });
+
+    /** @scenario "A replay whose lease lapsed never starts another write" */
+    it("extends a lease still held and never revives one that lapsed", async () => {
+      const redis = memoryRedisDouble({ store: memoryRedisStore() });
+      const lease = { redis, projectionNames: ["traceSummary"], runId: "run-1" };
+      await takeReplayLease(lease);
+
+      expect(await renewReplayLease(lease)).toBe(true);
+      await redis.del(leaseOf("traceSummary"));
+      expect(await renewReplayLease(lease)).toBe(false);
+      expect(await redis.get(leaseOf("traceSummary"))).toBeNull();
+    });
+  });
+
+  describe("when a run marks its batch for several projections", () => {
+    /** @scenario "A later replay never revives a dead run's cutoffs" */
+    it("writes each marker naming the run, so the checker reads that run's own lease", async () => {
+      const redis = memoryRedisDouble({ store: memoryRedisStore() });
+      const key = "projection-replay:cutoff:traceSummary";
+
+      await markPendingForProjections({
+        redis,
+        runId: "run-1",
+        aggKeysByProjection: new Map([["traceSummary", ["t1:trace:a1"]]]),
+      });
+      const pending = await redis.hget(key, "t1:trace:a1");
+      await markCutoffForProjections({
+        redis,
+        runId: "run-1",
+        cutoffsByProjection: new Map([
+          ["traceSummary", new Map([["t1:trace:a1", { timestamp: 1700, eventId: "evt-1" }]])],
+        ]),
+      });
+
+      expect(pending).toBe("run-1|pending");
+      expect(await redis.hget(key, "t1:trace:a1")).toBe("run-1|1700:evt-1");
     });
   });
 

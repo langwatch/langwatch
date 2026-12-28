@@ -61,6 +61,14 @@ export class RedisExperimentRunFoldRepository extends ExperimentRunFoldRepositor
     await this.redis.set(progressKey(state.runId), JSON.stringify(state), "EX", RUN_TTL_SECONDS);
   }
 
+  async deletePlan({ runKey }: { runKey: string }): Promise<void> {
+    await this.redis.del(planKey(runKey));
+  }
+
+  async deleteProgress({ runId }: { runId: string }): Promise<void> {
+    await this.redis.del(progressKey(runId));
+  }
+
   async recordRunStart({ start }: { start: ExperimentRunStartRecord }): Promise<void> {
     await this.redis.set(startKey(start.runId), JSON.stringify(start), "EX", RUN_TTL_SECONDS);
   }

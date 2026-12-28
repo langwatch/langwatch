@@ -46,7 +46,10 @@ export function runKeyPermissions({
   nodes: readonly unknown[];
 }): readonly WorkflowRunPermission[] {
   const needed = new Set<WorkflowRunPermission>(["traces:create"]);
-  if (eventType === "execute_evaluation") needed.add("evaluations:manage");
+  // A stop closes its run with a log_results batch, as the run itself does.
+  if (eventType === "execute_evaluation" || eventType === "stop_evaluation_execution") {
+    needed.add("evaluations:manage");
+  }
 
   for (const candidate of nodes) {
     const parsed = nodeSchema.safeParse(candidate);

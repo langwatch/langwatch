@@ -42,6 +42,7 @@ function makeDeps(params?: { cursor?: { acceptedAt: number; eventId: string } })
         },
         ownerUserId: "user_1",
         isShared: false,
+        visibility: "team",
         foldedState: { title: "must not leak", messageCount: 99 },
       }),
     },
@@ -87,6 +88,8 @@ describe("Langy conversation update broadcast subscriber", () => {
       cursor: { acceptedAt: ACCEPTED_AT, eventId: "evt_b" },
       ownerUserId: "user_1",
       isShared: false,
+      // Lets each watch ask membership live before a team conversation's update reaches it.
+      visibility: "team",
     });
     expect(rawPayload).not.toContain("foldedState");
     expect(rawPayload).not.toContain("title");

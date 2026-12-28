@@ -4,7 +4,10 @@ import type {
   StoredProjection,
   StoredProjectionRead,
 } from "@langwatch/eventing";
-import type { LangyConversationStateData } from "@langwatch/langy-contract";
+import {
+  LANGY_CONVERSATION_VISIBILITY,
+  type LangyConversationStateData,
+} from "@langwatch/langy-contract";
 import type { Prisma } from "@langwatch/prisma-client/generated";
 
 import type { LangyDatabase } from "./langy-database.mapper.ts";
@@ -19,10 +22,16 @@ function fromRow(row: Row): StoredProjection<LangyConversationStateData> {
     AcceptedAt,
     LastEventId,
     ProjectionVersion,
+    Visibility,
     ...state
   } = row;
   return {
-    state: { ...state, LastEventOccurredAt: OccurredAt },
+    state: {
+      ...state,
+      // A row folded before the column carries none, and every such conversation is private.
+      Visibility: Visibility ?? LANGY_CONVERSATION_VISIBILITY.PRIVATE,
+      LastEventOccurredAt: OccurredAt,
+    },
     cursor: { acceptedAt: AcceptedAt, eventId: LastEventId },
     occurredAt: OccurredAt,
     createdAt: state.CreatedAt,

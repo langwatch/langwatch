@@ -77,7 +77,7 @@ This deletes every connection the command-line tool wrote, for every tool.
 
 ## What you get in LangWatch
 
-Open your personal page at `/me`, or open the project you pinned Claude Code to.
+Open your personal page at `/coding-agents`, or open the project you pinned Claude Code to.
 
 - **[Sessions](/coding-agents/sessions)**: one row per Claude Code session, with the context it carried, how often it compacted, how long it worked, and a terminal replay of the whole conversation.
 - **Traces**: one trace per turn, with the tool call tree, the latency of each step, and each subagent on its own branch.
@@ -135,9 +135,9 @@ A bare `claude-*` model name routes to your Anthropic credential. Write `provide
 
 <Accordion title="The trace has no tool call tree, no latencies and no subagents">
   `CLAUDE_CODE_ENHANCED_TELEMETRY_BETA` is missing. It is the flag that turns spans on, and
-  `OTEL_TRACES_EXPORTER` has no effect without it. Cost and tokens still arrive, so the session
-  appears, but LangWatch has no structure to attach them to and every subagent folds into the main
-  session.
+  `OTEL_TRACES_EXPORTER` has no effect without it. The session still appears, and the
+  tokens and cost of each model call still arrive as events, but the sessions list has no cost or
+  peak context for it and every subagent folds into the main session.
 </Accordion>
 
 <Accordion title="The trace has no prompt">

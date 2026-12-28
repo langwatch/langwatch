@@ -23,9 +23,12 @@ type StatusTone = (typeof STATUS)[keyof typeof STATUS];
 export function EvalCard({
   eval_,
   onSelectSpan,
+  footer,
 }: {
   eval_: EvalEntry;
   onSelectSpan?: (spanId: string) => void;
+  /** Drawn at the card's foot, below its details. */
+  footer?: ReactNode;
 }) {
   const tone = STATUS[eval_.status] ?? STATUS.warning;
   const view = evalCardView(eval_);
@@ -53,6 +56,7 @@ export function EvalCard({
       {view.hasFooterRow && (
         <EvalCardFooter eval_={eval_} onSelectSpan={onSelectSpan} view={view} tone={tone} />
       )}
+      {footer}
     </Box>
   );
 }
@@ -332,7 +336,7 @@ function IdLine({ name, id }: { name: string; id: string | undefined }) {
 }
 
 function InputsDetail({ inputs }: { inputs: ResolvedEvalInputs }) {
-  const { inputEntries, isLoading } = inputs;
+  const { inputEntries, preview, isLoading } = inputs;
   return (
     <DetailRow label="Inputs">
       {isLoading && (
@@ -340,6 +344,25 @@ function InputsDetail({ inputs }: { inputs: ResolvedEvalInputs }) {
           <Spinner size="xs" />
           <Text textStyle="2xs">Loading inputs…</Text>
         </HStack>
+      )}
+      {!isLoading && preview && (
+        <VStack align="stretch" gap={1}>
+          <Text textStyle="2xs" color="fg.muted" fontStyle="italic">
+            Inputs too large, preview only
+          </Text>
+          <Box
+            as="pre"
+            textStyle="2xs"
+            color="fg"
+            whiteSpace="pre-wrap"
+            wordBreak="break-word"
+            margin={0}
+            maxHeight="160px"
+            overflow="auto"
+          >
+            {preview.truncated ? `${preview.preview}…` : preview.preview}
+          </Box>
+        </VStack>
       )}
       {!isLoading && inputEntries.length > 0 && (
         <VStack align="stretch" gap={1}>
@@ -365,7 +388,7 @@ function InputsDetail({ inputs }: { inputs: ResolvedEvalInputs }) {
           ))}
         </VStack>
       )}
-      {!isLoading && inputEntries.length === 0 && (
+      {!isLoading && !preview && inputEntries.length === 0 && (
         <Text textStyle="2xs" color="fg.subtle" fontStyle="italic">
           No inputs recorded
         </Text>

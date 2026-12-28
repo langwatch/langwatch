@@ -11,14 +11,14 @@ Project secrets: storing, listing, updating and reading their values by id or na
 | Classification | core (`modules/catalogue.json`)                                                                   |
 | Subjects       | secret                                                                                            |
 | Halves         | [contract](contract) · [process](process/README.md) · [browser](browser)                          |
-| Api token      | `SecretApi` = `moduleApi<SecretApi>()("secret")`, `contract/src/secret.api.ts:42` (10 operations) |
+| Api token      | `SecretApi` = `moduleApi<SecretApi>()("secret")`, `contract/src/secret.api.ts:53` (12 operations) |
 | Installed by   | api, worker, tasks (process); ui (browser)                                                        |
 
 ## What secret owns
 
 | Kind            | Name                      | Declared at                                                      |
 | --------------- | ------------------------- | ---------------------------------------------------------------- |
-| Postgres table  | `ProjectSecret`           | `process/src/repositories/prisma/prisma.secret.repository.ts:40` |
+| Postgres table  | `ProjectSecret`           | `process/src/repositories/prisma/prisma.secret.repository.ts:51` |
 | Stores required | prisma, encryption, redis | `process/src/repositories/live/live.secret.repositories.ts:13`   |
 
 Anything else secret needs belongs to another module and is reached through its `*Api`.

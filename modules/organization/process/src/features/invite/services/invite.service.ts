@@ -7,6 +7,7 @@ import {
   type OrganizationPendingInviteApplied,
   OrganizationUserRole,
   InviteNotFoundError,
+  inboxOf,
 } from "@langwatch/organization-contract";
 
 import type { OrganizationInviteMail } from "../../../channels/organization-invite-mail.channel.ts";
@@ -66,7 +67,17 @@ export class InviteService {
     }
 
     const normalizedInviteEmail = normalizeIdentifierValue(inviteEmail);
-    const hit = matchable.find((candidate) => candidate.value === normalizedInviteEmail);
+    // Another spelling of the same inbox is the same person's (ADR-221): the code came by its mail.
+    const invitedInbox = inboxOf({ email: normalizedInviteEmail });
+    const sameInbox = (value: string) => {
+      const held = inboxOf({ email: value });
+      return (
+        held.kind === "inbox" && invitedInbox.kind === "inbox" && held.inbox === invitedInbox.inbox
+      );
+    };
+    const hit =
+      matchable.find((candidate) => candidate.value === normalizedInviteEmail) ??
+      matchable.find((candidate) => sameInbox(candidate.value));
 
     return {
       matches: hit !== undefined,
@@ -307,6 +318,6 @@ export class InviteService {
     if (!pending) return { applied: false };
 
     await this.applyInvite({ userId, invite: pending });
-    return { applied: true, inviteId: pending.id };
+    return { applied: true, inviteId: pending.id, role: pending.role };
   }
 }

@@ -5,6 +5,7 @@
  * @see modules/instant-eval/specs/instant-eval-billing.feature
  */
 import type { LangWatchQLJudgementCall } from "@langwatch/analytics-contract";
+import { InstantEvalGatewayBudgetExceededError } from "@langwatch/instant-eval-contract";
 import {
   INSTANT_EVAL_CLASSIFIER_LIMITS,
   type InstantEvalJudgement,
@@ -23,7 +24,9 @@ import type {
   InstantEvalClassifyRequest,
   InstantEvalJudgeChannel,
 } from "../../channels/instant-eval-judging.channel.ts";
+import { MemoryEvalResultsRepository } from "../../repositories/memory/memory.eval-results.repository.ts";
 import { MemoryInstantEvalBudgetReservationsRepository } from "../../repositories/memory/memory.instant-eval-budget-reservations.repository.ts";
+import { EvalResultsRecallService } from "../eval-results-recall.service.ts";
 import { InstantEvalFreeBudgetService } from "../instant-eval-free-budget.service.ts";
 import { InstantEvalJudgeRowsService } from "../instant-eval-judge-rows.service.ts";
 import {
@@ -31,6 +34,7 @@ import {
   InstantEvalJudgedSpendService,
 } from "../instant-eval-judged-spend.service.ts";
 import { InstantEvalQueryJudgingService } from "../instant-eval-query-judging.service.ts";
+import type { InstantEvalSearchRoutingService } from "../instant-eval-search-routing.service.ts";
 
 const AT = Temporal.Instant.from("2026-10-06T10:00:00Z");
 const NANO = 1_000_000_000;
@@ -110,6 +114,12 @@ function harness({
   concurrency,
   recordJudgeSpend,
   holdPricing = INSTANT_EVAL_PRICING,
+  results,
+  gatewayRefusal,
+  isSearchRouted = false,
+  bounds = { outcome: "unbounded" },
+  isOwnDecisionModel = false,
+  isFreePlan = true,
 }: {
   judge?: ScriptedJudge;
   spentNanoUsd?: number;
@@ -119,17 +129,28 @@ function harness({
   recordJudgeSpend?: (input: InstantEvalJudgeSpendRecord) => Promise<void>;
   /** What the judge says a query's hold is priced at: its dearest reachable rate. */
   holdPricing?: InstantEvalPricing;
+  /** Where kept results are recalled and written; absent, nothing is kept. */
+  results?: EvalResultsRecallService;
+  /** What a gateway budget set to block refuses with, once it is reached. */
+  gatewayRefusal?: Error;
+  /** Whether the project's search router flag is on. */
+  isSearchRouted?: boolean;
+  /** One request's worst case and the deployed rates; absent, the leaf does not route it. */
+  bounds?: Awaited<ReturnType<InstantEvalSearchRoutingService["getQueryBounds"]>>;
+  /** Whether the project judges on its own decision model rather than LangWatch's. */
+  isOwnDecisionModel?: boolean;
+  isFreePlan?: boolean;
 } = {}) {
   const events: string[] = [];
+  const gatewayAsked: { projectId: string; inFlightUsd?: number }[] = [];
   const priced: InstantEvalJudgeSpendRecord[] = [];
   const records: InstantEvalJudgedSpend[] = [];
   const reservations = MemoryInstantEvalBudgetReservationsRepository.create({ now: () => AT });
   const budget = InstantEvalFreeBudgetService.create({
     peers: {
       findOrganizationId: async () => "org-1",
-      listProjectIds: async () => ["project-1"],
-      isFreePlan: async () => true,
-      sumSpendNanoUsdByRequestType: async () => spentNanoUsd,
+      isFreePlan: async () => isFreePlan,
+      getSpendTotal: async () => ({ spendNanoUsd: spentNanoUsd }),
     },
     reservations,
     isBounded: true,
@@ -145,12 +166,16 @@ function harness({
             priced.push(input);
           }),
       },
+      runs: { recordSpendBesideBilled: async () => undefined },
+      pricing: INSTANT_EVAL_PRICING,
     },
   });
+  const routingAsked: { projectId: string; questions: readonly unknown[] }[] = [];
   const service = InstantEvalQueryJudgingService.create({
     rows: InstantEvalJudgeRowsService.create({
       judge,
       ...(concurrency === undefined ? {} : { concurrency }),
+      ...(results ? { results } : {}),
     }),
     budget: {
       reserve: async (input) => {
@@ -161,19 +186,38 @@ function harness({
         events.push(`release after ${priced.length} recorded`);
         await budget.release(input);
       },
+      forgetSpent: async (input) => {
+        events.push(`forget after ${priced.length} recorded`);
+        await budget.forgetSpent(input);
+      },
+    },
+    gatewayBudget: {
+      assertWithinGatewayBudget: async (input) => {
+        gatewayAsked.push(input);
+        if (gatewayRefusal) throw gatewayRefusal;
+      },
     },
     spend: {
       recordSpend: async (record) => {
         records.push(record);
         await spend.recordSpend(record);
       },
+      recordBeside: (input) => spend.recordBeside(input),
     },
     holdPricing: async () => holdPricing,
     queryTokenBudget,
+    searchRouting: {
+      isQueryRouted: async (input) => {
+        routingAsked.push(input);
+        return isSearchRouted;
+      },
+      getQueryBounds: async () => bounds,
+    },
+    ownModels: { isOwnDecisionModel: async () => isOwnDecisionModel },
     now: () => AT,
   });
 
-  return { service, judge, events, priced, records };
+  return { service, judge, events, priced, records, gatewayAsked, routingAsked };
 }
 
 async function refusalOf(run: () => Promise<unknown>): Promise<Record<string, unknown>> {
@@ -187,6 +231,33 @@ async function refusalOf(run: () => Promise<unknown>): Promise<Record<string, un
 }
 
 describe("InstantEvalQueryJudgingService.judgeQuery", () => {
+  describe("given a query asking one yes or no question", () => {
+    /** @scenario "Either flag routes a judged query; the routed flag alone routes yes or no only" */
+    it("asks the routing read about the questions the query asks", async () => {
+      const judge = new ScriptedJudge(async ({ request }) => ({
+        verdicts: request.questions.map((question) => ({
+          questionId: question.id,
+          probability: 0.9,
+        })),
+        inputTokens: TOKENS_PER_TEXT,
+        isTextTruncated: false,
+      }));
+      const { service, routingAsked } = harness({ judge });
+
+      await service.judgeQuery({
+        projectId: "project-1",
+        judgements: [booleanCall("probability")],
+        rows: [{ TraceId: "t1", annoyed: "one" }],
+      });
+
+      expect(routingAsked).toHaveLength(1);
+      expect(routingAsked[0]).toMatchObject({
+        projectId: "project-1",
+        questions: [{ kind: "boolean" }],
+      });
+    });
+  });
+
   describe("given each eval function over one row", () => {
     /** @scenario "Each eval function reports the answer its kind names" */
     it("fills each column with the part of the verdict its kind names", async () => {
@@ -277,6 +348,70 @@ describe("InstantEvalQueryJudgingService.judgeQuery", () => {
       expect(judge.requests).toHaveLength(1);
       expect(judge.requests[0]?.questions.map((question) => question.id)).toEqual(["a", "b", "c"]);
       expect(judged.rows).toEqual([{ a: 0.1, b: 0.2, c: 0.3 }]);
+    });
+  });
+
+  describe("given a send that was given up on before its usage came back", () => {
+    /** @scenario "A send given up on while judging a run or a query is billed beside it" */
+    it("bills it as a spend of its own, beside the query's", async () => {
+      const spent = { inputTokens: 40, outputTokens: 2, costNanoUsd: 900 };
+      const { service, priced } = harness({
+        judge: new ScriptedJudge(async ({ request }) => {
+          request.onLateSpend?.(spent);
+          return {
+            verdicts: request.questions.map(({ id }) => ({ questionId: id, probability: 0.9 })),
+            inputTokens: TOKENS_PER_TEXT,
+            isTextTruncated: false,
+          };
+        }),
+      });
+
+      await service.judgeQuery({
+        projectId: "project-1",
+        judgements: [booleanCall("annoyed")],
+        rows: [{ annoyed: "one" }],
+      });
+
+      expect(priced).toHaveLength(2);
+      expect(priced).toContainEqual(expect.objectContaining({ ...spent, routedInputTokens: 40 }));
+      expect(new Set(priced.map((record) => record.requestId)).size).toBe(2);
+    });
+  });
+
+  describe("given a routed query whose every text failed", () => {
+    const failing = (costNanoUsd: number) =>
+      harness({
+        judge: new ScriptedJudge(async () => {
+          throw new InstantEvalJudgeStoppedError({
+            inputTokens: 40,
+            costNanoUsd,
+            cause: new Error("the provider went away"),
+          });
+        }),
+      });
+    const query = {
+      projectId: "project-1",
+      judgements: [booleanCall("annoyed")],
+      rows: [{ annoyed: "one" }],
+    };
+
+    /** @scenario "A judged query that fails after paid sends is charged for them" */
+    it("records what its paid sends cost as the query's spend", async () => {
+      const { service, records } = failing(900);
+
+      await expect(service.judgeQuery(query)).rejects.toThrow(/stopped by its caller/);
+
+      expect(records).toHaveLength(1);
+      expect(records[0]).toMatchObject({ costNanoUsd: 900 });
+    });
+
+    /** @scenario "A judged query that fails after paid sends is charged for them" */
+    it("records none when nothing was paid", async () => {
+      const { service, records } = failing(0);
+
+      await expect(service.judgeQuery(query)).rejects.toThrow(/stopped by its caller/);
+
+      expect(records).toEqual([]);
     });
   });
 
@@ -437,6 +572,34 @@ describe("InstantEvalQueryJudgingService.judgeQuery", () => {
       expect(records.map((record) => record.inputTokens)).toEqual([TOKENS_PER_TEXT + 40]);
       expect(records[0]).toMatchObject({ routedInputTokens: 40, costNanoUsd: 0 });
     });
+
+    /** @scenario "A run's or a query's spend record keeps the output tokens its judgements reported" */
+    it("records the stopped call's paid output tokens beside the answered rows' ones", async () => {
+      const controller = new AbortController();
+      const judge = new ScriptedJudge(async ({ request, index }) => {
+        if (index === 0) {
+          const answered = await answerEvery({ probability: 0.7 })({ request, index });
+          return { ...answered, outputTokens: 3 };
+        }
+        controller.abort();
+        throw new InstantEvalJudgeStoppedError({
+          inputTokens: 40,
+          outputTokens: 9,
+          costNanoUsd: 0,
+          cause: controller.signal.reason,
+        });
+      });
+      const { service, records } = harness({ judge, concurrency: 1 });
+
+      await service.judgeQuery({
+        projectId: "project-1",
+        judgements: [booleanCall("annoyed")],
+        rows: [{ annoyed: "one" }, { annoyed: "two" }],
+        signal: controller.signal,
+      });
+
+      expect(records[0]).toMatchObject({ inputTokens: TOKENS_PER_TEXT + 40, outputTokens: 12 });
+    });
   });
 
   describe("given routed and unrouted judgements in one batch", () => {
@@ -534,6 +697,7 @@ describe("InstantEvalQueryJudgingService.judgeQuery", () => {
           projectId: "project-1",
           inputTokens: 3 * TOKENS_PER_TEXT,
           requests: 3,
+          holdId: expect.stringMatching(/^query:/),
           occurredAt: AT,
         },
       ]);
@@ -566,10 +730,38 @@ describe("InstantEvalQueryJudgingService.judgeQuery", () => {
     });
   });
 
+  describe("given a project whose gateway budget set to block is reached", () => {
+    /** @scenario "A judged query is refused once a blocking budget is reached" */
+    it("refuses with instant_eval_gateway_budget_exceeded before anything is held or judged", async () => {
+      const { service, judge, events, gatewayAsked } = harness({
+        gatewayRefusal: new InstantEvalGatewayBudgetExceededError({
+          budgetId: "budget-1",
+          scope: "organization",
+          window: "month",
+          limitUsd: 100,
+          spentUsd: 100,
+        }),
+      });
+
+      const refusal = await refusalOf(() =>
+        service.judgeQuery({
+          projectId: "project-1",
+          judgements: [booleanCall("annoyed")],
+          rows: [{ annoyed: "one" }],
+        }),
+      );
+
+      expect(refusal.code).toBe("instant_eval_gateway_budget_exceeded");
+      expect(gatewayAsked).toEqual([{ projectId: "project-1" }]);
+      expect(events).toEqual([]);
+      expect(judge.requests).toHaveLength(0);
+    });
+  });
+
   describe("given a free organization under its budget", () => {
     /** @scenario "A judged query holds its ceiling while it judges" */
-    it("holds the whole query token budget's price first and releases it once recorded", async () => {
-      const { service, events } = harness({ queryTokenBudget: 1_000 });
+    it("holds the whole query token budget's price first and hands it to the spend row", async () => {
+      const { service, events, records } = harness({ queryTokenBudget: 1_000 });
 
       await service.judgeQuery({
         projectId: "project-1",
@@ -578,7 +770,10 @@ describe("InstantEvalQueryJudgingService.judgeQuery", () => {
       });
 
       const ceiling = instantEvalPriceUsd({ costUsd: instantEvalCostUsd({ inputTokens: 1_000 }) });
-      expect(events).toEqual([`reserve ${ceiling} with 0 judged`, "release after 1 recorded"]);
+      // The judge's spend row releases the hold the record names, once it counts the spend; the
+      // cached spend is forgotten at once, so the next estimate reads the ledger again.
+      expect(events).toEqual([`reserve ${ceiling} with 0 judged`, "forget after 1 recorded"]);
+      expect(records[0]?.holdId).toMatch(/^query:/);
     });
 
     /** @scenario "A judged query is held at the dearest rate a route can reach" */
@@ -617,6 +812,154 @@ describe("InstantEvalQueryJudgingService.judgeQuery", () => {
     });
   });
 
+  describe("given the search router flag", () => {
+    const query = {
+      projectId: "project-1",
+      judgements: [booleanCall("annoyed")],
+      rows: [{ annoyed: "one" }, { annoyed: "two" }],
+    };
+
+    /** @scenario "With the search router flag off a judged query sends no route" */
+    it("sends no route and no ceiling while the flag is off, and holds at the hold rate", async () => {
+      const { service, judge, events } = harness({ queryTokenBudget: 1_000 });
+
+      await service.judgeQuery(query);
+
+      expect(judge.requests).toHaveLength(2);
+      for (const request of judge.requests) {
+        expect(request).not.toHaveProperty("route");
+        expect(request).not.toHaveProperty("costCeiling");
+      }
+      const hold = instantEvalPriceUsd({ costUsd: instantEvalCostUsd({ inputTokens: 1_000 }) });
+      expect(events[0]).toBe(`reserve ${hold} with 0 judged`);
+    });
+
+    /** @scenario "With the search router flag on a judged query is routed under its cost ceiling" */
+    it("sends the search route and one shared ceiling, held at the ceiling times the markup", async () => {
+      const judge = new ScriptedJudge(async ({ request }) => ({
+        verdicts: request.questions.map((question) => ({
+          questionId: question.id,
+          probability: 1,
+        })),
+        inputTokens: TOKENS_PER_TEXT,
+        costNanoUsd: 7_000,
+        isTextTruncated: false,
+      }));
+      const { service, events, records } = harness({ judge, isSearchRouted: true });
+
+      await service.judgeQuery(query);
+
+      expect(judge.requests.map((request) => request.route)).toEqual([
+        { job: "search" },
+        { job: "search" },
+      ]);
+      const [first, second] = judge.requests;
+      expect(first?.costCeiling).toBeDefined();
+      expect(second?.costCeiling).toBe(first?.costCeiling);
+      // 4,000,000 budget tokens at 0.15 per million is a 0.60 USD ceiling, 0.78 at the markup.
+      expect(events[0]).toBe("reserve 0.78 with 0 judged");
+      // One record, priced from the summed routed cost.
+      expect(records).toHaveLength(1);
+      expect(records[0]).toMatchObject({
+        inputTokens: 2 * TOKENS_PER_TEXT,
+        costNanoUsd: 14_000,
+        routedInputTokens: 2 * TOKENS_PER_TEXT,
+      });
+    });
+
+    /** @scenario "A project on its own decision model is not held at the routed ceiling" */
+    it("sends no route for a project on its own decision model, so a free organization under 0.78 USD left still runs", async () => {
+      // 0.50 USD of the 1 USD free budget is left: the 0.2184 hold fits, the 0.78 ceiling does not.
+      const { service, judge, events } = harness({
+        isSearchRouted: true,
+        isOwnDecisionModel: true,
+        spentNanoUsd: 0.5 * NANO,
+      });
+
+      const judged = await service.judgeQuery(query);
+
+      expect(judged.rows).toEqual([{ annoyed: 0.9 }, { annoyed: 0.9 }]);
+      for (const request of judge.requests) {
+        expect(request).not.toHaveProperty("route");
+        expect(request).not.toHaveProperty("costCeiling");
+      }
+      const hold = instantEvalPriceUsd({ costUsd: instantEvalCostUsd({ inputTokens: 4_000_000 }) });
+      expect(events[0]).toBe(`reserve ${hold} with 0 judged`);
+    });
+
+    /** @scenario "With the search router flag on a judged query is routed under its cost ceiling" */
+    it("stops sending once the query's ceiling holds no more, so it never spends past it", async () => {
+      // Each send holds and bills 0.40 USD: the second does not fit a 0.60 USD ceiling.
+      const sendNanoUsd = 400_000_000;
+      const judge = new ScriptedJudge(async ({ request }) => {
+        const ceiling = request.costCeiling;
+        if (!ceiling || !(await ceiling.hold(sendNanoUsd))) {
+          return {
+            verdicts: [],
+            skippedReason: "query_cost_ceiling",
+            inputTokens: 0,
+            isTextTruncated: false,
+          };
+        }
+        ceiling.settle({ heldNanoUsd: sendNanoUsd, costNanoUsd: sendNanoUsd });
+        return {
+          verdicts: request.questions.map((question) => ({
+            questionId: question.id,
+            probability: 1,
+          })),
+          inputTokens: TOKENS_PER_TEXT,
+          costNanoUsd: sendNanoUsd,
+          isTextTruncated: false,
+        };
+      });
+      const { service, records } = harness({ judge, isSearchRouted: true, concurrency: 1 });
+
+      const judged = await service.judgeQuery(query);
+
+      expect(judged.rows).toEqual([{ annoyed: 1 }, { annoyed: null }]);
+      expect(judged.skipped).toEqual({ query_cost_ceiling: 1 });
+      expect(records[0]).toMatchObject({ costNanoUsd: sendNanoUsd });
+    });
+
+    /** @scenario "A send that fits only once sends in flight settle waits for them" */
+    it("skips no row of many long rows judged at once while their real cost stays under the ceiling", async () => {
+      // A long row on the search route holds about 0.0076 USD and bills about 0.0024 USD: 128 holds
+      // at once pass the 0.60 USD ceiling, while the 200 rows' real cost (0.48 USD) does not.
+      const worstNanoUsd = 7_600_000;
+      const billedNanoUsd = 2_400_000;
+      const judge = new ScriptedJudge(async ({ request }) => {
+        const ceiling = request.costCeiling;
+        if (!ceiling || !(await ceiling.hold(worstNanoUsd))) {
+          return {
+            verdicts: [],
+            skippedReason: "query_cost_ceiling",
+            inputTokens: 0,
+            isTextTruncated: false,
+          };
+        }
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        ceiling.settle({ heldNanoUsd: worstNanoUsd, costNanoUsd: billedNanoUsd });
+        return {
+          verdicts: request.questions.map((question) => ({
+            questionId: question.id,
+            probability: 1,
+          })),
+          inputTokens: TOKENS_PER_TEXT,
+          costNanoUsd: billedNanoUsd,
+          isTextTruncated: false,
+        };
+      });
+      const { service } = harness({ judge, isSearchRouted: true, concurrency: 128 });
+      const rows = Array.from({ length: 200 }, (_, at) => ({ annoyed: `row ${at}` }));
+
+      const judged = await service.judgeQuery({ ...query, rows });
+
+      expect(judge.requests).toHaveLength(200);
+      expect(judged.skipped ?? {}).toEqual({});
+      expect(judged.rows.every((row) => row.annoyed === 1)).toBe(true);
+    });
+  });
+
   describe("given a statement that asks nothing", () => {
     it("holds nothing and judges nothing", async () => {
       const { service, events, judge } = harness();
@@ -631,5 +974,158 @@ describe("InstantEvalQueryJudgingService.judgeQuery", () => {
       expect(events).toEqual([]);
       expect(judge.requests).toHaveLength(0);
     });
+  });
+  describe("given a query whose eval() reads a trace's text, with results kept", () => {
+    const traceCall = booleanCall("annoyed", {
+      judgedText: { function: "llm_readable_trace", keyKind: "trace" },
+    });
+    const traceRows = [
+      { TraceId: "trace-1", OccurredAt: "2026-10-06 09:00:00.000", annoyed: "hello" },
+    ];
+    const keptResults = () => {
+      const kept = MemoryEvalResultsRepository.create();
+      const results = EvalResultsRecallService.create({
+        results: kept,
+        peers: {
+          isReleased: async () => true,
+          judgeModelOf: async () => "langwatch/instant-evals",
+          retentionDaysOf: async () => 30,
+        },
+        now: () => AT.epochMilliseconds,
+      });
+      return { kept, results };
+    };
+
+    /** @scenario "A quick eval() ask's results name the query" */
+    it("names an ask by the query's own id", async () => {
+      const { kept, results } = keptResults();
+      const { service } = harness({ results });
+
+      await service.judgeQuery({
+        projectId: "project-1",
+        judgements: [traceCall],
+        rows: traceRows,
+      });
+
+      const [row] = kept.findAll();
+      expect(row?.Source).toBe("ask");
+      expect(row?.SourceId).toMatch(/^query:/);
+    });
+
+    /** @scenario "A dashboard widget's results name the widget" */
+    it("names a widget's query by the widget", async () => {
+      const { kept, results } = keptResults();
+      const { service } = harness({ results });
+
+      await service.judgeQuery({
+        projectId: "project-1",
+        judgements: [traceCall],
+        rows: traceRows,
+        source: { kind: "dashboard", id: "widget-1" },
+      });
+
+      expect(kept.findAll().map((row) => [row.Source, row.SourceId])).toEqual([
+        ["dashboard", "widget-1"],
+      ]);
+    });
+
+    it("records no spend for a query every cell of which was recalled", async () => {
+      const { results } = keptResults();
+      const first = harness({ results });
+      await first.service.judgeQuery({
+        projectId: "project-1",
+        judgements: [traceCall],
+        rows: traceRows,
+      });
+      const again = harness({ results });
+
+      const judged = await again.service.judgeQuery({
+        projectId: "project-1",
+        judgements: [traceCall],
+        rows: traceRows,
+      });
+
+      expect(judged.rows[0]?.annoyed).toBe(0.9);
+      expect(again.judge.requests).toHaveLength(0);
+      expect(again.records).toEqual([]);
+    });
+  });
+});
+
+describe("given a routed query whose rows and prices size its ceiling", () => {
+  const query = {
+    projectId: "project-1",
+    judgements: [booleanCall("annoyed")],
+    rows: [{ annoyed: "one" }, { annoyed: "two" }],
+  };
+
+  /** @scenario "A routed query's ceiling comes from its rows and the deployed prices" */
+  it.each([
+    // Two sends at once, far under the 0.60 USD of the whole token budget.
+    { name: "a small query", rowCount: 2, ceilingUsd: 2 * 0.0077 },
+    // Room for 78 sends at once, not for all 200.
+    { name: "many rows", rowCount: 200, ceilingUsd: 0.6 },
+  ])("sizes $name to its sends, and holds it at that", async ({ rowCount, ceilingUsd }) => {
+    const { service, events } = harness({
+      isSearchRouted: true,
+      bounds: {
+        outcome: "bounded",
+        oneRequestNanoUsd: 7_700_000,
+        rates: { usdPerMillionTokens: 0.15, usdPerMillionQuestions: 300 },
+      },
+    });
+    const rows = Array.from({ length: rowCount }, (_, at) => ({ annoyed: `row ${at}` }));
+
+    await service.judgeQuery({ ...query, rows });
+
+    const held = Number(events[0]?.split(" ")[1]);
+    expect(held).toBeCloseTo(ceilingUsd * INSTANT_EVAL_PRICING.markup, 9);
+  });
+
+  /** @scenario "A routed query's ceiling comes from its rows and the deployed prices" */
+  it("sizes a query by what an LLM asked first reads of its texts", async () => {
+    const { service, events } = harness({
+      isSearchRouted: true,
+      bounds: {
+        outcome: "bounded",
+        oneRequestNanoUsd: 0,
+        rates: { usdPerMillionTokens: 0.15, usdPerMillionQuestions: 0 },
+        judgedTokens: 5_000_000,
+      },
+    });
+
+    await service.judgeQuery(query);
+
+    const held = Number(events[0]?.split(" ")[1]);
+    expect(held).toBeCloseTo(0.75 * INSTANT_EVAL_PRICING.markup, 9);
+  });
+
+  /** @scenario "A routed query's ceiling comes from its rows and the deployed prices" */
+  it("goes past the flat ceiling where the prices say its rows cost more, so none is skipped", async () => {
+    // Half a dollar a question: two rows cost 1 USD, which 0.60 USD would stop at the second.
+    const sendNanoUsd = 0.5 * NANO;
+    const judge = new ScriptedJudge(async ({ request }) => {
+      const isHeld = await request.costCeiling?.hold(sendNanoUsd);
+      request.costCeiling?.settle({ heldNanoUsd: sendNanoUsd, costNanoUsd: sendNanoUsd });
+      return {
+        ...(await answerEvery({ probability: 1 })({ request, index: 0 })),
+        costNanoUsd: sendNanoUsd,
+        ...(isHeld ? {} : { skippedReason: "query_cost_ceiling" as const }),
+      };
+    });
+    const { service } = harness({
+      judge,
+      isSearchRouted: true,
+      isFreePlan: false,
+      bounds: {
+        outcome: "bounded",
+        oneRequestNanoUsd: sendNanoUsd,
+        rates: { usdPerMillionTokens: 0.15, usdPerMillionQuestions: 500_000 },
+      },
+    });
+
+    const judged = await service.judgeQuery(query);
+
+    expect(judged.skipped).toEqual({});
   });
 });

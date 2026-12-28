@@ -48,13 +48,13 @@ Users, teams, projects, configurations, prompt versions. Managed via Prisma; mig
 <Card title="Data Plane" icon="chart-bar">
 **ClickHouse**
 
-All traces, spans, evaluations, experiments, analytics. Hot storage on SSD, cold storage on S3. Auto-tuned via the clickhouse-serverless subchart.
+All traces, spans, evaluations, experiments, analytics. Stored on local SSD by default. Auto-tuned via the clickhouse-serverless subchart.
 
 </Card>
 <Card title="Queue & Storage" icon="layer-group">
 **Redis**: BullMQ job queue, caching, sessions.
 
-**S3**: ClickHouse cold storage, backups, datasets.
+**S3**: ClickHouse backups, datasets.
 
 </Card>
 </CardGroup>
@@ -139,7 +139,7 @@ The `clickhouse-serverless` subchart auto-tunes internal parameters from two inp
 
 The `langwatch/clickhouse-serverless` Docker image is a performance-tweaked ClickHouse build optimized for LangWatch's traffic patterns, high-throughput event ingestion with concurrent analytical queries.
 
-**Tiered storage**: hot data on local SSD, cold data on S3 after a configurable TTL (default 49 days). Native `BACKUP`/`RESTORE` to S3.
+**Storage**: all data on local SSD by default, with native `BACKUP`/`RESTORE` to S3. Moving older data to S3 is [optional and off by default](/self-hosting/configuration/storage-sizing#clickhouse-cold-storage-s3-optional).
 
 ### Redis
 
@@ -149,8 +149,8 @@ The `langwatch/clickhouse-serverless` Docker image is a performance-tweaked Clic
 
 ### S3, Object Storage
 
-- ClickHouse cold storage (tiered after TTL)
 - ClickHouse backups (full + incremental)
+- ClickHouse cold storage (optional, off by default)
 - Dataset storage (optional)
 - **Stored objects**: externalized byte content (audio/image/video/document) content-addressed under `{projectId}/{sha256}` and served back via `GET /api/v1/files/:id`.
 
@@ -253,7 +253,7 @@ Periodic work (topic clustering, alert triggers, webhook delivery log pruning) i
 
 ## Network Topology
 
-The App is exposed externally. The AI Gateway is exposed only when you set `ingress.gateway.host`, which renders a second Ingress for `/v1` and `/health` with the app Ingress class. See [Routing](/self-hosting/deployment/routing). Everything else is cluster-internal:
+The App is exposed externally. The AI Gateway is exposed only when you set `ingress.gateway.host`, which needs `ingress.enabled` and `gateway.chartManaged`. The chart-managed gateway Ingress is a second Ingress for `/v1`, `/a2a` and `/health` with the app Ingress class. See [Routing](/self-hosting/deployment/routing). Everything else is cluster-internal:
 
 | Component | Service Type | External |
 |-----------|-------------|----------|

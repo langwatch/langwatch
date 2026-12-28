@@ -4,6 +4,7 @@ import type { PresenceApi } from "@langwatch/presence-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
+import type { UserApi } from "@langwatch/user-contract";
 import { describe, expect, it, vi } from "vitest";
 
 import { MemoryLangyRepositories } from "../../../../repositories/memory/memory.langy.repositories.ts";
@@ -48,6 +49,7 @@ function panel(
     rateLimits: { check: async () => ({ allowed: true }) },
     presence: createApiFixture<PresenceApi>(),
     uiActions: LangyUiActionPageService.create({ uiActions: repositories.uiActions }),
+    users: createApiFixture<Pick<UserApi, "getProfiles">>(),
     ...overrides,
   });
 }
@@ -89,7 +91,7 @@ describe("LangyPanelConversationService", () => {
   });
 
   /** @scenario "The conversation list reaches the browser as epoch-millisecond rows" */
-  it("answers the list as epoch-millisecond rows", async () => {
+  it("answers the list as epoch-millisecond rows that say whether each is team or private", async () => {
     const service = panel({
       langy: createApiFixture<LangyPanelConversationMembers["langy"]>({
         getPage: async () => ({
@@ -102,6 +104,8 @@ describe("LangyPanelConversationService", () => {
               messageCount: 2,
               lastActivityAt: Temporal.Instant.fromEpochMilliseconds(1_700_000_000_000),
               origin: "interactive",
+              visibility: "private",
+              access: "open",
             },
           ],
           nextCursor: null,
@@ -118,6 +122,8 @@ describe("LangyPanelConversationService", () => {
         isShared: false,
         isOwn: true,
         origin: "interactive",
+        visibility: "private",
+        access: "open",
         messageCount: 2,
         lastActivityAtMs: 1_700_000_000_000,
       },
@@ -128,7 +134,7 @@ describe("LangyPanelConversationService", () => {
   it("answers an unprojected conversation's detail as empty", async () => {
     const service = panel({
       langy: createApiFixture<LangyPanelConversationMembers["langy"]>({
-        findByIdVisible: async () => null,
+        findShownById: async () => null,
       }),
     });
 

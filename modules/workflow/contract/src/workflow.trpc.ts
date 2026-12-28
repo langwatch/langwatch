@@ -3,10 +3,20 @@
  * cache keys, so they are the wire names the Optimization Studio has always
  * called.
  */
-import { agentApiCopyRequestSchema, agentCopyCreatedSchema } from "@langwatch/agent-contract";
+import {
+  AGENT_ARCHIVED_EVENT_TYPE,
+  AGENT_CHANGED_EVENT_TYPE,
+  agentApiCopyRequestSchema,
+  agentCopyCreatedSchema,
+} from "@langwatch/agent-contract";
 import { defineTrpcContract } from "@langwatch/module";
 import { z } from "zod";
 
+import {
+  WORKFLOW_ARCHIVED_EVENT_TYPE,
+  WORKFLOW_CHANGED_EVENT_TYPE,
+  WORKFLOW_CREATED_EVENT_TYPE,
+} from "./studio-events.ts";
 import {
   workflowApiArchiveInputSchema,
   workflowApiAutosaveInputSchema,
@@ -64,6 +74,19 @@ export const workflowTrpc = defineTrpcContract("workflow")
   .query("getAll")
   .withInput(workflowApiProjectInputSchema)
   .withOutput(workflowListRowSchema.array())
+
+  /** Whether the project holds a workflow that is not only an agent's or an evaluator's graph. */
+  .query("hasStandalone", {
+    invalidatedBy: [
+      { event: WORKFLOW_CREATED_EVENT_TYPE, scope: "projectId" },
+      { event: WORKFLOW_ARCHIVED_EVENT_TYPE, scope: "projectId" },
+      { event: WORKFLOW_CHANGED_EVENT_TYPE, scope: "projectId" },
+      { event: AGENT_CHANGED_EVENT_TYPE, scope: "projectId" },
+      { event: AGENT_ARCHIVED_EVENT_TYPE, scope: "projectId" },
+    ],
+  })
+  .withInput(workflowApiProjectInputSchema)
+  .withOutput(z.boolean())
 
   .query("getCopies")
   .withInput(workflowApiWorkflowInputSchema)

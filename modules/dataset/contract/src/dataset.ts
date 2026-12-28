@@ -38,6 +38,36 @@ export const datasetColumnsSchema: DatasetColumnsSchema = datasetColumnsSchemaDe
 export type DatasetColumn = z.infer<typeof datasetColumnSchema>;
 export type DatasetColumns = z.infer<typeof datasetColumnsSchema>;
 
+/**
+ * A columns-drawer column with the caller's own id for it. The drawer hands the id back on
+ * the column edited from it (renamed or retyped), and none on a new column.
+ */
+const drawerDatasetColumnSchemaDefinition = z.object({
+  ...datasetColumnSchemaDefinition.shape,
+  id: z.string().optional(),
+});
+export interface DrawerDatasetColumnSchema extends Named<
+  typeof drawerDatasetColumnSchemaDefinition
+> {}
+export const drawerDatasetColumnSchema: DrawerDatasetColumnSchema =
+  drawerDatasetColumnSchemaDefinition;
+export type DrawerDatasetColumn = z.infer<typeof drawerDatasetColumnSchema>;
+
+/**
+ * Which old column each renamed column came from. Sent, values move by these
+ * renames and unchanged names only, never by position; omitted, leftover
+ * columns pair by position as before.
+ */
+const datasetColumnRenamesSchemaDefinition = z.array(
+  z.object({ from: z.string().min(1), to: z.string().min(1) }).strict(),
+);
+export interface DatasetColumnRenamesSchema extends Named<
+  typeof datasetColumnRenamesSchemaDefinition
+> {}
+export const datasetColumnRenamesSchema: DatasetColumnRenamesSchema =
+  datasetColumnRenamesSchemaDefinition;
+export type DatasetColumnRenames = z.infer<typeof datasetColumnRenamesSchema>;
+
 export const datasetJsonSchema: z.ZodType<
   string | number | boolean | null | { [key: string]: unknown } | unknown[]
 > = z.lazy(() =>
@@ -363,6 +393,7 @@ const upsertDatasetInputSchemaDefinition = z
     columnTypes: datasetColumnsSchema,
     datasetId: z.string().min(1).optional(),
     datasetRecords: z.array(datasetRecordInputSchema).optional(),
+    columnRenames: datasetColumnRenamesSchema.optional(),
   })
   .strict();
 export interface UpsertDatasetInputSchema extends Named<
@@ -451,10 +482,39 @@ export interface DatasetRecordLookupInputSchema extends Named<
 export const datasetRecordLookupInputSchema: DatasetRecordLookupInputSchema =
   datasetRecordLookupInputSchemaDefinition;
 
+/** The longest value a column filter may carry. */
+export const DATASET_COLUMN_FILTER_VALUE_MAX = 1000;
+/** One page read takes at most this many column filters. */
+export const DATASET_COLUMN_FILTERS_MAX = 50;
+
+const datasetColumnFilterSchemaDefinition = z.object({
+  column: z.string().min(1),
+  operator: z.enum(["contains", "is"]),
+  value: z.string().max(DATASET_COLUMN_FILTER_VALUE_MAX),
+});
+export interface DatasetColumnFilterSchema extends Named<
+  typeof datasetColumnFilterSchemaDefinition
+> {}
+/** One condition on one column's cell text: `contains` ignores case, `is` is exact. */
+export const datasetColumnFilterSchema: DatasetColumnFilterSchema =
+  datasetColumnFilterSchemaDefinition;
+export type DatasetColumnFilter = z.infer<typeof datasetColumnFilterSchema>;
+
+const datasetRowSortSchemaDefinition = z.object({
+  column: z.string().min(1),
+  direction: z.enum(["asc", "desc"]),
+});
+export interface DatasetRowSortSchema extends Named<typeof datasetRowSortSchemaDefinition> {}
+/** The order a page read lists rows in: one column's cell text, numbers compared as numbers. */
+export const datasetRowSortSchema: DatasetRowSortSchema = datasetRowSortSchemaDefinition;
+export type DatasetRowSort = z.infer<typeof datasetRowSortSchema>;
+
 const datasetPageInputSchemaDefinition = datasetRecordLookupInputSchema.safeExtend({
   page: z.number().int().positive().default(1),
   limit: z.number().int().positive().max(DATASET_PAGE_LIMIT_MAX).default(50),
   search: z.string().optional(),
+  columnFilters: z.array(datasetColumnFilterSchema).max(DATASET_COLUMN_FILTERS_MAX).optional(),
+  sort: datasetRowSortSchema.optional(),
 });
 export interface DatasetPageInputSchema extends Named<typeof datasetPageInputSchemaDefinition> {}
 export const datasetPageInputSchema: DatasetPageInputSchema = datasetPageInputSchemaDefinition;
@@ -462,6 +522,8 @@ export type DatasetPageInput = z.input<typeof datasetPageInputSchema>;
 
 const createDatasetRecordsInputSchemaDefinition = datasetRecordLookupInputSchema.safeExtend({
   entries: z.array(datasetRecordInputSchema),
+  /** A redelivered write: an entry whose id this dataset already holds is kept as stored. */
+  skipExistingIds: z.boolean().optional(),
 });
 export interface CreateDatasetRecordsInputSchema extends Named<
   typeof createDatasetRecordsInputSchemaDefinition
@@ -473,6 +535,11 @@ export type CreateDatasetRecordsInput = z.infer<typeof createDatasetRecordsInput
 const updateDatasetRecordInputSchemaDefinition = datasetRecordLookupInputSchema.safeExtend({
   recordId: z.string().min(1),
   updatedRecord: z.record(z.string(), z.unknown()),
+  /**
+   * The dataset's column names in order, as the caller last read them. Sent, a write is refused
+   * with `dataset_stale_columns` when one is gone or they no longer stand in that order.
+   */
+  columns: z.array(z.string()).optional(),
 });
 export interface UpdateDatasetRecordInputSchema extends Named<
   typeof updateDatasetRecordInputSchemaDefinition

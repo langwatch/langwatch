@@ -47,6 +47,34 @@ describe("EvaluatorTypePicker", () => {
     });
   });
 
+  describe("given an organization with no payer for PII checks", () => {
+    /** @scenario "A disabled PII evaluator card links to where it is turned on" */
+    it("says why on the card, links to Data privacy, and cannot be picked", async () => {
+      const onSelect = vi.fn();
+      const unavailable = {
+        reason: "PII checks are a paid feature on this plan.",
+        howToEnable: "An organization admin can accept the price in Settings, Data privacy.",
+        link: { label: "Open Data privacy", href: "/settings/data-privacy" },
+      };
+      renderWithDesignSystem(
+        <EvaluatorTypePicker
+          category="safety"
+          availability={{ "presidio/pii_detection": { unavailable } }}
+          onSelect={onSelect}
+        />,
+      );
+
+      const card = await screen.findByTestId("evaluator-type-presidio-pii_detection");
+      expect(card).toHaveTextContent(unavailable.reason);
+      expect(screen.getByRole("link", { name: "Open Data privacy" })).toHaveAttribute(
+        "href",
+        "/settings/data-privacy",
+      );
+      await userEvent.setup().click(card);
+      expect(onSelect).not.toHaveBeenCalled();
+    });
+  });
+
   describe("given the project has no azure_safety provider configured", () => {
     const missingEnvVars = ["AZURE_CONTENT_SAFETY_ENDPOINT", "AZURE_CONTENT_SAFETY_KEY"];
     const availability = {
@@ -114,6 +142,44 @@ describe("EvaluatorTypePicker", () => {
         expect(onConfigureAzureSafety).toHaveBeenCalled();
         expect(onSelect).not.toHaveBeenCalled();
       });
+    });
+  });
+
+  describe("given an organization without a paid plan", () => {
+    const availability = {
+      "presidio/pii_detection": {
+        unavailable: {
+          reason: "PII detection needs a paid plan.",
+          howToEnable: "Upgrade your plan to use it.",
+          upgrade: true,
+        },
+      },
+    };
+
+    /** @scenario "The evaluator drawer tells a free organization that PII detection needs a paid plan" */
+    it("disables PII detection, says it needs a paid plan and links to the plans", async () => {
+      const onUpgradePlan = vi.fn();
+      const onSelect = vi.fn();
+      const user = userEvent.setup();
+      renderWithDesignSystem(
+        <EvaluatorTypePicker
+          category="safety"
+          availability={availability}
+          onSelect={onSelect}
+          onUpgradePlan={onUpgradePlan}
+        />,
+      );
+
+      const card = await screen.findByTestId("evaluator-type-presidio-pii_detection");
+      expect(card).toHaveAttribute("data-disabled", "true");
+      expect(
+        screen.getByTestId("evaluator-type-presidio-pii_detection-unavailable"),
+      ).toHaveTextContent("needs a paid plan");
+
+      await user.click(screen.getByTestId("evaluator-type-presidio-pii_detection-cta"));
+
+      expect(onUpgradePlan).toHaveBeenCalled();
+      expect(onSelect).not.toHaveBeenCalled();
     });
   });
 

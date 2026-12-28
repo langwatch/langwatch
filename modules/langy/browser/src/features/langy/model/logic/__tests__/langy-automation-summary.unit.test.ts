@@ -12,6 +12,7 @@ import {
   describeCron,
   type LangyAutomationRecord,
   mergeAutomation,
+  nextFiringLine,
   readAutomations,
 } from "../langy-automation-summary.ts";
 import {
@@ -144,5 +145,21 @@ describe("Slack connection refusal", () => {
         channel: "#support-alerts",
       }),
     ).toBe('Use the Slack connection "Support Slack" (id slack_1) and post in #support-alerts.');
+  });
+});
+
+describe("nextFiringLine", () => {
+  it("says what the privacy settings hide from a paused automation", () => {
+    const paused = { kind: "paused", subject: "automation", pausedAt: null } as const;
+    expect(nextFiringLine({ ...paused, pausedReason: "query_refused:output" })).toBe(
+      "Paused: your privacy settings hide trace output",
+    );
+    expect(nextFiringLine({ ...paused, pausedReason: "runaway_volume" })).toBe(
+      "Paused by LangWatch for runaway volume",
+    );
+  });
+
+  it("says a batch alert is checked when a batch settles, never on a timer", () => {
+    expect(nextFiringLine({ kind: "batch" })).toBe("Checks each time a batch settles");
   });
 });

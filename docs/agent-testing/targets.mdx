@@ -14,6 +14,7 @@ Every turn of a scenario goes to the target, which answers as the agent under te
 | **HTTP Agent**     | **Agents**, **New Agent**, **HTTP Agent**     | An HTTP request built from the URL, the headers and the body template you configure, with `{{ messages }}`, `{{ input }}`, `{{ threadId }}` and `{{ params.NAME }}` rendered in. |
 | **Prompt**         | **Prompts**                                   | The prompt template of the project, with its inputs bound by name and `{{ messages }}` as the transcript.                                                                        |
 | **Code Agent**     | **Agents**, **New Agent**, **Code Agent**     | A Python `__call__(message)` run by the platform, with `params` and `secrets` injected.                                                                                          |
+| **Scenario Connector** | **Agents**, **New Agent**, **Scenario Connector** | The call, setup and teardown blocks you write in LangWatch, which LangWatch runs. See [Scenario Connector](/agent-testing/scenario-connector). |
 | **Workflow Agent** | **Agents**, **New Agent**, **Workflow Agent** | The workflow's entry inputs, one per parameter.                                                                                                                                  |
 
 <Frame>

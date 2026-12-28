@@ -64,6 +64,8 @@ export const suiteTrpcTransport: TrpcRouterDeclaration<SuiteApi, typeof suiteTrp
     // No catch: a suite execution error is a HandledError, and wrapping it drops
     // the `cause` the middleware maps, turning a 422 the UI can act on into a 500.
     .procedure("run")
+    .spends()
+    .runsCode()
     .withPermission("scenarios:manage")
     .handle(async ({ app, input, actor }) => {
       const result = await app.run({
@@ -82,6 +84,8 @@ export const suiteTrpcTransport: TrpcRouterDeclaration<SuiteApi, typeof suiteTrp
     })
 
     .procedure("runPlan")
+    .spends()
+    .runsCode()
     .withPermission("scenarios:manage")
     .handle(async ({ app, input, actor }) => {
       const result = await app.runPlan({
@@ -99,6 +103,8 @@ export const suiteTrpcTransport: TrpcRouterDeclaration<SuiteApi, typeof suiteTrp
     })
 
     .procedure("runAll")
+    .spends()
+    .runsCode()
     .withPermission("scenarios:manage")
     .handle(async ({ app, input, actor }) => {
       const result = await app.runAll({
@@ -113,6 +119,14 @@ export const suiteTrpcTransport: TrpcRouterDeclaration<SuiteApi, typeof suiteTrp
 
       return { scheduled: true, ...result };
     })
+
+    .procedure("cancelRun")
+    .withPermission("scenarios:manage")
+    .handle(async ({ app, input }) => app.cancelRun(input))
+
+    .procedure("getHeldBackRuns")
+    .withPermission("scenarios:view")
+    .handle(async ({ app, input }) => app.getHeldBackRuns(input))
 
     .procedure("getSummaries")
     .withPermission("scenarios:view")

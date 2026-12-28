@@ -22,7 +22,11 @@ import {
 import { shortcutAriaKeys } from "@langwatch/design-system/shortcut-hint";
 import { Tooltip } from "@langwatch/design-system/tooltip";
 import { TriggerAnchor } from "@langwatch/design-system/trigger-anchor";
-import type { TraceHeader } from "@langwatch/trace-contract";
+import {
+  type TraceHeader,
+  USAGE_NOT_REPORTED_ATTRIBUTE,
+  USAGE_REPORTED_LATE_ATTRIBUTE,
+} from "@langwatch/trace-contract";
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { LuArrowLeft, LuMaximize2, LuMinimize2, LuRefreshCw, LuShare2, LuX } from "react-icons/lu";
 
@@ -51,6 +55,7 @@ import {
 } from "../../../../../model/explorer/trace-drawer/drawer-header/utils.ts";
 import { isTerminalOrigin } from "../../../../../model/terminal-origin.ts";
 import { TokenBreakdownTooltipContent } from "../../../../blocks/explorer/shared/token-breakdown-tooltip.tsx";
+import { BraidedTracePill } from "../../../../blocks/explorer/trace-drawer/braids/braided-trace-pill.tsx";
 import { SyntheticTraceBadge } from "../../../../blocks/explorer/trace-drawer/drawer-header/synthetic-trace-badge.tsx";
 import {
   type FittedChip,
@@ -71,6 +76,7 @@ import { EditedOriginalToggle } from "../edit-mode/edited-original-toggle.tsx";
 import { ModeSwitch } from "../mode-switch.tsx";
 import { RawJsonDialog } from "../raw-json-dialog.tsx";
 import { useTraceHeaderChipDefs } from "../trace-header-chips.tsx";
+import { withBraidedTotals } from "./braided-totals.tsx";
 import { MemberProjectChip } from "./member-project-chip.tsx";
 import { MetricPill } from "./metric-pill.tsx";
 import { type CategorizedPin, type PinCategory, renderPinPills } from "./pin-strip.tsx";
@@ -369,8 +375,9 @@ export const DrawerHeader = memo(function DrawerHeader({
   const traceHost = useTraceHost();
   // Sharing a trace is how a reviewer hands it to someone without an account,
   // which is frequent enough that it earns a button rather than a click into
-  // the overflow menu. Gated on the same permission the menu item used.
-  const canShare = traceHost.hasPermission("traces:share");
+  // the overflow menu. Gated on the two permissions the share procedures ask.
+  const canShare =
+    traceHost.hasPermission("traces:share") && traceHost.hasPermission("traces:view");
   const dejaView = useDejaViewLink({
     aggregateId: trace.traceId,
     tenantId: project?.id,
@@ -1086,6 +1093,7 @@ function HeaderActions({
         pinned={pinned}
         onTogglePinned={onTogglePinned}
         readOnly={readOnly}
+        onRemoved={onClose}
       />
       <Box width="1px" height="16px" bg="border.muted" marginX={0.5} flexShrink={0} />
       <Tooltip
@@ -1118,6 +1126,14 @@ function HeaderActions({
         </Button>
       </Tooltip>
     </HStack>
+  );
+}
+
+/** A voice session in this trace closed with no usage reported, and none came later. */
+function hasUnreportedUsage(trace: TraceHeader): boolean {
+  return (
+    trace.attributes[USAGE_NOT_REPORTED_ATTRIBUTE] === "true" &&
+    trace.attributes[USAGE_REPORTED_LATE_ATTRIBUTE] !== "true"
   );
 }
 
@@ -1213,6 +1229,21 @@ function HeaderMetricsRow({
       ),
     });
   }
+  if (hasUnreportedUsage(trace)) {
+    metrics.push({
+      id: "cost-not-known",
+      node: (
+        <Tooltip
+          content="The cost of this voice session is not known: its usage was not reported or has no price."
+          positioning={{ placement: "top" }}
+        >
+          <Box>
+            <MetricPill label={grandCost > 0 ? "Voice session cost" : "Cost"} value="Not known" />
+          </Box>
+        </Tooltip>
+      ),
+    });
+  }
   if (contextSizeTokens != null && contextSizeTokens > 0) {
     metrics.push({
       id: "context-size",
@@ -1294,7 +1325,9 @@ function HeaderMetricsRow({
 
   return (
     <FittedChipRow
-      chips={metrics}
+      chips={
+        trace.braided ? withBraidedTotals({ metrics, trace, braided: trace.braided }) : metrics
+      }
       ariaLabel="Trace metrics"
       trailing={
         isPlaceholder && (
@@ -1503,6 +1536,7 @@ function HeaderIdentity({
       )}
       <StatusChip trace={trace} statusColor={statusColor} />
       <MemberProjectChip />
+      <BraidedTracePill owners={trace.braided?.owners ?? []} />
       <SyntheticTraceBadge attributes={trace.attributes} />
     </HStack>
   );

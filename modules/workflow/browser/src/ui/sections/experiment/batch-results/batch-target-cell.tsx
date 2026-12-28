@@ -18,6 +18,10 @@ import { type ReactNode, useCallback, useRef, useState } from "react";
 import { LuCheck, LuCopy, LuListTree } from "react-icons/lu";
 
 import {
+  type RowCost,
+  rowCostOf,
+} from "../../../../model/experiment/batch-evaluation-results.row-cost.ts";
+import {
   COLLAPSED_CELL_HEIGHT_PX,
   DEFAULT_ROW_HEIGHT,
   type RowHeight,
@@ -328,26 +332,31 @@ const EvaluatorChips = ({
   );
 };
 
-const CostAndLatency = ({ targetOutput }: { targetOutput: BatchTargetOutput }) => (
-  <>
-    {targetOutput.cost !== null && (
-      <MetricBadge
-        testId={`cost-${targetOutput.targetId}`}
-        tooltipLabel={`Cost: ${formatCost(targetOutput.cost)}`}
-      >
-        {formatCost(targetOutput.cost)}
-      </MetricBadge>
-    )}
-    {targetOutput.duration !== null && (
-      <MetricBadge
-        testId={`latency-${targetOutput.targetId}`}
-        tooltipLabel={`Latency: ${formatLatency(targetOutput.duration)}`}
-      >
-        {formatLatency(targetOutput.duration)}
-      </MetricBadge>
-    )}
-  </>
-);
+const rowCostLabel = (cost: RowCost): string =>
+  cost.evaluations === null
+    ? `Cost: ${formatCost(cost.total)}`
+    : `Cost: ${formatCost(cost.total)} (target ${formatCost(cost.target)}, evaluations ${formatCost(cost.evaluations)})`;
+
+const CostAndLatency = ({ targetOutput }: { targetOutput: BatchTargetOutput }) => {
+  const cost = rowCostOf(targetOutput);
+  return (
+    <>
+      {cost !== null && (
+        <MetricBadge testId={`cost-${targetOutput.targetId}`} tooltipLabel={rowCostLabel(cost)}>
+          {formatCost(cost.total)}
+        </MetricBadge>
+      )}
+      {targetOutput.duration !== null && (
+        <MetricBadge
+          testId={`latency-${targetOutput.targetId}`}
+          tooltipLabel={`Latency: ${formatLatency(targetOutput.duration)}`}
+        >
+          {formatLatency(targetOutput.duration)}
+        </MetricBadge>
+      )}
+    </>
+  );
+};
 
 const TraceActions = ({
   traceId,

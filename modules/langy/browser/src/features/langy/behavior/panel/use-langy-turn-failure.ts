@@ -11,6 +11,7 @@ import { api } from "../../../../behavior/langy-api.ts";
 import { useLangyStore } from "../../../../behavior/langy.store.ts";
 import {
   type InterruptedTurn,
+  isLiveErrorOnRunningTurn,
   isTurnErrorOutlived,
 } from "../../model/logic/outlived-turn-error.ts";
 import {
@@ -22,6 +23,7 @@ import {
   resolveLiveTurnError,
 } from "../logic/langy-error-explainer.ts";
 import { turnHadSideEffects, useLangyTurnRecovery } from "../use-langy-turn-recovery.ts";
+import type { LangyRestoreUnsent } from "./use-langy-panel-send.ts";
 
 type ErrorActionKind = NonNullable<LangyErrorPresentation["action"]>["kind"];
 
@@ -40,13 +42,17 @@ function presentTurnError({
   error,
   isBusy,
   durableLastError,
+  isTurnStillRunning,
 }: {
   error: Error | undefined;
   isBusy: boolean;
   durableLastError: string | null;
+  /** The record holds the turn this unnamed error interrupted as running. */
+  isTurnStillRunning: (code: string) => boolean;
 }): LangyErrorPresentation | null {
   if (error) {
     const domain = resolveLiveTurnError({ error, durableLastError });
+    if (isTurnStillRunning(domain.code)) return null;
     // Debug context for the case nothing could name; `meta` is the card's contract, not a log.
     if (domain.code === "unknown") console.warn("[Langy] unclassified turn failure", error.message);
     return explainLangyError(domain);
@@ -54,6 +60,63 @@ function presentTurnError({
   if (isBusy || !durableLastError) return null;
   const domain = readLangyStreamError(durableLastError);
   return domain ? explainLangyError(domain) : null;
+}
+
+/**
+ * Whether an unnamed live error interrupted a turn the record still holds as running. The turn is
+ * read off the store once, when the error arrives.
+ */
+function useLostConnectionCheck({
+  error,
+  turnActive,
+}: {
+  error: Error | undefined;
+  turnActive: boolean;
+}) {
+  const recordedTurnId = useLangyStore((s) => s.turnProjection.turnId);
+  const recordedStatus = useLangyStore((s) => s.turnProjection.turn?.Status ?? null);
+  const [errorTurn, setErrorTurn] = useState<{
+    error: Error | undefined;
+    turn: InterruptedTurn | null;
+  }>({ error: undefined, turn: null });
+  if (errorTurn.error !== error) {
+    setErrorTurn({ error, turn: error ? interruptedTurnNow() : null });
+  }
+  const interruptedTurn = errorTurn.error === error ? errorTurn.turn : null;
+  const isTurnStillRunning = useCallback(
+    (code: string) =>
+      isLiveErrorOnRunningTurn({
+        errorCode: code,
+        interrupted: interruptedTurn,
+        turnInFlight: turnActive,
+        recorded: { turnId: recordedTurnId, status: recordedStatus },
+      }),
+    [interruptedTurn, turnActive, recordedTurnId, recordedStatus],
+  );
+  // The error arrived on a turn the record still runs: the panel goes on following it.
+  const followsLostTurn = !!error && !!interruptedTurn && isTurnStillRunning("unknown");
+  return { isTurnStillRunning, followsLostTurn };
+}
+
+/** Each failure gives back what its send carried, less what the panel's own retry sends again. */
+function useUnsentGivenBack({
+  turnError,
+  willRetry,
+  restoreDraftOnFailure,
+}: {
+  turnError: LangyErrorPresentation | null;
+  willRetry: boolean;
+  restoreDraftOnFailure: LangyRestoreUnsent;
+}) {
+  const utils = api.useUtils();
+  // Read when the failure arrives: the retry starting is not a second failure.
+  const willRetryRef = useRef(willRetry);
+  willRetryRef.current = willRetry;
+  useEffect(() => {
+    if (!turnError) return;
+    restoreDraftOnFailure({ willRetry: willRetryRef.current });
+    if (turnError.kind === "langy_turn_in_progress") void utils.langy.messages.invalidate();
+  }, [turnError, restoreDraftOnFailure, utils]);
 }
 
 /**
@@ -76,12 +139,12 @@ export function useLangyTurnFailure({
   messages: UIMessage[];
   /** The engine's retry, which keeps the failed reply on screen while it re-drives the turn. */
   retryEngineTurn: () => void;
-  restoreDraftOnFailure: () => void;
+  restoreDraftOnFailure: LangyRestoreUnsent;
 }) {
-  const utils = api.useUtils();
+  const { isTurnStillRunning, followsLostTurn } = useLostConnectionCheck({ error, turnActive });
   const turnError = useMemo(
-    () => presentTurnError({ error, isBusy, durableLastError }),
-    [error, isBusy, durableLastError],
+    () => presentTurnError({ error, isBusy, durableLastError, isTurnStillRunning }),
+    [error, isBusy, durableLastError, isTurnStillRunning],
   );
 
   // RE-DRIVE the turn; never RE-POST the message.
@@ -119,17 +182,17 @@ export function useLangyTurnFailure({
   const needsGithubConnect =
     turnError?.render === "suppress" && turnError.action?.kind === "connect-github";
 
-  useEffect(() => {
-    if (!turnError) return;
-    restoreDraftOnFailure();
-    if (turnError.kind === "langy_turn_in_progress") void utils.langy.messages.invalidate();
-  }, [turnError, restoreDraftOnFailure, utils]);
+  useUnsentGivenBack({
+    turnError,
+    willRetry: recovery.willAutoRecover || recovery.isRecovering,
+    restoreDraftOnFailure,
+  });
 
   // INVARIANT: between send and a terminal state the column always shows SOMETHING — a working
   // line, a recovering line, a card, or the answer — never blank.
   const interrupted = !!turnError || recovery.isRecovering || needsGithubConnect;
   return {
-    liveTurnInFlight: (isBusy || turnActive) && !interrupted,
+    liveTurnInFlight: (isBusy || turnActive || followsLostTurn) && !interrupted,
     isSettling: !!turnError || recovery.isRecovering,
     turnError,
     retryTurn,

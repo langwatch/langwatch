@@ -45,6 +45,7 @@ export const listVirtualKeysCommand = async (): Promise<CommandResult | void> =>
           Prefix: `${vk.display_prefix}...`,
           Scopes: vk.scopes.map(formatScope).join(", ") || chalk.gray("—"),
           Routing: vk.routing_mode,
+          "Provider key": vk.provider_credential?.kind ?? chalk.gray("(none)"),
           Purpose: vk.purpose === "langy" ? chalk.magenta("langy") : "user",
           "Last used": vk.last_used_at
             ? new Date(vk.last_used_at).toLocaleDateString()
@@ -53,7 +54,17 @@ export const listVirtualKeysCommand = async (): Promise<CommandResult | void> =>
 
         formatTable({
           data: tableData,
-          headers: ["ID", "Name", "Status", "Prefix", "Scopes", "Routing", "Purpose", "Last used"],
+          headers: [
+            "ID",
+            "Name",
+            "Status",
+            "Prefix",
+            "Scopes",
+            "Routing",
+            "Provider key",
+            "Purpose",
+            "Last used",
+          ],
           colorMap: {
             Name: chalk.cyan,
             ID: chalk.gray,

@@ -127,10 +127,10 @@ export function makePostgresPredep(development: LocalOrchestratorDevelopmentConf
       task.output = "extracting";
       // Tarball layout: bin/, lib/, share/, include/ rooted at the tarball
       // top — matches what publish.yml produces with `tar czf ... -C prefix .`.
-      // sync: true to avoid races between extract completion and downstream
+      // extractSync to avoid races between extract completion and downstream
       // file checks (the postgres tarball has 2000+ entries; async resolve
       // can return before the final entries are stat-visible on slow CI fs).
-      tar.x({ sync: true, file: tmp, cwd: target });
+      tar.extractSync({ file: tmp, cwd: target });
       const bin = join(target, "bin", "postgres");
       if (!existsSync(bin)) {
         throw new Error(

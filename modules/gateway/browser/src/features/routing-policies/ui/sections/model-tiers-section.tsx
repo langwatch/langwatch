@@ -73,7 +73,7 @@ export function ModelTiersSection({
         <Input
           size="sm"
           value={defaultModel}
-          placeholder="openai/gpt-5-mini"
+          placeholder="openai/gpt-6-luna"
           onChange={(event) => onDefaultModelChange(event.target.value)}
         />
         <Field.HelperText>

@@ -6,9 +6,9 @@
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
-import { experimentRunCompletenessSchema } from "./experiment-run.ts";
+import { experimentRunCompletenessSchema, resultFeedbackEntrySchema } from "./experiment-run.ts";
 import type { WorkbenchCredential } from "./experiment.api.ts";
-import type { EvaluationV3Event } from "./workbench/execution/types.ts";
+import type { EvaluationV3Event, ExecutionScope } from "./workbench/execution/types.ts";
 
 const runIdParamsSchemaDefinition = z.object({ runId: z.string().min(1) });
 export interface RunIdParamsSchema extends Named<typeof runIdParamsSchemaDefinition> {}
@@ -77,6 +77,41 @@ const runResultsQuerySchemaDefinition = z.object({
 });
 export interface RunResultsQuerySchema extends Named<typeof runResultsQuerySchemaDefinition> {}
 export const runResultsQuerySchema: RunResultsQuerySchema = runResultsQuerySchemaDefinition;
+
+/** `GET /api/experiments/:experimentSlug/runs/:runId/feedback`: both names are in the path. */
+const runFeedbackParamsSchemaDefinition = z.object({
+  experimentSlug: z.string().min(1).describe("The experiment's slug, or its id"),
+  runId: z.string().min(1).describe("The run whose outputs were rated"),
+});
+export interface RunFeedbackParamsSchema extends Named<typeof runFeedbackParamsSchemaDefinition> {}
+export const runFeedbackParamsSchema: RunFeedbackParamsSchema = runFeedbackParamsSchemaDefinition;
+
+/** One person's thumb, and comment, on one output of a run, as the REST reads return it. */
+const runFeedbackItemSchema = z.object({
+  id: z.string(),
+  rowIndex: resultFeedbackEntrySchema.shape.rowIndex,
+  targetId: resultFeedbackEntrySchema.shape.targetId,
+  traceId: resultFeedbackEntrySchema.shape.traceId,
+  verdict: resultFeedbackEntrySchema.shape.verdict,
+  comment: resultFeedbackEntrySchema.shape.comment,
+  category: resultFeedbackEntrySchema.shape.category,
+  author: resultFeedbackEntrySchema.shape.author,
+  createdAt: resultFeedbackEntrySchema.shape.createdAt.describe("Epoch milliseconds"),
+  updatedAt: resultFeedbackEntrySchema.shape.updatedAt.describe("Epoch milliseconds"),
+});
+
+const runFeedbackResponseSchemaDefinition = z.object({
+  feedback: z
+    .array(runFeedbackItemSchema)
+    .describe("Only verdicts on outputs this run still holds, newest first"),
+  isTruncated: z.boolean().describe("More verdicts exist than were read; the newest are shown"),
+});
+export interface RunFeedbackResponseSchema extends Named<
+  typeof runFeedbackResponseSchemaDefinition
+> {}
+export const runFeedbackResponseSchema: RunFeedbackResponseSchema =
+  runFeedbackResponseSchemaDefinition;
+export type RunFeedbackResponse = z.infer<typeof runFeedbackResponseSchema>;
 
 const workbenchStateQuerySchemaDefinition = z.object({
   fields: z
@@ -177,6 +212,14 @@ const startRunResponseSchemaDefinition = z.object({
   runId: z.string().describe("Identifier to poll this run with"),
   status: z.literal("running"),
   total: z.number().describe("Number of cells this run will execute"),
+  concurrency: z
+    .number()
+    .int()
+    .positive()
+    .optional()
+    .describe(
+      "Cells this run executes at once: the request's `concurrency`, else the server default",
+    ),
   runUrl: z.string().optional().describe("Link to the run in the LangWatch app"),
 });
 export interface StartRunResponseSchema extends Named<typeof startRunResponseSchemaDefinition> {}
@@ -223,6 +266,22 @@ const runListEntrySchema = z.object({
   timestamps: runTimestampsSchema,
   progress: z.number().nullable().optional(),
   total: z.number().nullable().optional(),
+  concurrency: z
+    .number()
+    .int()
+    .positive()
+    .nullable()
+    .optional()
+    .describe("Cells the run executed at once. Null for a run that recorded none."),
+  repeat: z
+    .number()
+    .int()
+    .positive()
+    .nullable()
+    .optional()
+    .describe(
+      "How many times the run repeated every dataset row. Run row `r * repeat + k` is repetition `k` of dataset row `r`. Null for a run that ran each row once.",
+    ),
   summary: runAggregateSummarySchema,
 });
 
@@ -281,7 +340,13 @@ const executionSummarySchemaDefinition = z.object({
         name: z.string(),
         passed: z.number(),
         failed: z.number(),
-        passRate: z.number(),
+        errored: z
+          .number()
+          .optional()
+          .describe("Cells where the evaluator crashed and gave no verdict"),
+        passRate: z
+          .number()
+          .describe("Percentage of verdicts that passed; 0 when passed and failed are both 0"),
         avgScore: z.number().optional(),
       }),
     )
@@ -305,6 +370,12 @@ const runStatusResponseSchemaDefinition = z.object({
   status: runStatusSchema,
   progress: z.number().describe("Cells finished so far"),
   total: z.number().describe("Cells in the run"),
+  concurrency: z
+    .number()
+    .int()
+    .positive()
+    .optional()
+    .describe("Cells the run executes at once, as it was fixed when the run started"),
   startedAt: z.number().optional().describe("Unix milliseconds"),
   finishedAt: z
     .number()
@@ -369,6 +440,18 @@ const runTargetSchema = z.object({
   promptId: z.string().nullable().optional(),
   promptVersion: z.number().nullable().optional(),
   agentId: z.string().nullable().optional(),
+  agentLabel: z
+    .string()
+    .nullable()
+    .optional()
+    .describe("The deploy label an agent target ran at, such as production"),
+  agentVersion: z
+    .number()
+    .int()
+    .positive()
+    .nullable()
+    .optional()
+    .describe("The agent version the label pointed at when the run started"),
   evaluatorId: z.string().nullable().optional(),
   model: z.string().nullable().optional(),
   metadata: z
@@ -384,6 +467,22 @@ const runResultsResponseSchemaDefinition = z.object({
   workflowVersionId: z.string().nullable().optional(),
   progress: z.number().nullable().optional(),
   total: z.number().nullable().optional(),
+  concurrency: z
+    .number()
+    .int()
+    .positive()
+    .nullable()
+    .optional()
+    .describe("Cells the run executed at once. Null for a run that recorded none."),
+  repeat: z
+    .number()
+    .int()
+    .positive()
+    .nullable()
+    .optional()
+    .describe(
+      "How many times the run repeated every dataset row. Run row `r * repeat + k` is repetition `k` of dataset row `r`. Null for a run that ran each row once.",
+    ),
   targets: z
     .array(runTargetSchema)
     .nullable()
@@ -639,6 +738,8 @@ export type SavedRunRequest = Readonly<{
   projectSlug: string;
   slug: string;
   body: string;
+  /** The columns and rows to run; absent, the body's `row_indices` decide, over every column. */
+  scope?: ExecutionScope;
   acceptsEvents: boolean;
   credential: WorkbenchCredential;
 }>;

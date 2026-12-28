@@ -13,6 +13,12 @@ export const CLUSTERING_ERROR_CODES = {
   /** The model provider rejected the project's credentials, as named by
    *  langevals' `model_provider_auth_failed` failure code. */
   MODEL_PROVIDER_AUTH: "model_provider_auth",
+  /** The model provider has no API key, so no call was sent: langevals'
+   *  `model_provider_key_missing` failure code. */
+  MODEL_PROVIDER_KEY_MISSING: "model_provider_key_missing",
+  /** The instance's outbound policy refused the model endpoint, so no call was
+   *  sent: langevals' `model_provider_endpoint_refused` failure code. */
+  MODEL_PROVIDER_ENDPOINT_REFUSED: "model_provider_endpoint_refused",
   /** The model provider refused for rate or quota reasons, as named by
    *  langevals' `model_provider_rate_limited` failure code. */
   MODEL_PROVIDER_QUOTA: "model_provider_quota",
@@ -47,6 +53,8 @@ export interface ClassifiedClusteringError {
 const USER_ACTIONABLE_CODES = new Set<ClusteringErrorCode>([
   CLUSTERING_ERROR_CODES.MODEL_NOT_CONFIGURED,
   CLUSTERING_ERROR_CODES.MODEL_PROVIDER_AUTH,
+  CLUSTERING_ERROR_CODES.MODEL_PROVIDER_KEY_MISSING,
+  CLUSTERING_ERROR_CODES.MODEL_PROVIDER_ENDPOINT_REFUSED,
   CLUSTERING_ERROR_CODES.MODEL_PROVIDER_QUOTA,
   CLUSTERING_ERROR_CODES.MODEL_RESTRICTED,
 ]);
@@ -67,5 +75,14 @@ export class ClusteringError extends Error {
 
   get isUserActionable(): boolean {
     return USER_ACTIONABLE_CODES.has(this.code);
+  }
+}
+
+/** Ward linkage needs two items at least, as scipy's linkage refuses fewer. */
+export class TooFewItemsToLinkError extends Error {
+  readonly code = "too_few_items_to_link";
+  constructor(readonly count: number) {
+    super(`Ward linkage needs at least 2 items, got ${count}`);
+    this.name = "TooFewItemsToLinkError";
   }
 }

@@ -38,6 +38,10 @@ export class MemoryEvaluationInputRepository implements EvaluationInputRepositor
     const bytes = this.#objects.get(`${input.tenantId}\0${input.key}`);
     return bytes ? { kind: "stored", body: once(bytes) } : { kind: "absent" };
   }
+
+  async remove(input: { tenantId: string; key: string }): Promise<void> {
+    this.#objects.delete(`${input.tenantId}\0${input.key}`);
+  }
 }
 
 async function* once(bytes: Uint8Array): AsyncGenerator<Uint8Array> {

@@ -9,7 +9,7 @@ import type {
 import { gateSessionTitle } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
-import { applyDerivedTraceEventProtections } from "../trace-read-redaction.rules.ts";
+import { applyDerivedTraceEventProtections } from "../../features/read/rules/trace-read-redaction.rules.ts";
 import {
   gateEvaluations,
   gateHeaderCost,
@@ -357,6 +357,28 @@ describe("sharedTrace share-safe gates", () => {
         expect(out[0]?.error?.message).toBe("");
         expect(out[0]?.error?.stacktrace).toEqual([]);
         expect(out[0]?.inputs).toBeUndefined();
+      });
+    });
+
+    describe("when the viewer may read input and output but not tool calls", () => {
+      /** @scenario "Every trace read withholds evaluation content from a viewer who cannot see tool calls" */
+      it("strips details and error text, which can quote a tool call", () => {
+        const out = gateEvaluations({
+          evaluations,
+          protections: {
+            ...memberProtections,
+            contentCategories: {
+              input: { canSee: true, restrictVisibleTo: null },
+              output: { canSee: true, restrictVisibleTo: null },
+              system: { canSee: true, restrictVisibleTo: null },
+              tools: { canSee: false, restrictVisibleTo: "Admins" },
+            },
+          },
+        });
+        expect(out[0]?.details).toBeNull();
+        expect(out[0]?.error?.message).toBe("");
+        expect(out[0]?.inputs).toBeUndefined();
+        expect(out[0]?.score).toBe(0.2);
       });
     });
   });

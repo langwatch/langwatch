@@ -23,9 +23,17 @@
       "types": "./dist/observability-owner.d.ts",
       "default": "./src/observability-owner.ts"
     },
+    "./nlp-call-timeout": {
+      "types": "./dist/nlp-call-timeout.d.ts",
+      "default": "./src/nlp-call-timeout.ts"
+    },
     "./nlp-internal-secret": {
       "types": "./dist/nlp-internal-secret.d.ts",
       "default": "./src/nlp-internal-secret.ts"
+    },
+    "./gateway-internal-signature": {
+      "types": "./dist/gateway-internal-signature.d.ts",
+      "default": "./src/gateway-internal-signature.ts"
     },
     "./backend-host": {
       "types": "./dist/lifecycle/backend-host.d.ts",
@@ -34,6 +42,10 @@
     "./liveness-thread": {
       "types": "./dist/lifecycle/liveness-thread.d.ts",
       "default": "./src/lifecycle/liveness-thread.ts"
+    },
+    "./not-handled": {
+      "types": "./dist/lifecycle/not-handled.d.ts",
+      "default": "./src/lifecycle/not-handled.ts"
     },
     "./process-globals": {
       "types": "./dist/process-globals.d.ts",

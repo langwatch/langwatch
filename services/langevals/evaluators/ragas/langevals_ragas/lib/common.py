@@ -1,4 +1,5 @@
 from contextlib import contextmanager
+from dataclasses import dataclass
 
 from langevals_core.litellm_patch import azure_api_version
 from typing import List, Optional
@@ -31,7 +32,7 @@ env_vars = []
 
 class RagasSettings(EvaluatorSettings):
     model: str = Field(
-        default="openai/gpt-5-mini",
+        default="openai/gpt-6-luna",
         description="The model to use for evaluation.",
     )
     max_tokens: int = Field(
@@ -109,11 +110,18 @@ def check_max_tokens(
     return None
 
 
+@dataclass
+class CapturedCost:
+    """The cost `capture_cost` reads after its block ran; None when the model has no price."""
+
+    money: Optional[Money]
+
+
 @contextmanager
 def capture_cost(llm: LangchainLLMWrapper):
     with get_token_usage_callback() as cb:
-        money = Money(amount=0, currency="USD")
-        yield money
+        captured = CapturedCost(money=Money(amount=0, currency="USD"))
+        yield captured
 
         prompt_tokens = cb.prompt_tokens
         completion_tokens = cb.completion_tokens
@@ -124,13 +132,9 @@ def capture_cost(llm: LangchainLLMWrapper):
                 prompt_tokens=prompt_tokens,
                 completion_tokens=completion_tokens,
             )
-            money.amount = prompt_cost + completion_cost
+            captured.money = Money(amount=prompt_cost + completion_cost, currency="USD")
         except Exception as e:
-            if "This model isn't mapped yet" in str(e):
-                # TODO: we need to pass in user cost mapping here
-                # TODO: actually yield None somehow here, because we don't want to store this value as 0
-                return None
-            else:
+            if "This model isn't mapped yet" not in str(e):
                 raise e
-
-        return money
+            # An unpriced model's cost is unknown, never 0.
+            captured.money = None

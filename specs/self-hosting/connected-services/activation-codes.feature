@@ -40,6 +40,13 @@ Feature: Activating a self-hosted install with a code
     Then every hosted service is included unless the operator unticks it
     And the license the code mints names those services, so the install syncs and refreshes on its own
 
+  @unit @integration
+  Scenario: A code is issued only for an organization that exists
+    Given an operator issuing an activation code in the backoffice
+    When the operator names an organization id that no organization has
+    Then issuing is refused with "Organization not found" and no code is stored
+    And the form says "No organisation with this id" on the organization id field
+
   @unit
   Scenario: A code issued with no lite seats mints the plan's lite seats
     Given an operator issuing an enterprise activation code with no lite seats given
@@ -124,6 +131,26 @@ Feature: Activating a self-hosted install with a code
     And an expired code is refused at the door as activation_code_expired with status 403
     And a code claimed first by another install is refused by the claim as activation_code_already_redeemed with status 403
     And nothing is minted
+
+  @unit
+  Scenario: A code this install already redeemed is refused as used here
+    Given a single-use code this install redeemed before
+    When the same install redeems it again, for example after removing its license
+    Then it is refused as activation_code_already_redeemed with sameInstall true
+    And nothing is minted
+
+  @unit
+  Scenario: A code another install redeemed is refused as used elsewhere
+    Given a single-use code another install redeemed
+    When this install redeems it
+    Then it is refused as activation_code_already_redeemed with sameInstall false
+
+  @unit
+  Scenario: A used code is explained in words that match where it was used
+    Given a refusal as activation_code_already_redeemed
+    Then with sameInstall true it reads "This code was already used on this install. Ask LangWatch for a new one."
+    And with sameInstall false it reads "This code was already used on another install. Ask LangWatch for a new one."
+    And from a host that does not say which, it reads "This code was already used. Ask LangWatch for a new one."
 
   # ============================================================================
   # Exactly once

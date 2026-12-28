@@ -39,6 +39,7 @@ describe("the user tRPC surface", () => {
         "dismissTraceExplorerTour",
         "getAccountInfo",
         "getAvatarUrl",
+        "getHeldBackSignInMethods",
         "getLinkedAccounts",
         "getNotificationPreference",
         "getSsoStatus",
@@ -66,6 +67,7 @@ describe("the user tRPC surface", () => {
       expect(kinds).toMatchObject({
         getAccountInfo: "query",
         getAvatarUrl: "query",
+        getHeldBackSignInMethods: "query",
         getLinkedAccounts: "query",
         getSsoStatus: "query",
         getTraceExplorerTourPreference: "query",

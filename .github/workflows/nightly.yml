@@ -16,6 +16,8 @@ name: nightly
 #   test that was not flaky last night (.github/scripts/nightly-flaky.ts).
 # - upgrade-lab: one representative upgradelab cell, the last release upgraded
 #   to head under traffic (tools/upgradelab).
+# - uncached-checks: the full typecheck and type-aware lint with no Nx cache, on
+#   the default branch, until 2026-12-28. Red means a cache key misses an input.
 # - dashboard: after every job, rewrites the pinned issue labelled
 #   codebase-health-dashboard and raises a failed job as a nightly-regression
 #   issue. On any branch but the default one it writes the run summary only.
@@ -62,9 +64,12 @@ jobs:
 
   gateway-matrix:
     uses: ./.github/workflows/gateway-matrix.yaml
+    # id-token: the matrix job assumes its Bedrock role by OIDC, and a called
+    # workflow can't ask for more than this job grants.
     permissions:
       contents: read
       pull-requests: read
+      id-token: write
     secrets: inherit
 
   # ---------------------------------------------------------------------------
@@ -105,9 +110,9 @@ jobs:
           go-version-file: go.work
           cache-dependency-path: "*/go.sum"
 
-      # The blocking checks of langwatch-app-ci.yml's lint job, each recorded as
-      # pass or fail so a check that starts failing on main is new tonight.
-      # Keep this list in step with that job.
+      # The blocking checks of langwatch-app-ci.yml's lint job and format-ci.yml,
+      # each recorded as pass or fail so a check that starts failing on main is
+      # new tonight. Keep this list in step with those jobs.
       - name: Pull request lint checks
         run: |
           check() {
@@ -150,8 +155,9 @@ jobs:
       - name: Oxlint, whole tree
         run: pnpm lint > hygiene/lint.txt 2>&1 || tail -n 3 hygiene/lint.txt
 
+      # The typecheck above wrote the declarations, so only the lint:types targets run.
       - name: Oxlint type-aware, every project
-        run: pnpm lint:types > hygiene/lint-types.txt 2>&1 || tail -n 3 hygiene/lint-types.txt
+        run: FORCE_COLOR=0 NX_LOAD_DOT_ENV_FILES=false pnpm exec nx run-many -t lint:types --outputStyle=static > hygiene/lint-types.txt 2>&1 || tail -n 3 hygiene/lint-types.txt
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
@@ -271,6 +277,11 @@ jobs:
       REDIS_URL: "redis://localhost:6379"
       CI_REDIS_URL: "redis://localhost:6379"
       CI_CLICKHOUSE_URL: "http://default:ci_password@localhost:8123/test_langwatch"
+      # The names the package integration suites read (their `skipIf` guards).
+      # Without them every such suite skipped here, its only CI lane.
+      LANGWATCH_TEST_DATABASE_URL: "postgresql://langwatch_ci:ci_password@localhost:5432/langwatch_test"
+      LANGWATCH_TEST_REDIS_URL: "redis://localhost:6379"
+      LANGWATCH_TEST_CLICKHOUSE_URL: "http://default:ci_password@localhost:8123"
       LANGWATCH_NLP_SERVICE: "http://localhost:5561"
       LANGWATCH_ENDPOINT: "http://localhost:3000"
       VITEST_ISOLATE_WORKER_REDIS: "1"
@@ -345,6 +356,11 @@ jobs:
           exit 1
 
       - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.work
+          cache-dependency-path: "*/go.sum"
+      - uses: ./.github/actions/helm-subchart-cache
       - name: Build chart dependencies
         run: pnpm exec nx run chart-langwatch:helm:deps --outputStyle=static
 
@@ -364,7 +380,7 @@ jobs:
           PACKAGE_SUITES_REPORT_DIR: flaky-results/seed-${{ steps.seed.outputs.seed }}
         run: |
           mkdir -p "$PACKAGE_SUITES_REPORT_DIR"
-          node --experimental-strip-types .github/scripts/run-package-suites.ts || echo "some suites failed with seed ${{ steps.seed.outputs.seed }}"
+          go run ./cmd/packagesuites || echo "some suites failed with seed ${{ steps.seed.outputs.seed }}"
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
@@ -425,8 +441,8 @@ jobs:
   # ---------------------------------------------------------------------------
   # Upgrade lab: the last release upgraded to head under traffic, judged on its
   # invariants. tools/upgradelab/README.md; specs/upgrade/upgrade-matrix.feature.
-  # The cell manages its own redis-server; Postgres and ClickHouse are service
-  # containers handed to it directly, since haven's native datastores are
+  # The cell manages its own redis-server; Postgres (a service container)
+  # and ClickHouse (a step) are handed to it directly, since haven's native datastores are
   # brew-managed and do not run on Linux.
 
   upgrade-lab:
@@ -444,19 +460,6 @@ jobs:
           POSTGRES_PASSWORD: prisma
         options: >-
           --health-cmd "pg_isready -U prisma"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-      clickhouse:
-        image: clickhouse/clickhouse-server:25.10.2.65
-        ports:
-          - 8123:8123
-        env:
-          CLICKHOUSE_DB: default
-          CLICKHOUSE_USER: default
-          CLICKHOUSE_PASSWORD: ci_password
-        options: >-
-          --health-cmd "wget --no-verbose --tries=1 --spider http://localhost:8123/ping || exit 1"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
@@ -480,6 +483,43 @@ jobs:
             !/docs/images/
           sparse-checkout-cone-mode: false
 
+      # Head's upgrade makes ClickHouse read the cell's Postgres at localhost:5433 for LangWatchQL, so the server
+      # runs on the host's network, which a service container cannot. The grants and the custom_ settings prefix
+      # are what our ClickHouse ships (haven's clickhouse.go, infra/clickhouse-serverless).
+      - name: Start ClickHouse as the shipped image configures it
+        run: |
+          set -euo pipefail
+          config="$RUNNER_TEMP/clickhouse"
+          mkdir -p "$config"
+          cat > "$config/users.xml" <<'XML'
+          <clickhouse>
+            <users>
+              <default>
+                <access_management>1</access_management>
+                <named_collection_control>1</named_collection_control>
+                <show_named_collections>1</show_named_collections>
+              </default>
+            </users>
+          </clickhouse>
+          XML
+          cat > "$config/config.xml" <<'XML'
+          <clickhouse>
+            <custom_settings_prefixes>SQL_,custom_</custom_settings_prefixes>
+          </clickhouse>
+          XML
+          docker run -d --name clickhouse --network host \
+            -e CLICKHOUSE_DB=default -e CLICKHOUSE_USER=default -e CLICKHOUSE_PASSWORD=ci_password \
+            -v "$config/users.xml:/etc/clickhouse-server/users.d/zz-lwql-access-management.xml:ro" \
+            -v "$config/config.xml:/etc/clickhouse-server/config.d/zz-lwql-custom-settings.xml:ro" \
+            clickhouse/clickhouse-server:26.8.36.3
+          url=http://default:ci_password@localhost:8123/
+          for _ in $(seq 1 60); do
+            curl -fsS "$url" --data-binary "SELECT 1" > /dev/null 2>&1 && break
+            sleep 2
+          done
+          curl -fsS "$url" --data-binary "SELECT 1 SETTINGS custom_lwql_probe = 1"
+          curl -fsS "$url" --data-binary "SELECT * FROM postgresql('localhost:5433', 'postgres', 'pg_tables', 'prisma', 'prisma', 'pg_catalog') LIMIT 1 FORMAT Null"
+
       # The last release is the newest manifest in packages/upgrade/releases, as
       # migration-compat's previous-release job reads it; its tag is v<version>.
       - name: Find the last release
@@ -501,6 +541,8 @@ jobs:
             !/docs/images/
           sparse-checkout-cone-mode: false
 
+      - uses: ./head/.github/actions/apt-ubuntu-sources
+
       - name: Datastore clients and redis-server
         run: |
           sudo apt-get update -q
@@ -516,7 +558,7 @@ jobs:
 
       - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
         with:
-          version: 12.6.0
+          version: 12.10.1
 
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v6
         with:
@@ -534,8 +576,7 @@ jobs:
 
       # The cell builds both sides itself, but it passes its children only a few
       # environment variables, so the node-gyp fix above would not reach an
-      # install it ran. Installed here, its own install of head finds nothing to do.
-      # The release side runs no install at all (tools/upgradelab/cell/stack.go).
+      # install it ran. Installed here, its own install of either side finds nothing to do.
       - name: Install head
         working-directory: head
         run: CI=true pnpm install --frozen-lockfile
@@ -548,12 +589,17 @@ jobs:
         working-directory: head/apps/ui
         run: pnpm exec playwright install --with-deps chromium
 
+      # A built binary, because go run answers 1 for every failure and would hide exit code 2.
+      - name: Build upgradelab
+        working-directory: head
+        run: go build -o "$RUNNER_TEMP/upgradelab" ./cmd/upgradelab
+
       - name: Run the cell
         id: cell
         working-directory: head
         run: |
           set +e
-          go run ./cmd/upgradelab cell \
+          "$RUNNER_TEMP/upgradelab" cell \
             -deployment cloud -tier S -shape typical -seed 1 \
             -from-dir ../from -head-dir . \
             -postgres-base postgresql://prisma:prisma@localhost:5433 \
@@ -563,13 +609,39 @@ jobs:
           echo "exit=$status" >> "$GITHUB_OUTPUT"
           echo "upgradelab exited $status (0 passed, 1 an invariant did not, 2 the cell could not judge)"
 
+      # One saved evaluator of every type, judged by the last release with its Python
+      # evaluator service and again by head without it: tools/upgradelab/README.md.
+      - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+        if: ${{ !cancelled() }}
+        with:
+          enable-cache: true
+          cache-dependency-glob: "from/services/langevals/uv.lock"
+
+      - name: Saved evaluators judge the same after the upgrade
+        if: ${{ !cancelled() }}
+        working-directory: head
+        run: >-
+          "$RUNNER_TEMP/upgradelab" evaluators
+          -from-dir ../from -head-dir .
+          -postgres-base postgresql://prisma:prisma@localhost:5433
+          -clickhouse-base http://default:ci_password@localhost:8123
+          -run-dir "$RUNNER_TEMP/evaluators"
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() }}
+        with:
+          name: upgrade-lab-evaluators
+          path: ${{ runner.temp }}/evaluators/
+          retention-days: 14
+          if-no-files-found: warn
+
       - name: Upgrade lab section
         if: always()
         working-directory: head
         run: >-
           node --experimental-strip-types .github/scripts/nightly-upgrade-lab.ts
           --cell "$CELL" --run-dir "$RUNNER_TEMP/cell" --exit-code "${{ steps.cell.outputs.exit || '2' }}"
-          --markdown "$RUNNER_TEMP/upgrade-lab.md"
+          --evaluators-dir "$RUNNER_TEMP/evaluators" --markdown "$RUNNER_TEMP/upgrade-lab.md"
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
@@ -591,11 +663,62 @@ jobs:
       # closed, and this seed has no open suite runs for I5 to count (dev/docs/nightly-suite.md).
       # Any other result that is not pass, or no verdict, is red.
       - name: Verdict
+        if: ${{ !cancelled() }}
         working-directory: head
         run: >-
           node --experimental-strip-types .github/scripts/nightly-upgrade-lab.ts --verdict
           --run-dir "$RUNNER_TEMP/cell" --exit-code "${{ steps.cell.outputs.exit || '2' }}"
           --known-failing B1,N4,I5:inconclusive
+
+  # ---------------------------------------------------------------------------
+  # Typecheck and type-aware lint with no Nx cache at all, on the default branch
+  # only. CI replays both per project (ADR-150, 2026-11-27); a failure here that
+  # main's cached run did not have is a cache key missing an input. Temporary: from
+  # UNCACHED_CHECKS_END the job skips and says it can be deleted.
+
+  uncached-checks:
+    name: typecheck and type-aware lint, uncached
+    if: ${{ github.ref_name == github.event.repository.default_branch }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      SKIP_ENV_VALIDATION: "true"
+      LANGWATCH_LINT_SLOTS: "0"
+      # No local reads or writes; no nx-remote-cache step, so no remote either.
+      NX_SKIP_NX_CACHE: "true"
+      UNCACHED_CHECKS_END: "2026-12-28"
+    steps:
+      - name: Still within the trial month
+        id: window
+        run: |
+          if [[ "$(date -u +%F)" < "$UNCACHED_CHECKS_END" ]]; then
+            echo "open=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::The uncached nightly typecheck and lint ran its month (to $UNCACHED_CHECKS_END) with no cached against uncached disagreement. Delete the uncached-checks job from nightly.yml."
+            echo "open=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        if: steps.window.outputs.open == 'true'
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-pnpm-node
+        if: steps.window.outputs.open == 'true'
+        with:
+          install: all
+
+      - uses: ./.github/actions/prepare-generated-files
+        if: steps.window.outputs.open == 'true'
+
+      - name: Typecheck, every project, uncached
+        if: steps.window.outputs.open == 'true'
+        run: pnpm typecheck --skip-nx-cache
+
+      # tsgolint reads dependency sources, so this needs no typecheck output.
+      - name: Oxlint type-aware, every project, uncached
+        if: steps.window.outputs.open == 'true'
+        run: FORCE_COLOR=0 NX_LOAD_DOT_ENV_FILES=false pnpm exec nx run-many -t lint:types --outputStyle=static
 
   # ---------------------------------------------------------------------------
 
@@ -610,6 +733,7 @@ jobs:
         hygiene-report,
         flaky-report,
         upgrade-lab,
+        uncached-checks,
       ]
     if: ${{ always() }}
     runs-on: ubuntu-latest

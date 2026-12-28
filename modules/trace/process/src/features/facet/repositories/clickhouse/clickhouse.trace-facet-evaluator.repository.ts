@@ -42,6 +42,7 @@ class ClickHouseTraceFacetEvaluatorRepository {
           passed_count,
           failed_count,
           errored_count,
+          skipped_count,
           score_min,
           score_max,
           has_score,
@@ -72,6 +73,7 @@ class ClickHouseTraceFacetEvaluatorRepository {
             countIf(Passed = 1) AS passed_count,
             countIf(Passed = 0) AS failed_count,
             countIf(Status = 'error') AS errored_count,
+            countIf(Status = 'skipped') AS skipped_count,
             minIf(Score, isNotNull(Score)) AS score_min,
             maxIf(Score, isNotNull(Score)) AS score_max,
             countIf(isNotNull(Score)) > 0 AS has_score,
@@ -91,6 +93,13 @@ class ClickHouseTraceFacetEvaluatorRepository {
           WHERE ${where}
             AND ifNull(EvaluatorId, '') != ''
             ${prefixFilter}
+            -- Only the latest stored version of each evaluation counts, as the filters read it.
+            AND (TenantId, EvaluationId, UpdatedAt) IN (
+              SELECT TenantId, EvaluationId, max(UpdatedAt)
+              FROM evaluation_runs
+              WHERE ${where}
+              GROUP BY TenantId, EvaluationId
+            )
           GROUP BY EvaluatorId, EvaluatorName
         )
         ORDER BY cnt DESC

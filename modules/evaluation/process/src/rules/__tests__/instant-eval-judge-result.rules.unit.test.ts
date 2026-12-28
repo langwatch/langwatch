@@ -1,3 +1,4 @@
+import { deriveEvaluatorResultCause } from "@langwatch/evaluation-contract";
 import {
   instantEvalSkipped,
   type InstantEvalJudgement,
@@ -111,6 +112,32 @@ describe("instantEvalJudgeResult", () => {
     });
   });
 
+  describe("given a routed judge call billed before it skipped", () => {
+    /** @scenario "A judge call billed before it skipped keeps that price as the evaluation's cost" */
+    it.each([
+      { reason: "classifier_failed", status: "error" },
+      { reason: "classifier_input_too_large", status: "skipped" },
+    ] as const)("keeps the billed price on the $status result", ({ reason, status }) => {
+      expect(
+        instantEvalJudgeResult({
+          judge: booleanJudge,
+          judgement: instantEvalSkipped(reason),
+          priceUsd: 0.0257725,
+        }),
+      ).toMatchObject({ status, cost: { currency: "USD", amount: 0.0257725 } });
+    });
+
+    it("carries no cost when nothing was billed", () => {
+      expect(
+        instantEvalJudgeResult({
+          judge: booleanJudge,
+          judgement: instantEvalSkipped("classifier_failed"),
+          priceUsd: 0,
+        }),
+      ).not.toHaveProperty("cost");
+    });
+  });
+
   describe("given the classifier skipped", () => {
     /** @scenario "A classifier skip maps to a result status" */
     it.each([
@@ -126,6 +153,22 @@ describe("instantEvalJudgeResult", () => {
       });
       expect(result.status).toBe(status);
       expect(result.details).toContain(reason);
+    });
+
+    /** @scenario "LangWatch's own spent gateway budget is told apart from a busy model" */
+    it("says a spent LangWatch limit is LangWatch's fault, never a rate limit", () => {
+      const result = instantEvalJudgeResult({
+        judge: booleanJudge,
+        judgement: instantEvalSkipped("classifier_hosted_limit_reached"),
+        priceUsd: 0,
+      });
+      expect(result).toMatchObject({
+        status: "error",
+        error_type: "classifier_hosted_limit_reached",
+        details: expect.stringContaining("This is on LangWatch's side"),
+      });
+      expect(result.details).not.toContain("rate limited");
+      expect(deriveEvaluatorResultCause(result)).toBe("evaluator_internal_error");
     });
 
     it.each(["classifier_not_configured", "classifier_rate_limited", "classifier_failed"] as const)(
@@ -164,5 +207,66 @@ describe("instantEvalJudgeResult", () => {
         }),
       ).toMatchObject({ status: "error", error_type: "classifier_failed" });
     });
+  });
+});
+
+describe("instantEvalJudgeResult on a routed judgement", () => {
+  /** @scenario "A routed result names the LangWatch Judge, never a backend" */
+  it("names the LangWatch Judge and how many escalated", () => {
+    const result = instantEvalJudgeResult({
+      judge: booleanJudge,
+      judgement: {
+        ...answered({ probability: 0.92 }),
+        costNanoUsd: 1_200,
+        routing: {
+          answeredBy: { anthropic: 1 },
+          escalated: 1,
+          mode: "instant",
+          slot: "short",
+          inputView: "full",
+          flags: [],
+        },
+      },
+      priceUsd: 0.0001,
+    });
+
+    expect(result).toMatchObject({
+      status: "processed",
+      details: "Instant Evals: true, 92% confident. LangWatch Judge, 1 escalated",
+    });
+  });
+
+  /** @scenario "A routed result names the LangWatch Judge, never a backend" */
+  it("names no backend that answered", () => {
+    const result = instantEvalJudgeResult({
+      judge: booleanJudge,
+      judgement: {
+        ...answered({ probability: 0.92 }),
+        costNanoUsd: 1_200,
+        routing: {
+          answeredBy: { jev: 1, dm: 2 },
+          escalated: 0,
+          mode: "instant",
+          slot: "short",
+          inputView: "full",
+          flags: [],
+        },
+      },
+      priceUsd: 0.0001,
+    });
+
+    expect(result.details).toBe("Instant Evals: true, 92% confident. LangWatch Judge");
+    expect(result.details).not.toMatch(/\b(jev|dm)\b/);
+  });
+
+  /** @scenario "A routed result names the LangWatch Judge, never a backend" */
+  it("reads exactly as before when the judgement was not routed", () => {
+    const result = instantEvalJudgeResult({
+      judge: booleanJudge,
+      judgement: answered({ probability: 0.92 }),
+      priceUsd: 0.0001,
+    });
+
+    expect(result).toMatchObject({ details: "Instant Evals: true, 92% confident" });
   });
 });

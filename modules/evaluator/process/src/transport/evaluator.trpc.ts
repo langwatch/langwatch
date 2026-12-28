@@ -6,7 +6,9 @@ import { defineTrpcRouter, type TrpcRouterDeclaration } from "@langwatch/api/trp
 import {
   evaluatorTrpc,
   type EvaluatorApi,
+  type EvaluatorApiUpdateInput,
   type EvaluatorCaller,
+  type EvaluatorUpdateInput,
 } from "@langwatch/evaluator-contract";
 import { moduleApi } from "@langwatch/module";
 
@@ -31,6 +33,33 @@ export interface EvaluatorBrowserApi {
 }
 
 export const EvaluatorBrowserApi = moduleApi<EvaluatorBrowserApi>()("evaluator");
+
+/** An update as the application takes it: only what the member sent. */
+function updateOf({
+  input,
+  caller,
+}: {
+  input: EvaluatorApiUpdateInput;
+  caller: EvaluatorCaller;
+}): EvaluatorUpdateInput {
+  const { id, projectId, commitMessage, failOn, decisionAsks, examples } = input;
+  const { name, type, config, workflowId } = input;
+  return {
+    id,
+    projectId,
+    caller,
+    ...(commitMessage !== void 0 && { commitMessage }),
+    ...(failOn !== void 0 && { failOn }),
+    ...(decisionAsks !== void 0 && { decisionAsks }),
+    ...(examples !== void 0 && { examples }),
+    data: {
+      ...(name !== void 0 && { name }),
+      ...(type !== void 0 && { type }),
+      ...(config !== void 0 && { config }),
+      ...(workflowId !== void 0 && { workflowId }),
+    },
+  };
+}
 
 export const evaluatorTrpcTransport: TrpcRouterDeclaration<
   EvaluatorBrowserApi,
@@ -59,8 +88,23 @@ export const evaluatorTrpcTransport: TrpcRouterDeclaration<
       (await app.evaluators().findBySlug({ slug: input.slug, projectId: input.projectId })) ?? null,
   )
 
-  .procedure("create")
+  .procedure("listTemplates")
+  .withPermission("evaluations:view")
+  .handle(({ app, input }) => app.evaluators().listTemplates({ projectId: input.projectId }))
+
+  .procedure("proposeTemplate")
+  .spends()
   .withPermission("evaluations:manage")
+  .handle(({ app, input }) => app.evaluators().proposeTemplate(input))
+  .procedure("getCreationAllowance")
+  .withPermission("evaluations:create")
+  .handle(({ app, input }) => app.evaluators().getCreationAllowance({ projectId: input.projectId }))
+
+  .procedure("create")
+  .spends()
+  .runsCode()
+  .withPermission("evaluations:create", { via: "projectId" })
+  .withPermissionWhenPresent({ permission: "annotations:view", field: "examples.add" })
   .handle(async ({ app, input, actor }) =>
     app.evaluators().create({
       caller: evaluatorCallerOf({ actor }),
@@ -70,23 +114,49 @@ export const evaluatorTrpcTransport: TrpcRouterDeclaration<
       type: input.type,
       config: input.config,
       ...(input.workflowId !== void 0 && { workflowId: input.workflowId }),
+      ...(input.failOn !== void 0 && { failOn: input.failOn }),
+      ...(input.decisionAsks !== void 0 && { decisionAsks: input.decisionAsks }),
+      ...(input.examples !== void 0 && { examples: input.examples }),
+      ...(input.template !== void 0 && { template: input.template }),
     }),
   )
 
   .procedure("update")
-  .withPermission("evaluations:manage")
+  .spends()
+  .runsCode()
+  .withPermission("evaluations:update", { via: "projectId" })
+  // A save reads each added correction again and answers with it.
+  .withPermissionWhenPresent({ permission: "annotations:view", field: "examples.add" })
   .handle(async ({ app, input, actor }) =>
-    app.evaluators().update({
+    app.evaluators().update(updateOf({ input, caller: evaluatorCallerOf({ actor }) })),
+  )
+
+  .procedure("checkUpdate")
+  .withPermission("evaluations:update", { via: "projectId" })
+  .withPermissionWhenPresent({ permission: "annotations:view", field: "examples.add" })
+  .handle(async ({ app, input, actor }) =>
+    app.evaluators().checkUpdate(updateOf({ input, caller: evaluatorCallerOf({ actor }) })),
+  )
+
+  // Moving the pin is an edit, and an update that changes workflowId moves it too.
+  .procedure("useWorkflowVersion")
+  .withPermission("evaluations:update")
+  .handle(async ({ app, input, actor }) =>
+    app.evaluators().useWorkflowVersion({
+      id: input.id,
+      projectId: input.projectId,
+      ...(input.workflowVersionId ? { workflowVersionId: input.workflowVersionId } : {}),
+      caller: evaluatorCallerOf({ actor }),
+    }),
+  )
+
+  .procedure("followLatestWorkflowVersion")
+  .withPermission("evaluations:update")
+  .handle(async ({ app, input, actor }) =>
+    app.evaluators().followLatestWorkflowVersion({
       id: input.id,
       projectId: input.projectId,
       caller: evaluatorCallerOf({ actor }),
-      ...(input.commitMessage !== void 0 && { commitMessage: input.commitMessage }),
-      data: {
-        ...(input.name !== void 0 && { name: input.name }),
-        ...(input.type !== void 0 && { type: input.type }),
-        ...(input.config !== void 0 && { config: input.config }),
-        ...(input.workflowId !== void 0 && { workflowId: input.workflowId }),
-      },
     }),
   )
 
@@ -118,7 +188,7 @@ export const evaluatorTrpcTransport: TrpcRouterDeclaration<
   )
 
   .procedure("delete")
-  .withPermission("evaluations:manage")
+  .withPermission("evaluations:delete")
   .handle(async ({ app, input, actor }) =>
     app.evaluators().archive({
       id: input.id,
@@ -144,6 +214,8 @@ export const evaluatorTrpcTransport: TrpcRouterDeclaration<
   )
 
   .procedure("copy")
+  .spends()
+  .runsCode()
   .withPermission("evaluations:manage")
   .handle(async ({ app, actor, input }) =>
     app.evaluators().copy({
@@ -193,6 +265,7 @@ export const evaluatorTrpcTransport: TrpcRouterDeclaration<
 
   /** A workflow is an evaluator or a component, never both; the switch sets both flags. */
   .procedure("toggleSaveAsEvaluator")
+  .runsCode()
   .withPermission("workflows:update")
   .handle(async ({ app, input }) => {
     await app.toggleSaveAsEvaluator(input);

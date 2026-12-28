@@ -28,5 +28,7 @@ export function ratePulledUsage(input: PulledUsageRateInput): {
       cache_read_input_tokens: input.quantities.tokensCacheRead,
       cache_creation_input_tokens: input.quantities.tokensCacheWrite,
     }),
+    // A bucket sums many calls and cannot say their prompt sizes, so it prices at the base rates.
+    promptTokensForTier: 0,
   });
 }

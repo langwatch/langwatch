@@ -14,6 +14,10 @@ logger.info({ userId, action: "login" }, "User logged in");
 logger.error({ error, requestId }, "Failed to process request");
 ```
 
+Pass the error itself, never `error.message` or `String(error)`. The logger keeps an error's type, code and
+position and withholds customer text. It cannot do that inside a string. The lint rule
+`langwatch/logged-error-is-the-object` refuses the string form.
+
 ### Logger Options
 
 ```typescript
@@ -130,6 +134,7 @@ loop out of attempts, the boundary answering the caller — logs at `error`.**
 ```text
 repository catch     -> logger.warn  ... then rethrow      every attempt
 groupQueue.ts:1641   -> logger.warn  "Job attempt failed, re-staged with backoff"
+groupQueue.ts        -> logger.debug "Job waiting on other work, re-staged after its named delay"
 groupQueue.ts:2320   -> logger.error "Group blocked after exhausted retries"   once, on giving up
 ```
 

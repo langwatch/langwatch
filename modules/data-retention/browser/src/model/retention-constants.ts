@@ -1,5 +1,8 @@
 import {
+  GROWTH_INCLUDED_RETENTION_DAYS,
+  GROWTH_RETENTION_OPTIONS,
   INDEFINITE_RETENTION_DAYS,
+  MAX_RETENTION_DAYS,
   type RetentionCategory,
   type RetentionScopeType,
 } from "@langwatch/data-retention-contract";
@@ -41,30 +44,27 @@ export const retentionUnitCollection = createListCollection({
 
 export type RetentionPreset = { value: string; label: string; days: number };
 
-// Presets round up to cover the full period plus buffer. Plan-gated by tier:
-// PAID → {35, 63}; ENTERPRISE → full list + custom. Server re-enforces at
-// the mutation boundary; these lists only shape the UI.
-
-/** Paid (non-enterprise) menu: "~1 month" / "~2 months" only. */
-export const PAID_RETENTION_PRESETS: RetentionPreset[] = [
-  { value: "35", label: "1 month", days: 35 },
-  { value: "63", label: "2 months", days: 63 },
-];
-
-/** Enterprise / self-hosted menu: the paid short options plus longer windows. */
-export const ENTERPRISE_RETENTION_PRESETS: RetentionPreset[] = [
-  { value: "35", label: "1 month", days: 35 },
-  { value: "63", label: "2 months", days: 63 },
-  { value: "91", label: "3 months", days: 91 },
-  { value: "371", label: "1 year", days: 371 },
+/**
+ * The menu a paid plan picks from: one and two weeks, the Growth options offered at upgrade
+ * and five years, cut at the plan's maximum. A custom whole-week value sits below it. The server
+ * re-enforces the range at the mutation boundary; this list only shapes the UI.
+ */
+export const RETENTION_PRESETS: RetentionPreset[] = [
+  { value: "7", label: "7 days", days: 7 },
+  { value: "14", label: "14 days", days: 14 },
+  ...GROWTH_RETENTION_OPTIONS.map((option) => ({
+    value: String(option.days),
+    label: option.label,
+    days: option.days,
+  })),
   { value: "1827", label: "5 years", days: 1827 },
 ];
 
-/** The preset list a plan tier may pick from. Enterprise (and self-hosted,
- *  which resolves to enterprise) additionally gets a custom field. */
-export function retentionPresetsForTier(isEnterprise: boolean): RetentionPreset[] {
-  return isEnterprise ? ENTERPRISE_RETENTION_PRESETS : PAID_RETENTION_PRESETS;
-}
+/**
+ * A new policy opens on "30 days", never on the shortest length, so Create deletes nothing by
+ * surprise.
+ */
+export const DEFAULT_RETENTION_PRESET_VALUE = String(GROWTH_RETENTION_OPTIONS[0].days);
 
 /** Select value for a grandfathered policy whose stored retention isn't offered
  *  on the org's current plan. Rendered read-only so editing never silently
@@ -78,38 +78,73 @@ export function legacyLabel(days: number): string {
     : `Current: ${days} days (legacy)`;
 }
 
-export type RetentionMenuItem = { value: string; label: string };
+export type RetentionMenuItem = { value: string; label: string; disabled?: boolean };
+
+/** Whether saving `retentionDays` adds storage to the bill, so it goes through the billed write. */
+export function retentionLengthBillsStorage({
+  storageBilled,
+  retentionDays,
+}: {
+  storageBilled: boolean;
+  retentionDays: number;
+}): boolean {
+  if (!storageBilled) return false;
+  return (
+    retentionDays === INDEFINITE_RETENTION_DAYS || retentionDays > GROWTH_INCLUDED_RETENTION_DAYS
+  );
+}
+
+/** Why a billed length is greyed out for a reader who cannot change the subscription. */
+export const BILLED_LENGTH_LOCKED_NOTE = "needs billing access";
+
+function lockedWhenBilled({
+  item,
+  days,
+  billedLocked,
+}: {
+  item: RetentionMenuItem;
+  days: number;
+  billedLocked: boolean;
+}): RetentionMenuItem {
+  if (!billedLocked || !retentionLengthBillsStorage({ storageBilled: true, retentionDays: days })) {
+    return item;
+  }
+  return { ...item, label: `${item.label} (${BILLED_LENGTH_LOCKED_NOTE})`, disabled: true };
+}
 
 /**
- * Builds the plan-gated retention menu (legacy, presets, keep-forever for
- * admins, custom for enterprise). Pure function for unit-testability.
+ * Builds the retention menu (legacy, presets up to the plan's maximum, keep-forever for admins,
+ * custom). `billedLocked` disables the lengths that bill storage, for a reader without
+ * `subscription:manage`.
  */
 export function buildRetentionMenuItems({
-  isEnterprise,
   isPlatformAdmin,
   legacyDays,
+  billedLocked = false,
+  maxRetentionDays = MAX_RETENTION_DAYS,
 }: {
-  isEnterprise: boolean;
   isPlatformAdmin: boolean;
   legacyDays: number | null;
+  billedLocked?: boolean;
+  maxRetentionDays?: number;
 }): RetentionMenuItem[] {
   return [
     ...(legacyDays !== null
       ? [{ value: LEGACY_PRESET_VALUE, label: legacyLabel(legacyDays) }]
       : []),
-    ...retentionPresetsForTier(isEnterprise).map((p) => ({
-      value: p.value,
-      label: p.label,
-    })),
+    ...RETENTION_PRESETS.filter((p) => p.days <= maxRetentionDays).map((p) =>
+      lockedWhenBilled({ item: { value: p.value, label: p.label }, days: p.days, billedLocked }),
+    ),
     ...(isPlatformAdmin
       ? [
-          {
-            value: INDEFINITE_PRESET_VALUE,
-            label: "No retention (keep forever)",
-          },
+          lockedWhenBilled({
+            item: { value: INDEFINITE_PRESET_VALUE, label: "No retention (keep forever)" },
+            days: INDEFINITE_RETENTION_DAYS,
+            billedLocked,
+          }),
         ]
       : []),
-    ...(isEnterprise ? [{ value: CUSTOM_PRESET_VALUE, label: "Custom…" }] : []),
+    { value: CUSTOM_PRESET_VALUE, label: "Custom…" },
   ];
 }
 

@@ -16,6 +16,10 @@ The body is an OpenAI [Chat Completions](https://platform.openai.com/docs/api-re
 
 Point any OpenAI SDK at the gateway: set the base URL to `https://gateway.langwatch.ai/v1` and the API key to the virtual key. The key also works in an `x-api-key` header.
 
+## LangWatch models
+
+`langwatch/instant-preview`, `langwatch/evals-preview` and `langwatch/judge-preview` answer here with a LangWatch API key; for `langwatch/pii-redaction-1`, use [PII detect and redact](/ai-gateway/api/pii). The call must ask for a `json_schema` (`response_format`), and streaming is not supported. See [LangWatch models](/ai-gateway/langwatch-models) for the models, prices and errors.
+
 ## Request
 
 ```bash
@@ -94,10 +98,10 @@ data: {"id":"chatcmpl-abc123","object":"chat.completion.chunk","choices":[{"inde
 data: [DONE]
 ```
 
-Two extra frames can appear:
+Two extra lines can appear:
 
 - `event: error` with a JSON object when the stream fails after it opened. See [Errors](/ai-gateway/api/errors#streaming-errors).
-- `event: warning` with `{"warning":"provider_did_not_report_usage_on_stream"}` when the stream ended with no usage from the provider.
+- The SSE comment line `: provider_did_not_report_usage_on_stream` when the stream ended with no usage from the provider. Clients skip comment lines.
 
 Response headers are written before the first frame. Dropped parameters also land in `extra_fields.params_dropped` on the final usage-bearing chunk.
 

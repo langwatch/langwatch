@@ -226,6 +226,35 @@ describe("runChartCommand()", () => {
     });
   });
 
+  describe("when the server says the query was slow", () => {
+    /** @scenario "The CLI prints the SLOW_QUERY note verbatim" */
+    it("prints the note's code and message, fixes included", async () => {
+      const message =
+        "Slow query: the database spent 6.0 s on it and read 1.2 GB in 40,000,000 rows. To make it faster: 1) Read span_metrics instead of spans.";
+      mocks.get.mockResolvedValue(CHART);
+      mocks.runQuery.mockResolvedValue({
+        columns: [{ name: "value", type: "UInt64" }],
+        rows: [{ value: 42 }],
+        statistics: {
+          elapsedMs: 6_000,
+          rowsRead: 40_000_000,
+          bytesRead: 1_200_000_000,
+          rowsReturned: 1,
+        },
+        truncated: false,
+        followsTimeWindow: true,
+        followsGranularity: true,
+        diagnostics: [{ code: "SLOW_QUERY", message }],
+      });
+      const log = vi.spyOn(console, "log").mockImplementation(noop);
+
+      const result = await runChartCommand("chart-1", {});
+      (result as { table: () => void }).table();
+
+      expect(log.mock.calls.flat().join("\n")).toContain(`SLOW_QUERY: ${message}`);
+    });
+  });
+
   describe("when only one of --start/--end is given", () => {
     it("refuses locally without calling the API", async () => {
       await expect(runChartCommand("chart-1", { start: "2026-08-01T00:00:00Z" })).rejects.toThrow(

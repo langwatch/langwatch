@@ -1,4 +1,11 @@
 import type { Named } from "@langwatch/module";
+import {
+  runActorSchema,
+  runEvaluatorsSchema,
+  runParameterValuesSchema,
+  runSecretCiphertextSchema,
+  simulationQueuedTargetSchema,
+} from "@langwatch/scenario-contract";
 import { z } from "zod";
 
 import { SUITE_RUN_EVENT_TYPES, SUITE_RUN_EVENT_VERSIONS } from "./suite-run.constants.ts";
@@ -18,6 +25,53 @@ const suiteRunEventSchema = z.object({
 });
 
 /**
+ * One run of a suite run that caps its runs in flight, whole as the scenario owner queues it, so
+ * the run can be queued later from the suite run's own events. Secrets are the ciphertext.
+ */
+const suiteRunQueuedRunSchemaDefinition = z.object({
+  projectId: z.string(),
+  scenarioId: z.string(),
+  scenarioRunId: z.string(),
+  batchRunId: z.string(),
+  setId: z.string(),
+  name: z.string().optional(),
+  target: simulationQueuedTargetSchema,
+  parameters: runParameterValuesSchema,
+  secretParameters: runSecretCiphertextSchema,
+  note: z.string().optional(),
+  scenarioVersion: z.number().optional(),
+  actor: runActorSchema.optional(),
+  resolvedModels: z.object({ simulatorModel: z.string(), judgeModel: z.string() }).nullish(),
+  targetKey: z.string().optional(),
+  targetParameters: runParameterValuesSchema.optional(),
+  simulatorModel: z.string().nullish(),
+  judgeModel: z.string().nullish(),
+  traceQuietPeriodMs: z.number().nullish(),
+  traceWaitTimeoutMs: z.number().nullish(),
+  evaluators: runEvaluatorsSchema.optional(),
+  /** The target declares a teardown hook, so the run holds its slot until its teardown reports. */
+  teardown: z.boolean().optional(),
+});
+export interface SuiteRunQueuedRunSchema extends Named<typeof suiteRunQueuedRunSchemaDefinition> {}
+export const suiteRunQueuedRunSchema: SuiteRunQueuedRunSchema = suiteRunQueuedRunSchemaDefinition;
+export type SuiteRunQueuedRun = z.infer<typeof suiteRunQueuedRunSchema>;
+
+/**
+ * A suite run that caps its runs in flight: at most `maxParallel` at once, queued in `runs` order.
+ * @see modules/suite/specs/suite-run-max-parallel.feature
+ */
+const suiteRunMaxParallelPlanSchemaDefinition = z.object({
+  maxParallel: z.number().int().min(1),
+  runs: z.array(suiteRunQueuedRunSchema),
+});
+export interface SuiteRunMaxParallelPlanSchema extends Named<
+  typeof suiteRunMaxParallelPlanSchemaDefinition
+> {}
+export const suiteRunMaxParallelPlanSchema: SuiteRunMaxParallelPlanSchema =
+  suiteRunMaxParallelPlanSchemaDefinition;
+export type SuiteRunMaxParallelPlan = z.infer<typeof suiteRunMaxParallelPlanSchema>;
+
+/**
  * SuiteRunStarted event - emitted when a suite run begins.
  */
 const suiteRunStartedEventDataSchemaDefinition = z.object({
@@ -27,6 +81,8 @@ const suiteRunStartedEventDataSchemaDefinition = z.object({
   total: z.number(),
   scenarioIds: z.array(z.string()),
   targetIds: z.array(z.string()),
+  /** Present when runs in flight are capped: every run in plan order, none queued yet. */
+  maxParallelPlan: suiteRunMaxParallelPlanSchema.optional(),
 });
 export interface SuiteRunStartedEventDataSchema extends Named<
   typeof suiteRunStartedEventDataSchemaDefinition
@@ -88,6 +144,8 @@ const suiteRunItemCompletedEventDataSchemaDefinition = z.object({
   durationMs: z.number().optional(),
   reasoning: z.string().optional(),
   error: z.string().optional(),
+  /** The suite run closed this run itself, never queueing it, so no hook of it will report. */
+  notQueued: z.literal(true).optional(),
 });
 export interface SuiteRunItemCompletedEventDataSchema extends Named<
   typeof suiteRunItemCompletedEventDataSchemaDefinition
@@ -144,10 +202,76 @@ export const SuiteRunItemRegradedEventSchema: SuiteRunItemRegradedEventSchema =
 export type SuiteRunItemRegradedEvent = z.infer<typeof SuiteRunItemRegradedEventSchema>;
 
 /**
+ * SuiteRunItemTeardownRecorded: an item's teardown hook reported, whatever its outcome. Arrives
+ * after the item completed; a suite run with capped runs in flight frees the run's slot only then.
+ * @see modules/suite/specs/suite-run-max-parallel.feature
+ */
+const suiteRunItemTeardownRecordedEventDataSchemaDefinition = z.object({
+  batchRunId: z.string(),
+  scenarioRunId: z.string(),
+  scenarioId: z.string(),
+});
+export interface SuiteRunItemTeardownRecordedEventDataSchema extends Named<
+  typeof suiteRunItemTeardownRecordedEventDataSchemaDefinition
+> {}
+export const suiteRunItemTeardownRecordedEventDataSchema: SuiteRunItemTeardownRecordedEventDataSchema =
+  suiteRunItemTeardownRecordedEventDataSchemaDefinition;
+export type SuiteRunItemTeardownRecordedEventData = z.infer<
+  typeof suiteRunItemTeardownRecordedEventDataSchema
+>;
+
+const SuiteRunItemTeardownRecordedEventSchemaDefinition = z.object({
+  ...suiteRunEventSchema.shape,
+  type: z.literal(SUITE_RUN_EVENT_TYPES.ITEM_TEARDOWN_RECORDED),
+  version: z.literal(SUITE_RUN_EVENT_VERSIONS.ITEM_TEARDOWN_RECORDED),
+  data: suiteRunItemTeardownRecordedEventDataSchema,
+});
+export interface SuiteRunItemTeardownRecordedEventSchema extends Named<
+  typeof SuiteRunItemTeardownRecordedEventSchemaDefinition
+> {}
+export const SuiteRunItemTeardownRecordedEventSchema: SuiteRunItemTeardownRecordedEventSchema =
+  SuiteRunItemTeardownRecordedEventSchemaDefinition;
+export type SuiteRunItemTeardownRecordedEvent = z.infer<
+  typeof SuiteRunItemTeardownRecordedEventSchema
+>;
+
+/**
+ * SuiteRunCancelRequested: the suite run was stopped. A suite run capping its runs in flight
+ * queues none of the runs it holds back, even when no run was in flight to cancel.
+ * @see modules/suite/specs/suite-run-max-parallel.feature
+ */
+const suiteRunCancelRequestedEventDataSchemaDefinition = z.object({
+  batchRunId: z.string(),
+});
+export interface SuiteRunCancelRequestedEventDataSchema extends Named<
+  typeof suiteRunCancelRequestedEventDataSchemaDefinition
+> {}
+export const suiteRunCancelRequestedEventDataSchema: SuiteRunCancelRequestedEventDataSchema =
+  suiteRunCancelRequestedEventDataSchemaDefinition;
+export type SuiteRunCancelRequestedEventData = z.infer<
+  typeof suiteRunCancelRequestedEventDataSchema
+>;
+
+const SuiteRunCancelRequestedEventSchemaDefinition = z.object({
+  ...suiteRunEventSchema.shape,
+  type: z.literal(SUITE_RUN_EVENT_TYPES.CANCEL_REQUESTED),
+  version: z.literal(SUITE_RUN_EVENT_VERSIONS.CANCEL_REQUESTED),
+  data: suiteRunCancelRequestedEventDataSchema,
+});
+export interface SuiteRunCancelRequestedEventSchema extends Named<
+  typeof SuiteRunCancelRequestedEventSchemaDefinition
+> {}
+export const SuiteRunCancelRequestedEventSchema: SuiteRunCancelRequestedEventSchema =
+  SuiteRunCancelRequestedEventSchemaDefinition;
+export type SuiteRunCancelRequestedEvent = z.infer<typeof SuiteRunCancelRequestedEventSchema>;
+
+/**
  * Union of all suite run processing event types.
  */
 export type SuiteRunProcessingEvent =
   | SuiteRunStartedEvent
   | SuiteRunItemStartedEvent
   | SuiteRunItemCompletedEvent
-  | SuiteRunItemRegradedEvent;
+  | SuiteRunItemRegradedEvent
+  | SuiteRunItemTeardownRecordedEvent
+  | SuiteRunCancelRequestedEvent;

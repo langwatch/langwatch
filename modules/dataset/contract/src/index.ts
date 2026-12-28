@@ -4,6 +4,7 @@ export * from "./dataset-file.ts";
 export * from "./dataset-attachment-policy.ts";
 export * from "./dataset-limits.ts";
 export * from "./dataset-attachment-ref.ts";
+export * from "./dataset-cell-text.ts";
 export * from "./dataset-record-count.ts";
 export * from "./dataset-chunks.ts";
 export * from "./dataset.errors.ts";

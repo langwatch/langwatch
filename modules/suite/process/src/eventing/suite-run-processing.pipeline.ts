@@ -16,14 +16,17 @@ import {
   SIMULATION_RUN_EVENT_TYPES,
   simulationRunEvaluatedEventDataSchema,
   simulationRunFinishedEventDataSchema,
+  simulationRunHooksRecordedEventDataSchema,
   simulationRunStartedEventDataSchema,
 } from "@langwatch/scenario-contract";
 import type { SuiteRunStateData } from "@langwatch/suite-contract";
 import {
+  SuiteRunCancelRequestedEventSchema,
   SuiteRunStartedEventSchema,
   SuiteRunItemStartedEventSchema,
   SuiteRunItemCompletedEventSchema,
   SuiteRunItemRegradedEventSchema,
+  SuiteRunItemTeardownRecordedEventSchema,
 } from "@langwatch/suite-contract";
 
 import type { SuiteModule } from "../app/suite.app.ts";
@@ -32,10 +35,17 @@ import {
   type ScenarioRunFactContext,
   SuiteRunScenarioFactsService,
 } from "../services/suite-run-scenario-facts.service.ts";
+import {
+  SUITE_RUN_MAX_PARALLEL_PROCESS_NAME,
+  suiteRunMaxParallelProcess,
+  type SuiteRunMaxParallelEffects,
+} from "./suite-run-max-parallel.process.ts";
 import { SuiteRunStateFoldProjection } from "./suite-run-state.projection.ts";
 import {
+  CancelSuiteRunCommand,
   CompleteSuiteRunItemCommand,
   RecordSuiteRunItemStartedCommand,
+  RecordSuiteRunItemTeardownCommand,
   RegradeSuiteRunItemCommand,
   StartSuiteRunCommand,
 } from "./suite-run.commands.ts";
@@ -46,6 +56,8 @@ interface SuiteRunProcessingPipelineDeps {
   retention?: RetentionPolicyResolver;
   /** Moves a suite run's items as scenario's run facts arrive (peer subscriber, §9). */
   scenarioRunFacts: SuiteRunScenarioFactsService;
+  /** Queues or closes each run of a suite run that caps its runs in flight. */
+  maxParallel: SuiteRunMaxParallelEffects;
 }
 
 /**
@@ -97,6 +109,8 @@ const defineSuiteRunProcessingPipeline = (deps: SuiteRunProcessingPipelineDeps) 
     recordSuiteRunItemStarted: RecordSuiteRunItemStartedCommand,
     completeSuiteRunItem: CompleteSuiteRunItemCommand,
     regradeSuiteRunItem: RegradeSuiteRunItemCommand,
+    recordSuiteRunItemTeardown: RecordSuiteRunItemTeardownCommand,
+    cancelSuiteRun: CancelSuiteRunCommand,
   };
 
   const pipeline = definePipeline({
@@ -110,11 +124,17 @@ const defineSuiteRunProcessingPipeline = (deps: SuiteRunProcessingPipelineDeps) 
       SuiteRunItemStartedEventSchema,
       SuiteRunItemCompletedEventSchema,
       SuiteRunItemRegradedEventSchema,
+      SuiteRunItemTeardownRecordedEventSchema,
+      SuiteRunCancelRequestedEventSchema,
     ])
     .withClickHouseFoldProjection(
       SuiteRunStateFoldProjection.create({
         store: deps.suiteRunStateFoldStore,
       }),
+    )
+    .withProcessManager(
+      SUITE_RUN_MAX_PARALLEL_PROCESS_NAME,
+      suiteRunMaxParallelProcess(deps.maxParallel),
     )
     // These fold by addition (Started/Completed/FailedCount + 1),
     // deduped by `event.id` — `withCommand` only reads dedup from
@@ -144,6 +164,18 @@ const defineSuiteRunProcessingPipeline = (deps: SuiteRunProcessingPipelineDeps) 
         ttlMs: SUITE_COMMAND_DEDUP_TTL_MS,
       },
     })
+    .withCommand("recordSuiteRunItemTeardown", commands.recordSuiteRunItemTeardown, {
+      deduplication: {
+        makeId: jobId("recordSuiteRunItemTeardown", commands.recordSuiteRunItemTeardown.makeJobId),
+        ttlMs: SUITE_COMMAND_DEDUP_TTL_MS,
+      },
+    })
+    .withCommand("cancelSuiteRun", commands.cancelSuiteRun, {
+      deduplication: {
+        makeId: jobId("cancelSuiteRun", commands.cancelSuiteRun.makeJobId),
+        ttlMs: SUITE_COMMAND_DEDUP_TTL_MS,
+      },
+    })
     .withPeerSubscriber("scenarioRunStarted", {
       eventType: SIMULATION_RUN_EVENT_TYPES.STARTED,
       data: simulationRunStartedEventDataSchema,
@@ -161,6 +193,17 @@ const defineSuiteRunProcessingPipeline = (deps: SuiteRunProcessingPipelineDeps) 
       data: simulationRunEvaluatedEventDataSchema,
       options: { enqueue: { filter: (data) => SuiteRunScenarioFactsService.belongsToSuite(data) } },
       handle: (data, context) => deps.scenarioRunFacts.recordEvaluated(data, factContext(context)),
+    })
+    .withPeerSubscriber("scenarioRunHooksRecorded", {
+      eventType: SIMULATION_RUN_EVENT_TYPES.HOOKS_RECORDED,
+      data: simulationRunHooksRecordedEventDataSchema,
+      options: {
+        enqueue: {
+          filter: (data) =>
+            SuiteRunScenarioFactsService.belongsToSuite(data) && data.hooks.teardown !== undefined,
+        },
+      },
+      handle: (data, context) => deps.scenarioRunFacts.recordHooks(data, factContext(context)),
     })
     .withLaneAliases(MAIN_SUITE_RUN_SYNC_ALIASES);
   return (deps.retention ? pipeline.withRetention(deps.retention) : pipeline).build();

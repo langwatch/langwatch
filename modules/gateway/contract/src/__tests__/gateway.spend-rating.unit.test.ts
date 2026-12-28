@@ -1,24 +1,48 @@
+import type * as ModelProviderContract from "@langwatch/model-provider-contract";
 import { isVariablePriceRouter, llmModels } from "@langwatch/model-provider-contract";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { spendUsageSchema, type SpendUsage } from "../features/spend/gateway-spend.schemas.ts";
 import {
+  currentRegistryRateVersion,
   findSpendRatingFaults,
   NO_RATE_RULE_CODE,
   rateSpendNanoUsd,
   UNPRICED_QUANTITIES_CODE,
+  UNPRICED_RATE_VERSION_PREFIX,
 } from "../features/spend/gateway.spend-rating.ts";
 
 const usage = (quantities: Partial<SpendUsage>): SpendUsage => spendUsageSchema.parse(quantities);
 
+/** A model's catalog pricing, read rather than pinned: the weekly sync may change it. */
+const pricingOf = (id: string) => llmModels.models[id]!.pricing;
+
+/** A model priced at zero on purpose. Made up, so the weekly sync can never give it a price. */
+const FREE_MODEL = vi.hoisted(() => "test-vendor/free-model");
+
+vi.mock("@langwatch/model-provider-contract", async (importOriginal) => {
+  const contract = await importOriginal<typeof ModelProviderContract>();
+  const freeRate: ModelProviderContract.ModelCostRate = {
+    model: FREE_MODEL,
+    regex: `^${FREE_MODEL}$`,
+    inputCostPerToken: 0,
+    outputCostPerToken: 0,
+  };
+  const rates = [...contract.getStaticModelCostRates(), freeRate];
+  return { ...contract, getStaticModelCostRates: () => rates };
+});
+
 describe("rateSpendNanoUsd", () => {
   describe("given a character-priced speech call", () => {
-    it("rates 4000 characters of openai/tts-1 at exactly $0.06", () => {
+    it("rates 4000 characters of openai/tts-1 at its per-character rate", () => {
       const { costNanoUsd } = rateSpendNanoUsd({
         model: "openai/tts-1",
         usage: usage({ input_chars: 4000 }),
       });
-      expect(costNanoUsd).toBe(60_000_000);
+      expect(costNanoUsd).toBeGreaterThan(0);
+      expect(costNanoUsd).toBe(
+        Math.round(4000 * pricingOf("openai/tts-1").inputCostPerCharacter! * 1e9),
+      );
     });
   });
 
@@ -82,7 +106,7 @@ describe("findSpendRatingFaults", () => {
     it("finds no fault", () => {
       expect(
         findSpendRatingFaults({
-          model: "gemini/lyria-3-pro-preview",
+          model: FREE_MODEL,
           usage: usage({ input_tokens: 1200, output_tokens: 300 }),
         }),
       ).toEqual([]);
@@ -107,7 +131,7 @@ const VARIABLE_PRICE_ROUTERS = Object.entries(llmModels.models)
 describe("rateSpendNanoUsd for a variable-price router", () => {
   describe("given a gateway request routed through a router", () => {
     it("has routers in the catalog to guard against", () => {
-      expect(VARIABLE_PRICE_ROUTERS).toContain("nvidia/switchyard");
+      expect(VARIABLE_PRICE_ROUTERS).not.toEqual([]);
     });
 
     /** @scenario A router call through the gateway never lowers spend */
@@ -117,6 +141,116 @@ describe("rateSpendNanoUsd for a variable-price router", () => {
         usage: usage({ input_tokens: 1000, output_tokens: 500 }),
       });
       expect(costNanoUsd).toBeGreaterThanOrEqual(0);
+    });
+  });
+});
+
+const GPT5MINI = pricingOf("openai/gpt-5-mini");
+const GPT5MINI_IN = GPT5MINI.inputCostPerToken;
+const GPT5MINI_OUT = GPT5MINI.outputCostPerToken;
+const WEB_SEARCH_PER_QUERY = GPT5MINI.webSearchCostPerQuery!;
+
+describe("rateSpendNanoUsd for web search tool calls", () => {
+  describe("given a model the catalog prices web search on", () => {
+    /** @scenario "a spend record with web searches debits them" */
+    it("charges three searches at the per-query rate on top of the tokens", () => {
+      const { costNanoUsd } = rateSpendNanoUsd({
+        model: "openai/gpt-5-mini",
+        usage: usage({ input_tokens: 1000, output_tokens: 200, web_search_requests: 3 }),
+      });
+      expect(costNanoUsd).toBe(
+        Math.round((1000 * GPT5MINI_IN + 200 * GPT5MINI_OUT + 3 * WEB_SEARCH_PER_QUERY) * 1e9),
+      );
+    });
+  });
+
+  describe("given an emitter that sends no web search count", () => {
+    /** @scenario "a spend record without a web search count rates as before" */
+    it("charges the tokens only", () => {
+      const { costNanoUsd } = rateSpendNanoUsd({
+        model: "openai/gpt-5-mini",
+        usage: usage({ input_tokens: 1000, output_tokens: 200 }),
+      });
+      expect(costNanoUsd).toBe(Math.round((1000 * GPT5MINI_IN + 200 * GPT5MINI_OUT) * 1e9));
+    });
+  });
+});
+
+describe("rateSpendNanoUsd marking unpriced spend", () => {
+  describe("given a model the catalog does not carry", () => {
+    /** @scenario "an unknown model with usage is stamped unpriced" */
+    it("rates zero and stamps the registry version under the unpriced mark", () => {
+      const rated = rateSpendNanoUsd({
+        model: "nonexistent-vendor/nonexistent-model-xyz",
+        usage: usage({ input_tokens: 500, output_tokens: 50 }),
+      });
+      expect(rated.costNanoUsd).toBe(0);
+      expect(rated.rateVersion).toBe(
+        `${UNPRICED_RATE_VERSION_PREFIX}${currentRegistryRateVersion()}`,
+      );
+    });
+  });
+
+  describe("given a rule that prices none of the reported quantities", () => {
+    /** @scenario "a known model whose rule prices none of the quantities is stamped unpriced" */
+    it("stamps the row unpriced", () => {
+      const { rateVersion } = rateSpendNanoUsd({
+        model: "openai/tts-1",
+        usage: usage({ input_tokens: 65, output_tokens: 22 }),
+      });
+      expect(rateVersion.startsWith(UNPRICED_RATE_VERSION_PREFIX)).toBe(true);
+    });
+  });
+
+  describe("given a carried rate version on an unknown model", () => {
+    /** @scenario "a carried rate version keeps its value under the unpriced mark" */
+    it("prefixes the carried version", () => {
+      const { rateVersion } = rateSpendNanoUsd({
+        model: "nonexistent-vendor/nonexistent-model-xyz",
+        usage: usage({ input_tokens: 1 }),
+        rateVersion: "pinned@2026-01-01",
+      });
+      expect(rateVersion).toBe(`${UNPRICED_RATE_VERSION_PREFIX}pinned@2026-01-01`);
+    });
+  });
+
+  describe("given a priced request, a free model and an empty failure", () => {
+    /** @scenario "a priced row, a free model and an empty failure are not marked" */
+    it.each([
+      { model: "openai/gpt-5-mini", quantities: { input_tokens: 10 } },
+      { model: FREE_MODEL, quantities: { input_tokens: 1200 } },
+      { model: "nonexistent-vendor/nonexistent-model-xyz", quantities: {} },
+    ])("leaves $model unmarked", ({ model, quantities }) => {
+      const { rateVersion } = rateSpendNanoUsd({ model, usage: usage(quantities) });
+      expect(rateVersion.startsWith(UNPRICED_RATE_VERSION_PREFIX)).toBe(false);
+    });
+  });
+});
+
+const HAIKU_INPUT = pricingOf("anthropic/claude-haiku-5-5").inputCostPerToken;
+
+describe("rateSpendNanoUsd for a model with long-context tiers", () => {
+  describe("given one request whose prompt passes the threshold", () => {
+    /** @scenario "A single gateway request is priced by its own prompt" */
+    it("rates 150,000 Claude Haiku 5.5 input tokens at the long-context input rate", () => {
+      const { costNanoUsd } = rateSpendNanoUsd({
+        model: "claude-haiku-5-5",
+        usage: usage({ input_tokens: 150_000 }),
+      });
+      const [tier] = pricingOf("anthropic/claude-haiku-5-5").tiers!;
+      expect(tier!.inputCostPerToken).toBeGreaterThan(HAIKU_INPUT);
+      expect(costNanoUsd).toBe(Math.round(150_000 * tier!.inputCostPerToken! * 1e9));
+    });
+  });
+
+  describe("given a sum of calls that names each call's prompt as 0", () => {
+    it("rates 150,000 Claude Haiku 5.5 input tokens at the base input rate", () => {
+      const { costNanoUsd } = rateSpendNanoUsd({
+        model: "claude-haiku-5-5",
+        usage: usage({ input_tokens: 150_000 }),
+        promptTokensForTier: 0,
+      });
+      expect(costNanoUsd).toBe(Math.round(150_000 * HAIKU_INPUT * 1e9));
     });
   });
 });

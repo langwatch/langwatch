@@ -200,6 +200,9 @@ export type AgentCaller =
   | { type: "unattributed" }
   | { type: "system" };
 
+/** The key a REST request came in on: no key id for a login, and neither for an old project key. */
+export type AgentRequestKey = Readonly<{ apiKeyId: string | null; ownerUserId: string | null }>;
+
 export function agentWriteAuthorOf(caller: AgentCaller | undefined): AgentWriteAuthor {
   if (caller?.type === "user") return { authorId: caller.id, authorKind: "user" };
   if (caller?.type === "api_key" || caller?.type === "unattributed") {

@@ -10,6 +10,8 @@ import {
   createTestProjects,
   type TestProjects,
   TestSessions,
+  cumulativeMetricsFixture,
+  storedTracesFixture,
   TestTraceSessions,
   session,
 } from "../../../../__tests__/fixtures/coding-agent.fixture.ts";
@@ -29,6 +31,8 @@ function serviceWith(input: {
   return CodingAgentFeatureService.create({
     sessions: input.sessions,
     traceSessions: new TestTraceSessions(),
+    cumulativeMetrics: cumulativeMetricsFixture(),
+    storedTraces: storedTracesFixture(),
     metricSeries: new TestMetricSeries(),
     sessionEvents: new TestEvents(),
     github: input.github,
@@ -94,12 +98,14 @@ describe("Coding Agent installation backfill", () => {
         fromMs: TEST_NOW_MS - PULL_REQUEST_MAPPING_BACKFILL_WINDOW_MS,
         toMs: TEST_NOW_MS,
         limit: PULL_REQUEST_MAPPING_BACKFILL_SESSIONS_PER_PROJECT,
+        shouldIncludeRemoved: true,
       },
       {
         tenantId: "project-b",
         fromMs: TEST_NOW_MS - PULL_REQUEST_MAPPING_BACKFILL_WINDOW_MS,
         toMs: TEST_NOW_MS,
         limit: PULL_REQUEST_MAPPING_BACKFILL_SESSIONS_PER_PROJECT,
+        shouldIncludeRemoved: true,
       },
     ]);
     expect(github.mappingRequests).toEqual([
@@ -135,5 +141,51 @@ describe("Coding Agent installation backfill", () => {
     ).resolves.toBeUndefined();
 
     expect(github.mappingRequests).toHaveLength(1);
+  });
+
+  /** @scenario Connecting GitHub backfills the branches a session's subagents declared */
+  it("also maps each branch a subagent declared in another repository", async () => {
+    const sessions = new TestSessions();
+    sessions.rows = [
+      session({
+        repositoryOwner: "acme",
+        repositoryName: "widgets",
+        gitBranch: "main",
+        gitBranches: ["main", "feat/subagent-work", "feat/unknown"],
+        gitBranchRepositories: [
+          {
+            repositoryHost: "github.com",
+            repositoryOwner: "acme",
+            repositoryName: "widgets",
+            branch: "main",
+          },
+          {
+            repositoryHost: "github.com",
+            repositoryOwner: "acme",
+            repositoryName: "gadgets",
+            branch: "feat/subagent-work",
+          },
+          {
+            repositoryHost: "gitlab.example.com",
+            repositoryOwner: "acme",
+            repositoryName: "elsewhere",
+            branch: "feat/elsewhere",
+          },
+          { repositoryHost: "", repositoryOwner: "", repositoryName: "", branch: "feat/unknown" },
+        ],
+      }),
+    ];
+    const projects = createTestProjects();
+    projects.projects = [{ id: "project-1" }];
+    const github = new TestGithubService();
+    const service = serviceWith({ sessions, projects, github });
+
+    await service.backfillPullRequestMappings({ organizationId: "organization-1" });
+
+    expect(
+      github.mappingRequests.map(
+        (request) => `${request.repositoryOwner}/${request.repositoryName}@${request.headBranch}`,
+      ),
+    ).toEqual(["acme/widgets@main", "acme/gadgets@feat/subagent-work"]);
   });
 });

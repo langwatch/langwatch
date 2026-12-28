@@ -64,6 +64,17 @@ export const Default: Story = {
   },
 };
 
+/** A screen that opens what sits behind a moment: the plot reads as clickable. */
+export const Clickable: Story = {
+  args: {
+    label: "Requests per day",
+    series: [REQUESTS],
+    formatValue: requests,
+    formatTick: requestTick,
+    onPointClick: () => undefined,
+  },
+};
+
 /** Money on the axis and in the reading; the unit travels in the formatter. */
 export const Cost: Story = {
   args: { label: "Cost per day", series: [COST], formatValue: dollars },
@@ -96,5 +107,17 @@ export const NoData: Story = {
     series: [{ name: "Requests", points: [] }],
     formatValue: requests,
     emptyDescription: "Send a request through your project and it appears here within a minute.",
+  },
+};
+
+const percent = ({ value }: { value: number }) => `${Math.round(value * 100)}%`;
+
+/** A rate with a dashed marker where a new version started. */
+export const WithMarker: Story = {
+  args: {
+    label: "Pass rate per day",
+    series: [series({ name: "Pass rate", values: [0.94, 0.95, 0.93, 0.86, 0.84, 0.85, 0.83] })],
+    formatValue: percent,
+    markers: [{ label: "Thu 8 Oct", name: "v8" }],
   },
 };

@@ -106,3 +106,29 @@ describe("ExperimentsApiService.getRunResults()", () => {
     });
   });
 });
+
+describe("ExperimentsApiService.readRunFeedback()", () => {
+  beforeEach(() => {
+    mockFetch.mockReset();
+    process.env.LANGWATCH_API_KEY = "sk-lw-test";
+    process.env.LANGWATCH_ENDPOINT = "https://api.langwatch.test";
+  });
+
+  /** @scenario "The TypeScript SDK reads the verdicts from the feedback route" */
+  it("gives up on a read that does not answer in time", async () => {
+    let signal: AbortSignal | undefined;
+    mockFetch.mockImplementationOnce((request: Request) => {
+      signal = request.signal;
+      return new Promise<Response>(() => undefined);
+    });
+
+    const read = await new ExperimentsApiService().readRunFeedback({
+      experiment: "my-experiment",
+      runId: "run_1",
+      timeoutMs: 10,
+    });
+
+    expect(read).toEqual({ feedback: [], status: "unavailable" });
+    expect(signal?.aborted).toBe(true);
+  });
+});

@@ -364,6 +364,16 @@ export default function ModelProvidersScreen() {
     () => buildCustomModelDisplayNames(allProvidersList),
     [allProvidersList],
   );
+  const customModels = useMemo(
+    () =>
+      allEnabledProviders.flatMap((row) =>
+        [...(row.customModels ?? []), ...(row.customEmbeddingsModels ?? [])].map((model) => ({
+          model: `${row.provider}/${model.modelId}`,
+          scopes: row.scopes ?? [],
+        })),
+      ),
+    [allEnabledProviders],
+  );
 
   // Client-side filter for the scope dropdown at the top of the page. The list
   // query returns every provider the caller can see; this narrows the visible
@@ -459,7 +469,7 @@ export default function ModelProvidersScreen() {
 
       {/* Stretch, not start: a ListTable has no width of its own, so under `start` the providers
           table shrank to its content while Default models below ran full width. */}
-      <VStack gap={6} width="full" align="stretch" paddingTop={4}>
+      <VStack gap={6} width="full" align="stretch">
         <Text color="fg.muted">
           The AI providers your projects call, and the default models they use.
         </Text>
@@ -486,6 +496,7 @@ export default function ModelProvidersScreen() {
             noProvidersConfigured={!isLoading && enabledProviders.length === 0}
             hierarchy={hierarchy}
             displayNames={defaultModelsDisplayNames}
+            customModels={customModels}
           />
         )}
 

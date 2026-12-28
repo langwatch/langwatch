@@ -37,6 +37,24 @@ pnpm vitest run _tests/scenarios.scenario.test.ts -t "creates voice scenario tes
 - `skills/.env` with `LANGWATCH_API_KEY` (a project key of a project you can fill with test runs) and `OPENAI_API_KEY` (the fixture agent and the judge use it).
 - The local CLI built once: `pnpm --filter langwatch build`. The sub Claude runs `sdks/typescript/dist/cli/index.js`.
 
+### Daily insights filing
+
+`daily-insights-filing.scenario.test.ts` needs no LangWatch project. Each case puts
+`helpers/fake-langwatch-cli.mjs` on the agent's PATH as `langwatch`; it answers
+`dashboard widget get` and `query` from `fixtures/daily-insights/` (one board, a
+brief a unit test in the insight module keeps identical to a real run's, and one
+day of numbers per case) and refuses everything else. It skips in CI and without
+`GEMINI_API_KEY` or `OPENAI_API_KEY` for the judge.
+
+Compare a skill or brief change by pass rate, not by one run:
+
+```bash
+DAILY_INSIGHTS_RUNS=3 pnpm vitest run --config vitest.scenario.config.ts _tests/daily-insights-filing.scenario.test.ts
+```
+
+Each run is counted as passed, wrong, timed out or a harness error. Leave
+`held-out-mixed-day.json` out of tuning.
+
 ### Tests that need an organization login
 
 `cli-projects-api-keys.scenario.test.ts` drives `langwatch projects` and

@@ -18,6 +18,7 @@ import type { EvaluationApi } from "@langwatch/evaluation-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
 import { EventSourcing, InMemoryProcessStore } from "@langwatch/eventing";
 import { EventStoreMemory } from "@langwatch/eventing/testing";
+import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
 import type { NotificationService } from "@langwatch/notification-contract";
 import { createApp } from "@langwatch/process";
@@ -35,6 +36,7 @@ import {
   isMigrationStep,
   type MigrationStepReport,
 } from "@langwatch/upgrade/step";
+import type { UserApi } from "@langwatch/user-contract";
 import type { WebhookApi } from "@langwatch/webhook-contract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -86,11 +88,13 @@ async function bootWorker({ slack }: { slack: SlackApi }) {
       evaluation: createApiFixture<EvaluationApi>(),
       dataset: createApiFixture<DatasetApi>(),
       "data-retention": createApiFixture<DataRetentionApi>(),
+      "feature-flag": createApiFixture<FeatureFlagApi>(),
       annotation: createApiFixture<AnnotationApi>(),
       authz: createApiFixture<AuthzApi>(),
       notification: createApiFixture<NotificationService>(),
       slack,
       webhook: createApiFixture<WebhookApi>(),
+      user: createApiFixture<UserApi>(),
     })
     .boot();
   const automations = runtime.service(AutomationApi);

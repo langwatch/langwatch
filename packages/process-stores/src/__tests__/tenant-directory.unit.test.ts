@@ -157,7 +157,8 @@ describe("the private tenant listing", () => {
       });
       const listing = privateTenantListing({
         prisma: rows,
-        organizationIds: ["org-private"],
+        canBePrivate: true,
+        organizationIds: () => ["org-private"],
         pageSize: 2,
       });
 
@@ -172,7 +173,9 @@ describe("the private tenant listing", () => {
     it("offers no listing and never asks Postgres", () => {
       const { afters, rows } = projectRowsOver({ "project-a": "org-shared" });
 
-      expect(privateTenantListing({ prisma: rows, organizationIds: [] })).toBeUndefined();
+      expect(
+        privateTenantListing({ prisma: rows, canBePrivate: false, organizationIds: () => [] }),
+      ).toBeUndefined();
       expect(afters).toEqual([]);
     });
   });
@@ -210,6 +213,29 @@ describe("given an organization the organization module recorded as private", ()
       await cached.recordedPrivateDataplaneOf?.("org_1");
 
       expect(asked).toEqual(["organization:org_1"]);
+    });
+  });
+
+  describe("when the copy back to shared releases its record", () => {
+    /** @scenario "The flip back releases the recorded label so shared serves the organization" */
+    it("answers nothing recorded within a minute, then keeps that answer", async () => {
+      const recorded: Record<string, { clickhouse?: string }> = { org_1: { clickhouse: "acme" } };
+      const { directory, asked } = directoryOver({ organizations: ["org_1"], recorded });
+      let clock = 0;
+      const cached = cachedTenantDirectory(directory, 100, { now: () => clock });
+
+      await cached.recordedPrivateDataplaneOf?.("org_1");
+      recorded.org_1 = {};
+      clock = 30_000;
+      const within = await cached.recordedPrivateDataplaneOf?.("org_1");
+      clock = 61_000;
+      const after = await cached.recordedPrivateDataplaneOf?.("org_1");
+      clock = 10_000_000;
+      await cached.recordedPrivateDataplaneOf?.("org_1");
+
+      expect(within?.clickhouseLabel).toBe("acme");
+      expect(after).toEqual({ clickhouseLabel: null, s3Label: null });
+      expect(asked).toEqual(["organization:org_1", "organization:org_1"]);
     });
   });
 });

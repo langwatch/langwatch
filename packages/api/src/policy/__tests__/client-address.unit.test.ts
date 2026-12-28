@@ -246,3 +246,73 @@ describe("ClientAddress spelling", () => {
     expect(resolved("::ffff:abcd")).toBe("::ffff:abcd");
   });
 });
+
+describe("ClientAddress country from Cloudflare", () => {
+  const countryOf = ({
+    trustCloudflare = true,
+    socketAddress = EDGE,
+    headers,
+  }: {
+    trustCloudflare?: boolean;
+    socketAddress?: string;
+    headers: Record<string, string>;
+  }) =>
+    ClientAddress.fromTrustedProxies({ addresses: CLOUDFLARE, trustCloudflare }).countryOf({
+      header: (name) => headers[name],
+      socketAddress,
+    });
+
+  /** @scenario "A trusted Cloudflare peer names the caller's country" */
+  it("reads CF-IPCountry from a trusted edge whose address it believed", () => {
+    expect(
+      countryOf({ headers: { "cf-connecting-ip": "198.51.100.7", "cf-ipcountry": "nl" } }),
+    ).toBe("NL");
+  });
+
+  /** @scenario "A forged CF-IPCountry from outside the trusted set is ignored" */
+  it("ignores CF-IPCountry from a peer outside the trusted set", () => {
+    expect(
+      countryOf({
+        socketAddress: "203.0.113.200",
+        headers: { "cf-connecting-ip": "198.51.100.7", "cf-ipcountry": "NL" },
+      }),
+    ).toBeUndefined();
+  });
+
+  /** @scenario "CF-IPCountry without a believed CF-Connecting-IP is ignored" */
+  it("ignores CF-IPCountry with the flag off or with no usable CF-Connecting-IP", () => {
+    expect(
+      countryOf({
+        trustCloudflare: false,
+        headers: { "cf-connecting-ip": "198.51.100.7", "cf-ipcountry": "NL" },
+      }),
+    ).toBeUndefined();
+    expect(countryOf({ headers: { "cf-ipcountry": "NL" } })).toBeUndefined();
+    expect(
+      countryOf({ headers: { "cf-connecting-ip": "a, b", "cf-ipcountry": "NL" } }),
+    ).toBeUndefined();
+  });
+
+  /** @scenario "A CF-IPCountry that is not a two-character code is ignored" */
+  it.each(["Netherlands", "<b>", "N", ""])("ignores CF-IPCountry %j", (country) => {
+    expect(
+      countryOf({ headers: { "cf-connecting-ip": "198.51.100.7", "cf-ipcountry": country } }),
+    ).toBeUndefined();
+  });
+
+  /** @scenario "A rebuilt request keeps the caller's resolved country" */
+  it("stamps the country on the request and carries it to a rebuilt one", () => {
+    const request = new Request("http://api.test/x", {
+      headers: { "cf-connecting-ip": "198.51.100.7", "cf-ipcountry": "BR" },
+    });
+    ClientAddress.fromTrustedProxies({ addresses: CLOUDFLARE, trustCloudflare: true }).handle({
+      request,
+      socketAddress: EDGE,
+    });
+    const rebuilt = ClientAddress.carried({ from: request, to: new Request("http://api.test/y") });
+
+    expect(ClientAddress.countryFor(request)).toBe("BR");
+    expect(ClientAddress.countryFor(rebuilt)).toBe("BR");
+    expect(ClientAddress.resolvedFor(rebuilt)).toBe("198.51.100.7");
+  });
+});

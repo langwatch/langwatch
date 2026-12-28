@@ -30,6 +30,32 @@ describe("langyLauncherRightOffset()", () => {
     });
   });
 
+  describe("given a drawer that leaves room for the round launcher but not the pill", () => {
+    /** @scenario "The launcher sits beside an open drawer, never on the sidebar" */
+    it("sits beside the drawer as the round mark", () => {
+      expect(
+        langyLauncherRightOffset({
+          drawerEdge: 1300,
+          sidebarRight: 212,
+          viewportWidth: 1600,
+          launcherWidth: 46,
+        }),
+      ).toBe(1320);
+    });
+
+    /** @scenario "The launcher sits beside an open drawer, never on the sidebar" */
+    it("stays in the corner as the wider pill", () => {
+      expect(
+        langyLauncherRightOffset({
+          drawerEdge: 1300,
+          sidebarRight: 212,
+          viewportWidth: 1600,
+          launcherWidth: 130,
+        }),
+      ).toBe(20);
+    });
+  });
+
   describe("given a drawer that fills the screen", () => {
     /** @scenario "The launcher sits beside an open drawer, never on the sidebar" */
     it("stays in the corner", () => {

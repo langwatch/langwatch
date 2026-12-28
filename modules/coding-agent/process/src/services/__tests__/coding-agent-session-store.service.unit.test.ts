@@ -7,7 +7,7 @@ import type {
 // writes and reads back through getWithApplied for cold-cache retry dedup.
 // @see specs/coding-agent/session-aggregate.feature
 import { createTenantId, type ProjectionStoreContext } from "@langwatch/eventing";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import { CodingAgentSessionStateProjection } from "../../eventing/coding-agent-session-state.projection.ts";
 import {
@@ -16,6 +16,7 @@ import {
   type CodingAgentSessionRow,
   type CodingAgentSessionState,
 } from "../../eventing/coding-agent-session.projection.ts";
+import { repositoryKeyOfWith } from "../../rules/coding-agent-repository-key.rules.ts";
 import { toCodingAgentSessionRow } from "../../rules/coding-agent-session-row-mapper.rules.ts";
 import {
   EventingCodingAgentSessionStoreService,
@@ -75,6 +76,12 @@ class FakePersistence implements CodingAgentProjectionPersistence {
     this.upsertCalls.push(input);
   }
 
+  deletedSessions: { tenantId: string; sessionId: string }[] = [];
+
+  async deleteSession(input: { tenantId: string; sessionId: string }): Promise<void> {
+    this.deletedSessions.push(input);
+  }
+
   async storeSessionBatch(
     entries: {
       row: CodingAgentSession;
@@ -99,6 +106,11 @@ class FakePersistence implements CodingAgentProjectionPersistence {
   async appendSessionEvents(): Promise<void> {}
 }
 
+const repositoryKeyOf = repositoryKeyOfWith({
+  secret: "server-secret",
+  normalizeHost: (host) => host || "github.com",
+});
+
 const context = (over: Partial<ProjectionStoreContext> = {}): ProjectionStoreContext => ({
   aggregateId: "session-1",
   tenantId,
@@ -113,6 +125,7 @@ function storeWith(
     persistence,
     defaultRetentionDays: () => 30,
     onSessionsStored: hooks.onSessionsStored,
+    repositoryKeyOf,
   });
 }
 
@@ -238,6 +251,8 @@ describe("EventingCodingAgentSessionStoreService durable dedup", () => {
       occurredAt: 1_000,
       firstStoredAt: 1_000,
       auxiliary: false,
+      terminalType: null,
+      repositoryKey: null,
       ...over,
     });
 
@@ -257,6 +272,60 @@ describe("EventingCodingAgentSessionStoreService durable dedup", () => {
         await Promise.resolve();
 
         expect(seen).toEqual([[stored()]]);
+      });
+
+      /** @scenario "A stored session reports its terminal type and a key standing for its repo" */
+      it("reports the terminal type and the repo's key, never the repo itself", async () => {
+        const seen: StoredSession[][] = [];
+        const store = storeWith(new FakePersistence(), {
+          onSessionsStored: async (sessions) => void seen.push(sessions),
+        });
+        const repository = {
+          repositoryHost: "github.com",
+          repositoryOwner: "acme",
+          repositoryName: "payments",
+        };
+
+        await store.store(makeState({ terminalType: "vscode", ...repository }), context());
+        await Promise.resolve();
+
+        expect(seen[0]?.[0]).toMatchObject({
+          terminalType: "vscode",
+          repositoryKey: repositoryKeyOf(repository),
+        });
+        expect(JSON.stringify(seen)).not.toMatch(/acme|payments|github\.com/);
+      });
+
+      /** @scenario "A client's terminal string reaches peers only as one of a closed set" */
+      it("reports a terminal it cannot name as other", async () => {
+        const seen: StoredSession[][] = [];
+        const store = storeWith(new FakePersistence(), {
+          onSessionsStored: async (sessions) => void seen.push(sessions),
+        });
+
+        await store.store(
+          makeState({ terminalType: "my-terminal", repositoryName: "r" }),
+          context(),
+        );
+        await Promise.resolve();
+
+        expect(seen[0]?.[0]?.terminalType).toBe("other");
+      });
+
+      /** @scenario "A repo's key ignores case and differs per repo" */
+      it.each([
+        ["owner", { repositoryName: "payments" }],
+        ["name", { repositoryOwner: "acme" }],
+      ])("reports no repo key for a repo with no %s", async (_missing, repository) => {
+        const seen: StoredSession[][] = [];
+        const store = storeWith(new FakePersistence(), {
+          onSessionsStored: async (sessions) => void seen.push(sessions),
+        });
+
+        await store.store(makeState(repository), context());
+        await Promise.resolve();
+
+        expect(seen[0]?.[0]?.repositoryKey).toBeNull();
       });
 
       /** @scenario "A helper-thread session is reported as auxiliary" */
@@ -289,6 +358,47 @@ describe("EventingCodingAgentSessionStoreService durable dedup", () => {
         await Promise.resolve();
 
         expect(seen[0]?.map((session) => session.sessionId)).toEqual(["session-1", "session-2"]);
+      });
+    });
+
+    describe("when a replay writes the session", () => {
+      let persistence: FakePersistence;
+      let seen: StoredSession[][];
+      let store: EventingCodingAgentSessionStoreService;
+      beforeEach(() => {
+        persistence = new FakePersistence();
+        seen = [];
+        store = storeWith(persistence, {
+          onSessionsStored: async (sessions) => void seen.push(sessions),
+        });
+      });
+
+      /** @scenario "A replay write sends no session-stored fact and stamps nothing" */
+      it("stores the row and calls no hook, while a live write still does", async () => {
+        await store.store(makeState(), context({ isReplay: true }));
+        await Promise.resolve();
+        expect(persistence.upsertCalls).toHaveLength(1);
+        expect(seen).toEqual([]);
+
+        await store.store(makeState(), context());
+        await Promise.resolve();
+        expect(seen.map((sessions) => sessions.map(({ sessionId }) => sessionId))).toEqual([
+          ["session-1"],
+        ]);
+      });
+
+      it("reports only the live entries of a batch", async () => {
+        await store.storeBatch([
+          { state: makeState(), context: context({ isReplay: true }) },
+          { state: makeState(), context: context({ aggregateId: "session-2" }) },
+        ]);
+        await store.storeBatch([{ state: makeState(), context: context({ isReplay: true }) }]);
+        await Promise.resolve();
+
+        expect(persistence.batchEntries).toHaveLength(3);
+        expect(seen.map((sessions) => sessions.map(({ sessionId }) => sessionId))).toEqual([
+          ["session-2"],
+        ]);
       });
     });
 

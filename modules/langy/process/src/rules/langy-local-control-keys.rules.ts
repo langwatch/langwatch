@@ -34,8 +34,8 @@ export function controlRequestKey(requestId: string): string {
 }
 
 /**
- * Set once a request is spent. A request is single use, and two terminals
- * racing each other contend for this one key, so exactly one of them wins.
+ * Set once a request is settled: approved, declined in the terminal, or replaced by a renewal.
+ * Every one of them contends for this one key, so exactly one outcome wins.
  */
 export function controlRequestClaimKey(requestId: string): string {
   return `${PREFIX}:request_claim:${requestId}`;
@@ -149,4 +149,22 @@ export function confirmRaiseKey(target: ConfirmTarget): string {
 /** Set by a card's first answer, so the click and its message fallback grant once between them. */
 export function confirmClaimKey(waitId: string): string {
   return `${PREFIX}:confirm_claim:${waitId}`;
+}
+
+/** What settled a request other than an approval. */
+export type SettledOutcome = "declined" | "replaced";
+export type RequestOutcome = "approved" | SettledOutcome;
+
+const SETTLED_PREFIX = "settled:";
+
+/** The claim key's value: an approval stores the user id, the other outcomes a marker. */
+export function encodeSettled(outcome: SettledOutcome): string {
+  return `${SETTLED_PREFIX}${outcome}`;
+}
+
+export function decodeOutcome(value: string | null): RequestOutcome | null {
+  if (value === null) return null;
+  if (value === encodeSettled("declined")) return "declined";
+  if (value === encodeSettled("replaced")) return "replaced";
+  return "approved";
 }

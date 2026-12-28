@@ -139,7 +139,7 @@ export interface paths {
          *
          *     A project API key, or any key that can read exactly one project, reads that project and needs none. A key that reaches several must name the projects to read in `projects`, each one it can read `analytics:view` on; without them the run is refused with `projects_required` (422). A key that reads no project is refused with `projects_unreadable` (422) when it names no project or sends "all"; a project it names and cannot read is `project_not_found` (404). Rows from more than one project come back flagged with the `MULTI_PROJECT_RESULT` diagnostic.
          *
-         *     Send `projects`, a list of project ids, to name the projects to read; `projectId` (one id) still works, and sending both is a 422. A project the key cannot read `analytics:view` on, a project of another organization and a project that does not exist are all refused with `project_not_found` (404), with one body that names no id. Send `sources` to bind `{dashboard_context_sources:Array(String)}` (application when absent); only a statement that reads that placeholder is kept to those origins. `{dashboard_context_projects:Array(String)}` is bound to the projects read. The answer's `params` lists every placeholder the statement declares by its SQL name with the value it ran with, plus the `period` it followed. A `SOURCES_IGNORED` diagnostic says `sources` changed nothing; `GRANULARITY_COARSENED` says the step ran coarser than asked.
+         *     Send `projects`, a list of project ids, to name the projects to read; `projectId` (one id) still works, and sending both is a 422. A project the key cannot read `analytics:view` on, a project of another organization and a project that does not exist are all refused with `project_not_found` (404), with one body that names no id. Send `sources` to bind `{dashboard_context_sources:Array(String)}` (application when absent); only a statement that reads that placeholder is kept to those origins. `{dashboard_context_projects:Array(String)}` is bound to the projects read. The answer's `params` lists every placeholder the statement declares by its SQL name with the value it ran with, plus the `period` it followed. A `SOURCES_IGNORED` diagnostic says `sources` changed nothing; `GRANULARITY_COARSENED` says the step ran coarser than asked. A `SLOW_QUERY` diagnostic says the database spent 5 s or more on the run, or it read a third of a row or byte limit; its message names what it read, the likely heavy part of the statement and the fixes, and its `meta` carries the numbers and the `tips`.
          *
          *     A statement that names no `LIMIT` is capped at 10,000 rows: that `LIMIT` is appended before the query runs. A statement whose own `LIMIT` asks for more is refused with `LIMIT_TOO_HIGH` — lower it and page the rest with `LIMIT`/`OFFSET` and an `ORDER BY`. When using `UNION`, every top-level branch must carry its own `LIMIT` clause of 10,000 rows or fewer, or the query is refused with `LIMIT_REQUIRED_PER_BRANCH`. A result whose body exceeds about 8,000,000 bytes is refused outright with `lwql_result_too_large`, never cut — select fewer columns or a smaller `LIMIT`.
          *
@@ -301,6 +301,26 @@ export interface paths {
         patch: operations["patchApiTriggersById"];
         trace?: never;
     };
+    "/api/v1/credits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the organisation's credits
+         * @description The organisation's prepaid credit balance, what credits paid this month, and auto top-up with its monthly limit. Requires organization:view at the organization.
+         */
+        get: operations["getApiCredits"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/analytics/reports": {
         parameters: {
             query?: never;
@@ -438,7 +458,7 @@ export interface paths {
         };
         /**
          * Get a widget on a dashboard
-         * @description Returns one widget on this dashboard with its React source and named queries.
+         * @description Returns one widget on this dashboard with its React source and named queries. A From LangWatch board's read-only widgets (`template:<templateId>:<key>`) are answered under the board whose id is their template id, and as not found under any other board.
          */
         get: operations["getApiDashboardsByDashboardIdWidgetsByWidgetId"];
         put?: never;
@@ -580,7 +600,7 @@ export interface paths {
         /** @description List all non-archived datasets for the project (paginated) */
         get: operations["getApiDataset"];
         put?: never;
-        /** @description Create a new dataset */
+        /** @description Create a new dataset, optionally with its first rows in `entries`, written in the same call. */
         post: operations["postApiDataset"];
         delete?: never;
         options?: never;
@@ -622,7 +642,7 @@ export interface paths {
         delete: operations["deleteApiDatasetBySlugOrId"];
         options?: never;
         head?: never;
-        /** @description Update a dataset by its slug or id */
+        /** @description Update a dataset by its slug or id. New `columnTypes` re-key every record; send `columnRenames` to say which existing column each renamed column came from, so a save that deletes one column and renames another moves the right values. */
         patch: operations["patchApiDatasetBySlugOrId"];
         trace?: never;
     };
@@ -653,8 +673,28 @@ export interface paths {
         /** @description Get all evaluators for a project */
         get: operations["getApiEvaluators"];
         put?: never;
-        /** @description Create a new evaluator */
+        /** @description Create a new evaluator: a built-in one, a custom code evaluator (`type: "code"`) or one that wraps a workflow (`type: "workflow"`) */
         post: operations["postApiEvaluators"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/evaluators/templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List evaluator templates
+         * @description List the evaluator templates that ship with LangWatch: what each one asks, the level and query it reads and how it judges. Turn them on with POST /api/monitors/templates/apply.
+         */
+        get: operations["getApiEvaluatorsTemplates"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -707,6 +747,26 @@ export interface paths {
         get: operations["getApiEvaluatorsVersions"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/evaluators/{evaluatorId}/versions/{version}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore an evaluator version
+         * @description Save an older version whole as the latest one: name, settings, failing answers, extra questions and workflow. Nothing is merged, and nothing is saved when the evaluator already is that version (`saved: false`). Deploy labels do not move.
+         */
+        post: operations["postApiEvaluatorsVersionRestore"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1002,6 +1062,41 @@ export interface paths {
         /** @description Create or update a model provider */
         put: operations["putApiModelProvidersByProvider"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/model-providers/organization": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description List the organization's own model providers with masked API keys. Requires organization:view at the organization. */
+        get: operations["getApiModelProvidersOrganization"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/model-providers/organization/{provider}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Create or update an organization-level model provider. Secret fields left out, or sent masked, keep their stored value. Requires organization:manage at the organization. */
+        put: operations["putApiModelProvidersOrganizationByProvider"];
+        /** @description Add a model provider to the organization, next to any it already holds of the same provider. Never changes an existing one. `scopes` lists everywhere it applies, any mix of the organization, its teams and its projects; left out, it applies to the whole organization. Requires organization:manage at the organization, and write access at every scope named. */
+        post: operations["postApiModelProvidersOrganizationByProvider"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1362,6 +1457,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/test-suites/templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List suite templates
+         * @description List the suite templates that ship with LangWatch: archetypes of everyday behaviour tests and red team packs such as the OWASP Top 10 lists. Each carries its full scenario data, so a caller can preview what applying it creates.
+         */
+        get: operations["listSuiteTemplates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/test-suites/templates/{templateId}/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Apply a suite template
+         * @description Create a test suite from a template, with one scenario per template scenario filled from the fit: the agent's name, its tools and what it must never do. The suite name defaults to the template title. An unknown template id answers 404 suite_template_not_found.
+         */
+        post: operations["applySuiteTemplate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/test-suites/{id}": {
         parameters: {
             query?: never;
@@ -1590,6 +1725,7 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        JsonValue: RecursiveJsonValue;
         Annotation: {
             id: string;
             projectId: string;
@@ -1612,7 +1748,6 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
-        JsonValue: RecursiveJsonValue;
     };
     responses: never;
     parameters: never;
@@ -1648,7 +1783,7 @@ export interface operations {
                              * @description The kind of agent. A connected agent is registered from code by the SDK and cannot be created or reconfigured through this API.
                              * @enum {string}
                              */
-                            type: "signature" | "code" | "workflow" | "http" | "connected" | "voice";
+                            type: "signature" | "code" | "workflow" | "http" | "connected" | "voice" | "connector";
                             config: {
                                 [key: string]: unknown;
                             } | null;
@@ -1660,11 +1795,13 @@ export interface operations {
                             hostLabel: string | null;
                             /** @description When an instance of a connected agent was last connected. Null for every other kind. */
                             lastSeenAt: string | null;
-                            /** @description The run parameters a connected agent declares from its function signature: name, type, options, default and description. Empty for every other kind. */
+                            /** @description The run parameters the agent declares: a connected agent from its function signature, any other kind except voice from runParameters in its config. Each has a name, type, options, default and description. Empty when it declares none. */
                             parameters: {
                                 name: string;
                                 description?: string;
-                                defaultValue?: string | number | boolean;
+                                defaultValue?: string | number | boolean | ({
+                                    [key: string]: components["schemas"]["JsonValue"];
+                                } | components["schemas"]["JsonValue"][]);
                                 secret?: boolean;
                                 /** @enum {string} */
                                 type?: "string" | "number" | "boolean";
@@ -1801,6 +1938,18 @@ export interface operations {
                         isCustom?: boolean;
                         /** @constant */
                         behave_as?: "evaluator";
+                        /** @description The run parameters this agent declares, up to 20: name, description, defaultValue, type, options and required. A run supplies values by name; a scenario declaring the name too sets the default. Secret parameters stay on the scenario. Omitted on update keeps the stored list; an empty list clears it. */
+                        runParameters?: {
+                            name: string;
+                            description?: string;
+                            defaultValue?: (string | number | boolean) | ({
+                                [key: string]: components["schemas"]["JsonValue"];
+                            } | components["schemas"]["JsonValue"][]);
+                            /** @enum {string} */
+                            type?: "string" | "number" | "boolean";
+                            options?: (string | number | boolean)[];
+                            required?: boolean;
+                        }[];
                         configId?: string;
                         handle?: string | null;
                         versionMetadata?: {
@@ -1901,6 +2050,18 @@ export interface operations {
                         isCustom?: boolean;
                         /** @constant */
                         behave_as?: "evaluator";
+                        /** @description The run parameters this agent declares, up to 20: name, description, defaultValue, type, options and required. A run supplies values by name; a scenario declaring the name too sets the default. Secret parameters stay on the scenario. Omitted on update keeps the stored list; an empty list clears it. */
+                        runParameters?: {
+                            name: string;
+                            description?: string;
+                            defaultValue?: (string | number | boolean) | ({
+                                [key: string]: components["schemas"]["JsonValue"];
+                            } | components["schemas"]["JsonValue"][]);
+                            /** @enum {string} */
+                            type?: "string" | "number" | "boolean";
+                            options?: (string | number | boolean)[];
+                            required?: boolean;
+                        }[];
                         timeoutMs?: number;
                         scenarioMappings?: {
                             [key: string]: {
@@ -1971,6 +2132,18 @@ export interface operations {
                         isCustom?: boolean;
                         /** @constant */
                         behave_as?: "evaluator";
+                        /** @description The run parameters this agent declares, up to 20: name, description, defaultValue, type, options and required. A run supplies values by name; a scenario declaring the name too sets the default. Secret parameters stay on the scenario. Omitted on update keeps the stored list; an empty list clears it. */
+                        runParameters?: {
+                            name: string;
+                            description?: string;
+                            defaultValue?: (string | number | boolean) | ({
+                                [key: string]: components["schemas"]["JsonValue"];
+                            } | components["schemas"]["JsonValue"][]);
+                            /** @enum {string} */
+                            type?: "string" | "number" | "boolean";
+                            options?: (string | number | boolean)[];
+                            required?: boolean;
+                        }[];
                         workflow_id?: string;
                         publishedId?: string;
                         version_id?: string;
@@ -2076,6 +2249,18 @@ export interface operations {
                         isCustom?: boolean;
                         /** @constant */
                         behave_as?: "evaluator";
+                        /** @description The run parameters this agent declares, up to 20: name, description, defaultValue, type, options and required. A run supplies values by name; a scenario declaring the name too sets the default. Secret parameters stay on the scenario. Omitted on update keeps the stored list; an empty list clears it. */
+                        runParameters?: {
+                            name: string;
+                            description?: string;
+                            defaultValue?: (string | number | boolean) | ({
+                                [key: string]: components["schemas"]["JsonValue"];
+                            } | components["schemas"]["JsonValue"][]);
+                            /** @enum {string} */
+                            type?: "string" | "number" | "boolean";
+                            options?: (string | number | boolean)[];
+                            required?: boolean;
+                        }[];
                         url: string;
                         /**
                          * @default POST
@@ -2159,6 +2344,92 @@ export interface operations {
                          */
                         callDirection?: "inbound" | "outbound";
                     };
+                } | {
+                    name: string;
+                    /** @description What changed, kept on the version this write creates. */
+                    commitMessage?: string;
+                    workflowId?: string;
+                    copiedFromAgentId?: string;
+                    /** @constant */
+                    type: "connector";
+                    config: {
+                        _library_ref?: string;
+                        name?: string;
+                        description?: string;
+                        cls?: string;
+                        parameters?: {
+                            identifier: string;
+                            /** @enum {string} */
+                            type: "str" | "image" | "file" | "float" | "int" | "bool" | "list" | "list[str]" | "list[float]" | "list[int]" | "list[bool]" | "dict" | "json_schema" | "chat_messages" | "signature" | "llm" | "prompting_technique" | "dataset" | "code";
+                            optional?: boolean;
+                            value?: unknown;
+                            desc?: string;
+                            prefix?: string;
+                            hidden?: boolean;
+                            json_schema?: {
+                                [key: string]: unknown;
+                            };
+                        }[];
+                        inputs?: {
+                            identifier: string;
+                            /** @enum {string} */
+                            type: "str" | "image" | "file" | "float" | "int" | "bool" | "list" | "list[str]" | "list[float]" | "list[int]" | "list[bool]" | "dict" | "json_schema" | "chat_messages" | "signature" | "llm" | "prompting_technique" | "dataset" | "code";
+                            optional?: boolean;
+                            value?: unknown;
+                            desc?: string;
+                            prefix?: string;
+                            hidden?: boolean;
+                            json_schema?: {
+                                [key: string]: unknown;
+                            };
+                        }[];
+                        outputs?: {
+                            identifier: string;
+                            /** @enum {string} */
+                            type: "str" | "image" | "file" | "float" | "int" | "bool" | "list" | "list[str]" | "list[float]" | "list[int]" | "list[bool]" | "dict" | "json_schema" | "chat_messages" | "signature" | "llm" | "prompting_technique" | "dataset" | "code";
+                            optional?: boolean;
+                            value?: unknown;
+                            desc?: string;
+                            prefix?: string;
+                            hidden?: boolean;
+                            json_schema?: {
+                                [key: string]: unknown;
+                            };
+                        }[];
+                        isCustom?: boolean;
+                        /** @constant */
+                        behave_as?: "evaluator";
+                        /** @description The run parameters this agent declares, up to 20: name, description, defaultValue, type, options and required. A run supplies values by name; a scenario declaring the name too sets the default. Secret parameters stay on the scenario. Omitted on update keeps the stored list; an empty list clears it. */
+                        runParameters?: {
+                            name: string;
+                            description?: string;
+                            defaultValue?: (string | number | boolean) | ({
+                                [key: string]: components["schemas"]["JsonValue"];
+                            } | components["schemas"]["JsonValue"][]);
+                            /** @enum {string} */
+                            type?: "string" | "number" | "boolean";
+                            options?: (string | number | boolean)[];
+                            required?: boolean;
+                        }[];
+                        call: {
+                            /** @enum {string} */
+                            language: "python";
+                            code: string;
+                        };
+                        setup?: {
+                            /** @enum {string} */
+                            language: "python";
+                            code: string;
+                        };
+                        teardown?: {
+                            /** @enum {string} */
+                            language: "python";
+                            code: string;
+                        };
+                        /** @default [] */
+                        secretNames?: string[];
+                        timeoutMs?: number;
+                    };
                 };
             };
         };
@@ -2176,7 +2447,7 @@ export interface operations {
                          * @description The kind of agent. A connected agent is registered from code by the SDK and cannot be created or reconfigured through this API.
                          * @enum {string}
                          */
-                        type: "signature" | "code" | "workflow" | "http" | "connected" | "voice";
+                        type: "signature" | "code" | "workflow" | "http" | "connected" | "voice" | "connector";
                         config: {
                             [key: string]: unknown;
                         } | null;
@@ -2188,11 +2459,13 @@ export interface operations {
                         hostLabel: string | null;
                         /** @description When an instance of a connected agent was last connected. Null for every other kind. */
                         lastSeenAt: string | null;
-                        /** @description The run parameters a connected agent declares from its function signature: name, type, options, default and description. Empty for every other kind. */
+                        /** @description The run parameters the agent declares: a connected agent from its function signature, any other kind except voice from runParameters in its config. Each has a name, type, options, default and description. Empty when it declares none. */
                         parameters: {
                             name: string;
                             description?: string;
-                            defaultValue?: string | number | boolean;
+                            defaultValue?: string | number | boolean | ({
+                                [key: string]: components["schemas"]["JsonValue"];
+                            } | components["schemas"]["JsonValue"][]);
                             secret?: boolean;
                             /** @enum {string} */
                             type?: "string" | "number" | "boolean";
@@ -2288,7 +2561,7 @@ export interface operations {
                          * @description The kind of agent. A connected agent is registered from code by the SDK and cannot be created or reconfigured through this API.
                          * @enum {string}
                          */
-                        type: "signature" | "code" | "workflow" | "http" | "connected" | "voice";
+                        type: "signature" | "code" | "workflow" | "http" | "connected" | "voice" | "connector";
                         config: {
                             [key: string]: unknown;
                         } | null;
@@ -2300,11 +2573,13 @@ export interface operations {
                         hostLabel: string | null;
                         /** @description When an instance of a connected agent was last connected. Null for every other kind. */
                         lastSeenAt: string | null;
-                        /** @description The run parameters a connected agent declares from its function signature: name, type, options, default and description. Empty for every other kind. */
+                        /** @description The run parameters the agent declares: a connected agent from its function signature, any other kind except voice from runParameters in its config. Each has a name, type, options, default and description. Empty when it declares none. */
                         parameters: {
                             name: string;
                             description?: string;
-                            defaultValue?: string | number | boolean;
+                            defaultValue?: string | number | boolean | ({
+                                [key: string]: components["schemas"]["JsonValue"];
+                            } | components["schemas"]["JsonValue"][]);
                             secret?: boolean;
                             /** @enum {string} */
                             type?: "string" | "number" | "boolean";
@@ -2385,7 +2660,7 @@ export interface operations {
                 "application/json": {
                     name?: string;
                     /** @enum {string} */
-                    type?: "signature" | "code" | "workflow" | "http" | "connected" | "voice";
+                    type?: "signature" | "code" | "workflow" | "http" | "connected" | "voice" | "connector";
                     config?: {
                         [key: string]: unknown;
                     };
@@ -2409,7 +2684,7 @@ export interface operations {
                          * @description The kind of agent. A connected agent is registered from code by the SDK and cannot be created or reconfigured through this API.
                          * @enum {string}
                          */
-                        type: "signature" | "code" | "workflow" | "http" | "connected" | "voice";
+                        type: "signature" | "code" | "workflow" | "http" | "connected" | "voice" | "connector";
                         config: {
                             [key: string]: unknown;
                         } | null;
@@ -2421,11 +2696,13 @@ export interface operations {
                         hostLabel: string | null;
                         /** @description When an instance of a connected agent was last connected. Null for every other kind. */
                         lastSeenAt: string | null;
-                        /** @description The run parameters a connected agent declares from its function signature: name, type, options, default and description. Empty for every other kind. */
+                        /** @description The run parameters the agent declares: a connected agent from its function signature, any other kind except voice from runParameters in its config. Each has a name, type, options, default and description. Empty when it declares none. */
                         parameters: {
                             name: string;
                             description?: string;
-                            defaultValue?: string | number | boolean;
+                            defaultValue?: string | number | boolean | ({
+                                [key: string]: components["schemas"]["JsonValue"];
+                            } | components["schemas"]["JsonValue"][]);
                             secret?: boolean;
                             /** @enum {string} */
                             type?: "string" | "number" | "boolean";
@@ -2513,7 +2790,7 @@ export interface operations {
                         id: string;
                         name: string;
                         /** @enum {string} */
-                        type: "signature" | "code" | "workflow" | "http" | "connected" | "voice";
+                        type: "signature" | "code" | "workflow" | "http" | "connected" | "voice" | "connector";
                         archivedAt: string | null;
                     };
                 };
@@ -2535,7 +2812,7 @@ export interface operations {
                 "application/json": {
                     name?: string;
                     /** @enum {string} */
-                    type?: "signature" | "code" | "workflow" | "http" | "connected" | "voice";
+                    type?: "signature" | "code" | "workflow" | "http" | "connected" | "voice" | "connector";
                     config?: {
                         [key: string]: unknown;
                     };
@@ -2559,7 +2836,7 @@ export interface operations {
                          * @description The kind of agent. A connected agent is registered from code by the SDK and cannot be created or reconfigured through this API.
                          * @enum {string}
                          */
-                        type: "signature" | "code" | "workflow" | "http" | "connected" | "voice";
+                        type: "signature" | "code" | "workflow" | "http" | "connected" | "voice" | "connector";
                         config: {
                             [key: string]: unknown;
                         } | null;
@@ -2571,11 +2848,13 @@ export interface operations {
                         hostLabel: string | null;
                         /** @description When an instance of a connected agent was last connected. Null for every other kind. */
                         lastSeenAt: string | null;
-                        /** @description The run parameters a connected agent declares from its function signature: name, type, options, default and description. Empty for every other kind. */
+                        /** @description The run parameters the agent declares: a connected agent from its function signature, any other kind except voice from runParameters in its config. Each has a name, type, options, default and description. Empty when it declares none. */
                         parameters: {
                             name: string;
                             description?: string;
-                            defaultValue?: string | number | boolean;
+                            defaultValue?: string | number | boolean | ({
+                                [key: string]: components["schemas"]["JsonValue"];
+                            } | components["schemas"]["JsonValue"][]);
                             secret?: boolean;
                             /** @enum {string} */
                             type?: "string" | "number" | "boolean";
@@ -2667,7 +2946,7 @@ export interface operations {
                             version: number;
                             name: string;
                             /** @enum {string} */
-                            type: "signature" | "code" | "workflow" | "http" | "connected" | "voice";
+                            type: "signature" | "code" | "workflow" | "http" | "connected" | "voice" | "connector";
                             config: {
                                 [key: string]: unknown;
                             };
@@ -2785,9 +3064,11 @@ export interface operations {
                     })[];
                     /** @description The conversation id. Turns of one conversation share it; a new id starts a new one. */
                     threadId?: string;
-                    /** @description Run parameter values by name, as JSON scalars. */
+                    /** @description Run parameter values by name: JSON scalars, objects or lists. */
                     params?: {
-                        [key: string]: string | number | boolean;
+                        [key: string]: string | number | boolean | ({
+                            [key: string]: components["schemas"]["JsonValue"];
+                        } | components["schemas"]["JsonValue"][]);
                     };
                     /** @description The session the agent returned on its previous turn of this conversation, echoed back as is. */
                     session?: unknown;
@@ -2837,6 +3118,8 @@ export interface operations {
                         state?: {
                             [key: string]: unknown;
                         } | null;
+                        /** @description What a setup or teardown hook said it changed, one plain sentence per line. */
+                        changes?: string[];
                         instance: {
                             hostname: string;
                             label: string | null;
@@ -2857,7 +3140,9 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
+                    /** @description Epoch milliseconds, or an ISO 8601 date string. */
                     startDate: number | string;
+                    /** @description Epoch milliseconds, or an ISO 8601 date string. */
                     endDate: number | string;
                     query?: string;
                     /** @default {} */
@@ -3292,6 +3577,8 @@ export interface operations {
                     }[];
                     groupBy?: string;
                     groupByKey?: string;
+                    onlineResultsOnly?: boolean;
+                    latestPerConversation?: boolean;
                     timeScale?: "full" | number;
                     timeZone: string;
                     shouldSkipPreviousPeriod?: boolean;
@@ -3384,6 +3671,8 @@ export interface operations {
                         end: string | number;
                     };
                     granularitySeconds?: 1 | 60 | 3600 | 86400 | 604800;
+                    /** @description The IANA time zone {dashboard_context_timezone:String} is bound to, such as America/Los_Angeles; UTC when absent. */
+                    timeZone?: string;
                     /** @description Reads this one project, which the key must hold analytics:view on. Send projectId or projects, not both. */
                     projectId?: string;
                     /** @description The projects to read, each one the key holds analytics:view on, or the string "all" for every project the key can read. A key that reaches several projects must name them or send "all"; a key that reads one project defaults to it. When the statement declares {dashboard_context_projects:Array(String)}, params.dashboard_context_projects lists what was read. */
@@ -3416,7 +3705,7 @@ export interface operations {
                         };
                         readonly diagnostics: {
                             /** @enum {string} */
-                            code: "MULTI_PROJECT_RESULT" | "POSSIBLE_FANOUT" | "UNBOUNDED_TIME_RANGE" | "MISSING_TIME_BUCKETS" | "INCOMPLETE_COMPARISON_PERIOD" | "APP_FUNCTION_VALUE_TRUNCATED" | "APP_FUNCTION_UNRESOLVED_KEYS" | "APP_FUNCTION_RESULT_TRUNCATED" | "INSTANT_EVAL_SKIPPED" | "SHARE_WINDOW_LIMITED" | "SOURCES_IGNORED" | "GRANULARITY_COARSENED";
+                            code: "MULTI_PROJECT_RESULT" | "POSSIBLE_FANOUT" | "UNBOUNDED_TIME_RANGE" | "MISSING_TIME_BUCKETS" | "INCOMPLETE_COMPARISON_PERIOD" | "APP_FUNCTION_VALUE_TRUNCATED" | "APP_FUNCTION_UNRESOLVED_KEYS" | "APP_FUNCTION_RESULT_TRUNCATED" | "INSTANT_EVAL_SKIPPED" | "SHARE_WINDOW_LIMITED" | "SOURCES_IGNORED" | "GRANULARITY_COARSENED" | "SLOW_QUERY";
                             message: string;
                             meta?: {
                                 [key: string]: unknown;
@@ -3663,7 +3952,7 @@ export interface operations {
                                 type: string;
                                 description: string;
                                 unit: string | null;
-                                readonly gates: (("input" | "output" | "costs") | ("organization:view" | "organization:manage" | "organization:delete" | "project:view" | "project:create" | "project:update" | "project:delete" | "project:manage" | "team:view" | "team:manage" | "analytics:view" | "analytics:create" | "analytics:update" | "analytics:delete" | "analytics:manage" | "cost:view" | "traces:view" | "traces:create" | "traces:update" | "traces:share" | "scenarios:view" | "scenarios:create" | "scenarios:update" | "scenarios:delete" | "scenarios:manage" | "annotations:view" | "annotations:create" | "annotations:update" | "annotations:delete" | "annotations:manage" | "evaluations:view" | "evaluations:create" | "evaluations:update" | "evaluations:delete" | "evaluations:manage" | "datasets:view" | "datasets:create" | "datasets:update" | "datasets:delete" | "datasets:manage" | "triggers:view" | "triggers:create" | "triggers:update" | "triggers:delete" | "triggers:manage" | "workflows:view" | "workflows:create" | "workflows:update" | "workflows:delete" | "workflows:manage" | "experiments:view" | "experiments:create" | "experiments:update" | "experiments:delete" | "experiments:manage" | "prompts:view" | "prompts:create" | "prompts:update" | "prompts:delete" | "prompts:manage" | "secrets:view" | "secrets:create" | "secrets:update" | "secrets:delete" | "secrets:manage" | "playground:view" | "playground:create" | "playground:update" | "playground:delete" | "playground:manage" | "ops:view" | "ops:manage" | "auditLog:view" | "virtualKeys:view" | "virtualKeys:create" | "virtualKeys:update" | "virtualKeys:delete" | "virtualKeys:rotate" | "virtualKeys:manage" | "virtualKeys:viewOtherPersonal" | "gatewayBudgets:view" | "gatewayBudgets:create" | "gatewayBudgets:update" | "gatewayBudgets:delete" | "gatewayBudgets:manage" | "gatewayProviders:view" | "gatewayProviders:update" | "gatewayProviders:manage" | "routingPolicies:view" | "routingPolicies:manage" | "gatewayGuardrails:view" | "gatewayGuardrails:attach" | "gatewayGuardrails:detach" | "gatewayGuardrails:manage" | "gatewayLogs:view" | "gatewayUsage:view" | "gatewayCacheRules:view" | "gatewayCacheRules:create" | "gatewayCacheRules:update" | "gatewayCacheRules:delete" | "gatewayCacheRules:manage" | "governance:view" | "governance:manage" | "ingestionSources:view" | "ingestionSources:create" | "ingestionSources:update" | "ingestionSources:delete" | "ingestionSources:manage" | "anomalyRules:view" | "anomalyRules:create" | "anomalyRules:update" | "anomalyRules:delete" | "anomalyRules:manage" | "complianceExport:view" | "activityMonitor:view" | "aiTools:view" | "aiTools:manage" | "webhookEndpoints:view" | "webhookEndpoints:manage" | "gatewaySpend:view" | "gatewaySpend:manage" | "langy:view" | "langy:create" | "langy:update" | "langy:delete" | "langy:manage" | "agentCache:view" | "agentCache:manage" | "featureFlags:manageExperiments" | "governanceCost:view" | "sso:view" | "sso:manage" | "agents:deploy" | "evaluators:deploy"))[];
+                                readonly gates: (("input" | "output" | "tools" | "costs") | ("organization:view" | "organization:manage" | "organization:delete" | "project:view" | "project:create" | "project:update" | "project:delete" | "project:manage" | "team:view" | "team:manage" | "analytics:view" | "analytics:create" | "analytics:update" | "analytics:delete" | "analytics:manage" | "cost:view" | "traces:view" | "traces:create" | "traces:update" | "traces:share" | "scenarios:view" | "scenarios:create" | "scenarios:update" | "scenarios:delete" | "scenarios:manage" | "annotations:view" | "annotations:create" | "annotations:update" | "annotations:delete" | "annotations:manage" | "evaluations:view" | "evaluations:create" | "evaluations:update" | "evaluations:delete" | "evaluations:manage" | "datasets:view" | "datasets:create" | "datasets:update" | "datasets:delete" | "datasets:manage" | "triggers:view" | "triggers:create" | "triggers:update" | "triggers:delete" | "triggers:manage" | "workflows:view" | "workflows:create" | "workflows:update" | "workflows:delete" | "workflows:manage" | "experiments:view" | "experiments:create" | "experiments:update" | "experiments:delete" | "experiments:manage" | "prompts:view" | "prompts:create" | "prompts:update" | "prompts:delete" | "prompts:manage" | "secrets:view" | "secrets:create" | "secrets:update" | "secrets:delete" | "secrets:manage" | "playground:view" | "playground:create" | "playground:update" | "playground:delete" | "playground:manage" | "ops:view" | "ops:manage" | "auditLog:view" | "virtualKeys:view" | "virtualKeys:create" | "virtualKeys:update" | "virtualKeys:delete" | "virtualKeys:rotate" | "virtualKeys:manage" | "virtualKeys:viewOtherPersonal" | "gatewayBudgets:view" | "gatewayBudgets:create" | "gatewayBudgets:update" | "gatewayBudgets:delete" | "gatewayBudgets:manage" | "gatewayProviders:view" | "gatewayProviders:update" | "gatewayProviders:manage" | "routingPolicies:view" | "routingPolicies:manage" | "gatewayGuardrails:view" | "gatewayGuardrails:attach" | "gatewayGuardrails:detach" | "gatewayGuardrails:manage" | "gatewayLogs:view" | "gatewayUsage:view" | "gatewayCacheRules:view" | "gatewayCacheRules:create" | "gatewayCacheRules:update" | "gatewayCacheRules:delete" | "gatewayCacheRules:manage" | "governance:view" | "governance:manage" | "ingestionSources:view" | "ingestionSources:create" | "ingestionSources:update" | "ingestionSources:delete" | "ingestionSources:manage" | "anomalyRules:view" | "anomalyRules:create" | "anomalyRules:update" | "anomalyRules:delete" | "anomalyRules:manage" | "complianceExport:view" | "activityMonitor:view" | "aiTools:view" | "aiTools:manage" | "webhookEndpoints:view" | "webhookEndpoints:manage" | "gatewaySpend:view" | "gatewaySpend:manage" | "langy:view" | "langy:create" | "langy:update" | "langy:delete" | "langy:manage" | "agentCache:view" | "agentCache:manage" | "featureFlags:manageExperiments" | "governanceCost:view" | "sso:view" | "sso:manage" | "agents:deploy" | "evaluators:deploy" | "subscription:upgrade" | "subscription:manage" | "seatRequests:view" | "seatRequests:manage" | "members:view" | "braids:manage" | "spans:braided" | "gatewayA2aTargets:view" | "gatewayA2aTargets:manage" | "opsRead:view" | "opsCopy:create" | "opsSuspend:create" | "opsBanDomain:create" | "opsFeatureFlag:update" | "traces:delete" | "opsPlusDomain:manage" | "models:call" | "personalProjects:view"))[];
                                 available: boolean;
                             }[];
                             exampleSql: string;
@@ -3678,7 +3967,7 @@ export interface operations {
                             /** @enum {string} */
                             kind: "extraction" | "eval";
                             cap: number;
-                            readonly gates: (("input" | "output" | "costs") | ("organization:view" | "organization:manage" | "organization:delete" | "project:view" | "project:create" | "project:update" | "project:delete" | "project:manage" | "team:view" | "team:manage" | "analytics:view" | "analytics:create" | "analytics:update" | "analytics:delete" | "analytics:manage" | "cost:view" | "traces:view" | "traces:create" | "traces:update" | "traces:share" | "scenarios:view" | "scenarios:create" | "scenarios:update" | "scenarios:delete" | "scenarios:manage" | "annotations:view" | "annotations:create" | "annotations:update" | "annotations:delete" | "annotations:manage" | "evaluations:view" | "evaluations:create" | "evaluations:update" | "evaluations:delete" | "evaluations:manage" | "datasets:view" | "datasets:create" | "datasets:update" | "datasets:delete" | "datasets:manage" | "triggers:view" | "triggers:create" | "triggers:update" | "triggers:delete" | "triggers:manage" | "workflows:view" | "workflows:create" | "workflows:update" | "workflows:delete" | "workflows:manage" | "experiments:view" | "experiments:create" | "experiments:update" | "experiments:delete" | "experiments:manage" | "prompts:view" | "prompts:create" | "prompts:update" | "prompts:delete" | "prompts:manage" | "secrets:view" | "secrets:create" | "secrets:update" | "secrets:delete" | "secrets:manage" | "playground:view" | "playground:create" | "playground:update" | "playground:delete" | "playground:manage" | "ops:view" | "ops:manage" | "auditLog:view" | "virtualKeys:view" | "virtualKeys:create" | "virtualKeys:update" | "virtualKeys:delete" | "virtualKeys:rotate" | "virtualKeys:manage" | "virtualKeys:viewOtherPersonal" | "gatewayBudgets:view" | "gatewayBudgets:create" | "gatewayBudgets:update" | "gatewayBudgets:delete" | "gatewayBudgets:manage" | "gatewayProviders:view" | "gatewayProviders:update" | "gatewayProviders:manage" | "routingPolicies:view" | "routingPolicies:manage" | "gatewayGuardrails:view" | "gatewayGuardrails:attach" | "gatewayGuardrails:detach" | "gatewayGuardrails:manage" | "gatewayLogs:view" | "gatewayUsage:view" | "gatewayCacheRules:view" | "gatewayCacheRules:create" | "gatewayCacheRules:update" | "gatewayCacheRules:delete" | "gatewayCacheRules:manage" | "governance:view" | "governance:manage" | "ingestionSources:view" | "ingestionSources:create" | "ingestionSources:update" | "ingestionSources:delete" | "ingestionSources:manage" | "anomalyRules:view" | "anomalyRules:create" | "anomalyRules:update" | "anomalyRules:delete" | "anomalyRules:manage" | "complianceExport:view" | "activityMonitor:view" | "aiTools:view" | "aiTools:manage" | "webhookEndpoints:view" | "webhookEndpoints:manage" | "gatewaySpend:view" | "gatewaySpend:manage" | "langy:view" | "langy:create" | "langy:update" | "langy:delete" | "langy:manage" | "agentCache:view" | "agentCache:manage" | "featureFlags:manageExperiments" | "governanceCost:view" | "sso:view" | "sso:manage" | "agents:deploy" | "evaluators:deploy"))[];
+                            readonly gates: (("input" | "output" | "tools" | "costs") | ("organization:view" | "organization:manage" | "organization:delete" | "project:view" | "project:create" | "project:update" | "project:delete" | "project:manage" | "team:view" | "team:manage" | "analytics:view" | "analytics:create" | "analytics:update" | "analytics:delete" | "analytics:manage" | "cost:view" | "traces:view" | "traces:create" | "traces:update" | "traces:share" | "scenarios:view" | "scenarios:create" | "scenarios:update" | "scenarios:delete" | "scenarios:manage" | "annotations:view" | "annotations:create" | "annotations:update" | "annotations:delete" | "annotations:manage" | "evaluations:view" | "evaluations:create" | "evaluations:update" | "evaluations:delete" | "evaluations:manage" | "datasets:view" | "datasets:create" | "datasets:update" | "datasets:delete" | "datasets:manage" | "triggers:view" | "triggers:create" | "triggers:update" | "triggers:delete" | "triggers:manage" | "workflows:view" | "workflows:create" | "workflows:update" | "workflows:delete" | "workflows:manage" | "experiments:view" | "experiments:create" | "experiments:update" | "experiments:delete" | "experiments:manage" | "prompts:view" | "prompts:create" | "prompts:update" | "prompts:delete" | "prompts:manage" | "secrets:view" | "secrets:create" | "secrets:update" | "secrets:delete" | "secrets:manage" | "playground:view" | "playground:create" | "playground:update" | "playground:delete" | "playground:manage" | "ops:view" | "ops:manage" | "auditLog:view" | "virtualKeys:view" | "virtualKeys:create" | "virtualKeys:update" | "virtualKeys:delete" | "virtualKeys:rotate" | "virtualKeys:manage" | "virtualKeys:viewOtherPersonal" | "gatewayBudgets:view" | "gatewayBudgets:create" | "gatewayBudgets:update" | "gatewayBudgets:delete" | "gatewayBudgets:manage" | "gatewayProviders:view" | "gatewayProviders:update" | "gatewayProviders:manage" | "routingPolicies:view" | "routingPolicies:manage" | "gatewayGuardrails:view" | "gatewayGuardrails:attach" | "gatewayGuardrails:detach" | "gatewayGuardrails:manage" | "gatewayLogs:view" | "gatewayUsage:view" | "gatewayCacheRules:view" | "gatewayCacheRules:create" | "gatewayCacheRules:update" | "gatewayCacheRules:delete" | "gatewayCacheRules:manage" | "governance:view" | "governance:manage" | "ingestionSources:view" | "ingestionSources:create" | "ingestionSources:update" | "ingestionSources:delete" | "ingestionSources:manage" | "anomalyRules:view" | "anomalyRules:create" | "anomalyRules:update" | "anomalyRules:delete" | "anomalyRules:manage" | "complianceExport:view" | "activityMonitor:view" | "aiTools:view" | "aiTools:manage" | "webhookEndpoints:view" | "webhookEndpoints:manage" | "gatewaySpend:view" | "gatewaySpend:manage" | "langy:view" | "langy:create" | "langy:update" | "langy:delete" | "langy:manage" | "agentCache:view" | "agentCache:manage" | "featureFlags:manageExperiments" | "governanceCost:view" | "sso:view" | "sso:manage" | "agents:deploy" | "evaluators:deploy" | "subscription:upgrade" | "subscription:manage" | "seatRequests:view" | "seatRequests:manage" | "members:view" | "braids:manage" | "spans:braided" | "gatewayA2aTargets:view" | "gatewayA2aTargets:manage" | "opsRead:view" | "opsCopy:create" | "opsSuspend:create" | "opsBanDomain:create" | "opsFeatureFlag:update" | "traces:delete" | "opsPlusDomain:manage" | "models:call" | "personalProjects:view"))[];
                             available: boolean;
                             exampleSql: string;
                         }[];
@@ -3841,7 +4130,7 @@ export interface operations {
                                         type: string;
                                         description: string;
                                         unit: string | null;
-                                        readonly gates: (("input" | "output" | "costs") | ("organization:view" | "organization:manage" | "organization:delete" | "project:view" | "project:create" | "project:update" | "project:delete" | "project:manage" | "team:view" | "team:manage" | "analytics:view" | "analytics:create" | "analytics:update" | "analytics:delete" | "analytics:manage" | "cost:view" | "traces:view" | "traces:create" | "traces:update" | "traces:share" | "scenarios:view" | "scenarios:create" | "scenarios:update" | "scenarios:delete" | "scenarios:manage" | "annotations:view" | "annotations:create" | "annotations:update" | "annotations:delete" | "annotations:manage" | "evaluations:view" | "evaluations:create" | "evaluations:update" | "evaluations:delete" | "evaluations:manage" | "datasets:view" | "datasets:create" | "datasets:update" | "datasets:delete" | "datasets:manage" | "triggers:view" | "triggers:create" | "triggers:update" | "triggers:delete" | "triggers:manage" | "workflows:view" | "workflows:create" | "workflows:update" | "workflows:delete" | "workflows:manage" | "experiments:view" | "experiments:create" | "experiments:update" | "experiments:delete" | "experiments:manage" | "prompts:view" | "prompts:create" | "prompts:update" | "prompts:delete" | "prompts:manage" | "secrets:view" | "secrets:create" | "secrets:update" | "secrets:delete" | "secrets:manage" | "playground:view" | "playground:create" | "playground:update" | "playground:delete" | "playground:manage" | "ops:view" | "ops:manage" | "auditLog:view" | "virtualKeys:view" | "virtualKeys:create" | "virtualKeys:update" | "virtualKeys:delete" | "virtualKeys:rotate" | "virtualKeys:manage" | "virtualKeys:viewOtherPersonal" | "gatewayBudgets:view" | "gatewayBudgets:create" | "gatewayBudgets:update" | "gatewayBudgets:delete" | "gatewayBudgets:manage" | "gatewayProviders:view" | "gatewayProviders:update" | "gatewayProviders:manage" | "routingPolicies:view" | "routingPolicies:manage" | "gatewayGuardrails:view" | "gatewayGuardrails:attach" | "gatewayGuardrails:detach" | "gatewayGuardrails:manage" | "gatewayLogs:view" | "gatewayUsage:view" | "gatewayCacheRules:view" | "gatewayCacheRules:create" | "gatewayCacheRules:update" | "gatewayCacheRules:delete" | "gatewayCacheRules:manage" | "governance:view" | "governance:manage" | "ingestionSources:view" | "ingestionSources:create" | "ingestionSources:update" | "ingestionSources:delete" | "ingestionSources:manage" | "anomalyRules:view" | "anomalyRules:create" | "anomalyRules:update" | "anomalyRules:delete" | "anomalyRules:manage" | "complianceExport:view" | "activityMonitor:view" | "aiTools:view" | "aiTools:manage" | "webhookEndpoints:view" | "webhookEndpoints:manage" | "gatewaySpend:view" | "gatewaySpend:manage" | "langy:view" | "langy:create" | "langy:update" | "langy:delete" | "langy:manage" | "agentCache:view" | "agentCache:manage" | "featureFlags:manageExperiments" | "governanceCost:view" | "sso:view" | "sso:manage" | "agents:deploy" | "evaluators:deploy"))[];
+                                        readonly gates: (("input" | "output" | "tools" | "costs") | ("organization:view" | "organization:manage" | "organization:delete" | "project:view" | "project:create" | "project:update" | "project:delete" | "project:manage" | "team:view" | "team:manage" | "analytics:view" | "analytics:create" | "analytics:update" | "analytics:delete" | "analytics:manage" | "cost:view" | "traces:view" | "traces:create" | "traces:update" | "traces:share" | "scenarios:view" | "scenarios:create" | "scenarios:update" | "scenarios:delete" | "scenarios:manage" | "annotations:view" | "annotations:create" | "annotations:update" | "annotations:delete" | "annotations:manage" | "evaluations:view" | "evaluations:create" | "evaluations:update" | "evaluations:delete" | "evaluations:manage" | "datasets:view" | "datasets:create" | "datasets:update" | "datasets:delete" | "datasets:manage" | "triggers:view" | "triggers:create" | "triggers:update" | "triggers:delete" | "triggers:manage" | "workflows:view" | "workflows:create" | "workflows:update" | "workflows:delete" | "workflows:manage" | "experiments:view" | "experiments:create" | "experiments:update" | "experiments:delete" | "experiments:manage" | "prompts:view" | "prompts:create" | "prompts:update" | "prompts:delete" | "prompts:manage" | "secrets:view" | "secrets:create" | "secrets:update" | "secrets:delete" | "secrets:manage" | "playground:view" | "playground:create" | "playground:update" | "playground:delete" | "playground:manage" | "ops:view" | "ops:manage" | "auditLog:view" | "virtualKeys:view" | "virtualKeys:create" | "virtualKeys:update" | "virtualKeys:delete" | "virtualKeys:rotate" | "virtualKeys:manage" | "virtualKeys:viewOtherPersonal" | "gatewayBudgets:view" | "gatewayBudgets:create" | "gatewayBudgets:update" | "gatewayBudgets:delete" | "gatewayBudgets:manage" | "gatewayProviders:view" | "gatewayProviders:update" | "gatewayProviders:manage" | "routingPolicies:view" | "routingPolicies:manage" | "gatewayGuardrails:view" | "gatewayGuardrails:attach" | "gatewayGuardrails:detach" | "gatewayGuardrails:manage" | "gatewayLogs:view" | "gatewayUsage:view" | "gatewayCacheRules:view" | "gatewayCacheRules:create" | "gatewayCacheRules:update" | "gatewayCacheRules:delete" | "gatewayCacheRules:manage" | "governance:view" | "governance:manage" | "ingestionSources:view" | "ingestionSources:create" | "ingestionSources:update" | "ingestionSources:delete" | "ingestionSources:manage" | "anomalyRules:view" | "anomalyRules:create" | "anomalyRules:update" | "anomalyRules:delete" | "anomalyRules:manage" | "complianceExport:view" | "activityMonitor:view" | "aiTools:view" | "aiTools:manage" | "webhookEndpoints:view" | "webhookEndpoints:manage" | "gatewaySpend:view" | "gatewaySpend:manage" | "langy:view" | "langy:create" | "langy:update" | "langy:delete" | "langy:manage" | "agentCache:view" | "agentCache:manage" | "featureFlags:manageExperiments" | "governanceCost:view" | "sso:view" | "sso:manage" | "agents:deploy" | "evaluators:deploy" | "subscription:upgrade" | "subscription:manage" | "seatRequests:view" | "seatRequests:manage" | "members:view" | "braids:manage" | "spans:braided" | "gatewayA2aTargets:view" | "gatewayA2aTargets:manage" | "opsRead:view" | "opsCopy:create" | "opsSuspend:create" | "opsBanDomain:create" | "opsFeatureFlag:update" | "traces:delete" | "opsPlusDomain:manage" | "models:call" | "personalProjects:view"))[];
                                         available: boolean;
                                     }[];
                                     exampleSql: string;
@@ -3856,7 +4145,7 @@ export interface operations {
                                     /** @enum {string} */
                                     kind: "extraction" | "eval";
                                     cap: number;
-                                    readonly gates: (("input" | "output" | "costs") | ("organization:view" | "organization:manage" | "organization:delete" | "project:view" | "project:create" | "project:update" | "project:delete" | "project:manage" | "team:view" | "team:manage" | "analytics:view" | "analytics:create" | "analytics:update" | "analytics:delete" | "analytics:manage" | "cost:view" | "traces:view" | "traces:create" | "traces:update" | "traces:share" | "scenarios:view" | "scenarios:create" | "scenarios:update" | "scenarios:delete" | "scenarios:manage" | "annotations:view" | "annotations:create" | "annotations:update" | "annotations:delete" | "annotations:manage" | "evaluations:view" | "evaluations:create" | "evaluations:update" | "evaluations:delete" | "evaluations:manage" | "datasets:view" | "datasets:create" | "datasets:update" | "datasets:delete" | "datasets:manage" | "triggers:view" | "triggers:create" | "triggers:update" | "triggers:delete" | "triggers:manage" | "workflows:view" | "workflows:create" | "workflows:update" | "workflows:delete" | "workflows:manage" | "experiments:view" | "experiments:create" | "experiments:update" | "experiments:delete" | "experiments:manage" | "prompts:view" | "prompts:create" | "prompts:update" | "prompts:delete" | "prompts:manage" | "secrets:view" | "secrets:create" | "secrets:update" | "secrets:delete" | "secrets:manage" | "playground:view" | "playground:create" | "playground:update" | "playground:delete" | "playground:manage" | "ops:view" | "ops:manage" | "auditLog:view" | "virtualKeys:view" | "virtualKeys:create" | "virtualKeys:update" | "virtualKeys:delete" | "virtualKeys:rotate" | "virtualKeys:manage" | "virtualKeys:viewOtherPersonal" | "gatewayBudgets:view" | "gatewayBudgets:create" | "gatewayBudgets:update" | "gatewayBudgets:delete" | "gatewayBudgets:manage" | "gatewayProviders:view" | "gatewayProviders:update" | "gatewayProviders:manage" | "routingPolicies:view" | "routingPolicies:manage" | "gatewayGuardrails:view" | "gatewayGuardrails:attach" | "gatewayGuardrails:detach" | "gatewayGuardrails:manage" | "gatewayLogs:view" | "gatewayUsage:view" | "gatewayCacheRules:view" | "gatewayCacheRules:create" | "gatewayCacheRules:update" | "gatewayCacheRules:delete" | "gatewayCacheRules:manage" | "governance:view" | "governance:manage" | "ingestionSources:view" | "ingestionSources:create" | "ingestionSources:update" | "ingestionSources:delete" | "ingestionSources:manage" | "anomalyRules:view" | "anomalyRules:create" | "anomalyRules:update" | "anomalyRules:delete" | "anomalyRules:manage" | "complianceExport:view" | "activityMonitor:view" | "aiTools:view" | "aiTools:manage" | "webhookEndpoints:view" | "webhookEndpoints:manage" | "gatewaySpend:view" | "gatewaySpend:manage" | "langy:view" | "langy:create" | "langy:update" | "langy:delete" | "langy:manage" | "agentCache:view" | "agentCache:manage" | "featureFlags:manageExperiments" | "governanceCost:view" | "sso:view" | "sso:manage" | "agents:deploy" | "evaluators:deploy"))[];
+                                    readonly gates: (("input" | "output" | "tools" | "costs") | ("organization:view" | "organization:manage" | "organization:delete" | "project:view" | "project:create" | "project:update" | "project:delete" | "project:manage" | "team:view" | "team:manage" | "analytics:view" | "analytics:create" | "analytics:update" | "analytics:delete" | "analytics:manage" | "cost:view" | "traces:view" | "traces:create" | "traces:update" | "traces:share" | "scenarios:view" | "scenarios:create" | "scenarios:update" | "scenarios:delete" | "scenarios:manage" | "annotations:view" | "annotations:create" | "annotations:update" | "annotations:delete" | "annotations:manage" | "evaluations:view" | "evaluations:create" | "evaluations:update" | "evaluations:delete" | "evaluations:manage" | "datasets:view" | "datasets:create" | "datasets:update" | "datasets:delete" | "datasets:manage" | "triggers:view" | "triggers:create" | "triggers:update" | "triggers:delete" | "triggers:manage" | "workflows:view" | "workflows:create" | "workflows:update" | "workflows:delete" | "workflows:manage" | "experiments:view" | "experiments:create" | "experiments:update" | "experiments:delete" | "experiments:manage" | "prompts:view" | "prompts:create" | "prompts:update" | "prompts:delete" | "prompts:manage" | "secrets:view" | "secrets:create" | "secrets:update" | "secrets:delete" | "secrets:manage" | "playground:view" | "playground:create" | "playground:update" | "playground:delete" | "playground:manage" | "ops:view" | "ops:manage" | "auditLog:view" | "virtualKeys:view" | "virtualKeys:create" | "virtualKeys:update" | "virtualKeys:delete" | "virtualKeys:rotate" | "virtualKeys:manage" | "virtualKeys:viewOtherPersonal" | "gatewayBudgets:view" | "gatewayBudgets:create" | "gatewayBudgets:update" | "gatewayBudgets:delete" | "gatewayBudgets:manage" | "gatewayProviders:view" | "gatewayProviders:update" | "gatewayProviders:manage" | "routingPolicies:view" | "routingPolicies:manage" | "gatewayGuardrails:view" | "gatewayGuardrails:attach" | "gatewayGuardrails:detach" | "gatewayGuardrails:manage" | "gatewayLogs:view" | "gatewayUsage:view" | "gatewayCacheRules:view" | "gatewayCacheRules:create" | "gatewayCacheRules:update" | "gatewayCacheRules:delete" | "gatewayCacheRules:manage" | "governance:view" | "governance:manage" | "ingestionSources:view" | "ingestionSources:create" | "ingestionSources:update" | "ingestionSources:delete" | "ingestionSources:manage" | "anomalyRules:view" | "anomalyRules:create" | "anomalyRules:update" | "anomalyRules:delete" | "anomalyRules:manage" | "complianceExport:view" | "activityMonitor:view" | "aiTools:view" | "aiTools:manage" | "webhookEndpoints:view" | "webhookEndpoints:manage" | "gatewaySpend:view" | "gatewaySpend:manage" | "langy:view" | "langy:create" | "langy:update" | "langy:delete" | "langy:manage" | "agentCache:view" | "agentCache:manage" | "featureFlags:manageExperiments" | "governanceCost:view" | "sso:view" | "sso:manage" | "agents:deploy" | "evaluators:deploy" | "subscription:upgrade" | "subscription:manage" | "seatRequests:view" | "seatRequests:manage" | "members:view" | "braids:manage" | "spans:braided" | "gatewayA2aTargets:view" | "gatewayA2aTargets:manage" | "opsRead:view" | "opsCopy:create" | "opsSuspend:create" | "opsBanDomain:create" | "opsFeatureFlag:update" | "traces:delete" | "opsPlusDomain:manage" | "models:call" | "personalProjects:view"))[];
                                     available: boolean;
                                     exampleSql: string;
                                 }[];
@@ -3914,7 +4203,7 @@ export interface operations {
                                 description: string;
                             }[];
                             requires: {
-                                readonly gates: (("input" | "output" | "costs") | ("organization:view" | "organization:manage" | "organization:delete" | "project:view" | "project:create" | "project:update" | "project:delete" | "project:manage" | "team:view" | "team:manage" | "analytics:view" | "analytics:create" | "analytics:update" | "analytics:delete" | "analytics:manage" | "cost:view" | "traces:view" | "traces:create" | "traces:update" | "traces:share" | "scenarios:view" | "scenarios:create" | "scenarios:update" | "scenarios:delete" | "scenarios:manage" | "annotations:view" | "annotations:create" | "annotations:update" | "annotations:delete" | "annotations:manage" | "evaluations:view" | "evaluations:create" | "evaluations:update" | "evaluations:delete" | "evaluations:manage" | "datasets:view" | "datasets:create" | "datasets:update" | "datasets:delete" | "datasets:manage" | "triggers:view" | "triggers:create" | "triggers:update" | "triggers:delete" | "triggers:manage" | "workflows:view" | "workflows:create" | "workflows:update" | "workflows:delete" | "workflows:manage" | "experiments:view" | "experiments:create" | "experiments:update" | "experiments:delete" | "experiments:manage" | "prompts:view" | "prompts:create" | "prompts:update" | "prompts:delete" | "prompts:manage" | "secrets:view" | "secrets:create" | "secrets:update" | "secrets:delete" | "secrets:manage" | "playground:view" | "playground:create" | "playground:update" | "playground:delete" | "playground:manage" | "ops:view" | "ops:manage" | "auditLog:view" | "virtualKeys:view" | "virtualKeys:create" | "virtualKeys:update" | "virtualKeys:delete" | "virtualKeys:rotate" | "virtualKeys:manage" | "virtualKeys:viewOtherPersonal" | "gatewayBudgets:view" | "gatewayBudgets:create" | "gatewayBudgets:update" | "gatewayBudgets:delete" | "gatewayBudgets:manage" | "gatewayProviders:view" | "gatewayProviders:update" | "gatewayProviders:manage" | "routingPolicies:view" | "routingPolicies:manage" | "gatewayGuardrails:view" | "gatewayGuardrails:attach" | "gatewayGuardrails:detach" | "gatewayGuardrails:manage" | "gatewayLogs:view" | "gatewayUsage:view" | "gatewayCacheRules:view" | "gatewayCacheRules:create" | "gatewayCacheRules:update" | "gatewayCacheRules:delete" | "gatewayCacheRules:manage" | "governance:view" | "governance:manage" | "ingestionSources:view" | "ingestionSources:create" | "ingestionSources:update" | "ingestionSources:delete" | "ingestionSources:manage" | "anomalyRules:view" | "anomalyRules:create" | "anomalyRules:update" | "anomalyRules:delete" | "anomalyRules:manage" | "complianceExport:view" | "activityMonitor:view" | "aiTools:view" | "aiTools:manage" | "webhookEndpoints:view" | "webhookEndpoints:manage" | "gatewaySpend:view" | "gatewaySpend:manage" | "langy:view" | "langy:create" | "langy:update" | "langy:delete" | "langy:manage" | "agentCache:view" | "agentCache:manage" | "featureFlags:manageExperiments" | "governanceCost:view" | "sso:view" | "sso:manage" | "agents:deploy" | "evaluators:deploy"))[];
+                                readonly gates: (("input" | "output" | "tools" | "costs") | ("organization:view" | "organization:manage" | "organization:delete" | "project:view" | "project:create" | "project:update" | "project:delete" | "project:manage" | "team:view" | "team:manage" | "analytics:view" | "analytics:create" | "analytics:update" | "analytics:delete" | "analytics:manage" | "cost:view" | "traces:view" | "traces:create" | "traces:update" | "traces:share" | "scenarios:view" | "scenarios:create" | "scenarios:update" | "scenarios:delete" | "scenarios:manage" | "annotations:view" | "annotations:create" | "annotations:update" | "annotations:delete" | "annotations:manage" | "evaluations:view" | "evaluations:create" | "evaluations:update" | "evaluations:delete" | "evaluations:manage" | "datasets:view" | "datasets:create" | "datasets:update" | "datasets:delete" | "datasets:manage" | "triggers:view" | "triggers:create" | "triggers:update" | "triggers:delete" | "triggers:manage" | "workflows:view" | "workflows:create" | "workflows:update" | "workflows:delete" | "workflows:manage" | "experiments:view" | "experiments:create" | "experiments:update" | "experiments:delete" | "experiments:manage" | "prompts:view" | "prompts:create" | "prompts:update" | "prompts:delete" | "prompts:manage" | "secrets:view" | "secrets:create" | "secrets:update" | "secrets:delete" | "secrets:manage" | "playground:view" | "playground:create" | "playground:update" | "playground:delete" | "playground:manage" | "ops:view" | "ops:manage" | "auditLog:view" | "virtualKeys:view" | "virtualKeys:create" | "virtualKeys:update" | "virtualKeys:delete" | "virtualKeys:rotate" | "virtualKeys:manage" | "virtualKeys:viewOtherPersonal" | "gatewayBudgets:view" | "gatewayBudgets:create" | "gatewayBudgets:update" | "gatewayBudgets:delete" | "gatewayBudgets:manage" | "gatewayProviders:view" | "gatewayProviders:update" | "gatewayProviders:manage" | "routingPolicies:view" | "routingPolicies:manage" | "gatewayGuardrails:view" | "gatewayGuardrails:attach" | "gatewayGuardrails:detach" | "gatewayGuardrails:manage" | "gatewayLogs:view" | "gatewayUsage:view" | "gatewayCacheRules:view" | "gatewayCacheRules:create" | "gatewayCacheRules:update" | "gatewayCacheRules:delete" | "gatewayCacheRules:manage" | "governance:view" | "governance:manage" | "ingestionSources:view" | "ingestionSources:create" | "ingestionSources:update" | "ingestionSources:delete" | "ingestionSources:manage" | "anomalyRules:view" | "anomalyRules:create" | "anomalyRules:update" | "anomalyRules:delete" | "anomalyRules:manage" | "complianceExport:view" | "activityMonitor:view" | "aiTools:view" | "aiTools:manage" | "webhookEndpoints:view" | "webhookEndpoints:manage" | "gatewaySpend:view" | "gatewaySpend:manage" | "langy:view" | "langy:create" | "langy:update" | "langy:delete" | "langy:manage" | "agentCache:view" | "agentCache:manage" | "featureFlags:manageExperiments" | "governanceCost:view" | "sso:view" | "sso:manage" | "agents:deploy" | "evaluators:deploy" | "subscription:upgrade" | "subscription:manage" | "seatRequests:view" | "seatRequests:manage" | "members:view" | "braids:manage" | "spans:braided" | "gatewayA2aTargets:view" | "gatewayA2aTargets:manage" | "opsRead:view" | "opsCopy:create" | "opsSuspend:create" | "opsBanDomain:create" | "opsFeatureFlag:update" | "traces:delete" | "opsPlusDomain:manage" | "models:call" | "personalProjects:view"))[];
                                 readonly functions: string[];
                             };
                             available: boolean;
@@ -4232,7 +4521,7 @@ export interface operations {
                         id: string;
                         name: string;
                         /** @enum {string} */
-                        action: "SEND_EMAIL" | "ADD_TO_DATASET" | "ADD_TO_ANNOTATION_QUEUE" | "SEND_SLACK_MESSAGE" | "SEND_WEBHOOK";
+                        action: "SEND_EMAIL" | "ADD_TO_DATASET" | "ADD_TO_ANNOTATION_QUEUE" | "SEND_SLACK_MESSAGE" | "SEND_WEBHOOK" | "ADD_LABEL";
                         /** @description Where this automation delivers, with every credential value replaced by the `[redacted]` placeholder. Which channel is configured, which destination is set and which header names are in play all survive; the values never leave; a Slack automation names its connection by `slackIntegrationId` and carries no secret. Sending the placeholder back on an update keeps the stored value. The rule this automation fires by is not here: it is stated in `graphAlert` or `report`, and sending it in this field is refused. */
                         actionParams: {
                             [key: string]: unknown;
@@ -4273,10 +4562,43 @@ export interface operations {
                             /** @default false */
                             compareToPrevious: boolean;
                         } | null;
+                        /** @description The rule an alert on a query's value fires by. Null for anything else. */
+                        valueAlert: {
+                            /**
+                             * @description How the value compares to the threshold.
+                             * @enum {string}
+                             */
+                            operator: "gt" | "lt" | "gte" | "lte" | "eq";
+                            /** @description The line the value is compared to. */
+                            threshold: number;
+                            /**
+                             * @description When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is. Not used with batch.
+                             * @default 20
+                             */
+                            minResults: number;
+                            /**
+                             * @description Minutes after an incident resolves before the same group can fire again. Not used with batch: a batch alert fires at most once per settled window.
+                             * @default 60
+                             */
+                            cooldownMinutes: number;
+                            /** @description The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch. */
+                            timePeriod?: number;
+                            /** @description Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%). */
+                            batch?: {
+                                /** @enum {string} */
+                                metric: "pass_rate" | "average_score" | "judged" | "stopped";
+                            };
+                        } | null;
                         filters: {
                             [key: string]: unknown;
                         };
                         filterQuery: string | null;
+                        /** @description The LangWatchQL statement this automation matches by. */
+                        query: string | null;
+                        /** @description The online evaluation it follows up on. */
+                        monitorId: string | null;
+                        /** @description True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. A batch alert is not paused by the daily cap, since it reports the window the cap stopped. Derived, never written. */
+                        pausedWithEvaluation: boolean;
                         /**
                          * @description What this automation is about: matching traces, a metric crossing a threshold, or a schedule.
                          * @enum {string}
@@ -4335,6 +4657,10 @@ export interface operations {
                     };
                     /** @description The trace query this automation is about, in the syntax the traces view uses. When set it supersedes `filters`. */
                     filterQuery?: string | null;
+                    /** @description One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor. */
+                    query?: string;
+                    /** @description The online evaluation this automation follows up on. Its query reads FROM evaluations and names the same evaluation with `EvaluatorId`. */
+                    monitorId?: string;
                     message?: string;
                     /** @enum {string} */
                     alertType?: "CRITICAL" | "WARNING" | "INFO";
@@ -4375,6 +4701,33 @@ export interface operations {
                         };
                         /** @default false */
                         compareToPrevious?: boolean;
+                    };
+                    /** @description The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`. */
+                    valueAlert?: {
+                        /**
+                         * @description How the value compares to the threshold.
+                         * @enum {string}
+                         */
+                        operator: "gt" | "lt" | "gte" | "lte" | "eq";
+                        /** @description The line the value is compared to. */
+                        threshold: number;
+                        /**
+                         * @description When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is. Not used with batch.
+                         * @default 20
+                         */
+                        minResults?: number;
+                        /**
+                         * @description Minutes after an incident resolves before the same group can fire again. Not used with batch: a batch alert fires at most once per settled window.
+                         * @default 60
+                         */
+                        cooldownMinutes?: number;
+                        /** @description The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch. */
+                        timePeriod?: number;
+                        /** @description Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%). */
+                        batch?: {
+                            /** @enum {string} */
+                            metric: "pass_rate" | "average_score" | "judged" | "stopped";
+                        };
                     };
                     /** @description The Liquid templates this automation's message is rendered from. Absent fields render the LangWatch default for the channel. */
                     templates?: {
@@ -4425,6 +4778,10 @@ export interface operations {
                     };
                     /** @description The trace query this automation is about, in the syntax the traces view uses. When set it supersedes `filters`. */
                     filterQuery?: string | null;
+                    /** @description One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor. */
+                    query?: string;
+                    /** @description The online evaluation this automation follows up on. Its query reads FROM evaluations and names the same evaluation with `EvaluatorId`. */
+                    monitorId?: string;
                     message?: string;
                     /** @enum {string} */
                     alertType?: "CRITICAL" | "WARNING" | "INFO";
@@ -4465,6 +4822,33 @@ export interface operations {
                         };
                         /** @default false */
                         compareToPrevious?: boolean;
+                    };
+                    /** @description The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`. */
+                    valueAlert?: {
+                        /**
+                         * @description How the value compares to the threshold.
+                         * @enum {string}
+                         */
+                        operator: "gt" | "lt" | "gte" | "lte" | "eq";
+                        /** @description The line the value is compared to. */
+                        threshold: number;
+                        /**
+                         * @description When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is. Not used with batch.
+                         * @default 20
+                         */
+                        minResults?: number;
+                        /**
+                         * @description Minutes after an incident resolves before the same group can fire again. Not used with batch: a batch alert fires at most once per settled window.
+                         * @default 60
+                         */
+                        cooldownMinutes?: number;
+                        /** @description The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch. */
+                        timePeriod?: number;
+                        /** @description Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%). */
+                        batch?: {
+                            /** @enum {string} */
+                            metric: "pass_rate" | "average_score" | "judged" | "stopped";
+                        };
                     };
                     /** @description The Liquid templates this automation's message is rendered from. Absent fields render the LangWatch default for the channel. */
                     templates?: {
@@ -4517,6 +4901,10 @@ export interface operations {
                     };
                     /** @description The trace query this automation is about, in the syntax the traces view uses. When set it supersedes `filters`. */
                     filterQuery?: string | null;
+                    /** @description One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor. */
+                    query?: string;
+                    /** @description The online evaluation this automation follows up on. Its query reads FROM evaluations and names the same evaluation with `EvaluatorId`. */
+                    monitorId?: string;
                     message?: string;
                     /** @enum {string} */
                     alertType?: "CRITICAL" | "WARNING" | "INFO";
@@ -4557,6 +4945,33 @@ export interface operations {
                         };
                         /** @default false */
                         compareToPrevious?: boolean;
+                    };
+                    /** @description The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`. */
+                    valueAlert?: {
+                        /**
+                         * @description How the value compares to the threshold.
+                         * @enum {string}
+                         */
+                        operator: "gt" | "lt" | "gte" | "lte" | "eq";
+                        /** @description The line the value is compared to. */
+                        threshold: number;
+                        /**
+                         * @description When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is. Not used with batch.
+                         * @default 20
+                         */
+                        minResults?: number;
+                        /**
+                         * @description Minutes after an incident resolves before the same group can fire again. Not used with batch: a batch alert fires at most once per settled window.
+                         * @default 60
+                         */
+                        cooldownMinutes?: number;
+                        /** @description The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch. */
+                        timePeriod?: number;
+                        /** @description Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%). */
+                        batch?: {
+                            /** @enum {string} */
+                            metric: "pass_rate" | "average_score" | "judged" | "stopped";
+                        };
                     };
                     /** @description The Liquid templates this automation's message is rendered from. Absent fields render the LangWatch default for the channel. */
                     templates?: {
@@ -4579,13 +4994,15 @@ export interface operations {
                     actionParams: {
                         /** @description The dataset matched traces are appended to. */
                         datasetId: string;
-                        /** @description How a trace becomes a row in that dataset. */
-                        datasetMapping: {
+                        /** @description How a trace becomes a row in that dataset. Leave it out on an automation with a rows query: the row is then the columns the query selects. */
+                        datasetMapping?: {
                             mapping: {
                                 [key: string]: unknown;
                             };
                             expansions?: string[];
                         };
+                        /** @description The share of matched traces to append, above 0 and at most 1. The same trace is always kept or always left out. Leave it out to append every match. */
+                        sampleRate?: number;
                     } & {
                         [key: string]: unknown;
                     };
@@ -4601,6 +5018,10 @@ export interface operations {
                     };
                     /** @description The trace query this automation is about, in the syntax the traces view uses. When set it supersedes `filters`. */
                     filterQuery?: string | null;
+                    /** @description One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor. */
+                    query?: string;
+                    /** @description The online evaluation this automation follows up on. Its query reads FROM evaluations and names the same evaluation with `EvaluatorId`. */
+                    monitorId?: string;
                     message?: string;
                     /** @enum {string} */
                     alertType?: "CRITICAL" | "WARNING" | "INFO";
@@ -4641,6 +5062,33 @@ export interface operations {
                         };
                         /** @default false */
                         compareToPrevious?: boolean;
+                    };
+                    /** @description The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`. */
+                    valueAlert?: {
+                        /**
+                         * @description How the value compares to the threshold.
+                         * @enum {string}
+                         */
+                        operator: "gt" | "lt" | "gte" | "lte" | "eq";
+                        /** @description The line the value is compared to. */
+                        threshold: number;
+                        /**
+                         * @description When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is. Not used with batch.
+                         * @default 20
+                         */
+                        minResults?: number;
+                        /**
+                         * @description Minutes after an incident resolves before the same group can fire again. Not used with batch: a batch alert fires at most once per settled window.
+                         * @default 60
+                         */
+                        cooldownMinutes?: number;
+                        /** @description The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch. */
+                        timePeriod?: number;
+                        /** @description Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%). */
+                        batch?: {
+                            /** @enum {string} */
+                            metric: "pass_rate" | "average_score" | "judged" | "stopped";
+                        };
                     };
                     /** @description The Liquid templates this automation's message is rendered from. Absent fields render the LangWatch default for the channel. */
                     templates?: {
@@ -4681,6 +5129,10 @@ export interface operations {
                     };
                     /** @description The trace query this automation is about, in the syntax the traces view uses. When set it supersedes `filters`. */
                     filterQuery?: string | null;
+                    /** @description One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor. */
+                    query?: string;
+                    /** @description The online evaluation this automation follows up on. Its query reads FROM evaluations and names the same evaluation with `EvaluatorId`. */
+                    monitorId?: string;
                     message?: string;
                     /** @enum {string} */
                     alertType?: "CRITICAL" | "WARNING" | "INFO";
@@ -4722,6 +5174,143 @@ export interface operations {
                         /** @default false */
                         compareToPrevious?: boolean;
                     };
+                    /** @description The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`. */
+                    valueAlert?: {
+                        /**
+                         * @description How the value compares to the threshold.
+                         * @enum {string}
+                         */
+                        operator: "gt" | "lt" | "gte" | "lte" | "eq";
+                        /** @description The line the value is compared to. */
+                        threshold: number;
+                        /**
+                         * @description When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is. Not used with batch.
+                         * @default 20
+                         */
+                        minResults?: number;
+                        /**
+                         * @description Minutes after an incident resolves before the same group can fire again. Not used with batch: a batch alert fires at most once per settled window.
+                         * @default 60
+                         */
+                        cooldownMinutes?: number;
+                        /** @description The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch. */
+                        timePeriod?: number;
+                        /** @description Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%). */
+                        batch?: {
+                            /** @enum {string} */
+                            metric: "pass_rate" | "average_score" | "judged" | "stopped";
+                        };
+                    };
+                    /** @description The Liquid templates this automation's message is rendered from. Absent fields render the LangWatch default for the channel. */
+                    templates?: {
+                        slackTemplateType?: ("string" | "block_kit") | null;
+                        slackTemplate?: string | null;
+                        emailSubjectTemplate?: string | null;
+                        emailBodyTemplate?: string | null;
+                    };
+                    /**
+                     * @description How often a notification automation is allowed to send. A new one starts on a five-minute digest, which is what keeps a broad condition from sending a message per matching trace.
+                     * @enum {string}
+                     */
+                    notificationCadence?: "immediate" | "5min_digest" | "15min_digest" | "hourly_digest";
+                    /** @description How long to wait for a trace to settle before the conditions are read. */
+                    traceDebounceMs?: number;
+                } | {
+                    /** @constant */
+                    action: "ADD_LABEL";
+                    /** @description Label matched traces. */
+                    actionParams: {
+                        /** @description The label added to matched traces, filterable as label:<name> in the traces view. */
+                        label: string;
+                        /** @description On an evaluations query: whether a later passing result of the same evaluation takes the label off again. Defaults to true. A pass the query itself matches, such as one on `WHERE EvaluatorId = 'monitor_1' AND Passed = 1`, keeps the label. When true, the query names exactly one evaluation with `EvaluatorId = '<id>'` and every condition is on the result's own columns; otherwise the save is refused with automation_label_query_required (reason no_evaluator or unchecked_condition). A monitorId does not stand in for that predicate: with a monitorId and no `EvaluatorId = '<that id>'` in the query, the save is refused with trigger_monitor_mismatch first. */
+                        removeOnPass?: boolean;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                    name: string;
+                    filters?: {
+                        [key: string]: string[] | {
+                            [key: string]: string[];
+                        } | {
+                            [key: string]: {
+                                [key: string]: string[];
+                            };
+                        };
+                    };
+                    /** @description The trace query this automation is about, in the syntax the traces view uses. When set it supersedes `filters`. */
+                    filterQuery?: string | null;
+                    /** @description One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor. */
+                    query?: string;
+                    /** @description The online evaluation this automation follows up on. Its query reads FROM evaluations and names the same evaluation with `EvaluatorId`. */
+                    monitorId?: string;
+                    message?: string;
+                    /** @enum {string} */
+                    alertType?: "CRITICAL" | "WARNING" | "INFO";
+                    /** @description Set to make this an alert on that graph. `graphAlert` and `alertType` are then required. */
+                    customGraphId?: string;
+                    /** @description The rule an alert fires by: series, operator, threshold, window. */
+                    graphAlert?: {
+                        threshold: number;
+                        /** @enum {string} */
+                        operator: "gt" | "lt" | "gte" | "lte" | "eq";
+                        timePeriod: 1 | 5 | 15 | 30 | 60 | 1440;
+                        seriesName: string;
+                    };
+                    /** @description What a scheduled report renders and when it sends. */
+                    report?: {
+                        source: {
+                            /** @constant */
+                            kind: "dashboard";
+                            dashboardId: string;
+                        } | {
+                            /** @constant */
+                            kind: "customGraph";
+                            customGraphId: string;
+                        } | {
+                            /** @constant */
+                            kind: "traceQuery";
+                            /** @default {} */
+                            filters?: {
+                                [key: string]: unknown;
+                            };
+                            metric?: string;
+                            /** @default 5 */
+                            topN?: number;
+                        };
+                        schedule: {
+                            cron: string;
+                            timezone: string;
+                        };
+                        /** @default false */
+                        compareToPrevious?: boolean;
+                    };
+                    /** @description The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`. */
+                    valueAlert?: {
+                        /**
+                         * @description How the value compares to the threshold.
+                         * @enum {string}
+                         */
+                        operator: "gt" | "lt" | "gte" | "lte" | "eq";
+                        /** @description The line the value is compared to. */
+                        threshold: number;
+                        /**
+                         * @description When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is. Not used with batch.
+                         * @default 20
+                         */
+                        minResults?: number;
+                        /**
+                         * @description Minutes after an incident resolves before the same group can fire again. Not used with batch: a batch alert fires at most once per settled window.
+                         * @default 60
+                         */
+                        cooldownMinutes?: number;
+                        /** @description The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch. */
+                        timePeriod?: number;
+                        /** @description Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%). */
+                        batch?: {
+                            /** @enum {string} */
+                            metric: "pass_rate" | "average_score" | "judged" | "stopped";
+                        };
+                    };
                     /** @description The Liquid templates this automation's message is rendered from. Absent fields render the LangWatch default for the channel. */
                     templates?: {
                         slackTemplateType?: ("string" | "block_kit") | null;
@@ -4750,7 +5339,7 @@ export interface operations {
                         id: string;
                         name: string;
                         /** @enum {string} */
-                        action: "SEND_EMAIL" | "ADD_TO_DATASET" | "ADD_TO_ANNOTATION_QUEUE" | "SEND_SLACK_MESSAGE" | "SEND_WEBHOOK";
+                        action: "SEND_EMAIL" | "ADD_TO_DATASET" | "ADD_TO_ANNOTATION_QUEUE" | "SEND_SLACK_MESSAGE" | "SEND_WEBHOOK" | "ADD_LABEL";
                         /** @description Where this automation delivers, with every credential value replaced by the `[redacted]` placeholder. Which channel is configured, which destination is set and which header names are in play all survive; the values never leave; a Slack automation names its connection by `slackIntegrationId` and carries no secret. Sending the placeholder back on an update keeps the stored value. The rule this automation fires by is not here: it is stated in `graphAlert` or `report`, and sending it in this field is refused. */
                         actionParams: {
                             [key: string]: unknown;
@@ -4791,10 +5380,43 @@ export interface operations {
                             /** @default false */
                             compareToPrevious: boolean;
                         } | null;
+                        /** @description The rule an alert on a query's value fires by. Null for anything else. */
+                        valueAlert: {
+                            /**
+                             * @description How the value compares to the threshold.
+                             * @enum {string}
+                             */
+                            operator: "gt" | "lt" | "gte" | "lte" | "eq";
+                            /** @description The line the value is compared to. */
+                            threshold: number;
+                            /**
+                             * @description When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is. Not used with batch.
+                             * @default 20
+                             */
+                            minResults: number;
+                            /**
+                             * @description Minutes after an incident resolves before the same group can fire again. Not used with batch: a batch alert fires at most once per settled window.
+                             * @default 60
+                             */
+                            cooldownMinutes: number;
+                            /** @description The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch. */
+                            timePeriod?: number;
+                            /** @description Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%). */
+                            batch?: {
+                                /** @enum {string} */
+                                metric: "pass_rate" | "average_score" | "judged" | "stopped";
+                            };
+                        } | null;
                         filters: {
                             [key: string]: unknown;
                         };
                         filterQuery: string | null;
+                        /** @description The LangWatchQL statement this automation matches by. */
+                        query: string | null;
+                        /** @description The online evaluation it follows up on. */
+                        monitorId: string | null;
+                        /** @description True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. A batch alert is not paused by the daily cap, since it reports the window the cap stopped. Derived, never written. */
+                        pausedWithEvaluation: boolean;
                         /**
                          * @description What this automation is about: matching traces, a metric crossing a threshold, or a schedule.
                          * @enum {string}
@@ -4843,7 +5465,7 @@ export interface operations {
                         id: string;
                         name: string;
                         /** @enum {string} */
-                        action: "SEND_EMAIL" | "ADD_TO_DATASET" | "ADD_TO_ANNOTATION_QUEUE" | "SEND_SLACK_MESSAGE" | "SEND_WEBHOOK";
+                        action: "SEND_EMAIL" | "ADD_TO_DATASET" | "ADD_TO_ANNOTATION_QUEUE" | "SEND_SLACK_MESSAGE" | "SEND_WEBHOOK" | "ADD_LABEL";
                         /** @description Where this automation delivers, with every credential value replaced by the `[redacted]` placeholder. Which channel is configured, which destination is set and which header names are in play all survive; the values never leave; a Slack automation names its connection by `slackIntegrationId` and carries no secret. Sending the placeholder back on an update keeps the stored value. The rule this automation fires by is not here: it is stated in `graphAlert` or `report`, and sending it in this field is refused. */
                         actionParams: {
                             [key: string]: unknown;
@@ -4884,10 +5506,43 @@ export interface operations {
                             /** @default false */
                             compareToPrevious: boolean;
                         } | null;
+                        /** @description The rule an alert on a query's value fires by. Null for anything else. */
+                        valueAlert: {
+                            /**
+                             * @description How the value compares to the threshold.
+                             * @enum {string}
+                             */
+                            operator: "gt" | "lt" | "gte" | "lte" | "eq";
+                            /** @description The line the value is compared to. */
+                            threshold: number;
+                            /**
+                             * @description When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is. Not used with batch.
+                             * @default 20
+                             */
+                            minResults: number;
+                            /**
+                             * @description Minutes after an incident resolves before the same group can fire again. Not used with batch: a batch alert fires at most once per settled window.
+                             * @default 60
+                             */
+                            cooldownMinutes: number;
+                            /** @description The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch. */
+                            timePeriod?: number;
+                            /** @description Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%). */
+                            batch?: {
+                                /** @enum {string} */
+                                metric: "pass_rate" | "average_score" | "judged" | "stopped";
+                            };
+                        } | null;
                         filters: {
                             [key: string]: unknown;
                         };
                         filterQuery: string | null;
+                        /** @description The LangWatchQL statement this automation matches by. */
+                        query: string | null;
+                        /** @description The online evaluation it follows up on. */
+                        monitorId: string | null;
+                        /** @description True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. A batch alert is not paused by the daily cap, since it reports the window the cap stopped. Derived, never written. */
+                        pausedWithEvaluation: boolean;
                         /**
                          * @description What this automation is about: matching traces, a metric crossing a threshold, or a schedule.
                          * @enum {string}
@@ -4991,8 +5646,10 @@ export interface operations {
                     };
                     /** @description The trace query this automation is about, in the syntax the traces view uses. When set it supersedes `filters`. */
                     filterQuery?: string | null;
+                    query?: string | null;
+                    monitorId?: string | null;
                     /** @enum {string} */
-                    action?: "SEND_EMAIL" | "ADD_TO_DATASET" | "ADD_TO_ANNOTATION_QUEUE" | "SEND_SLACK_MESSAGE" | "SEND_WEBHOOK";
+                    action?: "SEND_EMAIL" | "ADD_TO_DATASET" | "ADD_TO_ANNOTATION_QUEUE" | "SEND_SLACK_MESSAGE" | "SEND_WEBHOOK" | "ADD_LABEL";
                     /** @description The graph this alert watches, which an update cannot change. Accepted so that writing the read response back works; a different graph is refused. Create an alert on the other graph and delete this one. */
                     customGraphId?: string | null;
                     /** @description Replaces the delivery configuration as a whole rather than merging into it: send the fields this automation should have from now on, and anything left out is removed. The one exception is a credential the read hid: send back the `[redacted]` placeholder and the stored credential is kept (a Slack automation not yet on a connection has its stored secret moved into one), so reading an automation, changing one field and writing the whole object back is safe. Only this channel's fields are accepted; anything else is refused rather than dropped, and the rule this automation fires by belongs in `graphAlert` or `report`. */
@@ -5042,13 +5699,15 @@ export interface operations {
                     }) | ({
                         /** @description The dataset matched traces are appended to. */
                         datasetId: string;
-                        /** @description How a trace becomes a row in that dataset. */
-                        datasetMapping: {
+                        /** @description How a trace becomes a row in that dataset. Leave it out on an automation with a rows query: the row is then the columns the query selects. */
+                        datasetMapping?: {
                             mapping: {
                                 [key: string]: unknown;
                             };
                             expansions?: string[];
                         };
+                        /** @description The share of matched traces to append, above 0 and at most 1. The same trace is always kept or always left out. Leave it out to append every match. */
+                        sampleRate?: number;
                     } & {
                         [key: string]: unknown;
                     }) | ({
@@ -5057,6 +5716,13 @@ export interface operations {
                             id: string;
                             name: string;
                         }[];
+                    } & {
+                        [key: string]: unknown;
+                    }) | ({
+                        /** @description The label added to matched traces, filterable as label:<name> in the traces view. */
+                        label: string;
+                        /** @description On an evaluations query: whether a later passing result of the same evaluation takes the label off again. Defaults to true. A pass the query itself matches, such as one on `WHERE EvaluatorId = 'monitor_1' AND Passed = 1`, keeps the label. When true, the query names exactly one evaluation with `EvaluatorId = '<id>'` and every condition is on the result's own columns; otherwise the save is refused with automation_label_query_required (reason no_evaluator or unchecked_condition). A monitorId does not stand in for that predicate: with a monitorId and no `EvaluatorId = '<that id>'` in the query, the save is refused with trigger_monitor_mismatch first. */
+                        removeOnPass?: boolean;
                     } & {
                         [key: string]: unknown;
                     });
@@ -5096,6 +5762,33 @@ export interface operations {
                         /** @default false */
                         compareToPrevious?: boolean;
                     };
+                    /** @description The rule an alert on a query's value fires by: operator, threshold, window in minutes, the fewest results a value may be made of, and the cooldown after an incident resolves. Only with a `query` that selects `AS value`. */
+                    valueAlert?: {
+                        /**
+                         * @description How the value compares to the threshold.
+                         * @enum {string}
+                         */
+                        operator: "gt" | "lt" | "gte" | "lte" | "eq";
+                        /** @description The line the value is compared to. */
+                        threshold: number;
+                        /**
+                         * @description When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is. Not used with batch.
+                         * @default 20
+                         */
+                        minResults?: number;
+                        /**
+                         * @description Minutes after an incident resolves before the same group can fire again. Not used with batch: a batch alert fires at most once per settled window.
+                         * @default 60
+                         */
+                        cooldownMinutes?: number;
+                        /** @description The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch. */
+                        timePeriod?: number;
+                        /** @description Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%). */
+                        batch?: {
+                            /** @enum {string} */
+                            metric: "pass_rate" | "average_score" | "judged" | "stopped";
+                        };
+                    };
                     /** @description The Liquid templates this automation's message is rendered from. Absent fields render the LangWatch default for the channel. */
                     templates?: {
                         slackTemplateType?: ("string" | "block_kit") | null;
@@ -5124,7 +5817,7 @@ export interface operations {
                         id: string;
                         name: string;
                         /** @enum {string} */
-                        action: "SEND_EMAIL" | "ADD_TO_DATASET" | "ADD_TO_ANNOTATION_QUEUE" | "SEND_SLACK_MESSAGE" | "SEND_WEBHOOK";
+                        action: "SEND_EMAIL" | "ADD_TO_DATASET" | "ADD_TO_ANNOTATION_QUEUE" | "SEND_SLACK_MESSAGE" | "SEND_WEBHOOK" | "ADD_LABEL";
                         /** @description Where this automation delivers, with every credential value replaced by the `[redacted]` placeholder. Which channel is configured, which destination is set and which header names are in play all survive; the values never leave; a Slack automation names its connection by `slackIntegrationId` and carries no secret. Sending the placeholder back on an update keeps the stored value. The rule this automation fires by is not here: it is stated in `graphAlert` or `report`, and sending it in this field is refused. */
                         actionParams: {
                             [key: string]: unknown;
@@ -5165,10 +5858,43 @@ export interface operations {
                             /** @default false */
                             compareToPrevious: boolean;
                         } | null;
+                        /** @description The rule an alert on a query's value fires by. Null for anything else. */
+                        valueAlert: {
+                            /**
+                             * @description How the value compares to the threshold.
+                             * @enum {string}
+                             */
+                            operator: "gt" | "lt" | "gte" | "lte" | "eq";
+                            /** @description The line the value is compared to. */
+                            threshold: number;
+                            /**
+                             * @description When the statement selects a count AS n, a value made of fewer results never fires and leaves an open incident as it is. Not used with batch.
+                             * @default 20
+                             */
+                            minResults: number;
+                            /**
+                             * @description Minutes after an incident resolves before the same group can fire again. Not used with batch: a batch alert fires at most once per settled window.
+                             * @default 60
+                             */
+                            cooldownMinutes: number;
+                            /** @description The window in minutes, bound to the statement's dashboard period parameters. It is checked every twelfth of the window, and at most once a minute. Not sent with batch. */
+                            timePeriod?: number;
+                            /** @description Set on an alert that follows a batch-level online evaluation: it fires once per settled window, on the window's pass rate, average score or judged count, or when the window stopped early (capped, limited or failed). Send it instead of timePeriod, with monitorId naming the online evaluation. For pass_rate the threshold is a fraction from 0 to 1 (0.9 is 90%). */
+                            batch?: {
+                                /** @enum {string} */
+                                metric: "pass_rate" | "average_score" | "judged" | "stopped";
+                            };
+                        } | null;
                         filters: {
                             [key: string]: unknown;
                         };
                         filterQuery: string | null;
+                        /** @description The LangWatchQL statement this automation matches by. */
+                        query: string | null;
+                        /** @description The online evaluation it follows up on. */
+                        monitorId: string | null;
+                        /** @description True while the online evaluation it follows up on is paused, by hand, by its error rate or until its daily cap resets. It sends nothing then. A batch alert is not paused by the daily cap, since it reports the window the cap stopped. Derived, never written. */
+                        pausedWithEvaluation: boolean;
                         /**
                          * @description What this automation is about: matching traces, a metric crossing a threshold, or a schedule.
                          * @enum {string}
@@ -5203,6 +5929,162 @@ export interface operations {
                     "application/json": {
                         error: string;
                         message?: string;
+                    };
+                };
+            };
+        };
+    };
+    getApiCredits: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        available: boolean;
+                        balanceUsd: number;
+                        runningLow: boolean;
+                        /** @enum {string} */
+                        payer: "credits" | "monthly_bill" | "none" | "unknown";
+                        spentFromCreditsThisMonthUsd: number;
+                        autoTopUp: {
+                            /** @enum {string} */
+                            status: "never" | "on" | "paused" | "off";
+                            amountUsd: number | null;
+                            thresholdUsd: number | null;
+                            monthlyLimitUsd: number | null;
+                            chargedThisMonthUsd: number;
+                            limitReached: boolean;
+                        };
+                    };
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        type: string;
+                        code: string;
+                        message: string;
+                        retryable: boolean;
+                        meta?: {
+                            [key: string]: unknown;
+                        };
+                        trace_id?: string;
+                        span_id?: string;
+                        trace?: {
+                            traceId?: string;
+                            spanId?: string;
+                            traceUrl?: string;
+                            logsUrl?: string;
+                        };
+                        tips?: string[];
+                        docs_url?: string;
+                        /** @enum {string} */
+                        fault?: "customer" | "platform" | "provider" | "presumed_platform";
+                        reasons?: unknown[];
+                    };
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        type: string;
+                        code: string;
+                        message: string;
+                        retryable: boolean;
+                        meta?: {
+                            [key: string]: unknown;
+                        };
+                        trace_id?: string;
+                        span_id?: string;
+                        trace?: {
+                            traceId?: string;
+                            spanId?: string;
+                            traceUrl?: string;
+                            logsUrl?: string;
+                        };
+                        tips?: string[];
+                        docs_url?: string;
+                        /** @enum {string} */
+                        fault?: "customer" | "platform" | "provider" | "presumed_platform";
+                        reasons?: unknown[];
+                    };
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        type: string;
+                        code: string;
+                        message: string;
+                        retryable: boolean;
+                        meta?: {
+                            [key: string]: unknown;
+                        };
+                        trace_id?: string;
+                        span_id?: string;
+                        trace?: {
+                            traceId?: string;
+                            spanId?: string;
+                            traceUrl?: string;
+                            logsUrl?: string;
+                        };
+                        tips?: string[];
+                        docs_url?: string;
+                        /** @enum {string} */
+                        fault?: "customer" | "platform" | "provider" | "presumed_platform";
+                        reasons?: unknown[];
+                    };
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        type: string;
+                        code: string;
+                        message: string;
+                        retryable: boolean;
+                        meta?: {
+                            [key: string]: unknown;
+                        };
+                        trace_id?: string;
+                        span_id?: string;
+                        trace?: {
+                            traceId?: string;
+                            spanId?: string;
+                            traceUrl?: string;
+                            logsUrl?: string;
+                        };
+                        tips?: string[];
+                        docs_url?: string;
+                        /** @enum {string} */
+                        fault?: "customer" | "platform" | "provider" | "presumed_platform";
+                        reasons?: unknown[];
                     };
                 };
             };
@@ -8917,6 +9799,13 @@ export interface operations {
                         /** @enum {string} */
                         type: "string" | "boolean" | "number" | "date" | "list" | "json" | "spans" | "rag_contexts" | "chat_messages" | "annotations" | "evaluations" | "image" | "file";
                     }[];
+                    /** @description The dataset's first rows, written with it in one call. Each key must be a column in `columnTypes`. */
+                    entries?: ({
+                        /** @description Leave it out: record ids are unique across projects, so the platform picks them. */
+                        id?: string;
+                    } & {
+                        [key: string]: unknown;
+                    })[];
                 };
             };
         };
@@ -9170,6 +10059,11 @@ export interface operations {
                         /** @enum {string} */
                         type: "string" | "boolean" | "number" | "date" | "list" | "json" | "spans" | "rag_contexts" | "chat_messages" | "annotations" | "evaluations" | "image" | "file";
                     }[];
+                    /** @description Which existing column each renamed column came from, as `{ from, to }` names. Sent, values move by these renames and by unchanged names only. Omitted, columns left over after matching names pair by position. */
+                    columnRenames?: {
+                        from: string;
+                        to: string;
+                    }[];
                 };
             };
         };
@@ -9303,6 +10197,49 @@ export interface operations {
                         }[];
                         workflowName?: string;
                         workflowIcon?: string;
+                        /** @description The answers of an LLM judge that count as a fail. Null when none are saved, or the evaluator is not an LLM judge. */
+                        failOn?: string[] | null;
+                        /** @description The extra questions and reason codes a judge on a decision model answers next to its verdict. Null when none are saved. */
+                        decisionAsks?: {
+                            questions?: ({
+                                id: string;
+                                /** @constant */
+                                kind: "boolean";
+                                instructions: string;
+                            } | {
+                                id: string;
+                                /** @constant */
+                                kind: "score";
+                                instructions: string;
+                                /** @description The lowest and highest score: 2 to 10 whole levels, such as 1 to 5. */
+                                range: {
+                                    min: number;
+                                    max: number;
+                                };
+                            } | {
+                                id: string;
+                                /** @constant */
+                                kind: "category";
+                                instructions: string;
+                                options: {
+                                    name: string;
+                                    /** @default  */
+                                    description: string;
+                                }[];
+                            })[];
+                            reasons?: {
+                                options: {
+                                    name: string;
+                                    /** @default  */
+                                    description: string;
+                                }[];
+                                /**
+                                 * @default fail
+                                 * @constant
+                                 */
+                                askWhen: "fail";
+                            };
+                        } | null;
                         /** @description The version this response shows: the latest, unless a label or a version was asked for. */
                         version: number | null;
                         /** @description The deploy labels the evaluator carries, such as production, and the version each points at. */
@@ -9338,8 +10275,60 @@ export interface operations {
             content: {
                 "application/json": {
                     name: string;
+                    /**
+                     * @description The kind of evaluator. "evaluator" (the default) is a built-in type named by config.evaluatorType; "code" is a custom Python evaluator whose config carries code and inputs; "workflow" wraps the workflow named by workflowId.
+                     * @default evaluator
+                     * @enum {string}
+                     */
+                    type?: "evaluator" | "code" | "workflow";
+                    /** @description For a built-in evaluator: { evaluatorType, settings }; langwatch/query judges with no model, by a column of the online evaluation's own query: settings { resultType, column, failOnMatch }. For a code evaluator: { code, inputs: [{ identifier, type }] }; outputs are the fixed passed, score, label and details. For a workflow evaluator: {}. */
                     config: {
                         [key: string]: unknown;
+                    };
+                    /** @description The workflow a "workflow" evaluator wraps. Only for type "workflow". */
+                    workflowId?: string;
+                    /** @description The answers of an LLM judge that count as a fail: "true" or "false" for langevals/llm_boolean, category names for langevals/llm_category. A judge of categories passes or fails only when this is set. */
+                    failOn?: string[];
+                    /** @description Up to four extra yes/no questions and up to twelve reason codes a judge on a decision model answers next to its verdict. Refused for any other evaluator. */
+                    decisionAsks?: {
+                        questions?: ({
+                            id: string;
+                            /** @constant */
+                            kind: "boolean";
+                            instructions: string;
+                        } | {
+                            id: string;
+                            /** @constant */
+                            kind: "score";
+                            instructions: string;
+                            /** @description The lowest and highest score: 2 to 10 whole levels, such as 1 to 5. */
+                            range: {
+                                min: number;
+                                max: number;
+                            };
+                        } | {
+                            id: string;
+                            /** @constant */
+                            kind: "category";
+                            instructions: string;
+                            options: {
+                                name: string;
+                                /** @default  */
+                                description?: string;
+                            }[];
+                        })[];
+                        reasons?: {
+                            options: {
+                                name: string;
+                                /** @default  */
+                                description?: string;
+                            }[];
+                            /**
+                             * @default fail
+                             * @constant
+                             */
+                            askWhen?: "fail";
+                        };
                     };
                 };
             };
@@ -9378,6 +10367,49 @@ export interface operations {
                         }[];
                         workflowName?: string;
                         workflowIcon?: string;
+                        /** @description The answers of an LLM judge that count as a fail. Null when none are saved, or the evaluator is not an LLM judge. */
+                        failOn?: string[] | null;
+                        /** @description The extra questions and reason codes a judge on a decision model answers next to its verdict. Null when none are saved. */
+                        decisionAsks?: {
+                            questions?: ({
+                                id: string;
+                                /** @constant */
+                                kind: "boolean";
+                                instructions: string;
+                            } | {
+                                id: string;
+                                /** @constant */
+                                kind: "score";
+                                instructions: string;
+                                /** @description The lowest and highest score: 2 to 10 whole levels, such as 1 to 5. */
+                                range: {
+                                    min: number;
+                                    max: number;
+                                };
+                            } | {
+                                id: string;
+                                /** @constant */
+                                kind: "category";
+                                instructions: string;
+                                options: {
+                                    name: string;
+                                    /** @default  */
+                                    description: string;
+                                }[];
+                            })[];
+                            reasons?: {
+                                options: {
+                                    name: string;
+                                    /** @default  */
+                                    description: string;
+                                }[];
+                                /**
+                                 * @default fail
+                                 * @constant
+                                 */
+                                askWhen: "fail";
+                            };
+                        } | null;
                         /** @description The version this response shows: the latest, unless a label or a version was asked for. */
                         version: number | null;
                         /** @description The deploy labels the evaluator carries, such as production, and the version each points at. */
@@ -9398,6 +10430,77 @@ export interface operations {
                         /** Format: uri */
                         platformUrl: string;
                     };
+                };
+            };
+        };
+    };
+    getApiEvaluatorsTemplates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                        version: number;
+                        name: string;
+                        question: string;
+                        /** @enum {string} */
+                        level: "trace" | "conversation";
+                        useCases: ("support" | "voice" | "knowledge" | "copilot" | "financial" | "workflow" | "coding" | "sales")[];
+                        security: boolean;
+                        searchWords: string[];
+                        query: string;
+                        span: {
+                            /** @constant */
+                            kind: "tool";
+                            example: string;
+                        } | null;
+                        judge: {
+                            /** @constant */
+                            engine: "llm_judge";
+                            /** @enum {string} */
+                            resultType: "pass_fail" | "score" | "category";
+                            prompt: string;
+                            categories?: {
+                                name: string;
+                                description: string;
+                            }[];
+                            failOn?: string[];
+                        } | {
+                            /** @constant */
+                            engine: "decision";
+                            /** @enum {string} */
+                            resultType: "pass_fail" | "score" | "category";
+                            prompt: string;
+                            categories?: {
+                                name: string;
+                                description: string;
+                            }[];
+                            failOn?: string[];
+                            reasons?: string[];
+                        } | {
+                            /** @constant */
+                            engine: "code";
+                            code: string;
+                        } | {
+                            /** @constant */
+                            engine: "query";
+                            /** @enum {string} */
+                            resultType: "matched" | "score";
+                            column: string;
+                            failOnMatch: boolean;
+                        };
+                    }[];
                 };
             };
         };
@@ -9452,6 +10555,49 @@ export interface operations {
                         }[];
                         workflowName?: string;
                         workflowIcon?: string;
+                        /** @description The answers of an LLM judge that count as a fail. Null when none are saved, or the evaluator is not an LLM judge. */
+                        failOn?: string[] | null;
+                        /** @description The extra questions and reason codes a judge on a decision model answers next to its verdict. Null when none are saved. */
+                        decisionAsks?: {
+                            questions?: ({
+                                id: string;
+                                /** @constant */
+                                kind: "boolean";
+                                instructions: string;
+                            } | {
+                                id: string;
+                                /** @constant */
+                                kind: "score";
+                                instructions: string;
+                                /** @description The lowest and highest score: 2 to 10 whole levels, such as 1 to 5. */
+                                range: {
+                                    min: number;
+                                    max: number;
+                                };
+                            } | {
+                                id: string;
+                                /** @constant */
+                                kind: "category";
+                                instructions: string;
+                                options: {
+                                    name: string;
+                                    /** @default  */
+                                    description: string;
+                                }[];
+                            })[];
+                            reasons?: {
+                                options: {
+                                    name: string;
+                                    /** @default  */
+                                    description: string;
+                                }[];
+                                /**
+                                 * @default fail
+                                 * @constant
+                                 */
+                                askWhen: "fail";
+                            };
+                        } | null;
                         /** @description The version this response shows: the latest, unless a label or a version was asked for. */
                         version: number | null;
                         /** @description The deploy labels the evaluator carries, such as production, and the version each points at. */
@@ -9505,6 +10651,49 @@ export interface operations {
                     config?: {
                         [key: string]: unknown;
                     };
+                    /** @description The answers of an LLM judge that count as a fail: "true" or "false" for langevals/llm_boolean, category names for langevals/llm_category. A judge of categories passes or fails only when this is set. Left out keeps the saved ones; null clears them. */
+                    failOn?: string[] | null;
+                    /** @description Up to four extra yes/no questions and up to twelve reason codes a judge on a decision model answers next to its verdict. Refused for any other evaluator. Left out keeps the saved ones; null clears them. */
+                    decisionAsks?: {
+                        questions?: ({
+                            id: string;
+                            /** @constant */
+                            kind: "boolean";
+                            instructions: string;
+                        } | {
+                            id: string;
+                            /** @constant */
+                            kind: "score";
+                            instructions: string;
+                            /** @description The lowest and highest score: 2 to 10 whole levels, such as 1 to 5. */
+                            range: {
+                                min: number;
+                                max: number;
+                            };
+                        } | {
+                            id: string;
+                            /** @constant */
+                            kind: "category";
+                            instructions: string;
+                            options: {
+                                name: string;
+                                /** @default  */
+                                description?: string;
+                            }[];
+                        })[];
+                        reasons?: {
+                            options: {
+                                name: string;
+                                /** @default  */
+                                description?: string;
+                            }[];
+                            /**
+                             * @default fail
+                             * @constant
+                             */
+                            askWhen?: "fail";
+                        };
+                    } | null;
                     /** @description A note kept on the version this update appends. */
                     commitMessage?: string;
                 };
@@ -9544,6 +10733,49 @@ export interface operations {
                         }[];
                         workflowName?: string;
                         workflowIcon?: string;
+                        /** @description The answers of an LLM judge that count as a fail. Null when none are saved, or the evaluator is not an LLM judge. */
+                        failOn?: string[] | null;
+                        /** @description The extra questions and reason codes a judge on a decision model answers next to its verdict. Null when none are saved. */
+                        decisionAsks?: {
+                            questions?: ({
+                                id: string;
+                                /** @constant */
+                                kind: "boolean";
+                                instructions: string;
+                            } | {
+                                id: string;
+                                /** @constant */
+                                kind: "score";
+                                instructions: string;
+                                /** @description The lowest and highest score: 2 to 10 whole levels, such as 1 to 5. */
+                                range: {
+                                    min: number;
+                                    max: number;
+                                };
+                            } | {
+                                id: string;
+                                /** @constant */
+                                kind: "category";
+                                instructions: string;
+                                options: {
+                                    name: string;
+                                    /** @default  */
+                                    description: string;
+                                }[];
+                            })[];
+                            reasons?: {
+                                options: {
+                                    name: string;
+                                    /** @default  */
+                                    description: string;
+                                }[];
+                                /**
+                                 * @default fail
+                                 * @constant
+                                 */
+                                askWhen: "fail";
+                            };
+                        } | null;
                         /** @description The version this response shows: the latest, unless a label or a version was asked for. */
                         version: number | null;
                         /** @description The deploy labels the evaluator carries, such as production, and the version each points at. */
@@ -9660,6 +10892,7 @@ export interface operations {
                                 [key: string]: unknown;
                             };
                             workflowId: string | null;
+                            workflowVersionId?: string | null;
                             commitMessage: string | null;
                             authorId: string | null;
                             authorKind: ("user" | "api_key" | "system") | null;
@@ -9676,6 +10909,158 @@ export interface operations {
                             label: string;
                             version: number;
                         }[];
+                    };
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                        message?: string;
+                    };
+                };
+            };
+        };
+    };
+    postApiEvaluatorsVersionRestore: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The evaluator id. */
+                evaluatorId: string;
+                /** @description The version number to restore. */
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @description A note kept on the version this saves. Left out, it says "Restored version N". */
+                    commitMessage?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description False when the evaluator already was that version, so no new version was saved. */
+                        saved: boolean;
+                        /** @description The version number whose content is now the latest. */
+                        restoredVersion: number;
+                        /** @description The evaluator as it now stands, at its latest version. */
+                        evaluator: {
+                            id: string;
+                            projectId: string;
+                            name: string;
+                            slug: string | null;
+                            type: string;
+                            config: {
+                                [key: string]: unknown;
+                            } | null;
+                            workflowId: string | null;
+                            copiedFromEvaluatorId: string | null;
+                            /** Format: date-time */
+                            createdAt: string;
+                            /** Format: date-time */
+                            updatedAt: string;
+                            fields: {
+                                identifier: string;
+                                type: string;
+                                optional?: boolean;
+                            }[];
+                            outputFields: {
+                                identifier: string;
+                                type: string;
+                                optional?: boolean;
+                            }[];
+                            workflowName?: string;
+                            workflowIcon?: string;
+                            /** @description The answers of an LLM judge that count as a fail. Null when none are saved, or the evaluator is not an LLM judge. */
+                            failOn?: string[] | null;
+                            /** @description The extra questions and reason codes a judge on a decision model answers next to its verdict. Null when none are saved. */
+                            decisionAsks?: {
+                                questions?: ({
+                                    id: string;
+                                    /** @constant */
+                                    kind: "boolean";
+                                    instructions: string;
+                                } | {
+                                    id: string;
+                                    /** @constant */
+                                    kind: "score";
+                                    instructions: string;
+                                    /** @description The lowest and highest score: 2 to 10 whole levels, such as 1 to 5. */
+                                    range: {
+                                        min: number;
+                                        max: number;
+                                    };
+                                } | {
+                                    id: string;
+                                    /** @constant */
+                                    kind: "category";
+                                    instructions: string;
+                                    options: {
+                                        name: string;
+                                        /** @default  */
+                                        description: string;
+                                    }[];
+                                })[];
+                                reasons?: {
+                                    options: {
+                                        name: string;
+                                        /** @default  */
+                                        description: string;
+                                    }[];
+                                    /**
+                                     * @default fail
+                                     * @constant
+                                     */
+                                    askWhen: "fail";
+                                };
+                            } | null;
+                            /** @description The version this response shows: the latest, unless a label or a version was asked for. */
+                            version: number | null;
+                            /** @description The deploy labels the evaluator carries, such as production, and the version each points at. */
+                            labels: {
+                                label: string;
+                                version: number;
+                            }[];
+                            /** @description The user who created the evaluator. Null when an API key created it, or it predates creators being recorded. */
+                            createdBy: {
+                                id: string;
+                                name: string | null;
+                            } | null;
+                            /** @description The user who changed the evaluator last. Null when an API key changed it. */
+                            updatedBy: {
+                                id: string;
+                                name: string | null;
+                            } | null;
+                            /** Format: uri */
+                            platformUrl: string;
+                        };
+                    };
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                        message?: string;
                     };
                 };
             };
@@ -9817,6 +11202,7 @@ export interface operations {
                     };
                     row_indices?: number[];
                     concurrency?: number;
+                    repeat?: number;
                 };
             };
         };
@@ -9834,13 +11220,15 @@ export interface operations {
                         status: "running";
                         /** @description Number of cells this run will execute */
                         total: number;
+                        /** @description Cells this run executes at once: the request's `concurrency`, else the server default */
+                        concurrency?: number;
                         /** @description Link to the run in the LangWatch app */
                         runUrl?: string;
                     };
                     "text/event-stream": string;
                 };
             };
-            /** @description The body was not valid JSON, failed input validation, or the experiment has no dataset configured */
+            /** @description The body was not valid JSON, failed input validation, the experiment has no dataset configured, or `dataset_version` was sent while the run reads no saved dataset (no `dataset_id` and an inline active dataset) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -9888,6 +11276,8 @@ export interface operations {
                         progress: number;
                         /** @description Cells in the run */
                         total: number;
+                        /** @description Cells the run executes at once, as it was fixed when the run started */
+                        concurrency?: number;
                         /** @description Unix milliseconds */
                         startedAt?: number;
                         /** @description Unix milliseconds; set once the run is no longer running */
@@ -9921,6 +11311,9 @@ export interface operations {
                                 name: string;
                                 passed: number;
                                 failed: number;
+                                /** @description Cells where the evaluator crashed and gave no verdict */
+                                errored?: number;
+                                /** @description Percentage of verdicts that passed; 0 when passed and failed are both 0 */
                                 passRate: number;
                                 avgScore?: number;
                             }[];
@@ -10383,7 +11776,7 @@ export interface operations {
                             skipped: number;
                             /** @description Input tokens the judge billed for. */
                             tokens: number;
-                            /** @description What the judging costs you, in United States dollars. */
+                            /** @description What you have been charged for this run so far, in United States dollars. The rows judged are charged when the run ends. A failed attempt or a late model answer is added when it is charged, which can be after the run ends; if adding it fails, it is billed but missing here. */
                             priceUsd: number;
                             /** @description The code of the failure that ended the run, when one did. */
                             error: string | null;
@@ -10469,6 +11862,8 @@ export interface operations {
                     name?: string;
                     /** @description Rows the run may judge. Ten thousand by default on every plan, up to one hundred thousand on a plan that lifts the cap. */
                     limit?: number;
+                    /** @description The priceUsd of an estimate whose isPriceMaximum was true, to hold the run to it. The run is never charged more: rows it has no room for are skipped as query_cost_ceiling, and a run that can no longer be held to a maximum is refused, so estimate it again. The estimate endpoint ignores it. */
+                    confirmedMaxPriceUsd?: number;
                 };
             };
         };
@@ -10529,7 +11924,7 @@ export interface operations {
                         skipped: number;
                         /** @description Input tokens the judge billed for. */
                         tokens: number;
-                        /** @description What the judging costs you, in United States dollars. */
+                        /** @description What you have been charged for this run so far, in United States dollars. The rows judged are charged when the run ends. A failed attempt or a late model answer is added when it is charged, which can be after the run ends; if adding it fails, it is billed but missing here. */
                         priceUsd: number;
                         /** @description The code of the failure that ended the run, when one did. */
                         error: string | null;
@@ -10614,6 +12009,8 @@ export interface operations {
                     name?: string;
                     /** @description Rows the run may judge. Ten thousand by default on every plan, up to one hundred thousand on a plan that lifts the cap. */
                     limit?: number;
+                    /** @description The priceUsd of an estimate whose isPriceMaximum was true, to hold the run to it. The run is never charged more: rows it has no room for are skipped as query_cost_ceiling, and a run that can no longer be held to a maximum is refused, so estimate it again. The estimate endpoint ignores it. */
+                    confirmedMaxPriceUsd?: number;
                 };
             };
         };
@@ -10635,8 +12032,10 @@ export interface operations {
                         totalTokens: number;
                         /** @description Classifications the run would make, one per judged row. */
                         requests: number;
-                        /** @description What the run would cost you, in United States dollars. */
+                        /** @description What the run would cost you, in United States dollars, or the most it can cost when isPriceMaximum is true. */
                         priceUsd: number;
+                        /** @description True when priceUsd is the most the run can cost rather than a typical price, for the data at the time of the estimate; left out otherwise. Send priceUsd back as confirmedMaxPriceUsd to hold the run to it when the data may change in between. */
+                        isPriceMaximum?: boolean;
                         /** @description What is left of the free Instant Evals budget, in United States dollars. Only present for an organization without a paid plan. */
                         freeBudgetRemainingUsd?: number;
                     };
@@ -10712,7 +12111,7 @@ export interface operations {
                         skipped: number;
                         /** @description Input tokens the judge billed for. */
                         tokens: number;
-                        /** @description What the judging costs you, in United States dollars. */
+                        /** @description What you have been charged for this run so far, in United States dollars. The rows judged are charged when the run ends. A failed attempt or a late model answer is added when it is charged, which can be after the run ends; if adding it fails, it is billed but missing here. */
                         priceUsd: number;
                         /** @description The code of the failure that ended the run, when one did. */
                         error: string | null;
@@ -10804,7 +12203,7 @@ export interface operations {
                         skipped: number;
                         /** @description Input tokens the judge billed for. */
                         tokens: number;
-                        /** @description What the judging costs you, in United States dollars. */
+                        /** @description What you have been charged for this run so far, in United States dollars. The rows judged are charged when the run ends. A failed attempt or a late model answer is added when it is charged, which can be after the run ends; if adding it fails, it is billed but missing here. */
                         priceUsd: number;
                         /** @description The code of the failure that ended the run, when one did. */
                         error: string | null;
@@ -11057,6 +12456,8 @@ export interface operations {
                                 key: string;
                                 value: string;
                             }[] | null;
+                            /** Format: date-time */
+                            updatedAt?: string;
                         };
                     };
                 };
@@ -11145,9 +12546,11 @@ export interface operations {
                         supportedParameters?: ("temperature" | "max_tokens" | "top_p" | "frequency_penalty" | "presence_penalty" | "top_k" | "min_p" | "repetition_penalty" | "seed" | "reasoning" | "verbosity")[];
                         multimodalInputs?: ("image" | "file" | "audio")[];
                     }[] | string[];
+                    clearedSecrets?: string[];
                     extraHeaders?: {
                         key: string;
-                        value: string;
+                        value?: string;
+                        storedKey?: string;
                     }[];
                     defaultModel?: string;
                 };
@@ -11194,6 +12597,8 @@ export interface operations {
                                 key: string;
                                 value: string;
                             }[] | null;
+                            /** Format: date-time */
+                            updatedAt?: string;
                         };
                     };
                 };
@@ -11231,6 +12636,410 @@ export interface operations {
                     "application/json": {
                         error: string;
                         message: string;
+                    };
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                        message?: string;
+                    };
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                        message?: string;
+                    };
+                };
+            };
+        };
+    };
+    getApiModelProvidersOrganization: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        providers: {
+                            id: string;
+                            provider: string;
+                            enabled: boolean;
+                            customKeys: {
+                                [key: string]: unknown;
+                            } | null;
+                            deploymentMapping: unknown | null;
+                            models?: string[] | null;
+                            embeddingsModels?: string[] | null;
+                            customModels?: {
+                                modelId: string;
+                                displayName: string;
+                                /** @enum {string} */
+                                mode: "chat" | "embedding";
+                                maxTokens?: number | null;
+                                supportedParameters?: ("temperature" | "max_tokens" | "top_p" | "frequency_penalty" | "presence_penalty" | "top_k" | "min_p" | "repetition_penalty" | "seed" | "reasoning" | "verbosity")[];
+                                multimodalInputs?: ("image" | "file" | "audio")[];
+                            }[] | null;
+                            customEmbeddingsModels?: {
+                                modelId: string;
+                                displayName: string;
+                                /** @enum {string} */
+                                mode: "chat" | "embedding";
+                                maxTokens?: number | null;
+                                supportedParameters?: ("temperature" | "max_tokens" | "top_p" | "frequency_penalty" | "presence_penalty" | "top_k" | "min_p" | "repetition_penalty" | "seed" | "reasoning" | "verbosity")[];
+                                multimodalInputs?: ("image" | "file" | "audio")[];
+                            }[] | null;
+                            disabledByDefault?: boolean;
+                            extraHeaders?: {
+                                key: string;
+                                value: string;
+                            }[] | null;
+                            /** Format: date-time */
+                            updatedAt: string;
+                            name: string;
+                        }[];
+                    };
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                        message?: string;
+                    };
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                        message?: string;
+                    };
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                        message?: string;
+                    };
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                        message?: string;
+                    };
+                };
+            };
+        };
+    };
+    putApiModelProvidersOrganizationByProvider: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    enabled: boolean;
+                    customKeys?: {
+                        [key: string]: unknown;
+                    };
+                    customModels?: {
+                        modelId: string;
+                        displayName: string;
+                        /** @enum {string} */
+                        mode: "chat" | "embedding";
+                        maxTokens?: number | null;
+                        supportedParameters?: ("temperature" | "max_tokens" | "top_p" | "frequency_penalty" | "presence_penalty" | "top_k" | "min_p" | "repetition_penalty" | "seed" | "reasoning" | "verbosity")[];
+                        multimodalInputs?: ("image" | "file" | "audio")[];
+                    }[] | string[];
+                    customEmbeddingsModels?: {
+                        modelId: string;
+                        displayName: string;
+                        /** @enum {string} */
+                        mode: "chat" | "embedding";
+                        maxTokens?: number | null;
+                        supportedParameters?: ("temperature" | "max_tokens" | "top_p" | "frequency_penalty" | "presence_penalty" | "top_k" | "min_p" | "repetition_penalty" | "seed" | "reasoning" | "verbosity")[];
+                        multimodalInputs?: ("image" | "file" | "audio")[];
+                    }[] | string[];
+                    clearedSecrets?: string[];
+                    extraHeaders?: {
+                        key: string;
+                        value?: string;
+                        storedKey?: string;
+                    }[];
+                    defaultModel?: string;
+                    id?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                        provider: string;
+                        enabled: boolean;
+                        customKeys: {
+                            [key: string]: unknown;
+                        } | null;
+                        deploymentMapping: unknown | null;
+                        models?: string[] | null;
+                        embeddingsModels?: string[] | null;
+                        customModels?: {
+                            modelId: string;
+                            displayName: string;
+                            /** @enum {string} */
+                            mode: "chat" | "embedding";
+                            maxTokens?: number | null;
+                            supportedParameters?: ("temperature" | "max_tokens" | "top_p" | "frequency_penalty" | "presence_penalty" | "top_k" | "min_p" | "repetition_penalty" | "seed" | "reasoning" | "verbosity")[];
+                            multimodalInputs?: ("image" | "file" | "audio")[];
+                        }[] | null;
+                        customEmbeddingsModels?: {
+                            modelId: string;
+                            displayName: string;
+                            /** @enum {string} */
+                            mode: "chat" | "embedding";
+                            maxTokens?: number | null;
+                            supportedParameters?: ("temperature" | "max_tokens" | "top_p" | "frequency_penalty" | "presence_penalty" | "top_k" | "min_p" | "repetition_penalty" | "seed" | "reasoning" | "verbosity")[];
+                            multimodalInputs?: ("image" | "file" | "audio")[];
+                        }[] | null;
+                        disabledByDefault?: boolean;
+                        extraHeaders?: {
+                            key: string;
+                            value: string;
+                        }[] | null;
+                        /** Format: date-time */
+                        updatedAt: string;
+                        name: string;
+                    };
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                        message?: string;
+                    };
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                        message?: string;
+                    };
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                        message: string;
+                    };
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                        message?: string;
+                    };
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                        message?: string;
+                    };
+                };
+            };
+        };
+    };
+    postApiModelProvidersOrganizationByProvider: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    enabled: boolean;
+                    customKeys?: {
+                        [key: string]: unknown;
+                    };
+                    customModels?: {
+                        modelId: string;
+                        displayName: string;
+                        /** @enum {string} */
+                        mode: "chat" | "embedding";
+                        maxTokens?: number | null;
+                        supportedParameters?: ("temperature" | "max_tokens" | "top_p" | "frequency_penalty" | "presence_penalty" | "top_k" | "min_p" | "repetition_penalty" | "seed" | "reasoning" | "verbosity")[];
+                        multimodalInputs?: ("image" | "file" | "audio")[];
+                    }[] | string[];
+                    customEmbeddingsModels?: {
+                        modelId: string;
+                        displayName: string;
+                        /** @enum {string} */
+                        mode: "chat" | "embedding";
+                        maxTokens?: number | null;
+                        supportedParameters?: ("temperature" | "max_tokens" | "top_p" | "frequency_penalty" | "presence_penalty" | "top_k" | "min_p" | "repetition_penalty" | "seed" | "reasoning" | "verbosity")[];
+                        multimodalInputs?: ("image" | "file" | "audio")[];
+                    }[] | string[];
+                    clearedSecrets?: string[];
+                    extraHeaders?: {
+                        key: string;
+                        value?: string;
+                        storedKey?: string;
+                    }[];
+                    name?: string;
+                    scopes?: {
+                        /** @enum {string} */
+                        scopeType: "ORGANIZATION" | "TEAM" | "PROJECT";
+                        scopeId: string;
+                    }[];
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                        provider: string;
+                        enabled: boolean;
+                        customKeys: {
+                            [key: string]: unknown;
+                        } | null;
+                        deploymentMapping: unknown | null;
+                        models?: string[] | null;
+                        embeddingsModels?: string[] | null;
+                        customModels?: {
+                            modelId: string;
+                            displayName: string;
+                            /** @enum {string} */
+                            mode: "chat" | "embedding";
+                            maxTokens?: number | null;
+                            supportedParameters?: ("temperature" | "max_tokens" | "top_p" | "frequency_penalty" | "presence_penalty" | "top_k" | "min_p" | "repetition_penalty" | "seed" | "reasoning" | "verbosity")[];
+                            multimodalInputs?: ("image" | "file" | "audio")[];
+                        }[] | null;
+                        customEmbeddingsModels?: {
+                            modelId: string;
+                            displayName: string;
+                            /** @enum {string} */
+                            mode: "chat" | "embedding";
+                            maxTokens?: number | null;
+                            supportedParameters?: ("temperature" | "max_tokens" | "top_p" | "frequency_penalty" | "presence_penalty" | "top_k" | "min_p" | "repetition_penalty" | "seed" | "reasoning" | "verbosity")[];
+                            multimodalInputs?: ("image" | "file" | "audio")[];
+                        }[] | null;
+                        disabledByDefault?: boolean;
+                        extraHeaders?: {
+                            key: string;
+                            value: string;
+                        }[] | null;
+                        /** Format: date-time */
+                        updatedAt: string;
+                        name: string;
+                    };
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                        message?: string;
+                    };
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                        message?: string;
                     };
                 };
             };
@@ -11469,7 +13278,6 @@ export interface operations {
                     /** @enum {string} */
                     schemaVersion?: "1.0";
                     tags?: string[];
-                    /** @default {} */
                     parameters?: {
                         [key: string]: components["schemas"]["JsonValue"];
                     };
@@ -12449,7 +14257,6 @@ export interface operations {
                     /** @enum {string} */
                     schemaVersion?: "1.0";
                     tags?: string[];
-                    /** @default {} */
                     parameters?: {
                         [key: string]: components["schemas"]["JsonValue"];
                     };
@@ -13102,7 +14909,9 @@ export interface operations {
                         parameters: {
                             name: string;
                             description?: string;
-                            defaultValue?: string | number | boolean;
+                            defaultValue?: (string | number | boolean) | ({
+                                [key: string]: components["schemas"]["JsonValue"];
+                            } | components["schemas"]["JsonValue"][]);
                             secret?: boolean;
                             /** @enum {string} */
                             type?: "string" | "number" | "boolean";
@@ -13113,6 +14922,10 @@ export interface operations {
                         simulatorModel?: string | null;
                         /** @description The model that judges the run, or null for the project default. Absent on servers that predate model overrides on this family. */
                         judgeModel?: string | null;
+                        /** @description Milliseconds the agent's trace must stay unchanged before the judge reads it, or null for the project's recommendation. Absent on servers that predate judge trace settings. */
+                        traceQuietPeriodMs?: number | null;
+                        /** @description Milliseconds the judge waits for the agent's trace before a verdict, or null for the project's recommendation. Absent on servers that predate judge trace settings. */
+                        traceWaitTimeoutMs?: number | null;
                         /** @description The most conversation turns a run of this scenario takes, or null for the default. Absent on servers that predate turn limits on this family. */
                         maxTurns?: number | null;
                         /** @description The fewest conversation turns before the judge may end a run, or null for the default. Absent on servers that predate turn limits on this family. */
@@ -13150,7 +14963,9 @@ export interface operations {
                     parameters?: {
                         name: string;
                         description?: string;
-                        defaultValue?: string | number | boolean;
+                        defaultValue?: (string | number | boolean) | ({
+                            [key: string]: components["schemas"]["JsonValue"];
+                        } | components["schemas"]["JsonValue"][]);
                         secret?: boolean;
                         /** @enum {string} */
                         type?: "string" | "number" | "boolean";
@@ -13161,6 +14976,10 @@ export interface operations {
                     simulatorModel?: string | null;
                     /** @description Model for the judge, e.g. openai/gpt-6-luna. Null uses the project default. */
                     judgeModel?: string | null;
+                    /** @description Milliseconds (0 to 60000) the agent's trace must stay unchanged before the judge reads it. Null uses the project's recommendation. */
+                    traceQuietPeriodMs?: number | null;
+                    /** @description Milliseconds (1000 to 300000) the judge waits for the agent's trace before a verdict. Null uses the project's recommendation. */
+                    traceWaitTimeoutMs?: number | null;
                     /** @description Maximum conversation turns for a run of this scenario. Null uses the default. */
                     maxTurns?: number | null;
                     /** @description Minimum conversation turns before the judge may end the run. Null uses the default. */
@@ -13171,6 +14990,25 @@ export interface operations {
                     fields?: {
                         [key: string]: string | number | boolean;
                     };
+                    /**
+                     * @description Absent or "standard" plays a user simulator. "red_team" plays an attacker and requires redTeam; a standard scenario with redTeam answers 422 scenario_red_team_config_mismatch.
+                     * @enum {string}
+                     */
+                    kind?: "standard" | "red_team";
+                    /** @description The attack a red_team scenario plays: goal, OWASP ids, strategy and turn budget. */
+                    redTeam?: {
+                        attackGoal: string;
+                        owaspIds: string[];
+                        /**
+                         * @default crescendo
+                         * @enum {string}
+                         */
+                        strategy?: "crescendo" | "goat";
+                        /** @default 30 */
+                        maxTurns?: number;
+                    };
+                    /** @description Refused: only applying a suite template marks a scenario with its template. */
+                    sourceTemplateId?: unknown;
                 };
             };
         };
@@ -13190,7 +15028,9 @@ export interface operations {
                         parameters: {
                             name: string;
                             description?: string;
-                            defaultValue?: string | number | boolean;
+                            defaultValue?: (string | number | boolean) | ({
+                                [key: string]: components["schemas"]["JsonValue"];
+                            } | components["schemas"]["JsonValue"][]);
                             secret?: boolean;
                             /** @enum {string} */
                             type?: "string" | "number" | "boolean";
@@ -13201,6 +15041,10 @@ export interface operations {
                         simulatorModel?: string | null;
                         /** @description The model that judges the run, or null for the project default. Absent on servers that predate model overrides on this family. */
                         judgeModel?: string | null;
+                        /** @description Milliseconds the agent's trace must stay unchanged before the judge reads it, or null for the project's recommendation. Absent on servers that predate judge trace settings. */
+                        traceQuietPeriodMs?: number | null;
+                        /** @description Milliseconds the judge waits for the agent's trace before a verdict, or null for the project's recommendation. Absent on servers that predate judge trace settings. */
+                        traceWaitTimeoutMs?: number | null;
                         /** @description The most conversation turns a run of this scenario takes, or null for the default. Absent on servers that predate turn limits on this family. */
                         maxTurns?: number | null;
                         /** @description The fewest conversation turns before the judge may end a run, or null for the default. Absent on servers that predate turn limits on this family. */
@@ -13244,7 +15088,9 @@ export interface operations {
                         parameters: {
                             name: string;
                             description?: string;
-                            defaultValue?: string | number | boolean;
+                            defaultValue?: (string | number | boolean) | ({
+                                [key: string]: components["schemas"]["JsonValue"];
+                            } | components["schemas"]["JsonValue"][]);
                             secret?: boolean;
                             /** @enum {string} */
                             type?: "string" | "number" | "boolean";
@@ -13255,6 +15101,10 @@ export interface operations {
                         simulatorModel?: string | null;
                         /** @description The model that judges the run, or null for the project default. Absent on servers that predate model overrides on this family. */
                         judgeModel?: string | null;
+                        /** @description Milliseconds the agent's trace must stay unchanged before the judge reads it, or null for the project's recommendation. Absent on servers that predate judge trace settings. */
+                        traceQuietPeriodMs?: number | null;
+                        /** @description Milliseconds the judge waits for the agent's trace before a verdict, or null for the project's recommendation. Absent on servers that predate judge trace settings. */
+                        traceWaitTimeoutMs?: number | null;
                         /** @description The most conversation turns a run of this scenario takes, or null for the default. Absent on servers that predate turn limits on this family. */
                         maxTurns?: number | null;
                         /** @description The fewest conversation turns before the judge may end a run, or null for the default. Absent on servers that predate turn limits on this family. */
@@ -13303,7 +15153,9 @@ export interface operations {
                     parameters?: {
                         name: string;
                         description?: string;
-                        defaultValue?: string | number | boolean;
+                        defaultValue?: (string | number | boolean) | ({
+                            [key: string]: components["schemas"]["JsonValue"];
+                        } | components["schemas"]["JsonValue"][]);
                         secret?: boolean;
                         /** @enum {string} */
                         type?: "string" | "number" | "boolean";
@@ -13314,6 +15166,10 @@ export interface operations {
                     simulatorModel?: string | null;
                     /** @description Model for the judge, e.g. openai/gpt-6-luna. Null uses the project default. */
                     judgeModel?: string | null;
+                    /** @description Milliseconds (0 to 60000) the agent's trace must stay unchanged before the judge reads it. Null uses the project's recommendation. */
+                    traceQuietPeriodMs?: number | null;
+                    /** @description Milliseconds (1000 to 300000) the judge waits for the agent's trace before a verdict. Null uses the project's recommendation. */
+                    traceWaitTimeoutMs?: number | null;
                     /** @description Maximum conversation turns for a run of this scenario. Null uses the default. */
                     maxTurns?: number | null;
                     /** @description Minimum conversation turns before the judge may end the run. Null uses the default. */
@@ -13343,7 +15199,9 @@ export interface operations {
                         parameters: {
                             name: string;
                             description?: string;
-                            defaultValue?: string | number | boolean;
+                            defaultValue?: (string | number | boolean) | ({
+                                [key: string]: components["schemas"]["JsonValue"];
+                            } | components["schemas"]["JsonValue"][]);
                             secret?: boolean;
                             /** @enum {string} */
                             type?: "string" | "number" | "boolean";
@@ -13354,6 +15212,10 @@ export interface operations {
                         simulatorModel?: string | null;
                         /** @description The model that judges the run, or null for the project default. Absent on servers that predate model overrides on this family. */
                         judgeModel?: string | null;
+                        /** @description Milliseconds the agent's trace must stay unchanged before the judge reads it, or null for the project's recommendation. Absent on servers that predate judge trace settings. */
+                        traceQuietPeriodMs?: number | null;
+                        /** @description Milliseconds the judge waits for the agent's trace before a verdict, or null for the project's recommendation. Absent on servers that predate judge trace settings. */
+                        traceWaitTimeoutMs?: number | null;
                         /** @description The most conversation turns a run of this scenario takes, or null for the default. Absent on servers that predate turn limits on this family. */
                         maxTurns?: number | null;
                         /** @description The fewest conversation turns before the judge may end a run, or null for the default. Absent on servers that predate turn limits on this family. */
@@ -13438,7 +15300,9 @@ export interface operations {
                     parameters?: {
                         name: string;
                         description?: string;
-                        defaultValue?: string | number | boolean;
+                        defaultValue?: (string | number | boolean) | ({
+                            [key: string]: components["schemas"]["JsonValue"];
+                        } | components["schemas"]["JsonValue"][]);
                         secret?: boolean;
                         /** @enum {string} */
                         type?: "string" | "number" | "boolean";
@@ -13449,6 +15313,10 @@ export interface operations {
                     simulatorModel?: string | null;
                     /** @description Model for the judge, e.g. openai/gpt-6-luna. Null uses the project default. */
                     judgeModel?: string | null;
+                    /** @description Milliseconds (0 to 60000) the agent's trace must stay unchanged before the judge reads it. Null uses the project's recommendation. */
+                    traceQuietPeriodMs?: number | null;
+                    /** @description Milliseconds (1000 to 300000) the judge waits for the agent's trace before a verdict. Null uses the project's recommendation. */
+                    traceWaitTimeoutMs?: number | null;
                     /** @description Maximum conversation turns for a run of this scenario. Null uses the default. */
                     maxTurns?: number | null;
                     /** @description Minimum conversation turns before the judge may end the run. Null uses the default. */
@@ -13478,7 +15346,9 @@ export interface operations {
                         parameters: {
                             name: string;
                             description?: string;
-                            defaultValue?: string | number | boolean;
+                            defaultValue?: (string | number | boolean) | ({
+                                [key: string]: components["schemas"]["JsonValue"];
+                            } | components["schemas"]["JsonValue"][]);
                             secret?: boolean;
                             /** @enum {string} */
                             type?: "string" | "number" | "boolean";
@@ -13489,6 +15359,10 @@ export interface operations {
                         simulatorModel?: string | null;
                         /** @description The model that judges the run, or null for the project default. Absent on servers that predate model overrides on this family. */
                         judgeModel?: string | null;
+                        /** @description Milliseconds the agent's trace must stay unchanged before the judge reads it, or null for the project's recommendation. Absent on servers that predate judge trace settings. */
+                        traceQuietPeriodMs?: number | null;
+                        /** @description Milliseconds the judge waits for the agent's trace before a verdict, or null for the project's recommendation. Absent on servers that predate judge trace settings. */
+                        traceWaitTimeoutMs?: number | null;
                         /** @description The most conversation turns a run of this scenario takes, or null for the default. Absent on servers that predate turn limits on this family. */
                         maxTurns?: number | null;
                         /** @description The fewest conversation turns before the judge may end a run, or null for the default. Absent on servers that predate turn limits on this family. */
@@ -13615,7 +15489,9 @@ export interface operations {
                             parameters: {
                                 name: string;
                                 description?: string;
-                                defaultValue?: string | number | boolean;
+                                defaultValue?: (string | number | boolean) | ({
+                                    [key: string]: components["schemas"]["JsonValue"];
+                                } | components["schemas"]["JsonValue"][]);
                                 secret?: boolean;
                                 /** @enum {string} */
                                 type?: "string" | "number" | "boolean";
@@ -13735,6 +15611,52 @@ export interface operations {
                             note?: string | null;
                             /** @description The version of the scenario at the moment the run was queued. Null on runs recorded before versions existed. */
                             scenarioVersion?: number | null;
+                            /** @description What the agent's `setup` and `teardown` hooks did. Each records `status`, `durationMs`, `traceId` and `error` (cut to 1000 characters). Setup keeps its `state` and teardown its `returned` object. Each keeps the `changes` it reported, a list of plain sentences, and `calls` lists the changes a Scenario Connector call block reported, by zero-based `turn`. A `state` or `returned` over the size cap is dropped and flagged `stateTooLarge` or `returnedTooLarge`, and a hook's or a call's `changes` over a limit are dropped and flagged `changesTooLarge` on that hook or call; `calls` past 64 KiB in all are dropped and flagged `callsTooLarge`. `turnsRollBack` marks a red team run, whose `calls` cannot be matched to replies by position. `refused` marks a Scenario Connector run refused before any block ran. For Scenario Connector agents, known secrets are scrubbed; other agents, such as connected agents, store values as the agent returned them. Absent unless a hook ran or a Scenario Connector call block reported changes. */
+                            hooks?: {
+                                setup?: {
+                                    /** @enum {string} */
+                                    status: "ok" | "failed" | "timed_out" | "skipped" | "not_run";
+                                    durationMs: number;
+                                    traceId?: string;
+                                    state?: {
+                                        [key: string]: unknown;
+                                    };
+                                    returned?: {
+                                        [key: string]: unknown;
+                                    };
+                                    changes?: string[];
+                                    stateTooLarge?: boolean;
+                                    returnedTooLarge?: boolean;
+                                    changesTooLarge?: boolean;
+                                    error?: string;
+                                    refused?: boolean;
+                                };
+                                teardown?: {
+                                    /** @enum {string} */
+                                    status: "ok" | "failed" | "timed_out" | "skipped" | "not_run";
+                                    durationMs: number;
+                                    traceId?: string;
+                                    state?: {
+                                        [key: string]: unknown;
+                                    };
+                                    returned?: {
+                                        [key: string]: unknown;
+                                    };
+                                    changes?: string[];
+                                    stateTooLarge?: boolean;
+                                    returnedTooLarge?: boolean;
+                                    changesTooLarge?: boolean;
+                                    error?: string;
+                                    refused?: boolean;
+                                };
+                                calls?: {
+                                    turn: number;
+                                    changes: string[];
+                                    changesTooLarge?: boolean;
+                                }[];
+                                callsTooLarge?: boolean;
+                                turnsRollBack?: boolean;
+                            };
                             /** Format: uri */
                             platformUrl: string;
                         }[];
@@ -13827,6 +15749,52 @@ export interface operations {
                         note?: string | null;
                         /** @description The version of the scenario at the moment the run was queued. Null on runs recorded before versions existed. */
                         scenarioVersion?: number | null;
+                        /** @description What the agent's `setup` and `teardown` hooks did. Each records `status`, `durationMs`, `traceId` and `error` (cut to 1000 characters). Setup keeps its `state` and teardown its `returned` object. Each keeps the `changes` it reported, a list of plain sentences, and `calls` lists the changes a Scenario Connector call block reported, by zero-based `turn`. A `state` or `returned` over the size cap is dropped and flagged `stateTooLarge` or `returnedTooLarge`, and a hook's or a call's `changes` over a limit are dropped and flagged `changesTooLarge` on that hook or call; `calls` past 64 KiB in all are dropped and flagged `callsTooLarge`. `turnsRollBack` marks a red team run, whose `calls` cannot be matched to replies by position. `refused` marks a Scenario Connector run refused before any block ran. For Scenario Connector agents, known secrets are scrubbed; other agents, such as connected agents, store values as the agent returned them. Absent unless a hook ran or a Scenario Connector call block reported changes. */
+                        hooks?: {
+                            setup?: {
+                                /** @enum {string} */
+                                status: "ok" | "failed" | "timed_out" | "skipped" | "not_run";
+                                durationMs: number;
+                                traceId?: string;
+                                state?: {
+                                    [key: string]: unknown;
+                                };
+                                returned?: {
+                                    [key: string]: unknown;
+                                };
+                                changes?: string[];
+                                stateTooLarge?: boolean;
+                                returnedTooLarge?: boolean;
+                                changesTooLarge?: boolean;
+                                error?: string;
+                                refused?: boolean;
+                            };
+                            teardown?: {
+                                /** @enum {string} */
+                                status: "ok" | "failed" | "timed_out" | "skipped" | "not_run";
+                                durationMs: number;
+                                traceId?: string;
+                                state?: {
+                                    [key: string]: unknown;
+                                };
+                                returned?: {
+                                    [key: string]: unknown;
+                                };
+                                changes?: string[];
+                                stateTooLarge?: boolean;
+                                returnedTooLarge?: boolean;
+                                changesTooLarge?: boolean;
+                                error?: string;
+                                refused?: boolean;
+                            };
+                            calls?: {
+                                turn: number;
+                                changes: string[];
+                                changesTooLarge?: boolean;
+                            }[];
+                            callsTooLarge?: boolean;
+                            turnsRollBack?: boolean;
+                        };
                         /** Format: uri */
                         platformUrl: string;
                     };
@@ -13969,7 +15937,7 @@ export interface operations {
                         /** @description What the plan runs against, in the order the results show. A target carrying runParameters runs with those values. */
                         targets: {
                             /** @enum {string} */
-                            type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice";
+                            type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice" | "connector";
                             referenceId: string;
                             scenarioMappings?: {
                                 [key: string]: {
@@ -13984,7 +15952,9 @@ export interface operations {
                                 };
                             };
                             runParameters?: {
-                                [key: string]: string | number | boolean;
+                                [key: string]: (string | number | boolean) | ({
+                                    [key: string]: components["schemas"]["JsonValue"];
+                                } | components["schemas"]["JsonValue"][]);
                             };
                             runSecretParameterNames?: string[];
                         }[];
@@ -13994,6 +15964,12 @@ export interface operations {
                         simulatorModel: string | null;
                         /** @description The model that judges the run, or null for the scenario or project default. */
                         judgeModel: string | null;
+                        /** @description Milliseconds the agent's trace must stay unchanged before the judge reads it, or null for the scenario setting or the project's recommendation. Absent on servers that predate judge trace settings. */
+                        traceQuietPeriodMs?: number | null;
+                        /** @description Milliseconds the judge waits for the agent's trace before a verdict, or null for the scenario setting or the project's recommendation. Absent on servers that predate judge trace settings. */
+                        traceWaitTimeoutMs?: number | null;
+                        /** @description The most runs of the plan in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Absent on servers that predate the setting. */
+                        maxParallel?: number | null;
                         /** @description The labels the plan carries. */
                         labels: string[];
                         /** @description The plan's own evaluators. Absent on servers that predate evaluators on this family. */
@@ -14068,7 +16044,7 @@ export interface operations {
                         /** @description The prompts, agents or workflows every scenario runs against. Every target runs every scenario, so naming more than one compares them in the same run. */
                         targets: {
                             /** @enum {string} */
-                            type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice";
+                            type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice" | "connector";
                             referenceId: string;
                             scenarioMappings?: {
                                 [key: string]: {
@@ -14083,7 +16059,9 @@ export interface operations {
                                 };
                             };
                             runParameters?: {
-                                [key: string]: string | number | boolean;
+                                [key: string]: (string | number | boolean) | ({
+                                    [key: string]: components["schemas"]["JsonValue"];
+                                } | components["schemas"]["JsonValue"][]);
                             };
                             runSecretParameterNames?: string[];
                         }[];
@@ -14093,6 +16071,10 @@ export interface operations {
                         simulatorModel?: string | null;
                         /** @description The model that judges every scenario in the run. Overrides each scenario's own choice. Leave it out for the scenario or project default. */
                         judgeModel?: string | null;
+                        /** @description Milliseconds (0 to 60000) the agent's trace must stay unchanged before the judge reads it, for every scenario in the run. Overrides each scenario's own setting. Leave it out for the scenario setting or the project's recommendation. */
+                        traceQuietPeriodMs?: number | null;
+                        /** @description Milliseconds (1000 to 300000) the judge waits for the agent's trace before a verdict, for every scenario in the run. Overrides each scenario's own setting. Leave it out for the scenario setting or the project's recommendation. */
+                        traceWaitTimeoutMs?: number | null;
                         /** @description The scenarios a test_suites or scenarios scope covers. Read by a scenarios scope alone; a scope that states a rule resolves its own list at run time. */
                         scenarioIds?: string[];
                         /** @description The plan's own evaluators, run beside the ones attached to the test suites its scenarios belong to. A plan evaluator reads the conversation and the trace, never a scenario field. Leave it out to keep what the plan already holds. */
@@ -14121,12 +16103,16 @@ export interface operations {
                     };
                     /** @description Repeat the same key to make a retry join the batch the first call started instead of running everything again. Send the same request with it: the same key over a different configuration starts its own batch. Defaults to a new key per call. */
                     idempotencyKey?: string;
-                    /** @description Constant values applied to every scenario in the run, e.g. a fixture id or a tenant. A value supplied here overrides the scenario's own default for that name, and a target that names the same parameter in its runParameters overrides it for that target. */
+                    /** @description Constant values applied to every scenario in the run, e.g. a customer id or a tenant. A value supplied here overrides the scenario's own default for that name, and a target that names the same parameter in its runParameters overrides it for that target. */
                     parameters?: {
-                        [key: string]: string | number | boolean;
+                        [key: string]: (string | number | boolean) | ({
+                            [key: string]: components["schemas"]["JsonValue"];
+                        } | components["schemas"]["JsonValue"][]);
                     };
                     /** @description One short line describing why this batch was run, e.g. a commit hash or what you changed. It is stored on every run of the batch and shown beside the run in the platform. Up to 200 characters. */
                     note?: string;
+                    /** @description The most runs of this batch in flight at once, from 1 to 100, overriding the run plan's own setting for this batch. Each next run is queued once a run in flight finished, its teardown included, whatever its outcome except cancellation, which stops the runs not yet started. 1 runs the scenarios one at a time; use it when scenarios share test data. Left out keeps the run plan's setting. */
+                    maxParallel?: number;
                 };
             };
         };
@@ -14162,7 +16148,7 @@ export interface operations {
                             /** @description What it was run against. */
                             target: {
                                 /** @enum {string} */
-                                type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice";
+                                type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice" | "connector";
                                 referenceId: string;
                                 scenarioMappings?: {
                                     [key: string]: {
@@ -14177,7 +16163,9 @@ export interface operations {
                                     };
                                 };
                                 runParameters?: {
-                                    [key: string]: string | number | boolean;
+                                    [key: string]: (string | number | boolean) | ({
+                                        [key: string]: components["schemas"]["JsonValue"];
+                                    } | components["schemas"]["JsonValue"][]);
                                 };
                                 runSecretParameterNames?: string[];
                             };
@@ -14195,6 +16183,13 @@ export interface operations {
                          * @description Where to watch this run in the LangWatch platform.
                          */
                         platformUrl: string;
+                        /** @description Plan evaluators a test suite in the run already attaches with a different mapping. The suite's mapping runs; edit the suite's attachment or drop the evaluator from the plan to change it. Absent on servers that predate it. */
+                        shadowedEvaluators?: {
+                            /** @description The evaluator the plan attaches. */
+                            evaluatorId: string;
+                            /** @description The test suite whose own attachment of it runs. */
+                            suiteId: string;
+                        }[];
                     };
                 };
             };
@@ -14246,7 +16241,7 @@ export interface operations {
                         /** @description What the plan runs against, in the order the results show. A target carrying runParameters runs with those values. */
                         targets: {
                             /** @enum {string} */
-                            type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice";
+                            type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice" | "connector";
                             referenceId: string;
                             scenarioMappings?: {
                                 [key: string]: {
@@ -14261,7 +16256,9 @@ export interface operations {
                                 };
                             };
                             runParameters?: {
-                                [key: string]: string | number | boolean;
+                                [key: string]: (string | number | boolean) | ({
+                                    [key: string]: components["schemas"]["JsonValue"];
+                                } | components["schemas"]["JsonValue"][]);
                             };
                             runSecretParameterNames?: string[];
                         }[];
@@ -14271,6 +16268,12 @@ export interface operations {
                         simulatorModel: string | null;
                         /** @description The model that judges the run, or null for the scenario or project default. */
                         judgeModel: string | null;
+                        /** @description Milliseconds the agent's trace must stay unchanged before the judge reads it, or null for the scenario setting or the project's recommendation. Absent on servers that predate judge trace settings. */
+                        traceQuietPeriodMs?: number | null;
+                        /** @description Milliseconds the judge waits for the agent's trace before a verdict, or null for the scenario setting or the project's recommendation. Absent on servers that predate judge trace settings. */
+                        traceWaitTimeoutMs?: number | null;
+                        /** @description The most runs of the plan in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Absent on servers that predate the setting. */
+                        maxParallel?: number | null;
                         /** @description The labels the plan carries. */
                         labels: string[];
                         /** @description The plan's own evaluators. Absent on servers that predate evaluators on this family. */
@@ -14382,12 +16385,16 @@ export interface operations {
                 "application/json": {
                     /** @description Repeat the same key to make a retry join the batch the first call started instead of running everything again. Send the same request with it: the same key over a different configuration starts its own batch. Defaults to a new key per call. */
                     idempotencyKey?: string;
-                    /** @description Constant values applied to every scenario in the run, e.g. a fixture id or a tenant. A value supplied here overrides the scenario's own default for that name, and a target that names the same parameter in its runParameters overrides it for that target. */
+                    /** @description Constant values applied to every scenario in the run, e.g. a customer id or a tenant. A value supplied here overrides the scenario's own default for that name, and a target that names the same parameter in its runParameters overrides it for that target. */
                     parameters?: {
-                        [key: string]: string | number | boolean;
+                        [key: string]: (string | number | boolean) | ({
+                            [key: string]: components["schemas"]["JsonValue"];
+                        } | components["schemas"]["JsonValue"][]);
                     };
                     /** @description One short line describing why this batch was run, e.g. a commit hash or what you changed. It is stored on every run of the batch and shown beside the run in the platform. Up to 200 characters. */
                     note?: string;
+                    /** @description The most runs of this batch in flight at once, from 1 to 100, overriding the run plan's own setting for this batch. Each next run is queued once a run in flight finished, its teardown included, whatever its outcome except cancellation, which stops the runs not yet started. 1 runs the scenarios one at a time; use it when scenarios share test data. Left out keeps the run plan's setting. */
+                    maxParallel?: number;
                 };
             };
         };
@@ -14423,7 +16430,7 @@ export interface operations {
                             /** @description What it was run against. */
                             target: {
                                 /** @enum {string} */
-                                type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice";
+                                type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice" | "connector";
                                 referenceId: string;
                                 scenarioMappings?: {
                                     [key: string]: {
@@ -14438,7 +16445,9 @@ export interface operations {
                                     };
                                 };
                                 runParameters?: {
-                                    [key: string]: string | number | boolean;
+                                    [key: string]: (string | number | boolean) | ({
+                                        [key: string]: components["schemas"]["JsonValue"];
+                                    } | components["schemas"]["JsonValue"][]);
                                 };
                                 runSecretParameterNames?: string[];
                             };
@@ -14456,6 +16465,13 @@ export interface operations {
                          * @description Where to watch this run in the LangWatch platform.
                          */
                         platformUrl: string;
+                        /** @description Plan evaluators a test suite in the run already attaches with a different mapping. The suite's mapping runs; edit the suite's attachment or drop the evaluator from the plan to change it. Absent on servers that predate it. */
+                        shadowedEvaluators?: {
+                            /** @description The evaluator the plan attaches. */
+                            evaluatorId: string;
+                            /** @description The test suite whose own attachment of it runs. */
+                            suiteId: string;
+                        }[];
                     };
                 };
             };
@@ -14666,6 +16682,104 @@ export interface operations {
             };
         };
     };
+    listSuiteTemplates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                        version: number;
+                        /** @enum {string} */
+                        kind: "archetype" | "red_team_pack";
+                        title: string;
+                        description: string;
+                        /** @default [] */
+                        criteria: string[];
+                        scenarios: {
+                            key: string;
+                            name: string;
+                            situation: string;
+                            criteria: string[];
+                            /** @default [] */
+                            labels: string[];
+                            attack?: {
+                                attackGoal: string;
+                                owaspIds: string[];
+                                /** @enum {string} */
+                                strategy: "crescendo" | "goat";
+                                /** @default 30 */
+                                maxTurns: number;
+                            };
+                        }[];
+                    }[];
+                };
+            };
+        };
+    };
+    applySuiteTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                templateId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    fit: {
+                        agentName: string;
+                        /** @default [] */
+                        tools?: string[];
+                        /** @default [] */
+                        mustNever?: string[];
+                    };
+                    name?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        suiteId: string;
+                        slug: string;
+                        name: string;
+                        scenarioIds: string[];
+                    };
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                        message?: string;
+                        code: string;
+                    };
+                };
+            };
+        };
+    };
     getTestSuite: {
         parameters: {
             query?: never;
@@ -14758,6 +16872,7 @@ export interface operations {
                     "application/json": {
                         error: string;
                         message?: string;
+                        code: string;
                     };
                 };
             };
@@ -14801,6 +16916,7 @@ export interface operations {
                     "application/json": {
                         error: string;
                         message?: string;
+                        code: string;
                     };
                 };
             };
@@ -14931,6 +17047,7 @@ export interface operations {
                     "application/json": {
                         error: string;
                         message?: string;
+                        code: string;
                     };
                 };
             };
@@ -14952,7 +17069,7 @@ export interface operations {
                     /** @description The prompts, agents or workflows the suite runs against. A test suite stores none of its own, so a run states them. Every target runs every scenario, so naming more than one compares them in the same run. */
                     targets: {
                         /** @enum {string} */
-                        type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice";
+                        type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice" | "connector";
                         referenceId: string;
                         scenarioMappings?: {
                             [key: string]: {
@@ -14967,7 +17084,9 @@ export interface operations {
                             };
                         };
                         runParameters?: {
-                            [key: string]: string | number | boolean;
+                            [key: string]: (string | number | boolean) | ({
+                                [key: string]: components["schemas"]["JsonValue"];
+                            } | components["schemas"]["JsonValue"][]);
                         };
                         runSecretParameterNames?: string[];
                     }[];
@@ -14979,14 +17098,22 @@ export interface operations {
                     simulatorModel?: string | null;
                     /** @description The model that judges every scenario in this run. Leave it out for the scenario or project default. */
                     judgeModel?: string | null;
+                    /** @description Milliseconds (0 to 60000) the agent's trace must stay unchanged before the judge reads it, for every scenario in the run. Overrides each scenario's own setting. Leave it out for the scenario setting or the project's recommendation. */
+                    traceQuietPeriodMs?: number | null;
+                    /** @description Milliseconds (1000 to 300000) the judge waits for the agent's trace before a verdict, for every scenario in the run. Overrides each scenario's own setting. Leave it out for the scenario setting or the project's recommendation. */
+                    traceWaitTimeoutMs?: number | null;
                     /** @description Repeat the same key to make a retry join the batch the first call started instead of running everything again. Send the same request with it: the same key over a different configuration starts its own batch. Defaults to a new key per call. */
                     idempotencyKey?: string;
-                    /** @description Constant values applied to every scenario in the run, e.g. a fixture id or a tenant. A value supplied here overrides the scenario's own default for that name, and a target that names the same parameter in its runParameters overrides it for that target. */
+                    /** @description Constant values applied to every scenario in the run, e.g. a customer id or a tenant. A value supplied here overrides the scenario's own default for that name, and a target that names the same parameter in its runParameters overrides it for that target. */
                     parameters?: {
-                        [key: string]: string | number | boolean;
+                        [key: string]: (string | number | boolean) | ({
+                            [key: string]: components["schemas"]["JsonValue"];
+                        } | components["schemas"]["JsonValue"][]);
                     };
                     /** @description One short line describing why this batch was run, e.g. a commit hash or what you changed. It is stored on every run of the batch and shown beside the run in the platform. Up to 200 characters. */
                     note?: string;
+                    /** @description The most runs of this batch in flight at once, from 1 to 100, overriding the run plan's own setting for this batch. Each next run is queued once a run in flight finished, its teardown included, whatever its outcome except cancellation, which stops the runs not yet started. 1 runs the scenarios one at a time; use it when scenarios share test data. Left out keeps the run plan's setting. */
+                    maxParallel?: number;
                 };
             };
         };
@@ -15022,7 +17149,7 @@ export interface operations {
                             /** @description What it was run against. */
                             target: {
                                 /** @enum {string} */
-                                type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice";
+                                type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice" | "connector";
                                 referenceId: string;
                                 scenarioMappings?: {
                                     [key: string]: {
@@ -15037,7 +17164,9 @@ export interface operations {
                                     };
                                 };
                                 runParameters?: {
-                                    [key: string]: string | number | boolean;
+                                    [key: string]: (string | number | boolean) | ({
+                                        [key: string]: components["schemas"]["JsonValue"];
+                                    } | components["schemas"]["JsonValue"][]);
                                 };
                                 runSecretParameterNames?: string[];
                             };
@@ -15055,6 +17184,13 @@ export interface operations {
                          * @description Where to watch this run in the LangWatch platform.
                          */
                         platformUrl: string;
+                        /** @description Plan evaluators a test suite in the run already attaches with a different mapping. The suite's mapping runs; edit the suite's attachment or drop the evaluator from the plan to change it. Absent on servers that predate it. */
+                        shadowedEvaluators?: {
+                            /** @description The evaluator the plan attaches. */
+                            evaluatorId: string;
+                            /** @description The test suite whose own attachment of it runs. */
+                            suiteId: string;
+                        }[];
                     };
                 };
             };
@@ -15067,6 +17203,7 @@ export interface operations {
                     "application/json": {
                         error: string;
                         message?: string;
+                        code: string;
                     };
                 };
             };
@@ -15118,7 +17255,7 @@ export interface operations {
                         }) | null;
                         targets: {
                             /** @enum {string} */
-                            type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice";
+                            type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice" | "connector";
                             referenceId: string;
                             scenarioMappings?: {
                                 [key: string]: {
@@ -15133,11 +17270,15 @@ export interface operations {
                                 };
                             };
                             runParameters?: {
-                                [key: string]: string | number | boolean;
+                                [key: string]: (string | number | boolean) | ({
+                                    [key: string]: components["schemas"]["JsonValue"];
+                                } | components["schemas"]["JsonValue"][]);
                             };
                             runSecretParameterNames?: string[];
                         }[];
                         repeatCount: number;
+                        /** @description The most runs of the suite in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Always null for a folder. Absent on servers that predate the setting. */
+                        maxParallel?: number | null;
                         labels: string[];
                         createdAt: string;
                         updatedAt: string;
@@ -15186,7 +17327,7 @@ export interface operations {
                     };
                     targets?: {
                         /** @enum {string} */
-                        type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice";
+                        type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice" | "connector";
                         referenceId: string;
                         scenarioMappings?: {
                             [key: string]: {
@@ -15201,7 +17342,9 @@ export interface operations {
                             };
                         };
                         runParameters?: {
-                            [key: string]: string | number | boolean;
+                            [key: string]: (string | number | boolean) | ({
+                                [key: string]: components["schemas"]["JsonValue"];
+                            } | components["schemas"]["JsonValue"][]);
                         };
                         runSecretParameterNames?: string[];
                     }[];
@@ -15247,7 +17390,7 @@ export interface operations {
                         }) | null;
                         targets: {
                             /** @enum {string} */
-                            type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice";
+                            type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice" | "connector";
                             referenceId: string;
                             scenarioMappings?: {
                                 [key: string]: {
@@ -15262,11 +17405,15 @@ export interface operations {
                                 };
                             };
                             runParameters?: {
-                                [key: string]: string | number | boolean;
+                                [key: string]: (string | number | boolean) | ({
+                                    [key: string]: components["schemas"]["JsonValue"];
+                                } | components["schemas"]["JsonValue"][]);
                             };
                             runSecretParameterNames?: string[];
                         }[];
                         repeatCount: number;
+                        /** @description The most runs of the suite in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Always null for a folder. Absent on servers that predate the setting. */
+                        maxParallel?: number | null;
                         labels: string[];
                         createdAt: string;
                         updatedAt: string;
@@ -15322,7 +17469,7 @@ export interface operations {
                         }) | null;
                         targets: {
                             /** @enum {string} */
-                            type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice";
+                            type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice" | "connector";
                             referenceId: string;
                             scenarioMappings?: {
                                 [key: string]: {
@@ -15337,11 +17484,15 @@ export interface operations {
                                 };
                             };
                             runParameters?: {
-                                [key: string]: string | number | boolean;
+                                [key: string]: (string | number | boolean) | ({
+                                    [key: string]: components["schemas"]["JsonValue"];
+                                } | components["schemas"]["JsonValue"][]);
                             };
                             runSecretParameterNames?: string[];
                         }[];
                         repeatCount: number;
+                        /** @description The most runs of the suite in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Always null for a folder. Absent on servers that predate the setting. */
+                        maxParallel?: number | null;
                         labels: string[];
                         createdAt: string;
                         updatedAt: string;
@@ -15434,7 +17585,7 @@ export interface operations {
                     scenarioIds?: string[];
                     targets?: {
                         /** @enum {string} */
-                        type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice";
+                        type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice" | "connector";
                         referenceId: string;
                         scenarioMappings?: {
                             [key: string]: {
@@ -15449,7 +17600,9 @@ export interface operations {
                             };
                         };
                         runParameters?: {
-                            [key: string]: string | number | boolean;
+                            [key: string]: (string | number | boolean) | ({
+                                [key: string]: components["schemas"]["JsonValue"];
+                            } | components["schemas"]["JsonValue"][]);
                         };
                         runSecretParameterNames?: string[];
                     }[];
@@ -15493,7 +17646,7 @@ export interface operations {
                         }) | null;
                         targets: {
                             /** @enum {string} */
-                            type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice";
+                            type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice" | "connector";
                             referenceId: string;
                             scenarioMappings?: {
                                 [key: string]: {
@@ -15508,11 +17661,15 @@ export interface operations {
                                 };
                             };
                             runParameters?: {
-                                [key: string]: string | number | boolean;
+                                [key: string]: (string | number | boolean) | ({
+                                    [key: string]: components["schemas"]["JsonValue"];
+                                } | components["schemas"]["JsonValue"][]);
                             };
                             runSecretParameterNames?: string[];
                         }[];
                         repeatCount: number;
+                        /** @description The most runs of the suite in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Always null for a folder. Absent on servers that predate the setting. */
+                        maxParallel?: number | null;
                         labels: string[];
                         createdAt: string;
                         updatedAt: string;
@@ -15580,7 +17737,7 @@ export interface operations {
                         }) | null;
                         targets: {
                             /** @enum {string} */
-                            type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice";
+                            type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice" | "connector";
                             referenceId: string;
                             scenarioMappings?: {
                                 [key: string]: {
@@ -15595,11 +17752,15 @@ export interface operations {
                                 };
                             };
                             runParameters?: {
-                                [key: string]: string | number | boolean;
+                                [key: string]: (string | number | boolean) | ({
+                                    [key: string]: components["schemas"]["JsonValue"];
+                                } | components["schemas"]["JsonValue"][]);
                             };
                             runSecretParameterNames?: string[];
                         }[];
                         repeatCount: number;
+                        /** @description The most runs of the suite in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Always null for a folder. Absent on servers that predate the setting. */
+                        maxParallel?: number | null;
                         labels: string[];
                         createdAt: string;
                         updatedAt: string;
@@ -15640,7 +17801,7 @@ export interface operations {
                     /** @description The prompts, agents or workflows the run goes against. Read only when the id names a test suite, which stores no target of its own; a run plan already holds its own and refuses these. */
                     targets?: {
                         /** @enum {string} */
-                        type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice";
+                        type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice" | "connector";
                         referenceId: string;
                         scenarioMappings?: {
                             [key: string]: {
@@ -15655,7 +17816,9 @@ export interface operations {
                             };
                         };
                         runParameters?: {
-                            [key: string]: string | number | boolean;
+                            [key: string]: (string | number | boolean) | ({
+                                [key: string]: components["schemas"]["JsonValue"];
+                            } | components["schemas"]["JsonValue"][]);
                         };
                         runSecretParameterNames?: string[];
                     }[];
@@ -15665,9 +17828,15 @@ export interface operations {
                     simulatorModel?: string | null;
                     /** @description The model that judges every scenario in the run. Used only when the id names a test suite. */
                     judgeModel?: string | null;
-                    /** @description Constant values applied to every scenario in the run, e.g. a fixture id or a tenant. A value supplied here overrides the scenario's own default for that name. */
+                    /** @description Milliseconds (0 to 60000) the agent's trace must stay unchanged before the judge reads it, for every scenario in the run. Used only when the id names a test suite. */
+                    traceQuietPeriodMs?: number | null;
+                    /** @description Milliseconds (1000 to 300000) the judge waits for the agent's trace before a verdict, for every scenario in the run. Used only when the id names a test suite. */
+                    traceWaitTimeoutMs?: number | null;
+                    /** @description Constant values applied to every scenario in the run, e.g. a customer id or a tenant. A value supplied here overrides the scenario's own default for that name. */
                     parameters?: {
-                        [key: string]: string | number | boolean;
+                        [key: string]: (string | number | boolean) | ({
+                            [key: string]: components["schemas"]["JsonValue"];
+                        } | components["schemas"]["JsonValue"][]);
                     };
                     /** @description One short line describing why this batch was run, e.g. a commit hash or what you changed. It is stored on every run of the batch and shown beside the run in the platform. Up to 200 characters. */
                     note?: string;
@@ -15695,7 +17864,7 @@ export interface operations {
                             scenarioId: string;
                             target: {
                                 /** @enum {string} */
-                                type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice";
+                                type: "prompt" | "http" | "code" | "workflow" | "connected" | "voice" | "connector";
                                 referenceId: string;
                                 scenarioMappings?: {
                                     [key: string]: {
@@ -15710,7 +17879,9 @@ export interface operations {
                                     };
                                 };
                                 runParameters?: {
-                                    [key: string]: string | number | boolean;
+                                    [key: string]: (string | number | boolean) | ({
+                                        [key: string]: components["schemas"]["JsonValue"];
+                                    } | components["schemas"]["JsonValue"][]);
                                 };
                                 runSecretParameterNames?: string[];
                             };
@@ -15965,7 +18136,9 @@ export interface operations {
                     sortDirection?: string;
                     updatedAt?: number;
                     scrollId?: string | null;
+                    /** @description Epoch milliseconds, or an ISO 8601 date string. */
                     startDate: number | string;
+                    /** @description Epoch milliseconds, or an ISO 8601 date string. */
                     endDate: number | string;
                     /** @description A trace filter string in the same language the Trace Explorer's search bar speaks — `status:error AND model:gpt-*`, `trace.attribute.langwatch.user_id:alice`, a quoted phrase for free text. Combined with `filters`/`query`/`traceIds` rather than replacing them, so every condition sent must hold. A malformed filter, or one naming a field the language does not have, is a 422 that names the `filter` field. */
                     filter?: string;
@@ -15974,7 +18147,7 @@ export interface operations {
                      * @enum {string}
                      */
                     format?: "digest" | "json";
-                    /** @description When true, fetches full span data for each trace. Useful for bulk export. Default false. */
+                    /** @description When true, fetches full span data for each trace. Useful for bulk export. Default false. A page with spans holds at most 100 traces, and that is its default; a larger `pageSize` is refused with 422 `trace_page_size_too_large`. When a response carries a `scrollId`, send it to fetch the next page. */
                     includeSpans?: boolean;
                     llmMode?: boolean;
                     /**
@@ -16080,7 +18253,9 @@ export interface operations {
                 prefix?: string;
                 limit?: number;
                 offset?: number;
+                /** @description Epoch milliseconds, or an ISO 8601 date string. */
                 startDate?: string;
+                /** @description Epoch milliseconds, or an ISO 8601 date string. */
                 endDate?: string;
             };
             header?: never;
@@ -16111,6 +18286,7 @@ export interface operations {
                                     passedCount: number;
                                     failedCount: number;
                                     erroredCount: number;
+                                    skippedCount?: number;
                                     scoreMin: number | null;
                                     scoreMax: number | null;
                                     hasScore: boolean;

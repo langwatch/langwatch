@@ -593,6 +593,39 @@ What did NOT change: the router's decisions, the reason-code vocabulary, the
 enforcement backstop in the `before` hook, and `SSOCONN_ROUTING`, which is a
 different flag over a different projection and is untouched here.
 
+### Revision (2026-12-04): sign-up stops naming an existing account
+
+Free accounts were made in bulk through the public sign-up door. Q12's answer is
+reversed for installations that send email: `auth.requestSignUpVerification`
+answers a confirmed address with the same `{ sent: true }` a new address gets,
+writes no sign-up token, and mails the address a notice that it already has an
+account, with a sign-in link and a reset-password link. A confirmed address is
+asked the sign-up policy like a new one, and spends the same per-address budget,
+so a refusal or a throttle does not tell the two apart either.
+
+What does not change:
+
+- An installation without email still answers `email_already_registered`: no
+  mail can carry the answer, and the person must learn where to go.
+- An address whose account awaits confirmation still gets a fresh link and
+  skips the policy, so an unfinished sign-up is never stranded.
+- The router (`auth.route`) still answers whether an account exists, by the
+  2026-08-25 revision. Its per-caller budget is now counted per IPv4 address and
+  per IPv6 /64, so one machine's /64 cannot buy fresh budgets.
+
+Two small signals remain, accepted because the router already answers the same
+question. An address awaiting confirmation skips the policy, so a throwaway or
+invite-only address answers `sent: true` there where a new one is refused. A
+confirmed address writes no token, which is one database write less in timing.
+
+The hourly ceiling for every caller together is spent last, after the human
+check, the policy and the per-address budget pass, so requests those refuse
+cannot use it up and lock real sign-ups out.
+
+The sign-up page's conversion to log-in (`signin-signup-screens.feature`) still
+runs wherever the server names the account. Specs:
+`specs/identity/signin-router.feature`, `specs/auth/rate-limiting.feature`.
+
 ## References
 
 - Epic: `dev/docs/plans/identity-platform-redesign.md` (R3, R5, R8, Q5;

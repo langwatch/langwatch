@@ -279,6 +279,31 @@ Rule: Eval score type display
     Given the trace has a "Topic Adherence" eval with a numeric score of 8.2
     Then the score header shows "8.2" with sub-label "/ 10"
 
+  # A specialised evaluator whose score counts things, or sits on its own scale,
+  # is read on that scale, never as a mark out of 10.
+  @integration
+  Scenario: A PII detection result leads with its verdict and what it found
+    Given the trace has a "presidio/pii_detection" eval that failed with a score of 4
+    Then the score header shows "FAIL" with sub-label "4 found"
+    And no score bar is drawn
+    And the header chip reads "4 found"
+
+  @unit
+  Scenario: A PII detection chip in the trace table reads what it found
+    Given a trace list row with a "presidio/pii_detection" eval that failed with a score of 4
+    When the list payload is mapped into rows
+    Then the row's chip reads "4 found"
+
+  @integration
+  Scenario: A PII detection result that found nothing says so
+    Given the trace has a "presidio/pii_detection" eval that passed with a score of 0
+    Then the score header shows "PASS" with sub-label "nothing found"
+
+  @integration
+  Scenario: A content safety severity reads out of 7
+    Given the trace has an "azure/content_safety" eval with a numeric score of 4
+    Then the score header shows "4.0" with sub-label "/ 7"
+
   Scenario: Numeric scores 0-1 display with "/ 1.00" sub-label
     Given the trace has a "Similarity" eval with a numeric score of 0.82
     Then the score header shows "0.82" with sub-label "/ 1.00"

@@ -2,7 +2,6 @@ import {
   expandLatestAlias,
   isLatestAlias,
   isModelAllowedForFeature,
-  LANGY_CHAT_FEATURE_KEY,
   ModelNotConfiguredError,
   ModelProviderInvalidError,
   ModelRestrictedForFeatureError,
@@ -14,9 +13,14 @@ import {
   type ModelDefaultScope,
   type ModelProviderAlternateResolution,
   type ModelProviderResolution,
+  type ModelDefaultEffective,
 } from "@langwatch/model-provider-contract";
 
 import type { ModelDefaultRepository } from "../repositories/model-default.repository.ts";
+import {
+  findDefaultsWithFallback,
+  type NormalizeDefaultModel,
+} from "../rules/model-default-cascade.rules.ts";
 import type { ModelProviderScopeService } from "./model-provider-scope.service.ts";
 import type { ModelProviderCatalog } from "./registry-model-provider-catalog.service.ts";
 
@@ -49,17 +53,9 @@ export class ModelProviderResolutionService {
     const configs = await this.configs(parsed.projectId, context.organizationId);
     const chain = this.chain(parsed.projectId, context.teamId, context.organizationId);
     const restrictedModels = new Set<string>();
-    const resolution = this.findResolution({ configs, chain, feature, restrictedModels });
-
+    const [resolution] = this.findModels({ configs, chain, feature, restrictedModels });
     if (resolution) {
       return modelProviderResolutionSchema.parse({ ...resolution, feature });
-    }
-
-    if (parsed.featureKey === LANGY_CHAT_FEATURE_KEY) {
-      return this.resolve({
-        projectId: parsed.projectId,
-        featureKey: "prompt.create_default",
-      });
     }
 
     if (restrictedModels.size > 0) {
@@ -101,19 +97,15 @@ export class ModelProviderResolutionService {
       );
     }
 
-    for (const tier of TIERS.slice(skipIndex + 1)) {
-      const tierConfigs = this.tierConfigs(configs, chain, tier);
-
-      const [first] = findConfiguredModels({ tierConfigs, feature });
-
-      if (first) {
-        return modelProviderResolutionSchema.parse({
-          model: first.model,
-          source: first.key === feature.key ? "feature_override" : "role_default",
-          scope: tier.label,
-          feature,
-        });
-      }
+    const wider = TIERS.slice(skipIndex + 1).map((tier) => tier.type);
+    const [first] = this.findModels({
+      configs,
+      chain: chain.filter((scope) => wider.includes(scope.scopeType)),
+      feature,
+      restrictedModels: new Set<string>(),
+    });
+    if (first) {
+      return modelProviderResolutionSchema.parse({ ...first, feature });
     }
 
     throw new ModelNotConfiguredError({
@@ -161,7 +153,11 @@ export class ModelProviderResolutionService {
     ];
   }
 
-  private findResolution({
+  /**
+   * The feature's models in the order they win (`findDefaultsWithFallback`), keeping only those
+   * the feature may run and noting each one it steps over for that reason.
+   */
+  private findModels({
     configs,
     chain,
     feature,
@@ -171,78 +167,27 @@ export class ModelProviderResolutionService {
     chain: ModelDefaultScope[];
     feature: ModelDefaultFeature;
     restrictedModels: Set<string>;
-  }): Omit<ModelProviderResolution, "feature"> | null {
-    for (const tier of TIERS) {
-      const tierConfigs = this.tierConfigs(configs, chain, tier);
-
-      for (const { key, model } of findConfiguredModels({ tierConfigs, feature })) {
-        if (!isModelAllowedForFeature({ modelId: model, featureKey: feature.key })) {
-          restrictedModels.add(model);
-
-          continue;
-        }
-
-        return {
-          model,
-          source: key === feature.key ? "feature_override" : "role_default",
-          scope: tier.label,
-        };
-      }
-    }
-
-    return null;
-  }
-
-  private tierConfigs(
-    configs: ModelDefaultConfig[],
-    chain: ModelDefaultScope[],
-    tier: (typeof TIERS)[number],
-  ): ModelDefaultConfig[] {
-    return configs
-      .filter((config) =>
-        config.scopes.some(
-          (scope) =>
-            scope.scopeType === tier.type &&
-            chain.some(
-              (candidate) =>
-                candidate.scopeType === scope.scopeType && candidate.scopeId === scope.scopeId,
-            ),
-        ),
-      )
-      .toSorted((left, right) => right.createdAt.getTime() - left.createdAt.getTime());
+  }): ModelDefaultEffective[] {
+    const accepts = (model: string) => {
+      if (isModelAllowedForFeature({ modelId: model, featureKey: feature.key })) return true;
+      restrictedModels.add(model);
+      return false;
+    };
+    return findDefaultsWithFallback({
+      configs,
+      chain,
+      key: feature.key,
+      role: feature.role,
+      normalize: expandStoredModel,
+      accepts,
+      acceptsBorrowed: accepts,
+    });
   }
 }
 
-function findConfiguredModels({
-  tierConfigs,
-  feature,
-}: {
-  tierConfigs: ModelDefaultConfig[];
-  feature: ModelDefaultFeature;
-}): { key: string; model: string }[] {
-  const models: { key: string; model: string }[] = [];
-
-  for (const key of [feature.key, feature.role]) {
-    for (const config of tierConfigs) {
-      const value = pickConfiguredModel(config.config[key]);
-
-      if (!value) {
-        continue;
-      }
-
-      const model = expandLatestAlias(value);
-
-      if (isLatestAlias(value) && model === value) {
-        continue;
-      }
-
-      models.push({ key, model });
-    }
-  }
-
-  return models;
-}
-
-function pickConfiguredModel(value: unknown): string | null {
-  return typeof value === "string" && value.length > 0 ? value : null;
-}
+/** A stored value as the model it names; a latest alias that names no model is none. */
+const expandStoredModel: NormalizeDefaultModel = (_key, value) => {
+  if (!value) return null;
+  const model = expandLatestAlias(value);
+  return isLatestAlias(value) && model === value ? null : model;
+};

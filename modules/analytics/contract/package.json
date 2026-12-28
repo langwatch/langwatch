@@ -65,6 +65,7 @@
     "@langwatch/module": "workspace:*",
     "@langwatch/time": "workspace:*",
     "ajv": "catalog:",
+    "safe-regex2": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {

@@ -53,6 +53,8 @@ export class RolesApiError extends Error {
     message: string,
     public readonly operation: string,
     public readonly originalError?: unknown,
+    /** The HTTP status the platform answered with; a body-less refusal is read by it. */
+    public readonly status?: number,
   ) {
     super(message);
     this.name = "RolesApiError";
@@ -66,7 +68,8 @@ export class RolesApiService {
     this.#request = createManagementRequest({
       endpoint: resolveEndpoint(config?.endpoint),
       token: resolveManagementToken({ apiKey: config?.apiKey }),
-      errorFactory: ({ message, operation, body }) => new RolesApiError(message, operation, body),
+      errorFactory: ({ message, operation, body, status }) =>
+        new RolesApiError(message, operation, body, status),
     });
   }
 

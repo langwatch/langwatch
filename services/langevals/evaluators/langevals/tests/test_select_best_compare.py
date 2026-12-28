@@ -684,6 +684,8 @@ def test_swap_and_reconcile_agreement_sums_cost_and_keeps_call_one_reasoning():
         settings=SelectBestCompareSettings(randomize_order=False)
     )
     entry = _make_entry(num_candidates=3, row_index=0)
+    # The default judge refused temperature 0 earlier, so it runs at 1.0.
+    pinned = {evaluator.settings.model}
 
     # randomize_order=False -> ordered=[variant_0, variant_1, variant_2] for
     # call 1 (slot B = variant_1); reversed=[variant_2, variant_1, variant_0]
@@ -700,6 +702,8 @@ def test_swap_and_reconcile_agreement_sums_cost_and_keeps_call_one_reasoning():
     ) as mock_completion, patch(
         "langevals_langevals.select_best_compare.completion_cost",
         side_effect=[0.0002, 0.0003],
+    ), patch(
+        "langevals_langevals.select_best_compare.temperature_pinned_models", pinned
     ):
         result = evaluator.evaluate(entry)
 
@@ -707,8 +711,7 @@ def test_swap_and_reconcile_agreement_sums_cost_and_keeps_call_one_reasoning():
     assert result.label == "variant_1"
     assert result.score == 1.0
     assert result.details is not None
-    # The default judge is a gpt-5-family model, which forces temperature 1.0,
-    # so the two calls differed in candidate order AND in sampling. The
+    # The judge is pinned to temperature 1.0, so the two calls differed in candidate order AND in sampling. The
     # agreement is if anything stronger for that — but it is no longer a claim
     # about order specifically, and the copy must not make one.
     assert (
@@ -892,6 +895,8 @@ def test_swap_and_reconcile_both_calls_tie_stays_tie():
     as a special case that skips confirmation."""
     evaluator = SelectBestCompareEvaluator(settings=SelectBestCompareSettings())
     entry = _make_entry(num_candidates=3)
+    # The default judge refused temperature 0 earlier, so it runs at 1.0.
+    pinned = {evaluator.settings.model}
 
     responses = [
         _mock_completion_response("indistinguishable, original order", "tie"),
@@ -903,6 +908,8 @@ def test_swap_and_reconcile_both_calls_tie_stays_tie():
     ) as mock_completion, patch(
         "langevals_langevals.select_best_compare.completion_cost",
         return_value=0.0001,
+    ), patch(
+        "langevals_langevals.select_best_compare.temperature_pinned_models", pinned
     ):
         result = evaluator.evaluate(entry)
 

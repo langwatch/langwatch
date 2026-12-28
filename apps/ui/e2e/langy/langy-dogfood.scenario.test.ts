@@ -21,7 +21,7 @@ import {
 } from "./langy-rules";
 import { runScenarioAndLog } from "./scenario-logger";
 
-const model = openai("gpt-5-mini");
+const model = openai("gpt-6-luna");
 
 /**
  * The failing-traces flows need errored APPLICATION traces to exist: Langy

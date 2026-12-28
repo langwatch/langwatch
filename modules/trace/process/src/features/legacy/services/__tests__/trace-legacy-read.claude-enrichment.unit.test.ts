@@ -12,7 +12,10 @@ import type {
 } from "@langwatch/trace-contract";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { TraceLogRecordReader } from "../../../claude-code/rules/claude-code-log-enrichment.rules.ts";
+import type {
+  TraceLogRecordBatchReader,
+  TraceLogRecordReader,
+} from "../../../claude-code/rules/claude-code-log-enrichment.rules.ts";
 
 const {
   mockGetTracesWithSpans,
@@ -150,8 +153,24 @@ function refusingEvaluations<T extends object>(): T {
   ) as T;
 }
 
+/** A batch reader answering each trace through the single-trace double, so both count reads. */
+function batchOver(
+  getLogsByTraceId: TraceLogRecordReader["getLogsByTraceId"],
+): TraceLogRecordBatchReader["getLogsByTraceIds"] {
+  return async ({ tenantId, traces }) =>
+    new Map(
+      await Promise.all(
+        traces.map(
+          async ({ traceId, occurredAtMs }) =>
+            [traceId, await getLogsByTraceId({ tenantId, traceId, occurredAtMs })] as const,
+        ),
+      ),
+    );
+}
+
 function makeService(
   getLogsByTraceId: TraceLogRecordReader["getLogsByTraceId"],
+  getLogsByTraceIds: TraceLogRecordBatchReader["getLogsByTraceIds"] = batchOver(getLogsByTraceId),
 ): TraceLegacyReadService {
   return TraceLegacyReadService.create({
     traceCanonicalisation: {} as TraceCanonicalisationService,
@@ -176,7 +195,7 @@ function makeService(
       "legacy trace mapping",
     ),
     editOverlay: {} as TraceEditOverlayService,
-    logRecordStorage: { getLogsByTraceId },
+    logRecordStorage: { getLogsByTraceId, getLogsByTraceIds },
     // The enrichment join reads no evaluation; a refusing double proves it.
     evaluationRuns: refusingEvaluations(),
   });
@@ -364,6 +383,50 @@ describe("TraceService — multi-trace read enrichment", () => {
     });
   });
 
+  describe("when a thread read answers 95 coding-agent traces", () => {
+    /** @scenario "A page of coding-agent traces reads its logs a batch at a time" */
+    it("reads their logs in 10 batched reads, one at a time, and none trace by trace", async () => {
+      const traceIds = Array.from({ length: 95 }, (_, index) =>
+        index.toString(16).padStart(32, "0"),
+      );
+      mockGetTracesWithSpansByThreadIds.mockResolvedValue(
+        traceIds.map((traceId) => ({
+          ...makeTrace({ origin: "coding_agent", spans: [claudeLlmSpan({ trace_id: traceId })] }),
+          trace_id: traceId,
+        })),
+      );
+      const getLogs = vi.fn().mockResolvedValue([]);
+      let inFlight = 0;
+      let peakInFlight = 0;
+      const batchSizes: number[] = [];
+      const getLogsBatch = vi.fn<TraceLogRecordBatchReader["getLogsByTraceIds"]>(
+        async ({ traces }) => {
+          inFlight += 1;
+          peakInFlight = Math.max(peakInFlight, inFlight);
+          batchSizes.push(traces.length);
+          await new Promise((resolve) => setTimeout(resolve, 1));
+          inFlight -= 1;
+          return new Map(traces.map(({ traceId }) => [traceId, CLAUDE_LOG_ROWS]));
+        },
+      );
+      const service = makeService(getLogs, getLogsBatch);
+
+      const traces = await service.getTracesWithSpansByThreadIds({
+        authorization: OWN_READ,
+        projectId: PROJECT_ID,
+        threadIds: ["thread-1"],
+        protections,
+      });
+
+      expect(getLogsBatch).toHaveBeenCalledTimes(10);
+      expect(batchSizes).toEqual([10, 10, 10, 10, 10, 10, 10, 10, 10, 5]);
+      expect(peakInFlight).toBe(1);
+      expect(getLogs).not.toHaveBeenCalled();
+      expect(traces).toHaveLength(95);
+      expect(traces.every((trace) => trace.spans?.[0]?.input !== null)).toBe(true);
+    });
+  });
+
   describe("when reading via getTracesByThreadId", () => {
     it("enriches a coding-agent trace returned for the thread", async () => {
       mockGetTracesByThreadId.mockResolvedValue([
@@ -499,6 +562,60 @@ describe("TraceService — multi-trace read enrichment", () => {
       expect(getLogs).toHaveBeenCalledTimes(1);
     });
 
+    it("holds the joined content to the reader's protections", async () => {
+      mockGetTracesWithSpansByThreadIds.mockResolvedValue([
+        makeTrace({ origin: "coding_agent", spans: [claudeLlmSpan()] }),
+      ]);
+      const service = makeService(vi.fn().mockResolvedValue(CLAUDE_LOG_ROWS));
+
+      const traces = await service.getTracesWithSpansByThreadIds({
+        authorization: OWN_READ,
+        projectId: PROJECT_ID,
+        threadIds: ["thread-1"],
+        protections: { ...protections, canSeeCapturedInput: false, canSeeCapturedOutput: false },
+      });
+
+      expect(JSON.stringify(traces)).not.toContain("summarise the repo");
+      expect(JSON.stringify(traces)).not.toContain("Here is the summary.");
+      expect(traces[0]?.spans?.[0]?.output).toEqual({ type: "text", value: "[REDACTED]" });
+    });
+
+    /** @scenario "Tool calls the key may not see stay out of the conversation" */
+    it("hides a joined tool result and keeps the prompt when tool calls are hidden", async () => {
+      mockGetTracesWithSpansByThreadIds.mockResolvedValue([
+        makeTrace({ origin: "coding_agent", spans: [claudeLlmSpan()] }),
+      ]);
+      const toolResult = JSON.stringify([
+        { role: "tool", tool_call_id: "call_1", content: "balance 4200" },
+      ]);
+      const rows = CLAUDE_LOG_ROWS.map((row) =>
+        row.attributes["event.name"] === "assistant_response"
+          ? { ...row, attributes: { ...row.attributes, response: toolResult } }
+          : row,
+      );
+      const service = makeService(vi.fn().mockResolvedValue(rows));
+      const read = (canSee: boolean) =>
+        service.getTracesWithSpansByThreadIds({
+          authorization: OWN_READ,
+          projectId: PROJECT_ID,
+          threadIds: ["thread-1"],
+          protections: {
+            ...protections,
+            contentCategories: {
+              input: { canSee: true, restrictVisibleTo: null },
+              output: { canSee: true, restrictVisibleTo: null },
+              system: { canSee: true, restrictVisibleTo: null },
+              tools: { canSee, restrictVisibleTo: null },
+            },
+          },
+        });
+
+      const hidden = JSON.stringify(await read(false));
+      expect(hidden).toContain("summarise the repo");
+      expect(hidden).not.toContain("balance 4200");
+      expect(JSON.stringify(await read(true))).toContain("balance 4200");
+    });
+
     it("does not read logs when no trace is coding-agent origin", async () => {
       mockGetTracesWithSpansByThreadIds.mockResolvedValue([
         makeTrace({ origin: "application", spans: [claudeLlmSpan()] }),
@@ -514,6 +631,38 @@ describe("TraceService — multi-trace read enrichment", () => {
       });
 
       expect(getLogs).not.toHaveBeenCalled();
+    });
+  });
+});
+
+describe("TraceService.findById — log content joined after protections", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  describe("given a viewer who may not see captured input or tool calls", () => {
+    /** @scenario "Content joined from coding-agent logs passes the same protections" */
+    it("redacts the joined input instead of returning it as captured", async () => {
+      mockGetTracesWithSpans.mockResolvedValue([
+        makeTrace({ origin: "coding_agent", spans: [claudeLlmSpan()] }),
+      ]);
+      const service = makeService(vi.fn().mockResolvedValue(CLAUDE_LOG_ROWS));
+      const hidden = { canSee: false, restrictVisibleTo: "Admins" };
+      const visible = { canSee: true, restrictVisibleTo: null };
+
+      const trace = await service.findById({
+        authorization: OWN_READ,
+        projectId: PROJECT_ID,
+        traceId: TRACE_ID,
+        protections: {
+          ...protections,
+          canSeeCapturedInput: false,
+          contentCategories: { input: hidden, output: visible, system: visible, tools: hidden },
+        } as Protections,
+      });
+
+      expect(JSON.stringify(trace?.spans?.[0]?.input)).not.toContain("summarise the repo");
+      expect(trace?.spans?.[0]?.output).toEqual({ type: "text", value: "Here is the summary." });
     });
   });
 });

@@ -3,6 +3,7 @@
  * reads back opened; a row the cipher refuses reads as unreadable, never as a value.
  * Spec: modules/secret/specs/secret.feature
  */
+import { SealedUnderAnotherKeyError } from "@langwatch/process-stores";
 import { prismaDouble } from "@langwatch/test-harness/client-doubles/prisma";
 import { describe, expect, it } from "vitest";
 
@@ -62,7 +63,8 @@ describe("PrismaSecretRepository", () => {
       const refusing = {
         encrypt: (value: string) => cipher.encrypt(value),
         decrypt: (value: string) => {
-          if (value === "corrupt") throw new Error("unable to authenticate data");
+          if (value === "corrupt") throw new SealedUnderAnotherKeyError();
+          if (value === "malformed") throw new Error("malformed iv");
           return cipher.decrypt(value);
         },
       };
@@ -84,7 +86,12 @@ describe("PrismaSecretRepository", () => {
         }),
       ).resolves.toEqual([
         { name: "OPENAI_API_KEY", readable: true, value: "openai" },
-        { name: "BROKEN_KEY", readable: false, reason: "unable to authenticate data" },
+        {
+          name: "BROKEN_KEY",
+          readable: false,
+          reason: new SealedUnderAnotherKeyError().message,
+          keyMismatch: true,
+        },
       ]);
     });
   });

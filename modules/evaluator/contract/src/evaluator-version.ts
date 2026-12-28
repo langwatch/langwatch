@@ -1,6 +1,7 @@
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
+import { storedEvaluatorEngineSchema } from "./evaluator-engine.ts";
 import { evaluatorTypeSchema } from "./evaluator.ts";
 
 /** The labels the deploy dialog offers before any is assigned, as prompts seed them. */
@@ -99,7 +100,11 @@ const evaluatorVersionSchemaDefinition = z.object({
   name: z.string(),
   type: evaluatorTypeSchema,
   config: z.record(z.string(), z.unknown()),
+  /** The engine this version snapshots; null for a version written before engines were recorded. */
+  engine: storedEvaluatorEngineSchema,
   workflowId: z.string().nullable(),
+  /** The workflow version this version runs; null or absent runs the published one. */
+  workflowVersionId: z.string().nullable().optional(),
   commitMessage: z.string().nullable(),
   authorId: z.string().nullable(),
   authorKind: evaluatorVersionAuthorKindSchema.nullable(),
@@ -166,6 +171,21 @@ export interface AssignEvaluatorLabelInputSchema extends Named<
 export const assignEvaluatorLabelInputSchema: AssignEvaluatorLabelInputSchema =
   assignEvaluatorLabelInputSchemaDefinition;
 export type AssignEvaluatorLabelInput = z.infer<typeof assignEvaluatorLabelInputSchema>;
+
+/** Writes a whole older version back: name, type, config, engine and workflow. */
+export type RestoreEvaluatorVersionInput = Readonly<{
+  projectId: string;
+  evaluatorId: string;
+  version: number;
+  commitMessage?: string;
+}>;
+
+/** What a restore did; `version` is the latest number after it. */
+export type EvaluatorVersionRestore = Readonly<{
+  /** False when the evaluator already was that version, so nothing was written. */
+  saved: boolean;
+  version: number;
+}>;
 
 const removeEvaluatorLabelInputSchemaDefinition = z.object({
   projectId: z.string(),

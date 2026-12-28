@@ -1,6 +1,12 @@
 import { createClient } from "@clickhouse/client";
+import { THREAD_CAP_QUERY, threadCapOf } from "@langwatch/clickhouse-client";
+import { type BusyWait, busyRetryingClient } from "@langwatch/clickhouse-migrations";
 import { createLogger } from "@langwatch/observability";
 
+import {
+  LWQL_PROJECT_KEYS_VIEW,
+  LWQL_SCOPED_SCHEMA,
+} from "../../features/provisioning/rules/lwql-scoped-view.rules.ts";
 import {
   classifyLwqlAccessModelOwner,
   clickHouseErrorCodeFields,
@@ -13,21 +19,30 @@ import {
   type LwqlAccessModelOwner,
   findMissingObjects,
   findStatementTargets,
+  postgresEngineCollection,
   statementKind,
 } from "../../rules/langwatch-ql-config-store.rules.ts";
 import {
   type ClickHouseAdminStatements,
   LangWatchQLProvisioningRepository,
   type LwqlClickHouseInventory,
+  type LwqlCollectionState,
   type LwqlKeyMapInsertRow,
   type LwqlPostgresCredentials,
+  type LwqlPostgresLoginReading,
+  type LwqlPostgresLoginSource,
+  type LwqlRowPolicy,
   type ProvisioningFailureLevel,
   type RunClickHouseStatementsResult,
   type SkippedProvisioningStatement,
 } from "../langwatch-ql-provisioning.repository.ts";
 import { LWQL_KEY_MAP_INSERT_SETTINGS } from "./clickhouse.langwatch-ql-key-map.repository.ts";
+import { isClickHousePostgresConnectionLimitError } from "./clickhouse.query-error-translation.mapper.ts";
 
 const logger = createLogger("langwatch:analytics:lwql:clickhouseRunner");
+
+/** A fill mark belongs to no tenant: its row is written with an empty TenantId. */
+const FILL_MARK_TENANT_ID = "";
 
 /** At warn the check logs its own alert, so a text-only alert must not match this line too. */
 const FAILED_STATEMENT_MESSAGES: Record<ProvisioningFailureLevel, string> = {
@@ -131,6 +146,56 @@ async function readClickHouseInventory({
 }
 
 /**
+ * Two catalog reads; an unreadable one degrades to empty. A failed read drops the known
+ * bindings, so each engine table then takes the first collection the server holds.
+ */
+async function readLwqlCollectionState({
+  client,
+  database,
+  candidates,
+}: {
+  client: ClickHouseAdminStatements;
+  database: string;
+  candidates: readonly string[];
+}): Promise<LwqlCollectionState> {
+  const read = async (sql: string, params: Readonly<Record<string, unknown>>) => {
+    try {
+      return await client.rows(sql, params);
+    } catch (error) {
+      logger.warn(
+        { error: clickHouseErrorSummary(error) },
+        "lwql provisioning could not read the named collections or engine-table bindings; the known bindings are dropped and each engine table takes the first collection the server holds",
+      );
+      return [];
+    }
+  };
+  const [collections, tables] = await Promise.all([
+    read(
+      "SELECT name, source FROM system.named_collections WHERE has({names:Array(String)}, name)",
+      { names: [...candidates] },
+    ),
+    read(
+      "SELECT name, engine_full FROM system.tables " +
+        "WHERE database = {database:String} AND engine = 'PostgreSQL'",
+      { database },
+    ),
+  ]);
+  const bound: Record<string, string> = {};
+  for (const row of tables) {
+    const engineFull = typeof row.engine_full === "string" ? row.engine_full : "";
+    const binding = postgresEngineCollection(engineFull);
+    if (binding.bound) bound[String(row.name)] = binding.collection;
+  }
+  return {
+    available: collections.map((row) => String(row.name)),
+    bound,
+    configDefined: collections
+      .filter((row) => String(row.source) === "CONFIG")
+      .map((row) => String(row.name)),
+  };
+}
+
+/**
  * Dials PostgreSQL through `postgresql(...)` without reading a row; every value is a query
  * parameter, so no password enters the query text. On a cluster each replica reads with its own
  * collection, and one failing fails the read. Every approved view exposes `TenantId`.
@@ -155,6 +220,87 @@ async function readThroughPostgres({
       "WHERE TenantId = ''",
     { ...params, cluster },
   );
+}
+
+/** The arguments of `postgresql(...)` for one relation: all values are query parameters. */
+function postgresSource({
+  login,
+  relation,
+  schema,
+}: {
+  login: LwqlPostgresLoginSource;
+  relation: string;
+  schema: string;
+}): { source: string; params: Readonly<Record<string, unknown>> } {
+  if ("collection" in login) {
+    return {
+      source: `${login.collection}, table = {relation:String}, schema = {schema:String}`,
+      params: { relation, schema },
+    };
+  }
+  const { host, port, database, user, password } = login.credentials;
+  return {
+    source:
+      "{address:String}, {database:String}, {relation:String}, {user:String}, {password:String}, {schema:String}",
+    params: { address: `${host}:${port}`, database, relation, user, password, schema },
+  };
+}
+
+/**
+ * `information_schema.applicable_roles` holds a direct membership as grantee and role, which is
+ * what the scoped views ask. A login sees its own there, so another login's answer has no row. A
+ * login whose name is not known is the holder that is no role of its own: a role between is one.
+ */
+async function readLoginOnEveryReplica({
+  client,
+  source: login,
+  role,
+  member,
+  cluster,
+}: {
+  client: ClickHouseAdminStatements;
+  source: LwqlPostgresLoginSource;
+  role: string;
+  member: string | undefined;
+  cluster: string | undefined;
+}): Promise<{ replicas: number; members: number }> {
+  const from = (source: string) =>
+    cluster === undefined
+      ? `FROM postgresql(${source})`
+      : `FROM clusterAllReplicas({cluster:String}, postgresql(${source}))`;
+  const scope = cluster === undefined ? {} : { cluster };
+  const keys = postgresSource({
+    login,
+    relation: LWQL_PROJECT_KEYS_VIEW,
+    schema: LWQL_SCOPED_SCHEMA,
+  });
+  await client.rows(`SELECT count() ${from(keys.source)} WHERE TenantId = ''`, {
+    ...keys.params,
+    ...scope,
+  });
+  const roles = postgresSource({
+    login,
+    relation: "applicable_roles",
+    schema: "information_schema",
+  });
+  const replica = cluster === undefined ? "1" : "_shard_num";
+  const isDirect =
+    member === undefined
+      ? "arrayExists(holder -> NOT has(roles, holder), holders)"
+      : "has(holders, {member:String})";
+  const [held] = await client.rows(
+    `SELECT count() AS n FROM (SELECT ${replica} AS replica, groupUniqArray(role_name) AS roles, ` +
+      `groupUniqArrayIf(grantee, role_name = {role:String}) AS holders ` +
+      `${from(roles.source)} GROUP BY replica) WHERE ${isDirect}`,
+    { ...roles.params, ...scope, role, ...(member === undefined ? {} : { member }) },
+  );
+  const members = Number(held?.n);
+  if (cluster === undefined) return { replicas: 1, members };
+  const [reached] = await client.rows(
+    "SELECT count() AS n FROM clusterAllReplicas({cluster:String}, system.one)",
+    scope,
+  );
+  return { replicas: Number(reached?.n), members };
 }
 
 /** An unreadable inventory degrades to "none owned", so the statements then fail loudly. */
@@ -219,20 +365,25 @@ export class ClickHouseLangWatchQLProvisioningRepository extends LangWatchQLProv
     super();
   }
 
-  /** Over the stores' `clickhouseAdmin` statements, which the process owns and closes. */
-  static create({
-    statements,
+  /** One admin connection's statements and its close, over a URL that carries the login. */
+  static openStatements({
+    url,
+    requestTimeoutMs,
+    busy,
   }: {
-    statements: ClickHouseAdminStatements;
-  }): ClickHouseLangWatchQLProvisioningRepository {
-    return new ClickHouseLangWatchQLProvisioningRepository(statements, () => Promise.resolve());
-  }
-
-  /** The deploy task's own admin connection, from its resolved `CLICKHOUSE_URL`. */
-  static open({ url }: { url: string | undefined }): ClickHouseLangWatchQLProvisioningRepository {
-    const client = createClient({ url });
-    return new ClickHouseLangWatchQLProvisioningRepository(
-      {
+    url: string | undefined;
+    /** Bounds every request, so one unresponsive server cannot hold the caller. */
+    requestTimeoutMs?: number;
+    /** Resends a statement while the server has no free query slot; absent sends it once. */
+    busy?: BusyWait;
+  }): { statements: ClickHouseAdminStatements; close: () => Promise<void> } {
+    const connection = createClient({
+      url,
+      ...(requestTimeoutMs === undefined ? {} : { request_timeout: requestTimeoutMs }),
+    });
+    const client = busy ? busyRetryingClient({ client: connection, ...busy }) : connection;
+    return {
+      statements: {
         async command(statement) {
           await client.command({ query: statement });
         },
@@ -254,8 +405,39 @@ export class ClickHouseLangWatchQLProvisioningRepository extends LangWatchQLProv
           });
         },
       },
-      () => client.close(),
-    );
+      close: () => client.close(),
+    };
+  }
+
+  /** Over the stores' `clickhouseAdmin` statements, which the process owns and closes. */
+  static create({
+    statements,
+  }: {
+    statements: ClickHouseAdminStatements;
+  }): ClickHouseLangWatchQLProvisioningRepository {
+    return new ClickHouseLangWatchQLProvisioningRepository(statements, () => Promise.resolve());
+  }
+
+  /**
+   * The deploy task's own admin connection, from its resolved `CLICKHOUSE_URL`. The old release
+   * still queries the server then, so each statement waits for a query slot.
+   */
+  static open({
+    url,
+    requestTimeoutMs,
+    busy = {},
+  }: {
+    url: string | undefined;
+    /** Bounds every request, so one unresponsive server cannot hold a deploy. */
+    requestTimeoutMs?: number;
+    busy?: BusyWait;
+  }): ClickHouseLangWatchQLProvisioningRepository {
+    const { statements, close } = ClickHouseLangWatchQLProvisioningRepository.openStatements({
+      url,
+      requestTimeoutMs,
+      busy,
+    });
+    return new ClickHouseLangWatchQLProvisioningRepository(statements, close);
   }
 
   runStatements(input: {
@@ -274,6 +456,13 @@ export class ClickHouseLangWatchQLProvisioningRepository extends LangWatchQLProv
     return readClickHouseInventory({ client: this.client, ...input });
   }
 
+  readCollectionState(input: {
+    database: string;
+    candidates: readonly string[];
+  }): Promise<LwqlCollectionState> {
+    return readLwqlCollectionState({ client: this.client, ...input });
+  }
+
   /** @param collection Validated as an identifier by `collectionProbe`. */
   probePostgresCollection({
     collection,
@@ -288,8 +477,7 @@ export class ClickHouseLangWatchQLProvisioningRepository extends LangWatchQLProv
   }): Promise<void> {
     return readThroughPostgres({
       client: this.client,
-      source: `${collection}, table = {relation:String}, schema = {schema:String}`,
-      params: { relation, schema },
+      ...postgresSource({ login: { collection }, relation, schema }),
       cluster,
     });
   }
@@ -307,18 +495,27 @@ export class ClickHouseLangWatchQLProvisioningRepository extends LangWatchQLProv
   }): Promise<void> {
     return readThroughPostgres({
       client: this.client,
+      ...postgresSource({ login: { credentials }, relation, schema }),
       cluster,
-      source:
-        "{address:String}, {database:String}, {relation:String}, {user:String}, {password:String}, {schema:String}",
-      params: {
-        address: `${credentials.host}:${credentials.port}`,
-        database: credentials.database,
-        relation,
-        user: credentials.user,
-        password: credentials.password,
-        schema,
-      },
     });
+  }
+
+  /** @param source A collection's name is an identifier the caller built. */
+  async readPostgresLogin(input: {
+    source: LwqlPostgresLoginSource;
+    role: string;
+    member: string | undefined;
+    cluster: string | undefined;
+  }): Promise<LwqlPostgresLoginReading> {
+    try {
+      return {
+        kind: "read",
+        ...(await readLoginOnEveryReplica({ client: this.client, ...input })),
+      };
+    } catch (cause) {
+      if (isClickHousePostgresConnectionLimitError(cause)) return { kind: "busy", cause };
+      throw cause;
+    }
   }
 
   inventoryConfigStore({
@@ -335,6 +532,84 @@ export class ClickHouseLangWatchQLProvisioningRepository extends LangWatchQLProv
 
   queryRows(sql: string): Promise<Record<string, unknown>[]> {
     return this.client.rows(sql);
+  }
+
+  async getThreadCap({ wanted }: { wanted: number }): Promise<number> {
+    const cap = threadCapOf(await this.client.rows(THREAD_CAP_QUERY));
+    return Math.min(wanted, cap ?? wanted);
+  }
+
+  async findRowPolicies({ tables }: { tables: readonly string[] }): Promise<LwqlRowPolicy[]> {
+    const rows = await this.client.rows(
+      `SELECT concat(database, '.', table) AS name, apply_to_list, apply_to_all, ` +
+        `length(apply_to_except) > 0 AS has_exceptions FROM system.row_policies ` +
+        `WHERE concat(database, '.', table) IN {tables:Array(String)}`,
+      { tables: [...tables] },
+    );
+    return rows.map((row) => ({
+      table: String(row.name),
+      appliesTo: Array.isArray(row.apply_to_list) ? row.apply_to_list.map(String) : [],
+      appliesToAll: Number(row.apply_to_all) > 0,
+      hasExceptions: Number(row.has_exceptions) > 0,
+    }));
+  }
+
+  /** A wider grant (whole table, database or server) counts; any partial revoke there does not. */
+  async holdsSelectGrant({
+    user,
+    database,
+    table,
+    columns,
+  }: {
+    user: string;
+    database: string;
+    table: string;
+    columns: readonly string[];
+  }): Promise<boolean> {
+    const [row] = await this.client.rows(
+      `SELECT countIf(is_partial_revoke = 1) = 0 AND (countIf(isNull(column)) > 0 OR ` +
+        `uniqExactIf(assumeNotNull(column), has({columns:Array(String)}, assumeNotNull(column))) ` +
+        `= length({columns:Array(String)})) AS granted FROM system.grants ` +
+        `WHERE user_name = {user:String} AND access_type = 'SELECT' ` +
+        `AND (isNull(database) OR database = {database:String}) ` +
+        `AND (isNull(table) OR table = {table:String})`,
+      { user, database, table, columns: [...columns] },
+    );
+    return Number(row?.granted) > 0;
+  }
+
+  async holdsFillMark({
+    table,
+    column,
+    value,
+  }: {
+    table: string;
+    column: string;
+    value: string;
+  }): Promise<boolean> {
+    const [row] = await this.client.rows(
+      `SELECT count() > 0 AS marked FROM ${table} ` +
+        `WHERE TenantId = {tenantId:String} AND ${column} = {value:String}`,
+      { tenantId: FILL_MARK_TENANT_ID, value },
+    );
+    return Number(row?.marked) > 0;
+  }
+
+  async findViewsNaming({
+    database,
+    views,
+    relation,
+  }: {
+    database: string;
+    views: readonly string[];
+    relation: string;
+  }): Promise<string[]> {
+    const rows = await this.client.rows(
+      `SELECT name FROM system.tables WHERE database = {database:String} ` +
+        `AND has({views:Array(String)}, name) AND position(create_table_query, {relation:String}) > 0`,
+      { database, views: [...views], relation },
+    );
+    return rows.map((row) => String(row.name));
   }
 
   /** @param table Already qualified and validated by `keyMapTableQualifiedName`. */

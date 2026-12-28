@@ -217,6 +217,23 @@ describe("the dataset tRPC declaration", () => {
       });
     });
 
+    /** @scenario The editor page read forwards column filters */
+    it("forwards column filters to the page read", async () => {
+      const findDatasetPage = vi.fn(async () => null);
+      const handlers = callable(
+        datasetRecordTrpcTransport,
+        completeDatasetApi({ findDatasetPage }),
+      );
+      const columnFilters = [{ column: "label", operator: "is" as const, value: "spam" }];
+
+      await handlers.listPaginated!({
+        ...invocation,
+        input: { projectId: "project-1", datasetId: "d", page: 1, limit: 50, columnFilters },
+      });
+
+      expect(findDatasetPage).toHaveBeenCalledWith(expect.objectContaining({ columnFilters }));
+    });
+
     it("preserves a found page's rows, ordering, and count", async () => {
       const page = datasetPageSchema.parse({
         id: "dataset-1",

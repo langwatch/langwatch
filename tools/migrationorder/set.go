@@ -32,6 +32,7 @@ type Set struct {
 	// ReleaseKeysTaken marks a set whose database keeps one row per key, so a
 	// key a release line already used is taken whether or not anything has
 	// released it yet (goose; rethink F10). Prisma records full names instead.
+	// Only such a set may renumber one of two base entries sharing a key.
 	ReleaseKeysTaken bool
 	// RetiredKeys are keys whose migration was deleted before reaching main.
 	// A database already past the key would skip a file reusing it, so no

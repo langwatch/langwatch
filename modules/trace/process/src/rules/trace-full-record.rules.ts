@@ -2,6 +2,7 @@ import {
   EVENTREF_ATTR_PREFIX,
   NormalizedSpanKind,
   NormalizedStatusCode,
+  ORIGIN_FALLBACK_ATTRIBUTE,
   type NormalizedAttributes,
   type NormalizedSpan,
   type TraceFullRecordEvent,
@@ -535,6 +536,7 @@ function addRemainingMetadata(
     ...Object.keys(PRIMARY_METADATA_KEYS),
     "langgraph.thread_id",
     "langwatch.reserved.model_metadata_stamped",
+    ORIGIN_FALLBACK_ATTRIBUTE,
   ]);
   for (const [key, value] of Object.entries(attributes)) {
     if (skipped.has(key)) continue;

@@ -1,4 +1,4 @@
-import { METADATA_SUBKEY_PREFIXES } from "@langwatch/redaction/pii";
+import { METADATA_SUBKEY_PREFIXES } from "@langwatch/redaction/identifier-holdout";
 
 import { ATTR_KEYS } from "../attributeKeys.ts";
 import {

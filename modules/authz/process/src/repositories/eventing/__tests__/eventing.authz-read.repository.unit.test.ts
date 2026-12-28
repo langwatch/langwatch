@@ -81,7 +81,7 @@ describe("EventingAuthzReadRepository", () => {
           scopeType: { in: ["ORGANIZATION", "TEAM", "PROJECT"] },
           revokedAt: null,
         },
-        select: { roleKey: true, scopeType: true, scopeId: true, expiresAt: true },
+        select: { roleKey: true, scopeType: true, scopeId: true, expiresAt: true, condition: true },
       });
       expect(bindings).toEqual([
         {
@@ -239,6 +239,7 @@ describe("EventingAuthzReadRepository", () => {
           scopeId: true,
           principalId: true,
           expiresAt: true,
+          condition: true,
         },
       });
       expect(bindings).toEqual([
@@ -295,7 +296,7 @@ describe("EventingAuthzReadRepository", () => {
           scopeType: { in: ["ORGANIZATION", "TEAM", "PROJECT"] },
           revokedAt: null,
         },
-        select: { roleKey: true, scopeType: true, scopeId: true, expiresAt: true },
+        select: { roleKey: true, scopeType: true, scopeId: true, expiresAt: true, condition: true },
       });
       expect(bindings).toEqual([
         {
@@ -564,6 +565,7 @@ describe("EventingAuthzReadRepository", () => {
           projectId: true,
           expiresAt: true,
           maxViews: true,
+          createdByUserId: true,
         },
       });
     });
@@ -784,19 +786,52 @@ describe("EventingAuthzReadRepository", () => {
   });
 
   describe("when findApiKeyOwner reads a key's owner", () => {
-    it("distinguishes a service key from a key that is not there", async () => {
-      const findUnique = vi
-        .fn()
-        .mockResolvedValueOnce({ userId: null })
-        .mockResolvedValueOnce(null);
-      const repository = EventingAuthzReadRepository.create(
-        prismaDouble({ apiKey: { findUnique } }),
-      );
+    const madeByOlive = { createdByUserId: "olive", isSystemManaged: false };
+    const making = (id: string, lineageApiKeyId: string | null) => ({
+      id,
+      userId: "olive",
+      ...madeByOlive,
+      lineageApiKeyId,
+    });
+    const owning = (rows: readonly unknown[]) => {
+      const $queryRaw = vi.fn().mockResolvedValue(rows);
+      // A read by any other delegate throws: the double answers only what is scripted.
+      const repository = EventingAuthzReadRepository.create(prismaDouble({ $queryRaw }));
+      return { repository, $queryRaw };
+    };
 
-      expect(await repository.findApiKeyOwner("service-key")).toEqual({
+    it("distinguishes a service key from a key that is not there", async () => {
+      const service = owning([{ ...making("service-key", null), userId: null }]);
+
+      expect(await service.repository.findApiKeyOwner("service-key")).toEqual({
+        ...madeByOlive,
         userId: null,
+        lineageApiKeyId: null,
       });
-      expect(await repository.findApiKeyOwner("ghost")).toBeNull();
+      expect(await owning([]).repository.findApiKeyOwner("ghost")).toBeNull();
+    });
+
+    /** @scenario "PP27c A key uses the right only when its user made it" */
+    it.each([
+      ["a key not made through another", [making("key", null)], undefined],
+      [
+        "a key with three behind it, in whatever order they come back",
+        [
+          making("first", null),
+          making("key", "third"),
+          making("second", "first"),
+          making("third", "second"),
+        ],
+        ["second", "first", null],
+      ],
+    ])("asks the store once for %s", async (_which, rows, sources) => {
+      const { repository, $queryRaw } = owning(rows);
+
+      const origin = await repository.findApiKeyOwner("key");
+
+      expect($queryRaw).toHaveBeenCalledTimes(1);
+      expect($queryRaw.mock.calls[0]).toContain("key");
+      expect(origin?.ancestors?.map((key) => key.lineageApiKeyId)).toEqual(sources);
     });
   });
 
@@ -805,7 +840,15 @@ describe("EventingAuthzReadRepository", () => {
       const findUnique = vi
         .fn()
         .mockResolvedValueOnce({
-          team: { id: "team-1", organizationId: "org-1" },
+          kind: "application",
+          isPersonal: false,
+          ownerUserId: null,
+          team: {
+            id: "team-1",
+            organizationId: "org-1",
+            isPersonal: true,
+            ownerUserId: "user-olive",
+          },
         })
         .mockResolvedValueOnce(null);
       const repository = EventingAuthzReadRepository.create(
@@ -815,21 +858,73 @@ describe("EventingAuthzReadRepository", () => {
       expect(await repository.findProjectLineage({ projectId: "proj-1" })).toEqual({
         teamId: "team-1",
         organizationId: "org-1",
+        kind: "application",
+        isPersonal: true,
+        ownerUserId: "user-olive",
       });
       expect(await repository.findProjectLineage({ projectId: "proj-ghost" })).toBeNull();
     });
+
+    /** @scenario "An organization-wide role stops at a personal workspace" */
+    it.each([
+      [true, false, true],
+      [false, true, true],
+      [false, false, false],
+    ])(
+      "reads project %s and team %s as personal: %s, in the same query",
+      async (project, team, isPersonal) => {
+        const findUnique = vi.fn().mockResolvedValue({
+          kind: "application",
+          isPersonal: project,
+          ownerUserId: null,
+          team: { id: "team-1", organizationId: "org-1", isPersonal: team, ownerUserId: "olive" },
+        });
+        const repository = EventingAuthzReadRepository.create(
+          prismaDouble({ project: { findUnique } }),
+        );
+
+        expect(await repository.findProjectLineage({ projectId: "proj-1" })).toMatchObject({
+          isPersonal,
+          ownerUserId: "olive",
+        });
+        expect(findUnique.mock.calls).toEqual([
+          [
+            {
+              where: { id: "proj-1", archivedAt: null },
+              select: {
+                kind: true,
+                isPersonal: true,
+                ownerUserId: true,
+                team: {
+                  select: { id: true, organizationId: true, isPersonal: true, ownerUserId: true },
+                },
+              },
+            },
+          ],
+        ]);
+      },
+    );
   });
 
   describe("when findTeamOrganization reads a team's organization", () => {
     it("returns the team's organization, null for an unknown team", async () => {
       const findUnique = vi
         .fn()
-        .mockResolvedValueOnce({ organizationId: "org-1" })
+        .mockResolvedValueOnce({
+          organizationId: "org-1",
+          isPersonal: true,
+          name: "Olive",
+          ownerUserId: null,
+          projects: [{ ownerUserId: "olive" }],
+        })
         .mockResolvedValueOnce(null);
       const repository = EventingAuthzReadRepository.create(prismaDouble({ team: { findUnique } }));
 
       expect(await repository.findTeamOrganization({ teamId: "team-1" })).toEqual({
         organizationId: "org-1",
+        isPersonal: true,
+        name: "Olive",
+        ownerUserId: "olive",
       });
       expect(await repository.findTeamOrganization({ teamId: "team-ghost" })).toBeNull();
     });

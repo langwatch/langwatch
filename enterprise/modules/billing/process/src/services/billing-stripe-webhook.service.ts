@@ -12,11 +12,23 @@ import type { BillingWebhookOrganizationRepository } from "../repositories/billi
 import type { BillingWebhookSubscriptionRepository } from "../repositories/billing-webhook-subscription.repository.ts";
 import { BestEffortService } from "./best-effort.service.ts";
 import { BillingCheckoutCompletionService } from "./billing-checkout-completion.service.ts";
+import {
+  BillingLicenseWebhookService,
+  type LicensePurchaseHandler,
+  type LicenseRenewalHandler,
+} from "./billing-license-webhook.service.ts";
 import type { BillingLifecycleAnnouncerService } from "./billing-lifecycle-announcer.service.ts";
+import { BillingSeatInvoicePaidService } from "./billing-seat-invoice-paid.service.ts";
+import type { CheckoutBillingRoles } from "./billing-starter-role.service.ts";
 import {
   BillingSubscriptionLifecycleService,
   type LicenseClearer,
 } from "./billing-subscription-lifecycle.service.ts";
+import type { CreditPurchaseWebhookService } from "./credit-purchase-webhook.service.ts";
+import type { DuplicateSubscriptionAlerts } from "./duplicate-subscription-alert.service.ts";
+import type { OverPlanService } from "./over-plan.service.ts";
+import type { PaymentRecoveryService, RecoveryInvoice } from "./payment-recovery.service.ts";
+import type { SeatPurchaseService } from "./seat-purchase.service.ts";
 import type { SubscriptionItemCalculatorService } from "./subscription-item-calculator.service.ts";
 
 const logger = createLogger("langwatch:billing:webhookService");
@@ -27,23 +39,11 @@ type ItemCalculator = Pick<SubscriptionItemCalculatorService, "calculateQuantity
   readonly prices: StripePriceMap;
 };
 
-/**
- * License purchase events originate from a specific Stripe payment link and
- * target self-hosted buyers who have no organization in the SaaS database.
- * The webhook service routes these before any org lookup.
- */
-export interface LicensePurchaseHandler {
-  handle(params: {
-    checkoutSession: Stripe.Checkout.Session;
-    stripeSubscriptions: Pick<StripeSubscriptionsChannel, "listCheckoutLineItems">;
-  }): Promise<void>;
-}
-
 /** Stripe webhooks can arrive before subscription state is fully consistent. */
 const STRIPE_EVENTUAL_CONSISTENCY_DELAY_MS = 2000;
 // TECH-DEBT: This fixed delay should become a retry loop with backoff.
-const waitForStripeConsistency = () =>
-  new Promise((resolve) => setTimeout(resolve, STRIPE_EVENTUAL_CONSISTENCY_DELAY_MS));
+const waitForStripeConsistency = (delayMs: number) =>
+  new Promise((resolve) => setTimeout(resolve, delayMs));
 
 type WebhookService = {
   /**
@@ -71,6 +71,27 @@ type WebhookService = {
   handleSubscriptionUpdated(params: { subscription: Stripe.Subscription }): Promise<void>;
 };
 
+/** Failed payment recovery's reactions to invoice events (ADR-002). */
+export type PaymentRecoveryHandler = Pick<
+  PaymentRecoveryService,
+  "paymentFailed" | "invoicePaid" | "invoiceVoided"
+>;
+
+/** The invoice fields recovery reads, from Stripe's object. */
+function recoveryInvoiceOf(invoice: Stripe.Invoice): RecoveryInvoice {
+  const { subscription } = invoice;
+  return {
+    id: invoice.id,
+    subscriptionId: typeof subscription === "string" ? subscription : (subscription?.id ?? null),
+    collectionMethod: invoice.collection_method ?? null,
+    billingReason: invoice.billing_reason ?? null,
+    amountDue: invoice.amount_due,
+    currency: invoice.currency,
+    number: invoice.number ?? null,
+    created: invoice.created,
+  };
+}
+
 /** A finalized invoice of a connected self-hosted customer completes a waiting renewal. */
 export interface ConnectedBillingInvoiceEvents {
   /** Throws connected_billing_not_onboarded for a LangWatch Cloud customer. */
@@ -78,18 +99,50 @@ export interface ConnectedBillingInvoiceEvents {
   completeRenewalIfDue(input: { organizationId: string }): Promise<unknown>;
 }
 
+type WebhookServiceOptions = {
+  /** Failed payment recovery; absent where a suite composes none. */
+  recovery?: PaymentRecoveryHandler;
+  subscriptionRepository: BillingWebhookSubscriptionRepository;
+  organizationRepository: BillingWebhookOrganizationRepository;
+  stripeSubscriptions: StripeSubscriptionsChannel;
+  itemCalculator: ItemCalculator;
+  /** Clears a trial's licence once its subscription activates; organization owns the row. */
+  licenses: LicenseClearer;
+  licensePurchaseHandler?: LicensePurchaseHandler;
+  licensePaymentLinkId?: string;
+  licenseRenewal?: LicenseRenewalHandler;
+  host: BillingWebhookHost;
+  connectedBilling?: ConnectedBillingInvoiceEvents;
+  /** Records the checkout and subscription changes for peers; absent where none is composed. */
+  announcer?: BillingLifecycleAnnouncerService;
+  /** Hands the Billing role to a checkout's starter; absent where no authz is composed. */
+  billingRoles?: CheckoutBillingRoles;
+  /** Marks a cancellation into Free with too many members; absent, none is marked. */
+  overPlan?: Pick<OverPlanService, "downgraded">;
+  /** Ops hear about a second paid seat checkout; absent, nobody does. */
+  duplicates?: DuplicateSubscriptionAlerts;
+  /** Raises the seat line a paid seat invoice bought; absent, only the paid fact is announced. */
+  seatPurchases?: Pick<SeatPurchaseService, "settle">;
+  /** How long a handler waits for Stripe to read its own writes; a consistent stand-in needs 0. */
+  stripeConsistencyDelayMs?: number;
+  /** Records paid credits checkouts and their disputes and refunds; absent, none are. */
+  credits?: Pick<CreditPurchaseWebhookService, "route">;
+};
+
 export class EEWebhookService implements WebhookService {
   private readonly subscriptionRepository: BillingWebhookSubscriptionRepository;
   private readonly organizationRepository: BillingWebhookOrganizationRepository;
-  private readonly stripeSubscriptions: StripeSubscriptionsChannel;
   private readonly itemCalculator: ItemCalculator;
-  private readonly licensePurchaseHandler?: LicensePurchaseHandler;
-  private readonly licensePaymentLinkId?: string;
+  private readonly license: BillingLicenseWebhookService;
   private readonly host: BillingWebhookHost;
   private readonly connectedBilling?: ConnectedBillingInvoiceEvents;
+  private readonly recovery?: PaymentRecoveryHandler;
   private readonly bestEffort = BestEffortService.create();
   private readonly lifecycle: BillingSubscriptionLifecycleService;
   private readonly checkout: BillingCheckoutCompletionService;
+  private readonly seatInvoices: BillingSeatInvoicePaidService;
+  private readonly stripeConsistencyDelayMs: number;
+  private readonly credits?: Pick<CreditPurchaseWebhookService, "route">;
 
   private constructor({
     subscriptionRepository,
@@ -99,31 +152,37 @@ export class EEWebhookService implements WebhookService {
     licenses,
     licensePurchaseHandler,
     licensePaymentLinkId,
+    licenseRenewal,
     host,
     connectedBilling,
     announcer,
-  }: {
-    subscriptionRepository: BillingWebhookSubscriptionRepository;
-    organizationRepository: BillingWebhookOrganizationRepository;
-    stripeSubscriptions: StripeSubscriptionsChannel;
-    itemCalculator: ItemCalculator;
-    /** Clears a trial's licence once its subscription activates; organization owns the row. */
-    licenses: LicenseClearer;
-    licensePurchaseHandler?: LicensePurchaseHandler;
-    licensePaymentLinkId?: string;
-    host: BillingWebhookHost;
-    connectedBilling?: ConnectedBillingInvoiceEvents;
-    /** Records the checkout and subscription changes for peers; absent where none is composed. */
-    announcer?: BillingLifecycleAnnouncerService;
-  }) {
+    billingRoles,
+    recovery,
+    overPlan,
+    duplicates,
+    seatPurchases,
+    stripeConsistencyDelayMs = STRIPE_EVENTUAL_CONSISTENCY_DELAY_MS,
+    credits,
+  }: WebhookServiceOptions) {
+    this.credits = credits;
+    this.stripeConsistencyDelayMs = stripeConsistencyDelayMs;
     this.subscriptionRepository = subscriptionRepository;
     this.organizationRepository = organizationRepository;
-    this.stripeSubscriptions = stripeSubscriptions;
     this.itemCalculator = itemCalculator;
-    this.licensePurchaseHandler = licensePurchaseHandler;
-    this.licensePaymentLinkId = licensePaymentLinkId;
+    this.license = BillingLicenseWebhookService.create({
+      stripeSubscriptions,
+      ...(licensePurchaseHandler ? { licensePurchaseHandler } : {}),
+      ...(licensePaymentLinkId ? { licensePaymentLinkId } : {}),
+      ...(licenseRenewal ? { licenseRenewal } : {}),
+    });
     this.host = host;
     this.connectedBilling = connectedBilling;
+    this.recovery = recovery;
+    this.seatInvoices = BillingSeatInvoicePaidService.create({
+      organizations: organizationRepository,
+      ...(seatPurchases ? { seatPurchases } : {}),
+      ...(announcer ? { announcer } : {}),
+    });
     this.checkout = BillingCheckoutCompletionService.create({
       subscriptionRepository,
       organizationRepository,
@@ -132,6 +191,9 @@ export class EEWebhookService implements WebhookService {
       licenses,
       host,
       ...(announcer ? { announcer } : {}),
+      ...(billingRoles ? { billingRoles } : {}),
+      ...(duplicates ? { duplicates } : {}),
+      stripeConsistencyDelayMs: this.stripeConsistencyDelayMs,
     });
     this.lifecycle = BillingSubscriptionLifecycleService.create({
       subscriptionRepository,
@@ -141,32 +203,32 @@ export class EEWebhookService implements WebhookService {
       itemCalculator,
       host,
       ...(announcer ? { announcer } : {}),
+      ...(overPlan ? { overPlan } : {}),
+      stripeConsistencyDelayMs: this.stripeConsistencyDelayMs,
     });
   }
 
-  static create(options: {
-    subscriptionRepository: BillingWebhookSubscriptionRepository;
-    organizationRepository: BillingWebhookOrganizationRepository;
-    stripeSubscriptions: StripeSubscriptionsChannel;
-    itemCalculator: ItemCalculator;
-    licenses: LicenseClearer;
-    licensePurchaseHandler?: LicensePurchaseHandler;
-    licensePaymentLinkId?: string;
-    host: BillingWebhookHost;
-    connectedBilling?: ConnectedBillingInvoiceEvents;
-    announcer?: BillingLifecycleAnnouncerService;
-  }): EEWebhookService {
+  static create(options: WebhookServiceOptions): EEWebhookService {
     return new EEWebhookService(options);
   }
 
   async handleEvent(event: Stripe.Event): Promise<HandleEventResult> {
     try {
+      const credits = await this.credits?.route(event);
+      if (credits?.outcome === "handled") return credits.result;
+
       if (event.type === "checkout.session.completed") {
-        const licenseResult = await this.tryRouteLicensePurchase(event);
-        if (licenseResult) {
-          return licenseResult;
-        }
+        const purchase = await this.license.routePurchase(event);
+        if (purchase.outcome === "handled") return purchase.result;
       }
+
+      if (event.type === "checkout.session.expired") {
+        await this.checkout.dispatchCheckoutExpired({ event });
+        return { status: "ok" };
+      }
+
+      const settled = await this.routeSettledInvoice(event);
+      if (settled) return settled;
 
       if (
         event.type === "checkout.session.completed" ||
@@ -196,8 +258,7 @@ export class EEWebhookService implements WebhookService {
     } catch (error) {
       logger.error(
         {
-          error: (error as Error).message,
-          stack: (error as Error).stack,
+          error,
           eventType: event.type,
           eventId: event.id,
         },
@@ -213,42 +274,25 @@ export class EEWebhookService implements WebhookService {
   }
 
   /**
-   * Returns a result when the session is a license purchase, otherwise null
-   * so `handleEvent` falls through to the subscription flow.
+   * A paid, voided or written-off invoice: licence renewal first, then failed payment recovery.
+   * Null lets `invoice.payment_succeeded` go on to the subscription sync.
    */
-  private async tryRouteLicensePurchase(
-    event: Stripe.Event & { type: "checkout.session.completed" },
-  ): Promise<HandleEventResult | null> {
-    const checkoutSession = event.data.object as Stripe.Checkout.Session;
-
-    const paymentLinkId =
-      typeof checkoutSession.payment_link === "string"
-        ? checkoutSession.payment_link
-        : checkoutSession.payment_link?.id;
-
-    if (!this.licensePaymentLinkId || paymentLinkId !== this.licensePaymentLinkId) {
-      return null;
+  private async routeSettledInvoice(event: Stripe.Event): Promise<HandleEventResult | null> {
+    if (event.type === "invoice.paid" || event.type === "invoice.payment_succeeded") {
+      const renewal = await this.license.routeRenewal(event);
+      if (renewal.outcome === "handled") return renewal.result;
+      // Both paid events of one invoice arrive; only the write that closes the case mails.
+      await this.recovery?.invoicePaid({ invoice: recoveryInvoiceOf(event.data.object) });
+      if (event.type === "invoice.paid") await this.seatInvoices.invoicePaid(event.data.object);
+      return event.type === "invoice.paid" ? { status: "ok" } : null;
     }
-
-    if (!this.licensePurchaseHandler) {
-      logger.error(
-        { eventId: event.id },
-        "[stripeWebhook] License purchase handler is not configured",
-      );
-
-      return {
-        status: "error",
-        httpStatus: 500,
-        message: "License generation error: handler not configured",
-      };
+    if (event.type === "invoice.voided") {
+      await this.recovery?.invoiceVoided({ invoice: recoveryInvoiceOf(event.data.object) });
+      return { status: "ok" };
     }
-
-    await this.licensePurchaseHandler.handle({
-      checkoutSession,
-      stripeSubscriptions: this.stripeSubscriptions,
-    });
-
-    return { status: "ok" };
+    // Still payable, so the case stays open: no plan back without payment.
+    if (event.type === "invoice.marked_uncollectible") return { status: "ok" };
+    return null;
   }
 
   private async routeConnectedInvoiceFinalized(
@@ -339,6 +383,9 @@ export class EEWebhookService implements WebhookService {
 
       case "invoice.payment_failed":
         await this.handleInvoicePaymentFailed({ subscriptionId });
+        await this.recovery?.paymentFailed({
+          invoice: recoveryInvoiceOf(event.data.object as Stripe.Invoice),
+        });
         return { status: "ok" };
     }
   }
@@ -388,7 +435,7 @@ export class EEWebhookService implements WebhookService {
   }
 
   async handleInvoicePaymentFailed({ subscriptionId }: { subscriptionId: string }): Promise<void> {
-    await waitForStripeConsistency();
+    await waitForStripeConsistency(this.stripeConsistencyDelayMs);
 
     const currentSubscription = await this.subscriptionRepository.findByStripeId(subscriptionId);
 

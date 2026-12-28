@@ -6,6 +6,7 @@ import {
   defineAggregate,
   defineEventingModule,
   definePipeline,
+  SCHEDULED_SINGLETON_PROJECT_ID,
   type EventingSetup,
   type ProcessStore,
   type StaticPipelineDefinition,
@@ -31,6 +32,7 @@ import {
   WEB_PUSH_PRUNE_INTERVAL_MS,
   WEB_PUSH_SEND_INTENT,
   webPushProcessKey,
+  webPushUserOf,
   webPushProcessStateSchema,
   webPushPruneSchema,
   webPushPruneWake,
@@ -65,9 +67,15 @@ export class OutboxWebPushQueue implements WebPushQueue {
     projectId,
     sends,
   }: Parameters<WebPushQueue["enqueue"]>[0]): Promise<{ queued: number }> {
+    // A push of no project waits under the framework's own tenant, as scheduled processes do.
+    const tenantId = projectId ?? SCHEDULED_SINGLETON_PROJECT_ID;
     const result = await this.processStore.appendIntents({
-      ref: { processName: WEB_PUSH_PROCESS_NAME, projectId, processKey: webPushProcessKey(userId) },
-      tenantId: projectId,
+      ref: {
+        processName: WEB_PUSH_PROCESS_NAME,
+        projectId: tenantId,
+        processKey: webPushProcessKey(userId),
+      },
+      tenantId,
       userId,
       sourceEventId: null,
       messages: sends.map(({ messageKey, send }) => ({
@@ -104,7 +112,9 @@ export function buildWebPushPipeline({
       .withProcessManager(WEB_PUSH_PROCESS_NAME, (pm) =>
         pm
           .state(webPushProcessStateSchema, WEB_PUSH_INITIAL_STATE)
-          .intent(WEB_PUSH_SEND_INTENT, webPushSendSchema, (send) => webPush.send(send))
+          .intent(WEB_PUSH_SEND_INTENT, webPushSendSchema, (send, { processKey }) =>
+            webPush.send({ ...send, userId: webPushUserOf(processKey) }),
+          )
           .intent("prune", webPushPruneSchema, async () => {
             await processStore.deleteDispatchedBefore({
               processName: WEB_PUSH_PROCESS_NAME,

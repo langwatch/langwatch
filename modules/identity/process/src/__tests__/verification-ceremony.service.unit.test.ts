@@ -11,7 +11,13 @@ import type {
   IdentityVerificationRecord,
   IdentityVerificationRepository,
 } from "../repositories/identity-verification.repository.ts";
+import { MemoryIdentityLatchRepository } from "../repositories/memory/memory.identity-latch.repository.ts";
+import { MemoryIdentityStore } from "../repositories/memory/memory.identity.store.ts";
 import { s256Challenge } from "../rules/pkce.rules.ts";
+import {
+  CachedIdentityLatchService,
+  IDENTITY_LATCH_CACHE_TTL_MS,
+} from "../services/per-subject-cached-latch.service.ts";
 import {
   IDENTITY_VERIFICATION_TTL_MS,
   VerificationCeremonyService,
@@ -112,6 +118,12 @@ function harness(options?: {
     identity: { verifyIdentifier: verifyIdentifier as never },
     deps: {
       isLatched: async () => options?.latched ?? true,
+      latchCache: CachedIdentityLatchService.create({
+        repository: MemoryIdentityLatchRepository.create(MemoryIdentityStore.create()),
+        ttlMs: IDENTITY_LATCH_CACHE_TTL_MS,
+        maxUsers: 10,
+        now: () => 0,
+      }),
       ...(options?.now ? { now: options.now } : {}),
     },
   });

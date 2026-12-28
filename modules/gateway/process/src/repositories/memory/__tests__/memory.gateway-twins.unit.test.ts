@@ -1,5 +1,5 @@
 import { instantiateRepositories } from "@langwatch/process";
-import { nowInstant, Temporal } from "@langwatch/time";
+import { type Instant, nowInstant, Temporal } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
 import type { GatewaySpendState } from "../../../eventing/gateway-spend.projection.ts";
@@ -68,6 +68,11 @@ function spendState(overrides: Partial<GatewaySpendState> = {}): GatewaySpendSta
   };
 }
 
+type AttachOptions = { traceProjectId?: string | null; expiresAt?: Instant };
+
+/** What a guardrail made on a monitor stores of its evaluator. */
+const ON_MONITOR = { evaluatorLabel: null, variables: null, usesMonitor: true };
+
 describe("memory gateway twins", () => {
   describe("given a virtual key written through the key twin", () => {
     it("answers it by its secret, and by its previous secret only within the grace", async () => {
@@ -87,6 +92,46 @@ describe("memory gateway twins", () => {
 
       await keys.revoke({ id: "vk_1", organizationId: ORG, revokedById: "usr_1" });
       expect(await keys.findByHashedSecret("hash_vk_1")).toBeNull();
+    });
+
+    it("lists every organization's live keys of one purpose used since an instant, by id", async () => {
+      const keys = MemoryGatewayVirtualKeyRepository.create(MemoryGatewayStore.create());
+      const since = Temporal.Instant.from("2026-11-19T00:00:00Z");
+      for (const id of ["vk_used", "vk_old", "vk_revoked", "vk_disabled", "vk_never"]) {
+        await keys.create(keyInput(id));
+      }
+      await keys.create({ ...keyInput("vk_other_org"), organizationId: "org_2" });
+      await keys.create({ ...keyInput("vk_langy"), purpose: "LANGY" });
+      for (const id of ["vk_used", "vk_revoked", "vk_disabled", "vk_other_org", "vk_langy"]) {
+        await keys.recordUsage(id, since);
+      }
+      await keys.recordUsage("vk_old", since.subtract({ milliseconds: 1 }));
+      await keys.revoke({ id: "vk_revoked", organizationId: ORG, revokedById: "usr_1" });
+      await keys.setDisabled({
+        id: "vk_disabled",
+        organizationId: ORG,
+        disabled: true,
+        reason: "paused",
+      });
+
+      const used = await keys.findLiveUsedSince({ purpose: "USER", since });
+
+      expect(used).toEqual([
+        {
+          id: "vk_other_org",
+          organizationId: "org_2",
+          name: "vk_other_org",
+          principalUserId: null,
+          traceProjectId: null,
+        },
+        {
+          id: "vk_used",
+          organizationId: ORG,
+          name: "vk_used",
+          principalUserId: null,
+          traceProjectId: null,
+        },
+      ]);
     });
 
     it("refuses a second key holding the same external id in the organization", async () => {
@@ -209,6 +254,7 @@ describe("memory gateway twins", () => {
       projectId: PROJECT,
       name: "PII",
       evaluatorId: "ev_1",
+      ...ON_MONITOR,
       direction: "PRE",
       actorUserId: "usr_1",
     });
@@ -236,6 +282,7 @@ describe("memory gateway twins", () => {
       projectId: PROJECT,
       name: "a",
       evaluatorId: "ev_1",
+      ...ON_MONITOR,
       direction: "POST",
       actorUserId: "usr_1",
     });
@@ -243,6 +290,7 @@ describe("memory gateway twins", () => {
       projectId: PROJECT,
       name: "b",
       evaluatorId: "ev_1",
+      ...ON_MONITOR,
       direction: "PRE",
       actorUserId: "usr_1",
     });
@@ -259,6 +307,40 @@ describe("memory gateway twins", () => {
 
     await guardrails.archive({ id: pre.id, projectId: PROJECT, actorUserId: "usr_1" });
     expect((await guardrails.findAll(PROJECT)).map((row) => row.id)).toEqual([post.id]);
+  });
+
+  /** @scenario "What runs by itself on a model is read across every project" */
+  it("answers the guardrails on an evaluator that a working, unexpired key attaches", async () => {
+    const store = MemoryGatewayStore.create();
+    const guardrails = MemoryGatewayGuardrailRepository.create(store);
+    const keys = MemoryGatewayVirtualKeyRepository.create(store);
+    const now = nowInstant();
+    const attach = async (
+      id: string,
+      { traceProjectId = PROJECT as string | null, expiresAt }: AttachOptions = {},
+    ) => {
+      const guardrail = await guardrails.create({
+        projectId: PROJECT,
+        name: id,
+        evaluatorId: "ev_1",
+        ...ON_MONITOR,
+        direction: "PRE",
+        actorUserId: "usr_1",
+      });
+      const config = { guardrailAttachments: [{ direction: "pre", guardrailIds: [guardrail.id] }] };
+      const expiry = expiresAt ? { expiresAt } : {};
+      await keys.create({ ...keyInput(id), config, traceProjectId, ...expiry });
+    };
+    await attach("vk_live", { expiresAt: now.add({ hours: 1 }) });
+    await attach("vk_expired", { expiresAt: now.subtract({ hours: 1 }) });
+    await attach("vk_elsewhere", { traceProjectId: "project_2" });
+    await attach("vk_no_project", { traceProjectId: null });
+    await attach("vk_revoked");
+    await keys.revoke({ id: "vk_revoked", organizationId: ORG, revokedById: "usr_1" });
+
+    await expect(guardrails.findAttached({ evaluatorIds: ["ev_1"], now })).resolves.toEqual([
+      { projectId: PROJECT, evaluatorId: "ev_1", evaluatorLabel: null, usesMonitor: true },
+    ]);
   });
 
   it("writes a cache rule with its change event and audit row, and pages by priority", async () => {
@@ -334,7 +416,13 @@ describe("memory gateway twins", () => {
   });
 
   describe("given debits in the budget ledger twin", () => {
-    const debit = (overrides: { gatewayRequestId: string; amountNanoUsd: number; at: string }) => ({
+    const debit = (overrides: {
+      gatewayRequestId: string;
+      amountNanoUsd: number;
+      at: string;
+      model?: string;
+      status?: "SUCCESS" | "PROVIDER_ERROR";
+    }) => ({
       tenantId: PROJECT,
       budgetId: "budget_1",
       scope: "PROJECT" as const,
@@ -345,8 +433,8 @@ describe("memory gateway twins", () => {
       tokensOutput: 1,
       tokensCacheRead: 0,
       tokensCacheWrite: 0,
-      model: "gpt-5",
-      status: "SUCCESS" as const,
+      model: overrides.model ?? "gpt-5",
+      status: overrides.status ?? ("SUCCESS" as const),
       gatewayRequestId: overrides.gatewayRequestId,
       amountNanoUsd: overrides.amountNanoUsd,
       occurredAt: Temporal.Instant.from(overrides.at),
@@ -403,6 +491,36 @@ describe("memory gateway twins", () => {
       );
 
       expect(spend?.spentNanoUsd).toBe(2_000);
+    });
+
+    it("sums successful spend per model from the floor, a replayed request once", async () => {
+      const ledger = MemoryGatewayBudgetSpendRepository.create();
+      const at = "2026-10-10T00:00:00Z";
+      await ledger.insertDebit([debit({ gatewayRequestId: "r1", amountNanoUsd: 400, at })]);
+      await ledger.insertDebit([debit({ gatewayRequestId: "r1", amountNanoUsd: 9_999, at })]);
+      await ledger.insertDebit([debit({ gatewayRequestId: "r2", amountNanoUsd: 220, at })]);
+      await ledger.insertDebit([
+        debit({ gatewayRequestId: "r3", amountNanoUsd: 380, at, model: "claude" }),
+      ]);
+      await ledger.insertDebit([
+        debit({ gatewayRequestId: "r4", amountNanoUsd: 5_000, at, status: "PROVIDER_ERROR" }),
+      ]);
+      await ledger.insertDebit([
+        debit({ gatewayRequestId: "r5", amountNanoUsd: 5_000, at: "2026-10-02T00:00:00Z" }),
+      ]);
+
+      const spend = await ledger.findModelSpendForTarget({
+        tenantIds: [PROJECT],
+        target: {
+          ...target,
+          periodFloorMs: Temporal.Instant.from("2026-10-05T00:00:00Z").epochMilliseconds,
+        },
+      });
+
+      expect(spend.toSorted((a, b) => (a.model < b.model ? -1 : 1))).toEqual([
+        { model: "claude", spentNanoUsd: 380n },
+        { model: "gpt-5", spentNanoUsd: 620n },
+      ]);
     });
   });
 

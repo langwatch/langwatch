@@ -1,6 +1,6 @@
 import { Button, Center, Text } from "@chakra-ui/react";
 import { Check, Copy } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import { AccessState } from "./access-state.tsx";
 
@@ -15,6 +15,11 @@ export type RestrictedAccessProps = {
   onBack?: () => void;
   /** Who is asking, written into the copied request when known. */
   requesterName?: string;
+  /**
+   * The caller's own way to ask for access (a Request access button), drawn first. When given,
+   * copying the request becomes the secondary action.
+   */
+  requestAction?: ReactNode;
   "data-testid"?: string;
 };
 
@@ -27,6 +32,24 @@ export function describePermission(permission: string): string {
     .toLowerCase();
   const readableSubject = resource === "sso" ? "single sign-on" : subject;
   return action ? `${action} ${readableSubject}` : readableSubject;
+}
+
+/**
+ * Whether a permission belongs to the platform rather than an organization: an organization
+ * admin cannot grant it, so the page must not send the reader to one.
+ */
+export function isPlatformOperatorPermission(permission: string | undefined): boolean {
+  return permission?.startsWith("ops:") ?? false;
+}
+
+/** Who can give the reader this access, in one sentence. */
+export function restrictedAccessDescription(permission: string | undefined): string {
+  if (isPlatformOperatorPermission(permission)) {
+    return "This page needs platform operator access. It is for the people who run this LangWatch install.";
+  }
+  return permission
+    ? `Your role doesn't let you ${describePermission(permission)}. Ask an organization admin to give you access.`
+    : "Your role doesn't include this action. Ask an organization admin to give you access.";
 }
 
 /** The words an admin needs to grant the access: who, what, and where. */
@@ -57,6 +80,7 @@ export function RestrictedAccess({
   detail,
   description,
   onBack,
+  requestAction,
   "data-testid": testId,
 }: RestrictedAccessProps) {
   const [copied, setCopied] = useState(false);
@@ -83,17 +107,17 @@ export function RestrictedAccess({
       <AccessState
         kind="permission"
         title={`You don't have access to ${area}`}
-        description={
-          description ??
-          (permission
-            ? `Your role doesn't let you ${describePermission(permission)}. Ask an organization admin to give you access.`
-            : "Your role doesn't include this action. Ask an organization admin to give you access.")
-        }
+        description={description ?? restrictedAccessDescription(permission)}
         compact={compact}
         data-testid={testId}
         actions={
           <>
-            <Button size="sm" colorPalette="orange" onClick={() => void copyRequest()}>
+            {requestAction}
+            <Button
+              size="sm"
+              {...(requestAction ? { variant: "outline" as const } : { colorPalette: "orange" })}
+              onClick={() => void copyRequest()}
+            >
               {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
               {copied ? "Request copied" : "Copy access request"}
             </Button>
@@ -118,12 +142,20 @@ export function RestrictedAccess({
         {copyFailed && (
           <Text role="alert" fontSize="sm" color="fg.muted">
             Couldn't copy the request. Send this page's address
-            {permission ? ` and the permission ${permission}` : ""} to an organization admin.
+            {permission ? ` and the permission ${permission}` : ""} to{" "}
+            {isPlatformOperatorPermission(permission)
+              ? "whoever runs this install"
+              : "an organization admin"}
+            .
           </Text>
         )}
         {copied && (
           <Text as="output" fontSize="sm" color="fg.muted">
-            Send the copied request to an organization admin.
+            Send the copied request to{" "}
+            {isPlatformOperatorPermission(permission)
+              ? "whoever runs this install"
+              : "an organization admin"}
+            .
           </Text>
         )}
       </AccessState>

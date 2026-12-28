@@ -66,6 +66,10 @@ class MappingEverything implements CodingAgentPullRequestMapping {
     return true;
   }
 
+  normalizeRepositoryHost(repositoryHost: string): string {
+    return repositoryHost;
+  }
+
   async requestBranchMapping(): Promise<void> {}
 }
 
@@ -137,6 +141,7 @@ function compose(
     sessionFoldCache: repositories.sessionFoldCache,
     ...(github ? { github } : {}),
     receivedFacts: inertReceivedFacts,
+    erasedTraces: { findErasedTraceIds: async () => [] },
   }).build();
 
   return { pipeline, insert, redis, set, projectActivity };

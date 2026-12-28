@@ -44,7 +44,7 @@ function admissionResult(
     case "membership-ended":
       return {
         refusal: refuse(
-          "forbidden",
+          "membership_ended",
           "Your access to this organization has ended. Run `langwatch login` to sign in again.",
           403,
         ),

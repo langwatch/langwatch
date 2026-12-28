@@ -28,6 +28,8 @@ export class MemoryProjectDatabase {
   readonly #teams = new Map<string, Team>();
   readonly #organizations = new Map<string, MemoryOrganizationRow>();
   readonly #legacyKeyUses = new Map<string, Instant>();
+  /** `Project.apiKeyHash`: not part of the project value, as on Postgres. */
+  readonly #legacyKeyHashes = new Map<string, string>();
 
   private constructor() {}
 
@@ -88,6 +90,15 @@ export class MemoryProjectDatabase {
   /** When the project's legacy key last authenticated (`Project.legacyApiKeyLastUsedAt`). */
   findLegacyKeyUse(projectId: string): Instant | undefined {
     return this.#legacyKeyUses.get(projectId);
+  }
+
+  findLegacyKeyHash(projectId: string): string | undefined {
+    return this.#legacyKeyHashes.get(projectId);
+  }
+
+  putLegacyKeyHash(projectId: string, hash: string | null): void {
+    if (hash === null) this.#legacyKeyHashes.delete(projectId);
+    else this.#legacyKeyHashes.set(projectId, hash);
   }
 
   putLegacyKeyUse(projectId: string, at: Instant): void {

@@ -47,18 +47,12 @@ Feature: PII Redaction in Trace Processing
     Then the original command data is unchanged
 
   @unit
-  Scenario: Marks span with "partial" status when some attributes exceed size
-    Given a span with one oversized and one normal PII-bearing attribute
+  Scenario: An attribute past the span's limit keeps its redacted head and the truncation marker
+    Given a span with one normal attribute and one attribute that crosses the max PII redaction length
     When the span is processed with PII redaction level "STRICT"
-    Then the span has attribute "langwatch.reserved.pii_redaction_status" set to "partial"
-    And the normal attribute is redacted
-    And the oversized attribute is left unmodified
-
-  @unit
-  Scenario: Marks span with "none" status when all attributes exceed size
-    Given a span where all PII-bearing attributes exceed the max PII redaction length
-    When the span is processed with PII redaction level "STRICT"
-    Then the span has attribute "langwatch.reserved.pii_redaction_status" set to "none"
+    Then the normal attribute is redacted
+    And the crossing attribute is stored as its redacted head followed by "[TRUNCATED]"
+    And the span does NOT have attribute "langwatch.reserved.pii_redaction_status"
 
   @unit
   Scenario: Does not mark span when all attributes are within size

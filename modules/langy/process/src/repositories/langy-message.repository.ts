@@ -7,6 +7,8 @@ export interface LangyMessageRow {
   id: string;
   role: MessageRole;
   parts: LangyMessagePart[];
+  /** Who sent it; null for an answer, an import, or a row from before authors were kept. */
+  userId?: string | null;
   createdAt: Instant;
 }
 

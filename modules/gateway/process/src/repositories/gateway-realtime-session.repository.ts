@@ -11,6 +11,18 @@ export type ReserveResult =
   | { ok: true }
   | { ok: false; reason: "session_limit"; open: number; limit: number };
 
+/** Which sessions with no usage report to count. A field left out narrows nothing. */
+export type UnreportedSessionFilter = Readonly<{
+  projectIds: readonly string[];
+  since: Instant;
+  virtualKeyIds?: readonly string[] | undefined;
+  modelProviderId?: string | undefined;
+  /** One end user's sessions. */
+  endUserId?: string | undefined;
+  /** Every named end user's sessions on this key, or in this project. */
+  endUsersOf?: string | undefined;
+}>;
+
 /** The columns a mint writes onto a new session row. */
 export type NewGatewayRealtimeSession = {
   id: string;
@@ -41,11 +53,39 @@ export type NewGatewayRealtimeSessionReport = {
   recordedAt: Instant;
 };
 
+/** One tombstone and the spend records its call wrote. */
+export type ErasedSessionSpendRecords = Readonly<{
+  sessionId: string;
+  projectId: string;
+  gatewayRequestIds: readonly string[];
+}>;
+
 /**
  * The record of brokered realtime voice sessions. `reserve` is one method,
  * not a read and a write, because the cap only holds under one per-key lock.
  */
 export abstract class GatewayRealtimeSessionRepository {
+  /**
+   * Turns the project's sessions of traces deleted forever into tombstones (ADR-217 §10): no trace
+   * link, vendor payload or (once settled) end user, marked erasurePending, so webhook matching
+   * and late reports still work. A repeat changes nothing.
+   */
+  abstract eraseTraces(input: { projectId: string; traceIds: readonly string[] }): Promise<number>;
+  /**
+   * Deletes up to `limit` tombstones, whatever their status, whose close (or mint, when never
+   * closed) is before `endedBefore`; answers how many.
+   */
+  abstract deleteErasedEndedBefore(input: { endedBefore: Instant; limit: number }): Promise<number>;
+  /**
+   * Tombstones closed in `[closedFrom, closedBefore)` after `afterId`, in id order, each with the
+   * ids of the spend records it wrote: its own and one per report.
+   */
+  abstract findErasedSpendRecords(input: {
+    closedFrom: Instant;
+    closedBefore: Instant;
+    afterId?: string | undefined;
+    limit: number;
+  }): Promise<ErasedSessionSpendRecords[]>;
   abstract reserve(input: {
     session: NewGatewayRealtimeSession;
     /** Rows minted before this are expired first, under the same lock. */
@@ -93,17 +133,24 @@ export abstract class GatewayRealtimeSessionRepository {
     mintedBefore: Instant;
     limit: number;
   }): Promise<GatewayRealtimeSession[]>;
+  /** Sessions only their client can measure that have no usage report, open or closed. */
+  abstract countUnreported(input: UnreportedSessionFilter): Promise<number>;
   abstract findForReport(input: {
     sessionId: string;
     projectId: string;
     virtualKeyId: string;
   }): Promise<GatewayRealtimeSession | null>;
-  /** Closes an OPEN or EXPIRED session. Answers how many rows it closed. */
+  /**
+   * Closes an OPEN or EXPIRED session, or one already closed for a reason in `restates`; with
+   * `unreportedOnly`, only while it has no usage report. Answers how many rows it closed.
+   */
   abstract close(input: {
     sessionId: string;
     projectId: string;
     closedAt: Instant;
     closeReason: string;
+    restates?: readonly string[];
+    unreportedOnly?: boolean;
     vendorCostRaw?: unknown;
     /** What the session's own record confirmed, added to its recorded total by the same write. */
     settledCostNanoUsd?: number;

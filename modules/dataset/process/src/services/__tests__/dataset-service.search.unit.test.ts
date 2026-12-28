@@ -1,5 +1,6 @@
 import {
   DATASET_DEFAULT_LIMITS,
+  datasetPageInputSchema,
   datasetSchema,
   DatasetChunkCountMissingError,
   DatasetTooLargeToSearchError,
@@ -49,6 +50,7 @@ const makeService = (overrides: {
     {
       readChunks: (params) => activeStorage.readChunks(params),
       readChunk: (params) => activeStorage.readChunk(params),
+      readMeasuredChunk: (params) => activeStorage.readMeasuredChunk(params),
     },
     "dataset chunks",
   );
@@ -102,17 +104,25 @@ const record = (id: string, entry: Record<string, unknown>): DatasetRecord => ({
   updatedAt: new Date("2026-01-01T00:00:00Z"),
 });
 
-const mockChunks = (byIndex: Record<number, unknown[]> = chunks) => {
+/** The bytes a chunk of these rows occupies in storage: one JSON line per row. */
+const jsonlBytes = (rows: unknown[]): number =>
+  Buffer.byteLength(rows.map((row) => `${JSON.stringify(row)}\n`).join(""));
+
+const mockChunks = (
+  byIndex: Record<number, unknown[]> = chunks,
+  storedBytes: Record<number, number> = {},
+) => {
   const readChunks = vi.fn();
   const readChunk = vi.fn(({ index }: { index: number }) => Promise.resolve(byIndex[index] ?? []));
+  const readMeasuredChunk = vi.fn(({ index }: { index: number }) => {
+    const rows = byIndex[index] ?? [];
+    return Promise.resolve({ rows, byteSize: storedBytes[index] ?? jsonlBytes(rows) });
+  });
   activeStorage = createApiFixture<DatasetChunkRepository>(
-    {
-      readChunks,
-      readChunk,
-    },
+    { readChunks, readChunk, readMeasuredChunk },
     "dataset storage",
   );
-  return { readChunks, readChunk };
+  return { readChunks, readChunk, readMeasuredChunk };
 };
 
 const searchPage = ({
@@ -206,7 +216,7 @@ describe("dataset search (s3_jsonl)", () => {
         // `readChunks` (plural) pulls every chunk into the heap. A search must not
         // use it: heap stays at one chunk plus the matches kept for the window,
         // whatever the dataset's size.
-        const { readChunks, readChunk } = mockChunks();
+        const { readChunks, readMeasuredChunk } = mockChunks();
         const service = makeService({});
 
         await searchPage({
@@ -216,7 +226,7 @@ describe("dataset search (s3_jsonl)", () => {
         });
 
         expect(readChunks).not.toHaveBeenCalled();
-        expect(readChunk).toHaveBeenCalledTimes(3);
+        expect(readMeasuredChunk).toHaveBeenCalledTimes(3);
       });
 
       it("returns nothing when a word appears only in a column name", async () => {
@@ -256,7 +266,7 @@ describe("dataset search (s3_jsonl)", () => {
 
       /** @scenario A dataset too large to search is refused before any of it is read */
       it("refuses before reading any chunk, rather than part-way through", async () => {
-        const { readChunk } = mockChunks();
+        const { readMeasuredChunk } = mockChunks();
         const service = makeService({});
 
         await expect(
@@ -269,7 +279,7 @@ describe("dataset search (s3_jsonl)", () => {
             search: "escalation",
           }),
         ).rejects.toBeInstanceOf(DatasetTooLargeToSearchError);
-        expect(readChunk).not.toHaveBeenCalled();
+        expect(readMeasuredChunk).not.toHaveBeenCalled();
       });
 
       /** @scenario A dataset within the row limit but over the byte limit refuses the search */
@@ -295,7 +305,7 @@ describe("dataset search (s3_jsonl)", () => {
       });
 
       it("refuses an over-sized dataset before reading any chunk", async () => {
-        const { readChunk } = mockChunks();
+        const { readMeasuredChunk } = mockChunks();
         const service = makeService({});
 
         await expect(
@@ -309,7 +319,7 @@ describe("dataset search (s3_jsonl)", () => {
             search: "escalation",
           }),
         ).rejects.toBeInstanceOf(DatasetTooLargeToSearchError);
-        expect(readChunk).not.toHaveBeenCalled();
+        expect(readMeasuredChunk).not.toHaveBeenCalled();
       });
 
       it("searches a dataset sitting exactly on the byte limit", async () => {
@@ -339,7 +349,7 @@ describe("dataset search (s3_jsonl)", () => {
       it("refuses when the chunks it reads outweigh the size the dataset recorded", async () => {
         // sizeBytes is stale; scan counts real bytes to stop on right dimension.
         const halfTheLimitEach = Math.ceil(DATASET_SEARCH_MAX_BYTES / 2) + 1;
-        const { readChunk } = mockChunks();
+        const { readMeasuredChunk } = mockChunks();
         const service = makeService({});
 
         await expect(
@@ -379,7 +389,7 @@ describe("dataset search (s3_jsonl)", () => {
         // dataset was read before anyone objected. One is the chunk that fit — the
         // one that would have breached the limit is refused rather than fetched
         // and then complained about.
-        expect(readChunk).toHaveBeenCalledTimes(1);
+        expect(readMeasuredChunk).toHaveBeenCalledTimes(1);
       });
 
       it("keeps counting bytes across a chunk whose size was never recorded", async () => {
@@ -427,7 +437,7 @@ describe("dataset search (s3_jsonl)", () => {
         // the total still looks safe. Treated the same as a missing size:
         // unmeasurable, contributing nothing.
         const halfTheLimitEach = Math.ceil(DATASET_SEARCH_MAX_BYTES / 2) + 1;
-        const { readChunk } = mockChunks();
+        const { readMeasuredChunk } = mockChunks();
         const service = makeService({});
 
         await expect(
@@ -463,7 +473,32 @@ describe("dataset search (s3_jsonl)", () => {
         ).rejects.toBeInstanceOf(DatasetTooLargeToSearchError);
         // Two: the unmeasurable chunk and the one that fit. Three would mean the
         // negative had paid for the chunk that should have been refused.
-        expect(readChunk).toHaveBeenCalledTimes(2);
+        expect(readMeasuredChunk).toHaveBeenCalledTimes(2);
+      });
+    });
+  });
+
+  describe("given chunks whose stored bytes outweigh their parsed rows", () => {
+    describe("when the scan counts what it has read", () => {
+      /** @scenario A search counts the bytes storage handed it, not a re-encoding of the rows */
+      it("refuses on the bytes storage reported, and re-reads no chunk to weigh it", async () => {
+        const overHalfTheLimit = Math.ceil(DATASET_SEARCH_MAX_BYTES / 2) + 1;
+        const { readChunk, readMeasuredChunk } = mockChunks(chunks, {
+          0: overHalfTheLimit,
+          1: overHalfTheLimit,
+          2: overHalfTheLimit,
+        });
+        const service = makeService({});
+
+        await expect(
+          searchPage({
+            service,
+            dataset: { ...baseS3Dataset, sizeBytes: null, chunkOffsets: null },
+            search: "escalation",
+          }),
+        ).rejects.toMatchObject({ code: "dataset_too_large_to_search" });
+        expect(readMeasuredChunk).toHaveBeenCalledTimes(2);
+        expect(readChunk).not.toHaveBeenCalled();
       });
     });
   });
@@ -511,7 +546,7 @@ describe("dataset search (s3_jsonl)", () => {
         // sizeBytes null, offsets lack byteSize, recorded total stuck at zero;
         // bound by bytes actually scanned.
         const wideRow = { text: `escalation ${"x".repeat(3 * 1024 * 1024)}` };
-        const { readChunk } = mockChunks({
+        const { readMeasuredChunk } = mockChunks({
           0: [wideRow],
           1: [wideRow],
           2: [wideRow],
@@ -538,7 +573,7 @@ describe("dataset search (s3_jsonl)", () => {
         // that coming, so the fourth is read before it is refused. Overshooting
         // by the one chunk that carried the total over is the cost of measuring;
         // reading all four and returning a page would be the bug.
-        expect(readChunk).toHaveBeenCalledTimes(4);
+        expect(readMeasuredChunk).toHaveBeenCalledTimes(4);
       });
     });
   });
@@ -568,7 +603,7 @@ describe("dataset search (s3_jsonl)", () => {
         // silently drop the chunks the bad entries describe and answer "no matches"
         // for rows paging still shows — paging already falls back to `chunkCount`
         // on one bad entry, and the search has to agree with it.
-        const { readChunk } = mockChunks();
+        const { readMeasuredChunk } = mockChunks();
         const service = makeService({});
 
         const result = await searchPage({
@@ -584,7 +619,7 @@ describe("dataset search (s3_jsonl)", () => {
           search: "escalation",
         });
 
-        expect(readChunk).toHaveBeenCalledTimes(3);
+        expect(readMeasuredChunk).toHaveBeenCalledTimes(3);
         expect(result.pagination.total).toBe(2);
       });
 
@@ -594,7 +629,7 @@ describe("dataset search (s3_jsonl)", () => {
         // too. Reading it as zero would scan nothing and answer "no matches" for
         // a dataset that has rows — indistinguishable from a right answer — so
         // this throws instead.
-        const { readChunk } = mockChunks();
+        const { readMeasuredChunk } = mockChunks();
         const service = makeService({});
 
         await expect(
@@ -608,7 +643,7 @@ describe("dataset search (s3_jsonl)", () => {
             search: "escalation",
           }),
         ).rejects.toBeInstanceOf(DatasetChunkCountMissingError);
-        expect(readChunk).not.toHaveBeenCalled();
+        expect(readMeasuredChunk).not.toHaveBeenCalled();
       });
     });
   });
@@ -820,6 +855,230 @@ describe("the editor's page read (datasetRecord.listPaginated)", () => {
       expect(page.count).toBe(2);
       expect(page.totalPages).toBe(2);
       expect(page.page).toBe(2);
+    });
+  });
+});
+
+describe("dataset sort", () => {
+  const sortedPage = ({
+    service,
+    dataset,
+    sort,
+    columnFilters,
+    page = 1,
+    limit = 50,
+  }: {
+    service: DatasetService;
+    dataset: Record<string, unknown>;
+    sort: { column: string; direction: "asc" | "desc" };
+    columnFilters?: { column: string; operator: "contains" | "is"; value: string }[];
+    page?: number;
+    limit?: number;
+  }) => {
+    activeDataset = datasetSchema.parse({
+      archivedAt: null,
+      mapping: null,
+      useS3: dataset.contentLayout === "s3_jsonl",
+      s3RecordCount: null,
+      stagingKey: null,
+      uploadFilename: null,
+      sizeBytes: null,
+      ...dataset,
+    });
+    return service.listRecords({
+      slugOrId: activeDataset.id,
+      projectId: "p1",
+      page,
+      limit,
+      sort,
+      ...(columnFilters ? { columnFilters } : {}),
+    });
+  };
+
+  describe("given a dataset whose rows are stored out of order", () => {
+    describe("when a page is read sorted by one column", () => {
+      /** @scenario Rows sort by one column across every page */
+      it("lists the rows that come first in that order, counting every row", async () => {
+        mockChunks();
+        const service = makeService({});
+
+        const first = await sortedPage({
+          service,
+          dataset: baseS3Dataset,
+          sort: { column: "text", direction: "asc" },
+          limit: 2,
+        });
+
+        expect(first.data.map((r) => r.entry.text)).toEqual([
+          "billing question",
+          "escalation follow-up",
+        ]);
+        expect(first.pagination.total).toBe(6);
+        expect(first.pagination.totalPages).toBe(3);
+      });
+    });
+  });
+
+  describe("given a column of numbers, words and an empty cell", () => {
+    const rows = [
+      { value: "10" },
+      { value: "" },
+      { value: "9" },
+      { value: "item 10" },
+      { value: "item 2" },
+    ];
+    const pgDataset = {
+      ...baseS3Dataset,
+      columnTypes: [{ name: "value", type: "string" }],
+      contentLayout: "postgres",
+      rowCount: null,
+      chunkCount: null,
+      chunkOffsets: null,
+    };
+    const recordRepository = () => {
+      const stored = rows.map((entry, i) => record(`rec_${i}`, entry));
+      return {
+        count: vi.fn().mockResolvedValue(stored.length),
+        findPage: vi.fn(({ limit, cursorId }: { limit: number; cursorId?: string }) => {
+          const start = cursorId ? stored.findIndex((r) => r.id === cursorId) + 1 : 0;
+          return Promise.resolve(stored.slice(start, start + limit));
+        }),
+      };
+    };
+
+    /** @scenario Numbers sort as numbers and empty cells go last */
+    it("compares numbers as numbers and keeps the empty cell last both ways", async () => {
+      const service = makeService({ recordRepository: recordRepository() });
+
+      const ascending = await sortedPage({
+        service,
+        dataset: pgDataset,
+        sort: { column: "value", direction: "asc" },
+      });
+      const descending = await sortedPage({
+        service,
+        dataset: pgDataset,
+        sort: { column: "value", direction: "desc" },
+      });
+
+      expect(ascending.data.map((r) => r.entry.value)).toEqual([
+        "9",
+        "10",
+        "item 2",
+        "item 10",
+        "",
+      ]);
+      expect(descending.data.map((r) => r.entry.value)).toEqual([
+        "10",
+        "9",
+        "item 10",
+        "item 2",
+        "",
+      ]);
+    });
+
+    /** @scenario A sort on a column the rows do not have keeps the stored order */
+    it("lists the rows as stored when no row has the column", async () => {
+      const service = makeService({ recordRepository: recordRepository() });
+
+      const page = await sortedPage({
+        service,
+        dataset: pgDataset,
+        sort: { column: "gone", direction: "desc" },
+      });
+
+      expect(page.data.map((r) => r.entry.value)).toEqual(rows.map((row) => row.value));
+    });
+
+    /** @scenario A sort combines with the column filters */
+    it("lists only the filtered rows, in the sorted order", async () => {
+      const service = makeService({ recordRepository: recordRepository() });
+
+      const page = await sortedPage({
+        service,
+        dataset: pgDataset,
+        sort: { column: "value", direction: "desc" },
+        columnFilters: [{ column: "value", operator: "contains", value: "item" }],
+      });
+
+      expect(page.data.map((r) => r.entry.value)).toEqual(["item 10", "item 2"]);
+      expect(page.pagination.total).toBe(2);
+    });
+  });
+
+  describe("given rows that tie on the sorted column", () => {
+    const tied = Array.from({ length: 7 }, (_, i) => ({ group: i % 2 === 0 ? "a" : "b", n: i }));
+    const pgDataset = {
+      ...baseS3Dataset,
+      columnTypes: [
+        { name: "group", type: "string" },
+        { name: "n", type: "number" },
+      ],
+      contentLayout: "postgres",
+      rowCount: null,
+      chunkCount: null,
+      chunkOffsets: null,
+    };
+
+    /** @scenario Rows that tie keep their stored order across pages */
+    it("pages through every row once, ties in stored order", async () => {
+      const stored = tied.map((entry, i) => record(`rec_${i}`, entry));
+      const service = makeService({
+        recordRepository: {
+          count: vi.fn().mockResolvedValue(stored.length),
+          findPage: vi.fn(({ limit, cursorId }: { limit: number; cursorId?: string }) => {
+            const start = cursorId ? stored.findIndex((r) => r.id === cursorId) + 1 : 0;
+            return Promise.resolve(stored.slice(start, start + limit));
+          }),
+        },
+      });
+
+      const pages = [];
+      for (const page of [1, 2, 3]) {
+        const read = await sortedPage({
+          service,
+          dataset: pgDataset,
+          sort: { column: "group", direction: "desc" },
+          page,
+          limit: 3,
+        });
+        pages.push(...read.data.map((r) => r.entry.n));
+      }
+
+      expect(pages).toEqual([1, 3, 5, 0, 2, 4, 6]);
+    });
+  });
+
+  describe("given a sort the read cannot take", () => {
+    /** @scenario A sort with no column or an unknown direction is refused */
+    it("refuses an empty column and a direction other than asc or desc", () => {
+      const base = { projectId: "p1", slugOrId: "d1" };
+
+      expect(
+        datasetPageInputSchema.validate({ ...base, sort: { column: "", direction: "asc" } }),
+      ).toBe(false);
+      expect(
+        datasetPageInputSchema.validate({ ...base, sort: { column: "a", direction: "up" } }),
+      ).toBe(false);
+      expect(
+        datasetPageInputSchema.validate({ ...base, sort: { column: "a", direction: "desc" } }),
+      ).toBe(true);
+    });
+  });
+
+  describe("given a dataset with more rows than one search will read", () => {
+    /** @scenario A dataset too large to search refuses a sort */
+    it("refuses the sorted read with dataset_too_large_to_search", async () => {
+      mockChunks();
+      const service = makeService({});
+
+      await expect(
+        sortedPage({
+          service,
+          dataset: { ...baseS3Dataset, rowCount: DATASET_SEARCH_MAX_ROWS + 1 },
+          sort: { column: "text", direction: "asc" },
+        }),
+      ).rejects.toMatchObject({ code: "dataset_too_large_to_search" });
     });
   });
 });

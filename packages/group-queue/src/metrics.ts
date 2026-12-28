@@ -1,5 +1,5 @@
 import { counter, gauge, histogram } from "@langwatch/observability/metrics";
-import { nowInstant } from "@langwatch/time";
+import { nowEpochMs } from "@langwatch/time";
 
 import { GroupQueueError, NonRetryableGroupQueueError } from "./errors.ts";
 
@@ -27,6 +27,17 @@ export const gqBlockedGroups = gauge({
   name: "gq_blocked_groups",
   description:
     "Number of groups currently in the blocked state (jobs exhausted retries, awaiting manual unblock), by the pipeline and job of each group's head job; every worker publishes the same shared counts, so take max by (queue_name) over the per-instance sum, not a bare sum",
+});
+
+/**
+ * Alert on `max by (queue_name) (gq_oldest_blocked_age_milliseconds)`: every worker publishes
+ * the same value, so max it, never sum it (specs/blocked-group-age.feature).
+ * Runbook: dev/docs/runbooks/group-queue-blocked-groups.md
+ */
+export const gqOldestBlockedAgeMilliseconds = gauge({
+  name: "gq_oldest_blocked_age_milliseconds",
+  description:
+    "How long the longest-blocked group has been blocked (milliseconds), by the pipeline and job of its head job; 0 under the queue alone when nothing is blocked. Every worker publishes the same value, so take max by (queue_name), never a sum. Runbook: dev/docs/runbooks/group-queue-blocked-groups.md",
 });
 
 export const gqParkedGroups = gauge({
@@ -75,6 +86,20 @@ export const gqJobsDedupedTotal = counter({
 export const gqJobsRetriedTotal = counter({
   name: "gq_jobs_retried_total",
   description: "Total number of intermediate retry attempts",
+});
+
+/** Re-stages of a planned wait (a GroupQueueError marked `waiting`), kept out of the retries. */
+export const gqJobsWaitedTotal = counter({
+  name: "gq_jobs_waited_total",
+  description:
+    "Total number of jobs re-staged after the delay their handler named while waiting on work still running elsewhere; a planned wait spends no attempt, so gq_jobs_retried_total leaves it out",
+});
+
+/** The waits of a job already waiting past the surfacing window: a wait that may never end. */
+export const gqJobsLongWaitsTotal = counter({
+  name: "gq_jobs_long_waits_total",
+  description:
+    "Total number of planned waits re-staged for a job that has been waiting longer than the surfacing window (6 h); a steady rate names a wait that is not ending",
 });
 
 export const gqJobsExhaustedTotal = counter({
@@ -244,15 +269,11 @@ export const gqGroupsPoisonParkedTotal = counter({
     "Groups parked into the blocked set by a poison guard (reason: claim_strikes | oversized_payload | failure_streak)",
 });
 
-/**
- * Retry re-encode failed, so the slot dropped to the fail-safe without
- * re-staging. Distinct from `gqJobsNonRetryableTotal` (genuine process()
- * errors), so oncall can tell "bad payload" from "encode blipped mid-retry".
- */
+/** Re-stages that kept the job's old body because the blob store refused the new one. */
 export const gqRetryEncodeFailuresTotal = counter({
   name: "gq_retry_encode_failures_total",
   description:
-    "Retry re-encode failed — dispatched job completed via fail-safe and the job was DISCARDED (replay does not recover subscriber jobs; see gq_jobs_dropped_total)",
+    "A job's new body could not be written when it was re-staged; it stays queued with the body it already had",
 });
 
 /**
@@ -279,7 +300,7 @@ export function recordDroppedJob(labels: {
   reason: string;
 }): void {
   gqJobsDroppedTotal.inc(labels);
-  gqJobsLastDroppedTimestampSeconds.set(nowInstant().epochMilliseconds / 1000, labels);
+  gqJobsLastDroppedTimestampSeconds.set(nowEpochMs() / 1000, labels);
 }
 
 /**

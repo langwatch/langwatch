@@ -5,9 +5,9 @@
  */
 import type { Row } from "@tanstack/react-table";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import React, { useCallback } from "react";
+import React, { useCallback, useEffect } from "react";
 
-import type { DatasetTableRowData } from "../../model/dataset-table-context.tsx";
+import { type DatasetTableRowData, useDatasetTable } from "../../model/dataset-table-context.tsx";
 import { TableCell } from "../elements/table-cell.tsx";
 
 // Fixed row height for compact mode
@@ -17,6 +17,8 @@ type VirtualizedTableBodyProps<TData extends DatasetTableRowData> = {
   rows: Row<TData>[];
   scrollContainer: HTMLElement | null;
   columnCount: number;
+  /** Which columns are drawn: the memo repaints when one replaces another in equal number. */
+  columnsKey?: string;
   selectedRows: Set<number>;
   activeDatasetId: string;
   isLoading: boolean;
@@ -27,6 +29,8 @@ type VirtualizedTableBodyProps<TData extends DatasetTableRowData> = {
    *  drawer). When set, each row gets a filler cell too, and the host must
    *  declare matching filler + spacer entries in its colgroup/thead. */
   trailingSpacerWidth?: number;
+  /** The row the side panel shows: marked, and kept in view when the panel moves to it. */
+  openRowIndex?: number | undefined;
 };
 
 /**
@@ -44,6 +48,7 @@ function VirtualizedTableBodyImpl<TData extends DatasetTableRowData>({
   disableVirtualization,
   displayRowCount,
   trailingSpacerWidth,
+  openRowIndex,
 }: VirtualizedTableBodyProps<TData>) {
   // Stable callbacks for virtualizer
   const getScrollElement = useCallback(() => scrollContainer, [scrollContainer]);
@@ -57,6 +62,12 @@ function VirtualizedTableBodyImpl<TData extends DatasetTableRowData>({
     overscan: 5, // Render 5 extra rows above/below viewport for smooth scrolling
     enabled: shouldVirtualize && !!scrollContainer,
   });
+  useScrollToSelectedRow({ rowVirtualizer, enabled: shouldVirtualize && !disableVirtualization });
+  useScrollToOpenRow({
+    rowVirtualizer,
+    openRowIndex,
+    enabled: shouldVirtualize && !disableVirtualization,
+  });
 
   // Render all rows without virtualization when:
   // - Test mode (disableVirtualization prop)
@@ -69,6 +80,7 @@ function VirtualizedTableBodyImpl<TData extends DatasetTableRowData>({
             key={row.id}
             data-index={row.index}
             data-selected={selectedRows.has(row.index) ? "true" : void 0}
+            {...openRowAttributes(row.index === openRowIndex, false)}
           >
             {row.getVisibleCells().map((cell) => (
               <TableCell
@@ -128,6 +140,7 @@ function VirtualizedTableBodyImpl<TData extends DatasetTableRowData>({
             data-index={virtualRow.index}
             style={{ height: `${COMPACT_ROW_HEIGHT}px` }}
             data-selected={selectedRows.has(row.index) ? "true" : void 0}
+            {...openRowAttributes(row.index === openRowIndex, true)}
           >
             {row.getVisibleCells().map((cell) => (
               <TableCell
@@ -163,10 +176,65 @@ function VirtualizedTableBodyImpl<TData extends DatasetTableRowData>({
   );
 }
 
+/** Scrolls vertically only; a row wider than the grid would slide the columns sideways. */
+const scrollOpenRowIntoView = (node: HTMLTableRowElement | null) => {
+  if (!node?.scrollIntoView) return;
+  const scroller = node.closest<HTMLElement>("div");
+  const left = scroller?.scrollLeft ?? 0;
+  node.scrollIntoView({ block: "nearest", inline: "nearest" });
+  if (scroller) scroller.scrollLeft = left;
+};
+
+/** The open row is marked as current and scrolled into view when the panel moves to it. */
+const openRowAttributes = (isOpen: boolean, isVirtual: boolean) => {
+  if (!isOpen) return {};
+  // A virtual row remounts on scrolling back into the window; useScrollToOpenRow moves it instead.
+  return isVirtual
+    ? { "aria-current": "true" as const }
+    : { "aria-current": "true" as const, ref: scrollOpenRowIntoView };
+};
+
+/** A virtualised open row outside the rendered window has no element to scroll to. */
+function useScrollToOpenRow({
+  rowVirtualizer,
+  openRowIndex,
+  enabled,
+}: {
+  rowVirtualizer: ReturnType<typeof useVirtualizer<HTMLElement, Element>>;
+  openRowIndex: number | undefined;
+  enabled: boolean;
+}) {
+  useEffect(() => {
+    if (!enabled || openRowIndex === undefined) return;
+    rowVirtualizer.scrollToIndex(openRowIndex, { align: "auto" });
+  }, [enabled, openRowIndex, rowVirtualizer]);
+}
+
 /**
- * Memoized table body that manages its own virtualizer state so the parent
- * table doesn't re-render on scroll. The cast keeps the generic row type,
- * which React.memo would otherwise erase.
+ * A selected row outside the rendered window has no cell to scroll into view,
+ * so the keyboard would move the selection out of sight; scroll the grid to it.
+ */
+function useScrollToSelectedRow({
+  rowVirtualizer,
+  enabled,
+}: {
+  rowVirtualizer: ReturnType<typeof useVirtualizer<HTMLElement, Element>>;
+  enabled: boolean;
+}) {
+  const { selectedCell } = useDatasetTable();
+  // Any move, a row or only a column, can land on a row scrolled out of the window.
+  useEffect(() => {
+    if (!enabled || !selectedCell) return;
+    const { row } = selectedCell;
+    const isRendered = rowVirtualizer.getVirtualItems().some((item) => item.index === row);
+    if (!isRendered) rowVirtualizer.scrollToIndex(row, { align: "auto" });
+  }, [enabled, selectedCell, rowVirtualizer]);
+}
+
+/**
+ * Memoized by hand: `useVirtualizer` is on the React Compiler's incompatible-
+ * library list, so it skips this component; without this every editor render
+ * repaints every row. The cast keeps the generic row type React.memo erases.
  */
 export const VirtualizedTableBody = React.memo(
   VirtualizedTableBodyImpl,

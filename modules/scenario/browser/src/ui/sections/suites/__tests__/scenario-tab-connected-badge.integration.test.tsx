@@ -78,6 +78,8 @@ vi.mock("../../../../behavior/scenario-api.ts", () => ({
     agents: { getAll: { useQuery: () => ({ data: [] }) } },
     export: { onScenarioRunExportProgress: { useSubscription: vi.fn() } },
     suites: {
+      cancelRun: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
+      getHeldBackRuns: { useQuery: () => ({ data: [] }) },
       getAll: { useQuery: () => ({ data: [], isLoading: false, error: null }) },
       getSummaries: { useQuery: () => ({ data: {}, isLoading: false }) },
       archive: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },

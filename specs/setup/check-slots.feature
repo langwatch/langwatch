@@ -56,6 +56,13 @@ Feature: Machine-wide slots for whole-repo checks
     Then it repeats its position and how long it has waited
     And it names the runs holding the slots and how long they have held them
 
+  @unit
+  Scenario: A waiting run says why it waits
+    Given a run is queued
+    When it announces the wait or repeats itself
+    Then the line gives the budget and what set it: memory, load or a boot
+    And it says whether an earlier run goes first or how many units are in use
+
   # Arrivals inside one 100 ms poll tick still race; anything later waits its turn.
   @unit
   Scenario: Waiters are served in arrival order
@@ -193,8 +200,9 @@ Feature: Machine-wide slots for whole-repo checks
   # pressure the check runs in its smallest shape, so the check pays for the
   # shortage in its own time instead of everything else paying in swap.
   # The level and its thresholds are ADR-090's (domain/pressure.go): either
-  # swap fill or compressor occupancy alone can raise it. A machine the queue
-  # cannot read is green, because a governor that cannot see must not throttle.
+  # swap fill or compressor occupancy alone can raise it. When the memory cannot
+  # be read the queue runs one check at a time: a machine that has run out of
+  # memory stops for everyone on it, while a slower queue only costs time.
 
   @unit
   Scenario: Memory pressure narrows the queue to one run
@@ -274,6 +282,27 @@ Feature: Machine-wide slots for whole-repo checks
     When units free up
     Then the typechecks let the test run go first
 
+  # A run held to a small budget of its own (CHECK_SLOTS=1, or a red hint) can
+  # only use the first units. The rest stay open to the runs behind it.
+  @unit
+  Scenario: A run with a smaller budget does not hold back the runs behind it
+    Given a run held to 2 units is first in the queue and those 2 units are in use
+    When a run with the full budget queues behind it and other units are free
+    Then the later run starts on the units the first run cannot use
+
+  @unit
+  Scenario: A run with a smaller budget is not starved by the runs behind it
+    Given a run held to 2 units is first in the queue
+    When one of the first 2 units comes free while larger runs are queued behind it
+    Then none of them takes it
+    And the run starts once both are free
+
+  @unit
+  Scenario: Runs sharing one short budget keep their order
+    Given memory pressure has cut the budget every queued run shares
+    When a run queues behind another
+    Then it waits for the earlier one, however few units it needs
+
   @unit
   Scenario: A run inside a slot takes no second slot
     Given a run started inside "haven machine slot run"
@@ -295,6 +324,18 @@ Feature: Machine-wide slots for whole-repo checks
     Given RUSH_GATE_HELD is set in the environment
     When tsc, vitest, oxlint or with-build-slot.sh starts a run
     Then it runs directly under haven's caps, asking neither rush nor haven
+
+  @unit
+  Scenario: A rush preload that gates nothing leaves the run to haven's slot
+    Given rush's Node preload is on NODE_OPTIONS but its names list is missing or does not name the program
+    When "haven machine slot run" starts the run
+    Then haven queues it in its own slot instead of handing it to rush
+
+  @unit
+  Scenario: A launcher never hands its run on twice
+    Given a launcher handed its run to rush or haven
+    When rush or haven starts the launcher again without holding a slot for it
+    Then the launcher runs the tool directly and never hands the run on again
 
   @unit
   Scenario: Without rush, haven queues as before
@@ -323,12 +364,36 @@ Feature: Machine-wide slots for whole-repo checks
     When "haven machine slot explain" runs
     Then each holder is listed with its class, units, worktree and pid
 
+  # A launcher stamps CHECK_PRESSURE once, and a run can queue for many minutes.
   @unit
-  Scenario: A forced pressure level overrides the measurement
+  Scenario: CHECK_PRESSURE is a hint for the start of a run
     Given CHECK_PRESSURE is set to green, amber or red
-    When the level is resolved
-    Then the forced level is used instead of measuring the machine
-    And a misspelled level falls back to the measurement, like a CHECK_SLOTS typo
+    When the level is resolved as the run starts
+    Then the hinted level is used
+    And a misspelled level is ignored, like a CHECK_SLOTS typo
+    When the run is still queued and haven has read the memory itself
+    Then haven's own reading is used instead of the hint
+    But the hint keeps counting for as long as haven cannot read the memory
+
+  @unit
+  Scenario: A queued run re-reads the machine while it waits
+    Given a run started with CHECK_PRESSURE=red while another run held the first units
+    When haven's own reading says there is memory to spare
+    Then the run is admitted against the full budget without waiting for those units
+
+  @unit
+  Scenario: Memory that cannot be read holds the queue to one check
+    Given neither the daemon nor the run itself can read the machine's memory
+    When the budget is resolved
+    Then it is 2 units, one check
+    And the waiting line says the memory could not be read
+
+  @unit
+  Scenario: A memory shortage counts every unit that is held
+    Given 4 units are held and the budget has fallen to 2
+    When another run tries for units
+    Then it waits, even when the first 2 units are free
+    And it starts once the budget covers what is held and what it needs
 
   @unit
   Scenario: A slot reads the published memory pressure instead of measuring it
@@ -560,6 +625,32 @@ Feature: Machine-wide slots for whole-repo checks
     Given the 1-minute load is at most 0.35 of the cores and a quarter of RAM is available
     When a typecheck is admitted
     Then the budget is every core and the run takes twice its usual units, up to the idle cores
+
+  @unit
+  Scenario: A Linux machine never grows the budget
+    Given a Linux machine with a low load and free memory
+    When a check is admitted
+    Then the budget is the one for a green machine, not every core
+
+  @unit
+  Scenario: A busy processor starts fewer runs
+    Given a machine with 12 cores and memory to spare
+    When the 1-minute load goes from 12 to 24
+    Then the budget falls from 10 units to 8
+    And at or below a load of 12 it is untouched
+
+  @unit
+  Scenario: Load from other programs never stops the queue
+    Given other programs hold the load at ten times the cores
+    When checks queue
+    Then the budget stays at two thirds of the cores and never below one check
+    And a memory shortage still cuts it further
+
+  @unit
+  Scenario: A wait for a boot holds checks back for ten minutes at most
+    Given a haven wait has been blocked on the same boot for ten minutes
+    When a check's budget is resolved
+    Then that wait no longer cuts it
 
   @unit
   Scenario: The capacity tier does not flap

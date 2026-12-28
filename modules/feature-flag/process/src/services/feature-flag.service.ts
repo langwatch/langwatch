@@ -3,8 +3,6 @@ import {
   deriveRuleOutcome,
   ruleContextForTarget,
   resolveExperimentDecision,
-  resolveEffectiveForListing,
-  readNeedsOrganizationAge,
   type ExperimentCatalogueEntry,
   type ExperimentEvaluationTarget,
   type ExperimentTenantPolicy,
@@ -20,29 +18,38 @@ import {
   type FrontendFeatureFlagMap,
   type OperatorFeatureFlagCatalogue,
   type RuleEvaluationContext,
+  type FeatureFlagState,
   type FeatureFlagTarget,
   FeatureFlagExperimentUnavailableError,
   UnknownFeatureFlagExperimentError,
 } from "@langwatch/feature-flag-contract";
-import { toDate } from "@langwatch/time";
 
 import type {
   ExperimentSubject,
   FeatureFlagExperimentRepository,
 } from "../repositories/feature-flag-experiment-setting.repository.ts";
 import type { FeatureFlagRepository } from "../repositories/feature-flag.repository.ts";
-import { isExperimentFlag, tenantPolicyOf } from "../rules/feature-flag-registry.rules.ts";
-import type { FeatureFlagRowStore } from "./cached-feature-flag-row.service.ts";
+import { operatorCatalogueOf } from "../rules/feature-flag-catalogue.rules.ts";
+import { deploymentDefaultOf } from "../rules/feature-flag-config.rules.ts";
+import {
+  isExperimentFlag,
+  isRegisteredFlag,
+  tenantPolicyOf,
+} from "../rules/feature-flag-registry.rules.ts";
+import { UNREADABLE_ROW, type FeatureFlagRowStore } from "./cached-feature-flag-row.service.ts";
+import { OrganizationAgeContextService } from "./organization-age-context.service.ts";
 import type { OrganizationCreatedAtCacheService } from "./organization-created-at-cache.service.ts";
+import { RenamedFeatureFlagRowService } from "./renamed-feature-flag-row.service.ts";
 
 /** Resolution, experiments and the operator store, over this feature's own repositories. */
 export class FeatureFlagService {
   private readonly rows: FeatureFlagRowStore;
   private readonly repository: FeatureFlagRepository;
+  private readonly renamed: RenamedFeatureFlagRowService;
   private readonly experiments: FeatureFlagExperimentRepository;
   private readonly config: FeatureFlagConfig;
   private readonly registry: FeatureFlagRegistry;
-  private readonly organizationAges: OrganizationCreatedAtCacheService;
+  private readonly ageContext: OrganizationAgeContextService;
 
   private constructor({
     rows,
@@ -61,10 +68,11 @@ export class FeatureFlagService {
   }) {
     this.rows = rows;
     this.repository = repository;
+    this.renamed = RenamedFeatureFlagRowService.create({ rows, repository, registry });
     this.experiments = experiments;
     this.config = config;
     this.registry = registry;
-    this.organizationAges = organizationAges;
+    this.ageContext = OrganizationAgeContextService.create({ ages: organizationAges });
   }
 
   static create(options: {
@@ -86,23 +94,43 @@ export class FeatureFlagService {
   }
 
   async isEnabled(flagKey: FeatureFlagKey, target: FeatureFlagTarget): Promise<boolean> {
+    const resolved = await this.resolve(flagKey, target);
+    if (resolved !== UNREADABLE_ROW) return resolved;
     const definition = this.registry.getDefinition(flagKey);
+    if (definition.whenUnreadable === "off") return false;
+    return deploymentDefaultOf({ definition, isSaas: this.config.isSaas });
+  }
 
+  async resolveEnabledState(
+    flagKey: FeatureFlagKey,
+    target: FeatureFlagTarget,
+  ): Promise<FeatureFlagState> {
+    const resolved = await this.resolve(flagKey, target, { isAgeRequired: true });
+    if (resolved === UNREADABLE_ROW) return "unreadable";
+    return resolved ? "on" : "off";
+  }
+
+  /**
+   * Override, then force-enable, then the stored row, then the default; a failed read says so.
+   * `isAgeRequired`: a creation date an age rule needs and cannot read is a failed read too.
+   */
+  private async resolve(
+    flagKey: FeatureFlagKey,
+    target: FeatureFlagTarget,
+    { isAgeRequired = false }: { isAgeRequired?: boolean } = {},
+  ): Promise<boolean | typeof UNREADABLE_ROW> {
+    const definition = this.registry.getDefinition(flagKey);
     const override = this.config.overrides.get(flagKey);
-    if (override !== undefined) {
-      return override;
-    }
-
-    if (this.config.forceEnabled.has(flagKey)) {
-      return true;
-    }
-
-    const stored = await this.resolveStoredValue(flagKey, ruleContextForTarget(target));
-    if (stored !== null) {
-      return stored;
-    }
-
-    return definition.defaultValue;
+    if (override !== undefined) return override;
+    if (this.config.forceEnabled.has(flagKey)) return true;
+    const stored = await this.resolveStoredValue({
+      flagKey,
+      context: ruleContextForTarget(target),
+      isAgeRequired,
+      isKeptRowAccepted: definition.whenUnreadable !== "off",
+    });
+    if (stored === UNREADABLE_ROW || typeof stored === "boolean") return stored;
+    return deploymentDefaultOf({ definition, isSaas: this.config.isSaas });
   }
 
   async resolveFrontendFlags(
@@ -359,108 +387,61 @@ export class FeatureFlagService {
     };
   }
 
-  private async resolveStoredValue(
-    flagKey: string,
-    context: RuleEvaluationContext = {},
-  ): Promise<boolean | null> {
-    const row = await this.rows.findRow(flagKey);
-    if (row === null) {
-      return null;
+  private async resolveStoredValue({
+    flagKey,
+    context,
+    isAgeRequired,
+    isKeptRowAccepted,
+  }: {
+    flagKey: string;
+    context: RuleEvaluationContext;
+    isAgeRequired: boolean;
+    isKeptRowAccepted: boolean;
+  }): Promise<boolean | null | typeof UNREADABLE_ROW> {
+    const row = await this.renamed.findRow({ key: flagKey, isKeptRowAccepted });
+    if (row === null || row === UNREADABLE_ROW) {
+      return row;
     }
 
-    const ruleHit = deriveRuleOutcome(
-      row.rules,
-      await this.withOrganizationAge(row.rules, context, flagKey),
-      flagKey,
-    );
+    const { rules, enabled } = row;
+    const aged = await this.ageContext.contextFor({ rules, context, flagKey });
+    if (aged.isAgeUnread && isAgeRequired) return UNREADABLE_ROW;
 
-    return ruleHit ?? row.enabled;
+    return deriveRuleOutcome(rules, aged.context, flagKey) ?? enabled;
   }
 
   /**
-   * Fills in `organizationCreatedAt` for a read whose flag carries a "new organizations" rule,
-   * so no caller has to know the rule exists.
+   * Every registered, stored or configured key that resolves on for the organization, sorted.
+   * A stored key the registry no longer knows is left out: nothing in the product reads it.
    */
-  private async withOrganizationAge(
-    rules: FeatureFlagRules,
-    context: RuleEvaluationContext,
-    flagKey: string,
-  ): Promise<RuleEvaluationContext> {
-    if (context.organizationCreatedAt !== undefined) {
-      return context;
-    }
-
-    if (!context.organizationId) {
-      return context;
-    }
-
-    if (!readNeedsOrganizationAge({ rules, ctx: context, flagKey })) {
-      return context;
-    }
-
-    return {
-      ...context,
-      organizationCreatedAt: await this.organizationAges.findCreatedAt(context.organizationId),
-    };
+  async findEnabledFlagsForOrganization(
+    input: Readonly<{ organizationId: string }>,
+  ): Promise<string[]> {
+    const stored = await this.repository.findAll();
+    const candidates = new Set<string>([
+      ...this.registry.definitions.map(({ key }) => key),
+      ...stored.map(({ key }) => key),
+      ...this.config.overrides.keys(),
+      ...this.config.forceEnabled,
+    ]);
+    const target = { kind: "organization" as const, organizationId: input.organizationId };
+    const resolved = await Promise.all(
+      [...candidates]
+        .filter((flagKey) => isRegisteredFlag({ registry: this.registry, flagKey }))
+        .map(async (key) => ({
+          key,
+          enabled: await this.isEnabled(key as FeatureFlagKey, target),
+        })),
+    );
+    return resolved
+      .filter(({ enabled }) => enabled)
+      .map(({ key }) => key)
+      .toSorted();
   }
 
   async listOperatorCatalogue(): Promise<OperatorFeatureFlagCatalogue> {
     const stored = await this.repository.findAll();
-    const registeredKeys = new Set(this.registry.definitions.map(({ key }) => key));
-    const flags = this.registry.definitions.map((definition) => {
-      const row = stored.find(({ key }) => key === definition.key);
-      const envOverride = this.config.overrides.get(definition.key) ?? null;
-
-      return {
-        key: definition.key,
-        scope: definition.scope,
-        defaultValue: definition.defaultValue,
-        description: definition.description,
-        family: definition.family ?? null,
-        storedValue: row?.enabled ?? null,
-        rules: row?.rules ?? [],
-        envOverride,
-        effective: resolveEffectiveForListing({
-          envOverride,
-          rules: row?.rules ?? [],
-          rowEnabled: row?.enabled ?? null,
-          registryDefault: definition.defaultValue,
-        }),
-        lastEditedBy: row?.lastEditedBy ?? null,
-        updatedAt: row?.updatedAt ? toDate(row.updatedAt) : null,
-      };
-    });
-    const orphaned = stored
-      .filter(({ key }) => !registeredKeys.has(key))
-      .map((row) => ({
-        key: row.key,
-        scope: "SYSTEM" as const,
-        defaultValue: false,
-        description: "Orphaned postgres flag row (no longer registered).",
-        family: null,
-        storedValue: row.enabled,
-        rules: row.rules,
-        envOverride: null,
-        effective: resolveEffectiveForListing({
-          envOverride: null,
-          rules: row.rules,
-          rowEnabled: row.enabled,
-          registryDefault: false,
-        }),
-        lastEditedBy: row.lastEditedBy,
-        updatedAt: toDate(row.updatedAt),
-      }));
-
-    return {
-      flags: [...flags, ...orphaned],
-      families: this.registry.families.map((family) => ({
-        family: family.family,
-        keyPrefix: family.keyPrefix,
-        scope: family.scope,
-        defaultValue: family.defaultValue,
-        description: family.description,
-      })),
-    };
+    return operatorCatalogueOf({ registry: this.registry, stored, config: this.config });
   }
 
   async setEnabled({
@@ -470,6 +451,7 @@ export class FeatureFlagService {
   }: FeatureFlagWrite & { enabled: boolean }): Promise<void> {
     this.registry.getDefinition(key);
 
+    await this.renamed.adopt({ key, lastEditedBy });
     await this.repository.upsertEnabled({ key, enabled, lastEditedBy });
     await this.rows.invalidate(key);
   }
@@ -481,17 +463,17 @@ export class FeatureFlagService {
   }: FeatureFlagWrite & { rules: FeatureFlagRules }): Promise<void> {
     const definition = this.registry.getDefinition(key);
 
+    await this.renamed.adopt({ key, lastEditedBy });
     await this.repository.upsertRules({
       key,
       rules,
-      seedEnabled: definition.defaultValue ?? false,
+      seedEnabled: deploymentDefaultOf({ definition, isSaas: this.config.isSaas }),
       lastEditedBy,
     });
     await this.rows.invalidate(key);
   }
 
   async clearStoredFlag({ key }: FeatureFlagWrite): Promise<void> {
-    await this.repository.deleteByKey(key);
-    await this.rows.invalidate(key);
+    await this.renamed.clear(key);
   }
 }

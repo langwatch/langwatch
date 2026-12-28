@@ -57,16 +57,48 @@ describe.skipIf(!redisUrl)("the monitor error-rate counts over Redis", () => {
       }
       const counts = await workerA.record({ ...KEY, outcome: "processed", now: NOW + 120_000 });
 
-      expect(counts).toEqual({ runs: 51, errors: 45 });
+      expect(counts).toEqual({ runs: 51, errors: 45, setupErrors: 0 });
       expect(await workerB.findTopErrors({ ...KEY, now: NOW + 120_000 })).toEqual([
-        "Evaluator timed out",
-        "Rate limited",
+        { message: "Evaluator timed out", cause: null },
+        { message: "Rate limited", cause: null },
       ]);
       expect(await workerA.claimReport(KEY)).toBe(true);
       expect(await workerB.claimReport(KEY)).toBe(false);
 
       await workerB.releaseReport(KEY);
       expect(await workerB.claimReport(KEY)).toBe(true);
+    });
+  });
+
+  describe("when the errors were counted with their causes", () => {
+    /** @scenario "The most common error is reported with its cause" */
+    it("reads each message with its newest cause, and none for one counted without", async () => {
+      const repository = RedisMonitorErrorRateRepository.create({ redis });
+      const key = { ...KEY, monitorId: "monitor-causes" };
+      const refused = { ...key, outcome: "error" as const, errorMessage: "Key refused" };
+      const later = NOW + 10 * 60_000;
+      await repository.record({ ...refused, now: NOW });
+      await repository.record({
+        ...refused,
+        errorCause: "evaluator_credential_invalid",
+        now: later,
+      });
+      await repository.record({
+        ...key,
+        outcome: "error",
+        errorMessage: "Counted by an older release",
+        now: later,
+      });
+
+      expect(await repository.findTopErrors({ ...key, now: later })).toEqual([
+        { message: "Key refused", cause: "evaluator_credential_invalid" },
+        { message: "Counted by an older release", cause: null },
+      ]);
+      const keys = await redis.keys(
+        `evaluation:monitor_error_rate:{${key.projectId}:${key.monitorId}:*`,
+      );
+      for (const name of keys) expect(await redis.ttl(name)).toBeGreaterThan(0);
+      await redis.del(...keys);
     });
   });
 
@@ -80,10 +112,32 @@ describe.skipIf(!redisUrl)("the monitor error-rate counts over Redis", () => {
           ...KEY,
           outcome: "error",
           errorMessage: "Bad gateway",
+          isSetupError: true,
           now: later,
         }),
-      ).toEqual({ runs: 1, errors: 1 });
-      expect(await repository.findTopErrors({ ...KEY, now: later })).toEqual(["Bad gateway"]);
+      ).toEqual({ runs: 1, errors: 1, setupErrors: 1 });
+      expect(await repository.findTopErrors({ ...KEY, now: later })).toEqual([
+        { message: "Bad gateway", cause: null },
+      ]);
+    });
+  });
+
+  describe("when a judge reads the hour's runs of a revision two workers recorded", () => {
+    /** @scenario The match rate a judge reads is the hour's settled runs, read without counting one */
+    it("reads the window's total from either worker and records nothing", async () => {
+      const workerA = RedisMonitorErrorRateRepository.create({ redis });
+      const workerB = RedisMonitorErrorRateRepository.create({ redis });
+      const key = { ...KEY, monitorId: "monitor-rate" };
+      await workerA.record({ ...key, outcome: "processed", now: NOW });
+      await workerB.record({ ...key, outcome: "error", now: NOW + 60_000 });
+      await workerB.record({ ...key, outcome: "processed", now: NOW + 120_000 });
+
+      expect(await workerA.countRuns({ ...key, now: NOW + 120_000 })).toBe(3);
+      expect(await workerB.countRuns({ ...key, now: NOW + 120_000 })).toBe(3);
+      expect(await workerA.countRuns({ ...key, now: NOW + 2 * 60 * 60 * 1000 })).toBe(0);
+
+      const base = `evaluation:monitor_error_rate:{${key.projectId}:${key.monitorId}:${key.monitorRevision}}`;
+      await redis.del(`${base}:counts`);
     });
   });
 
@@ -99,6 +153,74 @@ describe.skipIf(!redisUrl)("the monitor error-rate counts over Redis", () => {
       const base = `evaluation:monitor_error_rate:{${key.projectId}:${key.monitorId}:${key.monitorRevision}}`;
       expect(await redis.hlen(`${base}:counts`)).toBeLessThanOrEqual(2 * 12);
       await redis.del(`${base}:counts`);
+    });
+  });
+
+  describe("when two workers send the same stable block", () => {
+    /** @scenario Trace system instructions that change on every trace get no cache marker */
+    it("reads a block one worker recorded from the other, and keeps the digest for an hour", async () => {
+      const workerA = RedisMonitorErrorRateRepository.create({ redis });
+      const workerB = RedisMonitorErrorRateRepository.create({ redis });
+      const block = { projectId: KEY.projectId, monitorId: "monitor-stable", digest: "d1" };
+
+      const before = await workerB.hasStableBlock({ ...block, withinMs: 60 * 60 * 1000, now: NOW });
+      await workerA.recordStableBlock({ ...block, now: NOW });
+      const after = await workerB.hasStableBlock({
+        ...block,
+        withinMs: 60 * 60 * 1000,
+        now: NOW + 60_000,
+      });
+      const other = await workerB.hasStableBlock({
+        ...block,
+        digest: "d2",
+        withinMs: 60 * 60 * 1000,
+        now: NOW,
+      });
+
+      expect({ before, after, other }).toEqual({ before: false, after: true, other: false });
+      const key = `evaluation:monitor_error_rate:{${block.projectId}:${block.monitorId}}:stable:d1`;
+      const ttl = await redis.pttl(key);
+      expect(ttl).toBeGreaterThan(59 * 60 * 1000);
+      expect(ttl).toBeLessThanOrEqual(60 * 60 * 1000);
+      await redis.del(key);
+    });
+
+    /** @scenario Trace system instructions that change on every trace get no cache marker */
+    it("does not count a block whose send time is an hour old, even when a late write kept the key", async () => {
+      const repository = RedisMonitorErrorRateRepository.create({ redis });
+      const block = { projectId: KEY.projectId, monitorId: "monitor-stable-late", digest: "d1" };
+
+      await repository.recordStableBlock({ ...block, now: NOW });
+      const late = await repository.hasStableBlock({
+        ...block,
+        withinMs: 60 * 60 * 1000,
+        now: NOW + 61 * 60 * 1000,
+      });
+
+      expect(late).toBe(false);
+      await redis.del(
+        `evaluation:monitor_error_rate:{${block.projectId}:${block.monitorId}}:stable:d1`,
+      );
+    });
+
+    /** @scenario Trace system instructions that change on every trace get no cache marker */
+    it("keeps the newer send time when an older write lands after it", async () => {
+      const workerA = RedisMonitorErrorRateRepository.create({ redis });
+      const workerB = RedisMonitorErrorRateRepository.create({ redis });
+      const block = { projectId: KEY.projectId, monitorId: "monitor-stable-race", digest: "d1" };
+
+      await workerB.recordStableBlock({ ...block, now: NOW + 65 * 60 * 1000 });
+      await workerA.recordStableBlock({ ...block, now: NOW });
+      const sent = await workerB.hasStableBlock({
+        ...block,
+        withinMs: 60 * 60 * 1000,
+        now: NOW + 67 * 60 * 1000,
+      });
+
+      expect(sent).toBe(true);
+      await redis.del(
+        `evaluation:monitor_error_rate:{${block.projectId}:${block.monitorId}}:stable:d1`,
+      );
     });
   });
 });

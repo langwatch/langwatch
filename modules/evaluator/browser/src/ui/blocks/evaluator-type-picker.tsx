@@ -30,7 +30,6 @@ const evaluatorCategoryMap: Record<EvaluatorTypes, EvaluatorPickerCategory> = {
   "ragas/response_context_precision": "rag",
   "ragas/context_f1": "rag",
   "langevals/sentiment": "quality",
-  "lingua/language_detection": "quality",
   "ragas/summarization_score": "quality",
   "langevals/valid_format": "quality",
   "langevals/query_resolution": "quality",
@@ -55,7 +54,13 @@ const evaluatorCategoryMap: Record<EvaluatorTypes, EvaluatorPickerCategory> = {
 
 export type EvaluatorAvailability = {
   missingEnvVars?: readonly string[];
-  unavailable?: { reason: string; howToEnable: string };
+  /** `upgrade`: a paid plan enables it, so the card links to the plans page; `link`: elsewhere. */
+  unavailable?: {
+    reason: string;
+    howToEnable: string;
+    upgrade?: boolean | undefined;
+    link?: { label: string; href: string } | undefined;
+  };
 };
 
 export type EvaluatorTypePickerProps = {
@@ -63,6 +68,7 @@ export type EvaluatorTypePickerProps = {
   availability?: Readonly<Partial<Record<string, EvaluatorAvailability>>>;
   onSelect: (evaluatorType: EvaluatorTypes) => void;
   onConfigureAzureSafety?: () => void;
+  onUpgradePlan?: () => void;
   evaluators?: Readonly<Partial<Record<EvaluatorTypes, EvaluatorDefinition>>>;
 };
 
@@ -71,6 +77,7 @@ export function EvaluatorTypePicker({
   availability,
   onSelect,
   onConfigureAzureSafety,
+  onUpgradePlan,
   evaluators = AVAILABLE_EVALUATORS,
 }: EvaluatorTypePickerProps) {
   const evaluatorTypes = (Object.keys(evaluatorCategoryMap) as EvaluatorTypes[]).filter(
@@ -101,14 +108,15 @@ export function EvaluatorTypePicker({
               description={evaluator.description}
               disabled={isDisabled}
               disabledTooltip={disabledTooltipFor({ unavailable, isDisabled })}
-              disabledCta={
-                isDisabled && !unavailable && onConfigureAzureSafety
-                  ? {
-                      label: "Configure Azure Safety",
-                      onClick: onConfigureAzureSafety,
-                    }
-                  : undefined
+              disabledNote={
+                unavailable ? `${unavailable.reason} ${unavailable.howToEnable}` : undefined
               }
+              disabledCta={disabledCtaFor({
+                isDisabled,
+                unavailable,
+                onConfigureAzureSafety,
+                onUpgradePlan,
+              })}
               onClick={() => onSelect(evaluatorType)}
             />
           );
@@ -130,12 +138,35 @@ function disabledTooltipFor({
   return undefined;
 }
 
+type DisabledCta = { label: string } & ({ onClick: () => void } | { href: string });
+
+/** The link a disabled card offers: where to enable it, the plans, or Azure Safety's setup. */
+function disabledCtaFor({
+  isDisabled,
+  unavailable,
+  onConfigureAzureSafety,
+  onUpgradePlan,
+}: {
+  isDisabled: boolean;
+  unavailable: EvaluatorAvailability["unavailable"];
+  onConfigureAzureSafety: (() => void) | undefined;
+  onUpgradePlan: (() => void) | undefined;
+}): DisabledCta | undefined {
+  if (unavailable?.link) return unavailable.link;
+  if (unavailable?.upgrade && onUpgradePlan) return { label: "See plans", onClick: onUpgradePlan };
+  if (isDisabled && !unavailable && onConfigureAzureSafety) {
+    return { label: "Configure Azure Safety", onClick: onConfigureAzureSafety };
+  }
+  return undefined;
+}
+
 function EvaluatorTypeCard({
   evaluatorType,
   name,
   description,
   disabled,
   disabledTooltip,
+  disabledNote,
   disabledCta,
   onClick,
 }: {
@@ -144,7 +175,9 @@ function EvaluatorTypeCard({
   description: string;
   disabled: boolean;
   disabledTooltip?: string;
-  disabledCta?: { label: string; onClick: () => void };
+  /** Why the card is disabled, shown on it rather than only on hover. */
+  disabledNote?: string | undefined;
+  disabledCta?: DisabledCta | undefined;
   onClick: () => void;
 }) {
   const testId = `evaluator-type-${evaluatorType.replace("/", "-")}`;
@@ -175,28 +208,53 @@ function EvaluatorTypeCard({
         <Text fontSize="xs" color={disabled ? "fg.subtle" : "fg.muted"} lineClamp={2}>
           {description}
         </Text>
-        {disabledCta && (
-          <Button
-            variant="plain"
-            size="xs"
-            height="auto"
-            padding={0}
-            color="orange.fg"
-            fontSize="xs"
-            fontWeight="500"
-            onClick={(event) => {
-              event.stopPropagation();
-              disabledCta.onClick();
-            }}
-            data-testid={`${testId}-cta`}
-          >
-            <HStack gap={1}>
-              <Text>{disabledCta.label}</Text>
-              <LuExternalLink size={12} />
-            </HStack>
-          </Button>
+        {disabledNote && (
+          <Text fontSize="xs" color="fg.muted" data-testid={`${testId}-unavailable`}>
+            {disabledNote}
+          </Text>
         )}
+        {disabledCta && <DisabledCtaButton cta={disabledCta} testId={`${testId}-cta`} />}
       </VStack>
     </Box>
+  );
+}
+
+const DISABLED_CTA_STYLE = {
+  variant: "plain",
+  size: "xs",
+  height: "auto",
+  padding: 0,
+  color: "orange.fg",
+  fontSize: "xs",
+  fontWeight: "500",
+} as const;
+
+function DisabledCtaButton({ cta, testId }: { cta: DisabledCta; testId: string }) {
+  const label = (
+    <HStack gap={1}>
+      <Text>{cta.label}</Text>
+      <LuExternalLink size={12} />
+    </HStack>
+  );
+  if ("href" in cta) {
+    return (
+      <Button {...DISABLED_CTA_STYLE} asChild data-testid={testId}>
+        <a href={cta.href} target="_blank" rel="noopener noreferrer">
+          {label}
+        </a>
+      </Button>
+    );
+  }
+  return (
+    <Button
+      {...DISABLED_CTA_STYLE}
+      onClick={(event) => {
+        event.stopPropagation();
+        cta.onClick();
+      }}
+      data-testid={testId}
+    >
+      {label}
+    </Button>
   );
 }

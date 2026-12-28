@@ -361,10 +361,7 @@ export class HttpCopilotStudioDataverseChannel
       if (error instanceof ProviderSignInError && [400, 401, 403].includes(error.status ?? 0)) {
         failure = { error: error.message, errorCode: PULL_REFUSED_ERROR_CODE };
       }
-      logger.error(
-        { error: error instanceof Error ? error.message : String(error) },
-        "copilot studio dataverse pull failed",
-      );
+      logger.error({ error }, "copilot studio dataverse pull failed");
     }
 
     const next: StoredCursor = {
@@ -457,7 +454,7 @@ export class HttpCopilotStudioDataverseChannel
       };
     } catch (error) {
       logger.warn(
-        { error: error instanceof Error ? error.message : String(error) },
+        { error },
         "copilot studio dataverse: could not read the Azure bill; holding the window and delivering the conversations",
       );
       return held();
@@ -587,7 +584,7 @@ export class HttpCopilotStudioDataverseChannel
       };
     } catch (error) {
       logger.warn(
-        { error: error instanceof Error ? error.message : String(error) },
+        { error },
         "copilot studio dataverse: could not read the tenant's seat licences; holding the day and delivering the conversations",
       );
       return held();
@@ -675,7 +672,7 @@ export class HttpCopilotStudioDataverseChannel
       };
     } catch (error) {
       logger.warn(
-        { error: error instanceof Error ? error.message : String(error) },
+        { error },
         "copilot studio dataverse: could not read the tenant's directory; holding the day and delivering the conversations",
       );
       return held();

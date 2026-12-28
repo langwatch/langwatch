@@ -39,6 +39,10 @@ export function EvaluatorTypeSelectorContent({
         }
         openDrawer("evaluatorEditor", { evaluatorType, category });
       }}
+      onUpgradePlan={() => {
+        onClose?.();
+        void router.push({ pathname: "/settings/plans" });
+      }}
       onConfigureAzureSafety={() => {
         onClose?.();
         void router.push({

@@ -30,6 +30,7 @@ export const datasetRecordTrpcTransport: TrpcRouterDeclaration<
     app.upsertRecord({
       recordId: input.recordId,
       updatedRecord: input.updatedRecord,
+      ...(input.columns ? { columns: input.columns } : {}),
       slugOrId: input.datasetId,
       projectId: input.projectId,
       editedBy: datasetAuthorOf({ actor }),
@@ -64,6 +65,8 @@ export const datasetRecordTrpcTransport: TrpcRouterDeclaration<
       page: input.page,
       limit: input.limit,
       search: input.search,
+      columnFilters: input.columnFilters,
+      sort: input.sort,
     }),
   )
 

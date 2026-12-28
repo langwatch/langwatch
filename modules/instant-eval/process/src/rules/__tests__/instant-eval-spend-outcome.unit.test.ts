@@ -7,6 +7,7 @@ import { Temporal } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
 import {
+  instantEvalBesideSpendId,
   instantEvalPricedSpend,
   instantEvalSpendMetadata,
   instantEvalSpendRequestId,
@@ -37,6 +38,18 @@ describe("instantEvalSpendRequestId for a late page", () => {
     expect(instantEvalSpendRequestId({ runId: "r", latePage: 3 })).not.toBe(
       instantEvalSpendRequestId({ runId: "r", latePage: 4 }),
     );
+  });
+});
+
+describe("instantEvalSpendRequestId for spend beside a run or a query", () => {
+  /** @scenario "A charge beside a run is tried again before it is given up as lost" */
+  it("names the run and the spend's own id, the same every time it is asked", () => {
+    const besideId = instantEvalBesideSpendId();
+    const run = instantEvalSpendRequestId({ runId: "r" });
+
+    expect(instantEvalSpendRequestId({ runId: "r", besideId })).toBe(`${run}_beside_${besideId}`);
+    expect(instantEvalSpendRequestId({ besideId })).toBe(besideId);
+    expect(instantEvalBesideSpendId()).not.toBe(besideId);
   });
 });
 
@@ -116,5 +129,12 @@ describe("instantEvalPricedSpend", () => {
       inputTokens: 12_000,
       occurredAt: Date.parse("2026-09-22T10:00:00.000Z"),
     });
+  });
+
+  /** @scenario "An unrouted spend row names the product, never a backend" */
+  it("names the product customers read in billing, never an internal backend id", () => {
+    const { model } = instantEvalPricedSpend({ record: record(), attribution, requestId: "req-1" });
+
+    expect(model).toBe("langwatch/instant-preview");
   });
 });

@@ -11,8 +11,9 @@ import type { BatchEvaluationRepository } from "../batch-evaluation.repository.t
 
 const prismaJsonInputSchema = z.custom<Prisma.InputJsonValue>((value) => value !== null);
 
+/** The row's data as stored JSON: a field left undefined is absent, as JSON writes it. */
 function jsonInput(value: Record<string, unknown>): Prisma.InputJsonValue {
-  return prismaJsonInputSchema.parse(z.json().parse(value));
+  return prismaJsonInputSchema.parse(z.json().parse(JSON.parse(JSON.stringify(value))));
 }
 
 export class PrismaBatchEvaluationRepository
@@ -45,7 +46,7 @@ export class PrismaBatchEvaluationRepository
   }): Promise<BatchEvaluationRecord[]> {
     return this.prisma.batchEvaluation.findMany({
       where: { projectId: input.projectId, experimentId: input.experimentId },
-      include: { dataset: true },
+      include: { dataset: { select: { id: true, name: true, slug: true } } },
     });
   }
 

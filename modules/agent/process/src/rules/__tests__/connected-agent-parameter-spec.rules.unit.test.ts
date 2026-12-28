@@ -57,11 +57,62 @@ describe("normalizeParameterSchema", () => {
     /** @scenario "An unsupported property type is downgraded to text with a note" */
     it("presents it as a string and says so", () => {
       const { parameters, notes } = normalizeParameterSchema({
-        properties: { filters: { type: "object" } },
+        properties: { filters: { type: ["string", "number"] } },
       });
       expect(parameters).toEqual([{ name: "filters", type: "string" }]);
       expect(notes).toEqual([
-        '"filters": the type "object" is not supported and is presented as text',
+        '"filters": the type "string | number" is not supported and is presented as text',
+      ]);
+    });
+  });
+
+  describe("when a property takes an object, a list or a model", () => {
+    /** @scenario "A registered object, list or model parameter declares an untyped parameter" */
+    it("declares each untyped, with its object or list default", () => {
+      const { parameters, notes } = normalizeParameterSchema({
+        properties: {
+          customers: { type: "array", items: { $ref: "#/$defs/Customer" } },
+          project: { type: ["object", "null"], default: {}, description: "The project" },
+          order: { $ref: "#/$defs/Order" },
+          account: { default: { id: "x" } },
+        },
+        required: ["customers"],
+        $defs: { Customer: { type: "object" }, Order: { type: "object" } },
+      });
+
+      expect(notes).toEqual([]);
+      expect(parameters).toEqual([
+        { name: "customers", required: true },
+        { name: "project", description: "The project", defaultValue: {} },
+        { name: "order" },
+        { name: "account", defaultValue: { id: "x" } },
+      ]);
+    });
+
+    /** @scenario "A registered object or list default reaches the agent drawer" */
+    it("keeps an object and a list default, and a required one stays optional", () => {
+      const { parameters } = normalizeParameterSchema({
+        properties: {
+          order: { type: "object", default: { order_id: "A-1042", items: [1, 2] } },
+          tags: { type: "array", items: { type: "string" }, default: ["refund"] },
+        },
+        required: ["order"],
+      });
+
+      expect(parameters).toEqual([
+        { name: "order", defaultValue: { order_id: "A-1042", items: [1, 2] } },
+        { name: "tags", defaultValue: ["refund"] },
+      ]);
+    });
+
+    it("drops a default the value limits refuse, with a note", () => {
+      const { parameters, notes } = normalizeParameterSchema({
+        properties: { order: { type: "object", default: { constructor: 1 } } },
+      });
+
+      expect(parameters).toEqual([{ name: "order" }]);
+      expect(notes).toEqual([
+        '"order": the default was dropped, it is not a JSON value a run can carry',
       ]);
     });
   });

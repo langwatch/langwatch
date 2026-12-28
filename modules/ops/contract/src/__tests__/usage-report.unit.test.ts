@@ -53,8 +53,8 @@ describe("given the dictionary", () => {
     it("declares exactly the fields the schema version stands for", () => {
       // A field added or removed is a schema version bump, and this is the
       // number that makes somebody notice they owe one.
-      expect(USAGE_FIELDS).toHaveLength(107);
-      expect(USAGE_REPORT_SCHEMA_VERSION).toBe(5);
+      expect(USAGE_FIELDS).toHaveLength(114);
+      expect(USAGE_REPORT_SCHEMA_VERSION).toBe(7);
     });
   });
 
@@ -67,6 +67,7 @@ describe("given the dictionary", () => {
         ["gateway_spend_usd", "gateway_spend_usd"],
         ["instant_eval_runs", "instant_eval_runs"],
         ["instant_eval_judgments", "instant_eval_judgments"],
+        ["instant_eval_judged_results", "instant_eval_judged_results"],
         ["langy_turns", "langy_turns"],
         ["langy_active_users", "langy_users"],
         ["coding_agent_sessions", "coding_agent_sessions"],
@@ -229,5 +230,83 @@ describe("given ops health from an install older or newer than the upgrade summa
     expect(older.data?.ops_health).not.toHaveProperty("upgrade");
     expect(newer.success).toBe(true);
     expect(newer.data?.ops_health?.upgrade).toEqual(upgrade);
+  });
+});
+
+describe("given online evaluation counts from an install older or newer than this receiver", () => {
+  const report = { event: "daily_usage_stats", instance_id: "install-1" };
+  const counts = {
+    online_evaluation_runs_7d: 12,
+    online_evaluation_errors_7d: 5,
+    online_evaluations_skipped_7d: 3,
+    online_evaluations_by_engine_7d: {
+      llm_judge: { runs: 10, errors: 5, skipped: 3 },
+      an_engine_from_the_future: { runs: 2, errors: 0, skipped: 0 },
+    },
+  };
+
+  /** @scenario "A report with or without the online evaluation counts is accepted" */
+  it("accepts both, and keeps the counts where they were sent", () => {
+    const older = usageReportBodySchema.safeParse(report);
+    const newer = usageReportBodySchema.safeParse({ ...report, ...counts });
+
+    expect(older.success).toBe(true);
+    expect(older.data).not.toHaveProperty("online_evaluation_runs_7d");
+    expect(newer.data).toMatchObject(counts);
+  });
+
+  /** @scenario "Text in the online evaluation counts never leaves the receiver" */
+  it("keeps an engine's counts and drops any text sent beside them", () => {
+    const parsed = usageReportBodySchema.safeParse({
+      ...report,
+      online_evaluations_by_engine_7d: {
+        llm_judge: { runs: 1, errors: 1, skipped: 0, error: "the judge said: secret" },
+      },
+    });
+
+    expect(parsed.data?.online_evaluations_by_engine_7d).toEqual({
+      llm_judge: { runs: 1, errors: 1, skipped: 0 },
+    });
+  });
+});
+
+describe("given a report carrying text that is not well-formed", () => {
+  // A high surrogate with no low surrogate after it: JSON can spell it, storage cannot hold it.
+  const LONE_SURROGATE = "\ud800";
+  const report = { event: "daily_usage_stats", instance_id: "install-1" };
+
+  describe("when a known field, at any depth, holds a lone surrogate", () => {
+    /** @scenario "A report carrying malformed text is refused before the receiver runs" */
+    it.each([
+      ["the install id", { instance_id: `install-${LONE_SURROGATE}` }],
+      ["a top-level text field", { hostname: `host-${LONE_SURROGATE}` }],
+      ["an item of a list", { model_providers: ["openai", LONE_SURROGATE] }],
+      ["the key of a record", { user_email_domains: { [`acme${LONE_SURROGATE}.com`]: 3 } }],
+    ])("refuses %s", (_where, field) => {
+      expect(usageReportBodySchema.validate({ ...report, ...field })).toBe(false);
+    });
+  });
+
+  describe("when an unknown field nests lists far deeper than the call stack", () => {
+    /** @scenario "A report carrying malformed text is refused before the receiver runs" */
+    it("answers without overflowing, refusing a lone surrogate at the bottom", () => {
+      const nested = (leaf: string): unknown => {
+        let value: unknown = leaf;
+        for (let depth = 0; depth < 100_000; depth++) value = [value];
+        return value;
+      };
+
+      // The doors read the report loose, unknown fields kept, so this one reaches the check.
+      const door = usageReportBodySchema.loose();
+
+      expect(door.validate({ ...report, extra: nested("fine") })).toBe(true);
+      expect(door.validate({ ...report, extra: nested(LONE_SURROGATE) })).toBe(false);
+    });
+  });
+
+  describe("when the text holds a whole surrogate pair", () => {
+    it("accepts it, since an emoji is well-formed text", () => {
+      expect(usageReportBodySchema.validate({ ...report, hostname: "host-🚀" })).toBe(true);
+    });
   });
 });

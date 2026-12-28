@@ -31,6 +31,7 @@ interface ApiConversation {
   id: string;
   title: string | null;
   lastActivityAtMs: number;
+  visibility?: "team" | "private";
 }
 /**
  * A history message. `text` is a fixture convenience for the single text part;
@@ -54,7 +55,14 @@ interface Scenario {
   turnInFlightById: Record<string, { turnId: string | null }>;
   /** Reject the stop mutation, to model a request that never lands. */
   failStop: boolean;
+  /** Keep the stop mutation unanswered, to look at the control while it is in flight. */
+  holdStop: boolean;
 }
+
+/** What `langy.teamAccess` answers: no team unless a test offers one. */
+const teamAccessRef = {
+  current: { canTeam: false, members: [] as { userId: string; name: string; image: null }[] },
+};
 
 const scenarioRef: { current: Scenario } = {
   current: {
@@ -64,6 +72,7 @@ const scenarioRef: { current: Scenario } = {
     slowList: null,
     turnInFlightById: {},
     failStop: false,
+    holdStop: false,
   },
 };
 
@@ -209,6 +218,13 @@ vi.mock("../../../../../behavior/langy-api.ts", async () => {
           isError: false,
         }),
       },
+      teamAccess: {
+        useQuery: () => ({ data: teamAccessRef.current, isSuccess: true, isError: false }),
+      },
+      // Unanswered: the list rows alone say whether a chat is closed.
+      detail: {
+        useQuery: () => ({ data: undefined, isSuccess: false, isError: false }),
+      },
       messages: {
         useQuery: (
           input: { projectId: string; conversationId: string },
@@ -273,6 +289,9 @@ vi.mock("../../../../../behavior/langy-api.ts", async () => {
             spies.stopMutation(variables);
             if (scenarioRef.current.failStop) {
               throw new Error("stop request did not land");
+            }
+            if (scenarioRef.current.holdStop) {
+              return new Promise<{ stopped: boolean }>(() => undefined);
             }
             return { stopped: true };
           },
@@ -416,6 +435,7 @@ function installScenario(scenario: {
   slowList?: { resolveLater: () => void };
   turnInFlightById?: Record<string, { turnId: string | null }>;
   failStop?: boolean;
+  holdStop?: boolean;
 }) {
   let openGate: () => void = () => undefined;
   const gate = scenario.slowList
@@ -432,6 +452,7 @@ function installScenario(scenario: {
     slowList: gate === null ? null : { gate },
     turnInFlightById: scenario.turnInFlightById ?? {},
     failStop: scenario.failStop ?? false,
+    holdStop: scenario.holdStop ?? false,
   };
   return spies;
 }
@@ -492,6 +513,7 @@ async function deleteRecentOption(option: HTMLElement): Promise<void> {
 beforeEach(() => {
   useLangyDeletedConversationsStore.setState({ ids: new Set<string>() });
   projectRef.current = { id: "project-demo", slug: "demo" };
+  teamAccessRef.current = { canTeam: false, members: [] };
   chatRef.messages = [];
   chatRef.status = "ready";
   chatRef.sendMessage.mockReset();
@@ -512,6 +534,7 @@ beforeEach(() => {
     slowList: null,
     turnInFlightById: {},
     failStop: false,
+    holdStop: false,
   };
   // These suites exercise an OPEN panel; a closed panel deliberately never fetches the
   // recents list (see useLangyConversationListQuery).
@@ -520,6 +543,8 @@ beforeEach(() => {
     activeConversationId: null,
     activeConversationScope: null,
     historyLoadConversationId: null,
+    // Each test arrives in the project afresh, so the opening rule gets its one say.
+    awaitingOpeningChoice: true,
     // The turn phase is on the same singleton: a test that leaves a turn active
     // would hand the next one a composer stuck on Stop.
     turnPhase: "idle",
@@ -557,16 +582,20 @@ describe("LangyPanel conversation history", () => {
         });
       });
 
-      it("starts fresh instead of implicitly opening the newest conversation", async () => {
-        installScenario({ conversations, messagesById });
-        renderPanel();
-        await waitFor(() => {
-          expect(chatRef.setMessages).toHaveBeenCalled();
-          const lastCall =
-            chatRef.setMessages.mock.calls[chatRef.setMessages.mock.calls.length - 1];
-          expect(lastCall?.[0]).toEqual([]);
+      // ADR-232 decision 10 replaced "always start fresh": only a person without team Langy
+      // still lands on a new chat; a team member lands on the latest team conversation.
+      describe("and team conversations are not on offer", () => {
+        it("starts fresh instead of implicitly opening the newest conversation", async () => {
+          installScenario({ conversations, messagesById });
+          renderPanel();
+          await waitFor(() => {
+            expect(chatRef.setMessages).toHaveBeenCalled();
+            const lastCall =
+              chatRef.setMessages.mock.calls[chatRef.setMessages.mock.calls.length - 1];
+            expect(lastCall?.[0]).toEqual([]);
+          });
+          expect(useLangyStore.getState().activeConversationId).toBeNull();
         });
-        expect(useLangyStore.getState().activeConversationId).toBeNull();
       });
 
       it("renders the recent list ordered by last activity (newest first)", async () => {
@@ -995,6 +1024,7 @@ describe("LangyPanel stopping a turn", () => {
           conversations,
           messagesById,
           turnInFlightById: { "conv-live": { turnId: "turn-from-other-tab" } },
+          holdStop: true,
         });
 
         await openLiveConversation();
@@ -1053,7 +1083,16 @@ describe("LangyPanel stopping a turn", () => {
       await sendMessage();
 
       expect(await stopButton()).toBeEnabled();
-      expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+      expect((await stopButton()).closest('[data-testid="langy-turn-working-row"]')).not.toBeNull();
+    });
+
+    /** @scenario The composer keeps Send while Langy is working */
+    it("keeps Send in the composer while Stop sits on the working row", async () => {
+      await sendMessage();
+
+      const stop = await stopButton();
+      expect(stop.closest('[data-testid="langy-turn-working-row"]')).not.toBeNull();
+      expect(screen.getByRole("button", { name: "Send" })).toBeTruthy();
     });
 
     /** @scenario Stop during startup is kept and dispatched when the turn is identified */
@@ -1102,6 +1141,27 @@ describe("LangyPanel stopping a turn", () => {
       expect(spies.stopMutation).not.toHaveBeenCalled();
       expect(await screen.findByRole("button", { name: "Send" })).toBeTruthy();
       expect(useLangyStore.getState().draft).toBe("explain this trace");
+    });
+  });
+
+  describe("given the backend confirmed the stop but no update signal arrives", () => {
+    /** @scenario A confirmed stop hands the composer back even when no update reaches the tab */
+    it("returns the composer to Send, so I can send again", async () => {
+      // The record still reads the turn in flight and no signal ever lands: the stop's own answer
+      // is the only news this tab gets.
+      installScenario({
+        conversations,
+        messagesById,
+        turnInFlightById: { "conv-live": { turnId: "turn-from-other-tab" } },
+      });
+
+      await openLiveConversation();
+      await userEvent.click(await stopButton());
+
+      await waitFor(() => expect(spies.stopMutation).toHaveBeenCalled());
+      expect(await screen.findByRole("button", { name: "Send" })).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Stopping" })).toBeNull();
+      expect(useLangyStore.getState().turnPhase).toBe("idle");
     });
   });
 

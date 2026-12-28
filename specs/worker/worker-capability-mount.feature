@@ -24,18 +24,25 @@ Feature: The worker is the installed module list in the worker role
     And each one's process manager runs on a schedule
 
   @unit
-  Scenario: Online evaluation reports a skipped run when its provider is not configured
+  Scenario: Online evaluation reports a setup error when its provider is not configured
     Given an evaluation names a model provider the project has not configured
     When the evaluation the platform would run itself is dispatched
-    Then the run is reported as skipped, not as an error
+    Then the run is reported as an error filed under its setup cause, and nothing is thrown
     And the reason is carried so the customer can act on it
 
   @unit
   Scenario: Topic clustering names the provider it cannot use rather than inventing a model
-    Given the project's embeddings model names a provider that is missing or disabled
+    Given the project's embeddings model names a provider that is missing
     When a clustering page resolves its embeddings model
-    Then the resolution refuses naming that provider
+    Then the resolution refuses naming that provider, with the model_not_configured code
     And no topic is named with a provider the customer did not choose
+
+  @unit
+  Scenario: A disabled embeddings provider skips the run like a disabled clustering provider
+    Given the project's clustering or embeddings model names a provider that is disabled
+    When a clustering page runs
+    Then the run is skipped as not configured
+    And nothing is sent to the clustering service
 
   @unit
   Scenario: The clustering page posts its body directly

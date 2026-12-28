@@ -86,6 +86,19 @@ data: {"type":"error","error":{"type":"provider_error","message":"upstream conne
 
 Read `error.type` to decide what to do next. A provider failure is worth a retry after a backoff. The error index for every gateway code is on [Troubleshooting](/ai-gateway/troubleshooting).
 
+### When the provider's stream ends too early
+
+A provider stream that closes before its final event (a chat chunk with a `finish_reason`, `response.completed`, `response.incomplete`, `response.failed`, or `message_stop`) is not a whole answer. The gateway ends the caller's stream with an `event: error` frame whose message is `the provider's stream ended before its final event`, and records the call as failed with the tokens the provider reported so far.
+
+A chat stream counts as whole only when a chunk carries a `finish_reason`: a `data: [DONE]` line alone does not make it whole, so a server that never sends a `finish_reason` gets an error at the end of every stream.
+
+A stream the provider closes before its first event also ends with an error, and how depends on the lane:
+
+- On the lanes where the gateway learns it before sending anything, the caller gets `502` with `the provider closed the stream before its first event`. A fallback provider is tried first when the virtual key has one, and its stream is what the caller then gets.
+- On the codex lane, on a LangWatch provider, on Mistral and on every Bedrock model (OpenAI models on Bedrock included, with or without a private endpoint), the gateway reads the stream only once it has sent `200 OK`. The caller gets `200` and then the `event: error` frame above, and no fallback runs. This also happens on other lanes when the library the gateway uses to reach the provider turns the empty stream into an event of its own.
+
+The `/v1beta` Gemini routes forward the provider's bytes unchanged and are not checked.
+
 ## When a guardrail stops a stream
 
 A stream chunk guardrail runs on every chunk before the gateway forwards it. On a fail verdict the gateway closes the upstream stream at that chunk and forwards no further frame. The caller keeps the chunks already sent and gets no `event: error` frame, because the guardrail stops the stream rather than raising an error on it.
@@ -132,12 +145,13 @@ for chunk in client.chat.completions.create(
     pass
 ```
 
-On `/v1/chat/completions`, a stream that closes with zero total tokens carries one more frame before `data: [DONE]`:
+On `/v1/chat/completions`, a stream that closes with zero total tokens carries one SSE comment line before `data: [DONE]`:
 
 ```text
-event: warning
-data: {"warning":"provider_did_not_report_usage_on_stream"}
+: provider_did_not_report_usage_on_stream
 ```
+
+Spec-compliant clients skip comment lines, so strict OpenAI-compatible parsers never see it as a chunk. It stays visible to `curl -N` and log scrapers.
 
 That stream debits zero tokens, so it passes budget enforcement without being counted. The `gateway_streaming_usage_missing_total` metric counts these per provider and model. Alert on any positive rate. See [Observability](/ai-gateway/observability#traffic-and-lifecycle).
 

@@ -100,6 +100,29 @@ function fillEndpoint({
   return { kind: "filled", endpoint };
 }
 
+const OPENAI_HOST = "api.openai.com";
+
+/**
+ * Whether the row leaves open that the model answers there: OpenAI at an address of the
+ * customer's own, whose texts must not go to OpenAI instead, or no name for the Azure deployment.
+ */
+export function isDecisionModelOnlyForAPick({
+  model,
+  row,
+}: {
+  model: string;
+  row: DecisionProviderRow;
+}): boolean {
+  const entry = findDecisionModel(model);
+  const ownAddress =
+    entry?.provider === "openai" ? normalizeText(row.customKeys?.OPENAI_BASE_URL) : undefined;
+  if (ownAddress && (!URL.canParse(ownAddress) || new URL(ownAddress).host !== OPENAI_HOST)) {
+    return true;
+  }
+  const deploymentField = entry?.providerModelField;
+  return Boolean(deploymentField && !normalizeText(row.customKeys?.[deploymentField]));
+}
+
 /** The flag is the caller's to ask; this answers for an organization that has it. */
 export function decisionModelResolutionOf({
   model,

@@ -67,8 +67,8 @@ const ROUTE_PATHS = [
   "/",
   "/messages",
   "/settings/api-keys",
-  "/me",
-  "/me/sessions",
+  "/coding-agents",
+  "/coding-agents/sessions",
   "/share/:id",
   "/:project",
   "/:project/traces",
@@ -98,6 +98,7 @@ function ScopeProbe({
       <span data-testid="status">{reading.scope.status}</span>
       <span data-testid="organization">{active.organizationId ?? "none"}</span>
       <span data-testid="project">{active.projectId ?? "none"}</span>
+      <span data-testid="personal-team">{String(reading.scope.team?.isPersonal ?? "none")}</span>
       <span data-testid="host">{scope.scopeHost() ? "published" : "none"}</span>
     </div>
   );
@@ -199,9 +200,22 @@ describe("given the page is the personal workspace's own", () => {
     window.localStorage.setItem(UI_SELECTED_PROJECT_SLUG_KEY, JSON.stringify("acme-app"));
     const { transport } = recordingTransport();
 
-    const view = renderScope({ path: "/me/sessions", transport });
+    const view = renderScope({ path: "/coding-agents/sessions", transport });
 
     await waitFor(() => expect(view.getByTestId("project").textContent).toBe("proj-personal"));
+  });
+});
+
+describe("given the project in scope belongs to a personal or a shared team", () => {
+  it.each([
+    ["/coding-agents/sessions", "true"],
+    ["/acme-app/traces", "false"],
+  ])("says at %s whether the team is personal: %s", async (path, isPersonal) => {
+    const { transport } = recordingTransport();
+
+    const view = renderScope({ path, transport });
+
+    await waitFor(() => expect(view.getByTestId("personal-team").textContent).toBe(isPersonal));
   });
 });
 

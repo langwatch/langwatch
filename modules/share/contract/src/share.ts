@@ -1,4 +1,5 @@
 import type { Named } from "@langwatch/module";
+import { storedObjectUploadSignatureSchema } from "@langwatch/stored-object-contract";
 import { z } from "zod";
 
 export const SHARE_KSUID_RESOURCE = "share";
@@ -110,6 +111,27 @@ const shareProjectScopeSchemaDefinition = z.object({ projectId: z.string().min(1
 export interface ShareProjectScopeSchema extends Named<typeof shareProjectScopeSchemaDefinition> {}
 export const shareProjectScopeSchema: ShareProjectScopeSchema = shareProjectScopeSchemaDefinition;
 export type ShareProjectScope = z.infer<typeof shareProjectScopeSchema>;
+
+/** `GET /api/share/picture?sig=` - the seal a share page hands its viewer for one picture. */
+const sharePictureQuerySchemaDefinition = z.object({ sig: storedObjectUploadSignatureSchema });
+export interface SharePictureQuerySchema extends Named<typeof sharePictureQuerySchemaDefinition> {}
+export const sharePictureQuerySchema: SharePictureQuerySchema = sharePictureQuerySchemaDefinition;
+export type SharePictureRequest = z.infer<typeof sharePictureQuerySchema>;
+
+/** The outside addresses a share page shows, for the link they are served under. */
+const sharePictureAddressesInputSchemaDefinition = z
+  .object({
+    shareId: z.string().min(1),
+    projectId: z.string().min(1),
+    urls: z.array(z.string()),
+  })
+  .strict();
+export interface SharePictureAddressesInputSchema extends Named<
+  typeof sharePictureAddressesInputSchemaDefinition
+> {}
+export const sharePictureAddressesInputSchema: SharePictureAddressesInputSchema =
+  sharePictureAddressesInputSchemaDefinition;
+export type SharePictureAddressesInput = z.infer<typeof sharePictureAddressesInputSchema>;
 
 const sharedPayloadCacheInputSchemaDefinition = z
   .object({

@@ -23,6 +23,8 @@ export {
   allowInsecureLocalUrls,
   allowLoopbackVoiceProviders,
   blockLocalHttpCalls,
+  clickhouseCluster,
+  deploymentEnvironment,
   foldCacheTtlSeconds,
   gatewayAddressOf,
   gatewayInternalUrl,
@@ -33,7 +35,9 @@ export {
   langevalsStagingThresholdBytes,
   langevalsStagingTtlSeconds,
   langwatchDefaultModel,
+  modelDataResidency,
   idpSimulatorUrl,
+  installMethod,
   LOCAL_GATEWAY_URL,
   localPasswords,
   logSettings,
@@ -41,6 +45,7 @@ export {
   nlpCodeBlockTimeoutSeconds,
   nlpServiceUrl,
   nodeEnvironment,
+  nodeEnvProxy,
   otelResourceAttributes,
   outboundProxy,
   passkeysEnabled,
@@ -82,4 +87,3 @@ export {
   SAAS_DOCS_ORIGIN,
 } from "./docs-origins.ts";
 export { zodErrorMessage } from "./zod-error-message.ts";
-export { mapZodIssuesToLogContext } from "./zod-issues.ts";

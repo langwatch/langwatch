@@ -4,11 +4,13 @@
  * @see modules/analytics/specs — lwql-api
  */
 import {
+  langWatchQLKeyDoor,
   langWatchQLKeyReach,
   lwqlKeyStatementSchema,
   lwqlResultSchema,
   lwqlSchemaSchema,
   queryReferenceSchema,
+  type LangWatchQLKeyDoor,
   type LangWatchQLKeyReach,
   type LangWatchQLKeyStatementRequest,
   type LangWatchQLQueryResult,
@@ -39,7 +41,12 @@ import { LWQL_CLEAN_DIAGNOSTICS_MEANING } from "../rules/langwatch-ql-diagnostic
 export interface AnalyticsQueryApi {
   runLangWatchQLForKey(
     input: Readonly<
-      { reach: LangWatchQLKeyReach; signal?: AbortSignal } & LangWatchQLKeyStatementRequest
+      {
+        reach: LangWatchQLKeyReach;
+        /** The client the request came from; absent, `rest_api`. */
+        door?: LangWatchQLKeyDoor;
+        signal?: AbortSignal;
+      } & LangWatchQLKeyStatementRequest
     >,
   ): Promise<LangWatchQLQueryResult>;
   describeLangWatchQLSchemaForKey(
@@ -79,7 +86,7 @@ const RUN_HEADER_RULE =
 
 /** How the run door names its projects and sources, and what it answers with. */
 const PROJECT_NARROWING =
-  "Send `projects`, a list of project ids, to name the projects to read; `projectId` (one id) still works, and sending both is a 422. A project the key cannot read `analytics:view` on, a project of another organization and a project that does not exist are all refused with `project_not_found` (404), with one body that names no id. Send `sources` to bind `{dashboard_context_sources:Array(String)}` (application when absent); only a statement that reads that placeholder is kept to those origins. `{dashboard_context_projects:Array(String)}` is bound to the projects read. The answer's `params` lists every placeholder the statement declares by its SQL name with the value it ran with, plus the `period` it followed. A `SOURCES_IGNORED` diagnostic says `sources` changed nothing; `GRANULARITY_COARSENED` says the step ran coarser than asked.";
+  "Send `projects`, a list of project ids, to name the projects to read; `projectId` (one id) still works, and sending both is a 422. A project the key cannot read `analytics:view` on, a project of another organization and a project that does not exist are all refused with `project_not_found` (404), with one body that names no id. Send `sources` to bind `{dashboard_context_sources:Array(String)}` (application when absent); only a statement that reads that placeholder is kept to those origins. `{dashboard_context_projects:Array(String)}` is bound to the projects read. The answer's `params` lists every placeholder the statement declares by its SQL name with the value it ran with, plus the `period` it followed. A `SOURCES_IGNORED` diagnostic says `sources` changed nothing; `GRANULARITY_COARSENED` says the step ran coarser than asked. A `SLOW_QUERY` diagnostic says the database spent 5 s or more on the run, or it read a third of a row or byte limit; its message names what it read, the likely heavy part of the statement and the fixes, and its `meta` carries the numbers and the `tips`.";
 
 /** The result bounds, read off the enforced caps so this copy and the enforcement cannot drift. */
 const RESULT_CEILINGS = `A statement that names no \`LIMIT\` is capped at ${LWQL_MAX_RESULT_ROWS.toLocaleString("en-US")} rows: that \`LIMIT\` is appended before the query runs. A statement whose own \`LIMIT\` asks for more is refused with \`LIMIT_TOO_HIGH\` — lower it and page the rest with \`LIMIT\`/\`OFFSET\` and an \`ORDER BY\`. When using \`UNION\`, every top-level branch must carry its own \`LIMIT\` clause of ${LWQL_MAX_RESULT_ROWS.toLocaleString("en-US")} rows or fewer, or the query is refused with \`LIMIT_REQUIRED_PER_BRANCH\`. A result whose body exceeds about ${LWQL_MAX_RESULT_BYTES.toLocaleString("en-US")} bytes is refused outright with \`lwql_result_too_large\`, never cut — select fewer columns or a smaller \`LIMIT\`.`;
@@ -120,7 +127,9 @@ export const queryRest = defineRestRouter(AnalyticsQueryApi)
   .withoutAudit("read sent as a POST")
   .withInput(lwqlKeyStatementSchema)
   .withAccess(anyAuthenticated({ reason: THE_KEY_FANS_OUT }))
-  .withMiddlewareContext(langWatchQLKeyReach)
+  // Content columns (evaluation details, captured inputs, judged text) answer under analytics:view.
+  .servesContent()
+  .withMiddlewareContext(langWatchQLKeyReach, langWatchQLKeyDoor)
   .withOutput(lwqlResultSchema)
   .withDocs({
     summary: "Run a LangWatchQL query",
@@ -140,8 +149,8 @@ export const queryRest = defineRestRouter(AnalyticsQueryApi)
       },
     },
   })
-  .handle(({ app, input, signal }, reach) =>
-    app.runLangWatchQLForKey({ reach, ...input, ...(signal ? { signal } : {}) }),
+  .handle(({ app, input, signal }, reach, door) =>
+    app.runLangWatchQLForKey({ reach, door, ...input, ...(signal ? { signal } : {}) }),
   )
 
   /**

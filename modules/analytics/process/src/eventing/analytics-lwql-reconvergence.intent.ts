@@ -32,6 +32,8 @@ export const LWQL_UNCONFIRMED_ALERT_AFTER_MS = 15 * 60_000;
 interface LwqlReconvergenceRunDeps {
   /** Throws when ClickHouse is unreachable; the next check probes again. */
   readonly probe: () => Promise<LwqlAccessModelOwner>;
+  /** Probes on the worker's identity and stores the answer every gate reads; throws on failure. */
+  readonly refreshAnswer: () => Promise<void>;
   /** The SQL-mode re-provision of the whole access model; logs and swallows its own failure. */
   readonly converge: () => Promise<void>;
   /** Catalog reads only; throws when ClickHouse is unreadable, `unknown` when PostgreSQL is. */
@@ -62,7 +64,11 @@ function failureCodeFields(store: LwqlStore, error: unknown) {
 }
 
 function driftFields(drift: LwqlAppOwnedDrift) {
-  const postgres = drift.postgres === "unknown" ? [] : drift.postgres.map((gap) => gap.view);
+  // An absent scoped schema names no view, so its kind stands in for one.
+  const postgres =
+    drift.postgres === "unknown"
+      ? []
+      : drift.postgres.map((gap) => ("view" in gap ? gap.view : gap.kind));
   return {
     clickHouseObjects: drift.clickHouse.length,
     postgresViews: postgres.length,
@@ -163,7 +169,7 @@ export const LWQL_UNCONFIRMED_CLOCK_TIMEOUT_MS = 2_000;
 
 /**
  * The Redis client queues commands while offline and retries without end, so a down Redis would
- * stall the check; past the timeout the call fails like any other Redis error.
+ * stall the check; past the timeout a clock or answer-store call fails like any other Redis error.
  */
 async function withinClockTimeout<T>(call: Promise<T>): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -270,6 +276,18 @@ async function probeAccessModel({
   if (owner === "none") await converge();
 }
 
+/** Last in the check, so it answers what this check provisioned; a failure waits for the next. */
+async function refreshAccessModelAnswer(
+  refreshAnswer: LwqlReconvergenceRunDeps["refreshAnswer"],
+): Promise<void> {
+  await withinClockTimeout(refreshAnswer()).catch((error: unknown) => {
+    logger.warn(
+      { error: clickHouseErrorSummary(error) },
+      "lwql could not store whether the access model is provisioned; the next check tries again in 5 minutes",
+    );
+  });
+}
+
 /** A check called outside the outbox is its first delivery. */
 const FIRST_DELIVERY = { attempt: 1 };
 
@@ -318,6 +336,7 @@ export function runLwqlReconvergence(
     } finally {
       // A failed fill still probes, then fails the check so the outbox delivers it again.
       await probeAccessModel(deps);
+      await refreshAccessModelAnswer(deps.refreshAnswer);
     }
   };
 }

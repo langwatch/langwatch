@@ -59,4 +59,29 @@ describe("defaultFailureDecision", () => {
       ).toEqual({ retryable: true });
     });
   });
+
+  describe("given a queue error marked as a planned wait", () => {
+    const wait = (shape: { retryable?: boolean }) =>
+      new GroupQueueError({
+        queueName: "q",
+        operation: "o",
+        message: "still running elsewhere",
+        retryAfterMs: 60_000,
+        waiting: true,
+        ...shape,
+      });
+
+    /** @scenario "A waiting job is re-staged after its delay on the same attempt" */
+    it("carries the wait and its delay into the decision", () => {
+      expect(defaultFailureDecision(wait({}))).toEqual({
+        retryable: true,
+        retryAfterMs: 60_000,
+        waiting: true,
+      });
+    });
+
+    it("still refuses one that says it is not retryable", () => {
+      expect(defaultFailureDecision(wait({ retryable: false }))).toEqual({ retryable: false });
+    });
+  });
 });

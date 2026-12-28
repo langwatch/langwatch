@@ -328,6 +328,40 @@ Feature: A test suite groups scenarios
     When a run of that suite is started with that plan
     Then the run is not refused, because the suite's attachment is the one that executes
 
+  @integration
+  Scenario: A plan copy of a suite evaluator mapped differently is reported as shadowed
+    Given a test suite whose own attachment of an evaluator maps output to the last agent message
+    And a run plan carrying its own copy of that evaluator, mapping output to a tool call's output
+    When a run of that suite is started with that plan
+    Then the run is not refused
+    And the run result names that evaluator and that suite as shadowed, because the suite's mapping is the one that runs
+
+  @integration
+  Scenario: A plan copy of a suite evaluator mapped the same way is not reported
+    Given a test suite whose own attachment of an evaluator maps output to the last agent message
+    And a run plan carrying its own copy of that evaluator with the same mapping
+    When a run of that suite is started with that plan
+    Then the run result names no shadowed evaluator
+
+  @integration
+  Scenario: A plan copy is compared with the suite attachment that runs when the suite holds the evaluator twice
+    Given a test suite that attaches an evaluator twice, first mapping output to the last agent message and then to a tool output
+    And a run plan carrying its own copy of that evaluator mapped to the tool output
+    When a run of that suite is started with that plan
+    Then the run result names that evaluator and that suite as shadowed, because the suite's first attachment is the one that runs
+
+  @integration
+  Scenario: The run plan REST run answers the evaluators a suite shadows
+    Given a test suite whose own attachment of an evaluator maps output to the last agent message
+    When POST /api/v1/run-plans/run runs that suite with its own copy of that evaluator mapped to a tool call's output
+    Then the response lists that evaluator and that suite under shadowedEvaluators
+
+  @integration
+  Scenario: Re-running a stored plan answers the evaluators a suite shadows
+    Given a stored run plan whose own copy of a suite evaluator maps output to a tool call's output
+    When POST /api/v1/run-plans/{id}/run runs that plan again
+    Then the response lists that evaluator and that suite under shadowedEvaluators
+
   @unit
   Scenario: The suite editor saves a test suite's name, fields and evaluators through suites.testSuites.update
     Given a test suite the suite editor has open

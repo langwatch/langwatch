@@ -86,3 +86,43 @@ Feature: The compiled nlpgo test binary survives between CI runs
       Given the service fails to compile
       When a test asks for the nlpgo service again
       Then the service is compiled again rather than a broken binary reused
+
+  Rule: tests that start together compile the service once
+
+    @unit
+    Scenario: A test waits for a compile already running and reuses its binary
+      Given another test is already compiling the service
+      When a test asks for the nlpgo service
+      Then it waits for that compile to finish
+      And no second compile runs
+
+    @unit
+    Scenario: A compile left behind by a test that died does not block the next one
+      Given a test died while compiling the service
+      When a test asks for the nlpgo service
+      Then the service is compiled again
+
+    @unit
+    Scenario: A lock whose owner is not on record yet is left alone while fresh
+      Given another test has taken the compile lock but not yet recorded itself
+      When a test asks for the nlpgo service
+      Then it waits rather than taking the lock over
+
+    @unit
+    Scenario: A lock whose owner record cannot be read is never taken over
+      Given an old compile lock whose owner record exists but cannot be read
+      When a test asks for the nlpgo service
+      Then it waits rather than taking the lock over
+
+    @unit
+    Scenario: Only one test takes over an abandoned lock
+      Given a test died while compiling the service
+      And another test is already taking its lock over
+      When a test asks for the nlpgo service
+      Then it leaves the lock to that test
+
+    @unit
+    Scenario: A test releases only the lock it holds
+      Given a test's compile lock was taken over while it compiled
+      When its compile finishes
+      Then the new owner's lock stays in place

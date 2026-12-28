@@ -1,23 +1,33 @@
 import {
   getSchemaShape,
+  MASKED_KEY_PLACEHOLDER,
   modelProviders as modelProvidersRegistry,
   type ModelProviderEditorValue as MaybeStoredModelProvider,
 } from "@langwatch/model-provider-contract";
 import { useCallback, useMemo, useRef, useState } from "react";
 
-import { buildCustomKeyState, getDisplayKeysForProvider } from "../model/model-provider-helpers.ts";
+import {
+  buildCustomKeyState,
+  getDisplayKeysForProvider,
+  isSecretCredentialField,
+  withoutMask,
+} from "../model/model-provider-helpers.ts";
 
 export type UseCredentialKeysState = {
   useApiGateway: boolean;
   customKeys: Record<string, string>;
   displayKeys: Record<string, unknown>;
   initialKeys: Record<string, unknown>;
+  /** Stored secrets the user chose to remove; an emptied field keeps its stored value. */
+  removedSecrets: string[];
 };
 
 export type UseCredentialKeysActions = {
   setUseApiGateway: (use: boolean, onGatewayToggle?: (useGateway: boolean) => void) => void;
   setCustomKey: (key: string, value: string) => void;
   setManaged: (managed: boolean) => void;
+  removeSecret: (key: string) => void;
+  keepSecret: (key: string) => void;
   /**
    * Resets credential key state from the given provider.
    * Returns the new `useApiGateway` boolean so the orchestrator
@@ -103,8 +113,19 @@ export function useCredentialKeys({
   );
 
   const setCustomKey = useCallback((key: string, value: string) => {
-    setCustomKeys((prev) => ({ ...prev, [key]: value }));
+    const next = isSecretCredentialField(key) ? withoutMask(value) : value;
+    setCustomKeys((prev) => ({ ...prev, [key]: next }));
   }, []);
+
+  const [removedSecrets, setRemovedSecrets] = useState<string[]>([]);
+  const removeSecret = (key: string) => {
+    setRemovedSecrets((prev) => (prev.includes(key) ? prev : [...prev, key]));
+    setCustomKeys((prev) => ({ ...prev, [key]: "" }));
+  };
+  const keepSecret = (key: string) => {
+    setRemovedSecrets((prev) => prev.filter((each) => each !== key));
+    setCustomKeys((prev) => ({ ...prev, [key]: MASKED_KEY_PLACEHOLDER }));
+  };
 
   const setManaged = useCallback((managed: boolean) => {
     if (managed) {
@@ -119,6 +140,7 @@ export function useCredentialKeys({
       const storedKeys = (nextProvider.customKeys as Record<string, unknown>) ?? {};
       originalStoredKeysRef.current = storedKeys;
 
+      setRemovedSecrets([]);
       const nextUseApiGateway = computeInitialUseApiGateway(nextProvider);
       setUseApiGatewayState(nextUseApiGateway);
 
@@ -146,11 +168,14 @@ export function useCredentialKeys({
     customKeys,
     displayKeys,
     initialKeys: originalStoredKeysRef.current,
+    removedSecrets,
     originalStoredKeysRef,
     providerDefinition,
     setUseApiGateway,
     setCustomKey,
     setManaged,
+    removeSecret,
+    keepSecret,
     reset,
   };
 }

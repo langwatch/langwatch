@@ -30,6 +30,17 @@ const FORBIDDEN_KEYWORD_RE =
 const TABLE_FUNCTION_RE =
   /\b(url|urlCluster|s3|s3Cluster|remote|remoteSecure|cluster|clusterAllReplicas|file|fileCluster|hdfs|hdfsCluster|mysql|postgresql|mongodb|odbc|jdbc|sqlite|redis|deltaLake|deltaLakeCluster|iceberg|icebergCluster|hudi|hudiCluster|azureBlobStorage|azureBlobStorageCluster|executable|input|merge|loop|view|fuzzJSON|values|format|generateRandom|numbers|numbers_mt)\s*\(/i;
 
+/// Functions that read a dictionary or a Join table by key. ClickHouse folds a
+/// call with constant arguments while it analyses the query, so EXPLAIN
+/// SYNTAX or PLAN would print the value it read.
+const DATA_READ_FUNCTION_RE = /\b(dict\w*|joinGet\w*)\s*\(/i;
+
+/// Any table function after FROM or JOIN, beyond the named ones above.
+const ANY_TABLE_FUNCTION_RE = /\b(?:FROM|JOIN)\s+([A-Za-z_][\w.]*)\s*\(/i;
+
+/// `x IN some_table` builds its set from the table while the query is analysed.
+const IN_TABLE_RE = /\bIN\s+[A-Za-z_`]/i;
+
 /// `system.*` schema exposes server internals (users, settings, queries
 /// of other tenants, etc.). Reject any reference to it.
 const SYSTEM_SCHEMA_RE = /\bsystem\s*\./i;
@@ -130,6 +141,8 @@ export function buildExplainQuery(query: string, type: OpsExplainType = "PLAN"):
       reason: "references to the system.* schema are not allowed",
     };
   }
+  const [refused] = analysisReadRefusals(normalized);
+  if (refused) return { reason: refused };
   // `INDEXES` is not a top-level EXPLAIN type in ClickHouse - it's a
   // modifier on `EXPLAIN PLAN` (`EXPLAIN PLAN indexes = 1 ...`). Sending
   // `EXPLAIN INDEXES <query>` raises a parser error and the endpoint
@@ -137,6 +150,27 @@ export function buildExplainQuery(query: string, type: OpsExplainType = "PLAN"):
   // as a logical type without needing to know that wrinkle.
   const prefix = type === "INDEXES" ? "EXPLAIN PLAN indexes = 1, actions = 1" : `EXPLAIN ${type}`;
   return { wrapped: `${prefix} ${trimmed}`, type };
+}
+
+/**
+ * Why a query that reads rows while it is analysed is refused. ClickHouse runs a scalar or IN
+ * subquery while it analyses the outer one and EXPLAIN prints the folded value, so any nested
+ * SELECT (CTE, UNION, IN, scalar, derived table) or data-reading function could read rows.
+ */
+function analysisReadRefusals(normalized: string): string[] {
+  const refusals: string[] = [];
+  if (!/^\s*\(*\s*(SELECT|WITH)\b/i.test(normalized)) refusals.push("query must be a SELECT");
+  if ((normalized.match(/\bSELECT\b/gi) ?? []).length > 1) {
+    refusals.push(
+      "nested SELECT not allowed (subqueries, CTEs and UNION run while EXPLAIN analyses)",
+    );
+  }
+  const reader = DATA_READ_FUNCTION_RE.exec(normalized);
+  if (reader) refusals.push(`function not allowed (reads data at analysis): ${reader[1] ?? ""}()`);
+  if (IN_TABLE_RE.test(normalized)) refusals.push("IN over a table not allowed (read at analysis)");
+  const tableFn = ANY_TABLE_FUNCTION_RE.exec(normalized);
+  if (tableFn) refusals.push(`table function not allowed: ${(tableFn[1] ?? "").toLowerCase()}()`);
+  return refusals;
 }
 
 /**

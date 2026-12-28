@@ -1,7 +1,8 @@
+import { growthRetentionDaysSchema } from "@langwatch/data-retention-contract";
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
-import { organizationIntentSchema } from "./organization.ts";
+import { directorySeatSchema, organizationIntentSchema } from "./organization.ts";
 
 /** Transport inputs: what callers must send to the tRPC surface. */
 
@@ -13,6 +14,26 @@ export interface OrganizationApiScopeSchema extends Named<
 export const organizationApiScopeSchema: OrganizationApiScopeSchema =
   organizationApiScopeSchemaDefinition;
 export type OrganizationApiScope = z.infer<typeof organizationApiScopeSchema>;
+
+/** The seat an administrator chooses for the organization's new directory members. */
+const organizationApiDirectorySeatSchemaDefinition = z
+  .object({ organizationId: z.string(), directorySeat: directorySeatSchema })
+  .strict();
+export interface OrganizationApiDirectorySeatSchema extends Named<
+  typeof organizationApiDirectorySeatSchemaDefinition
+> {}
+export const organizationApiDirectorySeatSchema: OrganizationApiDirectorySeatSchema =
+  organizationApiDirectorySeatSchemaDefinition;
+
+/** The docs playground switch an administrator saves for one organization. */
+const organizationApiSaveDocsPlaygroundPolicyInputSchemaDefinition = z
+  .object({ organizationId: z.string(), docsPlaygroundSessionsEnabled: z.boolean() })
+  .strict();
+export interface OrganizationApiSaveDocsPlaygroundPolicyInputSchema extends Named<
+  typeof organizationApiSaveDocsPlaygroundPolicyInputSchemaDefinition
+> {}
+export const organizationApiSaveDocsPlaygroundPolicyInputSchema: OrganizationApiSaveDocsPlaygroundPolicyInputSchema =
+  organizationApiSaveDocsPlaygroundPolicyInputSchemaDefinition;
 
 /** One member of one organization. */
 const organizationApiMemberScopeSchemaDefinition = z.object({
@@ -176,6 +197,8 @@ const organizationApiCreateInvitesInputSchemaDefinition = z.object({
         )
         .optional(),
       role: organizationApiMemberRoleSchema,
+      /** The person who pays: the Billing grant, no team and no seat (ADR-205). */
+      billingOnly: z.boolean().optional(),
     }),
   ),
 });
@@ -209,6 +232,8 @@ const organizationApiSeatCheckoutInputSchemaDefinition = z.object({
   currency: z.enum(["USD", "EUR"]).optional(),
   billingInterval: z.enum(["monthly", "annual"]).optional(),
   totalSeats: z.number().min(1),
+  /** The retention picked in the upgrade dialog; billing keeps it for the paid activation. */
+  retentionDays: growthRetentionDaysSchema.optional(),
   invites: z.array(
     z.object({
       email: z.string().email(),
@@ -238,7 +263,19 @@ export type OrganizationSeatCheckoutRedirect = z.infer<
   typeof organizationSeatCheckoutRedirectSchema
 >;
 
-const organizationApiAcceptInviteInputSchemaDefinition = z.object({ inviteCode: z.string() });
+/** No generated code holds a control character or lone surrogate; Postgres refuses a zero byte. */
+const inviteCodeSchemaDefinition = z
+  .string()
+  .min(1)
+  .regex(/^[^\p{Cc}\p{Cs}]*$/u, "Invitation code holds invalid characters");
+export interface InviteCodeSchema extends Named<typeof inviteCodeSchemaDefinition> {}
+export const inviteCodeSchema: InviteCodeSchema = inviteCodeSchemaDefinition;
+
+const organizationApiAcceptInviteInputSchemaDefinition = z.object({
+  inviteCode: inviteCodeSchema,
+  /** The Turnstile token, where the deployment set both keys (ADR-211 v5). */
+  captchaToken: z.string().max(2048).optional(),
+});
 export interface OrganizationApiAcceptInviteInputSchema extends Named<
   typeof organizationApiAcceptInviteInputSchemaDefinition
 > {}

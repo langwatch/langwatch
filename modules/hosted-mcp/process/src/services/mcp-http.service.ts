@@ -54,7 +54,7 @@ export class McpHttpService {
     res.setHeader("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
     res.setHeader(
       "Access-Control-Allow-Headers",
-      "Content-Type, Authorization, mcp-session-id, MCP-Protocol-Version",
+      "Content-Type, Authorization, mcp-session-id, MCP-Protocol-Version, X-Project-Id",
     );
     res.setHeader("Access-Control-Expose-Headers", "mcp-session-id");
   }
@@ -97,9 +97,14 @@ export class McpHttpService {
     });
   }
 
-  async readRawBody(req: IncomingMessage, res: ServerResponse): Promise<McpBodyRead> {
+  /** `maxBytes` narrows the endpoint-wide cap for a path whose bodies are always small. */
+  async readRawBody(
+    req: IncomingMessage,
+    res: ServerResponse,
+    { maxBytes = MAX_BODY_BYTES }: { maxBytes?: number } = {},
+  ): Promise<McpBodyRead> {
     try {
-      return { kind: "read", body: await readBody(req) };
+      return { kind: "read", body: await readBody(req, maxBytes) };
     } catch (err) {
       if (err instanceof Error && err.message === BODY_TOO_LARGE) {
         await this.sendHandled(res, new PayloadTooLargeError());
@@ -109,8 +114,12 @@ export class McpHttpService {
     }
   }
 
-  async readJsonBody(req: IncomingMessage, res: ServerResponse): Promise<McpJsonBodyRead> {
-    const raw = await this.readRawBody(req, res);
+  async readJsonBody(
+    req: IncomingMessage,
+    res: ServerResponse,
+    limits: { maxBytes?: number } = {},
+  ): Promise<McpJsonBodyRead> {
+    const raw = await this.readRawBody(req, res, limits);
     if (raw.kind === "answered") return raw;
     try {
       const body: unknown = JSON.parse(raw.body);
@@ -124,7 +133,7 @@ export class McpHttpService {
   }
 }
 
-function readBody(req: IncomingMessage): Promise<string> {
+function readBody(req: IncomingMessage, maxBytes: number): Promise<string> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let totalBytes = 0;
@@ -132,7 +141,7 @@ function readBody(req: IncomingMessage): Promise<string> {
     req.on("data", (chunk: Buffer) => {
       if (rejected) return;
       totalBytes += chunk.length;
-      if (totalBytes > MAX_BODY_BYTES) {
+      if (totalBytes > maxBytes) {
         rejected = true;
         reject(new Error(BODY_TOO_LARGE));
         req.resume();
@@ -160,7 +169,7 @@ const WIRE_TEXT: Readonly<Record<string, string>> = {
 };
 
 /** Discovery documents answer in OAuth's own shape, which the clients probing them parse. */
-function wireBodyOf(error: HandledError): Record<string, string> {
+function wireBodyOf(error: HandledError): Record<string, unknown> {
   if (error.code === "mcp_metadata_unpublished") {
     return {
       error: "not_found",
@@ -168,8 +177,15 @@ function wireBodyOf(error: HandledError): Record<string, string> {
     };
   }
   // A refusal newer than main's MCP bodies carries its code, so a client can tell it apart.
-  if (error.code === "legacy_project_key_ingestion_only") {
+  if (
+    error.code === "legacy_project_key_ingestion_only" ||
+    error.code === "mcp_session_project_mismatch"
+  ) {
     return { error: error.message, code: error.code };
+  }
+  // The projects the key reaches, so a client can name one in X-Project-Id, as REST lists them.
+  if (error.code === "project_required") {
+    return { error: error.message, code: error.code, projects: error.meta.projects ?? [] };
   }
   return { error: WIRE_TEXT[error.code] ?? error.message };
 }

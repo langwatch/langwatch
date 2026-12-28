@@ -116,3 +116,25 @@ to a major was ordinary SDK source.
 
 Per-package `versioning: always-bump-minor` would cap majors, including deliberate
 ones, so a genuine break would ship silently mis-versioned. Worse than the problem.
+
+## The TypeScript SDK's 2.x line
+
+langwatch 3.x needs OpenTelemetry JS 3.x. Apps still on OpenTelemetry JS 2.x
+cannot move to it: 2.x needs `@opentelemetry/api` below 1.10 and 3.x needs
+1.10.x, so no single release serves both. Those apps stay on 2.x, which keeps
+getting fixes from `release/typescript-sdk-2.x`, cut at `typescript-sdk@v2.6.0`.
+
+To copy a fix there, add the `backport-sdk-2.x` label to its pull request,
+before or after it merges. `backport-sdk-2x.yml` cherry-picks the merged
+squash commit onto the 2.x branch and opens a pull request there with the same
+title. If it does not apply cleanly, the workflow comments on the original pull
+request, and the copy is made by hand: branch from `release/typescript-sdk-2.x`,
+cherry-pick, resolve, open a pull request into it. The label only works on pull
+requests from this repository; a fix from a fork is copied by hand the same way.
+
+On the 2.x branch, `release-please-sdk-2x.yml` turns merged fixes into a
+release PR for the next 2.x version. Merging it tags `typescript-sdk@v2.x.y`,
+and `sdk-javascript-cd.yml` publishes it under the npm `v2-latest` tag, so
+`latest` stays on 3.x: `npm install langwatch` gets 3.x and
+`npm install langwatch@v2-latest` gets the newest 2.x. (npm rejects a bare `v2`
+as a tag, because it reads as a version range.)

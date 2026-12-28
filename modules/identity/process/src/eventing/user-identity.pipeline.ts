@@ -59,6 +59,11 @@ import {
 } from "./identity-state.projection.ts";
 import { MarkPrimaryCommand } from "./mark-primary.intent.ts";
 import { ProposeLinkCommand } from "./propose-link.intent.ts";
+import {
+  RecordSsoJoinedCommand,
+  type SsoJoinedEvent,
+  ssoJoinedEventSchema,
+} from "./record-sso-joined.intent.ts";
 import { VerifyIdentifierCommand } from "./verify-identifier.intent.ts";
 
 interface IdentityPipelineDeps {
@@ -81,122 +86,127 @@ interface IdentityPipelineDeps {
  * two-step commands must serialise against each other.
  */
 export type IdentityPipeline = StaticPipelineDefinition<
-  IdentityEvent | MfaEvent,
+  IdentityEvent | MfaEvent | SsoJoinedEvent,
   Record<string, Projection>,
   RegisteredCommand
 >;
 
 export function defineIdentityPipeline(deps: IdentityPipelineDeps): IdentityPipeline {
-  return definePipeline({
-    name: IDENTITY_PIPELINE_NAME,
-    aggregate: defineAggregate({
-      type: USER_IDENTITY_AGGREGATE_TYPE,
-    }),
-  })
-    .withEvents([
-      identifierAttachedEventSchema,
-      identifierVerifiedEventSchema,
-      identifierDeadEndedEventSchema,
-      primaryChangedEventSchema,
-      identifierDetachedEventSchema,
-      userErasedEventSchema,
-      linkProposedEventSchema,
-      linkConfirmedEventSchema,
-      linkRejectedEventSchema,
-      mfaEnrolledEventSchema,
-      mfaConfirmedEventSchema,
-      mfaEnrollmentExpiredEventSchema,
-      mfaDisabledEventSchema,
-      backupCodeConsumedEventSchema,
-      backupCodesRegeneratedEventSchema,
-      mfaVerificationFailedEventSchema,
-    ])
-    .withPostgresProjection(
-      new IdentityStateFoldProjection({
-        store: deps.identityProjectionStore,
+  return (
+    definePipeline({
+      name: IDENTITY_PIPELINE_NAME,
+      aggregate: defineAggregate({
+        type: USER_IDENTITY_AGGREGATE_TYPE,
       }),
-    )
-    .withCommandInstance({
-      name: "attachIdentifier",
-      handlerClass: AttachIdentifierCommand,
-      instance: new AttachIdentifierCommand(deps.identityGuards),
     })
-    .withCommandInstance({
-      name: "verifyIdentifier",
-      handlerClass: VerifyIdentifierCommand,
-      instance: new VerifyIdentifierCommand(deps.identityGuards),
-    })
-    .withCommandInstance({
-      name: "markPrimary",
-      handlerClass: MarkPrimaryCommand,
-      instance: new MarkPrimaryCommand(deps.identityGuards),
-    })
-    .withCommandInstance({
-      name: "detachIdentifier",
-      handlerClass: DetachIdentifierCommand,
-      instance: new DetachIdentifierCommand(deps.identityGuards),
-    })
-    .withCommandInstance({
-      name: "eraseUser",
-      handlerClass: EraseUserCommand,
-      instance: new EraseUserCommand(deps.identityGuards),
-    })
-    .withCommandInstance({
-      name: "proposeLink",
-      handlerClass: ProposeLinkCommand,
-      instance: new ProposeLinkCommand(deps.identityGuards),
-    })
-    .withCommandInstance({
-      name: "confirmLink",
-      handlerClass: ConfirmLinkCommand,
-      instance: new ConfirmLinkCommand(deps.linkProposalGuards),
-    })
-    .withCommandInstance({
-      name: "rejectLink",
-      handlerClass: RejectLinkCommand,
-      instance: new RejectLinkCommand(deps.linkProposalGuards),
-    })
-    .withPostgresProjection(
-      new MfaEnrollmentStateFoldProjection({
-        store: deps.mfaProjectionStore,
-      }),
-    )
-    .withCommandInstance({
-      name: "enrollMfa",
-      handlerClass: EnrollMfaCommand,
-      instance: new EnrollMfaCommand(deps.mfaGuards),
-    })
-    .withCommandInstance({
-      name: "confirmMfa",
-      handlerClass: ConfirmMfaCommand,
-      instance: new ConfirmMfaCommand(deps.mfaGuards),
-    })
-    .withCommandInstance({
-      name: "expireMfaEnrollment",
-      handlerClass: ExpireMfaEnrollmentCommand,
-      instance: new ExpireMfaEnrollmentCommand(deps.mfaGuards),
-    })
-    .withCommandInstance({
-      name: "disableMfa",
-      handlerClass: DisableMfaCommand,
-      instance: new DisableMfaCommand(deps.mfaGuards),
-    })
-    .withCommandInstance({
-      name: "consumeBackupCode",
-      handlerClass: ConsumeBackupCodeCommand,
-      instance: new ConsumeBackupCodeCommand(deps.mfaGuards),
-    })
-    .withCommandInstance({
-      name: "regenerateBackupCodes",
-      handlerClass: RegenerateBackupCodesCommand,
-      instance: new RegenerateBackupCodesCommand(deps.mfaGuards),
-    })
-    .withCommandInstance({
-      name: "recordMfaVerificationFailure",
-      handlerClass: RecordMfaVerificationFailureCommand,
-      instance: new RecordMfaVerificationFailureCommand(deps.mfaGuards),
-    })
-    .build();
+      .withEvents([
+        identifierAttachedEventSchema,
+        identifierVerifiedEventSchema,
+        identifierDeadEndedEventSchema,
+        primaryChangedEventSchema,
+        identifierDetachedEventSchema,
+        userErasedEventSchema,
+        linkProposedEventSchema,
+        linkConfirmedEventSchema,
+        linkRejectedEventSchema,
+        mfaEnrolledEventSchema,
+        mfaConfirmedEventSchema,
+        mfaEnrollmentExpiredEventSchema,
+        mfaDisabledEventSchema,
+        backupCodeConsumedEventSchema,
+        backupCodesRegeneratedEventSchema,
+        mfaVerificationFailedEventSchema,
+        ssoJoinedEventSchema,
+      ])
+      .withPostgresProjection(
+        new IdentityStateFoldProjection({
+          store: deps.identityProjectionStore,
+        }),
+      )
+      .withCommandInstance({
+        name: "attachIdentifier",
+        handlerClass: AttachIdentifierCommand,
+        instance: new AttachIdentifierCommand(deps.identityGuards),
+      })
+      .withCommandInstance({
+        name: "verifyIdentifier",
+        handlerClass: VerifyIdentifierCommand,
+        instance: new VerifyIdentifierCommand(deps.identityGuards),
+      })
+      .withCommandInstance({
+        name: "markPrimary",
+        handlerClass: MarkPrimaryCommand,
+        instance: new MarkPrimaryCommand(deps.identityGuards),
+      })
+      .withCommandInstance({
+        name: "detachIdentifier",
+        handlerClass: DetachIdentifierCommand,
+        instance: new DetachIdentifierCommand(deps.identityGuards),
+      })
+      .withCommandInstance({
+        name: "eraseUser",
+        handlerClass: EraseUserCommand,
+        instance: new EraseUserCommand(deps.identityGuards),
+      })
+      .withCommandInstance({
+        name: "proposeLink",
+        handlerClass: ProposeLinkCommand,
+        instance: new ProposeLinkCommand(deps.identityGuards),
+      })
+      .withCommandInstance({
+        name: "confirmLink",
+        handlerClass: ConfirmLinkCommand,
+        instance: new ConfirmLinkCommand(deps.linkProposalGuards),
+      })
+      .withCommandInstance({
+        name: "rejectLink",
+        handlerClass: RejectLinkCommand,
+        instance: new RejectLinkCommand(deps.linkProposalGuards),
+      })
+      .withPostgresProjection(
+        new MfaEnrollmentStateFoldProjection({
+          store: deps.mfaProjectionStore,
+        }),
+      )
+      .withCommandInstance({
+        name: "enrollMfa",
+        handlerClass: EnrollMfaCommand,
+        instance: new EnrollMfaCommand(deps.mfaGuards),
+      })
+      .withCommandInstance({
+        name: "confirmMfa",
+        handlerClass: ConfirmMfaCommand,
+        instance: new ConfirmMfaCommand(deps.mfaGuards),
+      })
+      .withCommandInstance({
+        name: "expireMfaEnrollment",
+        handlerClass: ExpireMfaEnrollmentCommand,
+        instance: new ExpireMfaEnrollmentCommand(deps.mfaGuards),
+      })
+      .withCommandInstance({
+        name: "disableMfa",
+        handlerClass: DisableMfaCommand,
+        instance: new DisableMfaCommand(deps.mfaGuards),
+      })
+      .withCommandInstance({
+        name: "consumeBackupCode",
+        handlerClass: ConsumeBackupCodeCommand,
+        instance: new ConsumeBackupCodeCommand(deps.mfaGuards),
+      })
+      .withCommandInstance({
+        name: "regenerateBackupCodes",
+        handlerClass: RegenerateBackupCodesCommand,
+        instance: new RegenerateBackupCodesCommand(deps.mfaGuards),
+      })
+      .withCommandInstance({
+        name: "recordMfaVerificationFailure",
+        handlerClass: RecordMfaVerificationFailureCommand,
+        instance: new RecordMfaVerificationFailureCommand(deps.mfaGuards),
+      })
+      // A join single sign-on made; organization reacts from its own side (ADR-179).
+      .withCommand("recordSsoJoined", RecordSsoJoinedCommand)
+      .build()
+  );
 }
 
 /** The two guard instances, and the ONE address lock they claim through (ADR-116 §6). */

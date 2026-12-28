@@ -8,6 +8,10 @@ type InstantEvalClickHouseClient = {
     query_params?: Record<string, unknown>;
     format: "JSONEachRow";
     clickhouse_settings?: Record<string, string | number | boolean | undefined>;
+    /** One organisation's projects a `TenantId IN (...)` read binds, exactly. */
+    tenantIds?: readonly string[];
+    /** False when the statement's own time limit is its answer. */
+    retryOnTimeout?: false;
   }): Promise<{ json(): Promise<T[]> }>;
   insert(input: {
     table: string;
@@ -32,11 +36,34 @@ export type InstantEvalClickHouseMember = {
     sql: string;
     params?: Record<string, unknown>;
     settings?: Record<string, string | number>;
+    tenantIds?: readonly string[];
+    retryOnTimeout?: false;
+    /** A tenantless row read on the tenant's own server, such as a fill's mark. */
+    SKIP_TENANT_CHECK?: true;
   }): Promise<{ rows: T[] }>;
   insert(input: {
     tenantId: string;
     table: string;
     rows: Record<string, unknown>[];
+    settings?: Record<string, string | number>;
+  }): Promise<unknown>;
+  /** The erasure's deletes: each is sent once and waited for, however long it runs. */
+  mutate(input: {
+    mutations: readonly {
+      tenantId: string;
+      table: string;
+      change: string;
+      where: string;
+      params: Record<string, string | readonly string[]>;
+    }[];
+  }): Promise<void>;
+  /** A statement that returns no rows, such as a fill's `ALTER TABLE`. */
+  command(input: {
+    tenantId: string;
+    table: string;
+    kind: "write";
+    sql: string;
+    params?: Record<string, unknown>;
     settings?: Record<string, string | number>;
   }): Promise<unknown>;
 };
@@ -53,12 +80,16 @@ export class ClickHouseInstantEvalSession implements InstantEvalClickHouseClient
     query_params?: Record<string, unknown>;
     format: "JSONEachRow";
     clickhouse_settings?: Record<string, string | number | boolean | undefined>;
+    tenantIds?: readonly string[];
+    retryOnTimeout?: false;
   }): Promise<{ json(): Promise<T[]> }> {
     const { rows } = await this.clickhouse.query<T>({
       tenantId: this.tenantId,
       sql: input.query,
       ...(input.query_params ? { params: input.query_params } : {}),
       ...(input.clickhouse_settings ? { settings: settingsOf(input.clickhouse_settings) } : {}),
+      ...(input.tenantIds ? { tenantIds: input.tenantIds } : {}),
+      ...(input.retryOnTimeout === false ? { retryOnTimeout: false as const } : {}),
     });
     return { json: () => Promise.resolve(rows) };
   }

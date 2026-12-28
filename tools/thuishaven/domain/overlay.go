@@ -234,13 +234,16 @@ func (s Stack) OverlayEnv() []string {
 		// macOS host (verified reaching even loopback-bound listeners), and the raw
 		// ports skip the portless HTTPS proxy and its CA entirely. The control plane
 		// prefers these over LANGWATCH_ENDPOINT / LW_GATEWAY_* when building the
-		// worker's credentials envelope (see LangyCredentialService). On the host
-		// tier they are absent, so the worker keeps using the normal portless URLs.
+		// worker's credentials envelope (see LangyCredentialService).
 		if s.LangyTier.RunsInContainer() {
 			env = append(env,
 				fmt.Sprintf("LANGY_WORKER_CALLBACK_URL=http://host.docker.internal:%d", s.APIPort),
 				fmt.Sprintf("LANGY_WORKER_GATEWAY_URL=http://host.docker.internal:%d", gw.Port),
 			)
+		} else {
+			// The API refuses /api/internal/* calls that came through a proxy, and the
+			// portless URL is one, so the host worker calls back on the raw API port.
+			env = append(env, "LANGY_WORKER_CALLBACK_URL="+apiInternal)
 		}
 	}
 	// haven manages one shared ClickHouse container; this stack gets its own
@@ -510,8 +513,12 @@ func AnalyticsProviderEnv(resolved map[string]string, endpoint string) []string 
 	return env
 }
 
-// OutboundProviderEnv points the product's four internal Slack channel settings
-// and its Slack Web API and webhook addresses at outboundsim's haven route, and
+// OutboundSimBotToken is the dev-only internal bot token haven gives the product with outboundsim.
+const OutboundSimBotToken = "xoxb-outboundsim"
+
+// OutboundProviderEnv points the product's four internal Slack channel settings, its Slack
+// Web API and webhook addresses and the internal bot (sign-up cards' channel id and token)
+// at outboundsim's haven route, and
 // admits local webhook URLs, each only when the resolved environment leaves it unset.
 // It also names outboundsim as the base of each governance pull vendor (Databricks,
 // Dataverse, OpenAI, Anthropic, Microsoft sign-in and Graph) and of Codex sign-in and turns, at
@@ -530,7 +537,14 @@ func OutboundProviderEnv(resolved map[string]string, endpoint string, port int) 
 			env = append(env, c.key+"="+endpoint+"/services/T0SIM/"+c.bucket+"/x")
 		}
 	}
-	for _, a := range [][2]string{{"SLACK_API_BASE", endpoint + "/api"}, {"SLACK_WEBHOOK_BASE", endpoint}} {
+	slack := [][2]string{{"SLACK_API_BASE", endpoint + "/api"}, {"SLACK_WEBHOOK_BASE", endpoint}}
+	// LANGWATCH_HAVEN_SLACK_BOT=0 keeps the sign-up cards on their webhook fallback (ADR-228),
+	// as does a sign-ups webhook .env chose: with a bot token and channel the app uses the bot.
+	if resolved["LANGWATCH_HAVEN_SLACK_BOT"] != "0" && resolved["SLACK_CHANNEL_SIGNUPS"] == "" {
+		slack = append(slack, [2]string{"SLACK_SIGNUPS_CHANNEL_ID", "C0SIGNUPS"},
+			[2]string{"SLACK_BUG_REPORTS_BOT_TOKEN", OutboundSimBotToken})
+	}
+	for _, a := range slack {
 		if resolved[a[0]] == "" {
 			env = append(env, a[0]+"="+a[1])
 		}

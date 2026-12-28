@@ -7,7 +7,6 @@ import type { ProjectApi } from "@langwatch/project-contract";
 import type { PromptApi } from "@langwatch/prompt-contract";
 import {
   isAgentTestScenarioId,
-  type RunSecretCiphertext,
   type ScenarioChildEnvironment,
   type ScenarioExecutionPrefetchInput,
   type ScenarioExecutionPrefetchResult,
@@ -18,6 +17,7 @@ import type { TraceApi } from "@langwatch/trace-contract";
 import type { WorkflowApi } from "@langwatch/workflow-contract";
 
 import type { ScenarioRunSecretSeal } from "../../../repositories/scenario.repository.ts";
+import { redTeamRunEnvironment } from "../../../rules/red-team-job.rules.ts";
 import { hookCallsEnvironment } from "../../../rules/scenario-run-hooks.rules.ts";
 import { ScenarioExecutionLookupService } from "../../../services/scenario-execution-lookup.service.ts";
 import { ScenarioModelParametersService } from "../../../services/scenario-model-parameters.service.ts";
@@ -25,7 +25,10 @@ import { ScenarioRunKeyService } from "../../../services/scenario-run-key.servic
 import { ScenarioRunSecretsService } from "../../../services/scenario-run-secrets.service.ts";
 import { ScenarioWorkflowHydratorService } from "../../../services/scenario-workflow-hydrator.service.ts";
 import type { ScenarioService } from "../../../services/scenario.service.ts";
+import type { JudgePreviewAvailabilityService } from "../../judge-preview/services/judge-preview-availability.service.ts";
+import { JudgePreviewModelParametersService } from "../../judge-preview/services/judge-preview-model-parameters.service.ts";
 import { AgentTestPrefetchService } from "./agent-test-prefetch.service.ts";
+import type { ConnectorTargetReader } from "./scenario-connector-target.service.ts";
 import {
   ScenarioPrefetchCompletionService,
   type ScenarioPrefetchLookups,
@@ -61,6 +64,9 @@ type ScenarioExecutionPrefetcherServiceOptions = {
   /** Mints the run's keys: the child's, and a code agent's sandbox key. */
   apiKeys: Pick<ApiKeyApi, "mintRunKey" | "mintAgentSandboxKey">;
   voiceTargets: VoiceTargetReader | null;
+  connectorTargets: ConnectorTargetReader | null;
+  /** Whether LangWatch Judge (preview) may judge a project's run. */
+  judgePreviewAvailability: JudgePreviewAvailabilityService;
 };
 
 type DecryptedRunSecrets =
@@ -87,12 +93,17 @@ export class ScenarioExecutionPrefetcherService {
       legacyDefaultModel: options.config.legacyDefaultModel,
       langwatchEndpoint: options.config.langwatchEndpoint,
       voiceTargets: options.voiceTargets,
+      connectorTargets: options.connectorTargets,
     });
     const runKeys = ScenarioRunKeyService.create({ apiKeys: options.apiKeys });
     const completion = ScenarioPrefetchCompletionService.create({
       config: options.config,
       lookups,
       modelParameters,
+      judgePreview: JudgePreviewModelParametersService.create({
+        availability: options.judgePreviewAvailability,
+        langwatchEndpoint: options.config.langwatchEndpoint,
+      }),
       traces: options.traces,
       runKeys,
       workflows: options.workflows,
@@ -106,6 +117,7 @@ export class ScenarioExecutionPrefetcherService {
       lookups,
       targets,
       completion,
+      modelParameters,
     });
   }
 
@@ -115,6 +127,7 @@ export class ScenarioExecutionPrefetcherService {
   private readonly lookups: ScenarioExecutionLookupService;
   private readonly targets: ScenarioTargetPrefetchService;
   private readonly completion: ScenarioPrefetchCompletionService;
+  private readonly modelParameters: ScenarioModelParametersService;
 
   private constructor(collaborators: {
     options: ScenarioExecutionPrefetcherServiceOptions;
@@ -123,6 +136,7 @@ export class ScenarioExecutionPrefetcherService {
     lookups: ScenarioExecutionLookupService;
     targets: ScenarioTargetPrefetchService;
     completion: ScenarioPrefetchCompletionService;
+    modelParameters: ScenarioModelParametersService;
   }) {
     this.options = collaborators.options;
     this.runKeys = collaborators.runKeys;
@@ -130,6 +144,7 @@ export class ScenarioExecutionPrefetcherService {
     this.lookups = collaborators.lookups;
     this.targets = collaborators.targets;
     this.completion = collaborators.completion;
+    this.modelParameters = collaborators.modelParameters;
   }
 
   // Arrow instance properties, not prototype methods: tests hold a bare
@@ -154,7 +169,7 @@ export class ScenarioExecutionPrefetcherService {
     // An agent test has no scenario row: it reads the project and the agent, as on main.
     if (isAgentTestScenarioId(context.scenarioId)) return this.prepareAgentTest(input);
 
-    const runSecrets = this.decryptRunSecrets(context.secretParameters);
+    const runSecrets = this.decryptRunSecrets(context);
     if (!runSecrets.success) {
       return this.failedPreparation(runSecrets.error);
     }
@@ -190,6 +205,7 @@ export class ScenarioExecutionPrefetcherService {
               apiKey,
             },
             ...("success" in adapter ? {} : hookCallsEnvironment(adapter)),
+            ...redTeamRunEnvironment(scenario.config),
           };
         })
         .catch(() => null),
@@ -240,6 +256,7 @@ export class ScenarioExecutionPrefetcherService {
             ?.name ?? null,
         runKey: (adapter) =>
           this.runKeys.tokenFor({ projectId, adapter, startedByUserId, startedByApiKeyId }),
+        privateEndpointsHeaders: () => this.modelParameters.privateEndpointsHeadersFor(projectId),
       },
       onChildEnvReady: announce,
     });
@@ -252,7 +269,10 @@ export class ScenarioExecutionPrefetcherService {
     return { childEnvironment, result };
   }
 
-  private decryptRunSecrets(ciphertext: RunSecretCiphertext | undefined): DecryptedRunSecrets {
+  private decryptRunSecrets({
+    projectId,
+    secretParameters: ciphertext,
+  }: ScenarioExecutionPrefetchInput["context"]): DecryptedRunSecrets {
     if (!ciphertext || Object.keys(ciphertext).length === 0) {
       return { success: true, values: {} };
     }
@@ -260,6 +280,7 @@ export class ScenarioExecutionPrefetcherService {
     try {
       return { success: true, values: this.runSecrets.decrypt(ciphertext) };
     } catch (error) {
+      logger.warn({ projectId, error }, "Secret parameters of a run could not be decrypted");
       return {
         success: false,
         error: error instanceof Error ? error.message : String(error),

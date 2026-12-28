@@ -37,10 +37,16 @@ const logger = createLogger("langwatch:langy:local-control:requests");
 const KEY_BINDING_TTL_SECONDS = 6 * 60 * 60;
 
 /**
- * How long the record outlives the request's own 15 minutes, so a late
+ * How long the record outlives the request's own window, so a late
  * approval reads "that request expired" rather than "not found".
  */
-const RECORD_GRACE_MS = 30 * 60 * 1000;
+const RECORD_GRACE_MS = CONTROL_REQUEST_TTL_MS;
+
+/** A session key minted for a request, and the project it was minted for. */
+interface MintedForRequest {
+  project: { slug: string; organizationId: string };
+  key: { token: string; apiKeyId: string };
+}
 
 /** What approving one request hands back to the command line. */
 interface ApprovedControlRequest {
@@ -56,6 +62,7 @@ export type ControlRequestKeyMinter = (args: {
   userId: string;
   projectId: string;
   organizationId: string;
+  requestingApiKeyId?: string;
 }) => Promise<{ token: string; apiKeyId: string }>;
 
 /** The two project facts this service reads: its slug and which organization
@@ -281,22 +288,47 @@ export class ControlRequestService {
     return this.requests.isClaimed(requestId);
   }
 
+  /** Whether the developer refused this request in the terminal. The mark outlives the request. */
+  async wasDeclined(requestId: string): Promise<boolean> {
+    return (await this.requests.findOutcome(requestId)) === "declined";
+  }
+
+  /**
+   * Settles a request as replaced by a renewal; false when the terminal already approved or
+   * declined it, or another renewal replaced it first. Only the winner records a new request.
+   */
+  async replace(requestId: string): Promise<boolean> {
+    return this.requests.settleRequest({
+      requestId,
+      outcome: "replaced",
+      ttlSeconds: this.settledTtlSeconds(),
+    });
+  }
+
+  /** Outcomes are kept for two lifetimes, so a card still holding a countdown reads them. */
+  private settledTtlSeconds(): number {
+    return Math.ceil((2 * this.ttlMs) / 1000);
+  }
+
   /**
    * Spends one request and mints the command line's session key. The key is
    * minted for the request's own project, whatever project the caller's
    * login is on.
    * @throws {LangyLocalRequestInvalidError} unknown, another user's, or spent
-   * @throws {LangyLocalRequestExpiredError} the 15 minutes are over
+   * @throws {LangyLocalRequestExpiredError} the request's time is over
    */
   async approve({
     requestId,
     userId,
     projectId,
+    requestingApiKeyId,
   }: {
     requestId: string;
     userId: string;
     /** When given, the request must be this project's. */
     projectId?: string;
+    /** The key the approval came in on, which the minted key names as its parent. */
+    requestingApiKeyId?: string;
   }): Promise<ApprovedControlRequest> {
     const request = await this.requireOwn({ requestId, userId, projectId });
     const claimed = await this.requests.claimRequest({
@@ -308,14 +340,57 @@ export class ControlRequestService {
       throw new LangyLocalRequestInvalidError({ requestId });
     }
 
+    let minted: MintedForRequest;
+    try {
+      minted = await this.mintFor({ request, requestingApiKeyId });
+    } catch (error) {
+      // Nothing was issued, so the claim goes back: kept, it would read as a folder on its way.
+      await this.requests.releaseClaim(requestId);
+      throw error;
+    }
+    await this.bindSessionKey({ request, apiKeyId: minted.key.apiKeyId });
+    await this.forget(request);
+    logger.info(
+      { requestId, conversationId: request.conversationId },
+      "control request approved, session key minted",
+    );
+
+    return {
+      request,
+      projectSlug: minted.project.slug,
+      sessionKey: minted.key.token,
+      apiKeyId: minted.key.apiKeyId,
+    };
+  }
+
+  /** The request's project and a session key minted for it. */
+  private async mintFor({
+    request,
+    requestingApiKeyId,
+  }: {
+    request: StoredControlRequest;
+    requestingApiKeyId: string | undefined;
+  }): Promise<MintedForRequest> {
     const project = await this.projectOf(request.projectId);
-    const minted = await this.mintSessionKey({
+    const key = await this.mintSessionKey({
       userId: request.userId,
       projectId: request.projectId,
       organizationId: project.organizationId,
+      ...(requestingApiKeyId ? { requestingApiKeyId } : {}),
     });
+    return { project, key };
+  }
+
+  /** Binds the minted key to the request's conversation. */
+  private async bindSessionKey({
+    request,
+    apiKeyId,
+  }: {
+    request: StoredControlRequest;
+    apiKeyId: string;
+  }): Promise<void> {
     await this.requests.saveKeyBinding({
-      apiKeyId: minted.apiKeyId,
+      apiKeyId,
       binding: {
         conversationId: request.conversationId,
         projectId: request.projectId,
@@ -328,22 +403,10 @@ export class ControlRequestService {
     // it finds the keys that control it.
     await this.requests.indexKeyBinding({
       conversationId: request.conversationId,
-      apiKeyId: minted.apiKeyId,
+      apiKeyId,
       lapsesAt: this.now() + KEY_BINDING_TTL_SECONDS * 1000,
       ttlSeconds: KEY_BINDING_TTL_SECONDS,
     });
-    await this.forget(request);
-    logger.info(
-      { requestId, conversationId: request.conversationId },
-      "control request approved, session key minted",
-    );
-
-    return {
-      request,
-      projectSlug: project.slug,
-      sessionKey: minted.token,
-      apiKeyId: minted.apiKeyId,
-    };
   }
 
   /** Drops a request the developer refused in the terminal. */
@@ -358,6 +421,13 @@ export class ControlRequestService {
     projectId?: string;
   }): Promise<StoredControlRequest> {
     const request = await this.requireOwn({ requestId, userId, projectId });
+    const declined = await this.requests.settleRequest({
+      requestId,
+      outcome: "declined",
+      ttlSeconds: this.settledTtlSeconds(),
+    });
+    // An approval or a renewal settled it first, so this refusal changed nothing.
+    if (!declined) throw new LangyLocalRequestInvalidError({ requestId });
     await this.forget(request);
 
     return request;

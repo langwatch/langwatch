@@ -1,15 +1,19 @@
 /**
  * One routed call's legs for questions of one kind: the plan's primary (a first send it may share
- * with other kinds), then the pair in parallel or an escalation for unsure answers, with fallbacks
- * for a backend that is down. Each kind reads sureness its own way; the legs are the same.
+ * with other kinds), then the pair in parallel or the later steps for unsure answers, with
+ * fallbacks for a backend that is down. A gated plan asks its gate, then one of the two alone.
  * @see modules/instant-eval-judge/specs/instant-eval-judge-router.feature
  */
 
 import {
   InstantEvalJudgeStoppedError,
+  instantEvalJudgeStepsOf,
   instantEvalSkipped,
-  isInstantEvalSpendBillable,
+  isInstantEvalJudgeLlmKind,
+  type InstantEvalClassification,
+  type InstantEvalJudgeCostCeiling,
   type InstantEvalJudgeRoutePricing,
+  type InstantEvalJudgeRouteGate,
   type InstantEvalJudgeRouteTable,
   type InstantEvalJudgement,
   type InstantEvalQuestion,
@@ -22,22 +26,35 @@ import type {
 } from "../channels/instant-eval-classifier.channel.ts";
 import type { InstantEvalHostedDecisionsChannel } from "../channels/instant-eval-hosted-decisions.channel.ts";
 import type { InstantEvalLlmJudgeChannel } from "../channels/instant-eval-llm-judge.channel.ts";
-import { instantEvalJudgeCallCostOf } from "../rules/instant-eval-judge-route-cost.rules.ts";
 import {
-  instantEvalDecisionAnswersOf,
-  instantEvalJudgeLegPermitOf,
+  instantEvalJudgeComparedIdsOn,
+  instantEvalJudgeComparedOf,
+  instantEvalJudgeSurerLegOf,
+  type InstantEvalJudgeCompared,
+} from "../rules/instant-eval-judge-compared.rules.ts";
+import {
+  instantEvalJudgeLongestTextOf,
+  instantEvalJudgeSendWorstCaseNanoUsd,
+} from "../rules/instant-eval-judge-route-cost.rules.ts";
+import {
   instantEvalJudgeLegsJoined,
   instantEvalRoutedVerdictsOf,
   isInstantEvalJudgeLegAnswered,
-  isInstantEvalJudgeLegStop,
   type InstantEvalJudgeAnsweredLeg,
   type InstantEvalJudgeFirstLeg,
   type InstantEvalJudgeLeg as Leg,
   type InstantEvalJudgeRoutePlan,
 } from "../rules/instant-eval-judge-route.rules.ts";
-import { isUnsureAnswer } from "../rules/instant-eval-judge-sureness.rules.ts";
-import { InstantEvalJudgeLegDeadlineService } from "./instant-eval-judge-leg-deadline.service.ts";
-import { InstantEvalJudgeLlmLegService } from "./instant-eval-judge-llm-leg.service.ts";
+import { InstantEvalJudgeBackendSendService } from "./instant-eval-judge-backend-send.service.ts";
+import { InstantEvalJudgeCeilingSendService } from "./instant-eval-judge-ceiling-send.service.ts";
+import { InstantEvalJudgeGatedLegsService } from "./instant-eval-judge-gated-legs.service.ts";
+import { InstantEvalJudgeGuardrailTriesService } from "./instant-eval-judge-guardrail-tries.service.ts";
+import { InstantEvalJudgeRouteSpendService } from "./instant-eval-judge-route-spend.service.ts";
+import {
+  InstantEvalJudgeStepLegsService,
+  type InstantEvalJudgeQuestionsAsk,
+} from "./instant-eval-judge-step-legs.service.ts";
+import type { InstantEvalScenarioLlmVerdictService } from "./instant-eval-scenario-llm-verdict.service.ts";
 
 export type InstantEvalJudgeRouteRunDeps = Readonly<{
   table: InstantEvalJudgeRouteTable;
@@ -48,6 +65,29 @@ export type InstantEvalJudgeRouteRunDeps = Readonly<{
   limiter: InstantEvalRateLimiter;
 }>;
 
+/**
+ * A scenario criterion's routed call: its LLM legs read the judge's own verdict call, shared by
+ * every criterion of the judgement, by this criterion's key instead of asking a question.
+ */
+export type InstantEvalJudgeScenarioLeg = Readonly<{
+  criterionKey: string;
+  /** The raw criterion: the gate's task line as the benchmark measured it, unframed. */
+  criterionText: string;
+  verdicts: InstantEvalScenarioLlmVerdictService;
+}>;
+
+type InstantEvalJudgeRouteRunInput = Readonly<{
+  deps: InstantEvalJudgeRouteRunDeps;
+  plan: InstantEvalJudgeRoutePlan;
+  projectId: string;
+  signal: AbortSignal | undefined;
+  logger: Pick<Logger, "error">;
+  scenario?: InstantEvalJudgeScenarioLeg | undefined;
+  /** A judged query's spend cap: each send holds its worst case first (ADR-190 decision 13). */
+  costCeiling?: InstantEvalJudgeCostCeiling | undefined;
+  onLateSpend?: InstantEvalClassification["onLateSpend"];
+}>;
+
 /** One routed call's legs, the calls they paid for and what the routing reports. */
 export class InstantEvalJudgeRouteRunService {
   private readonly deps: InstantEvalJudgeRouteRunDeps;
@@ -55,75 +95,99 @@ export class InstantEvalJudgeRouteRunService {
   private readonly projectId: string;
   private readonly signal: AbortSignal | undefined;
   private readonly logger: Pick<Logger, "error">;
+  private readonly scenario: InstantEvalJudgeScenarioLeg | undefined;
+  private readonly ceilingSend: InstantEvalJudgeCeilingSendService | undefined;
+  private readonly backends: InstantEvalJudgeBackendSendService;
+  private readonly spend: InstantEvalJudgeRouteSpendService;
+  private readonly tries: InstantEvalJudgeGuardrailTriesService;
   private readonly flags: string[] = [];
-  private inputTokens = 0;
-  private costNanoUsd = 0;
+  private isTimedOut = false;
 
-  private constructor(input: {
-    deps: InstantEvalJudgeRouteRunDeps;
-    plan: InstantEvalJudgeRoutePlan;
-    projectId: string;
-    signal: AbortSignal | undefined;
-    logger: Pick<Logger, "error">;
-  }) {
+  private constructor(input: InstantEvalJudgeRouteRunInput) {
     this.deps = input.deps;
     this.plan = input.plan;
     this.projectId = input.projectId;
     this.signal = input.signal;
     this.logger = input.logger;
-    const { inputView, isViewMissing, refusedView, longerView } = input.plan;
+    this.scenario = input.scenario;
+    const { costCeiling, logger, plan } = input;
+    this.tries = InstantEvalJudgeGuardrailTriesService.create({ plan, table: input.deps.table });
+    this.backends = InstantEvalJudgeBackendSendService.create({
+      ...input.deps,
+      ...input,
+      flag: (flag) => this.flags.push(flag),
+    });
+    this.spend = InstantEvalJudgeRouteSpendService.create({
+      pricing: input.deps.pricing,
+      logger,
+      flag: (flag) => this.flags.push(flag),
+    });
+    this.ceilingSend = costCeiling
+      ? InstantEvalJudgeCeilingSendService.create({ costCeiling, logger })
+      : undefined;
+    const { inputView, isViewMissing, refusedView, longerView } = plan;
     if (isViewMissing) this.flags.push(`${inputView}_view_missing`);
     if (refusedView) this.flags.push(`${refusedView}_view_refused`);
     if (longerView) this.flags.push(`${longerView}_view_not_shorter`);
   }
 
-  static create(input: {
-    deps: InstantEvalJudgeRouteRunDeps;
-    plan: InstantEvalJudgeRoutePlan;
-    projectId: string;
-    signal: AbortSignal | undefined;
-    logger: Pick<Logger, "error">;
-  }): InstantEvalJudgeRouteRunService {
+  static create(input: InstantEvalJudgeRouteRunInput): InstantEvalJudgeRouteRunService {
     return new InstantEvalJudgeRouteRunService(input);
   }
 
   /**
-   * One kind's judgement from a first send, its own or one shared with other kinds. A caller's
-   * stop after paid legs carries their spend, so the stopped batch still bills it; any other throw
-   * after paid legs is a skip carrying that spend, so a merged call bills it too.
+   * One kind's judgement from a first send, its own or one shared; a gated plan takes none. A
+   * caller's stop after paid legs carries their spend, so the stopped batch still bills it; any
+   * other throw after paid legs is a skip carrying that spend, so a merged call bills it too.
    */
   async judgeFrom({
     questions,
     first,
   }: {
     questions: readonly InstantEvalQuestion[];
-    first: Promise<InstantEvalJudgeFirstLeg>;
+    first?: Promise<InstantEvalJudgeFirstLeg> | undefined;
   }): Promise<InstantEvalJudgement> {
     try {
-      return await this.judgeLegs({ questions, firstSend: await first });
+      const { gate, escalateTo } = this.plan;
+      // The table refuses a gate with no escalation at boot; without one the plan runs ungated.
+      if (gate && escalateTo) return await this.judgeGated({ questions, gate, escalateTo });
+      const compared = instantEvalJudgeComparedOf({ plan: this.plan, questions });
+      const firstSend = await (first ?? this.firstLeg({ questions, compared }));
+      return await this.judgeLegs({ questions, firstSend });
     } catch (error) {
-      if (!this.isPaid()) throw error;
-      if (this.signal?.aborted) {
+      if (this.signal?.aborted && (this.isPaid() || this.spent().mayStillBeCharged)) {
         throw new InstantEvalJudgeStoppedError({ ...this.spent(), cause: error });
       }
+      if (!this.isPaid()) throw error;
       this.logger.error({ error }, "Instant Evals routed run failed after paid legs");
-      return {
-        ...instantEvalSkipped("classifier_failed"),
-        ...this.spent(),
-        routing: this.routing({}),
-      };
+      return this.nothingAnswered({ outcome: "failed", reason: "classifier_failed" });
     }
   }
 
-  /** The plan's first send for these questions: the primary, or both legs of a pair at once. */
-  async firstLeg(questions: readonly InstantEvalQuestion[]): Promise<InstantEvalJudgeFirstLeg> {
+  /**
+   * The plan's first send for these questions: the primary, or both legs of a pair at once. A send
+   * shared by several kinds is told which questions their own plans compare.
+   */
+  async firstLeg({
+    questions,
+    compared,
+  }: {
+    questions: readonly InstantEvalQuestion[];
+    compared: InstantEvalJudgeCompared;
+  }): Promise<InstantEvalJudgeFirstLeg> {
     const { primary, pairWith } = this.plan;
-    if (!pairWith) return { primary: await this.ask({ backend: primary, questions }) };
-    const a = this.ask({ backend: primary, questions, skip: [pairWith] });
-    const b = this.ask({ backend: pairWith, questions, skip: [primary] });
+    const send = { questions, compared, isFirstTry: true };
+    if (!pairWith) {
+      const leg = await this.ask({ ...send, backend: primary, next: this.secondStep });
+      return { primary: leg, tried: this.tries.state };
+    }
+    const own = { ...send, backend: primary, skip: [pairWith] };
+    const isRetryHeld = this.tries.holdsRetry(own);
+    const a = this.ask(own);
+    const b = this.ask({ ...send, backend: pairWith, skip: [primary], isRetryHeld });
     // Both settle before a stop is rethrown, so a leg answering after the other stopped is billed.
     await Promise.allSettled([a, b]);
-    return { primary: await a, pairWith: await b };
+    return { primary: await a, pairWith: await b, tried: this.tries.state };
   }
 
   private async judgeLegs({
@@ -133,18 +197,46 @@ export class InstantEvalJudgeRouteRunService {
     questions: readonly InstantEvalQuestion[];
     firstSend: InstantEvalJudgeFirstLeg;
   }): Promise<InstantEvalJudgement> {
-    const { primary, escalateTo } = this.plan;
+    this.tries.resume(firstSend.tried);
     if (firstSend.pairWith)
       return this.pair({ questions, a: firstSend.primary, b: firstSend.pairWith });
     const first = await this.ownAnswer({ questions, first: firstSend.primary });
-    if (first.outcome === "failed") {
-      if (!escalateTo) return this.nothingAnswered(first);
-      this.flags.push("primary_failed");
-      const second = await this.ask({ backend: escalateTo, questions, skip: [primary] });
-      if (second.outcome === "failed") return this.nothingAnswered(second);
-      return this.result({ questions, legs: [second], escalated: second.answers.size });
-    }
-    return this.escalateUnsure({ questions, first });
+    const { legs, last, escalated } = await InstantEvalJudgeStepLegsService.create({
+      plan: this.plan,
+      tries: this.tries,
+      flag: (flag) => this.flags.push(flag),
+      ask: (input) => this.ask(input),
+    }).askAfter({ questions, first });
+    if (last.outcome === "failed" && legs.length === 0) return this.nothingAnswered(last);
+    return this.result({ questions, legs, escalated });
+  }
+
+  /** A gated plan: its gate, then each question's branch alone (ADR-190 decision 11). */
+  private async judgeGated({
+    questions,
+    gate,
+    escalateTo,
+  }: {
+    questions: readonly InstantEvalQuestion[];
+    gate: InstantEvalJudgeRouteGate;
+    escalateTo: string;
+  }): Promise<InstantEvalJudgement> {
+    const { asked, escalated, waitMs } = await InstantEvalJudgeGatedLegsService.create({
+      plan: this.plan,
+      gate,
+      escalateTo,
+      logger: this.logger,
+      flag: (flag) => this.flags.push(flag),
+      ask: (input) => this.ask(input),
+      askGate: (input) => this.askOne({ ...input, limitMs: this.tries.gateLimitMs }),
+      isRetryLeft: () => this.tries.isRetryLeft,
+      holdsRetry: (ask) => this.tries.holdsRetry(ask),
+      taskOf: (question) => this.scenario?.criterionText ?? question.instructions,
+    }).ask(questions);
+    const legs = asked.filter(isInstantEvalJudgeLegAnswered);
+    const failed = asked.findLast((leg) => leg.outcome === "failed");
+    if (legs.length === 0 && failed?.outcome === "failed") return this.nothingAnswered(failed);
+    return this.result({ questions, legs, escalated, waitMs });
   }
 
   /**
@@ -161,34 +253,15 @@ export class InstantEvalJudgeRouteRunService {
     if (first.outcome === "failed" || questions.some((q) => first.answers.has(q.id))) return first;
     const { primary } = this.plan;
     this.flags.push(`${primary}_failed:classifier_provider_unavailable`);
-    return this.ask({ backend: primary, questions, skip: [primary] });
+    const compared = instantEvalJudgeComparedOf({ plan: this.plan, questions });
+    const next = this.secondStep;
+    return this.ask({ backend: primary, questions, compared, skip: [primary], next });
   }
 
-  private async escalateUnsure({
-    questions,
-    first,
-  }: {
-    questions: readonly InstantEvalQuestion[];
-    first: InstantEvalJudgeAnsweredLeg;
-  }): Promise<InstantEvalJudgement> {
-    const { escalateTo, threshold } = this.plan;
-    const unsure =
-      escalateTo === undefined || threshold === undefined
-        ? []
-        : questions.filter((q) =>
-            isUnsureAnswer({ sureness: first.answers.get(q.id)?.sureness ?? 0, threshold }),
-          );
-    if (!escalateTo || unsure.length === 0) return this.result({ questions, legs: [first] });
-    // The escalation's fallbacks never ask the primary again: it already answered or failed.
-    const second = await this.ask({
-      backend: escalateTo,
-      questions: unsure,
-      skip: [this.plan.primary],
-    });
-    const escalated = second.outcome === "answered" ? second.answers.size : 0;
-    if (escalated < unsure.length) this.flags.push("escalation_failed");
-    if (second.outcome === "failed") return this.result({ questions, legs: [first] });
-    return this.result({ questions, legs: [second, first], escalated });
+  /** The step asked after the first one, whose time a guardrail keeps for it. */
+  private get secondStep(): string | undefined {
+    const later = instantEvalJudgeStepsOf(this.plan).slice(1);
+    return this.tries.findNext(later.map((step) => step.backend))[0];
   }
 
   /** A pair's two legs; per question the surer answer by its kind's rule wins, primary on a tie. */
@@ -202,278 +275,176 @@ export class InstantEvalJudgeRouteRunService {
     b: Leg;
   }): InstantEvalJudgement {
     if (a.outcome === "failed" && b.outcome === "failed") return this.nothingAnswered(a);
-    if (a.outcome === "failed" || b.outcome === "failed") {
-      return this.result({ questions, legs: [a, b].filter(isInstantEvalJudgeLegAnswered) });
-    }
-    const winners = new Map<string, InstantEvalJudgeAnsweredLeg>();
-    for (const question of questions) {
-      const pa = a.answers.get(question.id)?.sureness ?? -1;
-      const pb = b.answers.get(question.id)?.sureness ?? -1;
-      winners.set(question.id, pa >= pb ? a : b);
-    }
-    return this.result({ questions, legs: [a, b], pick: (id) => winners.get(id) });
+    const legs = [a, b].filter(isInstantEvalJudgeLegAnswered);
+    const pick = (questionId: string) => instantEvalJudgeSurerLegOf({ questionId, legs });
+    return this.result({ questions, legs, pick });
   }
 
   /**
    * A backend, then its enabled fallbacks, leaving out those in `skip`; the last failure otherwise.
-   * An LLM that answered only some questions leaves the rest to the next fallback.
+   * An LLM that answered only some questions leaves the rest to the next fallback, and so does any
+   * backend of an ask with `isRestPassedOn`, such as an escalation.
    */
   private async ask({
-    backend,
     questions,
-    skip = [],
-  }: {
-    backend: string;
-    questions: readonly InstantEvalQuestion[];
-    skip?: readonly string[];
-  }): Promise<Leg> {
-    const candidates = [backend, ...(this.plan.fallbacks[backend] ?? [])].filter(
-      (candidate) => !skip.includes(candidate),
-    );
+    compared,
+    answeredBy,
+    text,
+    ...ask
+  }: InstantEvalJudgeQuestionsAsk): Promise<Leg> {
+    const { backend } = ask;
     let last: Leg = { outcome: "failed", reason: "classifier_provider_unavailable" };
     let answered: InstantEvalJudgeAnsweredLeg | undefined;
     let pending = questions;
-    for (const candidate of candidates) {
-      const leg = await this.askOne({ backend: candidate, questions: pending });
+    const pendingFor = (name: string) =>
+      pending.filter(({ id }) => !answeredBy?.get(id)?.has(name));
+    const isNeeded = (name: string) => pendingFor(name).length > 0;
+    for (const { candidate, limitMs } of this.tries.turnsOf({ ...ask, isNeeded })) {
+      const asked = pendingFor(candidate);
+      const comparedIds =
+        compared && instantEvalJudgeComparedIdsOn({ compared, backend: candidate });
+      const leg = await this.askOne({
+        backend: candidate,
+        questions: asked,
+        ...(text === undefined ? {} : { text }),
+        limitMs,
+        comparedIds,
+      });
       last = leg;
       if (leg.outcome === "failed") {
+        this.isTimedOut ||= leg.isTimedOut === true;
         this.flags.push(`${candidate}_failed:${leg.reason}`);
         continue;
       }
       if (candidate !== backend) this.flags.push(`fallback:${backend}->${candidate}`);
       answered = instantEvalJudgeLegsJoined({ first: answered, next: leg });
-      pending = pending.filter((question) => !leg.answers.has(question.id));
-      if (pending.length === 0 || !this.isLlm(candidate)) return answered;
+      const isRestLeft = ask.isRestPassedOn === true || this.isLlm(candidate);
+      pending = pending.filter(
+        (question) => !leg.answers.has(question.id) && (isRestLeft || !asked.includes(question)),
+      );
+      if (pending.length === 0) return answered;
     }
     return answered ?? last;
   }
 
   private isLlm(backend: string): boolean {
-    const kind = this.deps.table.backends[backend]?.kind;
-    return kind === "anthropic_messages" || kind === "openai_responses";
+    return isInstantEvalJudgeLlmKind(this.deps.table.backends[backend]?.kind);
   }
 
   /**
-   * One backend's answer. Only the caller's stop is rethrown: the leg's own timeout is a leg that
-   * failed, so the paid legs before it stay billed and the page is not retried for it.
+   * One backend's answer. Under a cost ceiling the send first holds its worst case, and a send the
+   * ceiling cannot hold is a failed leg that sends nothing; the hold becomes what the send billed.
    */
-  private async askOne({
-    backend,
-    questions,
-  }: {
+  private async askOne(input: {
     backend: string;
     questions: readonly InstantEvalQuestion[];
+    /** A decision model's own text in place of the plan's view: a gate's, or the full trace. */
+    text?: string;
+    /** Shorter than the backend's own timeout, on a guardrail. */
+    limitMs?: number | undefined;
+    comparedIds?: ReadonlySet<string> | undefined;
   }): Promise<Leg> {
-    const config = this.deps.table.backends[backend];
-    if (!config) return { outcome: "failed", reason: "classifier_provider_unavailable" };
-    if (config.kind !== "jev" && config.kind !== "decisions") {
-      return this.askLlm({
-        backend,
-        wire: config.kind,
-        model: config.model,
-        questions,
-        timeoutMs: config.timeoutMs,
-      });
+    const { ceilingSend } = this;
+    const { backend, questions, text, comparedIds } = input;
+    // A scenario's LLM leg reads the judgement's one shared send, which holds its own worst case.
+    if (!ceilingSend || (this.scenario && this.isLlm(backend)))
+      return this.backends.send({ ...input, paid: (spend) => void this.spend.bill(spend) });
+    const { table, pricing } = this.deps;
+    // A switched-off backend sends nothing, so it holds nothing: it fails as not configured.
+    if (table.backends[backend]?.enabled === false) {
+      return { outcome: "failed", reason: "classifier_not_configured" };
     }
-    const deadline = InstantEvalJudgeLegDeadlineService.create(config.timeoutMs);
-    try {
-      return await this.askDecisionModel({
-        backend,
-        kind: config.kind,
-        model: config.model,
-        questions,
-        deadline,
-      });
-    } catch (error) {
-      if (this.signal?.aborted) throw error;
-      if (!isInstantEvalJudgeLegStop(error))
-        return { outcome: "failed", reason: "classifier_failed", error };
-      this.flags.push(`${backend}_timed_out`);
-      return { outcome: "failed", reason: "classifier_provider_unavailable" };
-    } finally {
-      deadline.stop();
-    }
-  }
-
-  private async askDecisionModel({
-    backend,
-    kind,
-    model,
-    questions,
-    deadline,
-  }: {
-    backend: string;
-    kind: "jev" | "decisions";
-    model: string | undefined;
-    questions: readonly InstantEvalQuestion[];
-    deadline: InstantEvalJudgeLegDeadlineService;
-  }): Promise<Leg> {
-    const text = this.textFor({ backend, kind });
-    const judgement = await this.callDecisionModel({ kind, model, text, questions, deadline });
-    if (!judgement) {
-      this.flags.push(`${backend}_unavailable`);
-      return { outcome: "failed", reason: "classifier_provider_unavailable" };
-    }
-    const { inputTokens, outputTokens = 0 } = judgement;
-    this.paid({ backend, inputTokens, outputTokens });
-    if (judgement.skippedReason) return { outcome: "failed", reason: judgement.skippedReason };
-    const answers = instantEvalDecisionAnswersOf({ questions, judgement, table: this.deps.table });
-    if (answers.size === 0) return { outcome: "failed", reason: "classifier_provider_unavailable" };
-    return {
-      outcome: "answered",
+    const heldNanoUsd = instantEvalJudgeSendWorstCaseNanoUsd({
       backend,
-      answers,
-      isTextTruncated: judgement.isTextTruncated,
-      limiterWaitMs: judgement.limiterWaitMs ?? 0,
-    };
-  }
-
-  /**
-   * The decision model's judgement, or undefined when this install holds no channel for it. Each
-   * send waits on the limiter (the hosted classifier's own bucket, a per-kind tenant share for
-   * Decisions) on the caller's stop alone, with the leg's clock paused meanwhile.
-   */
-  private async callDecisionModel({
-    kind,
-    model,
-    text,
-    questions,
-    deadline,
-  }: {
-    kind: "jev" | "decisions";
-    model: string | undefined;
-    text: string;
-    questions: readonly InstantEvalQuestion[];
-    deadline: InstantEvalJudgeLegDeadlineService;
-  }): Promise<InstantEvalJudgement | undefined> {
-    const { classifier, hostedDecisions } = this.deps;
-    const signal = deadline.signalWith(this.signal);
-    const limiter = deadline.pausing({ limiter: this.deps.limiter, signal: this.signal });
-    if (kind === "jev") {
-      return classifier?.classify({ projectId: this.projectId, text, questions, limiter }, signal);
-    }
-    if (!hostedDecisions || !model) return undefined;
-    const { projectId } = this;
-    await limiter.acquire(
-      instantEvalJudgeLegPermitOf({ projectId, pool: "decisions", text, questions }),
-    );
-    return hostedDecisions.classify({ text, questions, model }, signal);
-  }
-
-  /**
-   * The planned view for a leg whose kind the table allows on it, else the full trace: the plan
-   * checks only the primary and pair, so a fallback or a decision-kind escalation is checked here.
-   */
-  private textFor({ backend, kind }: { backend: string; kind: "jev" | "decisions" }): string {
-    const { inputView, text, fullText } = this.plan;
-    if (inputView === "full" || text === fullText) return text;
-    const allowed: readonly string[] = this.deps.table.inputViews.allowedKinds[inputView];
-    if (allowed.includes(kind)) return text;
-    this.flags.push(`${inputView}_view_refused:${backend}`);
-    return fullText;
-  }
-
-  /** One LLM call per question, in parallel; its answer is taken as sure. */
-  private async askLlm({
-    backend,
-    wire,
-    model,
-    questions,
-    timeoutMs,
-  }: {
-    backend: string;
-    wire: "anthropic_messages" | "openai_responses";
-    model: string | undefined;
-    questions: readonly InstantEvalQuestion[];
-    timeoutMs: number;
-  }): Promise<Leg> {
-    // The table refuses an LLM backend with no model at boot; this keeps the type honest.
-    if (!model) return { outcome: "failed", reason: "classifier_not_configured" };
-    const { llmJudge, limiter } = this.deps;
-    const leg = InstantEvalJudgeLlmLegService.create({
-      llmJudge,
-      limiter,
-      projectId: this.projectId,
+      table,
+      pricing,
       job: this.plan.job,
-      text: this.plan.fullText,
+      text: text ?? instantEvalJudgeLongestTextOf(this.plan),
+      questions,
+      comparedIds,
+    });
+    const askedAt = performance.now();
+    const sent = await ceilingSend.send<Leg>({
+      heldNanoUsd,
       signal: this.signal,
-      logger: this.logger,
-      paid: (spend) => this.paid({ backend, ...spend }),
-    });
-    const { answers, reason } = await leg.ask({ call: { wire, model, timeoutMs }, questions });
-    if (answers.size === 0) return { outcome: "failed", reason };
-    if (answers.size < questions.length) this.flags.push(`${backend}_partial:${reason}`);
-    return { outcome: "answered", backend, answers, isTextTruncated: false, limiterWaitMs: 0 };
-  }
-
-  private paid({
-    backend,
-    inputTokens,
-    outputTokens,
-  }: {
-    backend: string;
-    inputTokens: number;
-    outputTokens: number;
-  }): void {
-    if (inputTokens <= 0 && outputTokens <= 0) return;
-    this.inputTokens += inputTokens;
-    const cost = instantEvalJudgeCallCostOf({
       backend,
-      inputTokens,
-      outputTokens,
-      pricing: this.deps.pricing,
+      send: async (bill, unread) => {
+        // The wait for the hold is part of the send's limit, as its wait on the limiter is.
+        const limitMs = input.limitMs && Math.floor(input.limitMs - (performance.now() - askedAt));
+        if (limitMs !== undefined && limitMs <= 0) {
+          this.flags.push(`${backend}_timed_out`);
+          return {
+            outcome: "failed",
+            reason: "classifier_provider_unavailable",
+            isTimedOut: true,
+          };
+        }
+        return this.backends.send({
+          ...input,
+          limitMs,
+          paid: (spend) => {
+            bill(this.spend.bill(spend));
+            if (spend.isUsageUnread) unread();
+          },
+        });
+      },
     });
-    if (cost.outcome === "priced") {
-      this.costNanoUsd += cost.costNanoUsd;
-      return;
-    }
-    this.flags.push(`unpriced:${backend}`);
-    // Boot refuses a table with an unpriced reachable backend, so this is a bug, not a deploy slip.
-    this.logger.error(
-      { backend },
-      "Instant Evals router called a backend with no configured price",
-    );
+    if (sent.isHeld) return sent.value;
+    this.flags.push(`cost_ceiling:${backend}`);
+    return { outcome: "failed", reason: "query_cost_ceiling" };
   }
 
   /**
    * Nothing answered: the platform's skip reason, carrying any paid legs' spend. A channel's throw
-   * is rethrown, as an unrouted call does, only when nothing was paid.
+   * is rethrown, as an unrouted call does, only when nothing was paid and no guardrail timed out.
    */
   private nothingAnswered(leg: Extract<Leg, { outcome: "failed" }>): InstantEvalJudgement {
-    if (leg.error !== undefined && !this.isPaid()) throw leg.error;
-    return { ...instantEvalSkipped(leg.reason), ...this.spent(), routing: this.routing({}) };
+    const isGuardrailTimeout = this.isTimedOut && this.tries.isGuardrail;
+    if (leg.error !== undefined && !this.isPaid() && !isGuardrailTimeout) throw leg.error;
+    return {
+      ...instantEvalSkipped(leg.reason),
+      ...this.spent(),
+      ...(this.isTimedOut ? { isTimedOut: true } : {}),
+      routing: this.routing({}),
+    };
   }
 
-  /** The verdicts the legs supplied; a pair's legs waited side by side, so the longer wait. */
+  /**
+   * The verdicts the legs supplied; a pair's legs waited side by side, so the longer wait. A gated
+   * plan gives its branches' wait itself.
+   */
   private result({
     questions,
     legs,
     escalated = 0,
     pick,
+    waitMs,
   }: {
     questions: readonly InstantEvalQuestion[];
     legs: readonly InstantEvalJudgeAnsweredLeg[];
     escalated?: number;
     pick?: (questionId: string) => InstantEvalJudgeAnsweredLeg | undefined;
+    waitMs?: number;
   }): InstantEvalJudgement {
     const { verdicts, answeredBy } = instantEvalRoutedVerdictsOf({ questions, legs, pick });
     const waits = legs.map((leg) => leg.limiterWaitMs);
+    const legsWaitMs =
+      waitMs ?? (pick ? Math.max(0, ...waits) : waits.reduce((sum, ms) => sum + ms, 0));
     return {
       verdicts,
       isTextTruncated: legs.some((leg) => leg.isTextTruncated),
-      limiterWaitMs: pick ? Math.max(0, ...waits) : waits.reduce((sum, ms) => sum + ms, 0),
+      limiterWaitMs: legsWaitMs,
       ...this.spent(),
       routing: this.routing({ answeredBy, escalated }),
     };
   }
 
   private spent() {
-    return { inputTokens: this.inputTokens, costNanoUsd: this.costNanoUsd };
+    return this.spend.spent();
   }
 
-  /** Whether a leg billed anything, input tokens or a cost for output alone. */
   private isPaid(): boolean {
-    return isInstantEvalSpendBillable(this.spent());
+    return this.spend.isPaid();
   }
 
   private routing({

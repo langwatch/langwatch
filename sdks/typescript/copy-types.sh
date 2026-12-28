@@ -21,11 +21,10 @@ cp ../../modules/trace/contract/src/trace-format.schemas.ts src/internal/generat
 # whose output no consumer reads is a build step that can only break. Restore
 # from those two files if the CLI ever needs them.
 
-# Evaluator catalog + settings schemas are Zod-first (generated from langevals);
-# copy verbatim — no ts-to-zod step.
-cp ../../services/langevals/ts-integration/evaluators.generated.ts src/internal/generated/types/evaluators.generated.ts
+# Evaluator catalog + settings schemas are Zod-first; copy verbatim.
+cp ../../modules/evaluator/contract/src/evaluators.catalogue.ts src/internal/generated/types/evaluators.generated.ts
 
-# The platform accepts the langevals catalog PLUS its hand-written native
+# The platform accepts that catalog PLUS its hand-written native
 # evaluators (pure Zod + literals). Copy the native module verbatim so the
 # CLI's client-side evaluator-type validation accepts exactly the set the API
 # accepts — same two sources, same merge (see the platform's evaluators.ts).
@@ -137,9 +136,11 @@ console.log('Wrote ' + out + ' (' + map.features.length + ' top-level features)'
 # Skills bundle — embed the published agent skills (the curated FEATURE_SKILLS
 # + auto-discovered recipes) so `langwatch skills list/get/install/…` needs no
 # runtime files and works identically in the tsup dist and the bun single
-# binary. Bodies are the COMMITTED skills/_compiled/native/<slug>/SKILL.md
-# renders (same inlineMdx output the public publisher ships — no
-# re-implementation to drift); metadata comes from the canonical sources.
+# binary. Bodies are the COMMITTED skills/_compiled/<render>/<slug>/SKILL.md
+# renders, where <render> is LANGWATCH_SKILLS_RENDER: `cli` by default (login
+# steps kept), `native` in Dockerfile.langyagent and the host-tier Langy build.
+# Same inlineMdx output the public publisher ships, so nothing re-implemented
+# can drift; metadata comes from the canonical sources.
 # Pure node, no workspace deps — see scripts/generate-skills-bundle.mjs.
 node scripts/generate-skills-bundle.mjs
 
@@ -150,6 +151,6 @@ node scripts/generate-skills-bundle.mjs
 # pins the mirror byte-for-byte; regenerate with this script after editing the
 # canonical package.
 mkdir -p src/internal/generated/redaction
-for f in markers.ts secrets.ts sessionReport.ts; do
+for f in jsonEscapes.ts markers.ts secrets.ts sessionReport.ts; do
   cp "../../packages/redaction/src/$f" "src/internal/generated/redaction/$f"
 done

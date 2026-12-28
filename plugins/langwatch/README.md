@@ -28,7 +28,10 @@ session's events.
 The plugin carries no hook logic. Its hooks run `scripts/launch.mjs`, and the
 launcher runs the installed `langwatch` CLI: `langwatch ingest hook
 claude-code` for the session context, `langwatch ingest guidance claude-code`
-for the guidance the session reads at start. A fix to either command reaches
+for the guidance the session reads at start. When a session ends without a
+transcript (a run started with `--no-session-persistence`), the launcher runs
+`langwatch ingest hook claude-code` once more in the background, which keeps
+that run off the Sessions list even when its model call failed. A fix to either command reaches
 you with the next CLI release (`npm install -g langwatch`), with no plugin
 update needed.
 

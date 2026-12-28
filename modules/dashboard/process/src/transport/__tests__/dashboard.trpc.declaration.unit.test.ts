@@ -77,17 +77,33 @@ describe("the dashboard tRPC declarations", () => {
     it("keeps the boards wire names, kinds and permissions", () => {
       expect(tableOf(boardTrpc, mounted(boardTrpcTransport))).toEqual([
         ["getAll", "query", "analytics:view"],
+        ["listInOrganization", "query", "organization:view"],
+        ["resolve", "query", "organization:view"],
+        ["storeProjects", "query", "organization:view"],
         ["getById", "query", "analytics:view"],
         ["create", "mutation", "analytics:create"],
+        [
+          "createAtScope",
+          "mutation",
+          { kind: "permission-all", permissions: ["analytics:create", "analytics:update"] },
+        ],
         ["update", "mutation", "analytics:update"],
+        ["move", "mutation", "analytics:update"],
         ["delete", "mutation", "analytics:delete"],
         ["setScope", "mutation", "analytics:update"],
+        ["dataFromSources", "query", "organization:view"],
+        ["setDataFrom", "mutation", "analytics:update"],
         ["scopeImpact", "query", "analytics:view"],
         ["scopeProjects", "query", "analytics:view"],
         ["listStarred", "query", "analytics:view"],
         ["star", "mutation", "analytics:view"],
         ["unstar", "mutation", "analytics:view"],
         ["reorderStars", "mutation", "analytics:view"],
+        ["sidebarOrder", "query", "organization:view"],
+        ["reorderSidebar", "mutation", "organization:view"],
+        ["sidebarPlacements", "query", "organization:view"],
+        ["addToSidebar", "mutation", "organization:view"],
+        ["removeFromSidebar", "mutation", "organization:view"],
       ]);
     });
 

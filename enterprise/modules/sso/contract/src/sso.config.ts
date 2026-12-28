@@ -33,6 +33,8 @@ export interface SsoConfiguration {
   azureAdClientId?: string;
   azureAdClientSecret?: string;
   azureAdTenantId?: string;
+  claudeClientId?: string;
+  claudeClientSecret?: string;
   auth0ClientId?: string;
   auth0ClientSecret?: string;
   auth0Issuer?: string;

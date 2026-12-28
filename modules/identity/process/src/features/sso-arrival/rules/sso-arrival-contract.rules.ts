@@ -38,9 +38,17 @@ export interface SsoArrivalMemberships {
     userId: string;
     organizationId: string;
     email: string;
-  }): Promise<Readonly<{ applied: true; inviteId: string }> | Readonly<{ applied: false }>>;
+  }): Promise<
+    | Readonly<{ applied: true; inviteId: string; role: OrganizationUserRole }>
+    | Readonly<{ applied: false }>
+  >;
   /** The organization a membership lands in, as the announcement names it. */
   findOrganization(args: { organizationId: string }): Promise<JoinedOrganization | null>;
+}
+
+/** Identity's own durable fact that a join landed; organization's card reacts to it (ADR-179). */
+export interface SsoArrivalJoinFacts {
+  recordJoined(args: { userId: string; organizationId: string }): Promise<void>;
 }
 
 /** `raised: false` is the cool-down swallowing it, which is not a failure. */
@@ -61,17 +69,6 @@ export interface SsoArrivalJoinRequests {
     organizationId: string;
     domain: string;
     connectionId: string;
-  }): Promise<void>;
-}
-
-/** Tells our own team somebody signed up through a domain rule; never fatal to the sign-in. */
-export interface SsoArrivalSignupAnnouncement {
-  announceJoin(args: {
-    userId: string;
-    userName: string;
-    userEmail: string;
-    organizationId: string;
-    organizationName: string;
   }): Promise<void>;
 }
 

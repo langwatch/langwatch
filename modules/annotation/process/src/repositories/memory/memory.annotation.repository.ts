@@ -18,12 +18,12 @@ import {
 } from "@langwatch/annotation-contract";
 import { nowInstant, toDate } from "@langwatch/time";
 
-import type { AnnotationRepository } from "../annotation.repository.ts";
+import type { AnnotationRepository, EraseTracesInput } from "../annotation.repository.ts";
 
 export class MemoryAnnotationRepository implements AnnotationRepository {
   #annotations = new Map<string, Annotation>();
 
-  private constructor() {}
+  protected constructor() {}
 
   static create(): MemoryAnnotationRepository {
     return new MemoryAnnotationRepository();
@@ -44,6 +44,7 @@ export class MemoryAnnotationRepository implements AnnotationRepository {
       anchorKind: parsed.anchorKind ?? null,
       anchorId: parsed.anchorId ?? null,
       anchorPath: parsed.anchorPath ?? null,
+      correction: parsed.correction ?? null,
       createdAt: now,
       updatedAt: now,
     });
@@ -75,6 +76,7 @@ export class MemoryAnnotationRepository implements AnnotationRepository {
       scoreOptions: parsed.scoreOptions === undefined ? current.scoreOptions : parsed.scoreOptions,
       expectedOutput:
         parsed.expectedOutput === undefined ? current.expectedOutput : parsed.expectedOutput,
+      correction: parsed.correction === undefined ? current.correction : parsed.correction,
       updatedAt: toDate(nowInstant()),
     });
 
@@ -94,6 +96,17 @@ export class MemoryAnnotationRepository implements AnnotationRepository {
     this.#annotations.delete(this.#key(parsed.projectId, parsed.id));
 
     return structuredClone(annotation);
+  }
+
+  async eraseTraces({ projectId, traceIds }: EraseTracesInput): Promise<number> {
+    let erased = 0;
+    for (const [key, annotation] of this.#annotations) {
+      if (annotation.projectId === projectId && traceIds.includes(annotation.traceId)) {
+        this.#annotations.delete(key);
+        erased += 1;
+      }
+    }
+    return erased;
   }
 
   async findById(input: AnnotationByIdInput): Promise<Annotation> {
@@ -116,11 +129,11 @@ export class MemoryAnnotationRepository implements AnnotationRepository {
     if (parsed.order) {
       rows.sort(
         (a, b) =>
-          (parsed.order === "asc" ? -1 : 1) * (a.createdAt.getTime() - b.createdAt.getTime()),
+          (parsed.order === "asc" ? 1 : -1) * (a.createdAt.getTime() - b.createdAt.getTime()),
       );
     }
 
-    return rows.map((annotation) => structuredClone(annotation));
+    return rows.slice(0, parsed.limit).map((annotation) => structuredClone(annotation));
   }
 
   #matchesListFilter(annotation: Annotation, input: ListAnnotationsInput): boolean {
@@ -133,6 +146,10 @@ export class MemoryAnnotationRepository implements AnnotationRepository {
     if (input.startDate && annotation.createdAt < input.startDate) return false;
 
     if (input.endDate && annotation.createdAt > input.endDate) return false;
+
+    if (input.isCorrection && (annotation.anchorKind !== "evaluation" || !annotation.correction)) {
+      return false;
+    }
 
     return true;
   }

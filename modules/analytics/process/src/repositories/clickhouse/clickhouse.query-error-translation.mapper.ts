@@ -6,19 +6,13 @@ import {
 } from "@langwatch/analytics-contract";
 import { nowInstant } from "@langwatch/time";
 
+import { LWQL_KEY_MAP_INCOMPLETE } from "../../rules/langwatch-ql-tenant-capability.rules.ts";
+import { DROPPED_CONNECTION_CODES } from "../../rules/lwql-passing-failure.rules.ts";
+
 /** Anything thrown, as an `Error`, so a thrown string never reaches a log as `undefined`. */
 export function toError(value: unknown): Error {
   return value instanceof Error ? value : new Error(String(value));
 }
-
-/** Errno codes for connection-level failures (shared with the retry loop). */
-const TRANSIENT_NETWORK_CODES = new Set([
-  "ECONNRESET",
-  "ECONNREFUSED",
-  "EPIPE",
-  "ENOTFOUND",
-  "ETIMEDOUT",
-]);
 
 /**
  * One ClickHouse server error, by both forms it can arrive in: `@clickhouse/client`'s
@@ -64,6 +58,28 @@ const TOO_MANY_SIMULTANEOUS_QUERIES: ServerError = {
   name: "TOO_MANY_SIMULTANEOUS_QUERIES",
 };
 
+// A PostgreSQL-engine table could not get a connection: its pool was exhausted past the wait, or
+// PostgreSQL refused one. Raised before the statement read a row, so a retry is safe.
+const POSTGRESQL_CONNECTION_FAILURE: ServerError = {
+  code: "614",
+  name: "POSTGRESQL_CONNECTION_FAILURE",
+};
+
+/**
+ * ClickHouse's whole text for a read PostgreSQL cancelled at its statement timeout: no code for the
+ * client to find. Anchored at both ends, as another error may echo the words but not end on them.
+ * PostgreSQL translates the words, so a server in another language stays an unknown error.
+ */
+const POSTGRES_STATEMENT_TIMEOUT_MESSAGE =
+  /^std::exception\. Code: 1001, type: pqxx::sql_error, e\.what\(\) = (?:Failure during '[\s\S]*': )?ERROR:\s+canceling statement due to statement timeout\s*(?:\(version [^\n']*\)\s*)?$/;
+
+/**
+ * The same timeout with the CONTEXT block PostgreSQL may add, whose text is open-ended. So the
+ * start alone decides: only a bracketed step, never a quoted query, may come before the words.
+ */
+const POSTGRES_STATEMENT_TIMEOUT_WITH_CONTEXT =
+  /^std::exception\. Code: 1001, type: pqxx::sql_error, e\.what\(\) = (?:Failure during '\[[^'\]]*\]': )?ERROR: {2}canceling statement due to statement timeout\nCONTEXT: /;
+
 const UNKNOWN_FUNCTION: ServerError = { code: "46", name: "UNKNOWN_FUNCTION" };
 
 // The three server-error shapes are grouped deliberately: the two predicates below split
@@ -103,12 +119,25 @@ const INVALID_QUERY_ERRORS: readonly ServerError[] = [
   { code: "386", name: "NO_COMMON_TYPE" },
 ];
 
+/** What `throwIf` raises; only the key-map check calls it, as the validator refuses a caller's. */
+const FUNCTION_THROW_IF_VALUE_IS_NON_ZERO: ServerError = {
+  code: "395",
+  name: "FUNCTION_THROW_IF_VALUE_IS_NON_ZERO",
+};
+
+/** The check's message where ClickHouse puts a `throwIf` message: first, never in echoed text. */
+const KEY_MAP_INCOMPLETE_MESSAGE = new RegExp(
+  `^(?:Code:\\s*395\\.\\s*(?:DB::)?Exception:\\s*)?${LWQL_KEY_MAP_INCOMPLETE}\\b`,
+);
+
 /** A bound value that does not parse as its placeholder's declared type: the caller's input. */
 const BAD_QUERY_PARAMETER: ServerError = { code: "457", name: "BAD_QUERY_PARAMETER" };
 
 const UNKNOWN_TABLE: ServerError = { code: "60", name: "UNKNOWN_TABLE" };
 const UNKNOWN_DATABASE: ServerError = { code: "81", name: "UNKNOWN_DATABASE" };
 const ACCESS_DENIED: ServerError = { code: "497", name: "ACCESS_DENIED" };
+const AUTHENTICATION_FAILED: ServerError = { code: "516", name: "AUTHENTICATION_FAILED" };
+const UNKNOWN_USER: ServerError = { code: "192", name: "UNKNOWN_USER" };
 
 /**
  * Whether `error` matches any of `variants`, by driver `code`/`type` properties or
@@ -182,6 +211,59 @@ export function isClickHouseResultTooLargeError(error: unknown): boolean {
 }
 
 /**
+ * True when a PostgreSQL-engine table gave no connection (POSTGRESQL_CONNECTION_FAILURE, 614).
+ * Not mapped in {@link translateClickHouseQueryError}: only LangWatchQL reads such tables.
+ */
+export function isClickHousePostgresConnectionError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  return raisedServerError({ error, variants: [POSTGRESQL_CONNECTION_FAILURE] });
+}
+
+/** PostgreSQL's words for a role at its CONNECTION LIMIT; it translates them, as below. */
+const POSTGRES_ROLE_LIMIT_MESSAGE = /FATAL:\s+too many connections for role /;
+
+/**
+ * True when PostgreSQL refused an engine table's connection because the login holds all it may.
+ * Refused at once and before a row was read, so the same statement passes once others finish.
+ */
+export function isClickHousePostgresConnectionLimitError(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    isClickHousePostgresConnectionError(error) &&
+    POSTGRES_ROLE_LIMIT_MESSAGE.test(serverExceptionText(error.message))
+  );
+}
+
+/**
+ * The server's own exception text. Under `FORMAT JSON` a failed run's message can be the whole
+ * response body, so it is parsed: a row or a query quoted in the body is never read as the error.
+ */
+function serverExceptionText(message: string): string {
+  if (!message.trimStart().startsWith("{")) return message;
+  try {
+    const body: unknown = JSON.parse(message);
+    const isObject = typeof body === "object" && body !== null;
+    const exception: unknown = isObject && "exception" in body ? body.exception : undefined;
+    return typeof exception === "string" ? exception : message;
+  } catch {
+    return message;
+  }
+}
+
+/**
+ * True when PostgreSQL cancelled an engine table's read at the reader role's statement timeout.
+ * Not mapped in {@link translateClickHouseQueryError}: only LangWatchQL reads such tables.
+ */
+export function isClickHousePostgresStatementTimeoutError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const text = serverExceptionText(error.message);
+  return (
+    POSTGRES_STATEMENT_TIMEOUT_MESSAGE.test(text) ||
+    POSTGRES_STATEMENT_TIMEOUT_WITH_CONTEXT.test(text)
+  );
+}
+
+/**
  * True when the identity already runs as many statements as it may
  * (TOO_MANY_SIMULTANEOUS_QUERIES, 202). Not mapped in {@link translateClickHouseQueryError}:
  * only the LangWatchQL profile pins a per-identity concurrency ceiling.
@@ -234,6 +316,19 @@ export function extractUnknownIdentifier(error: unknown): string | undefined {
   return undefined;
 }
 
+/** ClickHouse's sentence for a `FROM name(...)` that is neither a table function nor a view. */
+const TABLE_FUNCTION_PATTERN = /Unknown table function [`'"]?((?:[A-Za-z_]\w*\.)?[A-Za-z_]\w*)/;
+
+/**
+ * The relation an UNKNOWN_FUNCTION (46) refusal names as an unknown table function, bare or
+ * database-qualified, or `undefined` for any other refusal. Fails closed on identifier shape.
+ */
+export function extractUnknownTableFunction(error: unknown): string | undefined {
+  if (!isClickHouseUnknownFunctionError(error) || !(error instanceof Error)) return undefined;
+  const candidate = TABLE_FUNCTION_PATTERN.exec(error.message)?.[1];
+  return candidate !== undefined && IDENTIFIER_SHAPE.test(candidate) ? candidate : undefined;
+}
+
 /** True when a bound parameter's value did not parse as its declared type (457). */
 export function isClickHouseBadQueryParameterError(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
@@ -250,6 +345,19 @@ export function extractBadQueryParameter(error: unknown): string | undefined {
 }
 
 /**
+ * True when a pushed server's key-map check refused the run (FUNCTION_THROW_IF_VALUE_IS_NON_ZERO,
+ * 395, carrying `lwql_key_map_incomplete`). Not mapped in {@link translateClickHouseQueryError}:
+ * only the LangWatchQL executor sends the check.
+ */
+export function isClickHouseKeyMapIncompleteError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  return (
+    raisedServerError({ error, variants: [FUNCTION_THROW_IF_VALUE_IS_NON_ZERO] }) &&
+    KEY_MAP_INCOMPLETE_MESSAGE.test(error.message)
+  );
+}
+
+/**
  * True when the connecting identity can't read an object the query names — ACCESS_DENIED
  * (497). Distinct from {@link isClickHouseObjectMissingError}: the object exists but our
  * grants are incomplete — our fault, so the customer message must not blame their admin.
@@ -257,6 +365,15 @@ export function extractBadQueryParameter(error: unknown): string | undefined {
 export function isClickHouseObjectAccessDeniedError(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
   return raisedServerError({ error, variants: [ACCESS_DENIED] });
+}
+
+/**
+ * True when the server does not know the connecting identity or its password —
+ * AUTHENTICATION_FAILED (516) or UNKNOWN_USER (192).
+ */
+export function isClickHouseAuthenticationError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  return raisedServerError({ error, variants: [AUTHENTICATION_FAILED, UNKNOWN_USER] });
 }
 
 /**
@@ -284,14 +401,28 @@ export function translateClickHouseQueryError(error: unknown, durationMs: number
     return new QueryScanLimitExceededError({ reasons: [toError(error)] });
   }
 
-  const errno = errorCodeOf(error);
-  const status =
-    (error as { statusCode?: number }).statusCode ?? (error as { status?: number }).status;
-  if (TRANSIENT_NETWORK_CODES.has(errno) || status === 502 || status === 503) {
+  if (isClickHouseConnectionError(error)) {
     return new ClickHouseUnavailableError({ reasons: [toError(error)] });
   }
 
   return error;
+}
+
+/** True when the server never answered: a connection-level errno, or a proxy's 502 or 503. */
+export function isClickHouseConnectionError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const status =
+    (error as { statusCode?: number }).statusCode ?? (error as { status?: number }).status;
+  return DROPPED_CONNECTION_CODES.has(errorCodeOf(error)) || status === 502 || status === 503;
+}
+
+/**
+ * True for `@clickhouse/client`'s own request timeout, which carries no code: it throws
+ * `new Error("Timeout error.")` (dist/connection/socket_pool.js:537 in 1.23.0). Only a caller
+ * that knows the server is a remote link reads it as unreachable; a slow statement looks alike.
+ */
+export function isClickHouseRequestTimeout(error: unknown): boolean {
+  return error instanceof Error && error.message === "Timeout error." && errorCodeOf(error) === "";
 }
 
 /** Runs a ClickHouse read and rethrows its failure translated, timed from the call (ADR-045). */

@@ -3,6 +3,8 @@
  * Edit drawer's sharp edges: routing survival, budget archiving, no duplicate presentation.
  * Spec: specs/ai-gateway/virtual-key-creation.feature
  */
+import { UiHostServiceProvider } from "@langwatch/browser-host/capabilities";
+import { UiFlagsService } from "@langwatch/browser-host/feature-flag";
 import type { Instant } from "@langwatch/time";
 import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -72,7 +74,7 @@ vi.mock("../../../behavior/gateway-api.ts", () => ({
               provider: "openai",
               enabled: true,
               scopes: [{ scopeType: "ORGANIZATION", scopeId: ORG_ID }],
-              models: ["gpt-5-mini", "gpt-5"],
+              models: ["gpt-6-luna", "gpt-6-sol"],
             },
             {
               id: "mp-anthropic",
@@ -80,7 +82,7 @@ vi.mock("../../../behavior/gateway-api.ts", () => ({
               provider: "anthropic",
               enabled: true,
               scopes: [{ scopeType: "PROJECT", scopeId: PROJECT_ID }],
-              models: ["claude-sonnet-4-5"],
+              models: ["claude-sonnet-5-5"],
             },
           ],
           isLoading: false,
@@ -138,16 +140,26 @@ const baseVk: VirtualKeyDetail = {
   lastUsedAt: null,
   revokedAt: null,
   expiresAt: null,
+  providerCredential: null,
 };
 
-const renderDrawer = (vk: Partial<typeof baseVk> & Record<string, any> = {}) =>
+const renderDrawer = (
+  vk: Partial<typeof baseVk> & Record<string, any> = {},
+  flags: Record<string, boolean> = { release_langwatch_models_api: true },
+) =>
   renderWithGatewayHost(
-    <VirtualKeyEditDrawer
-      organizationId={ORG_ID}
-      vk={{ ...baseVk, ...vk }}
-      onOpenChange={() => undefined}
-      onSaved={() => undefined}
-    />,
+    <UiHostServiceProvider
+      value={
+        new Map([[UiFlagsService.name, { flag: ({ name }: { name: string }) => flags[name] }]])
+      }
+    >
+      <VirtualKeyEditDrawer
+        organizationId={ORG_ID}
+        vk={{ ...baseVk, ...vk }}
+        onOpenChange={() => undefined}
+        onSaved={() => undefined}
+      />
+    </UiHostServiceProvider>,
     { host },
   );
 
@@ -381,6 +393,48 @@ describe("given the edit drawer for an existing key", () => {
       );
       await save();
       expect(lastUpdateInput().config.providersAllowed).toBeNull();
+    });
+  });
+
+  describe("when an admin edits a key with LangWatch models off", () => {
+    /** @scenario "The virtual key drawer switches LangWatch models on" */
+    it("shows the LangWatch models checkbox off, and saves it on once ticked", async () => {
+      renderDrawer({ config: {}, traceProjectId: PROJECT_ID });
+      const box = () =>
+        screen.getByTestId("vk-langwatch-models").querySelector("input[type=checkbox]");
+
+      await waitFor(() => expect(box()).not.toBeChecked());
+      await userEvent.click(screen.getByText("Let this key call LangWatch models"));
+      await waitFor(() => expect(box()).toBeChecked());
+      await save();
+
+      expect(lastUpdateInput().config.langwatchModels).toBe(true);
+    });
+  });
+
+  describe("when the key already has LangWatch models on", () => {
+    it("keeps them on through an unrelated edit", async () => {
+      renderDrawer({ config: { langwatchModels: true } });
+
+      await waitFor(() =>
+        expect(
+          screen.getByTestId("vk-langwatch-models").querySelector("input[type=checkbox]"),
+        ).toBeChecked(),
+      );
+      await save();
+      expect(lastUpdateInput().config.langwatchModels).toBe(true);
+    });
+  });
+
+  describe("when the organisation has no LangWatch models release", () => {
+    /** @scenario "The drawer offers LangWatch models only where the organisation has them" */
+    it("shows no LangWatch models checkbox", async () => {
+      renderDrawer({ config: {} }, { release_langwatch_models_api: false });
+
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "Save changes" })).toBeVisible(),
+      );
+      expect(screen.queryByTestId("vk-langwatch-models")).toBeNull();
     });
   });
 

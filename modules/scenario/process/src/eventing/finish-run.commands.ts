@@ -1,3 +1,4 @@
+import { redactSecretFragments } from "@langwatch/evaluation-contract";
 import type { Command, CommandHandler } from "@langwatch/eventing";
 import { createTenantId, defineCommandSchema, EventUtils } from "@langwatch/eventing";
 import { createLogger } from "@langwatch/observability";
@@ -125,12 +126,23 @@ function buildFinishResults({
 }): NonNullable<FinishRunCommandData["results"]> | undefined {
   const cancelled = data.status === ScenarioRunStatus.CANCELLED;
   if (data.results) {
-    return classifyUnjudgedResults({ results: data.results, cancelled });
+    return withoutKeyText(classifyUnjudgedResults({ results: data.results, cancelled }));
   }
   if (data.error !== undefined) {
-    return buildFailureResults({ cancelled, error: data.error });
+    return withoutKeyText(buildFailureResults({ cancelled, error: data.error }));
   }
   return undefined;
+}
+
+/** A provider's refusal can quote the key it refused; the finished event keeps none of it. */
+function withoutKeyText(
+  results: NonNullable<FinishRunCommandData["results"]>,
+): NonNullable<FinishRunCommandData["results"]> {
+  return {
+    ...results,
+    ...(results.reasoning !== undefined && { reasoning: redactSecretFragments(results.reasoning) }),
+    ...(results.error !== undefined && { error: redactSecretFragments(results.error) }),
+  };
 }
 
 /**

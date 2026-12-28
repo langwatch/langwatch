@@ -2,7 +2,7 @@ import { showErrorToast } from "@langwatch/browser-host/errors";
 import { useRouter } from "@langwatch/browser-host/use-router";
 import { useFeatureFlag } from "@langwatch/feature-flag-client";
 import { FrontendFlags } from "@langwatch/feature-flag-contract";
-import type { LangyResourceContext } from "@langwatch/langy-contract";
+import type { LangyConversationVisibility, LangyResourceContext } from "@langwatch/langy-contract";
 import { nowInstant } from "@langwatch/time";
 import { type RefObject, useMemo, useRef } from "react";
 
@@ -12,19 +12,29 @@ import {
   type LangyTrpcClient,
 } from "../../../../behavior/langy-api.ts";
 import { useLangyLocalControlStore } from "../../../../behavior/langy-local-control.store.ts";
-import { type LangyContextChip, useLangyStore } from "../../../../behavior/langy.store.ts";
+import {
+  isTurnInPanelScope,
+  type LangyContextChip,
+  type LangyScope,
+  useLangyStore,
+} from "../../../../behavior/langy.store.ts";
 import { navigateDedupKey, reserveNavigate } from "../../../../model/langy-navigate-dedup.ts";
 import { executeUiAction } from "../../../../model/ui-actions/execute-ui-action.ts";
 import { type LangyUiActionHandlers } from "../../../../model/ui-actions/langy-ui-action-types.ts";
-import { isOnPageOwningAction } from "../../../../model/ui-actions/manifest-routes.ts";
+import {
+  isOnPageOwningAction,
+  pageActionFamiliesOf,
+} from "../../../../model/ui-actions/manifest-routes.ts";
 import {
   createLangyChatTransport,
   type LangyTurnRequestContext,
   type LangyTurnSettleReason,
   type LangyTurnSignalEntry,
 } from "../logic/langy-chat-transport.ts";
+import { isFollowingAnotherPersonsTurn } from "../logic/langy-turn-page-control.ts";
 import { isInternalHref } from "../logic/spa-link.ts";
 import { useLangyDevLog } from "../stores/langy-dev-log.ts";
+import type { LangyUnsentMessage } from "./use-langy-panel-send.ts";
 
 type ApiUtils = ReturnType<typeof api.useUtils>;
 type Router = ReturnType<typeof useRouter>;
@@ -128,20 +138,26 @@ function dispatchUiActionToPage({
 }
 
 /**
- * Follow one navigate instruction, once per turn and href. router.push ONLY — a same-project SPA
- * route change keeps this panel mounted, so the in-flight response keeps streaming through it.
+ * Follow one navigate instruction, once per turn and href, unless the turn is another person's.
+ * router.push ONLY — a same-project SPA route change keeps this panel mounted, so the in-flight
+ * response keeps streaming through it.
  */
 function followNavigateInstruction({
   entry,
+  turnId,
   seen,
   router,
+  foreignTurnIdRef,
 }: {
   entry: Extract<LangyStreamWireEntry, { type: "navigate" }>;
+  /** The turn whose stream delivered the instruction. */
+  turnId: string;
   seen: Set<string>;
   router: Router;
+  foreignTurnIdRef: RefObject<string | null> | undefined;
 }): void {
+  if (isFollowingAnotherPersonsTurn({ foreignTurnIdRef, turnId })) return;
   if (!isInternalHref(entry.href)) return;
-  const turnId = useLangyStore.getState().activeTurnId;
   const key = navigateDedupKey({ turnId, href: entry.href });
   if (!reserveNavigate({ seen, key })) return;
   void router.push(entry.href);
@@ -151,14 +167,13 @@ function followNavigateInstruction({
 function recordLocalWait(
   entry: Extract<LangyStreamWireEntry, { type: "local_permission" | "question" }>,
 ): void {
+  const { activeConversationId, activeTurnId } = useLangyStore.getState();
+  const turn = activeTurnId ? { turnId: activeTurnId } : {};
   const wait =
     entry.type === "local_permission"
-      ? { ...entry, kind: "permission" as const }
-      : { ...entry, kind: "question" as const };
-  useLangyLocalControlStore.getState().recordWait({
-    conversationId: useLangyStore.getState().activeConversationId,
-    wait,
-  });
+      ? { ...entry, ...turn, kind: "permission" as const }
+      : { ...entry, ...turn, kind: "question" as const };
+  useLangyLocalControlStore.getState().recordWait({ conversationId: activeConversationId, wait });
 }
 
 function recordLocalWorkspace(
@@ -200,7 +215,8 @@ function settleTurnStream({ reason, utils }: { reason: LangyTurnSettleReason; ut
 
 /**
  * The turn's wire shape, read at send time (regenerate too): the conversation, the warmed id the
- * create path adopts, the picked model, and every context chip the composer shows.
+ * create path adopts, the picked model, every context chip the composer shows, and the kind a
+ * new conversation asks to be.
  */
 export function langyTurnContext({
   projectId,
@@ -208,12 +224,14 @@ export function langyTurnContext({
   pendingConversationId,
   modelOverride,
   chips,
+  visibility,
 }: {
   projectId: string | undefined;
   conversationId: string | null;
   pendingConversationId: string | null;
   modelOverride: string;
   chips: readonly LangyContextChip[];
+  visibility?: LangyConversationVisibility;
 }): LangyTurnRequestContext {
   const pageContext = chips.map(({ kind, ref, label }): LangyResourceContext => ({
     kind,
@@ -226,21 +244,36 @@ export function langyTurnContext({
     pendingConversationId,
     ...(modelOverride ? { modelOverride } : {}),
     ...(pageContext.length > 0 ? { pageContext } : {}),
+    ...(visibility ? { visibility } : {}),
   };
+}
+
+/** The page registers without a render of the panel, so what it answers is read at send time. */
+function withPageActions({
+  ctx,
+  handlers = {},
+}: {
+  ctx: LangyTurnRequestContext;
+  handlers?: LangyUiActionHandlers;
+}): LangyTurnRequestContext {
+  const pageActions = pageActionFamiliesOf(handlers);
+  return pageActions.length > 0 ? { ...ctx, pageActions } : ctx;
 }
 
 /** The per-turn bookkeeping the transport and the panel share. */
 export interface LangyPanelTurnRefs {
   /** The turn's request inputs, read at SEND time (so `regenerate()` carries them too). */
   turnContextRef: RefObject<LangyTurnRequestContext | null>;
-  /** The text of the send in flight, held so a failure can hand it back. */
-  lastSentTextRef: RefObject<string | null>;
+  /** What the send in flight carries, held so a failure can hand it back. */
+  lastSentRef: RefObject<LangyUnsentMessage | null>;
   /** The turn this tab's own send started. */
   dispatchedTurnIdRef: RefObject<string | null>;
   /** The adopted turn this tab already reattached to. */
   resumedTurnIdRef: RefObject<string | null>;
   /** Told once which conversation a queued kickoff's send created, then cleared. */
   kickoffNamedRef: RefObject<((conversationId: string) => void) | null>;
+  /** Clears the question a send left on screen once it turns out to belong elsewhere. */
+  sendStrandedRef: RefObject<(() => void) | null>;
 }
 
 /**
@@ -251,15 +284,20 @@ export function useLangyPanelTransport({
   projectId,
   organizationId,
   actionHandlersRef,
+  foreignTurnIdRef,
 }: {
   projectId: string | undefined;
   organizationId: string | undefined;
   actionHandlersRef?: RefObject<LangyUiActionHandlers>;
+  /** The adopted turn another person started: this tab shows it but does not act on its page. */
+  foreignTurnIdRef?: RefObject<string | null>;
 }) {
   const utils = api.useUtils();
   const router = useRouter();
   const turnContextRef = useRef<LangyTurnRequestContext | null>(null);
-  const lastSentTextRef = useRef<string | null>(null);
+  const lastSentRef = useRef<LangyUnsentMessage | null>(null);
+  const sentScopeRef = useRef<LangyScope | null>(null);
+  const sendStrandedRef = useRef<(() => void) | null>(null);
   // Instructions already acted on, reset per turn in `onIds`: a stream-tail
   // replay after a reconnect could hand the same instruction twice.
   const navigatedInstructionsRef = useRef<Set<string>>(new Set());
@@ -290,29 +328,55 @@ export function useLangyPanelTransport({
         getContext: () => {
           const ctx = turnContextRef.current;
           if (!ctx) throw new Error("Langy turn context not ready");
-          return ctx;
+          return withPageActions({ ctx, handlers: actionHandlersRef?.current });
         },
-        onIds: ({ conversationId, turnId }) => {
-          useLangyStore.getState().beginTurn({ conversationId, turnId });
-          dispatchedTurnIdRef.current = turnId;
-          // The words are a bubble on screen now, so they are no longer a
-          // draft to hand back.
-          lastSentTextRef.current = null;
-          navigatedInstructionsRef.current = new Set();
-          uiActionSeenRef.current = new Set();
+        onSendStart: () => {
+          sentScopeRef.current = useLangyStore.getState().activeConversationScope;
+        },
+        onIds: ({ conversationId, turnId, projectId: sentFrom }) => {
+          // The conversation exists either way, so a kickoff still learns which one it made.
           const named = kickoffNamedRef.current;
           kickoffNamedRef.current = null;
           named?.(conversationId);
+          const store = useLangyStore.getState();
+          // Adopted here, the other project's conversation reads as not found and its turn
+          // pins the composer on "working" (the scope change already settled this one).
+          const inScope = isTurnInPanelScope({
+            sentScope: sentScopeRef.current,
+            scope: store.activeConversationScope,
+            projectId: sentFrom,
+          });
+          if (!inScope) {
+            // Its turn runs where it was sent, so the words are not handed back as a draft here.
+            lastSentRef.current = null;
+            sendStrandedRef.current?.();
+            return false;
+          }
+          store.beginTurn({
+            conversationId,
+            turnId,
+            visibility: turnContextRef.current?.visibility,
+          });
+          dispatchedTurnIdRef.current = turnId;
+          // The words are a bubble on screen now, so they are no longer a
+          // draft to hand back.
+          lastSentRef.current = null;
+          navigatedInstructionsRef.current = new Set();
+          uiActionSeenRef.current = new Set();
+          return true;
         },
         getResumeTarget: () => currentResumeTarget(turnContextRef.current?.projectId),
-        onNavigate: (entry) =>
+        onNavigate: (entry, turnId) =>
           followNavigateInstruction({
             entry,
+            turnId,
             seen: navigatedInstructionsRef.current,
             router: routerRef.current,
+            foreignTurnIdRef,
           }),
-        onUiAction: (entry) => {
+        onUiAction: (entry, turnId) => {
           if (isUiActionChannelClosedRef.current) return;
+          if (isFollowingAnotherPersonsTurn({ foreignTurnIdRef, turnId })) return;
           dispatchUiActionToPage({
             client: utils.client,
             entry,
@@ -328,15 +392,16 @@ export function useLangyPanelTransport({
         onWireEntry: (entry, turnId) => useLangyDevLog.getState().record(entry, turnId),
         onTurnSettled: ({ reason }) => settleTurnStream({ reason, utils }),
       }),
-    [utils, actionHandlersRef],
+    [utils, actionHandlersRef, foreignTurnIdRef],
   );
 
   const refs: LangyPanelTurnRefs = {
     turnContextRef,
-    lastSentTextRef,
+    lastSentRef,
     dispatchedTurnIdRef,
     resumedTurnIdRef,
     kickoffNamedRef,
+    sendStrandedRef,
   };
   return { transport, refs };
 }

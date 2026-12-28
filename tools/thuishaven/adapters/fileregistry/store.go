@@ -575,6 +575,18 @@ type WaiterClaim struct {
 	Class    string `json:"class,omitempty"`
 	Units    int    `json:"units,omitempty"`
 	Worktree string `json:"worktree,omitempty"`
+	// Budget and MachineBudget are domain.WaiterState's: what the run is admitted
+	// against, for the runs behind it to tell whether they may pass.
+	Budget        int  `json:"budget,omitempty"`
+	MachineBudget bool `json:"machineBudget,omitempty"`
+}
+
+// State is the claim as the queue's scheduler compares it.
+func (c WaiterClaim) State(now time.Time) domain.WaiterState {
+	return domain.WaiterState{
+		Caller: c.Caller, Waited: now.Sub(c.QueuedAt), OverrideHonored: c.OverrideHonored,
+		Blocked: c.Blocked, Budget: c.Budget, MachineBudget: c.MachineBudget,
+	}
 }
 
 // WaiterSnapshot is one currently-queued run, as WaiterClaim plus the pid it
@@ -769,6 +781,7 @@ func processAlive(pid int) bool {
 	if err != nil {
 		return false
 	}
+	defer func() { _ = p.Release() }()
 	err = p.Signal(syscall.Signal(0))
 	return err == nil || errors.Is(err, syscall.EPERM)
 }

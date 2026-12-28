@@ -114,7 +114,7 @@ export class OrganizationService {
     });
   }
 
-  private readonly groupService: OrganizationGroupService;
+  readonly groupService: OrganizationGroupService;
 
   private readonly teamAccess: OrganizationTeamAccessService;
 
@@ -122,7 +122,8 @@ export class OrganizationService {
 
   private readonly personalWorkspaces: PersonalWorkspaceService;
 
-  private readonly teamService: OrganizationTeamService;
+  /** Read directly by the app where a team read needs no organization-level wrapping. */
+  readonly teamService: OrganizationTeamService;
 
   private readonly settingsService: OrganizationSettingsService;
 

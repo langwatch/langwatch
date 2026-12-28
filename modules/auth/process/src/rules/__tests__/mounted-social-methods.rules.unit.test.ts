@@ -31,4 +31,25 @@ describe("mountedSocialMethodIds", () => {
       mountedSocialMethodIds({ configuration: { provider: "email", ...configuration } }),
     ).toEqual([]);
   });
+
+  /** @scenario "The rail and the Connect list offer Claude after Microsoft" */
+  it("dials Claude as claude, after Microsoft, once its id and secret are both set", () => {
+    const configuration = {
+      googleClientId: marker,
+      googleClientSecret: marker,
+      azureAdClientId: marker,
+      azureAdClientSecret: marker,
+      azureAdTenantId: marker,
+      claudeClientId: marker,
+    };
+
+    expect(
+      mountedSocialMethodIds({
+        configuration: { provider: "google", ...configuration, claudeClientSecret: marker },
+      }),
+    ).toEqual(["google", "azure-ad", "claude"]);
+    expect(
+      mountedSocialMethodIds({ configuration: { provider: "google", ...configuration } }),
+    ).toEqual(["google", "azure-ad"]);
+  });
 });

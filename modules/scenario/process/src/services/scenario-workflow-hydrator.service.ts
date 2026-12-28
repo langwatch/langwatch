@@ -119,10 +119,7 @@ export class ScenarioWorkflowHydratorService {
 
     for (const { model, result } of prepared) {
       if (!result.success) {
-        logger.warn(
-          { projectId, model, reason: result.reason },
-          `Failed to hydrate llm parameter: ${result.message}`,
-        );
+        logger.warn({ projectId, model, reason: result.reason }, "Failed to hydrate llm parameter");
 
         return { success: false, reason: result.reason, message: result.message };
       }

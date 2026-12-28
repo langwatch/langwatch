@@ -304,6 +304,15 @@ export class UpgradeLedgerRepository {
     return rows.map((row) => upgradeTargetSchema.parse(row));
   }
 
+  /** Every ClickHouse target row, done or not: which steps the ledger records on which target. */
+  async findClickHouseTargets(): Promise<UpgradeTarget[]> {
+    const { rows } = await this.query<object>(
+      (t) => `SELECT ${TARGET_COLUMNS} FROM ${t.target}
+        WHERE "step_id" LIKE 'clickhouse:%' ORDER BY "target", "step_id"`,
+    );
+    return rows.map((row) => upgradeTargetSchema.parse(row));
+  }
+
   /** Every ClickHouse step a target has not applied yet: a held private target's backlog. */
   async findTargetsBehind(): Promise<UpgradeTarget[]> {
     const { rows } = await this.query<object>(
@@ -424,6 +433,24 @@ export class UpgradeLedgerRepository {
   /** Deletes a process's roster entry on a graceful stop; a missing row is not an error. */
   async removeRosterEntry({ processId }: { processId: string }): Promise<void> {
     await this.query((t) => `DELETE FROM ${t.roster} WHERE "process_id" = $1`, [processId]);
+  }
+
+  /** Backdates an entry so it is `staleAfterMs` old in `liveForMs`; never makes it younger. */
+  async lapseRosterEntry({
+    processId,
+    liveForMs,
+    staleAfterMs,
+  }: {
+    processId: string;
+    liveForMs: number;
+    staleAfterMs: number;
+  }): Promise<void> {
+    await this.query(
+      (t) => `UPDATE ${t.roster}
+          SET "heartbeat_at" = LEAST("heartbeat_at", ${NOW_UTC} - ($2::double precision * interval '1 millisecond'))
+        WHERE "process_id" = $1`,
+      [processId, Math.max(0, staleAfterMs - liveForMs)],
+    );
   }
 
   async findSteps(): Promise<UpgradeStep[]> {

@@ -94,7 +94,7 @@ test_hook_documents_are_post_upgrade_only() {
       fail "$kind" "no ${kind} rendered with the knob on"
       continue
     fi
-    if ! printf '%s\n' "$doc" | grep -Eq 'helm.sh/hook: post-upgrade$'; then
+    if ! grep -Eq 'helm.sh/hook: post-upgrade$' <<<"$doc"; then
       fail "$kind" "its hook is not exactly post-upgrade"
       continue
     fi
@@ -126,7 +126,7 @@ test_token_reaches_the_wait_only() {
   job=$(hook_block "$ON" | hook_doc Job)
   expect_contains "token" "$job" "automountServiceAccountToken: false" || return
   expect_contains "token" "$job" "name: kube-api-access" || return
-  assert_block=$(printf '%s\n' "$job" | awk '/- name: assert/ { grab = 1 } grab { print }')
+  assert_block=$(printf '%s\n' "$job" | awk '/- name: assert/ { grab = 1 } /^ *volumes:/ { grab = 0 } grab { print }')
   expect_absent "token" "$assert_block" "kube-api-access" || return
   echo "ok   [token] kube-api-access is mounted in wait-for-rollout only"
 }

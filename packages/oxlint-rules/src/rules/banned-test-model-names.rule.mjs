@@ -12,10 +12,10 @@ const SCENARIO_FILE = /\.scenario\.[cm]?[jt]sx?$/;
 // The module whose subject is the model catalogue itself.
 const MODEL_CATALOGUE_MODULE = /^modules\/model-provider\//;
 
-const REPLACEMENT = "gpt-5-mini";
+const REPLACEMENT = "gpt-6-luna";
 
 // A match is the whole id: `gpt-4o-2024-08-06` is another model, and rewriting
-// its prefix would invent `gpt-5-mini-2024-08-06`. A closing period still ends one.
+// its prefix would invent `gpt-6-luna-2024-08-06`. A closing period still ends one.
 const BEFORE = String.raw`(?<![-\w.])`;
 const AFTER = String.raw`(?![-\w]|\.\w)`;
 
@@ -83,8 +83,8 @@ export const bannedTestModelNamesRule = defineRule({
   messages: {
     bannedModelName: {
       what: "This literal names the retired or overpriced model `{{name}}`.",
-      why: "gpt-5-mini is the cheapest and most capable model, and the whole suite should default to it.",
-      fix: "Use `gpt-5-mini` instead. Read the `testing` skill.",
+      why: "One cheap, current model across the suite keeps it affordable.",
+      fix: "Use `gpt-6-luna` instead. Read the `testing` skill.",
     },
   },
   create(context, file) {

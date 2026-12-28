@@ -131,6 +131,49 @@ export function mergeRunAttachments({
   return merged;
 }
 
+/**
+ * The plan attachments a suite's own copy of the same evaluator shadows with a
+ * different mapping: the suite's mapping is the one that runs. A copy that maps
+ * every input the same way changes nothing, so it is left out.
+ */
+export function shadowedPlanAttachments({
+  suiteAttachments,
+  planAttachments,
+}: {
+  suiteAttachments: readonly EvaluatorAttachment[];
+  planAttachments: readonly EvaluatorAttachment[];
+}): EvaluatorAttachment[] {
+  const suiteMappings = new Map<string, EvaluatorAttachment["mappings"]>();
+  for (const attachment of suiteAttachments) {
+    if (!suiteMappings.has(attachment.evaluatorId)) {
+      suiteMappings.set(attachment.evaluatorId, attachment.mappings);
+    }
+  }
+  return planAttachments.filter((attachment) => {
+    const suiteCopy = suiteMappings.get(attachment.evaluatorId);
+    return (
+      suiteCopy !== undefined && canonicalJson(suiteCopy) !== canonicalJson(attachment.mappings)
+    );
+  });
+}
+
+/** Orders strings by UTF-16 code units, so two distinct keys never compare equal. */
+function compareCodeUnits(left: string, right: string): number {
+  if (left === right) return 0;
+  return left < right ? -1 : 1;
+}
+
+/** A value's JSON with object keys sorted, so a stored row's key order never reads as a change. */
+function canonicalJson(value: unknown): string {
+  return JSON.stringify(value, (_key, nested: unknown) =>
+    nested && typeof nested === "object" && !Array.isArray(nested)
+      ? Object.fromEntries(
+          Object.entries(nested).toSorted(([left], [right]) => compareCodeUnits(left, right)),
+        )
+      : nested,
+  );
+}
+
 /** One attachment that still misses a required mapping, and which inputs. */
 export type MissingMapping = {
   attachment: EvaluatorAttachment;

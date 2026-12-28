@@ -1,6 +1,11 @@
-import { sendSignUpVerificationEmail, type MailSender } from "@langwatch/mail";
+import {
+  sendSignUpAccountExistsEmail,
+  sendSignUpVerificationEmail,
+  type MailSender,
+} from "@langwatch/mail";
 
 import {
+  type SignUpAccountExistsNotice,
   type SignUpVerificationLink,
   SignUpVerificationMailChannel,
 } from "../sign-up-verification-mail.channel.ts";
@@ -17,5 +22,9 @@ export class SesSignUpVerificationMailChannel extends SignUpVerificationMailChan
 
   sendVerificationLink({ email, verificationUrl }: SignUpVerificationLink): Promise<void> {
     return sendSignUpVerificationEmail({ email, verificationUrl, mailer: this.mailer });
+  }
+
+  sendAccountExistsNotice(notice: SignUpAccountExistsNotice): Promise<void> {
+    return sendSignUpAccountExistsEmail({ ...notice, mailer: this.mailer });
   }
 }

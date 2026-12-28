@@ -11,6 +11,7 @@ import { HttpConnectedInvoicingChannel } from "./http.connected-invoicing.channe
 import { HttpStripeCustomersChannel } from "./http.stripe-customers.channel.ts";
 import { HttpStripeInvoicesChannel } from "./http.stripe-invoices.channel.ts";
 import { HttpStripeMetersChannel } from "./http.stripe-meters.channel.ts";
+import { HttpStripePaymentsChannel } from "./http.stripe-payments.channel.ts";
 import { HttpStripePricesChannel } from "./http.stripe-prices.channel.ts";
 import { HttpStripeSubscriptionsChannel } from "./http.stripe-subscriptions.channel.ts";
 
@@ -42,6 +43,7 @@ export function composeHttpBillingStripe({
     invoices: HttpStripeInvoicesChannel.create({ stripe }),
     prices: HttpStripePricesChannel.create({ stripe }),
     meters: HttpStripeMetersChannel.create({ stripe }),
+    payments: HttpStripePaymentsChannel.create({ stripe }),
     connectedInvoicing: HttpConnectedInvoicingChannel.create({
       stripe,
       usagePriceId: () =>

@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { EvaluatorAttachment } from "../../evaluator-attachments.ts";
 import { runEvaluatorDefinitionOf } from "../../features/run/scenario-run-evaluators.ts";
+import { recordEvaluationsCommandDataSchema } from "../../features/simulation/simulation.commands.ts";
 import { ScenarioNotFoundError, SimulationRunNotFoundError } from "../../scenario.errors.ts";
 import { MAX_STORED_INPUT_LENGTH } from "../constants.ts";
 import {
@@ -181,6 +182,26 @@ describe("runScenarioEvaluations", () => {
     });
   });
 
+  describe("given a code evaluator that raised an error naming order 401", () => {
+    /** @scenario "A scenario run files an evaluator's failure under the cause it was set" */
+    it("records it and reports it on the trace with the cause it was set", async () => {
+      const details = "ValueError: order 401 has no items";
+      const errored = { status: "error" as const, error_type: "EvaluatorError", traceback: [] };
+      const deps = makeDeps();
+      deps.runEvaluation = vi.fn(async () => ({ ...errored, details, reason: "evaluator_error" }));
+
+      await runScenarioEvaluations({ deps, payload, isFinalAttempt: false });
+
+      const command = recordEvaluationsCommandDataSchema.parse(recorded(deps));
+      expect(command.evaluations).toEqual([
+        expect.objectContaining({ status: "error", details, reason: "evaluator_error" }),
+      ]);
+      expect(deps.reportEvaluation).toHaveBeenCalledWith(
+        expect.objectContaining({ error: details, reason: "evaluator_error" }),
+      );
+    });
+  });
+
   describe("given an exact match evaluator mapped to the last agent message and a field", () => {
     /** @scenario "A finished run with attached evaluators is graded on the platform" */
     it("runs the evaluator with the resolved inputs and records a passed result", async () => {
@@ -227,6 +248,47 @@ describe("runScenarioEvaluations", () => {
           passed: true,
           score: 1,
         }),
+      );
+    });
+  });
+
+  describe("given an LLM judge whose failOn is true", () => {
+    const failOnTrue = {
+      kind: "llm_judge",
+      resultType: "pass_fail",
+      failOn: ["true"],
+    } as const;
+    const judge = evaluator({
+      config: { evaluatorType: "langevals/llm_boolean", settings: { prompt: "Is it rude?" } },
+      engine: { ...failOnTrue, failOn: [...failOnTrue.failOn] },
+    });
+
+    /** @scenario "A judge's failing answers decide its result on a scenario run" */
+    it("hands the runner the judge engine, from the queued definition and from a fresh read", async () => {
+      const fresh = makeDeps({ evaluators: [judge] });
+      const queued = makeDeps({ evaluators: [] });
+
+      await runScenarioEvaluations({ deps: fresh, payload, isFinalAttempt: false });
+      await runScenarioEvaluations({
+        deps: queued,
+        payload: { ...payload, definitions: [runEvaluatorDefinitionOf(judge)] },
+        isFinalAttempt: false,
+      });
+
+      for (const deps of [fresh, queued]) {
+        expect(deps.runEvaluation).toHaveBeenCalledWith(
+          expect.objectContaining({ verdictEngine: failOnTrue }),
+        );
+      }
+    });
+
+    it("hands no engine for an evaluator that marks no failing answers", async () => {
+      const deps = makeDeps();
+
+      await runScenarioEvaluations({ deps, payload, isFinalAttempt: false });
+
+      expect(deps.runEvaluation).toHaveBeenCalledWith(
+        expect.objectContaining({ verdictEngine: null }),
       );
     });
   });
@@ -567,6 +629,30 @@ describe("toScenarioEvaluationResult", () => {
     );
   });
 
+  /** @scenario "A processed result with neither a pass nor a score is recorded as skipped" */
+  it("records a result with no pass and no score as skipped, never as scored", () => {
+    const result = toScenarioEvaluationResult({
+      ...base,
+      result: processed({ details: "nothing to compare" }),
+    });
+    expect(result).toEqual({
+      evaluatorId: "eval-1",
+      name: "Judge",
+      required: false,
+      status: "skipped",
+      details: "nothing to compare",
+    });
+    expect("score" in result).toBe(false);
+  });
+
+  it("keeps a category result that carries only a label as scored", () => {
+    const result = toScenarioEvaluationResult({
+      ...base,
+      result: processed({ label: "refund" }),
+    });
+    expect(result).toMatchObject({ status: "scored", label: "refund" });
+  });
+
   /** @scenario "A result with no label and no details is recorded without them" */
   it("leaves out a label and details the runner spelled as null", () => {
     const result = toScenarioEvaluationResult({
@@ -652,6 +738,7 @@ describe("loadRunAttachments", () => {
             { identifier: "output", type: "str" },
             { identifier: "expected_output", type: "str" },
           ],
+          verdictEngine: null,
         },
       ]);
     });

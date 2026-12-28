@@ -138,10 +138,12 @@ async function insertSessionLog({
   sessionId,
   body,
   timeMs,
+  traceId = "",
 }: {
   sessionId: string;
   body: string;
   timeMs: number;
+  traceId?: string;
 }) {
   const recordId = `${tag}-${nanoid()}`
     .padEnd(64, "0")
@@ -167,7 +169,7 @@ async function insertSessionLog({
         ScopeDroppedAttributesCount: 0,
         WireTraceId: "a1b2c3d4e5f60718a1b2c3d4e5f60718",
         WireSpanId: "1111aaaa2222bbbb",
-        CorrelationTraceId: "",
+        CorrelationTraceId: traceId,
         CorrelationSpanId: "",
         CorrelationSource: "none",
         TimeUnixNano: String(BigInt(timeMs) * 1_000_000n),
@@ -308,6 +310,10 @@ describe.skipIf(!clickHouseConfigured)("given two sessions with several traces e
         query: `ALTER TABLE log_records DELETE WHERE startsWith(TenantId, {tag:String})`,
         query_params: { tag },
       });
+      await ch.exec({
+        query: `ALTER TABLE trace_removals DELETE WHERE startsWith(TenantId, {tag:String})`,
+        query_params: { tag },
+      });
     }
   });
 
@@ -431,6 +437,47 @@ describe.skipIf(!clickHouseConfigured)("given two sessions with several traces e
       );
 
       expect(page.rows.map((row) => row.conversationId)).toEqual([SESSION_ALPHA]);
+    });
+  });
+
+  describe("given a term only an archived trace's log and a log with no trace mention", () => {
+    /** @scenario Session content search skips the logs of archived and deleted traces */
+    it("finds only the session whose log names no trace", async () => {
+      const archivedTraceId = `${tag}-archived-log`;
+      await insertSessionLog({
+        sessionId: SESSION_ALPHA,
+        body: "rotated the paperclip ledger",
+        timeMs: baseMs - 120_000,
+        traceId: archivedTraceId,
+      });
+      await insertSessionLog({
+        sessionId: SESSION_BETA,
+        body: "the paperclip ledger again",
+        timeMs: baseMs - 110_000,
+      });
+      const search = query({
+        contentTerms: ["paperclip ledger"],
+        sort: { column: "lastActivity", direction: "desc" },
+      });
+      const found = async () =>
+        (await repository.listSessionGroups(search)).rows.map((row) => row.conversationId);
+      expect(await found()).toEqual([SESSION_BETA, SESSION_ALPHA]);
+
+      await ch.insert({
+        table: "trace_removals",
+        values: [
+          {
+            TenantId: tenantId,
+            TraceId: archivedTraceId,
+            State: "archived",
+            UpdatedAt: new Date(baseMs),
+          },
+        ],
+        format: "JSONEachRow",
+        clickhouse_settings: { async_insert: 0 },
+      });
+
+      expect(await found()).toEqual([SESSION_BETA]);
     });
   });
 

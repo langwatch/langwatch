@@ -34,8 +34,9 @@ type WorkerPool interface {
 	// idle worker (a pre-warmed pool must never starve a real turn) and only
 	// returns herr(domain.ErrMaxWorkers) when every worker is busy. A herr with
 	// domain.ErrCredentialsRequired is returned when a spawn is needed but the
-	// credentials carry no session key — see HasLiveWorker.
-	Acquire(ctx context.Context, conversationID string, creds domain.Credentials) (Worker, error)
+	// credentials carry no session key; see HasLiveWorker. turnID (empty from an
+	// older control plane) keeps a re-dispatch of a turn on the worker that ran it.
+	Acquire(ctx context.Context, conversationID, turnID string, creds domain.Credentials) (Worker, error)
 	// AcquireWarm is Acquire for a pre-warm: best-effort by contract, so at
 	// capacity it returns herr(domain.ErrMaxWorkers) instead of evicting.
 	AcquireWarm(ctx context.Context, conversationID string, creds domain.Credentials) (Worker, error)
@@ -53,6 +54,10 @@ type WorkerPool interface {
 	Status() (active, capacity int)
 	// KillSessionVanished recycles a worker whose agent session disappeared.
 	KillSessionVanished(conversationID string)
+	// KillWedgedTurn recycles a worker whose turn the watchdog stopped, so a
+	// generation that ignores the abort cannot keep running on it. Only that
+	// worker is recycled, never a replacement registered since.
+	KillWedgedTurn(conversationID string, worker Worker)
 	// CancelTurn asks the conversation's live worker to abort the named
 	// in-flight turn, the token-burn half of the user's Stop (ADR-078). A
 	// lookup, never a spawn, and every miss (no worker, a different turn in
@@ -60,6 +65,9 @@ type WorkerPool interface {
 	// stopped terminal is already recorded upstream, so a cancel is
 	// fire-and-forget by contract.
 	CancelTurn(conversationID, turnID string)
+	// HoldsTurn reports whether the conversation's worker is still holding the
+	// named turn: running it, or delivering its final. A lookup, never a spawn.
+	HoldsTurn(conversationID, turnID string) bool
 	// StartReaper begins the idle-worker sweep.
 	StartReaper()
 	// ShutdownHandoff (ADR-048) is the pre-drain SIGTERM step: it notifies each
@@ -127,6 +135,9 @@ type Worker interface {
 	// Release returns the worker to idle and records the turn as recently-handled.
 	// Always paired with a granted ClaimTurn.
 	Release()
+	// PinForDelivery keeps the worker from being retired while a finished
+	// turn's final is delivered after Release; the returned func ends the pin.
+	PinForDelivery() func()
 	// HasServedTurn reports whether this worker has completed at least one turn —
 	// the cold/warm signal behind the pre-first-frame status copy.
 	HasServedTurn() bool
@@ -143,8 +154,8 @@ type Worker interface {
 	// prompt has been delivered (the session's own transcript carries it from
 	// then on, and re-sending it would bloat every later message). resumeToken
 	// (ADR-048) carries an opaque prior-turn checkpoint to resume from; empty on
-	// a cold start.
-	PostMessage(ctx context.Context, system, prompt, historySeed, resumeToken string) error
+	// a cold start. images ride the prompt to the model as image input.
+	PostMessage(ctx context.Context, system, prompt, historySeed, resumeToken string, images []domain.TurnImage) error
 	// StreamEvents forwards this session's agent events into sink until a
 	// terminal event or ctx cancellation.
 	StreamEvents(ctx context.Context, sink ChatSink) error

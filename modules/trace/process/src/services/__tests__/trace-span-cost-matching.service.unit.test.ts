@@ -1,6 +1,14 @@
+import { llmModels } from "@langwatch/model-provider-contract";
 import { describe, expect, it } from "vitest";
 
 import { computeSpanCost } from "../../features/span/rules/trace-span-cost-matching.rules.ts";
+
+/** A model's catalog pricing, read rather than pinned: the weekly sync may change it. */
+const pricingOf = (id: string) => llmModels.models[id]!.pricing;
+
+const GPT_5_MINI = pricingOf("openai/gpt-5-mini");
+/** 1000 prompt and 500 completion tokens on gpt-5-mini. */
+const GPT_5_MINI_COST = 1000 * GPT_5_MINI.inputCostPerToken + 500 * GPT_5_MINI.outputCostPerToken;
 
 describe("computeSpanCost", () => {
   describe("when span has custom cost rates", () => {
@@ -97,8 +105,11 @@ describe("computeSpanCost", () => {
         promptTokens: 100,
         completionTokens: 0,
       })!;
-      // claude-opus-4-7: input 5e-6/token, cache-read 5e-7/token.
-      expect(cost).toBeCloseTo(100 * 5e-6 + 1000 * 5e-7, 10);
+      const opus = pricingOf("anthropic/claude-opus-4-7");
+      expect(cost).toBeCloseTo(
+        100 * opus.inputCostPerToken + 1000 * opus.inputCacheReadPerToken!,
+        10,
+      );
     });
   });
 
@@ -109,9 +120,7 @@ describe("computeSpanCost", () => {
         promptTokens: 1000,
         completionTokens: 500,
       });
-      // gpt-5-mini: input=2.5e-7, output=2e-6
-      // 1000 * 2.5e-7 + 500 * 2e-6 = 0.00125
-      expect(result).toBeCloseTo(0.00125, 6);
+      expect(result).toBeCloseTo(GPT_5_MINI_COST, 10);
     });
   });
 
@@ -125,7 +134,7 @@ describe("computeSpanCost", () => {
         completionTokens: 500,
       });
       // Should resolve to gpt-5-mini pricing after stripping
-      expect(result).toBeCloseTo(0.00125, 6);
+      expect(result).toBeCloseTo(GPT_5_MINI_COST, 10);
     });
   });
 
@@ -137,7 +146,7 @@ describe("computeSpanCost", () => {
         promptTokens: 1000,
         completionTokens: 500,
       });
-      expect(result).toBeCloseTo(0.00125, 6);
+      expect(result).toBeCloseTo(GPT_5_MINI_COST, 10);
     });
   });
 
@@ -151,7 +160,7 @@ describe("computeSpanCost", () => {
         promptTokens: 1000,
         completionTokens: 500,
       });
-      expect(result).toBeCloseTo(0.00125, 6);
+      expect(result).toBeCloseTo(GPT_5_MINI_COST, 10);
     });
   });
 
@@ -178,7 +187,7 @@ describe("computeSpanCost", () => {
         promptTokens: 1000,
         completionTokens: 500,
       });
-      // Registry would compute 0.00125; the explicit cost wins.
+      // The registry has a price for this too; the explicit cost wins.
       expect(result).toBeCloseTo(0.042, 6);
     });
 
@@ -209,7 +218,7 @@ describe("computeSpanCost", () => {
         promptTokens: 1000,
         completionTokens: 500,
       });
-      expect(result).toBeCloseTo(0.00125, 6);
+      expect(result).toBeCloseTo(GPT_5_MINI_COST, 10);
     });
 
     /** @scenario Per-token enrichment rates outrank an explicit total cost */
@@ -284,11 +293,17 @@ describe("cache write TTL pricing through computeSpanCost", () => {
     "gen_ai.usage.cache_read.input_tokens": 18443,
     "gen_ai.usage.cache_creation.input_tokens": 17854,
   };
-  const REPORTED_BY_ANTHROPIC = 0.1930215;
+  const OPUS_5 = pricingOf("anthropic/claude-opus-5");
+  const WITHOUT_WRITES =
+    2 * OPUS_5.inputCostPerToken +
+    210 * OPUS_5.outputCostPerToken +
+    18443 * OPUS_5.inputCacheReadPerToken!;
+  /** Anthropic reported $0.1930215 for this call when Opus 5 cost $5 in and $25 out. */
+  const HOUR_LONG_COST = WITHOUT_WRITES + 17854 * OPUS_5.inputCacheWrite1hPerToken!;
 
   describe("given a span saying its cache entry lives an hour", () => {
     /** @scenario "Each cache write bucket is priced at its own rate" */
-    it("reproduces the cost the provider reported for the call", () => {
+    it("prices the writes at the hour-long rate, as the provider does", () => {
       const cost = computeSpanCost({
         attrs: {
           ...CLAUDE_CALL,
@@ -298,7 +313,7 @@ describe("cache write TTL pricing through computeSpanCost", () => {
         completionTokens: 210,
       });
 
-      expect(cost).toBeCloseTo(REPORTED_BY_ANTHROPIC, 10);
+      expect(cost).toBeCloseTo(HOUR_LONG_COST, 10);
     });
   });
 
@@ -311,11 +326,8 @@ describe("cache write TTL pricing through computeSpanCost", () => {
         completionTokens: 210,
       });
 
-      expect(cost).toBeLessThan(REPORTED_BY_ANTHROPIC);
-      expect(cost).toBeCloseTo(
-        2 * 0.000005 + 210 * 0.000025 + 18443 * 0.0000005 + 17854 * 0.00000625,
-        10,
-      );
+      expect(cost).toBeLessThan(HOUR_LONG_COST);
+      expect(cost).toBeCloseTo(WITHOUT_WRITES + 17854 * OPUS_5.inputCacheWritePerToken!, 10);
     });
   });
 

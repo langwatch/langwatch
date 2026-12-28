@@ -1,10 +1,14 @@
 import {
+  apiKeyHeaderValue,
+  headersToSend,
   DEFAULT_AZURE_API_VERSION,
   expandLatestAlias,
   isCodexModel,
+  isServiceAccountKey,
   ModelProviderInvalidError,
   ModelProviderNotFoundError,
   ModelRestrictedForExecutionError,
+  lookUpMappedDeployment,
   modelProviderExecutionParametersSchema,
   modelProviderExecutionPrepareInputSchema,
   translateModelIdForLitellm,
@@ -20,6 +24,7 @@ import type { ModelProviderCatalog } from "./registry-model-provider-catalog.ser
 type ModelProviderExecutionOptions = {
   query: ModelProviderQueryService;
   catalog: ModelProviderCatalog;
+  allowAmbientBedrockCredentials?: boolean;
 };
 
 /** Builds the one portable execution parameter shape used by every runner. */
@@ -174,13 +179,19 @@ export class ModelProviderExecutionService {
       return;
     }
 
-    // The service account JSON is stored under the registry's apiKey,
-    // GOOGLE_APPLICATION_CREDENTIALS, not a Vertex-specific key.
+    // Only the row's own service account is sent. With none, the "invalid" sentinel makes the
+    // gateway refuse the call instead of signing in with the deployment's Google login.
     const definition = this.options.catalog.pickExecutionDefinition({
       provider: provider.provider,
     });
-    parameters.vertex_credentials =
-      (definition ? this.executionValue(provider, definition.apiKey) : null) ?? "invalid";
+    const credentials = definition ? this.storedExecutionValue(provider, definition.apiKey) : null;
+    // A row saved before keys were checked on write is checked again here.
+    if (credentials !== null && !isServiceAccountKey(credentials)) {
+      throw new ModelProviderInvalidError(
+        'Vertex AI credentials must be a Google Cloud service account key in JSON ("type": "service_account")',
+      );
+    }
+    parameters.vertex_credentials = credentials ?? "invalid";
     parameters.vertex_project = this.executionValue(provider, "VERTEXAI_PROJECT") ?? "invalid";
     parameters.vertex_location = this.executionValue(provider, "VERTEXAI_LOCATION") ?? "invalid";
   }
@@ -224,9 +235,17 @@ export class ModelProviderExecutionService {
     }
 
     delete parameters.api_key;
-    parameters.aws_access_key_id = this.executionValue(provider, "AWS_ACCESS_KEY_ID") ?? "invalid";
-    parameters.aws_secret_access_key =
-      this.executionValue(provider, "AWS_SECRET_ACCESS_KEY") ?? "invalid";
+    const accessKeyId = this.executionValue(provider, "AWS_ACCESS_KEY_ID");
+    const secretAccessKey = this.executionValue(provider, "AWS_SECRET_ACCESS_KEY");
+    // A missing key gets a sentinel so no runner falls back to its own AWS identity,
+    // unless the operator opted into ambient credentials and the row has no key pair.
+    if (this.options.allowAmbientBedrockCredentials && !accessKeyId && !secretAccessKey) {
+      delete parameters.aws_access_key_id;
+      delete parameters.aws_secret_access_key;
+    } else {
+      parameters.aws_access_key_id = accessKeyId ?? "invalid";
+      parameters.aws_secret_access_key = secretAccessKey ?? "invalid";
+    }
     parameters.aws_region_name = this.executionValue(provider, "AWS_REGION_NAME") ?? "invalid";
   }
 
@@ -240,6 +259,7 @@ export class ModelProviderExecutionService {
 
     const gatewayBaseUrl = this.executionValue(provider, "AZURE_API_GATEWAY_BASE_URL");
     if (gatewayBaseUrl) {
+      this.keepOnlyStoredKeyForStoredGateway(parameters, provider);
       parameters.api_base = gatewayBaseUrl;
       parameters.use_azure_gateway = "true";
       parameters.api_version =
@@ -254,18 +274,35 @@ export class ModelProviderExecutionService {
       throw new ModelProviderInvalidError("Execution parameters are missing a model.");
     }
 
-    const deployment = ModelProviderExecutionService.deploymentForModel(
-      provider.deploymentMapping,
-      model,
-    );
-    if (deployment) {
-      parameters.deployment = deployment;
+    const mapped = lookUpMappedDeployment({
+      deploymentMapping: provider.deploymentMapping,
+      qualifiedModel: model,
+    });
+    if (mapped.kind === "mapped") {
+      parameters.deployment = mapped.deployment;
     }
 
     if (provider.extraHeaders.length > 0) {
-      parameters.extra_headers = JSON.stringify(
-        Object.fromEntries(provider.extraHeaders.map(({ key, value }) => [key, value])),
-      );
+      parameters.extra_headers = JSON.stringify(headersToSend(provider.extraHeaders));
+    }
+  }
+
+  /** A gateway URL the row saved is sent the key the row saved (or its `api-key` header), only. */
+  private keepOnlyStoredKeyForStoredGateway(
+    parameters: ModelProviderExecutionParameters,
+    provider: ModelProvider | ModelProviderExecution,
+  ): void {
+    if (!this.storedExecutionValue(provider, "AZURE_API_GATEWAY_BASE_URL")) {
+      return;
+    }
+
+    const storedKey =
+      this.storedExecutionValue(provider, "AZURE_OPENAI_API_KEY") ||
+      apiKeyHeaderValue(provider.extraHeaders);
+    if (storedKey) {
+      parameters.api_key = storedKey;
+    } else {
+      delete parameters.api_key;
     }
   }
 
@@ -328,18 +365,5 @@ export class ModelProviderExecutionService {
     }
 
     return `${provider}/${reference.model}`;
-  }
-
-  private static deploymentForModel(
-    deploymentMapping: Record<string, string> | null | undefined,
-    model: string,
-  ): string | null {
-    if (!deploymentMapping) {
-      return null;
-    }
-
-    const modelName = model.split("/").slice(1).join("/");
-
-    return deploymentMapping[modelName] ?? deploymentMapping[model] ?? null;
   }
 }

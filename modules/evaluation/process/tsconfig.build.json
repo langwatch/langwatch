@@ -12,6 +12,7 @@
     "./src/index.ts",
     "./src/__tests__/testing.ts",
     "./src/__tests__/support/instant-eval-guardrail-check.test-fakes.ts",
+    "./src/__tests__/support/judge-files.fixtures.ts",
     "src/features/evaluators/services/workflow-evaluation.service.ts"
   ],
   "include": ["src/**/*.ts", "src/**/*.tsx", "src/**/*.json"],
@@ -32,6 +33,9 @@
       "path": "../../workflow/contract/tsconfig.build.json"
     },
     {
+      "path": "../../../packages/upgrade/tsconfig.build.json"
+    },
+    {
       "path": "../../trace/contract/tsconfig.build.json"
     },
     {
@@ -39,6 +43,12 @@
     },
     {
       "path": "../../../packages/time/tsconfig.build.json"
+    },
+    {
+      "path": "../../../packages/task/tsconfig.build.json"
+    },
+    {
+      "path": "../../stored-object/contract/tsconfig.build.json"
     },
     {
       "path": "../../../packages/secrets/tsconfig.build.json"
@@ -59,7 +69,13 @@
       "path": "../../../packages/otlp/tsconfig.build.json"
     },
     {
+      "path": "../../organization/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../../packages/observability/tsconfig.build.json"
+    },
+    {
+      "path": "../../notification/contract/tsconfig.build.json"
     },
     {
       "path": "../../monitor/contract/tsconfig.build.json"
@@ -68,13 +84,25 @@
       "path": "../../model-provider/contract/tsconfig.build.json"
     },
     {
+      "path": "../../log/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../../packages/ksuid/tsconfig.build.json"
     },
     {
       "path": "../../instant-eval-judge/contract/tsconfig.build.json"
     },
     {
+      "path": "../../instant-eval/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../../packages/handled-error/tsconfig.build.json"
+    },
+    {
+      "path": "../../../packages/group-queue/tsconfig.build.json"
+    },
+    {
+      "path": "../../gateway/contract/tsconfig.build.json"
     },
     {
       "path": "../../feature-flag/contract/tsconfig.build.json"
@@ -92,10 +120,19 @@
       "path": "../contract/tsconfig.build.json"
     },
     {
+      "path": "../../../packages/egress/tsconfig.build.json"
+    },
+    {
+      "path": "../../entitlement/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../dataset/contract/tsconfig.build.json"
     },
     {
       "path": "../../data-retention/contract/tsconfig.build.json"
+    },
+    {
+      "path": "../../data-privacy/contract/tsconfig.build.json"
     },
     {
       "path": "../../../packages/config/tsconfig.build.json"
@@ -113,7 +150,13 @@
       "path": "../../../packages/api/tsconfig.build.json"
     },
     {
+      "path": "../../annotation/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../analytics/contract/tsconfig.build.json"
+    },
+    {
+      "path": "../../trace/process/tsconfig.build.json"
     },
     {
       "path": "../../../packages/test-harness/tsconfig.build.json"
@@ -123,9 +166,17 @@
   "nx": {
     "sync": {
       "ignoredDependencies": [
+        "@langwatch/api-key-contract",
         "@langwatch/clickhouse-migrations",
+        "@langwatch/data-privacy-process",
+        "@langwatch/enterprise-managed-provider-contract",
+        "@langwatch/evaluator-process",
+        "@langwatch/model-provider-process",
         "@langwatch/module",
-        "@langwatch/project-contract"
+        "@langwatch/monitor-process",
+        "@langwatch/project-contract",
+        "@langwatch/secret-contract",
+        "@langwatch/user-contract"
       ]
     }
   }

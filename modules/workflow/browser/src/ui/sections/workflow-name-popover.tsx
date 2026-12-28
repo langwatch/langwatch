@@ -66,7 +66,7 @@ export function WorkflowNamePopover() {
       <Popover.Trigger asChild>
         <HStack cursor="pointer" _hover={{ opacity: 0.8 }} gap={1.5}>
           <WorkflowIcon icon={icon} size="md" background="none" border="none" />
-          <Text lineClamp={1} textStyle="sectionTitle" wordBreak="break-all">
+          <Text lineClamp={1} textStyle="body" fontWeight="medium" wordBreak="break-all">
             {name}
           </Text>
         </HStack>

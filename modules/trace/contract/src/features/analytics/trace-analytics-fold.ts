@@ -6,6 +6,7 @@ import {
 } from "../attribute/trace-attribute-accumulation.ts";
 import { resolveTraceNameFromSpan } from "../attribute/trace-name-resolution.ts";
 import type { TraceSummaryData } from "../ingest/trace-projection.ts";
+import { MAX_PROCESSED_SPANS } from "../ingest/trace-storage-anchor.ts";
 import {
   accumulateSpanTokens,
   extractSpanCacheTokens,
@@ -84,6 +85,56 @@ function accumulateReservedTokenSums(
     key: RESERVED_REASONING_TOKENS,
     delta: cacheTokens.reasoningTokens,
   });
+}
+
+/**
+ * A span past MAX_PROCESSED_SPANS: counted, and its usage and models still added, but IO, name,
+ * status, duration and tokens per second stay frozen, and the model lists hold at most
+ * MAX_PROCESSED_SPANS names. Synthetic spans are only counted.
+ */
+export function foldSpanUsageIntoTrace({
+  state,
+  span,
+  spanCost,
+  spanUnpriced,
+}: {
+  state: TraceSummaryData;
+  span: NormalizedSpan;
+  spanCost: number;
+  spanUnpriced: boolean;
+}): TraceSummaryData {
+  const counted = { ...state, spanCount: state.spanCount + 1 };
+  if (SYNTHETIC_TRACE_SPAN_NAMES.has(span.name)) {
+    return counted;
+  }
+
+  const tokens = accumulateSpanTokens({
+    state,
+    span,
+    spanCost,
+    spanUnpriced,
+    totalDurationMs: state.totalDurationMs,
+  });
+  const attributes = { ...state.attributes };
+  accumulateReservedTokenSums(attributes, span);
+  const models = mergeModelsMostRecentFirst({
+    existing: state.models,
+    incoming: extractSpanModels(span),
+  }).slice(0, MAX_PROCESSED_SPANS);
+  stampTraceModelMetadata({ attributes, models });
+
+  return {
+    ...counted,
+    models,
+    totalCost: tokens.totalCost,
+    nonBilledCost: tokens.nonBilledCost,
+    unpricedSpanCount: tokens.unpricedSpanCount,
+    unpricedModels: tokens.unpricedModels.slice(0, MAX_PROCESSED_SPANS),
+    totalPromptTokenCount: tokens.totalPromptTokenCount,
+    totalCompletionTokenCount: tokens.totalCompletionTokenCount,
+    tokensEstimated: tokens.tokensEstimated,
+    attributes,
+  };
 }
 
 /**

@@ -46,10 +46,10 @@ class ScreenComposition implements AgentPageComposition {
   renderHeader({ onCreate }: { onCreate: () => void }): ReactNode {
     return (
       <PageLayout.Header>
-        <PageLayout.Heading>Agents</PageLayout.Heading>
+        <PageLayout.Heading>Connected agents</PageLayout.Heading>
         <Spacer />
         <PageLayout.HeaderButton primary onClick={onCreate} data-testid="agents-new-agent">
-          <Plus size={16} /> New Agent
+          <Plus size={16} /> New connected agent
         </PageLayout.HeaderButton>
       </PageLayout.Header>
     );

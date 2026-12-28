@@ -28,6 +28,7 @@ import {
   traceSearchBodySchema,
   traceSearchResponseSchema,
   tracesRestCredentialSchema,
+  traceSettleSettingsSchema,
   transcriptRestResponseSchema,
   type CompiledProjection,
   type Protections,
@@ -115,10 +116,7 @@ function serializeTraceRows(
       serializedTraces.push(JSON.stringify(serializeTrace(trace)));
     } catch (err) {
       skippedCount++;
-      logger.error(
-        { traceId: trace.trace_id, error: err instanceof Error ? err.message : err },
-        "Failed to serialize trace, skipping",
-      );
+      logger.error({ traceId: trace.trace_id, error: err }, "Failed to serialize trace, skipping");
     }
   }
   return { serializedTraces, skippedCount };
@@ -242,10 +240,12 @@ async function searchTraces({
 
   logger.info({ projectId: scope.id }, "Searching traces for project");
 
-  const pageSize = rawPageSize ?? DEFAULT_TRACES_PAGE_SIZE;
+  // With spans the app picks the page size: it refuses above its spans bound, never clamps.
+  const pageSize = includeSpans ? rawPageSize : (rawPageSize ?? DEFAULT_TRACES_PAGE_SIZE);
   const protections = await app.resolveApiKeyProtections({
     projectId: scope.id,
     principal: caller.principal,
+    authorization,
   });
 
   const { projection } = compileRequestedProjection({ from, select, protections });
@@ -259,6 +259,7 @@ async function searchTraces({
     originNamed: namesOriginFilter(searchFields.filters),
     dateField,
     protections,
+    ...(searchFields.traceIds ? { traceIds: searchFields.traceIds } : {}),
   });
 
   const results = await app.listTraces({
@@ -331,6 +332,30 @@ function createTracesRest() {
         mediaType: "application/json",
       }),
     );
+
+  // GET /settle-settings - the project's recommended verdict-time trace wait for a scenario
+  // judge. Registered BEFORE :traceId so "settle-settings" is never read as a trace id.
+  router = router
+    .get("/settle-settings", "getTraceSettleSettings")
+    .withPermission("traces:view", { legacyKey: "legacy_project_key_traces_read" })
+    .withOutput(traceSettleSettingsSchema)
+    .withDocs({
+      operationId: "getApiTracesSettleSettings",
+      summary: "Recommended trace wait for a scenario judge",
+      description:
+        "How long a scenario judge should wait for this project's traces before a verdict: " +
+        "the first wait, the one extension it may ask for, and how long the span set must " +
+        "hold still. Measured on the project's own ingest; defaults without history.",
+      tags: ["Traces"],
+      responses: {
+        200: {
+          description: "The recommended wait, extension and quiet period, in milliseconds",
+          content: { "application/json": { schema: resolver(traceSettleSettingsSchema) } },
+        },
+        ...SHARED_ERROR_ANSWERS,
+      },
+    })
+    .handle(({ app, scope }) => app.resolveTraceSettleSettings({ projectId: scope.id }));
 
   // GET /facets - what the trace filter fields hold. Registered BEFORE
   // :traceId so "facets" is never read as a trace id.

@@ -4,7 +4,7 @@
  * packages/api/specs/read-hints.feature.
  */
 
-import { procedurePathOf } from "@langwatch/browser-host/cache-tiers";
+import { procedurePathOf, readHintGapOf } from "@langwatch/browser-host/cache-tiers";
 import type { UiRpc } from "@langwatch/browser-host/capabilities";
 import { UI_QUERY_SYNC_CHANNEL } from "@langwatch/browser-host/query-sync";
 import { focusManager, type Query, type QueryClient } from "@tanstack/react-query";
@@ -57,6 +57,52 @@ function openChannel(): HintChannel | undefined {
 
 const underPath = (path: string) => (query: Query) => procedurePathOf(query.queryKey) === path;
 
+/** Waits out the read in flight and any that follows it. A removed read settles and stays busy. */
+async function untilIdle(query: Query): Promise<void> {
+  let settled: Promise<unknown> | undefined;
+  while (query.state.fetchStatus !== "idle" && query.promise !== settled) {
+    settled = query.promise;
+    await settled?.catch(() => void 0);
+  }
+}
+
+const untilElapsed = (ms: number) =>
+  ms > 0 ? new Promise<void>((resolve) => void setTimeout(resolve, ms)) : Promise.resolve();
+
+/**
+ * Refetches a hinted read once at a time: a hint that lands while the read is in flight, or inside
+ * the read's own gap, is answered by one refetch after it. Cancelling the one in flight instead
+ * would leave a read slower than its hints without an answer for as long as they come.
+ */
+function hintedRefetch({
+  queryClient,
+  stopped,
+}: {
+  queryClient: QueryClient;
+  stopped: () => boolean;
+}) {
+  const due = new Set<Query>();
+  const startedAt = new WeakMap<Query, number>();
+
+  return async (query: Query): Promise<void> => {
+    if (due.has(query)) return;
+    due.add(query);
+    const sinceStart = performance.now() - (startedAt.get(query) ?? -Infinity);
+    await untilElapsed(readHintGapOf(query.meta) - sinceStart);
+    await untilIdle(query);
+    due.delete(query);
+    if (stopped()) return;
+    // The answer that was in flight cleared the mark this hint left on the read.
+    query.invalidate();
+    if (!focusManager.isFocused() || !query.isActive()) return;
+    startedAt.set(query, performance.now());
+    void queryClient.refetchQueries(
+      { queryKey: query.queryKey, exact: true, type: "active" },
+      { cancelRefetch: false },
+    );
+  };
+}
+
 /**
  * Starts this tab's half; returns the stop. Every tab listens on the channel, only a visible
  * one holds the stream.
@@ -71,11 +117,17 @@ export function startUiQueryHints({
   channel?: HintChannel | undefined;
 }): () => void {
   let closeStream: (() => void) | undefined;
+  let isStopped = false;
+  const refetch = hintedRefetch({ queryClient, stopped: () => isStopped });
 
   const onHint = (value: unknown) => {
     const hint = uiQueryHintSchema.safeParse(value);
     if (!hint.success) return;
-    void queryClient.invalidateQueries({ predicate: underPath(hint.data.path) });
+    const filters = { predicate: underPath(hint.data.path) };
+    void queryClient.invalidateQueries({ ...filters, refetchType: "none" });
+    for (const query of queryClient.getQueryCache().findAll({ ...filters, type: "active" })) {
+      void refetch(query);
+    }
     channel?.postMessage({ path: hint.data.path });
   };
   // A reopened stream revalidates nothing: the one focus pass (query-sync) refetches stale reads.
@@ -101,6 +153,7 @@ export function startUiQueryHints({
   const stopFocus = focusManager.subscribe(follow);
 
   return () => {
+    isStopped = true;
     stopFocus();
     closeStream?.();
     channel?.close();
