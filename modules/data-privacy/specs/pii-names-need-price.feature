@@ -180,6 +180,12 @@ Feature: Names and places are hidden only for an accepted price, or under a rule
       When a member makes a rule stop hiding names, or deletes it
       Then the warning says hiding names again needs a paid plan first
 
+    @unit
+    Scenario: A new rule for personal projects over a rule that hides no names does not warn
+      Given a department whose rule hides no names
+      When a member adds a rule for its personal projects that hides none either
+      Then there is no warning, and over a rule that hides names there is one
+
     @integration
     Scenario: No warning where the way back is open
       Given an organization whose admin accepted the price and that can pay, one on a paid plan without the model, or one that is not charged

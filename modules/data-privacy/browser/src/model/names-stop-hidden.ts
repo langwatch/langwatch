@@ -61,8 +61,13 @@ export function stopsHidingNames({
   after: DataPrivacyConfig["pii"];
   snapshot: Baselines & Pick<DataPrivacySnapshot, "rules">;
 }): boolean {
-  const inherited = inheritedPii({ rule: scope, snapshot });
-  const before = ruleAtScope({ scope, rules: snapshot.rules })?.config.pii ?? inherited;
+  const { rules } = snapshot;
+  // A rule for personal projects only stands on the ordinary rule of its own scope.
+  const ordinary = scope.personalOnly
+    ? ruleAtScope({ scope: { ...scope, personalOnly: false }, rules })
+    : undefined;
+  const inherited = ordinary?.config.pii ?? inheritedPii({ rule: scope, snapshot });
+  const before = ruleAtScope({ scope, rules })?.config.pii ?? inherited;
   if (!hidesNames(before) || hidesNames(after ?? inherited)) return false;
   const isOrganizationRule = scope.scopeType === "ORGANIZATION" && !scope.personalOnly;
   return isOrganizationRule || !hidesNames(snapshot.effectiveOrganization?.pii);

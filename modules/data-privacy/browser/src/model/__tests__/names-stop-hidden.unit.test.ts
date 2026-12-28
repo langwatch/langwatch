@@ -2,7 +2,7 @@
 import { PLATFORM_DEFAULT_DATA_PRIVACY } from "@langwatch/data-privacy-contract";
 import { describe, expect, it } from "vitest";
 
-import { widerPiiOf } from "../names-stop-hidden.ts";
+import { stopsHidingNames, widerPiiOf } from "../names-stop-hidden.ts";
 
 type Level = "essential" | "strict" | "custom";
 
@@ -39,4 +39,32 @@ describe("widerPiiOf", () => {
   ])("is $wider for a project under $organization, its team on $team", ({ wider, ...levels }) => {
     expect(widerOfProject(levels)?.level).toBe(wider);
   });
+});
+
+describe("stopsHidingNames", () => {
+  /** @scenario "A new rule for personal projects over a rule that hides no names does not warn" */
+  it.each<{ ordinary: Level; after: Level; stops: boolean }>([
+    { ordinary: "essential", after: "essential", stops: false },
+    { ordinary: "essential", after: "strict", stops: false },
+    { ordinary: "strict", after: "essential", stops: true },
+  ])(
+    "is $stops for a new personal rule on $after over an ordinary one on $ordinary",
+    ({ ordinary, after, stops }) => {
+      const scope = { scopeType: "DEPARTMENT", scopeId: "department-1" } as const;
+      expect(
+        stopsHidingNames({
+          scope: { ...scope, personalOnly: true },
+          after: withLevel(after).pii,
+          snapshot: {
+            rules: [{ ...scope, name: "Sales", personalOnly: false, config: withLevel(ordinary) }],
+            effectiveOrganization: withLevel("essential"),
+            effectiveTeam: withLevel("essential"),
+            effectiveTeams: {},
+            effectiveProjects: {},
+            available: { organization: null, teams: [], projects: [], departments: [] },
+          },
+        }),
+      ).toBe(stops);
+    },
+  );
 });
