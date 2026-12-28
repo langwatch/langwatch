@@ -273,6 +273,38 @@ Feature: Anthropic Messages translation: reaching non-Anthropic providers from a
     Then the hour-long writes are reported as hour-long writes, within the write total
 
   # ==========================================================================
+  # Documents given as content blocks
+  # ==========================================================================
+
+  @bdd @messages-translation @unit
+  Scenario: A document given as text blocks reaches every translated provider as its text
+    Given a /v1/messages document whose source is "content", with two text blocks
+    When the model is on Gemini, OpenAI, Azure OpenAI, a custom provider or DeepSeek, streamed or not
+    Then the provider's request carries both texts, in order, where the document was
+    And a document inside a tool result carries them inside the tool result
+    And no empty file is sent in its place
+
+  @bdd @messages-translation @unit
+  Scenario: A document given as text blocks with a title and a context reaches the model whole
+    Given a document given as content blocks with a title, a context and a cache marker
+    When it is sent to a translated provider
+    Then its text reaches the provider before the text that follows it
+
+  @bdd @messages-translation @unit
+  Scenario: An image in a document given as content blocks reaches the model
+    Given a document given as content blocks that holds a text and an image, in a user message
+    When it is sent to a translated provider
+    Then the provider's request carries the text and the image
+
+  @bdd @messages-translation @unit
+  Scenario: A document given as content blocks that cannot be carried is refused by name
+    Given a document given as content blocks that is empty, has no content, holds a block other than text or image, or holds an image inside a tool result on a provider other than Bedrock or Mistral
+    When it is sent to any translated provider, Bedrock and Mistral included
+    Then the request is refused with a 400 in the Anthropic error shape
+    And the message names the part by its path in the body, never by its title
+    And nothing is sent to the provider
+
+  # ==========================================================================
   # Server tools
   # ==========================================================================
 

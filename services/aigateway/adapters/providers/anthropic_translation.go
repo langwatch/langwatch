@@ -84,13 +84,17 @@ func buildMessagesResponsesRequest(
 	if len(anthReq.Messages) == 0 {
 		return nil, fmt.Errorf("anthropic messages body has no messages")
 	}
+	bedrock, mistral := provider == bfschemas.Bedrock, credentialFromContext(bfCtx).ProviderID == domain.ProviderMistral
+	if err := openContentDocuments(anthReq.Messages, bedrock || mistral); err != nil {
+		return nil, err
+	}
 	var toolDocuments heldDocuments
 	switch {
-	case provider == bfschemas.Bedrock:
+	case bedrock:
 		anthReq.Messages = openCompacted(anthReq.Messages)
 		toolDocuments = prepareAnthropicAttachments(bfCtx, anthReq.Messages)
 		anthReq.Messages = inlineMidConversationSystem(anthReq.Messages)
-	case credentialFromContext(bfCtx).ProviderID == domain.ProviderMistral:
+	case mistral:
 		toolDocuments = prepareMistralDocuments(anthReq.Messages)
 	default:
 		noteToolResultDocuments(bfCtx, anthReq.Messages)
