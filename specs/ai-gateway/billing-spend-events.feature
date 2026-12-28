@@ -343,6 +343,34 @@ Feature: Billing spend events, one durable record per gateway request
       Then the status stays confirmed and the attribution fills in
 
     @unit
+    Scenario: An outcome that arrives before its admission takes the time the request started
+      Given an outcome that states when its request was admitted and no admission yet
+      When it folds
+      Then the record is dated at the admission, not at the outcome
+
+    @unit
+    Scenario: Usage reports of a realtime session are dated at the start of the session
+      Given a realtime session whose usage reports have no admission of their own
+      When two reports sent at different times fold
+      Then both records are dated at the time the session was opened
+
+    @unit
+    Scenario: A later admission does not move the time of a stored record
+      Given an outcome that does not state when its request was admitted
+      When the admission folds afterwards
+      Then the record keeps the time it was stored with
+      # The table is partitioned by month. A time that moves across a month end leaves a
+      # second copy in the other month, and ClickHouse never merges the two.
+
+    @integration
+    Scenario: A request across a month end counts in one month
+      Given a request that starts before a UTC month end and ends after it
+      And its outcome is stored before its admission
+      When its admission is stored too
+      Then the spend record has one row
+      And its cost is in the month the request started, and not in the next one
+
+    @unit
     Scenario: An outcome states the attribution its admission has not delivered
       Given an outcome that carries its own attribution and no admission yet
       When it folds
@@ -535,6 +563,13 @@ Feature: Billing spend events, one durable record per gateway request
       Given more open admissions than one sweep may settle
       When the sweeper reads the open admissions
       Then it receives the cap's worth, oldest first, and the newest is left for the next sweep
+
+    @integration
+    Scenario: Admissions a moved organization left behind do not use up the sweep's cap
+      Given an organization that moved to another ClickHouse server left more open admissions behind than one sweep may settle
+      And another organization's later admission is open on the same server
+      When the sweeper reads that server's open admissions
+      Then it receives the later admission
 
   Rule: Replay re-delivers, the consumer's dedup decides
 
