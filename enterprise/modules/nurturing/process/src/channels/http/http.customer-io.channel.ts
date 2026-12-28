@@ -230,7 +230,7 @@ export class HttpCustomerIoChannel extends CustomerIoChannel {
     } catch (error) {
       failure = error instanceof Error ? error : new Error(String(error));
       if (logsFailure) this.logger.error({ error, path }, `[CIO] <<< ${path} EXCEPTION`);
-      this.errorReporter?.capture(failure);
+      this.errorReporter?.capture(failure, { path });
     } finally {
       clearTimeout(timeoutId);
     }
