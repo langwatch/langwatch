@@ -41,7 +41,8 @@ After this upgrade, every project gets the online evaluations editor. Your saved
 - **Code evaluators get stricter when you save them again.** A missing variable, a returned field of the wrong type or a run over 30 seconds then fails with an error. Code evaluators you do not save again run as before.
 - **A guardrail that could not judge blocks.** A guardrail call over the API or an SDK whose evaluator fails, times out or misses a variable now answers `passed: false`, within 30 seconds. Most evaluators answered `passed: true` before. If your application blocks on `passed: false`, it refuses every message while the model provider is down. Read `status` to tell a failure from a verdict. See [Guardrails on Your Own Evaluators](/evaluations/guardrails/code-integration#guardrails-on-your-own-evaluators).
 - **A spent budget stops online evaluations.** An organization, team or project [budget](/ai-gateway/budgets#online-evaluations) that blocks now stops them at its limit. Each trace is then recorded as skipped with the reason `budget_exceeded` until the budget resets. Guardrails keep running. While the editor's flag is off, budgets and daily caps do not stop online evaluations.
-- **Older checks become a judge and cost one question.** Saved BLEU, ROUGE, Azure and OpenAI Moderation checks become a judge you can read and edit. Each run costs what [one question](/features/instant-evals/limits-and-cost) costs, and its score is 1 or 0. Check the charts and automations that read the old scores. [Evaluators that now run as an LLM judge](/evaluations/evaluators/built-in-evaluators#evaluators-that-now-run-as-an-llm-judge) lists every check that moves and its result.
+- **Older checks become a judge and cost one question.** Saved BLEU and ROUGE checks become a judge you can read and edit. So do Azure and OpenAI Moderation checks whose keys are set up. Each run costs what [one question](/features/instant-evals/limits-and-cost) costs, and its score is 1 or 0. Check the charts and automations that read the old scores. [Evaluators that now run as an LLM judge](/evaluations/evaluators/built-in-evaluators#evaluators-that-now-run-as-an-llm-judge) lists every check that moves and its result.
+- **Azure and OpenAI Moderation checks without their keys are switched off.** An Azure check in a project with no Azure Safety keys gives no verdict, and neither does an OpenAI Moderation check on an install with no `OPENAI_API_KEY`. The upgrade does not turn them into judges. It switches off the online evaluations and guardrails that run them.
 - **RAGAS scores can change.** The RAGAS checks keep their name and settings, and the LangWatch judge answers them. A faithfulness score can go up, and a summarization verdict near its threshold can change. See [Checks on RAGAS](/evaluations/evaluators/built-in-evaluators#checks-on-ragas) before you compare results from before and after the upgrade.
 - **Conditions in judge prompts are read.** A saved judge prompt that holds `{% if name %}...{% endif %}` was sent as written. Now the text inside is sent only when the run has a value for that name.
 
@@ -279,7 +280,7 @@ Each way of running LangWatch runs the upgrade for you:
 
 | How you run LangWatch | Who runs the upgrade |
 | --- | --- |
-| Helm, `helm upgrade` with upgrades serialised (`serializeUpgrades` on and no `app.dataplane`) | the pre-upgrade Job, on the new image, before any pod rolls |
+| Helm, `helm upgrade` with upgrades serialised (`app.storedObjects.localFilesystem.serializeUpgrades` on and no `app.dataplane`) | the pre-upgrade Job, on the new image, before any pod rolls |
 | Helm, `helm upgrade` otherwise | the new worker pods, on start; the new api pods are not ready until it is done |
 | Helm, first install | the worker's first boot, once, on the empty database |
 | Helm with serialised upgrades and `app.migrations.preRoll: false` | **you**, before `helm upgrade` (below) |
@@ -306,6 +307,7 @@ That runs `pnpm task upgrade` (Postgres, ClickHouse and LangWatchQL, under one l
 | `1` | `prebuilt_index_differs` | A pending migration creates an index if it does not exist, and an index of that name already exists with another definition or invalid | Drop or rename the index the message names (the upgrade does not drop it for you), then run the upgrade again. A waiting worker retries by itself |
 | `1` | `schema_failed` | A PostgreSQL or ClickHouse target could not be applied, or the ledger schema could not be created | Check the named target is reachable (`DATABASE_URL`, `CLICKHOUSE_URL`) and that the `DATABASE_URL` user has `CREATE` on the database, then run the upgrade again |
 | `1` | `step_failed` | A blocking data step failed | Read its error with `pnpm task upgrade status`, fix the cause, then run the upgrade again. The step resumes from its checkpoint |
+| `1` | `step_failed` with `contract_archive_failed` in the `error` field | A step that removes a table could not first copy it to a `_retired_` table and check the copy. The upgrade removed no table | Fix what the message names, often an older version that still writes the table, then run the upgrade again |
 | `1` | `reconciler_failed` | The ClickHouse TTL or LangWatchQL reconciler failed | Fix the store it names (`CLICKHOUSE_URL`), then run the upgrade again |
 | `1` | `lease_lost` | This run lost the upgrade lease part-way (it stopped renewing it) | Run the upgrade again. It resumes from the ledger |
 | `1` | `failed` | Any other failure | Read the error and `upgrade status`, fix the cause, then run it again |
@@ -346,7 +348,7 @@ Two schema changes touch a whole large table while the upgrade runs.
 - **The PII model on Docker Compose.** Add a service that runs the image `langwatch/pii-redaction-model`, and set `PII_REDACTION_MODEL_ENDPOINT` to its address on the app and the workers.
 - **PII evaluations and guardrails after the upgrade.** The upgrade does not change whether your PII evaluations and guardrails are on or off. The ones that are on stay on, also without the model or the license. Until both are there they check no text and their page says why, so set them up first or switch off the ones you do not need.
 - **PII guardrails without the model.** A PII guardrail that is on and has no model answers `status: "skipped"` with `passed: true` and the reason. The text goes through unchecked until you set the model up, also on the AI Gateway. PII evaluations without the model or the license skip each trace with the reason. When the model is set up and a check fails, the API answers `passed: false`.
-- **AI Gateway guardrails on a retired check.** The upgrade turns Azure Content Safety, Azure Jailbreak Detection, Azure Prompt Shield, OpenAI Moderation and Semantic Similarity into judges. A guardrail you made with the online evaluations editor off keeps running through its online evaluation.
+- **AI Gateway guardrails on a retired check.** The upgrade turns Azure Content Safety, Azure Jailbreak Detection, Azure Prompt Shield, OpenAI Moderation and Semantic Similarity into judges. An Azure or OpenAI Moderation check without its keys stays as it is, and the guardrail's online evaluation is switched off. A guardrail you made with the online evaluations editor off keeps running through its online evaluation.
 
   Its judge answers on your decision model, or on the project's own model when you have none. A check on the request or the response has 12 seconds to answer. When the judge takes longer, the guardrail blocks or allows the request by its failure mode.
 
@@ -362,7 +364,9 @@ The app and the workers refuse to start without ClickHouse. An installation with
 
 ### While it runs, and after
 
-Every running app and worker records itself in the upgrade ledger's serving roster as it starts, refreshes that record every 15 seconds, and removes it on a graceful stop. A record not refreshed for 60 seconds counts as gone. The upgrade uses these records to tell when every older version has stopped. A process that cannot refresh its own record for 60 seconds stops serving until a refresh succeeds again, so it never keeps writing unseen.
+Every running app and worker records itself in the upgrade ledger's serving roster as it starts, refreshes that record every 15 seconds, and removes it on a graceful stop. A record not refreshed for 10 minutes counts as gone. A process that cannot refresh its record keeps serving and tries again.
+
+The upgrade uses these records to tell when every older version has stopped. A process that is killed leaves its record behind. Background steps that wait for older versions can then wait up to 10 minutes more.
 
 To follow an upgrade:
 
@@ -377,7 +381,7 @@ The installation is in one of seven states: **Up to date**, **Finishing in backg
 
 ### Reading the console
 
-The upgrade logs as `langwatch:tasks:upgrade`. Every progress line carries four fields next to its message: `phase`, `waitingOn` (what it is blocked on, with a placeholder word when the run is not waiting), `elapsedMs` since the run began, and `next` (what you can do). A password, token or connection-string credential is masked in every line. These are the line families, in the order a run writes them:
+The upgrade logs as `langwatch:upgrade`. Every progress line carries four fields next to its message: `phase`, `waitingOn` (what it is blocked on, with a placeholder word when the run is not waiting), `elapsedMs` since the run began, and `next` (what you can do). A password, token or connection-string credential is masked in every line. These are the line families, in the order a run writes them:
 
 | Line starts with | When | What it tells you |
 | --- | --- | --- |
@@ -392,14 +396,14 @@ The upgrade logs as `langwatch:tasks:upgrade`. Every progress line carries four 
 | `upgrade finished in N ms` or `first run finished in N ms`; or `upgrade stopped after N ms (<outcome code>)` (warning) | End of the run | The outcome code from the table above |
 | `upgrade complete; the UI is at <BASE_HOST> ...` or `upgrade exited <code>; ...` | Last line | Where the UI is, and that `pnpm task upgrade status` shows every step and run. With `BASE_HOST` unset it says so |
 
-A serving app or worker writes its own lines before it serves:
+A serving app or worker writes its own lines:
 
 | Line | Meaning |
 | --- | --- |
 | `<app> (<role>) refuses to serve: the installation is behind this image: blocking steps not done: <ids>. Run `pnpm task upgrade` ...` | The upgrade has not run for this image |
 | `... refuses to serve: ClickHouse is required and no ClickHouse target is configured` | Set `CLICKHOUSE_URL`, run the upgrade, start again |
 | `first install: the ledger and the schema are empty, so this api runs `pnpm task upgrade` once before it serves` | The Helm first-install path; the upgrade's lines follow |
-| `roster entry lapsed past 60000 ms: <process> stops serving; readiness answers 503 until a roster write succeeds` | The process cannot write to PostgreSQL. Check `DATABASE_URL`. `roster entry written again: <process> serves again` reports the recovery |
+| `roster refresh failed` (warning) | The process could not refresh its record in PostgreSQL. It keeps serving and tries again after 15 seconds. If the line repeats, check `DATABASE_URL` |
 
 A serving process that cannot read the ledger names `DATABASE_URL` in its refusal.
 
@@ -407,7 +411,7 @@ A serving process that cannot read the ledger names `DATABASE_URL` in its refusa
 
 | Variable or value | Effect |
 | --- | --- |
-| `app.migrations.preRoll` (Helm, default `true`) | Renders the pre-upgrade Job, only when upgrades are serialised (`serializeUpgrades` on and no `app.dataplane`); otherwise the new worker pods run the upgrade. `false` with serialised upgrades leaves it to you; until you run it, the new api is not ready. |
+| `app.migrations.preRoll` (Helm, default `true`) | Renders the pre-upgrade Job, only when upgrades are serialised (`app.storedObjects.localFilesystem.serializeUpgrades` on and no `app.dataplane`); otherwise the new worker pods run the upgrade. `false` with serialised upgrades leaves it to you; until you run it, the new api is not ready. |
 | `app.migrations.preRollTimeoutSeconds` (Helm, default `2100`) | How long that Job may run. |
 | `CLICKHOUSE_MIGRATE_WAIT_SECONDS` (default `180`) | How long the upgrade waits for ClickHouse to accept connections. `0` fails on the first refused connection. A value that is not a number of seconds, 0 or more, is refused with `Invalid CLICKHOUSE_MIGRATE_WAIT_SECONDS`. |
 | `SKIP_LWQL_PROVISION` (`1` or `true`) | The upgrade skips LangWatchQL provisioning. |
@@ -438,9 +442,9 @@ ORDER BY m."autoPausedAt" DESC;
 
 ### Map each input
 
-A saved evaluator, code evaluator or workflow evaluator needs every input mapped to a field of the trace. Earlier versions ran an evaluation without mappings on empty values and stored a score of 0. This version does not run it and stores this error: "This evaluator's inputs are not mapped, so it would run on empty values. Map each input in the online evaluation."
+An online evaluation that runs a code or workflow evaluator needs at least one input mapped to a field of the trace, unless its query supplies the inputs. Earlier versions ran one without any mapping on empty values and stored a score of 0. This version does not run it and stores this error: "This evaluator's inputs are not mapped, so it would run on empty values. Map each input in the online evaluation."
 
-Open the online evaluation, map each input under **Variables**, and save. New traces are then judged. Results stored before the upgrade do not change.
+Open the online evaluation, map each input the evaluator needs under **Variables**, and save. New traces are then judged. Results stored before the upgrade do not change.
 
 ### Optional: correct old trace counts in charts
 
@@ -599,9 +603,9 @@ Whatever the setting, evaluators, workflow HTTP calls and gateway model calls no
 
 ### Online evaluations with unmapped inputs
 
-An online evaluation that runs a workflow or code evaluator must map at least one of the evaluator's inputs to a trace field. An evaluation whose query supplies the inputs needs no mapping. Older versions ran it without a mapping, on empty values, and stored a score without meaning.
+An online evaluation that runs a workflow or code evaluator must map at least one of the evaluator's inputs to a trace field. An evaluation whose query supplies the inputs needs no mapping. With some inputs mapped, it runs, and the others reach the evaluator without a value. Older versions also ran it with no mapping at all and stored a score without meaning.
 
-After the upgrade such an evaluation stores the error "This evaluator's inputs are not mapped" on each trace. When most runs of an hour fail, and there are enough of them, the evaluation pauses itself. Open it, map each input and save: an evaluation that paused itself starts again when you save it, and one you turned off yourself stays off until you turn it on.
+After the upgrade, an evaluation with no input mapped and no query to supply them stores the error "This evaluator's inputs are not mapped" on each trace. When most runs of an hour fail, and there are enough of them, the evaluation pauses itself. Open it, map each input the evaluator needs and save: an evaluation that paused itself starts again when you save it, and one you turned off yourself stays off until you turn it on.
 
 ### Internal authentication for the NLP service
 

@@ -258,7 +258,7 @@ The api never migrates; the workers run the upgrade when they start. The api log
 
 The refusal names the cause: outstanding steps, or no ClickHouse configured (set `CLICKHOUSE_URL`, run the upgrade, start again). **Ops > Upgrades** and `pnpm task upgrade status` show the state.
 
-On Helm, read the workers' log. When upgrades are serialised (`serializeUpgrades` on and no `app.dataplane`), the pre-upgrade Job runs it instead:
+On Helm, read the workers' log. When upgrades are serialised (`app.storedObjects.localFilesystem.serializeUpgrades` on and no `app.dataplane`), the pre-upgrade Job runs it instead:
 
 ```bash
 kubectl -n langwatch logs deploy/<release>-workers --tail=100
