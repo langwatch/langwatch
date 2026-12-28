@@ -123,7 +123,13 @@ describe("the LangWatch models door's decisions operation", () => {
             ],
           },
         ],
-        usage: { input_tokens: 600, output_tokens: 0, cost_usd: 0.0000429 },
+        usage: {
+          input_tokens: 600,
+          output_tokens: 0,
+          cost_usd: 0.0000429,
+          escalated: false,
+          fallback: false,
+        },
       });
       expect(judge.judge).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -187,7 +193,13 @@ describe("the LangWatch models door's decisions operation", () => {
       expect(answered.body).toEqual({
         model: "langwatch/evals-preview",
         answers: [{ type: "predicate", name: "requester_backs_it", probability: 0.3 }],
-        usage: { input_tokens: 900, output_tokens: 40, cost_usd: 0.0012 },
+        usage: {
+          input_tokens: 900,
+          output_tokens: 40,
+          cost_usd: 0.0012,
+          escalated: false,
+          fallback: false,
+        },
       });
     });
   });
