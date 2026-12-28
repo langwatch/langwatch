@@ -31,6 +31,7 @@ import type { Protections, TraceApi } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
 import { buildMonitor } from "../../__tests__/support/evaluation-execution.fixtures.ts";
+import { MemoryProviderSpendChannel } from "../../channels/memory/memory.provider-spend.channel.ts";
 import { EvaluationBatchResultsService } from "../../features/batch/services/evaluation-batch-results.service.ts";
 import { OnlineEvaluationResultsService } from "../../features/results/services/online-evaluation-results.service.ts";
 import { MemoryEvaluationRepositories } from "../../repositories/memory/memory.evaluation.repositories.ts";
@@ -168,6 +169,7 @@ async function mount({
     traces: createApiFixture<TraceApi>({ resolveApiKeyProtections: async () => protections }),
   });
   const results = OnlineEvaluationResultsService.create({
+    budgets: MemoryProviderSpendChannel.create(),
     repository: repositories.onlineResults,
     windows: repositories.batchWindows,
     monitors,

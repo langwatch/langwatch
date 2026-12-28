@@ -69,7 +69,10 @@ import { TraceApi } from "@langwatch/trace-contract";
 import { UserApi } from "@langwatch/user-contract";
 import { WorkflowApi } from "@langwatch/workflow-contract";
 
-import type { EvaluationChannels } from "../channels/evaluation.channels.ts";
+import type {
+  EvaluationChannels,
+  EvaluationProviderSpend,
+} from "../channels/evaluation.channels.ts";
 import type { EvaluationBatchPipeline } from "../eventing/evaluation-batch.pipeline.ts";
 import {
   buildEvaluationCorrectionPipeline,
@@ -509,6 +512,7 @@ export class EvaluationModule implements EvaluationApiContract {
     onlineResults,
     reviewBatches,
     batchWindows,
+    budgets,
     members,
     commands,
     clustering,
@@ -529,6 +533,7 @@ export class EvaluationModule implements EvaluationApiContract {
     onlineResults: EvaluationRepositories["onlineResults"];
     reviewBatches: EvaluationRepositories["reviewBatches"];
     batchWindows: EvaluationRepositories["batchWindows"];
+    budgets: Pick<EvaluationProviderSpend, "checkOnlineEvaluationBudget">;
     members: EvaluationInfrastructure;
     commands: EvaluationCommandDispatcherService | undefined;
     clustering: LangevalsClusteringService;
@@ -583,6 +588,7 @@ export class EvaluationModule implements EvaluationApiContract {
       monitors: dependencies.monitors,
       readers,
       traces: dependencies.traces,
+      budgets,
       editorFlag: EvaluationEditorFlagService.create({
         flags: dependencies.featureFlags,
         projects: dependencies.projects,
@@ -1090,6 +1096,7 @@ export class EvaluationModule implements EvaluationApiContract {
       },
       dependencies,
       repositories,
+      budgets: channels.spend,
       commands,
       lifecycle,
       microbatch,
@@ -1172,6 +1179,8 @@ export class EvaluationModule implements EvaluationApiContract {
       | "lateCalls"
       | "storedErrors"
     >;
+    /** Whether a stopped online evaluation's budgets have room again. */
+    budgets: Pick<EvaluationProviderSpend, "checkOnlineEvaluationBudget">;
     commands?: EvaluationCommandDispatcherService;
     /** Absent where a suite composes none; the app then holds no lifecycle pipeline. */
     lifecycle?: EvaluationLifecycleService;
@@ -1191,6 +1200,7 @@ export class EvaluationModule implements EvaluationApiContract {
       infrastructure: members,
       dependencies,
       repositories,
+      budgets,
       commands,
       lifecycle,
       microbatch,
@@ -1221,6 +1231,7 @@ export class EvaluationModule implements EvaluationApiContract {
       onlineResults: repositories.onlineResults,
       reviewBatches: repositories.reviewBatches,
       batchWindows: repositories.batchWindows,
+      budgets,
       members,
       commands,
       lifecycle,

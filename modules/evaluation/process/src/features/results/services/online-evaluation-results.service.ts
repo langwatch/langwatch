@@ -20,6 +20,7 @@ import { createLogger } from "@langwatch/observability";
 import { type Instant, nowInstant } from "@langwatch/time";
 import { canReadEvaluationContent, type TraceApi } from "@langwatch/trace-contract";
 
+import type { EvaluationProviderSpend } from "../../../channels/evaluation.channels.ts";
 import type { EvaluationBatchWindowRepository } from "../../../repositories/evaluation-batch-window.repository.ts";
 import type {
   FailureReason,
@@ -59,6 +60,7 @@ import {
 import type { OnlineEvaluationReaderService } from "../../../services/online-evaluation-reader.service.ts";
 import type { EvaluationEditorFlagService } from "../../execution/services/evaluation-editor-flag.service.ts";
 import { OnlineEvaluationLateTracesService } from "./online-evaluation-late-traces.service.ts";
+import { OnlineEvaluationOpenStopsService } from "./online-evaluation-open-stops.service.ts";
 import {
   type BatchItemsField,
   OnlineEvaluationSkipReasonsService,
@@ -73,6 +75,8 @@ type OnlineEvaluationResultsDeps = Readonly<{
   readers: Pick<OnlineEvaluationReaderService, "protectionsOf">;
   traces: Pick<TraceApi, "findTraceHeadlines" | "countLateTraces">;
   editorFlag: Pick<EvaluationEditorFlagService, "isOnStrictly">;
+  /** Whether a stopped evaluation's budgets have room again. */
+  budgets: Pick<EvaluationProviderSpend, "checkOnlineEvaluationBudget">;
   now?: () => Instant;
   skipReasonsTimeoutMs?: number;
   lateTracesTimeoutMs?: number;
@@ -87,12 +91,14 @@ export class OnlineEvaluationResultsService {
 
   private readonly lateTraces: OnlineEvaluationLateTracesService;
   private readonly skipReasons: OnlineEvaluationSkipReasonsService;
+  private readonly openStops: OnlineEvaluationOpenStopsService;
 
   private constructor(private readonly deps: OnlineEvaluationResultsDeps) {
     this.lateTraces = OnlineEvaluationLateTracesService.create({
       traces: deps.traces,
       timeoutMs: deps.lateTracesTimeoutMs,
     });
+    this.openStops = OnlineEvaluationOpenStopsService.create({ budgets: deps.budgets });
     this.skipReasons = OnlineEvaluationSkipReasonsService.create({
       repository: deps.repository,
       timeoutMs: deps.skipReasonsTimeoutMs,
@@ -128,6 +134,7 @@ export class OnlineEvaluationResultsService {
     const monitors = await this.deps.monitors.list({ projectId });
     const range = { startMs: window.start, endMs: window.end };
     const monitorIds = monitors.map(({ id }) => id);
+    const askEnded = this.openStops.findEnded({ projectId, monitors, nowMs });
     const batchItems = await this.batchItemsOf({ projectId, monitorIds, ...range });
     const buckets = await this.dailyBucketsOf({
       projectId,
@@ -136,6 +143,7 @@ export class OnlineEvaluationResultsService {
       ...range,
       batchItems,
     });
+    const ended = await askEnded;
     const days = bucketStartsIn({
       startMs: window.start,
       endMs: window.end,
@@ -166,7 +174,10 @@ export class OnlineEvaluationResultsService {
         runsPerDay: totals.runs / over,
         costPerDayUsd: totals.costUsd === null ? null : totals.costUsd / over,
         ...promptCacheShareFieldOf(counts),
-        ...cappedUntilFieldOf({ at: monitor.cappedUntil?.getTime() ?? 0, nowMs }),
+        ...cappedUntilFieldOf({
+          at: ended.includes(monitor.id) ? 0 : (monitor.cappedUntil?.getTime() ?? 0),
+          nowMs,
+        }),
         lastRunAt: Number.isFinite(counts.lastJudgedAt) ? counts.lastJudgedAt : null,
       };
     });

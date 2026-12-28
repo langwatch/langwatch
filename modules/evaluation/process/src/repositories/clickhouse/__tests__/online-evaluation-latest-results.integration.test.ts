@@ -19,6 +19,7 @@ import {
   deleteSeededTenantRows,
   startMigratedClickHouse,
 } from "../../../__tests__/support/monitor-performance.fixtures.ts";
+import { MemoryProviderSpendChannel } from "../../../channels/memory/memory.provider-spend.channel.ts";
 import { EvaluationEditorFlagService } from "../../../features/execution/services/evaluation-editor-flag.service.ts";
 import { OnlineEvaluationResultsService } from "../../../features/results/services/online-evaluation-results.service.ts";
 import { MemoryEvaluationBatchWindowRepository } from "../../memory/memory.evaluation-batch-window.repository.ts";
@@ -210,6 +211,7 @@ function listLatestResults({
     buildMonitor({ id, projectId: tenantId, createdAt: new Date(nowMs - 30 * DAY_MS) }),
   );
   const service = OnlineEvaluationResultsService.create({
+    budgets: MemoryProviderSpendChannel.create(),
     repository: ClickHouseOnlineEvaluationResultsRepository.create({
       resolveClient: async (tenant) => new ClickHouseEvaluationSession(client, tenant),
       resolveQueryClient: async () => client,

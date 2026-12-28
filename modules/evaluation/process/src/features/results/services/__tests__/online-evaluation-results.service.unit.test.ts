@@ -14,6 +14,7 @@ import {
   type OnlineEvaluationSummariesInput,
 } from "@langwatch/evaluation-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import type { OnlineEvaluationBudgetCheck } from "@langwatch/gateway-contract";
 import {
   MonitorNotFoundError,
   type MonitorApi,
@@ -118,7 +119,10 @@ async function serviceOver({
   countLateTraces = async ({ since }) => since.map(() => 0),
   headlines = [],
   batchWindows = [],
+  budget = { decision: "allow" },
 }: {
+  /** Where the evaluations' budgets stand now. */
+  budget?: OnlineEvaluationBudgetCheck;
   runs: EvaluationRunData[];
   monitors: MonitorWithEvaluator[];
   /** What the trace module answers for the listed traces' names and durations. */
@@ -147,6 +151,7 @@ async function serviceOver({
   const findBuckets = vi.spyOn(repository, "findBuckets");
   const headlineRequests: TraceHeadlinesInput[] = [];
   const service = OnlineEvaluationResultsService.create({
+    budgets: { checkOnlineEvaluationBudget: async () => budget },
     repository,
     windows: repositories.batchWindows,
     monitors: createApiFixture<MonitorApi>({
@@ -442,6 +447,24 @@ describe("OnlineEvaluationResultsService", () => {
       const [summary] = (await service.listSummaries({ projectId: PROJECT })).evaluations;
 
       expect(summary?.cappedUntil).toBe(tomorrow);
+    });
+
+    /** @scenario "An evaluation whose budget has room again is not shown as stopped" */
+    it.each([
+      ["has room", { decision: "allow" as const }, null],
+      ["cannot be read", { decision: "unreadable" as const }, "kept"],
+    ])("given a budget that %s, reads the stop as %s", async (_words, budget, expected) => {
+      const until = Date.parse("2027-01-01T00:00:00Z");
+      const parameters = { model: "openai/gpt-5-mini" };
+      const { service } = await serviceOver({
+        monitors: [monitor({ id: "judge", cappedUntil: new Date(until), parameters })],
+        runs: [],
+        budget,
+      });
+
+      const [summary] = (await service.listSummaries({ projectId: PROJECT })).evaluations;
+
+      expect(summary?.cappedUntil).toBe(expected === null ? null : until);
     });
 
     /** @scenario "A cap that has passed is not shown" */

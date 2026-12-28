@@ -16,6 +16,7 @@ import type { TraceApi } from "@langwatch/trace-contract";
 import { describe, expect, it, vi } from "vitest";
 
 import { buildMonitor } from "../../../../__tests__/support/evaluation-execution.fixtures.ts";
+import { MemoryProviderSpendChannel } from "../../../../channels/memory/memory.provider-spend.channel.ts";
 import { MemoryEvaluationRepositories } from "../../../../repositories/memory/memory.evaluation.repositories.ts";
 import {
   EvaluationEditorFlagService,
@@ -77,6 +78,7 @@ async function serviceOver({ editorOn }: { editorOn: boolean }) {
     buildMonitor({ id, name: `Evaluation ${id}`, projectId: PROJECT }),
   );
   const service = OnlineEvaluationResultsService.create({
+    budgets: MemoryProviderSpendChannel.create(),
     repository,
     windows: repositories.batchWindows,
     monitors: createApiFixture<MonitorApi>({

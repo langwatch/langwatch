@@ -122,6 +122,13 @@ Feature: Online evaluation results in the list and the Results tab
       Then the evaluation reads as capped until tomorrow
 
     @unit
+    Scenario: An evaluation whose budget has room again is not shown as stopped
+      Given an evaluation a budget stopped until next month, whose budget was raised since
+      When the viewer opens the online evaluations list before another trace arrives
+      Then the evaluation does not read as stopped
+      But it still does when the budget cannot be read
+
+    @unit
     Scenario: A cap that has passed is not shown
       Given an evaluation whose cap ended an hour ago
       When the viewer opens the online evaluations list
