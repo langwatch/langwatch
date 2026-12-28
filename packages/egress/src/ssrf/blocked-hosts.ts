@@ -8,21 +8,25 @@
  * infrastructure, no ambient credentials. Every other suffix stays refused before the allowlist
  * is read. Extend only with suffixes meaningless outside a private network.
  */
-export const ON_PREMISE_SUFFIXES = [".local", ".localhost"] as const;
+export const ON_PREMISE_SUFFIXES = [".internal", ".local", ".localhost"] as const;
 
-/**
- * Cloud provider internal domain patterns to block. Matched as suffixes, so `.amazonaws.com`
- * blocks `s3.amazonaws.com` and `ec2.amazonaws.com` alike.
- */
-export const BLOCKED_CLOUD_DOMAINS = [
+/** A cloud provider's own domains, never lifted, even though some of them end in `.internal`. */
+export const CLOUD_PROVIDER_DOMAINS = [
   // AWS internal domains
   ".amazonaws.com",
   ".aws.amazon.com",
   ".compute.internal", // AWS internal DNS for EC2 instances
+  ".ec2.internal", // The same in us-east-1
+  // GCP: the metadata server's domain
+  ".google.internal",
+] as const;
 
-  // Generic internal domains (catch-all for misconfigured services)
-  ".internal",
-
+/**
+ * The domains blocked by default. Matched as suffixes, so `.amazonaws.com` blocks
+ * `s3.amazonaws.com` and `ec2.amazonaws.com` alike.
+ */
+export const BLOCKED_CLOUD_DOMAINS = [
+  ...CLOUD_PROVIDER_DOMAINS,
   // Blocked by default; ALLOWED_PROXY_HOSTS may name one exact host under them.
   ...ON_PREMISE_SUFFIXES,
 ] as const;

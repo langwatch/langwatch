@@ -7,6 +7,7 @@ import { classify as classifyEgressAddress, isPrivateEndpointAddress } from "./a
 import {
   BLOCKED_CLOUD_DOMAINS,
   BLOCKED_METADATA_HOSTS,
+  CLOUD_PROVIDER_DOMAINS,
   ON_PREMISE_SUFFIXES,
 } from "./blocked-hosts.ts";
 import {
@@ -30,7 +31,8 @@ export interface SsrfPolicy {
   blockLocal: boolean;
   /**
    * Literal hostname allowlist (case-insensitive) that bypasses the local-address block, and
-   * the `.local` / `.localhost` block for that exact host. Never metadata or a cloud domain.
+   * the `.internal` / `.local` / `.localhost` block for that exact host. Never metadata or a
+   * cloud provider's domain.
    */
   allowedHosts: string[];
   /**
@@ -162,9 +164,7 @@ export function isBlockedCloudDomain(hostname: string): boolean {
     return false;
   }
 
-  return BLOCKED_CLOUD_DOMAINS.some(
-    (domain) => lowerHostname === domain.slice(1) || lowerHostname.endsWith(domain),
-  );
+  return isUnderDomain({ name: lowerHostname, domains: BLOCKED_CLOUD_DOMAINS });
 }
 
 /**
@@ -190,21 +190,37 @@ function isCloudDomainJudged({
   return !(policy.allowAwsServiceHosts === true && isAwsServiceHost(hostname));
 }
 
+/** The longest name DNS resolves; a longer one is refused before its labels are walked. */
+const MAX_HOSTNAME_LENGTH = 253;
+
 const onPremiseLabels = new Set<string>(ON_PREMISE_SUFFIXES.map((suffix) => suffix.slice(1)));
 
 /**
- * Whether the hostname is a cloud domain only for its on-premise suffix, so the allowlist may
- * lift it. Every trailing `local` / `localhost` label comes off first, so
+ * Whether the hostname is blocked only for its on-premise suffix, so the allowlist may lift it.
+ * The name is judged again as each trailing on-premise label comes off, so
  * `metadata.google.internal.local.localhost` is still read as `metadata.google.internal`.
  */
 function isOnPremiseDomain(hostname: string): boolean {
+  if (hostname.length > MAX_HOSTNAME_LENGTH) return false;
   const labels = hostname.split(".");
   if (labels.length < 2 || labels.includes("")) return false;
   if (!onPremiseLabels.has(labels.at(-1)!)) return false;
 
-  while (labels.length > 1 && onPremiseLabels.has(labels.at(-1)!)) labels.pop();
-  const rest = labels.join(".");
-  return !isBlockedCloudDomain(rest) && !isCloudMetadataHost(rest);
+  while (labels.length > 1 && onPremiseLabels.has(labels.at(-1)!)) {
+    if (isCloudProviderName(labels.join("."))) return false;
+    labels.pop();
+  }
+  return !isCloudProviderName(labels.join("."));
+}
+
+/** A cloud provider's own domain or metadata host, which no allowlist lifts. */
+function isCloudProviderName(name: string): boolean {
+  return isCloudMetadataHost(name) || isUnderDomain({ name, domains: CLOUD_PROVIDER_DOMAINS });
+}
+
+/** Whether the name is one of the dotted suffixes or sits under one. */
+function isUnderDomain({ name, domains }: { name: string; domains: readonly string[] }): boolean {
+  return domains.some((domain) => name === domain.slice(1) || name.endsWith(domain));
 }
 
 /**
@@ -406,9 +422,9 @@ function isAllowlisted(ctx: ValidationContext, policy: SsrfPolicy): boolean {
 }
 
 /**
- * The allowlist relaxes the private-range refusal and, for an on-premise host, the `.local` /
- * `.localhost` one: the name is still resolved, refused if any address is metadata, and pinned
- * to what it resolved to.
+ * The allowlist relaxes the private-range refusal and, for an on-premise host, the `.internal` /
+ * `.local` / `.localhost` one: the name is still resolved, refused if any address is metadata,
+ * and pinned to what it resolved to.
  */
 async function resolveAllowlisted(ctx: ValidationContext): Promise<SsrfAllowlistedResult> {
   logger.info({ url: ctx.logUrl, hostname: ctx.logHost }, "Allowing request to allowlisted host");
