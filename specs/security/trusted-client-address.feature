@@ -118,6 +118,38 @@ Feature: The client address comes only from hops the operator declared
       When the request carries X-Real-IP and True-Client-IP but no X-Forwarded-For
       Then the resolved client address is the socket address
 
+  Rule: the thread that owns the public port is never the peer
+
+    A process may answer its liveness probe from a thread that owns the public
+    port and passes every other request to the main listener over loopback. The
+    peer every rule here reads is whoever dialled the public port.
+
+    @unit
+    Scenario: The address survives the thread that owns the public port
+      Given the liveness thread owns the public port
+      When a trusted proxy sends a request carrying CF-Connecting-IP
+      Then the resolved client address is the address CF-Connecting-IP names
+
+    @unit
+    Scenario: The thread's own address lends no trust to the caller behind it
+      Given the liveness thread owns the public port
+      And the trusted proxy addresses include loopback
+      When a request arrives from an address outside the trusted set carrying CF-Connecting-IP
+      Then the resolved client address is the socket address of that caller
+
+    @unit
+    Scenario: A caller cannot name its own peer to the listener behind the thread
+      Given the liveness thread owns the public port
+      When a caller sends the header the thread hands the peer over in
+      Then the header is dropped
+      And the resolved client address is the socket address of that caller
+
+    @unit
+    Scenario: An upgraded connection keeps its caller's address too
+      Given the liveness thread owns the public port
+      When a caller upgrades to a WebSocket
+      Then the upgrade router reads the caller's address, not the thread's
+
   Rule: the trusted set accepts IPv6 ranges
 
     @unit

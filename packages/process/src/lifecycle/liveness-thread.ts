@@ -7,6 +7,7 @@ import {
   redactedRequestHead,
   REFUSED_BEFORE_ROUTING,
 } from "./client-error.ts";
+import { DOOR_PEER_HEADER } from "./door-peer.ts";
 import { NOT_HANDLED_DRAINING, NOT_HANDLED_HEADER } from "./not-handled.ts";
 import { REQUEST_BODY_TIMEOUT_MS } from "./request-body-deadline.ts";
 
@@ -355,9 +356,13 @@ server.on("clientError", (error, socket) => {
 // The thread owns its client's connection, so the main thread's hop-by-hop headers stay behind.
 const endToEnd = (headers) =>
   Object.fromEntries(Object.entries(headers).filter(([name]) => !workerData.hopByHopHeaders.includes(name)));
+// The main thread's peer is this thread: who really called goes along, under the shared secret.
+const peerOf = (req) => workerData.peerSecret + " " + (req.socket.remoteAddress || "");
 const proxy = (req, res) => {
   // Kept alive, the main thread never closes on body bytes it left unread: the thread closes it.
   const forwarded = { ...req.headers, connection: "keep-alive" };
+  delete forwarded[workerData.peerHeader];
+  if (workerData.peerSecret !== undefined) forwarded[workerData.peerHeader] = peerOf(req);
   const upstream = http.request({ ...target, method: req.method, path: req.url, headers: forwarded, agent: false });
   const timer = setInterval(() => {
     if (stalledMs() < workerData.proxyTimeoutMs) return;
@@ -399,7 +404,11 @@ server.on("upgrade", (req, socket, head) => {
   const upstream = net.connect(target, () => {
     let lines = req.method + " " + req.url + " HTTP/" + req.httpVersion + "\\r\\n";
     for (let i = 0; i < req.rawHeaders.length; i += 2) {
+      if (req.rawHeaders[i].toLowerCase() === workerData.peerHeader) continue;
       lines += req.rawHeaders[i] + ": " + req.rawHeaders[i + 1] + "\\r\\n";
+    }
+    if (workerData.peerSecret !== undefined) {
+      lines += workerData.peerHeader + ": " + peerOf(req) + "\\r\\n";
     }
     upstream.write(lines + "\\r\\n");
     if (head.length > 0) upstream.write(head);
@@ -527,6 +536,7 @@ export async function startLivenessThread({
   proxyTimeoutMs = MAIN_THREAD_PROXY_TIMEOUT_MS,
   requestTimeoutMs,
   linger = LINGERING_CLOSE,
+  peerSecret,
 }: {
   port: number;
   heartbeat: SharedArrayBuffer;
@@ -540,6 +550,8 @@ export async function startLivenessThread({
   /** Node's `requestTimeout` on the public port: the listener's own, or a door's two hours. */
   requestTimeoutMs: number;
   linger?: LingeringClose;
+  /** The `DoorPeer` secret of the listener behind; absent, the thread names no caller to it. */
+  peerSecret?: string;
 }): Promise<LivenessThread> {
   const thread = new Worker(LIVENESS_THREAD_SOURCE, {
     eval: true,
@@ -562,6 +574,8 @@ export async function startLivenessThread({
       clientErrorStatusLines: CLIENT_ERROR_STATUS_LINES,
       quietClientErrors: QUIET_CLIENT_ERROR_CODES,
       hopByHopHeaders: HOP_BY_HOP_HEADERS,
+      peerHeader: DOOR_PEER_HEADER,
+      peerSecret,
       notHandledHeader: NOT_HANDLED_HEADER,
       notHandledDraining: NOT_HANDLED_DRAINING,
       listenerTimeouts: { ...PUBLIC_LISTENER_TIMEOUTS, requestTimeout: requestTimeoutMs },

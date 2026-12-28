@@ -10,6 +10,7 @@ import {
   redactedRequestHead,
   REFUSED_BEFORE_ROUTING,
 } from "./lifecycle/client-error.ts";
+import { DoorPeer } from "./lifecycle/door-peer.ts";
 import { GracefulShutdown } from "./lifecycle/graceful-shutdown.ts";
 import { drainHttpServer } from "./lifecycle/http-drain.ts";
 import {
@@ -171,6 +172,8 @@ export class Server {
   /** Set by `run`: a process with no HTTP surface answers liveness off its main loop. */
   private livenessOffLoop = false;
   private livenessThread: LivenessThread | undefined;
+  /** Lets a request behind the liveness thread keep the address of whoever sent it. */
+  private readonly doorPeer = DoorPeer.create();
   private health: ServerComponent | undefined;
   private healthOpening: Promise<void> | undefined;
   private heartbeat: Heartbeat | undefined;
@@ -318,12 +321,14 @@ export class Server {
     return {
       name: `${this.name} health`,
       start: async () => {
-        const listener = http.createServer((request, response) =>
-          this.handleHealthRequest(request, response),
-        );
-        listener.on("upgrade", (request: IncomingMessage, socket: Duplex, head: Buffer) =>
-          this.handleUpgrade(request, socket, head),
-        );
+        const listener = http.createServer((request, response) => {
+          this.doorPeer.restore(request);
+          this.handleHealthRequest(request, response);
+        });
+        listener.on("upgrade", (request: IncomingMessage, socket: Duplex, head: Buffer) => {
+          this.doorPeer.restore(request);
+          this.handleUpgrade(request, socket, head);
+        });
         listener.on("clientError", (error: ClientError, socket: Duplex) =>
           this.refuseUnparsed(error, socket),
         );
@@ -376,6 +381,7 @@ export class Server {
         proxyPort: loopback.port,
         logger: this.logger,
         requestTimeoutMs: listener.requestTimeout,
+        peerSecret: this.doorPeer.secret,
       });
       this.heartbeat = heartbeat;
       return thread;
