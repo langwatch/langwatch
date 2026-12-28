@@ -10,6 +10,7 @@ import {
 import { Temporal, toDate } from "@langwatch/time";
 import { z } from "zod";
 
+import { evalResultFittingOf } from "../../rules/eval-results-recall.rules.ts";
 import type {
   EvalResultRecord,
   EvalResultsRecallQuery,
@@ -87,6 +88,8 @@ export const recalledEvalResultRowSchema = z.object({
   Label: z.string(),
   Probability: z.number().nullable(),
   Probabilities: z.string(),
+  InputOriginalTokens: z.coerce.number().int().nonnegative().nullable().optional(),
+  InputFittedTokens: z.coerce.number().int().nonnegative().nullable().optional(),
   LatestJudgedAt: z.coerce.number(),
   LatestUpdatedAt: z.coerce.number(),
 });
@@ -104,6 +107,7 @@ export function toRecalledEvalResult(row: RecalledEvalResultRow): RecalledEvalRe
     label: row.Label === "" ? null : row.Label,
     probability: row.Probability,
     probabilities: parseProbabilities(row.Probabilities),
+    ...evalResultFittingOf(row.InputOriginalTokens, row.InputFittedTokens),
     judgedAt: row.LatestJudgedAt,
     updatedAt: row.LatestUpdatedAt,
   };

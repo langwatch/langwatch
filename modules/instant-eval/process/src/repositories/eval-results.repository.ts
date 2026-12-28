@@ -8,6 +8,7 @@ import type {
   InstantEvalJudgmentStatus,
   InstantEvalResultSource,
 } from "@langwatch/instant-eval-contract";
+import type { InstantEvalTextFitting } from "@langwatch/instant-eval-judge-contract";
 
 /** One row of `eval_results`, in the table's own spelling. Times are epoch milliseconds. */
 export interface EvalResultRecord {
@@ -29,6 +30,8 @@ export interface EvalResultRecord {
   readonly Label: string;
   readonly Probability: number | null;
   readonly Probabilities: string;
+  readonly InputOriginalTokens?: number | null;
+  readonly InputFittedTokens?: number | null;
   readonly Error: string;
   readonly OccurredAt: number;
   readonly JudgedAt: number;
@@ -53,6 +56,7 @@ export interface RecalledEvalResult extends EvalResultsMatchKey {
   readonly label: string | null;
   readonly probability: number | null;
   readonly probabilities: Readonly<Record<string, number>> | null;
+  readonly textFitting?: InstantEvalTextFitting;
   readonly judgedAt: number;
   readonly updatedAt: number;
 }

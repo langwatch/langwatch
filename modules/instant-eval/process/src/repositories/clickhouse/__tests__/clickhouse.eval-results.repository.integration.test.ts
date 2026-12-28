@@ -75,7 +75,14 @@ describe.skipIf(!clickHouseUrl)("eval_results (real ClickHouse)", () => {
     await results.insert([
       row({ SourceId: "run-a", JudgedAt: now - 3 * DAY_MS, Probability: 0.1 }),
       row({ SourceId: "run-b", JudgedAt: now - DAY_MS, UpdatedAt: now - DAY_MS, Probability: 0.2 }),
-      row({ SourceId: "run-c", JudgedAt: now - DAY_MS, UpdatedAt: now - DAY_MS, Probability: 0.3 }),
+      row({
+        SourceId: "run-c",
+        JudgedAt: now - DAY_MS,
+        UpdatedAt: now - DAY_MS,
+        Probability: 0.3,
+        InputOriginalTokens: 900,
+        InputFittedTokens: 500,
+      }),
       row({ SourceId: "query:9", JudgedAt: now, Status: "failed", Probability: null }),
       row({ SourceId: "query:8", JudgedAt: now, JudgeModel: "azure/decisions:gpt-6-luna" }),
     ]);
@@ -146,6 +153,7 @@ describe.skipIf(!clickHouseUrl)("eval_results (real ClickHouse)", () => {
             label: null,
             probability: 0.3,
             probabilities: null,
+            textFitting: { originalTokens: 900, fittedTokens: 500 },
             judgedAt: now - DAY_MS,
             updatedAt: now - DAY_MS,
           },

@@ -8,7 +8,10 @@ import type {
   InstantEvalJudgmentStatus,
   InstantEvalResultSource,
 } from "@langwatch/instant-eval-contract";
-import type { InstantEvalVerdict } from "@langwatch/instant-eval-judge-contract";
+import type {
+  InstantEvalTextFitting,
+  InstantEvalVerdict,
+} from "@langwatch/instant-eval-judge-contract";
 
 import type {
   EvalResultRecord,
@@ -61,10 +64,21 @@ export function recalledEvalResultVerdict({
   };
 }
 
+/** Older rows have no fitting evidence; only a complete pair describes the original cut. */
+export function evalResultFittingOf(
+  original: number | null | undefined,
+  fitted: number | null | undefined,
+): { textFitting?: InstantEvalTextFitting } {
+  return original == null || fitted == null
+    ? {}
+    : { textFitting: { originalTokens: original, fittedTokens: fitted } };
+}
+
 /** What one judge call answered for one question: a verdict, or the reason it gave none. */
 export interface EvalResultOutcome {
   readonly verdict?: InstantEvalVerdict;
   readonly skippedReason?: string;
+  readonly textFitting?: InstantEvalTextFitting;
 }
 
 /** Answered is judged; a lost call failed; anything else the judge declined. */
@@ -114,6 +128,12 @@ export function evalResultRecordOf({
     Label: verdict?.label ?? "",
     Probability: verdict?.probability ?? null,
     Probabilities: verdict?.probabilities ? JSON.stringify(verdict.probabilities) : "",
+    ...(verdict && outcome.textFitting
+      ? {
+          InputOriginalTokens: outcome.textFitting.originalTokens,
+          InputFittedTokens: outcome.textFitting.fittedTokens,
+        }
+      : {}),
     Error: verdict ? "" : (outcome.skippedReason ?? ""),
     OccurredAt: key.occurredAt,
     JudgedAt: judgedAt,

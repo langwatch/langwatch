@@ -4,6 +4,7 @@ import type {
   InstantEvalJudgement,
   InstantEvalLateSpend,
   InstantEvalQuestion,
+  InstantEvalTextFitting,
   InstantEvalVerdict,
 } from "@langwatch/instant-eval-judge-contract";
 import { moduleApi } from "@langwatch/module";
@@ -129,10 +130,15 @@ export interface InstantEvalMonitorJudgment {
   readonly judgeModel: InstantEvalJudgeModel;
 }
 
+/** A recalled monitor verdict with the shortening evidence of the original judge call. */
+export type InstantEvalMonitorVerdict = InstantEvalVerdict & {
+  readonly textFitting?: InstantEvalTextFitting;
+};
+
 /** What the judge answered a monitor's judgment, as it is kept. */
 export type InstantEvalMonitorJudgementAnswer = Pick<
   InstantEvalJudgement,
-  "verdicts" | "skippedReason"
+  "verdicts" | "skippedReason" | "textFitting"
 >;
 
 /**
@@ -325,7 +331,7 @@ export interface InstantEvalApi {
    * section 5), filed under the question asked: at most one. Empty on a miss, and without
    * reading where `release_instant_eval_results` is off.
    */
-  findMonitorJudgments(input: InstantEvalMonitorJudgment): Promise<InstantEvalVerdict[]>;
+  findMonitorJudgments(input: InstantEvalMonitorJudgment): Promise<InstantEvalMonitorVerdict[]>;
 
   /**
    * Keeps what the judge answered a monitor, as `Source = monitor` and its id (ADR-189 section 5);

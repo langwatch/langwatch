@@ -105,6 +105,20 @@ describe("EvalResultsMonitorService", () => {
       });
     });
 
+    it("keeps the original fitting evidence with the verdict and recalls it", async () => {
+      const { results, service } = harness();
+      const textFitting = { originalTokens: 900, fittedTokens: 500 };
+
+      await service.keep({ ...JUDGMENT, judgement: { ...POLITE, textFitting } });
+
+      expect(results.findAll()).toMatchObject([
+        { InputOriginalTokens: 900, InputFittedTokens: 500 },
+      ]);
+      expect(await service.findJudgments(JUDGMENT)).toEqual([
+        { questionId: "judge", probability: 0.9, textFitting },
+      ]);
+    });
+
     describe("when the mapped output, the judge model or the trace differs", () => {
       it("answers nothing", async () => {
         const { service } = harness();

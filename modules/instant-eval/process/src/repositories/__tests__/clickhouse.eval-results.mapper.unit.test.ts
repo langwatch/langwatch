@@ -125,6 +125,32 @@ describe("toRecalledEvalResult", () => {
     });
   });
 
+  it("reads quoted UInt64 fitting sizes and omits the notice for legacy or incomplete rows", () => {
+    const fitted = recalledEvalResultRowSchema.parse({
+      ...row,
+      InputOriginalTokens: "170000",
+      InputFittedTokens: "13500",
+    });
+    expect(toRecalledEvalResult(fitted).textFitting).toEqual({
+      originalTokens: 170_000,
+      fittedTokens: 13_500,
+    });
+
+    const legacy = recalledEvalResultRowSchema.parse({
+      ...row,
+      InputOriginalTokens: null,
+      InputFittedTokens: null,
+    });
+    expect(toRecalledEvalResult(legacy)).not.toHaveProperty("textFitting");
+
+    const incomplete = recalledEvalResultRowSchema.parse({
+      ...row,
+      InputOriginalTokens: "170000",
+      InputFittedTokens: null,
+    });
+    expect(toRecalledEvalResult(incomplete)).not.toHaveProperty("textFitting");
+  });
+
   it("refuses a row with a missing column or an unreadable time", () => {
     expect(() => recalledEvalResultRowSchema.parse({ ...row, Label: undefined })).toThrow(/Label/);
     expect(() => recalledEvalResultRowSchema.parse({ ...row, LatestJudgedAt: undefined })).toThrow(

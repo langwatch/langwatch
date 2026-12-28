@@ -49,17 +49,19 @@ function traceOf({
   projectId,
   traceId,
   threadId,
+  outputText,
 }: {
   projectId: string;
   traceId: string;
   threadId?: string;
+  outputText: string;
 }): Trace {
   return {
     trace_id: traceId,
     project_id: projectId,
     metadata: threadId === undefined ? {} : { thread_id: threadId },
     input: { value: "where is my order?" },
-    output: { value: "it ships tomorrow" },
+    output: { value: outputText },
     timestamps: { started_at: 0, inserted_at: 0, updated_at: 0 },
     spans: [],
   };
@@ -77,6 +79,7 @@ export function buildInstantEvalMonitor({
   projects = createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
   plans,
   traceId = "trace-evaluation-test",
+  outputText = "it ships tomorrow",
   level = "trace",
 }: {
   judge: Judge;
@@ -86,6 +89,7 @@ export function buildInstantEvalMonitor({
   /** The organization's plan, read when the judge refuses for the Instant Evals limit. */
   plans?: EvaluationPlanReader;
   traceId?: string;
+  outputText?: string;
   /** A thread-level monitor reads its trace's thread, rendered as one conversation. */
   level?: "trace" | "thread";
 }) {
@@ -94,6 +98,7 @@ export function buildInstantEvalMonitor({
     traceOf({
       projectId: INSTANT_EVAL_MONITOR_PROJECT_ID,
       traceId,
+      outputText,
       ...(level === "thread" ? { threadId: "thread-evaluation-test" } : {}),
     });
   const execution = EvaluationExecutionService.create({

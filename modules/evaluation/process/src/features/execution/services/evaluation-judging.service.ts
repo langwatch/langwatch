@@ -23,6 +23,7 @@ import {
   type InstantEvalJudgeRouteRequest,
   type InstantEvalJudgement,
   type InstantEvalQuestion,
+  type InstantEvalTextFitting,
 } from "@langwatch/instant-eval-judge-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -43,6 +44,7 @@ import {
   type InstantEvalJudge,
 } from "../../../rules/instant-eval-judge-question.rules.ts";
 import {
+  chainedFittingFieldOf,
   instantEvalJudgeResult,
   instantEvalRecalledResultOf,
   instantEvalRefusalResultOf,
@@ -375,7 +377,7 @@ export class EvaluationJudgingService {
     if (answer.outcome === "refused") {
       return { result: await this.refusals.resultOf({ answer, projectId, organizationOf }) };
     }
-    await this.keepMissed({ recall, answer });
+    await this.keepMissed({ recall, answer, fitting: request.fitting });
     const { judgement, priceUsd } = answer;
     const result = instantEvalJudgeResult({ judge, judgement, priceUsd, fitting: request.fitting });
     const noted = withUnreadNote({ result, note: view.note });
@@ -390,14 +392,19 @@ export class EvaluationJudgingService {
   private async keepMissed({
     recall,
     answer,
+    fitting,
   }: {
     recall: Awaited<ReturnType<EvaluationMonitorJudgmentsService["recall"]>>;
     answer: { judgement: InstantEvalJudgement; isRouteDropped?: true };
+    fitting: InstantEvalTextFitting | undefined;
   }): Promise<void> {
     if (recall.kind !== "missed" || answer.isRouteDropped) return;
     await this.deps.monitorJudgments.keep({
       judgment: recall.judgment,
-      judgement: answer.judgement,
+      judgement: {
+        ...answer.judgement,
+        ...chainedFittingFieldOf({ input: fitting, judge: answer.judgement.textFitting }),
+      },
     });
   }
 

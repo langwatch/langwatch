@@ -8,8 +8,8 @@
 import type {
   InstantEvalMonitorJudgementAnswer,
   InstantEvalMonitorJudgment,
+  InstantEvalMonitorVerdict,
 } from "@langwatch/instant-eval-contract";
-import type { InstantEvalVerdict } from "@langwatch/instant-eval-judge-contract";
 import { nowInstant } from "@langwatch/time";
 
 import type { EvalResultsRepository } from "../repositories/eval-results.repository.ts";
@@ -52,7 +52,7 @@ export class EvalResultsMonitorService {
   }
 
   /** The latest judged row of the judgment's key, as a verdict for the question asked now. */
-  async findJudgments(judgment: InstantEvalMonitorJudgment): Promise<InstantEvalVerdict[]> {
+  async findJudgments(judgment: InstantEvalMonitorJudgment): Promise<InstantEvalMonitorVerdict[]> {
     if (!(await this.peers.isReleased({ projectId: judgment.projectId }))) return [];
 
     const key = evalResultsMonitorCellKey(judgment);
@@ -64,9 +64,10 @@ export class EvalResultsMonitorService {
       occurredFrom: key.occurredAt - EVAL_RESULTS_RECALL_WINDOW_PADDING_MS,
       occurredUntil: key.occurredAt + EVAL_RESULTS_RECALL_WINDOW_PADDING_MS,
     });
-    return found.map((recalled) =>
-      recalledEvalResultVerdict({ recalled, questionId: judgment.question.id }),
-    );
+    return found.map((recalled) => ({
+      ...recalledEvalResultVerdict({ recalled, questionId: judgment.question.id }),
+      ...(recalled.textFitting ? { textFitting: recalled.textFitting } : {}),
+    }));
   }
 
   /** One row for what the judge answered: judged, or the reason it declined or failed. */
@@ -87,6 +88,7 @@ export class EvalResultsMonitorService {
       outcome: {
         ...(verdict ? { verdict } : {}),
         ...(judgement.skippedReason ? { skippedReason: judgement.skippedReason } : {}),
+        ...(verdict && judgement.textFitting ? { textFitting: judgement.textFitting } : {}),
       },
       judgedAt: this.now(),
       retentionDays: await this.peers.retentionDaysOf({ projectId }),

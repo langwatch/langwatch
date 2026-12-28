@@ -58,7 +58,9 @@ const recallQuery = (table: string): string => `
     Latest.4 AS Probability,
     Latest.5 AS Probabilities,
     toUnixTimestamp64Milli(Latest.6) AS LatestJudgedAt,
-    toUnixTimestamp64Milli(Latest.7) AS LatestUpdatedAt
+    toUnixTimestamp64Milli(Latest.7) AS LatestUpdatedAt,
+    Latest.8 AS InputOriginalTokens,
+    Latest.9 AS InputFittedTokens
   FROM (
     SELECT
       TraceId,
@@ -66,7 +68,7 @@ const recallQuery = (table: string): string => `
       QuestionHash,
       InputHash,
       argMax(
-        (SourceId, Score, Label, Probability, Probabilities, JudgedAt, UpdatedAt),
+        (SourceId, Score, Label, Probability, Probabilities, JudgedAt, UpdatedAt, InputOriginalTokens, InputFittedTokens),
         (JudgedAt, UpdatedAt, SourceId)
       ) AS Latest
     FROM ${table}
