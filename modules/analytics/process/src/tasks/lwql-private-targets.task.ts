@@ -225,21 +225,27 @@ export function privateNamesOf({
   reader,
   tenantSetting,
   keyMapMode = "postgres",
+  serverKind = "self-run",
 }: {
   database: string;
   reader: LwqlPrivateReaderName;
   tenantSetting: string;
   keyMapMode?: LwqlKeyMapMode;
+  serverKind?: ClickHouseServerKind;
 }): LangWatchQLNames {
+  const isLocal = keyMapMode === "local";
+  // Only a managed server can change to `local`, and it is ready for that change in every mode.
+  const otherKeyMapTable = isLocal ? LWQL_PROJECT_KEYS_VIEW : LWQL_LOCAL_KEY_MAP_TABLE;
   return {
     database,
     restrictedUser: reader.username,
     settingsProfile: reader.settingsProfile,
     // In postgres mode a PostgreSQL-engine table over the scoped project keys; pushed, one that
     // LangWatch writes; local, a copy with a name of its own beside the PostgreSQL-engine table.
-    ...(keyMapMode === "local"
+    ...(isLocal
       ? { keyMapTable: LWQL_LOCAL_KEY_MAP_TABLE, isKeyMapVersioned: true }
       : { keyMapTable: LWQL_PROJECT_KEYS_VIEW }),
+    ...(serverKind === "managed" ? { otherKeyMapTable } : {}),
     tenantSetting,
   };
 }
@@ -295,6 +301,7 @@ export function privatePlanOf({
       reader,
       tenantSetting: privateTenantSettingOf({ shared: shared.names.tenantSetting, serverKind }),
       keyMapMode,
+      serverKind,
     }),
     keyMapMode,
     serverKind,
@@ -326,7 +333,9 @@ async function tablesWithoutOwnPolicy({
   const database = sqlText.assertIdentifier(plan.sourceDatabase(), "database");
   const tables = [
     ...selfProvisioning.policedTables({ names: plan.names, sourceDatabase: database }),
-    `${database}.${plan.names.keyMapTable}`,
+    ...[plan.names.keyMapTable, plan.names.otherKeyMapTable]
+      .filter((table) => table !== undefined)
+      .map((table) => `${database}.${table}`),
   ];
   const isRendered = selfProvisioning.accessModelMode({ source: plan.settings }) === "rendered";
   const repository = plan.openRepository();

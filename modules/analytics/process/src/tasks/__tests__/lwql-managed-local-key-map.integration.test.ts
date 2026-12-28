@@ -5,7 +5,6 @@
  * @see specs/lwql/isolation.feature
  * @vitest-environment node
  */
-import { ClickHouseLogLevel, createClient } from "@clickhouse/client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { LWQL_PROJECT_KEYS_VIEW } from "../../features/provisioning/rules/lwql-scoped-view.rules.ts";
@@ -18,8 +17,6 @@ import {
   setPlacement,
 } from "../../features/provisioning/services/__tests__/langwatch-ql-postgres-reader-scope.fixtures.ts";
 import {
-  CLICKHOUSE_ERROR_CODE,
-  expectClickHouseError,
   type LangWatchQLClickHouseHarness,
   selectRows,
   UNMAPPED_KEY_HASH,
@@ -28,7 +25,16 @@ import type { RoutedLangWatchQLExecutorRepository } from "../../repositories/cli
 import { LWQL_LOCAL_KEY_MAP_TABLE } from "../../rules/lwql-local-key-map.rules.ts";
 import type { LwqlKeyMapMode } from "../../rules/lwql-private-key-map-mode.rules.ts";
 import { privateReaderOf } from "../../rules/lwql-private-reader.rules.ts";
-import { addProject, routerOfOneProcess } from "./lwql-local-key-map.fixtures.ts";
+import {
+  addProject,
+  localKeyRowsOf,
+  probeServer,
+  projectsInLocalKeyMap,
+  routerOfOneProcess,
+  rowsWithoutHash,
+  startAppUser,
+  withLoginRefused,
+} from "./lwql-local-key-map.fixtures.ts";
 import {
   type ManagedPlacement,
   PROJECT_OUTSIDE,
@@ -43,6 +49,8 @@ const READER = privateReaderOf({
 });
 const TRACES = "SELECT DISTINCT TenantId FROM traces ORDER BY TenantId";
 const ANNOTATIONS = "SELECT DISTINCT TenantId FROM annotations ORDER BY TenantId";
+/** The server may hold the log of an earlier run over a database of the same name. */
+const STARTED = `toDateTime64(${Date.now() / 1_000}, 3)`;
 const UNCOVERED = { code: "lwql_unavailable", retryable: true };
 
 describe("given a placement of two organizations on a managed server with a local key map", () => {
@@ -50,6 +58,7 @@ describe("given a placement of two organizations on a managed server with a loca
   let clickHouse: LangWatchQLClickHouseHarness;
   let scope: ScopeHarness;
   let database = "";
+  let appUser: Awaited<ReturnType<typeof startAppUser>>;
   const routers: RoutedLangWatchQLExecutorRepository[] = [];
   let router: RoutedLangWatchQLExecutorRepository;
 
@@ -58,10 +67,10 @@ describe("given a placement of two organizations on a managed server with a loca
   const makeProject = (id: string) => addProject({ placement, id });
   function newProcess(keyMapMode: LwqlKeyMapMode = "local") {
     const made = routerOfOneProcess({
-      placement,
       placementId: PLACEMENT,
       reader: READER,
       keyMapMode,
+      url: appUser.url,
     });
     routers.push(made);
     return made;
@@ -88,29 +97,11 @@ describe("given a placement of two organizations on a managed server with a loca
     return rows;
   }
 
-  const keyRowsOf = (project: string) =>
-    selectRows<{ KeyHash: string }>(
-      clickHouse.admin,
-      `SELECT KeyHash FROM ${database}.${LWQL_LOCAL_KEY_MAP_TABLE} FINAL ` +
-        `WHERE TenantId = '${project}'`,
-    );
-  const projectsHeld = async () =>
-    (
-      await selectRows<{ TenantId: string }>(
-        clickHouse.admin,
-        `SELECT TenantId FROM ${database}.${LWQL_LOCAL_KEY_MAP_TABLE} FINAL ORDER BY TenantId`,
-      )
-    ).map(({ TenantId }) => TenantId);
+  const keyRowsOf = (project: string) => localKeyRowsOf({ placement, project });
+  const projectsHeld = () => projectsInLocalKeyMap({ placement });
 
   /** PostgreSQL refuses the server's login while `read` runs. */
-  async function withoutLogin<T>(read: () => Promise<T>): Promise<T> {
-    await scope.applyAll([`ALTER ROLE ${LOGIN} NOLOGIN`]);
-    try {
-      return await read();
-    } finally {
-      await scope.applyAll([`ALTER ROLE ${LOGIN} LOGIN`]);
-    }
-  }
+  const withoutLogin = (read: () => Promise<void>) => withLoginRefused({ placement, read });
 
   beforeAll(async () => {
     placement = await startManagedPlacement({
@@ -120,6 +111,7 @@ describe("given a placement of two organizations on a managed server with a loca
       reader: READER,
     });
     ({ clickHouse, scope, database } = placement);
+    appUser = await startAppUser({ placement });
     await converge("postgres");
     await converge();
     router = newProcess();
@@ -127,46 +119,47 @@ describe("given a placement of two organizations on a managed server with a loca
 
   afterAll(async () => {
     await Promise.all(routers.map((each) => each.close()));
+    await appUser?.drop();
     await placement?.stop();
   }, 60_000);
 
   describe("when the server changed from the PostgreSQL key map to the local one", () => {
     /** @scenario "The upgrade fills a local key map before a query can depend on it" */
-    it("filled it before the first view or row policy read it", async () => {
+    it("gave the reader its right and filled it, before a row policy read it", async () => {
       await clickHouse.applyAsAdmin(["SYSTEM FLUSH LOGS"]);
-      const [order] = await selectRows<{ filled: string; used: string }>(
+      const [order] = await selectRows<{ granted: string; filled: string; used: string }>(
         clickHouse.admin,
-        `SELECT toString(minIf(event_time_microseconds, query LIKE 'INSERT INTO%')) AS filled, ` +
-          `toString(minIf(event_time_microseconds, query LIKE '%VIEW%' OR query LIKE '%POLICY%')) AS used ` +
-          `FROM system.query_log WHERE type = 'QueryFinish' ` +
+        `SELECT toString(minIf(event_time_microseconds, query LIKE 'GRANT%')) AS granted, ` +
+          `toString(minIf(event_time_microseconds, query LIKE 'INSERT INTO%')) AS filled, ` +
+          `toString(minIf(event_time_microseconds, query LIKE '%POLICY%FINAL%')) AS used ` +
+          `FROM system.query_log WHERE type = 'QueryFinish' AND event_time_microseconds > ${STARTED} ` +
           `AND query NOT LIKE '%query_log%' AND query LIKE '%${database}.${LWQL_LOCAL_KEY_MAP_TABLE}%'`,
       );
 
       expect(await projectsHeld()).toEqual([PROJECT_A, PROJECT_B]);
-      expect(order?.filled).toMatch(/^20/);
-      expect((order?.filled ?? "") < (order?.used ?? "")).toBe(true);
+      const steps = [order?.granted, order?.filled, order?.used];
+      expect(steps).toEqual(steps.map(() => expect.stringMatching(/^20/)));
+      const [granted = "", filled = "", used = ""] = steps;
+      expect([granted < filled, filled < used]).toEqual([true, true]);
     });
 
     /** @scenario "The upgrade fills a local key map before a query can depend on it" */
-    it("lets the reader read the local key map and not the PostgreSQL one", async () => {
-      const reader = createClient({
-        url: clickHouse.httpUrl,
-        username: READER.username,
-        password: READER.password,
-        log: { level: ClickHouseLogLevel.OFF },
-      });
-      const rowsOf = (table: string) => () =>
-        selectRows(reader, `SELECT TenantId FROM ${database}.${table}`);
-      try {
-        expect(await rowsOf(LWQL_LOCAL_KEY_MAP_TABLE)()).toEqual([]);
-        await expectClickHouseError(
-          rowsOf(LWQL_PROJECT_KEYS_VIEW),
-          CLICKHOUSE_ERROR_CODE.ACCESS_DENIED,
-          "the reader over the PostgreSQL key map",
-        );
-      } finally {
-        await reader.close();
+    it("shows the reader no row of either key map without a key's hash", async () => {
+      for (const table of [LWQL_LOCAL_KEY_MAP_TABLE, LWQL_PROJECT_KEYS_VIEW]) {
+        expect(await rowsWithoutHash({ placement, reader: READER, table }), table).toEqual([]);
       }
+    });
+
+    /** @scenario "Processes of both modes run while a managed server changes its mode" */
+    it("passes the check of a process still in mode postgres, and answers it", async () => {
+      const former = newProcess("postgres");
+
+      expect(await probeServer({ placement, router: former, keyMapMode: "postgres" })).toBe(
+        "provisioned",
+      );
+      expect(await run({ sql: TRACES, project: PROJECT_A, through: former })).toEqual([
+        { TenantId: PROJECT_A },
+      ]);
     });
   });
 
@@ -353,6 +346,21 @@ describe("given a placement of two organizations on a managed server with a loca
         }
       }
       expect(await run({ sql: TRACES, project: PROJECT_A, hash: stray, through })).toEqual([]);
+    });
+
+    /** @scenario "Processes of both modes run while a managed server changes its mode" */
+    it("still answers a process in mode local, a project it has no row of included", async () => {
+      const former = newProcess();
+      await makeProject("tenant-between");
+
+      expect(await probeServer({ placement, router: former, keyMapMode: "local" })).toBe(
+        "provisioned",
+      );
+      for (const project of [PROJECT_A, "tenant-between"]) {
+        expect(await run({ sql: TRACES, project, through: former })).toEqual([
+          { TenantId: project },
+        ]);
+      }
     });
   });
 });

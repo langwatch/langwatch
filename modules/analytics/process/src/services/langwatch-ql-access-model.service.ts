@@ -45,6 +45,11 @@ export interface LangWatchQLNames {
    */
   isKeyMapVersioned?: boolean;
   /**
+   * The key map of the server's other mode, which no row policy of a dataset reads. The reader sees
+   * its own rows of it, so processes of both modes run while a server changes. It may not exist.
+   */
+  otherKeyMapTable?: string;
+  /**
    * Custom setting carrying the per-query tenant capability. Must start with
    * `custom_` to match {@link CLICKHOUSE_CUSTOM_SETTINGS_PREFIX_CONFIG_XML}, or be the one
    * name a managed server takes, which declares no prefix.

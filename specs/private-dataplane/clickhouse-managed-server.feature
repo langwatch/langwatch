@@ -634,7 +634,15 @@ Feature: Keeping one organization's ClickHouse data on a managed ClickHouse serv
     Given a managed server whose key map comes from PostgreSQL
     When LangWatchQL is provisioned there with a local key map
     Then the local key map holds one row for each project of the server, before a policy reads it
-    And the reader may read the local key map and not the PostgreSQL one
+    And the reader had its right to read it before that
+    And the reader sees no key row but its own in either key map
+
+  # The upgrade changes the server first, and the processes get the new value one after another.
+  @integration
+  Scenario: Processes of both modes run while a managed server changes its mode
+    Given a managed server that the upgrade changed to a local key map, or back from it
+    When a process that still has the former mode checks the server and runs a query
+    Then the check passes and the query is answered with the project's rows
 
   @integration
   Scenario: Every upgrade removes the key rows of projects that are gone

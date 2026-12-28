@@ -1015,6 +1015,7 @@ describe("given a local key map on a managed server and on a self-run one", () =
     expect(plans[0]?.names).toMatchObject({
       keyMapTable: "lwql_project_keys_local",
       isKeyMapVersioned: true,
+      otherKeyMapTable: "lwql_project_keys",
     });
     expect(plans[0]?.postgresLogin?.user).toBe("reader");
     const refusal = warnings().find((call) => String(call.message).includes("key map is local"));

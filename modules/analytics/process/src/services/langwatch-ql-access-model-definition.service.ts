@@ -287,7 +287,10 @@ export class LangWatchQLAccessModelDefinitionService {
     sourceDatabase: string;
     views: readonly LangWatchQLViewDefinition[];
   }): AccessGrant[] {
-    const grants: AccessGrant[] = [{ database: sourceDatabase, table: names.keyMapTable }];
+    const grants: AccessGrant[] = keyMapTablesOf(names).map((table) => ({
+      database: sourceDatabase,
+      table,
+    }));
     for (const view of views) {
       grants.push(
         catalogShapes.isPostgresResident(view)
@@ -341,12 +344,12 @@ export class LangWatchQLAccessModelDefinitionService {
     sourceDatabase: string;
     views: readonly LangWatchQLViewDefinition[];
   }): AccessRowPolicy[] {
-    const keyMapPolicy: AccessRowPolicy = {
-      name: accessModel.keyMapPolicyName(names.keyMapTable),
+    const keyMapPolicies = keyMapTablesOf(names).map((table): AccessRowPolicy => ({
+      name: accessModel.keyMapPolicyName(table),
       database: sourceDatabase,
-      table: names.keyMapTable,
+      table,
       predicate: accessModel.keyMapSelfFilter(names),
-    };
+    }));
     const tablePolicies = viewProvisioning
       .sourceTables({ names, sourceDatabase, views })
       .map((table): AccessRowPolicy => ({
@@ -362,8 +365,13 @@ export class LangWatchQLAccessModelDefinitionService {
     const hidden = hiddenSystemTablePolicies({
       policyName: (table) => accessModel.hiddenPolicyName({ names, table }),
     });
-    return [keyMapPolicy, ...tablePolicies, ...hidden];
+    return [...keyMapPolicies, ...tablePolicies, ...hidden];
   }
+}
+
+/** The key maps the reader may read, each under its self-policy. */
+function keyMapTablesOf({ keyMapTable, otherKeyMapTable }: LangWatchQLNames): string[] {
+  return otherKeyMapTable === undefined ? [keyMapTable] : [keyMapTable, otherKeyMapTable];
 }
 
 /** LangWatchQL's identity first, then each reader the definition carries, then the writer. */
