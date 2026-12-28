@@ -479,11 +479,18 @@ describe("given an online evaluation with results", () => {
     });
 
     /** @scenario A pass or fail evaluation charts its pass rate and marks where a new version started */
-    it("shows pass rate, runs and cost, marks v8 on the chart and gives each version a row", () => {
+    it("shows pass rate, runs and cost, marks v8 on the chart and gives each version its result and cost", () => {
       renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
 
       expect(screen.getByText("By evaluator version")).toBeInTheDocument();
-      expect(screen.getByRole("columnheader", { name: "Evaluator version" })).toBeInTheDocument();
+      const versions = screen.getByTestId("results-version-v7").closest("table")!;
+      const headers = within(versions).getAllByRole("columnheader");
+      expect(headers.map(({ textContent }) => textContent)).toEqual([
+        "Evaluator version",
+        "Ran",
+        "Result",
+        "Cost",
+      ]);
       expect(screen.getByTestId("results-headline")).toHaveTextContent("Pass rate85%");
       expect(screen.getByTestId("results-runs")).toHaveTextContent("140");
       expect(screen.getByTestId("results-cost")).toHaveTextContent("$2.80");
@@ -494,7 +501,7 @@ describe("given an online evaluation with results", () => {
         expect.stringMatching(/^Fri 11 Dec: /),
       );
       const v7 = screen.getByTestId("results-version-v7");
-      expect(v7).toHaveTextContent("60");
+      expect(within(v7).getAllByRole("cell")).toHaveLength(4);
       expect(v7).toHaveTextContent("95% pass, 3 of 60 failed");
       expect(v7).toHaveTextContent("$1.20");
       const v8 = screen.getByTestId("results-version-v8");

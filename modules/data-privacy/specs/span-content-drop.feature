@@ -54,9 +54,23 @@ Feature: Dropping span content a project asked never to store
 
   @unit
   Scenario: A span event's attributes are dropped too
-    Given a span whose event carries a dropped key
+    Given a span whose event and link carry a dropped key
     When the span is stripped
-    Then the event's attribute is removed as well
+    Then the event's and the link's attributes are removed as well
+
+  @unit
+  Scenario: Claude Code's own span attributes follow the categories they hold
+    Given a Claude Code span carrying text under names of its own
+    When a category that text belongs to is dropped
+    Then those attributes are removed from the span and its events
+    And the same names on any other service's span are kept
+
+  @unit
+  Scenario: A conversation spread over numbered attributes is dropped
+    Given a span carrying one message per numbered attribute of a dropped key
+    When the span is stripped
+    Then every numbered part of that key is removed
+    And the numbered parts of a kept key stay
 
   @unit
   Scenario: A dropped system category strips system turns from the conversation

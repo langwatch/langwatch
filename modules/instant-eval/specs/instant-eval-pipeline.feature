@@ -438,6 +438,39 @@ Feature: The Instant Eval run on the queue, plan, judge page by page, finish
     When the page is judged
     Then the page is recorded and the failures are counted
 
+  @unit
+  Scenario: A page asks again for the rows a passing refusal left unsent
+    Given a run's page where a hosted model switch could not be read for some of the rows
+    When the page is judged
+    Then only those rows are asked again, after a short wait each time
+    And their verdicts are recorded beside the others, with no skip counted
+
+  @unit
+  Scenario: A page whose refusal does not pass is judged again rather than recorded skipped
+    Given a run's page where some rows stay unsent after every wait
+    When the page is judged
+    Then it throws "instant_eval_classifier_unavailable", so the outbox judges the page again
+    And what was answered is kept first, so the retry recalls it where results are kept
+
+  @unit
+  Scenario: A page stopped while it waits to ask again leaves those rows unjudged
+    Given a run's page waiting to ask again for the rows left unsent
+    When the run is cancelled or the page's deadline passes
+    Then the wait ends at once and nothing more is sent
+    And those rows are named as unjudged, not as skipped
+
+  @unit
+  Scenario: A judged query records the skip instead of asking again
+    Given a judged query where a hosted model switch could not be read for some of the rows
+    When its rows are judged
+    Then those rows are skipped as classifier_provider_unavailable, and the caller does not wait
+
+  @unit
+  Scenario: A classifier send whose usage was lost keeps its hold on the run's ceiling
+    Given a page or judged query with a cost ceiling and no route
+    When the classifier answers a send and its usage is lost, whether the call is skipped or throws
+    Then that send settles on the ceiling at its whole hold
+
   # ---------------------------------------------------------------------------
   # What is written
   # ---------------------------------------------------------------------------
@@ -596,9 +629,12 @@ Feature: The Instant Eval run on the queue, plan, judge page by page, finish
   @unit
   Scenario: A routed run on long texts has room for every row an LLM reads in full
     Given a run whose question an LLM answers first
+    And a ceiling rate that covers that LLM's input price
     When its texts are longer than the classifier's cut
     Then its ceiling counts each text as the LLM keeps it, never as the classifier would cut it
     And no row is skipped for want of room when each costs what its text and one answer cost
+    # Not covered: a yes or no question a decision model passes on to an LLM. It counts at the
+    # classifier's cut, so a run of long texts that passes many on can still skip rows.
 
   @unit
   Scenario: A routed run with no rows is created unrouted

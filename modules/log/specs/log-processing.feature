@@ -75,3 +75,17 @@ Feature: Canonical OTLP log processing
     Given the queue refuses the canonical batch for another reason
     When the log request finishes
     Then it answers unavailable and the failure is logged at error
+
+  @unit
+  Scenario: Dropped content is in no copy of a stored log record
+    Given a project whose privacy policy drops a record's prompt
+    When the Log service prepares the request
+    Then the drop runs before the record is redacted, flattened and canonicalised
+    And neither its attributes, its flat attributes nor its canonical payload hold the prompt
+
+  @unit
+  Scenario: A log request whose drop rules cannot be read is refused whole
+    Given a project whose privacy policy cannot be read
+    When a log request arrives
+    Then nothing is stored, because the content could be some the project drops
+    And it answers unavailable so the sender retries

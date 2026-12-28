@@ -4,6 +4,7 @@ import { defineProcessModule, type PublishedProcessModule } from "@langwatch/pro
 import { defineMigrationStep } from "@langwatch/upgrade/step";
 
 import { MonitorModule } from "./app/monitor.app.ts";
+import { monitorChannels } from "./channels/monitor-channels.registry.ts";
 import { monitorAutoPauseEventing } from "./eventing/monitor-auto-pause.pipeline.ts";
 import { monitorEvaluatorCleanupEventing } from "./eventing/monitor-evaluator-cleanup.pipeline.ts";
 import { monitorLifecycleEventing } from "./eventing/monitor-lifecycle.pipeline.ts";
@@ -17,6 +18,7 @@ export const monitorProcessModule: PublishedProcessModule<
   MonitorServerConfig
 > = defineProcessModule("monitor")
   .withRepositories(monitorRepositories)
+  .withChannels(monitorChannels)
   .withApi(MonitorModule)
   .withTransports(createMonitorsRest(), monitorTrpcTransport)
   .provideMiddlewareContext({ projectRequestContext: projectRequestContextOf })

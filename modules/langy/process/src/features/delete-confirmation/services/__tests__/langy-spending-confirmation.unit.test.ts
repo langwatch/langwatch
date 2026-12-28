@@ -39,7 +39,7 @@ describe("given Langy asks to create something that spends", () => {
       expect.objectContaining({
         questions: [
           expect.objectContaining({
-            question: 'Create evaluator "Angry customers"? It stops at USD 5 a day.',
+            question: 'Create evaluator "Angry customers"? It stops at $5 a day.',
             options: [{ label: "Yes, create" }, { label: "No, don't" }],
             allowOther: false,
           }),
@@ -70,8 +70,40 @@ describe("given Langy asks to create something that spends", () => {
 
     expect(raised.status).toBe(409);
     expect(langy.started).toHaveLength(2);
-    expect(langy.started[1]?.questions?.[0]?.question).toContain("USD 500 a day");
+    expect(langy.started[1]?.questions?.[0]?.question).toContain("$500 a day");
     expect(langy.created).toEqual([]);
+  });
+
+  /** @scenario "The card shows what it costs a day when that was just estimated" */
+  it("says what it is expected to cost before where it stops", async () => {
+    langy.estimateAs("About $2.40 a day.");
+
+    await langy.createEvaluator(ANGRY);
+
+    expect(langy.started[0]?.questions?.[0]?.question).toBe(
+      'Create evaluator "Angry customers"? About $2.40 a day. It stops at $5 a day.',
+    );
+  });
+
+  /** @scenario "A click still counts when the price it showed is no longer known" */
+  it("runs after a Yes once the price it showed is gone", async () => {
+    langy.estimateAs("About $2.40 a day.");
+    await langy.createEvaluator(ANGRY);
+    await langy.answerNewest("Yes, create");
+    langy.estimateAs(undefined);
+
+    expect((await langy.createEvaluator(ANGRY)).status).toBe(200);
+  });
+
+  /** @scenario "Raising the cost of an online evaluation that is on waits for a click" */
+  it("asks what a change does, before the name of what it changes", async () => {
+    await langy.createEvaluator({ ...ANGRY, change: "raise the daily limit from $1 to $5" });
+
+    expect(langy.started[0]?.questions?.[0]).toMatchObject({
+      question:
+        'Raise the daily limit from $1 to $5 for evaluator "Angry customers"? It stops at $5 a day.',
+      options: [{ label: "Yes, change" }, { label: "No, don't" }],
+    });
   });
 
   /** @scenario "A create that fails half way needs a new click" */

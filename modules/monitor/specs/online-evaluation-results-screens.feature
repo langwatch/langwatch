@@ -249,7 +249,7 @@ Feature: The online evaluations list and an evaluation's Results tab
 
     @integration
     Scenario: A built-in check that follows fixed rules shows Code as its engine
-      Given an online evaluation running "langevals/exact_match"
+      Given an online evaluation running "langevals/competitor_blocklist"
       When the viewer opens the online evaluations list
       Then its engine reads "Code", not a model
 
@@ -257,7 +257,7 @@ Feature: The online evaluations list and an evaluation's Results tab
     Scenario: A deterministic evaluation reads as matches, at no cost
       Given a deterministic evaluation where a match fails, which matched 42 of 2,140 traces this week at no cost
       When the viewer opens the online evaluations list
-      Then its row reads "Deterministic", "42 matched of 2,140" and "$0.00"
+      Then its row reads "Exact checks", "42 matched of 2,140" and "$0.00"
 
     @unit
     Scenario: Matches are counted from the Matched label, whatever each version counted as a fail
@@ -267,7 +267,7 @@ Feature: The online evaluations list and an evaluation's Results tab
 
     @unit
     Scenario: A window mixing a judge version and a deterministic one reads as a pass rate
-      Given an evaluation that ran as an LLM judge, then as Deterministic, within the window
+      Given an evaluation that ran as an LLM judge, then as a query result, within the window
       When its window, or the judge version's row, is read
       Then it reads as a pass rate, not as matches
 
@@ -481,7 +481,8 @@ Feature: The online evaluations list and an evaluation's Results tab
       When the viewer opens its Results tab
       Then the pass rate, runs and cost show above the chart
       And the chart marks the bar where version 8 started
-      And under "By evaluator version" each version has its own row with its runs, result and cost
+      And under "By evaluator version" each version has its own row with when it ran, its result and its cost
+      And no column there repeats how many were judged
 
     @integration
     Scenario: A scored evaluation shows how its scores spread

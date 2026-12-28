@@ -4402,6 +4402,7 @@ An update that leaves `runParameters` out keeps the declarations the agent alrea
 
 The parameter fields in the run dialog read every declaration in scope: the scenarios of the run, and the agent behind each target.
 
+- **Add parameters** fills the line with every declared default. Picking another agent afterwards swaps in that agent's defaults; a line you have typed in stays as you typed it.
 - The key field suggests every declared name, with its description, its default and where it was declared.
 - The value field offers the options when the parameter has a closed list, and the default otherwise.
 - Free text always commits. The server refuses what is invalid when the run starts.
@@ -6916,6 +6917,7 @@ How it differs from an OpenAI model:
 - **Usage:** `usage.cost_usd` is what the call was charged. There is no `input_tokens_details`.
 - **Evals:** `langwatch/evals-preview` takes at most 20 questions per call.
 - **Refused before any charge** (`400`): a field the route does not take (`unsupported_parameter`, naming the field), `safety_identifier` or an `X-LangWatch-End-User-Id` or `X-Litellm-End-User-Id` header (`unsupported_parameter`: LangWatch models do not attribute calls to an end user yet), `"stream": true` (`operation_unsupported`; `false` is accepted), and any other LangWatch model (`model_not_allowed`).
+- **Switched off for your organization** (`403`, not charged): `hosted_models_disabled` when LangWatch switched its Instant, Evals and Judge models off for it, and `hosted_model_restricted` when it is kept on `langwatch/instant-preview` and that model cannot answer the call. Use a model of your own, or contact support@langwatch.ai.
 - **Routed Instant:** where LangWatch has turned it on for your organization, a call on Instant whose questions are all predicates, at most 20 of them, may be checked more than once. A call with a `choice`, or more than 20 questions, is answered as a single call.
 - **The answer to a routed Instant call:** the response has the same fields. `usage.input_tokens` sums every check, so it can be more than the text's own tokens, and `usage.cost_usd` is what the call was charged. A `probability` that was checked again is `0` or `1`.
 - **A call that could not finish:** when Evals or a routed Instant call was stopped after it had paid for some of its work, the answer is `422 model_call_incomplete` with what was charged in `usage.cost_usd`. The message says so when a model that did not answer in time may still be charged on top.
@@ -7098,7 +7100,7 @@ curl -X POST "https://gateway.langwatch.ai/v1/realtime/sessions/$SESSION_ID/clos
   -H "xi-api-key: $LANGWATCH_VIRTUAL_KEY"
 ```
 
-The response body and the charge for a session that never reports are described on [Realtime voice](/ai-gateway/api/realtime#the-usage-response).
+The [response body](/ai-gateway/api/realtime#the-usage-response) and [what happens to a session that never reports](/ai-gateway/api/realtime#sessions-that-never-report) are on Realtime voice.
 
 ## Relayed sockets
 
@@ -7333,6 +7335,8 @@ Ignore fields you do not recognize. New ones are added over time and none of the
 | `llm_unavailable` | 503 | No LLM can write this JSON schema here just now. The call is not charged. A call whose LLM did not answer in time gets `hosted_service_unavailable` instead, or `model_call_incomplete` when part of its work was already charged. | Retry later, or send a schema one decision can answer. |
 | `invalid_request` | 400 | A [System One](/ai-gateway/api/systemone), [Decisions](/ai-gateway/api/decisions), [PII](/ai-gateway/api/pii), [chat completions](/ai-gateway/api/chat-completions) or [Responses](/ai-gateway/api/responses) body is missing a field or breaks a rule, named in `message`. | Fix the field, and send the request again. |
 | `pii_checks_not_paid` | 402 | [PII](/ai-gateway/api/pii) calls are a paid feature on this plan, and there is no accepted price or no bill to charge, or this month's maximum for PII checks is reached. The message says which. | Ask an organization admin to accept the price in Settings, Data privacy, or contact support@langwatch.ai. At the maximum, calls work again on the 1st (UTC). |
+| `hosted_models_disabled` | 403 | LangWatch switched its Instant, Evals and Judge models off for your organization. The call is not charged. | Use a model of your own, or contact support@langwatch.ai. |
+| `hosted_model_restricted` | 403 | LangWatch keeps your organization on `langwatch/instant-preview`, which cannot answer this call. The call is not charged. | Send yes or no, score or category questions to `langwatch/instant-preview`, use a model of your own, or contact support@langwatch.ai. |
 | `pii_price_not_accepted` | 403 | No organization admin has accepted the PII Redaction 1 price, so [PII](/ai-gateway/api/pii) calls are refused and not charged. | Ask an organization admin to accept the price. |
 | `model_provider_not_bound` | 400 | The request names a provider the key holds no credential for. | Bind that provider to the key, or send the model to a provider the key holds. |
 | `model_not_recognized` | 400 | No provider on the key declares the model, its name matches no vendor prefix, and the key holds more than one provider. | Send the model as `provider/model`. |
@@ -7376,8 +7380,9 @@ When only the status and the message are available, the gateway writes the same 
 | `Retry-After`, `x-should-retry` | The provider sent them | The provider's own values, forwarded. |
 | `X-LangWatch-Gateway-Request-Id` | A successful response, and any response a keep-alive byte committed | The request id, and the `gateway_request_id` on spend events. |
 | `X-LangWatch-Budget-Warning` | A budget is at or over its warning threshold | `<scope>:<percent>`, or `<scope>/<model provider id>:<percent>` for a provider-filtered budget. Comma separated. |
+| `X-LangWatch-Usage-Warning` | A voice session was created on a key with a blocking budget and 20 or more [voice sessions with no usage report](/ai-gateway/budgets#voice-sessions-with-no-usage-report) | `realtime_unreported_sessions:<count>` |
 
-`X-LangWatch-Budget-Warning` is set on successful responses. A budget in warning never becomes an error envelope.
+Both warning headers are set on successful responses. A budget in warning never becomes an error envelope.
 
 <Note>
   A non-streaming call that runs long writes a keep-alive byte, which commits status `200` before
@@ -7448,7 +7453,7 @@ x-goog-api-key: vk-lw-<ULID>
 
 Every path under `/v1beta` is forwarded to Google as written: method, path, query string and body. The gateway does not translate the body and returns Google's answer, headers included. It removes your client credential and the hop-by-hop headers, sends Google's own credential in their place, and adds its own response headers. `Authorization: Bearer <key>` works in place of `x-goog-api-key`.
 
-The one exception is `POST /v1beta/decisions`. It takes its model from the body, sets `model` to the resolved id, and drops the query string and client headers. See [Decisions](/ai-gateway/api/decisions#gemini-decisions-api).
+There are two exceptions. `GET /v1beta/interactions/live` is a WebSocket with its own rules, see [Gemini Live Duplex](/ai-gateway/api/realtime#gemini-live-duplex). `POST /v1beta/decisions` takes its model from the body, sets `model` to the resolved id, and drops the query string and client headers. See [Decisions](/ai-gateway/api/decisions#gemini-decisions-api).
 
 This is the route for gemini-cli and the `@google/genai` SDK. Set `GOOGLE_GEMINI_BASE_URL=https://gateway.langwatch.ai` and use the virtual key as the Gemini API key; see [Gemini CLI](/coding-agents/gemini-cli).
 
@@ -8604,7 +8609,7 @@ A session is admitted at the mint. Its spend is recorded as usage arrives: one r
 
 ### End users
 
-Send `X-LangWatch-End-User-Id` on the request that creates the session (the mint, or the session create of a gateway-metered call). `X-Litellm-End-User-Id` is accepted as an alias. The gateway stores the id on the session, so every usage report, the closing record and an estimated settlement are attributed to that end user and count against a [per-end-user budget](/ai-gateway/budgets). A usage report does not take the header: the session's end user is fixed when it is created.
+Send `X-LangWatch-End-User-Id` on the request that creates the session (the mint, or the session create of a gateway-metered call). `X-Litellm-End-User-Id` is accepted as an alias. The gateway stores the id on the session, so every usage report and the closing record are attributed to that end user and count against a [per-end-user budget](/ai-gateway/budgets). A usage report does not take the header.
 
 A session request has no `user` body field, so the header is the only source. On a key with an active per-end-user budget, a session request without the header answers `400 end_user_required`. When a report takes that end user's allowance to its limit, the usage response answers `budget.exceeded: true` with scope `attributed_user`.
 
@@ -8659,13 +8664,13 @@ curl -X POST "https://gateway.langwatch.ai/v1/realtime/client_secrets" \
        "expires_after":{"anchor":"created_at","seconds":600}}'
 ```
 
-This is OpenAI's own path and its own body. The gateway reads `session.model` as the model and forwards your declaration as you wrote it, with two edits: the resolved model is written back into `session.model`, and `expires_after.seconds` is held between 10 and 7200. A body that names no expiry is forwarded untouched, so OpenAI's own default applies. The voice, the tools, the turn detection and the audio formats reach OpenAI unchanged. The request body is capped at 256 KiB.
+This is OpenAI's own path and its own body. The gateway reads `session.model` as the model and forwards your declaration as you wrote it, with two edits: the resolved model is written back into `session.model`, and `expires_after.seconds` is held between 10 and 7200. A body that names no expiry is forwarded untouched, so OpenAI's own default applies. The request body is capped at 256 KiB.
 
 The answer is OpenAI's own body plus `langwatch.session_id`, and the same id is on `X-LangWatch-Session-Id`.
 
-If the session declares input transcription at `session.audio.input.transcription.model`, the gateway records that model at the mint. Transcription usage you report later is priced under it.
+If the session declares input transcription at `session.audio.input.transcription.model`, the gateway records that model at the mint. Transcription usage you report later is priced under it. If the mint names none, the cost of that usage is not known.
 
-Open the socket with the returned secret. Which form you use depends on where the code runs, because a browser `WebSocket` takes only a URL and a subprotocol list and cannot set request headers.
+Open the socket with the returned secret. A browser `WebSocket` cannot set request headers, so there it goes in a subprotocol.
 
 From a server, with the `ws` package or any Node websocket client that accepts headers:
 
@@ -8729,7 +8734,7 @@ Add `"final": true` at the top level of any body to close the session after it i
 
 Only ids and usage counts are read. Transcripts and prompts on a forwarded event are not looked at. The body is capped at 1 MiB.
 
-Audio tokens are taken out of the text totals before pricing, because audio tokens cost several times what text tokens cost. When the usage carries `cached_tokens_details`, cached text tokens are priced at the cache-read rate and cached audio tokens at the model's cached audio rate.
+Audio tokens are taken out of the text totals before pricing. When the usage carries `cached_tokens_details`, cached text tokens are priced at the cache-read rate and cached audio tokens at the model's cached audio rate.
 
 ### The usage response
 
@@ -8762,15 +8767,13 @@ The body is optional. A close records no usage: what the reports already recorde
 A session past its open window with no close is settled by LangWatch:
 
 - **It sent reports.** It is closed and the reported usage stands.
-- **It sent none.** It is charged an estimate and closed. The assumed duration is the credential's lifetime, or the default below when the lifetime is not known, held between 60 seconds and 60 minutes.
+- **It sent none.** It is closed with its cost not known. No spend, tokens or budget debit are recorded. Its trace shows **Cost: Not known** instead of an amount.
 
-| Session | Estimate | Default duration |
-|---|---|---|
-| OpenAI Realtime | 10 input audio tokens per second, plus 20 output audio tokens per second for half the duration | 600 s |
-| ElevenLabs speech socket | 15 characters per second | 300 s |
-| ElevenLabs transcription socket or batch | Audio for the whole duration | 300 s |
+A session you close with no usage, or with a total of zero, ends the same way. Create a session when the call starts, not in advance.
 
-An ElevenLabs Conversational AI session is not estimated. It settles from the vendor's own report, or as cost unknown.
+You can still report its usage after it closed. The report is priced like any other and counts against the budget period in which it arrives. End with the total, or with `"final": true` on the last report: that post answers `closed`.
+
+A blocking budget cannot stop a session whose usage is never reported. From the 20th in a budget period on, the mint [carries a warning](/ai-gateway/budgets#voice-sessions-with-no-usage-report).
 
 ## OpenAI Live
 
@@ -8827,13 +8830,13 @@ The gateway records every `response.done` and every input transcription the call
 
 The gateway ends a call it created on either route, without the client, when:
 
-| Reason            | Trigger                                                                                                      |
-| ----------------- | ------------------------------------------------------------------------------------------------------------ |
-| `budget_exceeded` | A budget that applies to the key is over its limit. Checked on every usage report and every 30 seconds.      |
-| `key_revoked`     | The virtual key was revoked, deleted or expired. Noticed within 60 seconds.                                   |
-| `sideband_lost`   | The gateway lost its event socket and could not attach again within 2 minutes, so it can no longer meter.     |
-| `drain`           | The gateway instance is shutting down and the call outlived its drain time.                                   |
-| `session_closed`  | LangWatch already closed the session, for example because it passed the open session window.                  |
+| Reason | Trigger |
+| --- | --- |
+| `budget_exceeded` | A budget that applies to the key is over its limit. Checked on every usage report and every 30 seconds. |
+| `key_revoked` | The virtual key was revoked, deleted or expired. Noticed within 60 seconds. |
+| `sideband_lost` | The gateway lost its event socket and could not attach again within 2 minutes, so it can no longer meter. |
+| `drain` | The gateway instance is shutting down and the call outlived its drain time. |
+| `session_closed` | LangWatch already closed the session, for example because it passed the open session window. |
 
 A Live session is asked to close on its socket, then hung up if OpenAI does not confirm. A Realtime call is hung up on `/v1/realtime/calls/{call_id}/hangup`. The usage recorded up to that point stands. A Live session whose event socket never attached is charged 15 seconds.
 
@@ -8894,7 +8897,7 @@ The gateway opens `wss://<resource>.openai.azure.com/openai/v1/realtime` with th
 - **Two providers on one key.** A model named without a provider goes to OpenAI when the key has an OpenAI credential. Write `azure/` to send the session to Azure.
 
 | What went wrong | What the client sees |
-| --------------- | -------------------- |
+| --- | --- |
 | No deployment with that name on the resource | `404` before the upgrade, with Azure's error body when it is JSON |
 | The deployment is at its rate limit when the socket opens | `429` with Azure's error body when it is JSON, and `Retry-After` when Azure sends it |
 | No deployment for the transcription model, or a rate limit during the call | Azure's `error` event on the socket. The socket stays open. |
@@ -8921,12 +8924,45 @@ The gateway reads that one frame, resolves `session.model`, checks `session.dele
 
 Duration is reported from OpenAI's cumulative seconds and delegated responses under their own model, as on the WebRTC route. When the client leaves without `session.close`, the gateway sends it, so the final duration is the one OpenAI states.
 
+### Gemini Live Duplex
+
+`GET /v1beta/interactions/live` with a WebSocket upgrade relays Google's [Live Interactions](https://ai.google.dev/gemini-api/docs/live-api/live-interactions) socket for `gemini-live-duplex-1`. The events are Google's own. The first frame is `interaction.create`, or `interaction.connect` to resume a session:
+
+```bash
+wscat -c "wss://gateway.langwatch.ai/v1beta/interactions/live" \
+  -H "x-goog-api-key: $LANGWATCH_VIRTUAL_KEY"
+> {"event_type":"interaction.create","model":"gemini/gemini-live-duplex-1","store":false,"system_instruction":"Be brief."}
+```
+
+Open the socket with a WebSocket client. The Google GenAI SDK cannot start a session through the gateway: it creates the interaction with an HTTP request the gateway does not serve. The virtual key can also be sent as a bearer token. A browser offers it as a subprotocol next to `realtime`, as on the [Realtime socket](#openai-realtime).
+
+The gateway reads that one frame, resolves `model`, writes the resolved model back and sends the frame to Google. A frame of another type, or one that names no model or a model the key does not allow, gets an `error` event and close `1008`. So does any other Google live model. The client has 15 seconds to send it.
+
+- **Provider key.** The route needs a Gemini row with a Google AI Studio key. A row with `GEMINI_PROJECT` and `GEMINI_LOCATION` answers `model_provider_not_bound`, because Google Cloud does not serve this model.
+- **Region.** Google serves this model from the global Gemini API only. There is no EU endpoint. Google uses the content of unpaid Gemini API keys to improve its products, so use a key on a paid project.
+- **Idle sessions.** Google closes a session after 60 seconds without input. Keep sending audio, silence included.
+- **Reconnecting.** Google sends `interaction.requires_reconnection` before it ends a connection. Open a new socket with the model in the URL, `/v1beta/interactions/live?model=gemini/gemini-live-duplex-1`, and send `{"event_type":"interaction.connect","id":"<interaction id>"}` as the first frame. The new socket is a new voice session in LangWatch and is billed for its own time. Thinking tokens used between Google's last statement on the old socket and its first on the new one are not counted.
+- **Interaction ids.** Virtual keys that share one Google project can resume each other's interactions. Keep an interaction id as private as the key.
+
+A session is billed for every second it is open, silence included:
+
+| What Google reports | Price |
+| --- | --- |
+| Audio | 0.09 USD per minute |
+| Audio with video | 0.105 USD per minute |
+| Standby | 0.02 USD per minute |
+| Thinking tokens | 1.50 USD per 1M input, 0.075 USD cached, 7.50 USD output |
+
+Google states its totals about every 15 seconds and at the end. When it states none for 45 seconds, or the socket drops before the final totals, the gateway bills the time the socket was open. Google Search grounding is billed by Google apart and is not counted.
+
+When the budget is spent the client receives `{"event_type":"error","error":{"code":"budget_exceeded","message":"..."}}` and close `1008`, and the gateway ends the interaction at Google. It also ends it when the client leaves without `interaction.complete`, except after `interaction.requires_reconnection` or the client's own `interaction.disconnect`. When Google states that the interaction has ended, the gateway closes the socket with `1000`.
+
 ### What the relay reads
 
 | Frames | What the gateway does |
-| ------ | --------------------- |
-| Client to vendor | Passed on with the same type and the same bytes. Not parsed. Two exceptions: the `session.start` frame of a Live socket, and on Azure a `session.update` that names a transcription model, when its deployment has another name. |
-| Vendor to client | Passed on with the same type and the same bytes. Text frames are read for the event type, and usage events (`response.done`, input transcription completed, `session.usage.updated`, `session.closed`, a delegated `response.completed`) for their ids and usage numbers. `session.created` and `session.updated` are read for the transcription model. |
+| --- | --- |
+| Client to vendor | Passed on with the same type and the same bytes. Not parsed. Exceptions: the first frame of an OpenAI Live or Gemini socket, `interaction.disconnect`, which is read, and on Azure a `session.update` that names a transcription model whose deployment has another name. |
+| Vendor to client | Passed on with the same type and the same bytes. Text frames are read for the event type, and usage events (`response.done`, input transcription completed, `session.usage.updated`, `session.closed`, a delegated `response.completed`) for their ids and usage numbers. `session.created` and `session.updated` are read for the transcription model. On a Gemini socket Google's status, completed, cancelled, reconnection and error events are read. |
 
 Audio and transcripts are not logged or stored. A message can be up to 16 MiB.
 
@@ -8934,19 +8970,21 @@ Audio and transcripts are not logged or stored. A message can be up to 16 MiB.
 
 A close from OpenAI reaches the client with OpenAI's code and reason, and a close from the client reaches OpenAI the same way. The gateway closes the socket itself in these cases:
 
-| Close code | Reason             | Meaning                                                                                              | What the client should do                      |
-| ---------- | ------------------ | ---------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
-| `1008`     | `budget_exceeded`  | A budget that applies to the key is over its limit. Checked after every usage report and every 30 seconds. | Stop. A new socket answers `402` until the budget has room. |
-| `1008`     | `key_revoked`      | The virtual key was revoked, disabled, deleted or expired. Noticed within 60 seconds.                 | Stop. The key no longer works.                 |
-| `1008`     | `session_closed`   | LangWatch already closed the session.                                                                  | Open a new socket.                             |
-| `1012`     | `service_restart`  | The gateway instance is being replaced by a deploy.                                                    | Open a new socket at once. Another instance answers. |
-| `1011`     | `provider_connection_lost` | The vendor socket dropped without a close frame.                                              | Open a new socket.                             |
+| Close code | Reason | Meaning | What the client should do |
+| --- | --- | --- | --- |
+| `1008` | `budget_exceeded` | A budget that applies to the key is over its limit. Checked after every usage report and every 30 seconds. | Stop. A new socket answers `402` until the budget has room. |
+| `1008` | `key_revoked` | The virtual key was revoked, disabled, deleted or expired. Noticed within 60 seconds. | Stop. The key no longer works. |
+| `1008` | `session_closed` | LangWatch already closed the session. | Open a new socket. |
+| `1012` | `service_restart` | The gateway instance is being replaced by a deploy. | Open a new socket at once. Another instance answers. |
+| `1011` | `provider_connection_lost` | The vendor socket dropped without a close frame. | Open a new socket. |
 
-Before a budget close the client receives one text frame:
+Before a budget close the client receives one text frame, after any response that was already on its way:
 
 ```json
 {"type":"error","error":{"type":"budget_exceeded","code":"budget_exceeded","message":"The budget on this key is exhausted, so the gateway is closing this session."}}
 ```
+
+The client has two seconds to take these frames and answer the close. After that the gateway drops the connection, and frames the client has not taken yet are lost.
 
 On a deploy the instance stops taking upgrades and answers `503 voice_broker_unavailable` with `Retry-After`. Open sockets keep running for `LW_GATEWAY_VOICE_DRAIN_SECONDS`, then close with `1012`. A voice session does not carry over to another instance, so the client starts a new one and resends its session configuration.
 
@@ -8968,18 +9006,18 @@ Turn-level transcripts and latency reach LangWatch through the SDK in your own a
 
 ## Errors
 
-| Code                            | Status | Cause                                                                                                                        |
-| ------------------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------- |
-| `bad_request`                   | 400    | `agent_id` is missing on the ElevenLabs mint, the token type is unknown, or the usage body is not one of the accepted shapes. |
-| `not_found`                     | 404    | No session with that id belongs to this key.                                                                                 |
-| `model_provider_not_bound`      | 400    | The key has no credential for the vendor this route serves.                                                                  |
-| `budget_exceeded`               | 402    | A budget that applies to the key is over its limit.                                                                          |
-| `realtime_session_limit`        | 429    | The key holds its maximum of open voice sessions. Retry when a call ends.                                                    |
-| `realtime_registry_unavailable` | 503    | LangWatch could not record the session, so no session was minted. Retry.                                                     |
-| `model_not_allowed`             | 400    | The session model, or the model a Live session delegates responses to, is outside the key's allowed models.                  |
-| `voice_broker_unavailable`      | 503    | The gateway instance is full or shutting down. No call was created. Retry after `Retry-After`.                               |
+| Code | Status | Cause |
+| --- | --- | --- |
+| `bad_request` | 400 | `agent_id` is missing on the ElevenLabs mint, the token type is unknown, or the usage body is not one of the accepted shapes. |
+| `not_found` | 404 | No session with that id belongs to this key. |
+| `model_provider_not_bound` | 400 | The key has no credential for the vendor this route serves. |
+| `budget_exceeded` | 402 | A budget that applies to the key is over its limit. |
+| `realtime_session_limit` | 429 | The key holds its maximum of open voice sessions. Retry when a call ends. |
+| `realtime_registry_unavailable` | 503 | LangWatch could not record the session, so no session was minted. Retry. |
+| `model_not_allowed` | 400 | The session model, or the model a Live session delegates responses to, is outside the key's allowed models. |
+| `voice_broker_unavailable` | 503 | The gateway instance is full or shutting down. No call was created. Retry after `Retry-After`. |
 
-Each mint route serves one vendor: `/v1/realtime/client_secrets` needs an OpenAI or Azure OpenAI credential, and `/v1/convai/conversation/get-signed-url` and `/v1/single-use-token/{token_type}` need an ElevenLabs one. A mint never falls back to a second credential, because a session credential is bound to one account and a fallback would sign for an agent that does not exist there.
+`/v1beta/interactions/live` needs a Gemini credential. Each mint route serves one vendor: `/v1/realtime/client_secrets` needs an OpenAI or Azure OpenAI credential, and `/v1/convai/conversation/get-signed-url` and `/v1/single-use-token/{token_type}` need an ElevenLabs one. A mint never falls back to a second credential, because a session credential is bound to one account and a fallback would sign for an agent that does not exist there.
 
 **Also check:** [ElevenLabs](/ai-gateway/api/elevenlabs), [Budgets](/ai-gateway/budgets), [Errors](/ai-gateway/api/errors).
 
@@ -9261,6 +9299,8 @@ A charged refusal:
 | ---------------------------- | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `invalid_api_key`            | 401  | The key is unknown or revoked, or LangWatch models are off for the organization.                                                                                                         |
 | `permission_denied`          | 403  | The key does not hold `models:call`, or it is a legacy project key.                                                                                                                      |
+| `hosted_models_disabled`     | 403  | LangWatch switched its Instant, Evals and Judge models off for your organization.                                                                                                        |
+| `hosted_model_restricted`    | 403  | LangWatch keeps your organization on `langwatch/instant-preview`, which cannot answer this call.                                                                                         |
 | `project_required`           | 400  | The key is not bound to exactly one project: a team or organization key, even one whose team holds a single project, or a key bound to several projects. Use a key bound to one project. |
 | `bad_request`                | 400  | The body is not JSON.                                                                                                                                                                    |
 | `invalid_request`            | 400  | The body has no `text` or no `questions`, a score question has no `min` or `max`, `min` is not below `max`, or Evals got more than 20 questions.                                         |
@@ -9626,7 +9666,7 @@ for event in langwatch.spend_events.iterate(from_ms=from_ms, to_ms=to_ms, virtua
   />
 </Frame>
 
-The list labels a `success` event **confirmed**, an `error` event **failed** and a `settled` event **settled**. A realtime session mint stays **admitted** until its outcome arrives, with zero tokens and zero cost, because the call it opened has not started yet.
+The list labels a `success` event **confirmed**, an `error` event **failed** and a `settled` event **cost not known**, with its tokens as "Not reported" and its cost as "Not known". A realtime session mint stays **admitted** until its outcome arrives, with zero tokens and zero cost, because the call it opened has not started yet.
 
 The **Request** column shows the start of the `X-LangWatch-Gateway-Request-Id` value. A served request shows the model the gateway resolved and the provider credential that answered; a refused request keeps the model name as the client sent it. The **Tokens** column shows input, output, cache read (`cr`), cache write (`cw`) and reasoning (`rsn`) counts. It omits every counter whose value is zero.
 
@@ -9777,11 +9817,44 @@ A voice call is one admission that bills for as long as it runs. It is checked w
 | ------- | ---------- | ------------ | --------------- |
 | Metered by the gateway | `/v1/live/sessions`, `/v1/realtime/calls` | The gateway ends the call. It checks on every usage report and every 30 seconds. | About one minute of the call. |
 | Metered by the client | `/v1/realtime/client_secrets`, `/v1/single-use-token/{token_type}` | The usage answer carries `budget.exceeded: true`. The client closes the socket. The gateway cannot. | The rest of the call, at most the vendor's session length. |
-| Never reported | Either client-metered route | LangWatch charges an estimate when the open window passes. | The estimate. See [Sessions that never report](/ai-gateway/api/realtime#sessions-that-never-report). |
+| Never reported | Either client-metered route | No debit: the cost is not known, so the budget cannot stop it. | Every such session. See [Voice sessions with no usage report](#voice-sessions-with-no-usage-report). |
 
-The next session create on a key past its limit answers HTTP 402 in all three cases.
+The next session create on a key past its budget's limit answers HTTP 402. Unreported sessions do not count towards that limit.
+
+A session your client connects directly to the vendor can never be fully held to a budget, because the budget only sees what the client reports. When a budget has to hold, use the routes the gateway meters or the [WebSocket relay](/ai-gateway/api/realtime#websocket-relay).
 
 Two settings keep a client-metered session small: a short credential lifetime on the mint (`expires_after.seconds` for OpenAI; an ElevenLabs token lasts 15 minutes and opens one socket) and **max open sessions** on the key, which caps how many calls it holds at once. See [Realtime voice](/ai-gateway/api/realtime#limiting-how-many-calls-a-key-runs-at-once).
+
+### Voice sessions with no usage report
+
+A blocking budget cannot stop a voice session whose usage is never reported. When a client connects directly to the vendor, the budget sees only the usage the client [reports](/ai-gateway/api/realtime#reporting-openai-usage). A session with no report has no known cost, is not part of the budget's spend, and does not bring the budget closer to its limit.
+
+LangWatch counts these sessions for you. The budget's page shows how many there are in the current period, with **Cost: Not known**. Open and closed sessions both count. Sessions from before the budget was created do not, and a budget with no rolling period, or one longer than 31 days, counts the last 31 days.
+
+From the 20th such session on, a mint on a key with a blocking budget carries a warning. The session is still created, however many there are:
+
+```json
+{
+  "value": "ek_...",
+  "langwatch": {
+    "session_id": "req_01K6Y3M8QF7W2VZ4N9DXTB5C0A",
+    "warnings": [
+      {
+        "code": "realtime_usage_unreported",
+        "message": "31 voice sessions of this key have no usage report in the period of its blocking budget. ...",
+        "count": 31
+      }
+    ]
+  }
+}
+```
+
+The same count is on the `X-LangWatch-Usage-Warning` response header, as `realtime_unreported_sessions:31`, and on the mint's span as `langwatch.realtime.unreported_sessions`. With a budget per end user, the count covers that end user's sessions. A budget that filters on a provider counts that provider's sessions.
+
+To bring the count down and let the budget see the spend:
+
+- Report the usage of each session on `POST /v1/realtime/sessions/{session_id}/usage`, after each response rather than at the end of the call. A session that already closed still takes its report. Closing a session without usage, or reporting a usage of zero, leaves it in the count.
+- Or connect through a route the gateway measures itself, which needs no report: [`/v1/live/sessions`](/ai-gateway/api/realtime#openai-live), [`/v1/realtime/calls`](/ai-gateway/api/realtime#webrtc-calls-with-gateway-side-metering) or the [WebSocket relay](/ai-gateway/api/realtime#websocket-relay).
 
 ## Windows and cycles
 
@@ -10420,7 +10493,7 @@ Your backend sends `X-LangWatch-End-User-Id: <your user id>` on every request, v
 | Speak a reply as it is generated | [`POST /v1/audio/speech`](/ai-gateway/api/audio#speech) or [`POST /v1/text-to-speech/{voice_id}/stream`](/ai-gateway/api/elevenlabs#streaming) | Through the gateway, streamed | The gateway |
 | Transcribe a recording | [`POST /v1/audio/transcriptions`](/ai-gateway/api/audio#transcription) | Through the gateway | The gateway |
 
-Prefer the routes the gateway meters. A client that reports its own usage can stop reporting, and the gateway then charges an estimate for the session instead of what it used.
+Prefer the routes the gateway meters. A client that reports its own usage can stop reporting, and the budget then does not see what the session used. The budget [counts such sessions](/ai-gateway/budgets#voice-sessions-with-no-usage-report), but it cannot stop them.
 
 ## A call, end to end
 
@@ -13707,6 +13780,7 @@ The gateway then gives you, on every request it authenticates:
 | Realtime session credentials | `POST /v1/realtime/client_secrets`                              | OpenAI, Azure OpenAI |
 | Model list                   | `GET /v1/models`                                                | OpenAI      |
 | Gemini native                | `/v1beta/*`                                                     | Google      |
+| Gemini Live Duplex           | `GET /v1beta/interactions/live` (WebSocket)                     | Google      |
 | ElevenLabs native            | `POST /v1/text-to-speech/{voice_id}`, `POST /v1/speech-to-text` | ElevenLabs  |
 
 The gateway translates between wire formats where the provider differs. For example, an OpenAI SDK call to `/v1/chat/completions` with `model: "anthropic/claude-sonnet-5-5"` reaches Anthropic's Messages API and comes back as an OpenAI chat completion.
@@ -14768,6 +14842,12 @@ response = client.models.generate_content(
 print(response.text)
 ```
 
+## Realtime voice
+
+`gemini-live-duplex-1` listens and speaks at the same time. Open Google's Live Interactions socket on the gateway with the virtual key, and the session counts against the key's budget by the second. See [Gemini Live Duplex](/ai-gateway/api/realtime#gemini-live-duplex).
+
+Google states the model is optimised for English. Test other languages before you use them in production.
+
 ## Endpoints
 
 | Endpoint                                               | Served                                                   |
@@ -14778,6 +14858,7 @@ print(response.text)
 | `POST /v1/embeddings`                                  | Yes                                                      |
 | `POST /v1/images/generations`, `POST /v1/images/edits` | Yes, non-streaming. See [Images](/ai-gateway/api/images) |
 | `/v1beta/*`                                            | Yes, forwarded to the Gemini API                         |
+| `GET /v1beta/interactions/live` (WebSocket)            | `gemini-live-duplex-1`, with an AI Studio key            |
 | `GET /v1/models`                                       | Yes, from the Gemini catalog                             |
 
 ---
@@ -16413,7 +16494,7 @@ With the setting on, the gateway answers requests to `/v1` as follows:
 | From any other origin                 | No CORS headers, so the browser blocks the call                                                       |
 | WebSocket connection                  | Unchanged. Browsers do not apply CORS to WebSockets                                                   |
 
-Your page can read these response headers: `X-LangWatch-Session-Id`, `X-LangWatch-Gateway-Request-Id`, `X-LangWatch-Budget-Warning`, `X-LangWatch-Guardrails-Not-Applied`, `Location` and `Retry-After`. Health, metrics and internal routes never send CORS headers.
+Your page can read these response headers: `X-LangWatch-Session-Id`, `X-LangWatch-Gateway-Request-Id`, `X-LangWatch-Budget-Warning`, `X-LangWatch-Usage-Warning`, `X-LangWatch-Guardrails-Not-Applied`, `Location` and `Retry-After`. Health, metrics and internal routes never send CORS headers.
 
 The gateway never sends `Access-Control-Allow-Credentials`. It authenticates by the key in the request, not by cookies, so an allowed origin cannot call the gateway without a key.
 
@@ -17692,6 +17773,19 @@ data: {"type":"error","error":{"type":"provider_error","message":"upstream conne
 
 Read `error.type` to decide what to do next. A provider failure is worth a retry after a backoff. The error index for every gateway code is on [Troubleshooting](/ai-gateway/troubleshooting).
 
+### When the provider's stream ends too early
+
+A provider stream that closes before its final event (a chat chunk with a `finish_reason`, `response.completed`, `response.incomplete`, `response.failed`, or `message_stop`) is not a whole answer. The gateway ends the caller's stream with an `event: error` frame whose message is `the provider's stream ended before its final event`, and records the call as failed with the tokens the provider reported so far.
+
+A chat stream counts as whole only when a chunk carries a `finish_reason`: a `data: [DONE]` line alone does not make it whole, so a server that never sends a `finish_reason` gets an error at the end of every stream.
+
+A stream the provider closes before its first event also ends with an error, and how depends on the lane:
+
+- On the lanes where the gateway learns it before sending anything, the caller gets `502` with `the provider closed the stream before its first event`. A fallback provider is tried first when the virtual key has one, and its stream is what the caller then gets.
+- On the codex lane, on a LangWatch provider, on Mistral and on every Bedrock model (OpenAI models on Bedrock included, with or without a private endpoint), the gateway reads the stream only once it has sent `200 OK`. The caller gets `200` and then the `event: error` frame above, and no fallback runs. This also happens on other lanes when the library the gateway uses to reach the provider turns the empty stream into an event of its own.
+
+The `/v1beta` Gemini routes forward the provider's bytes unchanged and are not checked.
+
 ## When a guardrail stops a stream
 
 A stream chunk guardrail runs on every chunk before the gateway forwards it. On a fail verdict the gateway closes the upstream stream at that chunk and forwards no further frame. The caller keeps the chunks already sent and gets no `event: error` frame, because the guardrail stops the stream rather than raising an error on it.
@@ -18195,7 +18289,7 @@ curl -sS https://app.langwatch.ai/api/gateway/v1/virtual-keys \
 | `kind`                 | Fields                                                                                       |
 | ---------------------- | -------------------------------------------------------------------------------------------- |
 | `anthropic`            | `api_key`                                                                                    |
-| `openai`               | `api_key`                                                                                    |
+| `openai`               | `api_key`, optional `base_url`                                                               |
 | `gemini`               | `api_key`                                                                                    |
 | `openrouter`           | `api_key`                                                                                    |
 | `azure-openai`         | `api_key`, `endpoint`, `api_version`, optional `api_gateway_base_url`                         |
@@ -18230,6 +18324,25 @@ claude -p "hello"
 ```
 
 A key with an `openrouter` credential names models the OpenRouter way after the prefix, for example `openrouter/anthropic/claude-haiku-4.5`, and `GET /v1/models` lists them under that name.
+
+### Call OpenAI's EU address
+
+An `openai` credential calls `https://api.openai.com`. Set `base_url` to call another OpenAI address, for example OpenAI's EU endpoint with a key from an OpenAI project that has European data residency:
+
+```json
+{
+  "provider_credential": {
+    "kind": "openai",
+    "api_key": "sk-...",
+    "base_url": "https://eu.api.openai.com/v1",
+    "models": ["gpt-live-1", "gpt-realtime-2.1"]
+  }
+}
+```
+
+The address must be an `https` URL. It applies to every request the gateway makes with the key, [realtime and Live sessions](/ai-gateway/api/realtime) included. A client that opens its own Realtime socket with a client secret must use the same host, for example `wss://eu.api.openai.com/v1/realtime`. The [image endpoints](/ai-gateway/api/images) are not served on a credential with a `base_url`.
+
+To change the address, send the new `base_url` together with `api_key`: enter the key again when you change the address. Send `base_url` again when you replace the key as well. Without it, the credential calls `https://api.openai.com`.
 
 ## Manage keys over REST
 
@@ -21336,7 +21449,7 @@ and we'll evaluate.
 
 ---
 title: Governance MCP server
-description: Governance tools on LangWatch's MCP server under the governance_ namespace. Ingestion template reads for a project API key, a person's own ingestion keys for a signed-in session, with the same RBAC and audit emission as the REST API and CLI.
+description: Governance tools on LangWatch's MCP server under the governance_ namespace. Ingestion template reads for an API key session, a person's own ingestion keys for a signed-in session, with the same RBAC and audit emission as the REST API and CLI.
 sidebarTitle: MCP server
 ---
 
@@ -21351,11 +21464,13 @@ sidebarTitle: MCP server
 <Note>**Architecture: in-process service calls (not HTTP-shell over REST).** Governance MCP tools register in `platform/app/src/mcp/handler.ts` via `registerGovernanceMcpTools(server, prisma)` and call the governance services (`IngestionTemplateService`, `IngestionKeyService`, etc.) directly with `surface: "mcp"`. They do NOT route through `/api/governance/*` over HTTP. Reason: it avoids the project-API-key vs PAT auth mismatch and matches the explicit `GovernanceCallSurface` contract at `fc6d54100` without needing Hono middleware changes. Cross-path uniformity (audit, RBAC, multitenancy) still holds by construction, the service layer is the single source of truth, and `metadata.surface` distinguishes the entrypoint.</Note>
 
 <Note>
-  **Each tool is offered only to the session that can use it.** A session opened with a project
-  API key is offered the ingestion template `list` and `get` reads. A session opened by signing in
-  is offered the person's own ingestion key tools, checked against the person's own organization
-  role (`FORBIDDEN` when it lacks the permission). Creating, editing, cloning and archiving
-  templates is not offered over MCP at all: use the dashboard or the REST API.
+  **Each tool is offered only to the session that can use it.** A session opened with an API key
+  from Settings, or with a project's own key, is offered the ingestion template `list` and `get`
+  reads. A session opened by signing in is offered the person's own ingestion key tools, checked
+  against the person's own organization role (`FORBIDDEN` when it lacks the permission).
+
+  Creating, editing, cloning and archiving templates is not offered over MCP at all: use the
+  dashboard or the REST API.
 
   No tool can bypass the
   service-layer or the multitenancy middleware, the same defense-in-depth that protects the REST API
@@ -21376,7 +21491,7 @@ The MCP server is the most agent-native of the three governance surfaces. For se
 
 Every governance MCP tool's name starts with `governance_`. Which ones a session is offered depends on how it signed in:
 
-| Tool | Project API key session | Signed-in session |
+| Tool | API key session | Signed-in session |
 | --- | --- | --- |
 | `governance_ingestion_templates_list` | offered | not offered |
 | `governance_ingestion_templates_get` | offered | not offered |
@@ -21386,7 +21501,7 @@ Every governance MCP tool's name starts with `governance_`. Which ones a session
 
 The pattern is `governance_<resource_with_underscores>_<verb_with_underscores>`: MCP tool names use snake_case while the REST API uses kebab-case.
 
-Templates are organization configuration, and a signed-in MCP session is capped at the one project it was approved for, so it is not offered template tools. A project API key session has no person behind it, so it is not offered the person's own ingestion keys.
+Templates are organization configuration, and a signed-in MCP session is capped at the one project it was approved for, so it is not offered template tools. An API key session (a key from Settings or a project's own key) is not offered the person's own ingestion keys: those tools need a signed-in session, even when a person owns the key.
 
 The template writes (admin list with the OTTL rules, create, update OTTL rules, clone from platform, archive) need both a person and the organization, which no MCP session has, so no session is offered them. Author templates in the dashboard or through the [Governance REST API](/ai-governance/api).
 
@@ -21394,7 +21509,8 @@ The template writes (admin list with the OTTL rules, create, update OTTL rules, 
 
 Governance MCP tools register inside LangWatch's MCP server, served on the same host as the dashboard at `/mcp` over the Streamable HTTP transport. A client connects with one of:
 
-- **Project API key as Bearer** (`Authorization: Bearer <projectApiKey>`), for a shared project whose key still has full access: the ingestion template `list` and `get` reads, which never include the OTTL source. A personal project's key, and a key limited to ingestion, is refused with a `403`: sign in instead.
+- **API key as Bearer** (`Authorization: Bearer <api-key>`, made in Settings → API Keys): the ingestion template `list` and `get` reads, which never include the OTTL source. Each asks what its REST route asks of the key in its project and otherwise answers `FORBIDDEN:`. Listing needs `aiTools:view`. Getting one by id needs `aiTools:manage` and a key that belongs to a person, as the REST route does: a service key can list but not get. A multi-project key adds `X-Project-Id: <project-id>`.
+- **A project's own key as Bearer**, for a shared project whose key still has full access: the same two reads. A personal project's own key, and a key limited to ingestion, is refused with a `403`: send an API key or sign in instead.
 - **Signing in** (the OAuth PKCE flow at `/mcp/authorize`, then `/oauth/token`): the person's own ingestion key tools. The flow records who signed in and which project they approved; each call asks that person's organization role again.
 
 ```jsonc
@@ -21404,7 +21520,7 @@ Governance MCP tools register inside LangWatch's MCP server, served on the same 
   "mcpServers": {
     "langwatch-governance": {
       "url": "https://app.langwatch.ai/mcp",
-      // Template reads: add Authorization: Bearer <projectApiKey> (shared projects only).
+      // Template reads: add Authorization: Bearer <api-key> (aiTools:view to list).
       // Your own ingestion keys: sign in through /mcp/authorize.
     },
   },
@@ -21451,7 +21567,7 @@ The contract is asserted at the application layer by `enterprise/modules/governa
 
 ## Agent setup
 
-Setting up governance (cloning a template, editing its OTTL rules, roles, anomaly rules) happens in the dashboard, the [Governance REST API](/ai-governance/api) or the [Governance CLI](/ai-governance/cli). Over MCP, an agent with a project API key can read which ingestion templates exist, and an agent a person signed in can mint, list and revoke that person's own ingestion keys.
+Setting up governance (cloning a template, editing its OTTL rules, roles, anomaly rules) happens in the dashboard, the [Governance REST API](/ai-governance/api) or the [Governance CLI](/ai-governance/cli). Over MCP, an agent with an API key can read which ingestion templates exist, and an agent a person signed in can mint, list and revoke that person's own ingestion keys.
 
 ## Cross-references
 
@@ -24028,7 +24144,15 @@ The `{evaluator}` segment takes any of three things:
 
 ## Guardrails
 
-`POST /api/v1/guardrails/{evaluator}/evaluate` is the same call in gating mode. Every outcome carries `passed`, including a skip and an evaluator error, so a request you are guarding is never blocked by the guard itself failing. Check `passed` and let the request through when it is true.
+`POST /api/v1/guardrails/{evaluator}/evaluate` is the same call in gating mode. Every evaluator outcome carries `passed`, including a skip, an evaluator error and a timeout. A refused request, such as a bad API key or invalid input, carries none. Let the request through only when `passed` is true.
+
+What a guard that could not run answers depends on the project. On a project without the new online evaluations editor, a skipped or failed evaluator usually answers `passed: true`, so a judge outage does not block your traffic. PII detection that failed, an evaluator that ran out of time, an evaluator whose code found no free slot to run, and a retired evaluator answer `passed: false`.
+
+With the new online evaluations editor, the call answers within 30 seconds, and an evaluator that skips, fails or runs out of time answers HTTP 200 with `passed: false` and a `code`, such as `evaluator_timeout`. When LangWatch cannot read that setting within 2 seconds, the call is answered as on a project without the editor.
+
+On either kind of project, PII detection that is not paid for, or a guardrail that is switched off, answers `status: "skipped"` with `passed: true` and no `code`, and its text goes through unchecked.
+
+On a project without the editor, a plain JSON call whose judge is still working after 95 seconds answers HTTP 504 `evaluation_response_timeout` with `passed: false`. To tell an error from a verdict, check the HTTP status and the result's `status`: an evaluator error can also answer HTTP 200 with `status: "error"`.
 
 ---
 
@@ -39122,6 +39246,7 @@ Create an evaluator from the **Replies in the right language** template. It is a
 - **Speed:** on LangWatch Cloud, about 2 seconds for prose or chat messages of up to 8,000 characters, and 5 to 7 seconds for that much JSON with tool definitions. There, a check is read in parts of up to 1,000 characters, up to 10 at the same time, so longer texts take longer. A self-hosted model behind a URL reads up to 8,000 characters in one call, and the parts of a longer check one after another.
 - **When the model fails:** an error, a timeout or a missing endpoint returns a result with `status: "error"`, and is not billed. A gateway guardrail then follows its [failure mode](/ai-gateway/guardrails#failure-modes).
 - **Guardrail calls to the evaluate API:** with `as_guardrail`, a PII check that could not run, for a missing endpoint or a model failure, returns `status: "error"` with `passed: false`. One without the paid plan or licence returns `status: "skipped"` with `passed: true`, and its text goes through unchecked. Other evaluators that error return `passed: true`, except on a timeout, which returns `passed: false`.
+- **Guardrail calls that outlast the plain JSON wait:** a judge still working after 95 seconds answers HTTP 504 `evaluation_response_timeout` with `passed: false`. Check the HTTP status before you read `passed`.
 - **Guardrail requests that fail in an SDK:** the TypeScript SDK throws. The Python SDK returns `passed=False` on a timeout, also when its retry then fails with another error, and on any failure of `presidio/pii_detection`. On a network error or a server error of another slug, also a saved PII evaluator or monitor, it returns `passed=True`, so check `status` there.
 - **Off after an upgrade:** the upgrade that moves online evaluations to the new editor switches off, once, every PII evaluation and guardrail still on from before. One you switched on since then stays on. A project without the new editor keeps its own as they are until it moves.
 - **Kept on by the upgrade:** on LangWatch Cloud, all of them stay on if an admin had accepted the price or your organization has PII checks free. Self-hosted, they stay on when the Enterprise license and the PII model are both in place.
@@ -54597,7 +54722,7 @@ Instead of manually reading docs and writing boilerplate code, just ask your AI 
 
 ## Setup
 
-Connect to the hosted server at `https://app.langwatch.ai/mcp`. Sign in with **OAuth** (recommended): your client opens a browser window, you sign in to LangWatch and approve a project, and the client refreshes its access on its own, with no key to manage. For a client that cannot sign in, [run the server locally](#run-it-locally-instead) with a [personal API key](/platform/api-keys#create-a-personal-key): the hosted server does not accept one.
+Connect to the hosted server at `https://app.langwatch.ai/mcp`. Sign in with **OAuth** (recommended): your client opens a browser window, you sign in to LangWatch and approve a project, and the client refreshes its access on its own, with no key to manage. For a client that cannot sign in, send an [API key](/platform/api-keys#create-a-personal-key) instead (see [Connect with an API key](#connect-with-an-api-key)), or [run the server locally](#run-it-locally-instead).
 
 <Frame caption="The approval page your client opens after you sign in: pick the project it may use, then Allow.">
   <img src="/images/mcp/mcp-authorize-light.png" alt="The Authorize MCP Connection page, asking to allow a client to use a LangWatch project" className="block dark:hidden" />
@@ -54666,6 +54791,30 @@ For any MCP client that supports remote servers:
 
 The server speaks the Streamable HTTP transport and supports OAuth Authorization Code + PKCE with Dynamic Client Registration, so any standards-compliant MCP client should work automatically.
 
+### Connect with an API key
+
+A client that cannot sign in can send an API key made in **Settings → API Keys** as a bearer token: add the header `Authorization: Bearer <your-api-key>` to the server `https://app.langwatch.ai/mcp`. The session opens for the key's project, and every tool answers to that key's own permissions: a read-only key can read traces and prompts, and is refused by name when a tool would write.
+
+A key bound to one project opens that project. A key that reaches several projects names one with the header `X-Project-Id: <project-id>`; send it whenever you need a particular project. A key granted one project directly, besides wider access, opens that project when it names none, as the REST API does.
+
+Without a project named, the server answers `400 project_required` and lists the projects the key may open, from the organization's first 50; the id of any project is on its **Settings** page. A revoked or unknown key is refused with `401`, including on a session it already opened.
+
+A session keeps the project it opened with. A later request naming another project in `X-Project-Id` is answered `400 mcp_session_project_mismatch`: open a new session for that project.
+
+For Claude Code:
+
+```bash
+claude mcp add --transport http langwatch https://app.langwatch.ai/mcp --header "Authorization: Bearer your-api-key-here"
+```
+
+For a key that reaches several projects, add the project to the same command:
+
+```bash
+claude mcp add --transport http langwatch https://app.langwatch.ai/mcp --header "Authorization: Bearer your-api-key-here" --header "X-Project-Id: your-project-id"
+```
+
+A project's own key (the older key shown with a project) still works for a shared project that allows it. A personal project's own key only sends traces: use an API key or sign in instead.
+
 ### Run it locally instead
 
 Coding assistants can also run the MCP server on your machine with your API key and the project to work in. For Claude Code:
@@ -54699,7 +54848,7 @@ Once connected, open your AI assistant's chat and ask it to help with LangWatch 
 
 The MCP server runs in two modes:
 
-- **Remote (Streamable HTTP)**: Recommended, for every client. Hosted at `https://app.langwatch.ai/mcp`. Sign in with OAuth (Authorization Code + PKCE) in your browser and approve a project.
+- **Remote (Streamable HTTP)**: Recommended, for every client. Hosted at `https://app.langwatch.ai/mcp`. Sign in with OAuth (Authorization Code + PKCE) in your browser and approve a project, or send an API key as a bearer token.
 - **Local (stdio)**: Runs as a subprocess of your coding assistant. API key set via `--apiKey` flag or `LANGWATCH_API_KEY` env var.
 
 ## Usage Examples
@@ -55027,7 +55176,7 @@ With an API key, the insight tools need a personal one: `platform_list_insights`
 
 The two insight tools need two feature flags on for the project: `release_insights` (while it is off they answer 403 `insights_not_enabled`) and `release_insight_actions` (while it is off they answer 403 `insight_actions_not_enabled`).
 
-The project's own key, the one the hosted server takes, stands for no person, so a client connected with it is not offered these two tools.
+A project's own key stands for no person, so a client connected with it is not offered these two tools; an API key from Settings is.
 
 `platform_get_insight_reactions` returns each member's reactions to one of the project's team insights: when they opened it, kept, finished or postponed it, and their last button press or comment. It takes any key with `analytics:view`, a project key too, and needs only `release_insights`. A personal insight, or another project's, answers 404.
 
@@ -55038,7 +55187,7 @@ The project's own key, the one the hosted server takes, stands for no person, so
 | `platform_list_models` | List the models LangWatch hosts (`langwatch/...`) for the project, with what each does and its price |
 | `platform_get_credits` | Read the organization's prepaid credits: the balance, who pays, auto top-up and its monthly limit |
 
-`platform_list_models` needs the `models:call` permission in the project. When you sign in with OAuth, your own project role decides it (Member and Admin hold it, Viewer does not). An API key needs it among its own permissions and must be bound to one project. The project's own key, the one the hosted server takes, cannot list the models, so a client connected with it is not offered `platform_list_models`.
+`platform_list_models` needs the `models:call` permission in the project. When you sign in with OAuth, your own project role decides it (Member and Admin hold it, Viewer does not). An API key needs it among its own permissions; on the hosted server it is asked in the session's project. A project's own key cannot list the models, so a client connected with it is not offered `platform_list_models`.
 
 Listing is not calling: a model is called through the LangWatch gateway with an API key that holds `models:call`, never with the OAuth sign-in. `platform_get_credits` reads the whole organization, so it needs an API key with `organization:view` at the organization and is not offered to a client that signed in.
 
@@ -55046,7 +55195,9 @@ Listing is not calling: a model is called through the LangWatch gateway with an 
 
 These governance tools exist only on the hosted MCP server; a server you run locally does not offer them.
 
-A client connected with a project API key is offered `governance_ingestion_templates_list` and `governance_ingestion_templates_get`. A client that signed in with OAuth is offered your own ingestion key tools (`governance_ingestion_keys_list`, `_mint`, `_revoke`) instead, since a project key has no person behind it. Creating, editing, cloning and archiving templates is not offered over MCP: use the dashboard or the [Governance REST API](/ai-governance/api). See [Governance MCP server](/ai-governance/mcp).
+A client connected with an API key or a project's own key is offered `governance_ingestion_templates_list` and `governance_ingestion_templates_get`; an API key needs `aiTools:view` in the project to list them, and `aiTools:manage` plus a person who owns the key to get one by id, as the REST routes ask.
+
+A client that signed in with OAuth is offered your own ingestion key tools (`governance_ingestion_keys_list`, `_mint`, `_revoke`) instead, since a project key has no person behind it. Creating, editing, cloning and archiving templates is not offered over MCP: use the dashboard or the [Governance REST API](/ai-governance/api). See [Governance MCP server](/ai-governance/mcp).
 
 ### Organization Management (requires org-level API key)
 
@@ -55062,7 +55213,7 @@ A client connected with a project API key is offered `governance_ingestion_templ
 | `platform_revoke_api_key` | Revoke an API key |
 
 <Info>
-Organization management tools require an API key with org-level permissions. If the configured key lacks organization permissions, these tools will return a clear error message. A client that signed in with OAuth works inside the one project you approved, and the project's own key, the one the hosted server takes, is no organization key, so neither is offered these tools.
+Organization management tools require an API key with org-level permissions. If the configured key lacks organization permissions, these tools will return a clear error message. A client that signed in with OAuth works inside the one project you approved, and a project's own key is no organization key, so neither is offered these tools. An API key from Settings is offered them, and each answers to that key's organization permissions.
 </Info>
 
 ### Tool Details
@@ -74808,7 +74959,9 @@ A **Restricted** key holds read or write access per category. Read grants the `v
 
 The [LangWatch MCP Server](/integration/mcp) is hosted at `https://app.langwatch.ai/mcp`. Most AI clients connect to it with OAuth: you sign in and approve a project, and no key is involved. See the [MCP setup guide](/integration/mcp).
 
-The hosted server does not accept a personal or service key. For a client that cannot sign in, run the MCP server on your machine and give it both `LANGWATCH_API_KEY` and `LANGWATCH_PROJECT_ID`. The key gives it access to traces, analytics, prompts and the other features your key allows:
+A client that cannot sign in can send a personal or service key to the hosted server as `Authorization: Bearer <key>`. Every tool answers to that key's own permissions. A key that reaches several projects also sends `X-Project-Id: <project-id>`; see [Connect with an API key](/integration/mcp#connect-with-an-api-key).
+
+You can also run the MCP server on your machine and give it both `LANGWATCH_API_KEY` and `LANGWATCH_PROJECT_ID`. The key gives it access to traces, analytics, prompts and the other features your key allows:
 
 
 ### Claude Code
@@ -75144,7 +75297,13 @@ Content has four categories: **Input**, **Output**, **System instructions** and 
 | **Restricted** | Stores the content and shows it only to the audience you pick. Everyone else sees a placeholder that names who can see it |
 | **Dropped** | Removes the content at ingestion. It is never stored and cannot be recovered |
 
-**Dropped** applies on every ingestion path: OTLP, the REST collector, the LangWatch AI Gateway, ingestion keys and coding agent logs. It removes the input, output, system and tool call attributes from the span and its events, and strips the matching roles from chat message arrays. A dropped span keeps its tokens, cost, model, latency, ids, names and status, and carries the marker `langwatch.privacy.dropped` so the trace view can explain the gap.
+**Dropped** applies on every ingestion path: OTLP, the REST collector, the LangWatch AI Gateway, ingestion keys and coding agent logs. It removes the input, output, system and tool call attributes from the span, its events and its links, and strips the matching roles from chat message arrays. A dropped span keeps its tokens, cost, model, latency, ids, names and status, and carries the marker `langwatch.privacy.dropped` so the trace view can explain the gap.
+
+Log records from coding agents, GenAI message events and Spring AI prompt logs lose the same content before they are stored: prompts, answers, system prompts, tool runs and the raw request and response bodies. The record keeps its counts, cost and model, and carries the same marker.
+
+A raw body that has to be cut but cannot be parsed is removed whole. An ordinary application log line keeps its message and its plain `input` and `output` fields, so use a **Dropped** custom attribute for text your own logs carry.
+
+Metrics lose matching attributes and keep their values. When two series of one request differ only by a dropped attribute, the points of the later one are numbered with `langwatch.privacy.point`. The number follows the order in the request, so series that arrive in separate requests or in another order can mix.
 
 **Restricted** is enforced when the content is read, in the Trace Explorer, the trace API, analytics, evaluations, annotations, and scenario judging and grading. For what the scenario judge and evaluators can read, see [Can the judge and evaluators read restricted content](/agent-testing/linking-your-traces#can-the-judge-and-evaluators-read-restricted-content). A public share link shows captured content only.
 
@@ -75169,7 +75328,7 @@ With [overseer access](/platform/rbac#overseer-access) on, an overseer reads ano
 
 ## Custom attributes
 
-Add a row per span attribute key pattern, with `*` as a wildcard, for example `gen_ai.prompt.*`. Each row is **Restricted** or **Dropped**. A pattern matches the attribute key. It does not match a path inside a JSON value. A rule holds up to 50 rows of up to 256 characters, and a pattern made only of wildcards is refused.
+Add a row per attribute key pattern, with `*` as a wildcard, for example `gen_ai.prompt.*`. Each row is **Restricted** or **Dropped**. A pattern matches the attribute key. It does not match a path inside a JSON value. **Dropped** also applies to log record and metric attributes. A rule holds up to 50 rows of up to 256 characters, and a pattern made only of wildcards is refused.
 
 ## PII redaction
 
@@ -81251,9 +81410,11 @@ Organization members can read the page. Running the checks behind the buttons ne
 
 Checks that open outbound connections or spend money run only when you press the button for their section.
 
+The storage write and the collector and processor canaries use a small hidden project of their own. A fresh install does not create it yet, and no command creates it, so those rows read **Not checked** with "Not set up yet" and stay that way. This is a known gap in LangWatch, not a fault in your install. Your traces, storage and canary-free checks are unaffected.
+
 The scenario canary needs a run plan: enter its id or slug next to **Run canaries**. The Langy canary sends its turn as the administrator who runs the checkup.
 
-The collector and processor canaries send real traces into the organization's first project, so they appear in its trace list and analytics.
+The collector and processor canaries send their traces into that hidden project, so they never appear in a customer project's trace list or analytics.
 
 ## What This Install Sends
 
@@ -82601,7 +82762,7 @@ Single sign-on, CLI sign-in, the second sign-in step, password reset and adding 
 | Variable                  | Description                                                                                                                                                                                                                      | Default |
 | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
 | `BLOCK_LOCAL_HTTP_CALLS`  | `true` blocks user-configured outbound HTTP calls to private IPs, localhost and hostnames that resolve to private IPs, and refuses a hostname that does not resolve. Cloud metadata addresses are always blocked. Every refusal reads the same to the person who entered the URL; the reason is in the server log. The NLP service refuses to start with this unset when `ENVIRONMENT` names a deployed environment (anything but `local`, `development` or `test`) | `false` |
-| `ALLOWED_PROXY_HOSTS`     | Comma-separated hostnames still allowed when `BLOCK_LOCAL_HTTP_CALLS=true`. Hostnames ending in `.local` or `.localhost` are refused whatever `BLOCK_LOCAL_HTTP_CALLS` says, so list each one you need here. Cloud metadata and cloud internal domains (`.amazonaws.com`, `.internal`) can never be listed. To use an endpoint on a cloud internal domain, such as a model provider base URL on an AWS load balancer name, point a DNS name of your own (a CNAME) at it and use that name. A name that resolves to a metadata address is still refused | -       |
+| `ALLOWED_PROXY_HOSTS`     | Comma-separated hostnames still allowed when `BLOCK_LOCAL_HTTP_CALLS=true`. The app and the scenario runner refuse hostnames ending in `.internal`, `.local` or `.localhost` whatever `BLOCK_LOCAL_HTTP_CALLS` says, so list each one you need here. For them, a cloud provider's own domains (`.amazonaws.com`, `.compute.internal`, `.ec2.internal`, `.google.internal`) can never be listed. The AI gateway and the NLP service have no rule for these endings, except that the gateway refuses `.compute.internal`: they judge the address the name resolves to. Every service refuses cloud metadata, listed or not. To use an endpoint on one of those, such as a model provider base URL on an AWS load balancer name, point a DNS name of your own (a CNAME) at it and use that name. A name that resolves to a metadata address is still refused | -       |
 | `TRUSTED_PROXY_ADDRESSES` | Comma-separated addresses or IPv4/IPv6 CIDR ranges of the proxies in front of the app. A forwarding header is read only from a socket peer inside this set, and the caller is the rightmost `X-Forwarded-For` hop outside it. Unset, no header is read and the socket peer is the caller. An entry that is not an address or range stops the app from starting. The Helm chart defaults to the private and loopback ranges | -       |
 | `TRUST_CLOUDFLARE_CLIENT_IP` | `true` reads the caller from `CF-Connecting-IP`, only from a peer inside `TRUSTED_PROXY_ADDRESSES` (set it to Cloudflare's published ranges). The header must hold a single valid IP; otherwise the caller comes from `X-Forwarded-For`. The app refuses to start with this on and no trusted proxy addresses | `false` |
 | `INTERNAL_ROUTES_PRIVATE_NETWORK_ONLY` | `true` answers `/api/internal/*` (the AI gateway's and the Langy agent's calls to the app) only from a socket address in `127.0.0.0/8`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, `::1` or `fc00::/7`. It answers 403 with reason `internal_route_via_proxy` to a call carrying a proxy header (`CF-Ray`, `CF-Connecting-IP`, `True-Client-IP`, `X-Forwarded-For`, `Forwarded`, `X-Real-IP`), `internal_route_public_peer` to a call from any other address, and `internal_route_unknown_peer` when the socket address is unknown. The Helm chart's ingress already blocks `/api/internal`; if you publish the app another way, block `/api/internal` and every path beneath it at your own edge too. Set `false` when your gateway or Langy agent reaches the app through a proxy or load balancer, or runs outside your install. `false` turns off every one of these checks for all callers; the shared secrets still apply. It does not lift the chart ingress block: a caller that goes through the chart's ingress also needs `/api/internal` removed from `ingress.blockedPaths` | `true` |
@@ -82870,7 +83031,8 @@ The app and the workers never migrate on startup: `pnpm task upgrade` does, befo
 | Variable | Description | Default |
 | --- | --- | --- |
 | `SKIP_LWQL_PROVISION` | `1` or `true` makes `pnpm task upgrade` skip LangWatchQL provisioning | `false` |
-| `LWQL_PRIVATE_KEY_MAP__<label>__<organizationId>` | How an organisation's own ClickHouse gets its LangWatchQL key map. `pushed`: LangWatch adds the key rows that server lacks, and refuses a run while a project it names has no row. It never removes a row: an archived project's row stays, and PostgreSQL authorisation on every request decides what a caller reads. `postgres`: the server reads them through its PostgreSQL link. With any other value, LangWatch refuses the organisation's runs. Set `pushed` only after a full rollout. See [Dashboards on your own ClickHouse](/hybrid-setup/dashboards) | `postgres` |
+| `LWQL_PRIVATE_KEY_MAP__<label>__<organizationId>` | How an organisation's own ClickHouse gets its LangWatchQL key map. `pushed`: LangWatch adds the key rows that server lacks, and refuses a run while a project it names has no row. It never removes a row: an archived project's row stays, and PostgreSQL authorisation on every request decides what a caller reads. `postgres`: the server reads them through its PostgreSQL link, on every query. `local`, for a managed server only: the server keeps its own copy, so a query over ClickHouse data opens no PostgreSQL connection. `pnpm task upgrade` fills the copy and removes the rows of archived projects, and the first query of a new project adds its row. Set `local` only after a full rollout of a release that knows it. With any other value, LangWatch refuses the organisation's runs. Set `pushed` only after a full rollout. See [Dashboards on your own ClickHouse](/hybrid-setup/dashboards) | `postgres` |
+| `LWQL_PRIVATE_POSTGRES_URL__<label>__<organizationId>` | The PostgreSQL login that an organisation's managed ClickHouse reads LangWatch's datasets with: `postgresql://user:password@host:port/database`, with no parameters and special characters percent-encoded. Set it for `pnpm task upgrade` and the other tasks only, never for the app or the workers. It is used where `CLICKHOUSE_SERVER_KIND` is `managed` and `LWQL_PRIVATE_KEY_MAP` is `postgres` or `local`. The login must be a direct member of `lwql_scoped_reader` and of the role `lwql_org_<md5 of the organisation id>`, or it reads no row; give it a `CONNECTION LIMIT` of 15 too. The [upgrade runbook](https://github.com/langwatch/langwatch/blob/main/dev/docs/runbooks/upgrade-on-deploy.md) has the SQL, under "Organization roles for scoped logins". The upgrade tries the login on every replica before it writes anything, and refuses one that does not work or lacks its role by this variable's name. It sends the login only to a ClickHouse it reaches over `https://`. ClickHouse encrypts the connection when PostgreSQL requires TLS and does not verify the certificate, so use a private network path. After a password change, run the upgrade with the new value: until then the organisation's LangWatchQL queries are refused, or with `local` only those over PostgreSQL datasets and the first of a new project | unset: the upgrade keeps the login the server holds, and refuses where it holds none |
 | `CLICKHOUSE_SERVER_KIND__<label>__<organizationId>` | Who runs an organisation's own ClickHouse, the one `CLICKHOUSE_URL__<label>__<organizationId>` names. `managed`: a managed service on ClickHouse 26.3.11 or newer (26.4.3 or newer on the 26.4 line) that takes no server configuration, so the upgrade leaves Keeper paths, the cluster name and the storage policy to the service, ignores `CLICKHOUSE_CLUSTER` and `CLICKHOUSE_COLD_STORAGE_ENABLED` for that server, and writes the LangWatchQL reader and its row policies through SQL. The LangWatchQL capability setting there is `SQL_api_key_hash`. Each process also reads how many statements that server runs at once and sends at most 70% of it divided by `CLICKHOUSE_CLIENT_REPLICAS`, so set that to the number of app and worker processes: unset, each process counts only itself and the server can refuse statements. The app reader (`CLICKHOUSE_READER_URL`) is not supported there: leave it unset while an organisation is on a managed server, or its reads are refused. `self-run`: a server you configure. Any other value, or two variables naming one organisation, stops the upgrade, and the app refuses that organisation's reads and writes until it is corrected | `self-run` |
 | `CLICKHOUSE_ADMIN_URL__<label>__<organizationId>` | The administrator's URL of an organisation's managed ClickHouse: the host, port and database of `CLICKHOUSE_URL__<label>__<organizationId>` with the administrator's user and password. Set it for `pnpm task upgrade` and the other tasks only, never for the app or the workers. The tasks then sign in as the administrator, and the upgrade creates the user and password that `CLICKHOUSE_URL__<label>__<organizationId>` names. That user can read and write rows in that database and cannot change the schema, users or rights. The upgrade stops with this variable's name when it is not set and the route's user cannot create tables. To change the password, name the new one in the route. The upgrade adds it beside the old one, so the running app keeps its reads and writes until its restart. The upgrade never removes a password: while more than one is valid, each upgrade logs a warning with the user's name. To stop an old or leaked password, restart the app and the workers on the new one, then run `ALTER USER <user> IDENTIFIED BY '<password>'` as the administrator, with the password in the route, decoded: the route has `%40` where the password has `@`, and `%2F` for `/`. That password is then the only one. It is also refused when the server is not `managed`, when one of the two URLs is not `https`, when they name another server or database, when they name the same user, or when another organisation's route signs in to that server as the same user with another database or password | unset: tasks sign in with `CLICKHOUSE_URL__<label>__<organizationId>` |
 | `CLICKHOUSE_STAGED_URL__<label>__<organizationId>` | A ClickHouse server that is prepared for an organisation and does not serve it yet. Set it on the app, the workers and the tasks before you move the organisation. Where the server is managed, also set `CLICKHOUSE_SERVER_KIND` for the same label on all of them, and on the tasks only `CLICKHOUSE_ADMIN_URL` for that label and `CLICKHOUSE_COPY_TARGET_ADDRESS`, the `host:port` of the managed server's native protocol as the shared server reaches it. A move back reads that server through `CLICKHOUSE_COPY_SOURCE_ADDRESS`. A move makes LangWatchQL ready on the new server before it copies, so give the task the app's own LangWatchQL settings and secrets, and set `LWQL_PRIVATE_KEY_MAP__<label>__<organizationId>=pushed` where the server is managed. Then `pnpm task clickhouse-move-organization --org <organizationId> --label <label>` says how long writes would wait and changes no server. Add `--dry-run=false` to move the organisation while the platform runs, `--to shared --dry-run=false` to move it back, or `--undo` to end a move that stopped before the switch. The move and an upgrade never run at the same time: the move stops when an upgrade runs. Rename the variable to `CLICKHOUSE_URL__<label>__<organizationId>` at a later deploy, once the organisation stays there | unset |
@@ -85344,7 +85506,11 @@ workers:
     - { name: ADMIN_EMAILS, value: "you@yourcompany.com" }
 ```
 
-Shipped features are on by default on a self-hosted install, including LangWatchQL (`release_lwql_workbench`) and Instant Evals (`release_instant_evals`). Experimental features stay off until an operator turns them on in **Ops > Feature flags** (`/ops/feature-flags`), for all projects or for chosen ones. The same page switches a feature off. Dashboard widgets need both `release_dashboards` and `release_lwql_workbench`. The Query API (`POST /api/v1/query`) works without either.
+Shipped features are on by default on a self-hosted install, including LangWatchQL (`release_lwql_workbench`) and Instant Evals (`release_instant_evals`). Experimental features stay off until an operator turns them on in **Ops > Feature flags** (`/ops/feature-flags`), for all projects or for chosen ones. The same page switches a feature off.
+
+To turn a feature on from your values file instead, set `app.featureFlagForceEnable` to a comma-separated string of keys, not a YAML list (a list breaks the install): `featureFlagForceEnable: "release_online_evaluations_editor,release_dashboards"`. The chart sets it on the app and the workers. On other setups set `FEATURE_FLAG_FORCE_ENABLE` to the same comma-separated value on both the app and the workers.
+
+Instant Evals needs no release flag of its own. A license that names Instant Evals releases them, unless an organization admin switched them off in **Settings, Connect**. Without a license, a project is released when the Instant Evals column in **Settings, Default models** holds a decision model whose provider is enabled and has a key; this path needs `release_instant_evals_own_decision_model`, which is on by default. Dashboard widgets need both `release_dashboards` and `release_lwql_workbench`. The Query API (`POST /api/v1/query`) works without either.
 
 ### License
 
@@ -90573,6 +90739,12 @@ Or set `langevals.security.blockLocalHTTPCalls: false`. `helm upgrade` prints a 
 
 Whatever the setting, evaluators, workflow HTTP calls and gateway model calls now refuse link-local addresses (`169.254.0.0/16`, `fe80::/10`) and `0.0.0.0` or `::`, and reach loopback only through `127.0.0.1`, `localhost`, a `.localhost` name or a host in the allowlist. A public name that points at `127.0.0.1` is refused.
 
+### Online evaluations with unmapped inputs
+
+An online evaluation that runs a workflow or code evaluator must map at least one of the evaluator's inputs to a trace field. An evaluation whose query supplies the inputs needs no mapping. Older versions ran it without a mapping, on empty values, and stored a score without meaning.
+
+After the upgrade such an evaluation stores the error "This evaluator's inputs are not mapped" on each trace. When most runs of an hour fail, and there are enough of them, the evaluation pauses itself. Open it, map each input and save: an evaluation that paused itself starts again when you save it, and one you turned off yourself stays off until you turn it on.
+
 ### Internal authentication for the NLP service
 
 The app can now authenticate itself to the NLP service with a shared credential, `LANGWATCH_NLP_INTERNAL_SECRET`. The app sends it on every NLP request, and the NLP service refuses requests that do not carry it. With the variable unset on the NLP service, it accepts unauthenticated requests as before.
@@ -90667,6 +90839,58 @@ Check your existing PVC name:
 ```bash
 kubectl -n langwatch get pvc
 ```
+
+## Find and remove keys in old error texts
+
+LangWatch removes keys and passwords from an error text before it stores it. An upgrade also cleans the error texts stored earlier, but it can't rewrite every row. Three commands count what is left in one project, and clean it:
+
+| Command | Error texts it covers |
+| --- | --- |
+| `evaluation-redact-stored-errors` | Evaluation runs |
+| `experiment-redact-stored-errors` | Experiment results |
+| `scenario-redact-stored-errors` | Scenario runs |
+
+Run them in a workers pod, or in any container of the LangWatch image with the app's environment. Without an option, a command only counts:
+
+```bash
+cd /app/apps/tasks
+pnpm task evaluation-redact-stored-errors <projectId>
+```
+
+It prints one JSON line for the project, with counts and never an error text. The counts are under `before`:
+
+| Count | Meaning |
+| --- | --- |
+| `keyLikeRows` | Rows whose error text still holds something that looks like a key |
+| `rewritable` | Rows `--apply` can clean |
+| `pastRetention` | Rows past their storage time. ClickHouse deletes them when it next merges their week, so a cleaned copy could be deleted first |
+| `weekEdge` | Rows at the very end of a week. A cleaned copy would land in the next week and leave the old row in place |
+| `tiedVersion` | Rows with another version in a second week that the cleaned copy would tie with |
+| `deletable` | Rows `--delete-expired` can delete |
+
+`keptByWeek` lists the rows `--apply` can't clean by week, as year and week number. Its `reason` is `past_retention`, `week_edge` or `tied_version`, for the counts `pastRetention`, `weekEdge` and `tiedVersion`.
+
+To clean the rows that can be rewritten, add `--apply`. You can name several projects:
+
+```bash
+pnpm task evaluation-redact-stored-errors --apply <projectId>
+```
+
+To delete rows that are past their storage time, use `--delete-expired`. It takes one project at a time and can't be combined with `--apply`:
+
+```bash
+pnpm task evaluation-redact-stored-errors --delete-expired <projectId>
+```
+
+<Warning>
+Deleted rows can't be restored. Run the command without an option first and check `deletable`.
+</Warning>
+
+It deletes only rows that hold a key and are past their storage time. A row counted under `weekEdge` or `tiedVersion` is deleted only when a newer version of it without a key is stored. The JSON line then has the counts from before and after, and `rowsDeleted`.
+
+A row can have older versions in the same week. They are deleted with it, once they are all past their storage time. An older version in another week stays, so an older result can show again until ClickHouse deletes that one too.
+
+If a delete fails, the line has a `failure` code, `rowsDeleted` counts the rows of the deletes that finished, and `after` counts what is left. Run the same command again to continue. While ClickHouse still works on a delete, the command waits for it.
 
 ## Known Issues
 
@@ -91694,6 +91918,26 @@ langwatch evaluator list --format json
 
 Read recent traces only when they are needed to determine the query, level, sampling, or realistic evaluator inputs. Do not send production data to a different project.
 
+## Fill In the Open Editor
+
+When the turn context says the online evaluation editor is open and accepts live actions, fill in that form instead of creating an evaluation from the CLI. The user watches it happen, checks it and saves it.
+
+```bash
+langwatch ui call monitor.getState --payload '{}'
+langwatch ui call monitor.update --payload-file update.json
+langwatch ui call monitor.preview --payload '{}'
+langwatch ui call monitor.test --payload '{}'
+```
+
+1. Read the state first. It holds the fields as the user left them and the `revision` to send back.
+2. Send the name, the query and the judge in one update, with `revision`. Change only what the user asked for. Run `langwatch ui actions` for the exact fields.
+3. Read `matchedPerDay` and `issues` in the answer. Nothing matched means the condition is wrong or there is no such traffic: say which.
+4. Preview the matching traces and check that they are the ones the user meant.
+5. Offer a test. The user is asked first, with the price. Then read each verdict with `monitor.getState` and say where the judge was wrong.
+6. Tell the user the form is ready, and which button saves it: "Turn on" for a new online evaluation, "Save changes" for an existing one. You cannot press it.
+
+Outside Langy, or with no editor open, create the evaluation as below.
+
 ## Create an Online Evaluation
 
 Discover the installed CLI contract first:
@@ -91736,15 +91980,21 @@ An online evaluation has three parts: a level, a query that chooses what to judg
 
    To read what it matches, run the same query with a `LIMIT` through `langwatch query run`. To judge only some matches, pass `--only-when '[{"field":"metadata.labels","rule":"contains","value":"vip"}]'` to the check and to the create. A batch does not read it: put the condition in the query.
 
-4. **Create.** Start with a conservative `--sample` or a `--daily-cap` for expensive evaluators on high-volume traffic. Leave the execution mode at `ON_MESSAGE`. Add `--disabled` when the user wants to look at it first, then `langwatch monitor update <monitorId> --enabled true`.
+4. **Say what it costs.** Run the same check with the `--sample` you will create with. Tell the user the `costPerDayUsd` it answers before you create, enable, or raise the cost of an online evaluation that is on. When `calls.isAtLeast` is true, say it costs at least that. When it is null or there is no estimate, say in the chat that the cost is not known, and never guess one. The price is for the newest version of the evaluator, so for an online evaluation that runs a deploy label (`evaluatorLabel`), or that names its own model in `parameters`, say that the cost is not known. Another level, query, evaluator or sample is another cost: check again.
 
    ```bash
-   langwatch monitor create "Request solved" --level conversation --query-file query.sql --evaluator-id <id> --format json
+   langwatch monitor check-query --level conversation --query-file query.sql --evaluator-id <id> --sample 0.5 --format json
+   ```
+
+5. **Create.** Start with a conservative `--sample` or a `--daily-cap` for expensive evaluators on high-volume traffic. Leave the execution mode at `ON_MESSAGE`. Add `--disabled` when the user wants to look at it first, then `langwatch monitor update <monitorId> --enabled true`.
+
+   ```bash
+   langwatch monitor create "Request solved" --level conversation --query-file query.sql --evaluator-id <id> --sample 0.5 --format json
    ```
 
    Tell the user what `scope` in the answer says it judges.
 
-5. **Follow up.** When the user wants to be told about failures, add an automation on the results. `EvaluatorId` is the monitor's id:
+6. **Follow up.** When the user wants to be told about failures, add an automation on the results. `EvaluatorId` is the monitor's id:
 
    ```bash
    langwatch trigger create "Request not solved" --monitor-id <monitorId> \
@@ -95550,6 +95800,26 @@ langwatch evaluator list --format json
 
 Read recent traces only when they are needed to determine the query, level, sampling, or realistic evaluator inputs. Do not send production data to a different project.
 
+## Fill In the Open Editor
+
+When the turn context says the online evaluation editor is open and accepts live actions, fill in that form instead of creating an evaluation from the CLI. The user watches it happen, checks it and saves it.
+
+```bash
+langwatch ui call monitor.getState --payload '{}'
+langwatch ui call monitor.update --payload-file update.json
+langwatch ui call monitor.preview --payload '{}'
+langwatch ui call monitor.test --payload '{}'
+```
+
+1. Read the state first. It holds the fields as the user left them and the `revision` to send back.
+2. Send the name, the query and the judge in one update, with `revision`. Change only what the user asked for. Run `langwatch ui actions` for the exact fields.
+3. Read `matchedPerDay` and `issues` in the answer. Nothing matched means the condition is wrong or there is no such traffic: say which.
+4. Preview the matching traces and check that they are the ones the user meant.
+5. Offer a test. The user is asked first, with the price. Then read each verdict with `monitor.getState` and say where the judge was wrong.
+6. Tell the user the form is ready, and which button saves it: "Turn on" for a new online evaluation, "Save changes" for an existing one. You cannot press it.
+
+Outside Langy, or with no editor open, create the evaluation as below.
+
 ## Create an Online Evaluation
 
 Discover the installed CLI contract first:
@@ -95592,15 +95862,21 @@ An online evaluation has three parts: a level, a query that chooses what to judg
 
    To read what it matches, run the same query with a `LIMIT` through `langwatch query run`. To judge only some matches, pass `--only-when '[{"field":"metadata.labels","rule":"contains","value":"vip"}]'` to the check and to the create. A batch does not read it: put the condition in the query.
 
-4. **Create.** Start with a conservative `--sample` or a `--daily-cap` for expensive evaluators on high-volume traffic. Leave the execution mode at `ON_MESSAGE`. Add `--disabled` when the user wants to look at it first, then `langwatch monitor update <monitorId> --enabled true`.
+4. **Say what it costs.** Run the same check with the `--sample` you will create with. Tell the user the `costPerDayUsd` it answers before you create, enable, or raise the cost of an online evaluation that is on. When `calls.isAtLeast` is true, say it costs at least that. When it is null or there is no estimate, say in the chat that the cost is not known, and never guess one. The price is for the newest version of the evaluator, so for an online evaluation that runs a deploy label (`evaluatorLabel`), or that names its own model in `parameters`, say that the cost is not known. Another level, query, evaluator or sample is another cost: check again.
 
    ```bash
-   langwatch monitor create "Request solved" --level conversation --query-file query.sql --evaluator-id <id> --format json
+   langwatch monitor check-query --level conversation --query-file query.sql --evaluator-id <id> --sample 0.5 --format json
+   ```
+
+5. **Create.** Start with a conservative `--sample` or a `--daily-cap` for expensive evaluators on high-volume traffic. Leave the execution mode at `ON_MESSAGE`. Add `--disabled` when the user wants to look at it first, then `langwatch monitor update <monitorId> --enabled true`.
+
+   ```bash
+   langwatch monitor create "Request solved" --level conversation --query-file query.sql --evaluator-id <id> --sample 0.5 --format json
    ```
 
    Tell the user what `scope` in the answer says it judges.
 
-5. **Follow up.** When the user wants to be told about failures, add an automation on the results. `EvaluatorId` is the monitor's id:
+6. **Follow up.** When the user wants to be told about failures, add an automation on the results. `EvaluatorId` is the monitor's id:
 
    ```bash
    langwatch trigger create "Request not solved" --monitor-id <monitorId> \

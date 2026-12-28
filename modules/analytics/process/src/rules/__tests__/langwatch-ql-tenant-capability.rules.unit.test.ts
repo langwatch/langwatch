@@ -46,7 +46,7 @@ const pushed = () =>
 
 describe("given a run on a pushed placement", () => {
   describe("when withTenantCapability builds it", () => {
-    /** @scenario "The key-map check is added in one place, and only for a pushed placement" */
+    /** @scenario "The key-map check is added in one place, and only where the server holds key rows" */
     it("wraps the statement in the cross join over the server's own key map", () => {
       const { sql } = pushed();
 
@@ -65,7 +65,22 @@ describe("given a run on a pushed placement", () => {
       );
     });
 
-    /** @scenario "The key-map check is added in one place, and only for a pushed placement" */
+    /** @scenario "The key-map check is added in one place, and only where the server holds key rows" */
+    it("reads a local copy with FINAL, so a replaced key row does not count", () => {
+      const { sql } = withTenantCapability({
+        sql: STATEMENT,
+        setting: SETTING,
+        capability: CAPABILITY,
+        projectIds: PROJECT_IDS,
+        keyMapGuard: { database: "acme_db", projectIds: PROJECT_IDS, isLocalCopy: true },
+      });
+
+      expect(sql).toBe(
+        pushed().sql.replace("acme_db.lwql_project_keys", "acme_db.lwql_project_keys_local FINAL"),
+      );
+    });
+
+    /** @scenario "The key-map check is added in one place, and only where the server holds key rows" */
     it("binds the project ids as an array and the count of the capability's distinct hashes", () => {
       const { parameters } = withTenantCapability({
         sql: STATEMENT,
@@ -81,7 +96,7 @@ describe("given a run on a pushed placement", () => {
       });
     });
 
-    /** @scenario "The key-map check is added in one place, and only for a pushed placement" */
+    /** @scenario "The key-map check is added in one place, and only where the server holds key rows" */
     it("never inlines a project id or a hash into the check, and keeps one SETTINGS clause", () => {
       const { sql } = pushed();
       const check = sql.slice(sql.indexOf("CROSS JOIN"), sql.indexOf("\nSETTINGS"));
@@ -90,7 +105,7 @@ describe("given a run on a pushed placement", () => {
       expect(sql.match(/\bSETTINGS\b/g)).toHaveLength(1);
     });
 
-    /** @scenario "The key-map check is added in one place, and only for a pushed placement" */
+    /** @scenario "The key-map check is added in one place, and only where the server holds key rows" */
     it("is the cross-join shape, never a WHERE or WITH guard the row policy can starve", () => {
       const { sql } = pushed();
 
@@ -145,7 +160,7 @@ describe("given a run on a pushed placement", () => {
 
 describe("given a run on a shared or a postgres-mode placement", () => {
   describe("when withTenantCapability builds it with no key-map guard", () => {
-    /** @scenario "The key-map check is added in one place, and only for a pushed placement" */
+    /** @scenario "The key-map check is added in one place, and only where the server holds key rows" */
     /** @scenario "Shared and postgres-mode runs are unchanged" */
     it("sends the statement with only its SETTINGS clause, as before, and binds nothing", () => {
       expect(
@@ -166,7 +181,7 @@ describe("given a run on a shared or a postgres-mode placement", () => {
 });
 
 describe("given the module's production source", () => {
-  /** @scenario "The key-map check is added in one place, and only for a pushed placement" */
+  /** @scenario "The key-map check is added in one place, and only where the server holds key rows" */
   it("builds the key-map check's message and calls throwIf in one file only", () => {
     const builders = productionSources(SOURCE_ROOT).filter((path) => {
       const text = readFileSync(path, "utf8");

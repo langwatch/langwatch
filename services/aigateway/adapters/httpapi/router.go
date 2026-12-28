@@ -264,6 +264,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 		// through the path-model passthrough below. chi matches the static
 		// route before the wildcard.
 		v1beta.Post("/decisions", geminiDecisionsHandler(deps))
+		if deps.VoiceRelay != nil {
+			v1beta.Get(geminiInteractionsPath, geminiInteractionsHandler(deps))
+		}
 		v1beta.HandleFunc("/*", geminiPassthroughHandler(deps))
 	})
 
@@ -2116,6 +2119,9 @@ func setMetaHeaders(w http.ResponseWriter, meta app.DispatchMeta) {
 	}
 	if meta.RealtimeSessionID != "" {
 		h.Set("X-LangWatch-Session-Id", meta.RealtimeSessionID)
+	}
+	if meta.UnreportedSessions > 0 {
+		h.Set("X-LangWatch-Usage-Warning", fmt.Sprintf("realtime_unreported_sessions:%d", meta.UnreportedSessions))
 	}
 }
 

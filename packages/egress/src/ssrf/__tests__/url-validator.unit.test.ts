@@ -202,7 +202,7 @@ describe("the SSRF address policy", () => {
       ["s3.amazonaws.com", "cloud_internal_domain"],
       ["ip-10-0-0-1.eu-central-1.compute.internal", "cloud_internal_domain"],
       ["receiver.local", "on_premise_domain"],
-      ["service.internal", "cloud_internal_domain"],
+      ["service.internal", "on_premise_domain"],
     ])("still refuses the cloud-internal domain %s", async (host, reason) => {
       await expect(permissive(`https://${host}/hook`)).rejects.toMatchObject({ reason });
     });

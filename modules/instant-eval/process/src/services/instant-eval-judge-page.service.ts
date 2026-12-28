@@ -440,6 +440,7 @@ export class InstantEvalJudgePageService {
         usage,
         source: { kind: "run", id: input.runId },
         onLateSpend: (spent) => void this.spend.recordBeside({ ...spentBy, spent }),
+        isReasked: true,
         ...routing,
       });
 

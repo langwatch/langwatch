@@ -151,3 +151,56 @@ Feature: Reviewing an online evaluation's results on its page
     Given a person who may not edit online evaluations
     When they open Review
     Then there is no button to start or finish a batch, or to remove an example
+
+  @integration
+  Scenario: The automatic checks show what the last day found
+    Given an online evaluation whose thumbs down were checked
+    When a person opens Review
+    Then it reads "31 of 34 thumbs down also failed here", with the day of the last check
+
+  @integration
+  Scenario: Automatic checks that found nothing say so
+    Given an online evaluation not checked yet, one checked with no thumbs down to compare, and one that is off
+    When a person opens each
+    Then the first says the first check runs within a day
+    And the second says no thumbs down was on a result that passed or failed
+    And the third shows no checks
+
+  @integration
+  Scenario: Judging again is switched on with its cost in view
+    Given a judge a stronger model can check
+    When a person opens Review
+    Then it names the model, about what it costs a day, and that it counts toward the daily cap
+    And switching it on asks for that evaluation alone
+
+  @integration
+  Scenario: Judging again that is still on can be stopped on an evaluation that is off
+    Given an evaluation that was switched off while judging again was on
+    When a person opens Review
+    Then it says nothing is judged again now, and offers to stop it
+    And once stopped it no longer shows
+
+  @integration
+  Scenario: Checks that cannot be read again stay, with a retry
+    Given the checks on screen and a later read of them that failed
+    Then the checks stay, with the error and a retry beside them
+
+  @integration
+  Scenario: Judging again shows how often the stronger model agreed
+    Given a judge whose results were judged again over the last days
+    When a person opens Review
+    Then it reads "Same answer on 118 of 130"
+    And a check that stopped at the daily cap or a budget says so
+
+  @integration
+  Scenario: Judging again without a stronger model asks for one
+    Given a project whose default models are no stronger than the judge's
+    When a person opens Review
+    Then it says to set a stronger default Judge model, and offers no switch
+
+  @integration
+  Scenario: Someone who may only view reads the checks without switching them
+    Given a person who may not edit online evaluations
+    When they open Review
+    Then the checks show with no button to switch judging again on or off
+    And someone who may not see costs is told who can switch it on

@@ -7,6 +7,7 @@ import { moduleApi } from "@langwatch/module";
 import type { Trace } from "@langwatch/trace-contract";
 
 import type { CodeEvaluatorExecutionInput } from "./code-evaluator.ts";
+import type { EvaluatorPaidSettings } from "./evaluator-engine-alias.ts";
 import type {
   EvaluatorEngineMoveInput,
   EvaluatorEngineMoveReport,
@@ -94,6 +95,21 @@ export type EvaluatorUpdateInput = {
   examples?: JudgeExamplesChange;
 };
 
+/** What a change of an evaluator does to the online evaluations that are on, before it runs. */
+export type EvaluatorSpendingPreview = Readonly<{
+  name: string;
+  /** What each run pays for, before and after. */
+  settings: Readonly<{ from: EvaluatorPaidSettings; to: EvaluatorPaidSettings }>;
+  /** What the judge would be asked on top of what it answers now: question ids, and a reason. */
+  added: Readonly<{ questions: readonly string[]; reason: boolean }>;
+  /** Whether a workflow evaluator would run another version of its workflow. */
+  isAnotherWorkflowVersion: boolean;
+  /** The online evaluations that are on and would run the change; none asks nothing. */
+  running: readonly Readonly<{ id: string; name: string }>[];
+  /** The evaluator as the change leaves it: a click is kept under it, and no card shows it. */
+  runsOn: unknown;
+}>;
+
 /** What an exact check needs beyond its data, to be answered here or in the sandbox (ADR-287). */
 export type ExactCheckRun = Readonly<{
   projectId: string;
@@ -160,6 +176,13 @@ export type EvaluatorPromptConditions = Readonly<{
   latest: EvaluatorPromptTagCounts;
   /** Older versions that hold each form. */
   olderVersions: EvaluatorPromptTagCounts;
+}>;
+
+/** A workflow version about to be published, asked about before it is. */
+export type EvaluatorWorkflowPublish = Readonly<{
+  projectId: string;
+  workflowId: string;
+  workflowVersionId: string;
 }>;
 
 export interface EvaluatorApi {
@@ -259,6 +282,10 @@ export interface EvaluatorApi {
   createWithDefaults(input: EvaluatorCreateInput): Promise<Evaluator>;
   /** Updates an evaluator, refusing a code evaluator that carries no program. */
   update(input: EvaluatorUpdateInput): Promise<Evaluator>;
+  /** Refuses what `update` would refuse, but for the PII price, and writes nothing. */
+  checkUpdate(input: EvaluatorUpdateInput): Promise<void>;
+  /** What {@link update} would let the online evaluations that are on cost, refused as it is. */
+  previewUpdate(input: EvaluatorUpdateInput): Promise<EvaluatorSpendingPreview>;
   /**
    * Pins a workflow evaluator to the version its workflow publishes now (`workflowVersionId`
    * names it), as a new evaluator version; a later publish leaves it there (ADR-269). Refused
@@ -271,6 +298,19 @@ export interface EvaluatorApi {
   followLatestWorkflowVersion(
     input: EvaluatorScope & { caller?: EvaluatorCaller },
   ): Promise<Evaluator>;
+  /**
+   * Asked by workflow before it publishes a version, which every evaluator with no pin then runs.
+   * @throws EvaluatorGuardrailsStoppedError when a gateway guardrail on one could not run it.
+   */
+  assertWorkflowPublishable(input: EvaluatorWorkflowPublish): Promise<void>;
+  /**
+   * Asked by workflow before it withdraws its published version: then no run of it is answered, so
+   * an evaluator on it stops too, pinned or not.
+   * @throws EvaluatorGuardrailsStoppedError when a gateway guardrail checks calls with one.
+   */
+  assertWorkflowUnpublishable(
+    input: Omit<EvaluatorWorkflowPublish, "workflowVersionId">,
+  ): Promise<void>;
   /**
    * The workflow version a run of `workflowId` as an evaluator uses: the one `evaluatorId` (else
    * the evaluator found by its workflow) recorded at `version` (the latest when absent), read only
@@ -316,10 +356,14 @@ export interface EvaluatorApi {
   restoreVersion(
     input: RestoreEvaluatorVersionInput & { caller?: EvaluatorCaller },
   ): Promise<EvaluatorVersionRestore>;
+  /** What {@link restoreVersion} would let the online evaluations that are on cost. */
+  previewRestore(input: RestoreEvaluatorVersionInput): Promise<EvaluatorSpendingPreview>;
   /** Points a deploy label at one of the evaluator's versions. */
   assignLabel(
     input: AssignEvaluatorLabelInput & { caller?: EvaluatorCaller },
   ): Promise<EvaluatorLabel>;
+  /** What {@link assignLabel} would move the online evaluations that run this label to. */
+  previewLabel(input: AssignEvaluatorLabelInput): Promise<EvaluatorSpendingPreview>;
   removeLabel(input: RemoveEvaluatorLabelInput): Promise<void>;
   /**
    * The evaluator at a label, or the latest when no label is given or it points nowhere (a

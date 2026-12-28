@@ -10,12 +10,14 @@ import { privateRouteNameOf } from "@langwatch/process-stores";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { LwqlManagedPostgresLoginError } from "../../features/provisioning/services/langwatch-ql-managed-postgres-login.service.ts";
 import {
   LangWatchQLSelfProvisioningService,
   LwqlPrivateCollectionAbsentError,
 } from "../../features/provisioning/services/langwatch-ql-self-provisioning.service.ts";
 import type { LangWatchQLProvisioningRepository } from "../../repositories/langwatch-ql-provisioning.repository.ts";
 import { parsePrivateKeyMapModes } from "../../rules/lwql-private-key-map-mode.rules.ts";
+import { parsePrivatePostgresLogins } from "../../rules/lwql-private-postgres-url.rules.ts";
 import {
   parsePrivateReaderPasswords,
   privateReaderOf,
@@ -125,6 +127,7 @@ function run({
   keyPepper = PEPPER,
   readerPasswords,
   keyMapVariables = {},
+  postgresVariables = {},
   converge = async () => undefined,
   shared = SHARED_PLAN,
 }: {
@@ -134,6 +137,8 @@ function run({
   readerPasswords?: Record<string, string>;
   /** The `LWQL_PRIVATE_KEY_MAP__` variables; none by default, so every organisation is postgres. */
   keyMapVariables?: Record<string, string>;
+  /** The `LWQL_PRIVATE_POSTGRES_URL__` variables. */
+  postgresVariables?: Record<string, string>;
   converge?: (plan: LwqlConvergencePlan) => Promise<void>;
   shared?: LwqlConvergencePlan;
 }) {
@@ -154,6 +159,10 @@ function run({
       keyPepper: keyPepper ?? undefined,
       readerPasswords: readerPasswordsOf(readerPasswords ?? ownPasswords),
       keyMapModes: parsePrivateKeyMapModes({ source: keyMapVariables, nameOf: privateRouteNameOf }),
+      postgresLogins: parsePrivatePostgresLogins({
+        source: postgresVariables,
+        nameOf: privateRouteNameOf,
+      }),
       shared,
       converge: converged,
     }),
@@ -711,6 +720,34 @@ describe("given a managed private server whose database has another reader", () 
   });
 });
 
+describe("given a managed private server and a PostgreSQL login that lacks its server's role", () => {
+  /** @scenario "A PostgreSQL login without the role of its server is refused" */
+  it("warns naming the organisation, the login's variable and the role to grant", async () => {
+    const { done } = run({
+      endpoints: [{ organizationId: "org-acme", url: ADMIN_URL, serverKind: "managed" }],
+      converge: async ({ postgresRole: role = "" }) => {
+        throw new LwqlManagedPostgresLoginError({
+          gap: "roleless",
+          target: { collection: "lwql_postgres_acme_db", role },
+          cause: new Error("no direct member"),
+        });
+      },
+    });
+    await done;
+
+    const warnings = logCalls.filter((call) => call.level === "warn");
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]?.fields).toMatchObject({
+      organizationId: "org-acme",
+      variable: "LWQL_PRIVATE_POSTGRES_URL__<label>__org-acme",
+      collection: "lwql_postgres_acme_db",
+      role: `lwql_org_${createHash("md5").update("org-acme").digest("hex")}`,
+    });
+    expect(String(warnings[0]?.message)).toContain("no direct member of the named role");
+    expect(policyChecks).toEqual([]);
+  });
+});
+
 describe("given a rendered access model and a private ClickHouse holding a SQL-created reader", () => {
   /** @scenario "In rendered mode a private ClickHouse holding a SQL-created reader is not converged" */
   it.each(["local_directory", "replicated", "custom_sql_store"])(
@@ -984,6 +1021,40 @@ describe("given a private route whose key map variable is not exactly pushed or 
   });
 });
 
+describe("given a local key map on a managed server and on a self-run one", () => {
+  /** @scenario "A local key map is for a managed server only" */
+  it("converges the managed one with its login, and refuses the other by its variable", async () => {
+    const { converged, done } = run({
+      endpoints: [
+        { organizationId: "org-acme", url: ADMIN_URL, serverKind: "managed" },
+        { organizationId: "org-other", url: OTHER_URL },
+      ],
+      keyMapVariables: {
+        "LWQL_PRIVATE_KEY_MAP__a__org-acme": "local",
+        "LWQL_PRIVATE_KEY_MAP__b__org-other": "local",
+      },
+      postgresVariables: {
+        "LWQL_PRIVATE_POSTGRES_URL__a__org-acme": "postgresql://reader:pw@pg.invalid:5432/app",
+      },
+    });
+    await done;
+
+    const plans = converged.mock.calls.map(([plan]) => plan);
+    expect(plans.map(({ keyMapMode }) => keyMapMode)).toEqual(["local"]);
+    expect(plans[0]?.names).toMatchObject({
+      keyMapTable: "lwql_project_keys_local",
+      isKeyMapVersioned: true,
+      otherKeyMapTable: "lwql_project_keys",
+    });
+    expect(plans[0]?.postgresLogin?.user).toBe("reader");
+    const refusal = warnings().find((call) => String(call.message).includes("key map is local"));
+    expect(refusal?.fields).toEqual({
+      organizationId: "org-other",
+      variable: "LWQL_PRIVATE_KEY_MAP__<label>__org-other",
+    });
+  });
+});
+
 describe("given two key map variables naming one organisation", () => {
   /** @scenario "Two key map variables naming one organisation refuse it everywhere" */
   it("converges nothing for it, names both variables in one warning, and leaves the others", async () => {
@@ -1062,5 +1133,141 @@ describe("given a managed private server beside a self-run one, and a rendered s
       settings: { LWQL_ACCESS_MODEL_MODE: "rendered" },
       names: { tenantSetting: "custom_lwql_key_hash" },
     });
+  });
+});
+
+const PLACED_LOGIN = "postgresql://placed:placed-secret@pg.invalid:6432/langwatch";
+const LOGIN_VARIABLE = "LWQL_PRIVATE_POSTGRES_URL__label__org-acme";
+
+describe("given a managed private server with a PostgreSQL login of its own", () => {
+  /** @scenario "A managed server's PostgreSQL login is read from its own variable" */
+  it("plans that login for it, and none for the self-run server beside it", async () => {
+    const { converged, done } = run({
+      endpoints: [
+        { organizationId: "org-acme", url: ADMIN_URL, serverKind: "managed" },
+        { organizationId: "org-other", url: OTHER_URL },
+      ],
+      postgresVariables: { [LOGIN_VARIABLE]: PLACED_LOGIN },
+    });
+    await done;
+
+    const [managed, selfRun] = converged.mock.calls.map(([plan]) => plan);
+    expect(managed?.postgresLogin).toEqual({
+      host: "pg.invalid",
+      port: 6432,
+      database: "langwatch",
+      user: "placed",
+      password: "placed-secret",
+    });
+    expect(selfRun?.postgresLogin).toBeUndefined();
+    expect(JSON.stringify(logCalls)).not.toContain("placed-secret");
+  });
+
+  /** @scenario "A PostgreSQL login that cannot be read is refused by the name of its variable" */
+  it("runs nothing on its server when the login cannot be read, and warns with the name alone", async () => {
+    const { converged, done } = run({
+      endpoints: [
+        { organizationId: "org-acme", url: ADMIN_URL, serverKind: "managed" },
+        { organizationId: "org-other", url: OTHER_URL },
+      ],
+      postgresVariables: { [LOGIN_VARIABLE]: `${PLACED_LOGIN}?sslmode=require` },
+    });
+    await done;
+
+    expect(converged.mock.calls.map(([plan]) => plan.names.database)).toEqual(["other_db"]);
+    expect(warnings().map((call) => call.fields)).toEqual([
+      { organizationId: "org-acme", variables: [LOGIN_VARIABLE] },
+    ]);
+    expect(JSON.stringify(logCalls)).not.toMatch(/placed|pg\.invalid|sslmode=require/);
+  });
+});
+
+describe("given a managed server that the upgrade reaches without TLS", () => {
+  const inClear = ADMIN_URL.replace("https:", "http:");
+  const provision = (postgresVariables: Record<string, string>) =>
+    run({
+      endpoints: [{ organizationId: "org-acme", url: inClear, serverKind: "managed" }],
+      postgresVariables,
+    });
+
+  /** @scenario "A PostgreSQL login is never sent to a ClickHouse unencrypted" */
+  it("runs nothing on it when it has a PostgreSQL login, and warns with the name alone", async () => {
+    const { converged, done } = provision({ [LOGIN_VARIABLE]: PLACED_LOGIN });
+    await done;
+
+    expect(converged).not.toHaveBeenCalled();
+    expect(warnings().map((call) => call.fields)).toEqual([
+      { organizationId: "org-acme", variable: LOGIN_VARIABLE },
+    ]);
+    expect(JSON.stringify(logCalls)).not.toMatch(/placed|route-admin/);
+  });
+
+  /** @scenario "A PostgreSQL login is never sent to a ClickHouse unencrypted" */
+  it("plans it as before when no login is set", async () => {
+    const { converged, done } = provision({});
+    await done;
+
+    expect(converged).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("given PostgreSQL logins that no server reads through", () => {
+  /** @scenario "A PostgreSQL login that nothing uses is reported by name" */
+  it("names each variable, and plans every server as if it were not set", async () => {
+    const postgresVariables = Object.fromEntries(
+      ["org-acme", "org-pushed", "org-unrouted", ""].map((id) => [
+        `LWQL_PRIVATE_POSTGRES_URL__label__${id}`,
+        PLACED_LOGIN,
+      ]),
+    );
+    const { converged, done } = run({
+      endpoints: [
+        { organizationId: "org-acme", url: ADMIN_URL },
+        { organizationId: "org-pushed", url: OTHER_URL, serverKind: "managed" },
+      ],
+      keyMapVariables: { "LWQL_PRIVATE_KEY_MAP__label__org-pushed": "pushed" },
+      postgresVariables,
+    });
+    await done;
+
+    expect(converged.mock.calls.map(([plan]) => plan.postgresLogin)).toEqual([
+      undefined,
+      undefined,
+    ]);
+    expect(warnings().map((call) => call.fields)).toEqual([
+      { variable: "LWQL_PRIVATE_POSTGRES_URL__label__" },
+      ...["org-acme", "org-pushed", "org-unrouted"].map((organizationId) => ({
+        organizationId,
+        variables: [`LWQL_PRIVATE_POSTGRES_URL__label__${organizationId}`],
+      })),
+    ]);
+    expect(JSON.stringify(logCalls)).not.toContain("placed-secret");
+  });
+});
+
+describe("given a managed private server with no PostgreSQL login anywhere", () => {
+  /** @scenario "A managed server without a PostgreSQL login is refused before anything is written" */
+  it("writes no statement on it, and warns naming the variable to set", async () => {
+    vi.useFakeTimers();
+    const { repository, statements } = repositoryHolding({ available: [] });
+    try {
+      const { done } = run({
+        endpoints: [{ organizationId: "org-acme", url: ADMIN_URL, serverKind: "managed" }],
+        converge: (plan) => convergeLwqlPrivateRepository({ repository, plan }),
+      });
+      await vi.advanceTimersByTimeAsync(30_000);
+
+      expect(await done).toEqual([]);
+      expect(statements).toEqual([]);
+      expect(warnings().map((call) => call.fields)).toEqual([
+        expect.objectContaining({
+          organizationId: "org-acme",
+          variable: "LWQL_PRIVATE_POSTGRES_URL__<label>__org-acme",
+          collection: "lwql_postgres_acme_db",
+        }),
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

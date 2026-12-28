@@ -76,6 +76,8 @@ Ignore fields you do not recognize. New ones are added over time and none of the
 | `llm_unavailable` | 503 | No LLM can write this JSON schema here just now. The call is not charged. A call whose LLM did not answer in time gets `hosted_service_unavailable` instead, or `model_call_incomplete` when part of its work was already charged. | Retry later, or send a schema one decision can answer. |
 | `invalid_request` | 400 | A [System One](/ai-gateway/api/systemone), [Decisions](/ai-gateway/api/decisions), [PII](/ai-gateway/api/pii), [chat completions](/ai-gateway/api/chat-completions) or [Responses](/ai-gateway/api/responses) body is missing a field or breaks a rule, named in `message`. | Fix the field, and send the request again. |
 | `pii_checks_not_paid` | 402 | [PII](/ai-gateway/api/pii) calls are a paid feature on this plan, and there is no accepted price or no bill to charge, or this month's maximum for PII checks is reached. The message says which. | Ask an organization admin to accept the price in Settings, Data privacy, or contact support@langwatch.ai. At the maximum, calls work again on the 1st (UTC). |
+| `hosted_models_disabled` | 403 | LangWatch switched its Instant, Evals and Judge models off for your organization. The call is not charged. | Use a model of your own, or contact support@langwatch.ai. |
+| `hosted_model_restricted` | 403 | LangWatch keeps your organization on `langwatch/instant-preview`, which cannot answer this call. The call is not charged. | Send yes or no, score or category questions to `langwatch/instant-preview`, use a model of your own, or contact support@langwatch.ai. |
 | `pii_price_not_accepted` | 403 | No organization admin has accepted the PII Redaction 1 price, so [PII](/ai-gateway/api/pii) calls are refused and not charged. | Ask an organization admin to accept the price. |
 | `model_provider_not_bound` | 400 | The request names a provider the key holds no credential for. | Bind that provider to the key, or send the model to a provider the key holds. |
 | `model_not_recognized` | 400 | No provider on the key declares the model, its name matches no vendor prefix, and the key holds more than one provider. | Send the model as `provider/model`. |
@@ -119,8 +121,9 @@ When only the status and the message are available, the gateway writes the same 
 | `Retry-After`, `x-should-retry` | The provider sent them | The provider's own values, forwarded. |
 | `X-LangWatch-Gateway-Request-Id` | A successful response, and any response a keep-alive byte committed | The request id, and the `gateway_request_id` on spend events. |
 | `X-LangWatch-Budget-Warning` | A budget is at or over its warning threshold | `<scope>:<percent>`, or `<scope>/<model provider id>:<percent>` for a provider-filtered budget. Comma separated. |
+| `X-LangWatch-Usage-Warning` | A voice session was created on a key with a blocking budget and 20 or more [voice sessions with no usage report](/ai-gateway/budgets#voice-sessions-with-no-usage-report) | `realtime_unreported_sessions:<count>` |
 
-`X-LangWatch-Budget-Warning` is set on successful responses. A budget in warning never becomes an error envelope.
+Both warning headers are set on successful responses. A budget in warning never becomes an error envelope.
 
 <Note>
   A non-streaming call that runs long writes a keep-alive byte, which commits status `200` before

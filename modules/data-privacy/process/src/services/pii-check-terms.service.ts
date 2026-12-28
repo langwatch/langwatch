@@ -1,11 +1,12 @@
 /**
- * What an organization's PII checks may cost it: its admins' acceptances, what staff set, and
- * whether the month's maximum paused them.
+ * What an organization's PII checks may cost it: the accepted prices, what staff set, and whether
+ * the month's maximum paused them.
  * Spec: modules/data-privacy/specs/pii-checks-monthly-maximum.feature
  */
 import {
   type PiiCheckTerms,
   type PiiCheckTermsWrite,
+  PII_CHECKS_DEFAULT_MAXIMUM_NANO_USD,
   PiiCheckTermsUnreadError,
   PiiChecksPriceAdminOnlyError,
   PiiChecksPriceAlreadyAcceptedError,
@@ -22,6 +23,7 @@ import type { PiiRedactionOutcomeRepository } from "../repositories/pii-redactio
 import {
   checkMarksOf,
   checksAlertOf,
+  isAcceptedByAdmin,
   type StoredCheckTerms,
   storedCheckTermsOf,
 } from "../rules/pii-check-terms.rules.ts";
@@ -52,17 +54,29 @@ const LICENSED: PiiCheckTerms = {
 /** How an organization's checks stand now. */
 export type PiiCheckState = Readonly<{
   terms: StoredCheckTerms["terms"]["kind"];
-  /** An admin accepted the price for checks alone, which also covers a financed organization's. */
+  /** The price for checks alone is accepted, which also covers a financed organization's. */
   checksPriceAccepted: boolean;
   paused: boolean;
 }>;
 
 /** One UTC month's checks: named, as a read can end after the month it was asked for. */
 type CheckUse = Readonly<{ monthStart: number; usedNanoUsd: number; guardrails: boolean }>;
-type ReadTerms = StoredCheckTerms & Readonly<{ checksPriceAccepted: boolean }>;
+type ReadTerms = StoredCheckTerms &
+  Readonly<{
+    checksPriceAccepted: boolean;
+    checksSetByStaff: boolean;
+    /** An admin's own yes, to either price; a charge staff set is not one. */
+    acceptedByAdmin: boolean;
+  }>;
 
 type CheckTermsDependencies = {
-  organizations: Pick<OrganizationApi, "getPiiPriceAcceptances" | "recordPiiChecksPriceAcceptance">;
+  organizations: Pick<
+    OrganizationApi,
+    | "getPiiPriceAcceptances"
+    | "recordPiiChecksPriceAcceptance"
+    | "recordPiiChecksStaffCharge"
+    | "withdrawPiiChecksStaffCharge"
+  >;
   repository: Pick<PiiModelFinancingRepository, "getCheckMarks" | "setCheckMarks">;
   usage: Pick<PiiRedactionOutcomeRepository, "sumCheckCharacters">;
   scopes: Pick<DataPrivacyProjectScopeService, "getScopeFacts">;
@@ -130,11 +144,9 @@ export class PiiCheckTermsService {
     ) {
       throw new PiiChecksPriceAdminOnlyError();
     }
-    const { checksPriceAccepted } = await this.#termsOf({ organizationId });
-    if (checksPriceAccepted) return;
-    const plan = await this.deps.entitlements.getActivePlan({ organizationId });
-    if (plan.free) throw new PiiModelPlanRequiredError({ selfHosted: false });
-    await this.#charge.assertChargeable({ organizationId });
+    const { checksPriceAccepted, checksSetByStaff } = await this.#termsOf({ organizationId });
+    if (checksPriceAccepted && !checksSetByStaff) return;
+    await this.#assertPayable({ organizationId, by: "admin" });
     await this.deps.organizations.recordPiiChecksPriceAcceptance({ organizationId, userId });
     this.forgetStates();
   }
@@ -148,13 +160,82 @@ export class PiiCheckTermsService {
   async set(write: PiiCheckTermsWrite): Promise<PiiCheckTerms> {
     if (this.deps.selfHosted) return LICENSED;
     const { organizationId } = write;
-    if (write.kind === "kept_free") {
-      const { terms } = await this.#termsOf({ organizationId });
-      if (terms.kind === "charged") throw new PiiChecksPriceAlreadyAcceptedError();
+    const { terms, acceptedByAdmin } = await this.#termsOf({ organizationId });
+    if (write.kind === "kept_free" && acceptedByAdmin) {
+      throw new PiiChecksPriceAlreadyAcceptedError();
     }
-    await this.deps.repository.setCheckMarks({ organizationId, marks: checkMarksOf(write) });
-    this.forgetStates();
+    const starts = write.kind === "charged" && terms.kind !== "charged";
+    if (starts) await this.#assertPayable({ organizationId, by: "staff" });
+    try {
+      if (starts) return await this.#startCharge(write);
+      await this.#save(write);
+    } finally {
+      this.forgetStates();
+    }
     return this.#describe({ organizationId });
+  }
+
+  /**
+   * The charge and the marks are two modules' rows. Both marks stand while the charge changes, and
+   * it decides which one counts, so stopped at any write nobody is charged up to an amount staff
+   * did not set. The same call again completes it.
+   */
+  async #save(write: PiiCheckTermsWrite): Promise<void> {
+    const { organizationId, kind } = write;
+    const { organizations, repository } = this.deps;
+    const marks = checkMarksOf(write);
+    if (kind === "kept_free") {
+      const { maximumNanoUsd } = await repository.getCheckMarks({ organizationId });
+      await repository.setCheckMarks({ organizationId, marks: { ...marks, maximumNanoUsd } });
+    }
+    if (kind === "kept_free" || kind === "none") {
+      await organizations.withdrawPiiChecksStaffCharge({ organizationId });
+    }
+    await repository.setCheckMarks({ organizationId, marks });
+  }
+
+  /**
+   * The amount first, then the charge, which switches to it. Once the charge is recorded this no
+   * longer throws: an error would read as if nobody were charged.
+   */
+  async #startCharge(write: PiiCheckTermsWrite): Promise<PiiCheckTerms> {
+    const { organizationId } = write;
+    const { organizations, repository } = this.deps;
+    const marks = checkMarksOf(write);
+    const { freeMonthlyNanoUsd } = await repository.getCheckMarks({ organizationId });
+    await repository.setCheckMarks({ organizationId, marks: { ...marks, freeMonthlyNanoUsd } });
+    await organizations.recordPiiChecksStaffCharge({ organizationId });
+    const since = this.deps.now();
+    if (freeMonthlyNanoUsd !== null) {
+      // The free amount no longer counts beside a charge, and the next change replaces it.
+      await repository.setCheckMarks({ organizationId, marks }).catch((error: unknown) => {
+        const reason = failureName(error);
+        logger.warn({ organizationId, reason }, "a charged organization keeps its free amount");
+      });
+    }
+    return this.#describe({ organizationId }).catch((error: unknown) => {
+      const reason = failureName(error);
+      logger.warn({ organizationId, reason }, "charged, but its terms could not be read back");
+      return {
+        terms: { kind: "charged", by: "staff", since },
+        monthlyMaximumNanoUsd: marks.maximumNanoUsd ?? PII_CHECKS_DEFAULT_MAXIMUM_NANO_USD,
+        usedNanoUsd: null,
+        pausedUntil: null,
+      };
+    });
+  }
+
+  /** A price nobody could bill is refused before anything is saved. */
+  async #assertPayable({
+    organizationId,
+    by,
+  }: {
+    organizationId: string;
+    by: "admin" | "staff";
+  }): Promise<void> {
+    const plan = await this.deps.entitlements.getActivePlan({ organizationId });
+    if (plan.free) throw new PiiModelPlanRequiredError({ selfHosted: false });
+    await this.#charge.assertChargeable({ organizationId, by });
   }
 
   async #describe({ organizationId }: { organizationId: string }): Promise<PiiCheckTerms> {
@@ -198,6 +279,8 @@ export class PiiCheckTermsService {
     return {
       ...storedCheckTermsOf({ acceptances, marks }),
       checksPriceAccepted: acceptances.checksAcceptedAt !== null,
+      checksSetByStaff: acceptances.checksSetByStaff,
+      acceptedByAdmin: isAcceptedByAdmin(acceptances),
     };
   }
 

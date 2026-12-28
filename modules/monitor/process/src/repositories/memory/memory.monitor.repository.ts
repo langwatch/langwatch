@@ -24,6 +24,7 @@ import {
   type MonitorEndRule,
   type MonitorMatchPlan,
   type MonitorBatchSchedule,
+  type MonitorPlace,
   type MonitorSummary,
   type MonitorToggleInput,
   type MonitorUpdateInput,
@@ -226,6 +227,15 @@ export class MemoryMonitorRepository implements MonitorRepository {
         ];
       })
       .slice(0, input.limit);
+  }
+
+  async findOnMessagePlaces(input: { afterId?: string; limit: number }): Promise<MonitorPlace[]> {
+    return this.#rows
+      .filter((row) => row.enabled && row.executionMode === "ON_MESSAGE" && row.level !== "batch")
+      .filter((row) => input.afterId === undefined || row.id > input.afterId)
+      .toSorted((left, right) => (left.id < right.id ? -1 : 1))
+      .slice(0, input.limit)
+      .map(({ id, projectId }) => ({ id, projectId }));
   }
 
   async findEnabledOnMessage(projectId: string): Promise<MonitorSummary[]> {

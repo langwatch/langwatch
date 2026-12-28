@@ -345,6 +345,104 @@ Feature: A gateway guardrail runs an evaluator at a label
       When the gateway checks a chunk
       Then the check allows and names the guardrail
 
+  Rule: Evaluator asks which guardrails a save would stop (modules/evaluator/specs/evaluator-guardrail-check.feature)
+
+    @unit
+    Scenario Outline: A guardrail that could no longer run the saved evaluator is named
+      Given a guardrail before the model call on the latest version of a text check, reading the input
+      When evaluator asks about the evaluator as "<after>"
+      Then the answer is <named>
+
+      Examples:
+        | after                                | named         |
+        | code that requires input and output  | the guardrail |
+        | code that requires the output alone  | the guardrail |
+        | an exact match                       | the guardrail |
+        | code that requires the input alone   | empty         |
+
+    @unit
+    Scenario Outline: A guardrail on a decision model is named when the judge no longer runs on it
+      Given a guardrail before the model call on the latest version of a decision model
+      When evaluator asks about the evaluator as "<after>"
+      Then the answer is <named>
+
+      Examples:
+        | after                                        | named         |
+        | an LLM judge                                 | the guardrail |
+        | the same model with another name to read     | the guardrail |
+        | the same model with other words and no names | empty         |
+
+    @unit
+    Scenario Outline: A guardrail made on a monitor is named when the monitor cannot give what is read
+      Given a guardrail made on a monitor that runs the latest version of a text check
+      And the monitor maps "question" from the input
+      When evaluator asks about the evaluator as "<after>"
+      Then the answer is <named>
+
+      Examples:
+        | after                                       | named         |
+        | an exact match                              | the guardrail |
+        | a query                                     | the guardrail |
+        | a decision model with another name to read  | the guardrail |
+        | code that requires a name it does not map   | the guardrail |
+        | code that requires the output and question  | empty         |
+        | an LLM judge                                | empty         |
+
+    @unit
+    Scenario: A guardrail made on a monitor follows the label of that monitor
+      Given a guardrail made on a monitor whose label points at an older version
+      When evaluator asks about the evaluator as an exact match
+      Then the answer is empty, as the monitor keeps running the version at its label
+      And once the label points nowhere the guardrail is named
+      But a guardrail whose monitor is switched off is not named
+
+    @unit
+    Scenario: A guardrail the save does not touch is not named
+      Given guardrails on a label the evaluator has, on another evaluator, and one that already
+        could not run the latest version
+      When evaluator asks about the evaluator as code that requires input and output
+      Then the answer is empty
+      And a guardrail on a label the evaluator does not have is named, as it runs the latest version
+
+    @unit
+    Scenario: Only the guardrails on a label that moves are named
+      Given guardrails on "production" and on the latest version of a text check, both reading the
+        input
+      When evaluator asks about "production" at code that requires input and output
+      Then the guardrail on "production" is named and the other is not
+      And the answer is empty for code that requires the input alone
+
+    @unit
+    Scenario: Every guardrail that checks calls is named when nothing can run its evaluator
+      Given one guardrail that runs the evaluator
+      When evaluator asks which guardrails stop once no run of the evaluator can answer
+      Then the guardrail is named, and it is not when it cannot run the evaluator today
+
+    @unit
+    Scenario: A label is moved off a version whose workflow is archived
+      Given a guardrail on "production", which holds a version on an archived workflow
+      When evaluator asks about "production" at another version, as a move or a removal gives it
+      Then the answer is empty, as the guardrail runs nothing at that version today
+
+    @unit
+    Scenario: A label is moved when only the latest version's workflow is archived
+      Given a guardrail on "production", and a latest version on an archived workflow
+      When evaluator asks about a label at a version that can run
+      Then the answer is empty
+      And the guardrail is named when "production" would move to the version on that workflow
+
+    @unit
+    Scenario: A pin or an unpublish of an archived workflow stops nothing
+      Given a guardrail on the latest version of an evaluator whose workflow is archived
+      When evaluator asks about a changed latest version, or one that nothing can run
+      Then the answer is empty
+
+    @unit
+    Scenario: A guardrail that cannot run the version at its label today is not named
+      Given a guardrail on "production", which points at code that reads something it does not map
+      When evaluator asks about "production" at code it cannot run either
+      Then the answer is empty
+
   Rule: The data plane sends the request after the model call only when it is read
 
     @unit

@@ -1,5 +1,9 @@
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
-import { type EvaluatorApi, PII_DETECTION_EVALUATOR } from "@langwatch/evaluator-contract";
+import {
+  type Evaluator,
+  type EvaluatorApi,
+  PII_DETECTION_EVALUATOR,
+} from "@langwatch/evaluator-contract";
 import {
   GatewayGuardrailChangedError,
   GatewayGuardrailEvaluatorInvalidError,
@@ -12,6 +16,7 @@ import {
   type GatewayConfigGuardrailAttachment,
   type GatewayGuardrailEvaluator,
   type GatewayGuardrailResource,
+  type GatewayStoppedGuardrail,
   type ListedGatewayGuardrail,
   type UpdateGatewayGuardrailInput,
   parseVirtualKeyConfig,
@@ -94,6 +99,38 @@ export class GatewayGuardrailService {
   }): Promise<GatewayAttachedGuardrail[]> {
     if (evaluatorIds.length === 0) return [];
     return this.repository.findAttached({ evaluatorIds, now: nowInstant() });
+  }
+
+  /** One made on a monitor runs the evaluator at that monitor's label, while it has one enabled. */
+  async findStoppedBy({
+    evaluator,
+    label,
+    nothingRuns = false,
+  }: {
+    evaluator: Evaluator;
+    label?: string;
+    nothingRuns?: boolean;
+  }): Promise<GatewayStoppedGuardrail[]> {
+    const { id: evaluatorId, projectId } = evaluator;
+    const saved = (await this.repository.findAll(projectId)).filter(
+      (guardrail) => guardrail.evaluatorId === evaluatorId,
+    );
+    const [monitor] = saved.some(({ usesMonitor }) => usesMonitor)
+      ? await this.monitors.listEnabledGuardrailMonitors({ projectId, evaluatorIds: [evaluatorId] })
+      : [];
+    const guardrails = saved.flatMap((guardrail) => {
+      if (!guardrail.usesMonitor) return [guardrail];
+      const evaluatorLabel = monitor?.evaluatorLabel ?? null;
+      return monitor ? [{ ...guardrail, evaluatorLabel, monitor }] : [];
+    });
+    if (guardrails.length === 0) return [];
+    const stopped = await this.guardrailEvaluators.findStoppedBy({
+      evaluator,
+      label,
+      nothingRuns,
+      guardrails,
+    });
+    return stopped.map(({ id, name }) => ({ id, name }));
   }
 
   async list(projectId: string): Promise<ListedGatewayGuardrail[]> {

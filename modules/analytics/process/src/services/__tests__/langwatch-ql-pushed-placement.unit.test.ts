@@ -138,14 +138,17 @@ describe("given a run over two projects of a pushed organisation", () => {
       }
     });
 
-    /** @scenario "The key-map check is added in one place, and only for a pushed placement" */
+    /** @scenario "The key-map check is added in one place, and only where the server holds key rows" */
     it("asks the key-map check over the run's own projects on every request", async () => {
       const { service, requests } = serviceOn({ route: PRIVATE_ROUTE, keyMapModeOf: PUSHED });
 
       await service.executeForProjects({ projects: PROJECTS, protections: PROTECTIONS, sql: SQL });
 
       for (const request of requests()) {
-        expect(request.keyMapGuard).toEqual({ projectIds: request.projectIds });
+        expect(request.keyMapGuard).toEqual({
+          projectIds: request.projectIds,
+          isLocalCopy: false,
+        });
         expect(request.projectIds).toEqual(PROJECT_IDS);
       }
     });
@@ -170,7 +173,7 @@ describe("given a run over two projects of a pushed organisation", () => {
             organizationId: ORGANIZATION_ID,
             secret: "key-1",
           }),
-          keyMapGuard: { projectIds: ["project-1"] },
+          keyMapGuard: { projectIds: ["project-1"], isLocalCopy: false },
         }),
       ]);
     });

@@ -12,7 +12,7 @@ import type {
   CreateGatewayGuardrailInput,
   UpdateGatewayGuardrailInput,
 } from "@langwatch/gateway-contract";
-import type { MonitorApi } from "@langwatch/monitor-contract";
+import type { EnabledGuardrailMonitor, MonitorApi } from "@langwatch/monitor-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it, vi } from "vitest";
@@ -107,6 +107,7 @@ function catalogueWith({
   const edit = (input: Omit<UpdateGatewayGuardrailInput, "projectId" | "actorUserId">) =>
     service().update({ projectId: PROJECT_ID, actorUserId: "user-1", ...input });
   return {
+    evaluators,
     service,
     create,
     edit,
@@ -585,6 +586,269 @@ describe("GatewayGuardrailService", () => {
         name: "Guardrail",
       });
       expect(audited).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when evaluator asks which guardrails a save would stop", () => {
+    const textCheck = builtIn("langevals/basic");
+    const codeTaking = (...inputs: string[]): SeededEvaluator["versions"][0] => ({
+      type: "code",
+      config: { code: "class Code: ...", inputs: inputs.map(text), outputs: [text("passed")] },
+    });
+    const askAbout = async ({
+      service,
+      evaluators,
+      after,
+      label,
+    }: Pick<ReturnType<typeof catalogueWith>, "service" | "evaluators"> & {
+      after: SeededEvaluator["versions"][0];
+      label?: string;
+    }) => {
+      const latest = await evaluators.findById({ id: "check", projectId: PROJECT_ID });
+      return service().findStoppedBy({ evaluator: { ...latest!, ...after }, label });
+    };
+
+    /** @scenario "A guardrail that could no longer run the saved evaluator is named" */
+    it.each([
+      { name: "code over both", after: codeTaking("input", "output"), isStopped: true },
+      { name: "code over the output", after: codeTaking("output"), isStopped: true },
+      { name: "an exact match", after: builtIn("langevals/exact_match"), isStopped: true },
+      { name: "code over the input", after: codeTaking("input"), isStopped: false },
+    ])("answers $name with $isStopped", async ({ after, isStopped }) => {
+      const catalogue = catalogueWith({ seeds: { check: { versions: [textCheck] } } });
+      const { id } = await catalogue.create({
+        evaluatorId: "check",
+        variables: { input: "input" },
+      });
+
+      await expect(askAbout({ ...catalogue, after })).resolves.toEqual(
+        isStopped ? [{ id, name: "Guardrail" }] : [],
+      );
+    });
+
+    /** @scenario "A guardrail on a decision model is named when the judge no longer runs on it" */
+    it.each([
+      { name: "an LLM judge", after: llmJudge, isStopped: true },
+      {
+        name: "a prompt that reads more",
+        after: judgeAsking("Follows {{policy}}?"),
+        isStopped: true,
+      },
+      { name: "other words", after: judgeAsking("Is it kind?"), isStopped: false },
+    ])(
+      "answers a decision model turned into $name with $isStopped",
+      async ({ after, isStopped }) => {
+        const catalogue = catalogueWith({ seeds: { check: { versions: [decisionJudge] } } });
+        const { id } = await catalogue.create({ evaluatorId: "check" });
+
+        await expect(askAbout({ ...catalogue, after })).resolves.toEqual(
+          isStopped ? [{ id, name: "Guardrail" }] : [],
+        );
+      },
+    );
+
+    /** A guardrail made on a monitor of "check", as they were before the editor flag was on. */
+    const onMonitor = async ({
+      check,
+      monitor = {},
+    }: {
+      check: SeededEvaluator;
+      monitor?: Partial<EnabledGuardrailMonitor>;
+    }) => {
+      const catalogue = catalogueWith({
+        seeds: { check },
+        isEditorOn: false,
+        monitored: ["check"],
+      });
+      const { id } = await catalogue.create({ evaluatorId: "check", direction: "POST" });
+      const [enabled] = await catalogue.listEnabledGuardrailMonitors({
+        projectId: PROJECT_ID,
+        evaluatorIds: ["check"],
+      });
+      catalogue.listEnabledGuardrailMonitors.mockResolvedValue([{ ...enabled!, ...monitor }]);
+      return { catalogue, named: [{ id, name: "Guardrail" }] };
+    };
+
+    /** @scenario "A guardrail made on a monitor is named when the monitor cannot give what is read" */
+    it.each([
+      { name: "an exact match", after: builtIn("langevals/exact_match"), isStopped: true },
+      { name: "a query", after: builtIn("langwatch/query"), isStopped: true },
+      { name: "a prompt with a name", after: judgeAsking("Follows {{policy}}?"), isStopped: true },
+      { name: "code with a new name", after: codeTaking("output", "policy"), isStopped: true },
+      { name: "code it maps", after: codeTaking("output", "question"), isStopped: false },
+      { name: "an LLM judge", after: llmJudge, isStopped: false },
+    ])("answers $name with $isStopped for one on a monitor", async ({ after, isStopped }) => {
+      const shapes: EnabledGuardrailMonitor["mappings"][] = [
+        { mapping: { question: { source: "input" } }, expansions: [] },
+        { question: "trace.input" },
+      ];
+      for (const mappings of shapes) {
+        const { catalogue, named } = await onMonitor({
+          check: { versions: [textCheck] },
+          monitor: { mappings },
+        });
+
+        await expect(askAbout({ ...catalogue, after })).resolves.toEqual(isStopped ? named : []);
+      }
+    });
+
+    /** @scenario "A guardrail made on a monitor follows the label of that monitor" */
+    it("reads the version at the label of the monitor, while one is enabled", async () => {
+      const check: SeededEvaluator = {
+        versions: [textCheck, textCheck],
+        labels: { production: 1 },
+      };
+      const { catalogue, named } = await onMonitor({
+        check,
+        monitor: { evaluatorLabel: "production" },
+      });
+      const after = builtIn("langevals/exact_match");
+      await expect(askAbout({ ...catalogue, after })).resolves.toEqual([]);
+
+      check.labels = {};
+      await expect(askAbout({ ...catalogue, after })).resolves.toEqual(named);
+
+      catalogue.listEnabledGuardrailMonitors.mockResolvedValue([]);
+      await expect(askAbout({ ...catalogue, after })).resolves.toEqual([]);
+    });
+
+    /** @scenario "A guardrail the save does not touch is not named" */
+    it("names only a guardrail that runs the latest version today", async () => {
+      const labelled: SeededEvaluator = { versions: [textCheck], labels: { production: 1 } };
+      const catalogue = catalogueWith({
+        seeds: { check: labelled, other: { versions: [textCheck] } },
+        monitored: ["check"],
+      });
+      const { create, flag } = catalogue;
+      const variables = { input: "input" } as const;
+      await create({ evaluatorId: "check", evaluatorLabel: "production", variables });
+      await create({ evaluatorId: "other", variables });
+      flag.isEditorOn = false;
+      await create({ evaluatorId: "check" });
+      flag.isEditorOn = true;
+      const after = codeTaking("input", "output");
+      await expect(askAbout({ ...catalogue, after })).resolves.toEqual([]);
+
+      const onNowhere = await create({
+        evaluatorId: "check",
+        evaluatorLabel: "production",
+        name: "On a label removed since",
+        variables,
+      });
+      labelled.labels = {};
+      await expect(askAbout({ ...catalogue, after })).resolves.toEqual(
+        expect.arrayContaining([{ id: onNowhere.id, name: "On a label removed since" }]),
+      );
+
+      labelled.versions = [codeTaking("question")];
+      await expect(askAbout({ ...catalogue, after })).resolves.toEqual([]);
+    });
+
+    /** @scenario "Only the guardrails on a label that moves are named" */
+    it("names only a guardrail on the label that moves", async () => {
+      const catalogue = catalogueWith({
+        seeds: { check: { versions: [textCheck], labels: { production: 1 } } },
+      });
+      const variables = { input: "input" } as const;
+      await catalogue.create({ evaluatorId: "check", variables });
+      const { id } = await catalogue.create({
+        evaluatorId: "check",
+        evaluatorLabel: "production",
+        name: "On production",
+        variables,
+      });
+      const moved = { ...catalogue, label: "production" };
+
+      await expect(askAbout({ ...moved, after: codeTaking("input", "output") })).resolves.toEqual([
+        { id, name: "On production" },
+      ]);
+      await expect(askAbout({ ...moved, after: codeTaking("input") })).resolves.toEqual([]);
+    });
+
+    /** @scenario "Every guardrail that checks calls is named when nothing can run its evaluator" */
+    it("names the ones that run the evaluator today, when no run of it can answer", async () => {
+      const check: SeededEvaluator = { versions: [textCheck] };
+      const catalogue = catalogueWith({ seeds: { check } });
+      const { id } = await catalogue.create({
+        evaluatorId: "check",
+        variables: { input: "input" },
+      });
+      const ask = async () => {
+        const at = { id: "check", projectId: PROJECT_ID };
+        const evaluator = (await catalogue.evaluators.findById(at))!;
+        return catalogue.service().findStoppedBy({ evaluator, nothingRuns: true });
+      };
+
+      await expect(ask()).resolves.toEqual([{ id, name: "Guardrail" }]);
+      check.versions = [codeTaking("question")];
+      await expect(ask()).resolves.toEqual([]);
+    });
+
+    describe("given a version on a workflow that is archived", () => {
+      const archived = { ...workflowEvaluator, isWorkflowArchived: true };
+      const onProduction = { evaluatorId: "check", evaluatorLabel: "production" };
+      const variables = { input: "input" } as const;
+
+      /** @scenario "A label is moved off a version whose workflow is archived" */
+      it("names no guardrail when its label leaves that version, moved or removed", async () => {
+        const check: SeededEvaluator = { versions: [textCheck], labels: { production: 1 } };
+        const catalogue = catalogueWith({ seeds: { check } });
+        await catalogue.create({ ...onProduction, variables });
+        check.versions = [archived, codeTaking("input", "output")];
+
+        const moved = { ...catalogue, label: "production", after: check.versions[1]! };
+        await expect(askAbout(moved)).resolves.toEqual([]);
+      });
+
+      /** @scenario "A label is moved when only the latest version's workflow is archived" */
+      it("reads the label alone when the latest version is the one on it", async () => {
+        const check: SeededEvaluator = {
+          versions: [textCheck, textCheck],
+          labels: { production: 1 },
+        };
+        const catalogue = catalogueWith({ seeds: { check } });
+        const { id } = await catalogue.create({ ...onProduction, variables });
+        check.versions = [textCheck, archived];
+
+        const at = (label: string, after: SeededEvaluator["versions"][0]) =>
+          askAbout({ ...catalogue, label, after });
+        await expect(at("staging", textCheck)).resolves.toEqual([]);
+        await expect(at("production", textCheck)).resolves.toEqual([]);
+        await expect(at("production", archived)).resolves.toEqual([{ id, name: "Guardrail" }]);
+      });
+
+      /** @scenario "A pin or an unpublish of an archived workflow stops nothing" */
+      it("names no guardrail on the latest version, whatever it becomes", async () => {
+        const check: SeededEvaluator = { versions: [textCheck] };
+        const catalogue = catalogueWith({ seeds: { check } });
+        await catalogue.create({ evaluatorId: "check", variables });
+        check.versions = [archived];
+
+        await expect(askAbout({ ...catalogue, after: archived })).resolves.toEqual([]);
+        const evaluator = await catalogue.evaluators.findById({
+          id: "check",
+          projectId: PROJECT_ID,
+        });
+        await expect(
+          catalogue.service().findStoppedBy({ evaluator: evaluator!, nothingRuns: true }),
+        ).resolves.toEqual([]);
+      });
+    });
+
+    /** @scenario "A guardrail that cannot run the version at its label today is not named" */
+    it("does not name a guardrail that its label stopped already", async () => {
+      const check: SeededEvaluator = { versions: [textCheck], labels: { production: 1 } };
+      const catalogue = catalogueWith({ seeds: { check } });
+      await catalogue.create({
+        evaluatorId: "check",
+        evaluatorLabel: "production",
+        variables: { input: "input" },
+      });
+      check.versions = [codeTaking("question"), textCheck];
+
+      await expect(
+        askAbout({ ...catalogue, label: "production", after: codeTaking("input", "output") }),
+      ).resolves.toEqual([]);
     });
   });
 

@@ -22,6 +22,7 @@ import {
   decisionRequestBodyOf,
   isGatewayBudgetRefusal,
   isKeyRefusal,
+  operatorKeyRefusalLogOf,
   parseDecisionResponse,
   readDecisionUsage,
 } from "../../rules/instant-eval-decision-wire.rules.ts";
@@ -221,7 +222,7 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
       if (isOperatorGatewayKey && isKeyRefusal(response.status)) {
         this.settings.logger.error(
           { status: response.status },
-          "Instant Evals gateway key was refused by the gateway; its legs skip",
+          operatorKeyRefusalLogOf({ isBudgetExceeded }),
         );
       }
       return {

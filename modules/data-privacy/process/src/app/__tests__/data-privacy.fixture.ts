@@ -92,7 +92,11 @@ function billingNeverAsked(): BillingApi {
 function organizationsWithNoAcceptance(): OrganizationApi {
   return createApiFixture<OrganizationApi>({
     isPiiRedactionModelAccepted: async () => false,
-    getPiiPriceAcceptances: async () => ({ organizationAcceptedAt: null, checksAcceptedAt: null }),
+    getPiiPriceAcceptances: async () => ({
+      organizationAcceptedAt: null,
+      checksAcceptedAt: null,
+      checksSetByStaff: false,
+    }),
   });
 }
 

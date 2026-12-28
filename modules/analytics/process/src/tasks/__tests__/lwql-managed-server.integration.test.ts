@@ -217,6 +217,36 @@ describe("given a managed organisation's server holding two tenants' rows", () =
         ),
       ).toEqual([{ value: "0" }]);
     });
+
+    /** @scenario "A managed server never compiles the filter of a query" */
+    it("reads without compiled filters, by the reader's own profile", async () => {
+      expect(
+        await selectRows<{ value: string }>(
+          reader,
+          "SELECT value FROM system.settings WHERE name = 'compile_expressions'",
+        ),
+      ).toEqual([{ value: "0" }]);
+    });
+  });
+
+  describe("when the operator gave the reader a settings profile and the upgrade runs again", () => {
+    const PROFILE = `${READER.username}_operator`;
+    afterAll(() => harness.applyAsAdmin([`DROP SETTINGS PROFILE IF EXISTS ${PROFILE}`]));
+
+    /** @scenario "The upgrade keeps a settings profile the operator gave the reader" */
+    it("keeps the profile with the reader, and the reader's own settings", async () => {
+      const changed = "SELECT name, value FROM system.settings WHERE changed ORDER BY name";
+      const before = await selectRows<{ name: string; value: string }>(reader, changed);
+      await harness.applyAsAdmin([
+        `CREATE SETTINGS PROFILE OR REPLACE ${PROFILE} SETTINGS compile_expressions = 0, max_block_size = 1234 TO ${READER.username}`,
+      ]);
+
+      await convergeManaged({ harness, organizationId: ORGANIZATION_ID, reader: READER });
+
+      const after = await selectRows<{ name: string; value: string }>(reader, changed);
+      expect(after.filter(({ name }) => name !== "max_block_size")).toEqual(before);
+      expect(after).toContainEqual({ name: "max_block_size", value: "1234" });
+    });
   });
 
   describe("when equal inserts reach a table that keeps a deduplication window", () => {

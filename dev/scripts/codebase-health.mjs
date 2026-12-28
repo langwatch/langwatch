@@ -121,15 +121,22 @@ export function chunkName({ file }) {
   return file.replace(/^.*\//, "").replace(/[-.][A-Za-z0-9_-]{8}(\.[a-z]+)$/, "$1");
 }
 
-/** JS and CSS sizes, gzipped entry size and largest chunks of a vite output directory. */
+/** The code editor's folder, named after its version by apps/ui/vite/code-editor-files.ts. */
+const CODE_EDITOR_FILES = /^assets[\\/]monaco-editor-\d+\.\d+\.\d+[^\\/]*$/;
+
+/**
+ * JS and CSS sizes, gzipped entry size and largest chunks of a vite output directory, without
+ * the code editor's own files, which are copied in as published and load only with an editor.
+ */
 export function measureBundle({ dir }) {
   if (!existsSync(dir)) return null;
   const files = [];
   const walk = (directory) => {
     for (const entry of readdirSync(directory, { withFileTypes: true })) {
       const path = join(directory, entry.name);
-      if (entry.isDirectory()) walk(path);
-      else files.push({ file: relative(dir, path), bytes: statSync(path).size });
+      if (entry.isDirectory()) {
+        if (!CODE_EDITOR_FILES.test(relative(dir, path))) walk(path);
+      } else files.push({ file: relative(dir, path), bytes: statSync(path).size });
     }
   };
   walk(dir);

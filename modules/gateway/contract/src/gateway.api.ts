@@ -4,6 +4,7 @@ import type { RestIdentity } from "@langwatch/api/hosting/door";
  * call, plus the one budget-resolution read the spend graph makes. Replaces
  * the abstract `GatewayService` — an interface plus its token, not a class.
  */
+import type { Evaluator } from "@langwatch/evaluator-contract";
 import { moduleApi } from "@langwatch/module";
 import type { Instant } from "@langwatch/time";
 import type { z } from "zod";
@@ -16,6 +17,7 @@ import type {
   GatewayBudgetCheckResult,
   GatewayBudgetDebitRow,
   GatewayBudgetDetail,
+  GatewayBudgetUnreportedSessions,
   GatewayBudgetListWithHealth,
   GatewayBudgetPageWithHealth,
   GatewayBudgetResolutionTarget,
@@ -444,7 +446,8 @@ export type GatewayRealtimeReservation = {
 export type GatewayRealtimeMetering = "client" | "gateway";
 
 export type GatewayRealtimeReservationResult =
-  | { ok: true }
+  /** `unreported` counts the sessions the key's blocking budgets cannot see, from the 20th on. */
+  | { ok: true; unreported?: { count: number } }
   | { ok: false; reason: "session_limit"; open: number; limit: number }
   | { ok: false; reason: "unavailable" };
 
@@ -735,6 +738,9 @@ export type GatewayAttachedGuardrail = Readonly<{
   usesMonitor: boolean;
 }>;
 
+/** A guardrail an evaluator's save would leave without a verdict, as its refusal names it. */
+export type GatewayStoppedGuardrail = Readonly<Pick<GatewayGuardrailResource, "id" | "name">>;
+
 export interface GatewayApi extends GatewayInternalProtocol {
   /**
    * The door that verifies the Go data plane's signed calls. A peer family the
@@ -799,6 +805,10 @@ export interface GatewayApi extends GatewayInternalProtocol {
   }): Promise<GatewayBudgetDetail | null>;
   /** The budget's detail; throws the handled 404 when this organization holds none by that id. */
   getBudgetDetail(input: { id: string; organizationId: string }): Promise<GatewayBudgetDetail>;
+  /** The voice sessions in the budget's scope with no usage report; null when there are none. */
+  findBudgetUnreportedSessions(input: {
+    budget: GatewayBudgetResource;
+  }): Promise<GatewayBudgetUnreportedSessions | null>;
   createBudget(input: CreateGatewayBudgetInput): Promise<GatewayBudgetResource>;
   updateBudget(input: UpdateGatewayBudgetInput): Promise<GatewayBudgetResource>;
   archiveBudget(input: ArchiveGatewayBudgetInput): Promise<GatewayBudgetResource>;
@@ -900,6 +910,16 @@ export interface GatewayApi extends GatewayInternalProtocol {
   findAttachedGuardrails(input: {
     evaluatorIds: readonly string[];
   }): Promise<GatewayAttachedGuardrail[]>;
+  /**
+   * The guardrails on this evaluator that check calls today and could not once it is as given:
+   * those on its latest version, or those on the named label. Evaluator asks before it writes.
+   * `nothingRuns` says no run of it can answer any more, so each one that checks calls stops.
+   */
+  findGuardrailsStoppedBy(input: {
+    evaluator: Evaluator;
+    label?: string;
+    nothingRuns?: boolean;
+  }): Promise<GatewayStoppedGuardrail[]>;
 
   // ── Virtual keys: visibility, projection, and the writes ─────────────────
 

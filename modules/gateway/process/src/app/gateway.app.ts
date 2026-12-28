@@ -15,7 +15,7 @@ import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import { BillingApi } from "@langwatch/enterprise-billing-contract";
 import { LicensingApi } from "@langwatch/enterprise-licensing-contract";
 import { EvaluationApi } from "@langwatch/evaluation-contract";
-import { EvaluatorApi } from "@langwatch/evaluator-contract";
+import { type Evaluator, EvaluatorApi } from "@langwatch/evaluator-contract";
 import type {
   EventingCommands,
   EventingCommandSender,
@@ -59,6 +59,7 @@ import {
   type GatewayEndUserSpendQuery,
   type GatewayEndUserSpendResponse,
   type GatewaySpendEventsPage,
+  type GatewayStoppedGuardrail,
   type GatewaySpendEventsQuery,
   type GatewaySpendSummariesPage,
   type GatewaySpendSummariesQuery,
@@ -146,6 +147,7 @@ import {
   type ListedGatewayGuardrail,
   type GatewayBudgetResource,
   type GatewayBudgetDetail,
+  type GatewayBudgetUnreportedSessions,
   type GatewayBudgetScopeTarget,
   type GatewayCacheRuleResource,
   type GatewayBudgetScopeReachResult,
@@ -237,6 +239,7 @@ import { GatewayBudgetChangeDedupeService } from "../features/budget/services/ga
 import { GatewayBudgetCrossingService } from "../features/budget/services/gateway-budget-crossing.service.ts";
 import { GatewayBudgetLedgerService } from "../features/budget/services/gateway-budget-ledger.service.ts";
 import { BudgetOverviewService } from "../features/budget/services/gateway-budget-overview.service.ts";
+import { GatewayBudgetUnreportedSessionsService } from "../features/budget/services/gateway-budget-unreported-sessions.service.ts";
 /**
  * The gateway feature's application: the one typed thing every door is given. A caller arrives
  * as {@link GatewayActor}, an argument rather than read from session/request, so one check
@@ -593,6 +596,7 @@ interface GatewayAppDependencies extends GatewayRestInfrastructure {
    * copies of the same tables, so a rule written through one was invisible to the other.
    */
   budgetDecisions: GatewayService;
+  budgetUnreportedSessions: GatewayBudgetUnreportedSessionsService;
   onlineEvaluationBudgets: GatewayOnlineEvaluationBudgetService;
   /** The A2A target registry the `/a2a/{name}` proxy reads through the config bundle. */
   a2aTargets: GatewayA2aTargetService;
@@ -1000,6 +1004,10 @@ function gatewayControlPlane(options: GatewayControlPlaneOptions): GatewayContro
   return {
     virtualKeys,
     budgetDecisions,
+    budgetUnreportedSessions: GatewayBudgetUnreportedSessionsService.create({
+      sessions: repositories.realtimeSessions,
+      scopes: budgetDecisions,
+    }),
     onlineEvaluationBudgets: GatewayOnlineEvaluationBudgetService.create({
       projects,
       budgets: budgetDecisions,
@@ -2150,7 +2158,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     confirmed: number;
     expired: number;
     settled: number;
-    estimated: number;
+    unreported: number;
   }> {
     return this.#voice.reconciliation.poll();
   }
@@ -2421,6 +2429,12 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     return detail;
   }
 
+  findBudgetUnreportedSessions(input: {
+    budget: GatewayBudgetResource;
+  }): Promise<GatewayBudgetUnreportedSessions | null> {
+    return this.#dependencies.budgetUnreportedSessions.findForBudget(input);
+  }
+
   createBudget(input: CreateGatewayBudgetInput): Promise<GatewayBudgetResource> {
     return this.#dependencies.budgetDecisions.create(input);
   }
@@ -2441,6 +2455,14 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     evaluatorIds: readonly string[];
   }): Promise<GatewayAttachedGuardrail[]> {
     return this.#dependencies.budgetDecisions.findAttachedGuardrails(input.evaluatorIds);
+  }
+
+  findGuardrailsStoppedBy(input: {
+    evaluator: Evaluator;
+    label?: string;
+    nothingRuns?: boolean;
+  }): Promise<GatewayStoppedGuardrail[]> {
+    return this.#dependencies.budgetDecisions.findGuardrailsStoppedBy(input);
   }
 
   listGuardrails(projectId: string): Promise<ListedGatewayGuardrail[]> {
