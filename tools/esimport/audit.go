@@ -130,12 +130,18 @@ func (a *audit) page(ctx context.Context, traces []sourceTrace) error {
 	return err
 }
 
-// settle answers the chunks that are still short when no more traces show up.
+// settle answers the chunks that are still short when no more traces show up. The first time none
+// does, it looks at the whole of time: a trace may start weeks from what the index says.
 func (a *audit) settle(ctx context.Context, pending [][]sourceTrace) ([][]sourceTrace, error) {
+	around, isWide := a.near, false
 	for before := -1; ; {
-		short, absent, err := a.ask(ctx, pending)
+		short, absent, err := a.ask(ctx, pending, around)
 		if err != nil || absent == 0 || a.stands(absent, before) {
 			return short, err
+		}
+		around = a.near
+		if absent == before && !isWide {
+			around, isWide = a.always, true
 		}
 		before, pending = absent, short
 		if err := a.wait(ctx, absent); err != nil {
@@ -158,18 +164,26 @@ func (a *audit) wait(ctx context.Context, absent int) error {
 	return pause(ctx, 10*a.options.backoff)
 }
 
+// near is the time around a chunk: a trace starts with its earliest span, which may be days from
+// what the index says.
+func (a *audit) near(chunk []sourceTrace) period {
+	return period{
+		time.UnixMilli(chunk[0].startedAt).AddDate(0, 0, -7),
+		time.UnixMilli(chunk[len(chunk)-1].startedAt).AddDate(0, 0, 7),
+	}
+}
+
+func (a *audit) always([]sourceTrace) period {
+	return period{time.UnixMilli(0), a.now().AddDate(0, 0, 1)}
+}
+
 // ask answers the chunks that are not all there, and how many traces they lack.
-func (a *audit) ask(ctx context.Context, chunks [][]sourceTrace) (short [][]sourceTrace, absent int, err error) {
+func (a *audit) ask(ctx context.Context, chunks [][]sourceTrace, around func([]sourceTrace) period) (short [][]sourceTrace, absent int, err error) {
 	lacking := make([]int, len(chunks))
 	err = a.sender.parallel(len(chunks), func(index int) error {
 		chunk := chunks[index]
-		// A trace starts with its earliest span, which may be days from what the index says.
-		near := period{
-			time.UnixMilli(chunk[0].startedAt).AddDate(0, 0, -7),
-			time.UnixMilli(chunk[len(chunk)-1].startedAt).AddDate(0, 0, 7),
-		}
 		ids := idsOf(chunk)
-		count, err := a.sender.count(ctx, ids, near)
+		count, err := a.sender.count(ctx, ids, around(chunk))
 		lacking[index] = len(ids) - count
 		return err
 	})
@@ -195,7 +209,7 @@ func idsOf(chunk []sourceTrace) []string {
 // isolate halves a chunk down to the traces that are missing, looking at the whole of time.
 func (a *audit) isolate(ctx context.Context, chunk []sourceTrace) error {
 	ids := idsOf(chunk)
-	found, err := a.sender.count(ctx, ids, period{time.UnixMilli(0), a.now().AddDate(0, 0, 1)})
+	found, err := a.sender.count(ctx, ids, a.always(chunk))
 	if err != nil || found >= len(ids) {
 		return err
 	}

@@ -2,6 +2,7 @@ package esimport
 
 import (
 	"bytes"
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -30,6 +31,21 @@ func TestImportWaitsForAWorkerThatIsBehind(t *testing.T) {
 	assert.Equal(t, 1, strings.Count(screen.String(), "waiting for the workers, 12 traces are on their way"))
 	assert.Equal(t, 12, sentWhileBehind, "one page of six past the six it may be ahead")
 	assert.Len(t, target.traces, 30)
+	assert.Zero(t, summary.Missing)
+}
+
+func TestATraceThatStartsFarFromItsDateInTheIndexIsFoundWithoutAWait(t *testing.T) {
+	source, _, options := install(t, 4)
+	options.SettleFor = time.Hour
+	first := &source.traces[0]
+	first.source = documentV2(first.id, time.UnixMilli(first.startedAt).AddDate(0, 0, -30))
+
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+
+	summary, err := Run(ctx, options, t.Output())
+
+	require.NoError(t, err)
 	assert.Zero(t, summary.Missing)
 }
 
