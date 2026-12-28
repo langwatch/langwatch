@@ -1119,6 +1119,35 @@ describe("given a managed private server with a PostgreSQL login of its own", ()
   });
 });
 
+describe("given a managed server that the upgrade reaches without TLS", () => {
+  const inClear = ADMIN_URL.replace("https:", "http:");
+  const provision = (postgresVariables: Record<string, string>) =>
+    run({
+      endpoints: [{ organizationId: "org-acme", url: inClear, serverKind: "managed" }],
+      postgresVariables,
+    });
+
+  /** @scenario "A PostgreSQL login is never sent to a ClickHouse unencrypted" */
+  it("runs nothing on it when it has a PostgreSQL login, and warns with the name alone", async () => {
+    const { converged, done } = provision({ [LOGIN_VARIABLE]: PLACED_LOGIN });
+    await done;
+
+    expect(converged).not.toHaveBeenCalled();
+    expect(warnings().map((call) => call.fields)).toEqual([
+      { organizationId: "org-acme", variable: LOGIN_VARIABLE },
+    ]);
+    expect(JSON.stringify(logCalls)).not.toMatch(/placed|route-admin/);
+  });
+
+  /** @scenario "A PostgreSQL login is never sent to a ClickHouse unencrypted" */
+  it("plans it as before when no login is set", async () => {
+    const { converged, done } = provision({});
+    await done;
+
+    expect(converged).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("given PostgreSQL logins that no server reads through", () => {
   /** @scenario "A PostgreSQL login that nothing uses is reported by name" */
   it("names each variable, and plans every server as if it were not set", async () => {

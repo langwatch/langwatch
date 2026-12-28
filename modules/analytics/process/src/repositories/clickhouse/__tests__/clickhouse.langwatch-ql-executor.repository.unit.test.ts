@@ -980,7 +980,7 @@ const connectionFailure = (reason = 'FATAL:  too many connections for role "plac
 
 describe("given PostgreSQL refuses a connection for a statement", () => {
   /** Runs one statement with the pauses recorded instead of waited for. */
-  const run = async () => {
+  const run = async ({ wake = () => {} }: { wake?: () => void } = {}) => {
     const pauses: number[] = [];
     const patient = ClickHouseLangWatchQLExecutorRepository.create({
       connection: {
@@ -990,7 +990,10 @@ describe("given PostgreSQL refuses a connection for a statement", () => {
         database: "analytics",
         tenantSetting: "custom_api_key_hash",
       },
-      sleep: async (ms) => void pauses.push(ms),
+      sleep: async (ms) => {
+        pauses.push(ms);
+        wake();
+      },
     });
     const before = queryMock.mock.calls.length;
     const answer = await patient
@@ -1032,6 +1035,19 @@ describe("given PostgreSQL refuses a connection for a statement", () => {
       expect(Math.min(...pauses)).toBeGreaterThanOrEqual(
         LWQL_CONNECTION_LIMIT_RETRY.firstPauseMs / 2,
       );
+    });
+  });
+
+  describe("when the process wakes from a pause after the total time", () => {
+    /** @scenario "Only a refusal for the connection limit is sent again" */
+    it("refuses as busy and sends nothing more", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      queryMock.mockRejectedValueOnce(connectionFailure());
+      const wake = () => vi.setSystemTime(Date.now() + LWQL_CONNECTION_LIMIT_RETRY.totalMs + 1);
+
+      const { answer, sent } = await run({ wake }).finally(() => vi.useRealTimers());
+
+      expect({ answer, sent }).toEqual({ answer: { code: "lwql_busy", retryable: true }, sent: 1 });
     });
   });
 

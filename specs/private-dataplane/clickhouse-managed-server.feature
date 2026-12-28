@@ -512,6 +512,13 @@ Feature: Keeping one organization's ClickHouse data on a managed ClickHouse serv
     And the warning names the variable and no part of its value
 
   @unit
+  Scenario: A PostgreSQL login is never sent to a ClickHouse unencrypted
+    Given a managed server that the upgrade reaches over http, on another machine
+    When the upgrade plans it with a PostgreSQL login
+    Then nothing runs on the server and the warning names the variable
+    And without a login the server is planned as before
+
+  @unit
   Scenario: A PostgreSQL login that nothing uses is reported by name
     Given a PostgreSQL login for a self-run server, for a pushed key map, for no route or for no organization
     When the upgrade plans the private servers
@@ -535,6 +542,12 @@ Feature: Keeping one organization's ClickHouse data on a managed ClickHouse serv
     Given a PostgreSQL login that is refused once because its connections are in use
     When LangWatchQL is provisioned on the managed server
     Then the login is tried again and the tables are written
+
+  @unit
+  Scenario: A PostgreSQL login that the server does not take is never reported as set
+    Given a managed server whose own configuration defines the collection of the login
+    When LangWatchQL is provisioned there with another PostgreSQL login
+    Then it stops and names the variable, although the login the server holds still works
 
   @unit
   Scenario: The PostgreSQL tables wait until every replica reads through the login
@@ -623,3 +636,4 @@ Feature: Keeping one organization's ClickHouse data on a managed ClickHouse serv
     When storage statistics are collected twice
     Then the shared server's backups are not reported as recovered
     And the managed server's missing log is reported once
+

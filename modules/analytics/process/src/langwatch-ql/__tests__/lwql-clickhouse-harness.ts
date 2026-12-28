@@ -2299,7 +2299,8 @@ function startPostgresContainer(): Promise<PostgresTestServer> {
  */
 export async function startLangWatchQLPostgres(): Promise<LangWatchQLPostgresHarness> {
   const container =
-    (await findNativePostgresServer({ database: PG_DATABASE })) ?? (await startPostgresContainer());
+    (await findNativePostgresServer({ database: PG_DATABASE, admin: PG_ADMIN_USER })) ??
+    (await startPostgresContainer());
 
   const psql = async ({
     sql,

@@ -28,6 +28,12 @@ export interface LwqlPrivatePostgresLogins {
   readonly ignored: readonly string[];
 }
 
+/** Whether a password sent to this ClickHouse travels unencrypted beyond this machine. */
+export function isSentInClear({ url }: { url: string }): boolean {
+  const { protocol, hostname } = new URL(url);
+  return protocol !== "https:" && !["127.0.0.1", "localhost", "[::1]"].includes(hostname);
+}
+
 function decoded(text: string): string {
   try {
     return decodeURIComponent(text);

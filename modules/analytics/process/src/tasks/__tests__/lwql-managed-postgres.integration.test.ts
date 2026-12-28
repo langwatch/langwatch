@@ -6,34 +6,25 @@
  * @vitest-environment node
  */
 import { type ClickHouseClient, ClickHouseLogLevel, createClient } from "@clickhouse/client";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
   LWQL_PROJECT_KEYS_VIEW,
   LWQL_SCOPED_SCHEMA,
 } from "../../features/provisioning/rules/lwql-scoped-view.rules.ts";
 import {
-  createPlacementLogin,
   LOGIN_PASSWORD,
-  ORG_A,
-  ORG_B,
   PROJECT_A,
   PROJECT_B,
-  provisioning,
   SCHEMA,
   type ScopeHarness,
-  setPlacement,
-  startScopeHarness,
   VIEWS,
 } from "../../features/provisioning/services/__tests__/langwatch-ql-postgres-reader-scope.fixtures.ts";
 import {
   CLICKHOUSE_ERROR_CODE,
   expectClickHouseError,
   type LangWatchQLClickHouseHarness,
-  postgresAddressFromClickHouse,
-  postgresTenantSeedStatements,
   selectRows,
-  startLangWatchQLClickHouse,
   UNMAPPED_KEY_HASH,
 } from "../../langwatch-ql/__tests__/lwql-clickhouse-harness.ts";
 import { ClickHouseLangWatchQLExecutorRepository } from "../../repositories/clickhouse/clickhouse.langwatch-ql-executor.repository.ts";
@@ -41,12 +32,15 @@ import type { LwqlPostgresCredentials } from "../../repositories/langwatch-ql-pr
 import { LWQL_MANAGED_TENANT_SETTING } from "../../rules/lwql-managed-server.rules.ts";
 import type { LwqlKeyMapMode } from "../../rules/lwql-private-key-map-mode.rules.ts";
 import { privateReaderOf } from "../../rules/lwql-private-reader.rules.ts";
-import { LangWatchQLCapabilityService } from "../../services/langwatch-ql-capability.service.ts";
-import { convergeManaged, dropManagedReader } from "./lwql-managed-server.fixtures.ts";
+import {
+  holdEveryConnection,
+  type ManagedPlacement,
+  PROJECT_OUTSIDE,
+  startManagedPlacement,
+} from "./lwql-managed-placement.fixtures.ts";
 
 const PLACEMENT = "placement_managed_pg";
 const LOGIN = "managed_pg_login";
-const PROJECT_OUTSIDE = "tenant-outside";
 const NEW_PASSWORD = "scope-test-pw-rotated";
 const APP_USER = "managed_pg_app_user";
 const READER = privateReaderOf({
@@ -58,14 +52,14 @@ const DATASET = "annotations";
 const ALL_TENANTS = `SELECT DISTINCT TenantId FROM ${DATASET} ORDER BY TenantId`;
 
 describe("given a placement of two organizations on a managed server and a third elsewhere", () => {
+  let placement: ManagedPlacement;
   let clickHouse: LangWatchQLClickHouseHarness;
   let scope: ScopeHarness;
   let database = "";
-  let collection = "";
   let login: LwqlPostgresCredentials;
   let executor: ClickHouseLangWatchQLExecutorRepository;
   let reader: ClickHouseClient;
-  let hashes: Record<string, string>;
+  const hashes: Record<string, string> = {};
 
   /** What a member's run returns: the statement as sent, with the project's plain key hash. */
   async function run({ sql, hash }: { sql: string; hash: string }) {
@@ -77,17 +71,8 @@ describe("given a placement of two organizations on a managed server and a third
     return rows;
   }
 
-  const converge = ({
-    keyMapMode = "postgres",
-    postgresLogin = login,
-  }: { keyMapMode?: LwqlKeyMapMode; postgresLogin?: LwqlPostgresCredentials } = {}) =>
-    convergeManaged({
-      harness: clickHouse,
-      organizationId: PLACEMENT,
-      reader: READER,
-      keyMapMode,
-      postgresLogin,
-    });
+  const converge = (keyMapMode: LwqlKeyMapMode = "postgres") =>
+    placement.converge({ keyMapMode, login });
 
   const signInAs = ({ username, password }: { username: string; password: string }) =>
     createClient({
@@ -97,57 +82,17 @@ describe("given a placement of two organizations on a managed server and a third
       log: { level: ClickHouseLogLevel.OFF },
     });
 
-  async function hashesOfEachProject(): Promise<Record<string, string>> {
-    const capability = LangWatchQLCapabilityService.create();
-    const keys: Record<string, string> = JSON.parse(
-      await scope.admin(`SELECT jsonb_object_agg(id, "lwqlKey") FROM ${SCHEMA}."Project"`),
-    );
-    return Object.fromEntries(
-      Object.entries(keys).map(([project, secret]) => [
-        project,
-        capability.tenantCapability({ secret }),
-      ]),
-    );
-  }
-
-  const dropWhatRunsLeave = async (): Promise<void> => {
-    await dropManagedReader({ harness: clickHouse, reader: READER });
-    await clickHouse.applyAsAdmin([
-      `DROP USER IF EXISTS ${APP_USER}`,
-      `DROP DATABASE IF EXISTS ${database} SYNC`,
-    ]);
-    await clickHouse.dropNamedCollection(collection);
-  };
-
   beforeAll(async () => {
-    clickHouse = await startLangWatchQLClickHouse({
+    placement = await startManagedPlacement({
       suite: "managed_postgres",
-      facts: "migrated",
-      server: "native-when-configured",
-    });
-    scope = await startScopeHarness();
-    database = clickHouse.factDatabase;
-    collection = `lwql_postgres_${database}`;
-    await dropManagedReader({ harness: clickHouse, reader: READER });
-    await clickHouse.dropNamedCollection(collection);
-
-    await scope.applyAll([
-      ...postgresTenantSeedStatements({ tenantId: PROJECT_OUTSIDE }),
-      ...provisioning.postgresProjectKeysStatements({ schema: SCHEMA }),
-    ]);
-    await setPlacement({
-      harness: scope,
-      organizationIds: [ORG_A, ORG_B],
       placementId: PLACEMENT,
+      loginRole: LOGIN,
+      reader: READER,
     });
-    await createPlacementLogin({ harness: scope, login: LOGIN, placementId: PLACEMENT });
-    login = {
-      ...(await postgresAddressFromClickHouse({ harness: clickHouse, postgres: scope.postgres })),
-      database: scope.postgres.container.getDatabase(),
-      user: LOGIN,
-      password: LOGIN_PASSWORD,
-    };
-    hashes = await hashesOfEachProject();
+    ({ clickHouse, scope, database, login } = placement);
+    for (const project of [PROJECT_A, PROJECT_B, PROJECT_OUTSIDE]) {
+      hashes[project] = await placement.hashOf(project);
+    }
     await converge();
 
     executor = ClickHouseLangWatchQLExecutorRepository.create({
@@ -166,9 +111,8 @@ describe("given a placement of two organizations on a managed server and a third
   afterAll(async () => {
     await executor?.close();
     await reader?.close();
-    if (clickHouse) await dropWhatRunsLeave();
-    await clickHouse?.stop();
-    await scope?.stop();
+    await clickHouse?.applyAsAdmin([`DROP USER IF EXISTS ${APP_USER}`]);
+    await placement?.stop();
   }, 60_000);
 
   describe("when a project of each organization runs a query over a PostgreSQL dataset", () => {
@@ -243,7 +187,7 @@ describe("given a placement of two organizations on a managed server and a third
 
   describe("when someone reaches for the login itself", () => {
     const direct = () =>
-      `SELECT * FROM postgresql(${collection}, schema = '${LWQL_SCOPED_SCHEMA}', ` +
+      `SELECT * FROM postgresql(${placement.collection}, schema = '${LWQL_SCOPED_SCHEMA}', ` +
       `table = '${LWQL_PROJECT_KEYS_VIEW}')`;
 
     /** @scenario "Only the administrator may use a managed server's PostgreSQL login" */
@@ -280,7 +224,7 @@ describe("given a placement of two organizations on a managed server and a third
       const secret = `concat('${LOGIN_PASSWORD.slice(0, half)}', '${LOGIN_PASSWORD.slice(half)}')`;
       const [logged] = await selectRows<{ own: number; leaked: number }>(
         clickHouse.admin,
-        `SELECT toUInt32(countIf(position(query, '${collection}') > 0)) AS own, ` +
+        `SELECT toUInt32(countIf(position(query, '${placement.collection}') > 0)) AS own, ` +
           `toUInt32(countIf(position(concat(query, exception), ${secret}) > 0)) AS leaked ` +
           `FROM system.query_log`,
       );
@@ -297,31 +241,9 @@ describe("given a placement of two organizations on a managed server and a third
 
   describe("when every connection of the login is in use", () => {
     const CONNECTIONS = 4;
-    const inUse = () =>
-      scope.admin(`SELECT count(*) FROM pg_stat_activity WHERE usename = '${LOGIN}'`);
-    /** Holds every connection the login may have until the returned release. */
-    async function holdEveryConnection(): Promise<() => Promise<void>> {
-      await vi.waitFor(async () => expect(await inUse()).toBe("0"), { timeout: 10_000 });
-      await scope.applyAll([`ALTER ROLE ${LOGIN} CONNECTION LIMIT ${CONNECTIONS}`]);
-      const holders = Promise.allSettled(
-        Array.from({ length: CONNECTIONS }, () =>
-          scope.runAs({ user: LOGIN, sql: "SELECT pg_sleep(120)" }),
-        ),
-      );
-      await vi.waitFor(async () => expect(await inUse()).toBe(String(CONNECTIONS)), {
-        timeout: 10_000,
-      });
-      return async () => {
-        await scope.applyAll([
-          `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = '${LOGIN}'`,
-        ]);
-        await holders;
-      };
-    }
-
     /** @scenario "A query past the login's connection limit waits for a free connection" */
     it("answers a query sent while they are held, once they are free", async () => {
-      const release = await holdEveryConnection();
+      const { release } = await holdEveryConnection({ placement, connections: CONNECTIONS });
       const answer = run({ sql: ALL_TENANTS, hash: hashes[PROJECT_A] ?? "" });
       await new Promise((resolve) => setTimeout(resolve, 1_000));
       await release();
@@ -331,14 +253,17 @@ describe("given a placement of two organizations on a managed server and a third
 
     /** @scenario "A query is refused when no connection comes free" */
     it("refuses within seconds as busy, and opens no connection past the limit", async () => {
-      const release = await holdEveryConnection();
+      const { inUse, release } = await holdEveryConnection({
+        placement,
+        connections: CONNECTIONS,
+      });
       const startedAt = performance.now();
       try {
         await expect(
           run({ sql: ALL_TENANTS, hash: hashes[PROJECT_A] ?? "" }),
         ).rejects.toMatchObject({ code: "lwql_busy", retryable: true });
         expect(performance.now() - startedAt).toBeLessThan(20_000);
-        expect(await inUse()).toBe(String(CONNECTIONS));
+        expect(await inUse()).toBe(CONNECTIONS);
       } finally {
         await release();
         await scope.applyAll([`ALTER ROLE ${LOGIN} CONNECTION LIMIT 15`]);
@@ -384,7 +309,7 @@ describe("given a placement of two organizations on a managed server and a third
     /** @scenario "A managed server changes from pushed key rows to the PostgreSQL datasets" */
     it("holds rows of its own, then reads PostgreSQL again for each member alone", async () => {
       const pushed = { KeyHash: hashes[PROJECT_A] ?? "", TenantId: PROJECT_B };
-      await converge({ keyMapMode: "pushed", postgresLogin: undefined });
+      await converge("pushed");
       const whilePushed = await keyMapEngine();
       await clickHouse.admin.insert({
         table: `${database}.${LWQL_PROJECT_KEYS_VIEW}`,

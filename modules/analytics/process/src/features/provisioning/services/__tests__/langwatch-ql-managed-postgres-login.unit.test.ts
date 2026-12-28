@@ -6,6 +6,7 @@
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
+import type { SkippedProvisioningStatement } from "../../../../repositories/langwatch-ql-provisioning.repository.ts";
 import {
   LangWatchQLManagedPostgresLoginService,
   type ManagedPostgresLoginTarget,
@@ -24,7 +25,13 @@ const REFUSED = "too many connections for role";
 function serverRefusing({
   credentials = 0,
   collection = 0,
-}: { credentials?: number; collection?: number } = {}) {
+  skipped = [],
+}: {
+  credentials?: number;
+  collection?: number;
+  /** The statements the server's own configuration kept it from running. */
+  skipped?: SkippedProvisioningStatement[];
+} = {}) {
   const calls: string[] = [];
   const statements: string[] = [];
   const answer = (kind: string, refusals: number) => async () => {
@@ -37,7 +44,7 @@ function serverRefusing({
     runStatements: async (input) => {
       calls.push("write");
       statements.push(...input.statements);
-      return { skipped: [] };
+      return { skipped };
     },
   });
   const target = { repository, collection: "lwql_postgres_acme", cluster: "default" };
@@ -94,6 +101,20 @@ describe("given a managed server and a PostgreSQL login to give it", () => {
         gap: "unproven",
       });
     });
+  });
+});
+
+describe("given a managed server whose configuration defines the collection itself", () => {
+  /** @scenario "A PostgreSQL login that the server does not take is never reported as set" */
+  it("stops as unwritten, although the login it holds still works", async () => {
+    const skipped = [{ index: 2, code: 671, kind: "ALTER NAMED COLLECTION" }];
+    const { calls, target } = serverRefusing({ skipped });
+
+    await expect(service().install({ ...target, login: LOGIN })).rejects.toMatchObject({
+      gap: "unwritten",
+      collection: "lwql_postgres_acme",
+    });
+    expect(calls).toEqual(["write"]);
   });
 });
 

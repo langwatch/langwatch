@@ -100,14 +100,16 @@ async function sentWithinConnectionLimit<T>({
 }): Promise<T> {
   const { attempts, totalMs } = LWQL_CONNECTION_LIMIT_RETRY;
   const startedAt = nowInstant().epochMilliseconds;
+  const hasTimeFor = (ms: number) => nowInstant().epochMilliseconds - startedAt + ms <= totalMs;
   for (let attempt = 1; attempt < attempts; attempt++) {
     try {
       return await send();
     } catch (error) {
       if (!isClickHousePostgresConnectionLimitError(error)) throw error;
       const pause = pauseBefore({ attempt });
-      if (nowInstant().epochMilliseconds - startedAt + pause > totalMs) throw error;
+      if (!hasTimeFor(pause)) throw error;
       await sleep(pause);
+      if (!hasTimeFor(0)) throw error;
     }
   }
   return send();

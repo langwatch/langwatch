@@ -309,7 +309,8 @@ which this alert filter does not match.
 **Scoped readers (`lwql_scoped_reader`).** Members of this NOLOGIN group read copies of the
 approved views in the schema `lwql_scoped`, under the same names, each carrying the per-reader row
 scope; they never read the shared `lwql_*` views. No older version writes `lwql_scoped`, so a
-rollback's converge leaves the copies scoped and granted. Create the group only once every pod runs
+rollback's converge leaves the copies scoped and granted. A login that holds only the role of a
+placement needs one step before a rollback, described below. Create the group only once every pod runs
 this version; the next deploy, or within 5 minutes the check, creates the schema, the copies and the
 grants. Give each scoped login `search_path = lwql_scoped`, or have it qualify view names. In SQL
 mode there is no 5-minute PostgreSQL check, so after creating the group use Ops > Upgrades Retry.
@@ -345,6 +346,11 @@ the rows of every organization that carries it, so an organization that joins or
 placement needs no grant: the next query follows the label. Create the role and grant it as above,
 with `md5('<label>')`. Give such a login a `CONNECTION LIMIT`, because every statement of that server
 opens PostgreSQL connections: 30 for a placement, 15 for a server of one organization.
+
+**Before a rollback to a release that does not know the placement role,** grant such a login the
+`lwql_org_<hash>` role of each organization on the placement. The older release writes its own row
+filter, which accepts only those roles. Without them the login reads no row and no project key, and
+every LangWatchQL query on that server answers empty, without an error. This release accepts both.
 
 During a rolling deploy that adds the PostgreSQL schema to the credential digest, old and new workers may
 rebuild each other's engine tables on each check until the last old worker stops; the old form reads `public`.

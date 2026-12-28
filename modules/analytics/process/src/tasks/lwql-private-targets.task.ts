@@ -30,6 +30,7 @@ import {
 } from "../rules/lwql-private-key-map-mode.rules.ts";
 import { unguardedTables } from "../rules/lwql-private-policies.rules.ts";
 import {
+  isSentInClear,
   type LwqlPrivatePostgresLoginResult,
   type LwqlPrivatePostgresLogins,
   privatePostgresLoginOf,
@@ -375,6 +376,8 @@ const POSTGRES_LOGIN_MESSAGES: Record<LwqlManagedPostgresLoginError["gap"], stri
     "LangWatchQL private provisioning stopped: the organisation's managed ClickHouse holds no working PostgreSQL login and the variable for one is not set; nothing was written and its queries stay refused until it is",
   refused:
     "LangWatchQL private provisioning stopped: the PostgreSQL login in the variable did not work from every replica of the organisation's managed ClickHouse; nothing was written and the login the server holds is unchanged",
+  unwritten:
+    "LangWatchQL private provisioning stopped: the configuration of the organisation's ClickHouse defines the PostgreSQL login itself, so the one in the variable was not written; no table was written on it",
   unproven:
     "LangWatchQL private provisioning stopped: not every replica of the organisation's managed ClickHouse could read PostgreSQL through its login; no table was written on it, run the upgrade again",
 };
@@ -612,15 +615,25 @@ function warnIgnoredPostgresLogins({
 /** The login a server's plan carries, or `refused` once its unreadable variable is warned about. */
 function usablePostgresLogin({
   organizationId,
+  url,
   readsLogin,
   found,
 }: {
   organizationId: string;
+  /** The server the login is sent to. */
+  url: string;
   /** Whether this server reads PostgreSQL with a login of its own at all. */
   readsLogin: boolean;
   found: LwqlPrivatePostgresLoginResult;
 }): { login: LwqlPostgresCredentials | undefined } | { refused: true } {
   if (!readsLogin || found.kind === "absent") return { login: undefined };
+  if (found.kind === "login" && isSentInClear({ url })) {
+    logger.warn(
+      { organizationId, variable: found.variable },
+      "LangWatchQL private provisioning refused an organisation whose PostgreSQL login would reach its ClickHouse unencrypted: the server's URL for the upgrade must be https; nothing runs on its server and it stays refused",
+    );
+    return { refused: true };
+  }
   if (found.kind === "login") return { login: found.login };
   logger.warn(
     { organizationId, variables: found.variables },
@@ -651,6 +664,7 @@ function usableKeyMap({
   }
   const postgres = usablePostgresLogin({
     organizationId,
+    url: endpoint.url,
     readsLogin: endpoint.serverKind === "managed" && keyMap.mode === "postgres",
     found: privatePostgresLoginOf({ organizationId, parsed: postgresLogins }),
   });

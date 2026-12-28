@@ -12,8 +12,11 @@ import { LWQL_PROJECT_KEYS_VIEW, LWQL_SCOPED_SCHEMA } from "../rules/lwql-scoped
 
 const accessModelDefinition = LangWatchQLAccessModelDefinitionService.create();
 
-/** `absent`: none set and none held. `refused`: tried, not accepted. `unproven`: not on each. */
-export type LwqlManagedPostgresLoginGap = "absent" | "refused" | "unproven";
+/**
+ * `absent`: none set and none held. `refused`: tried, not accepted. `unwritten`: the server's own
+ * configuration holds the collection, which no statement changes. `unproven`: not on each replica.
+ */
+export type LwqlManagedPostgresLoginGap = "absent" | "refused" | "unwritten" | "unproven";
 
 /** A managed server that cannot read LangWatch's PostgreSQL yet: its tables are not written. */
 export class LwqlManagedPostgresLoginError extends Error {
@@ -91,7 +94,11 @@ export class LangWatchQLManagedPostgresLoginService {
     if (login !== undefined) {
       const namedCollection = { collection, ...login };
       const statements = accessModelDefinition.renderNamedCollectionDdl({ namedCollection });
-      await repository.runStatements({ statements, failureLevel: "error" });
+      const { skipped } = await repository.runStatements({ statements, failureLevel: "error" });
+      if (skipped.length > 0) {
+        const cause = new Error("the collection is defined in the server's configuration");
+        throw new LwqlManagedPostgresLoginError({ gap: "unwritten", collection, cause });
+      }
     }
     const probe = () => repository.probePostgresCollection({ ...PROVEN_VIEW, collection, cluster });
     await this.prove({ probe, gap: "unproven", collection });

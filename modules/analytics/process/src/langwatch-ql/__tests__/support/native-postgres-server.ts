@@ -1,8 +1,10 @@
 /**
  * A PostgreSQL the developer started for these suites alone, in the container's place. They create
- * and drop roles, which are server-wide, so a server holding any other database is refused.
+ * and drop roles, which are server-wide, so a server holding any other database is refused, and
+ * one suite at a time has it.
  */
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import { once } from "node:events";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { Readable } from "node:stream";
@@ -21,7 +23,7 @@ export type PostgresTestServer = Pick<
   | "logs"
 > & { stop(): Promise<unknown> };
 
-/** A superuser's URL on a throwaway server, for a machine that runs no containers. */
+/** `postgresql://test:<password>@127.0.0.1:<port>/postgres`, where `test` is its superuser. */
 const DISPOSABLE_POSTGRES_URL = "LANGWATCH_TEST_DISPOSABLE_POSTGRES_URL";
 const MAX_OUTPUT_BYTES = 256 * 1024 * 1024;
 
@@ -49,11 +51,42 @@ function run({
   });
 }
 
+/** Any number: the lock that a suite holds on the disposable server while it runs. */
+const SUITE_LOCK = 7_291_466;
+
+/** Waits until no other suite has the server, and returns what gives it up again. */
+async function claimServer({
+  command,
+  env,
+}: {
+  command: readonly string[];
+  env: Record<string, string>;
+}): Promise<() => Promise<void>> {
+  const [file = "", ...args] = command;
+  // The lock lasts as long as the session, which ends with its input: also when a worker dies.
+  const session = spawn(file, args, { env: { ...process.env, ...env } });
+  session.stdin.write(`SELECT 'held' FROM pg_advisory_lock(${SUITE_LOCK});\n`);
+  await Promise.race([
+    once(session.stdout, "data"),
+    once(session, "close").then(() => {
+      throw new Error("the disposable PostgreSQL gave this suite no lock");
+    }),
+  ]);
+  return async () => {
+    const closed = once(session, "close");
+    session.stdin.end();
+    await closed;
+  };
+}
+
 /** The disposable server with an empty `database`, or null where none is configured. */
 export async function findNativePostgresServer({
   database,
+  admin,
 }: {
   database: string;
+  /** The superuser the harness signs in as, always on this machine. */
+  admin: string;
 }): Promise<PostgresTestServer | null> {
   const configured = process.env[DISPOSABLE_POSTGRES_URL];
   if (!configured) return null;
@@ -64,13 +97,17 @@ export async function findNativePostgresServer({
     PGPASSWORD: decodeURIComponent(url.password),
   };
   const user = decodeURIComponent(url.username);
+  if (user !== admin || url.hostname !== "127.0.0.1") {
+    throw new Error(`${DISPOSABLE_POSTGRES_URL} must name the user ${admin} at 127.0.0.1`);
+  }
+  const psql = ["psql", "-U", user, "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-tA"];
   const asAdmin = async (sql: string): Promise<string> => {
-    const command = ["psql", "-U", user, "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-tAc", sql];
-    const result = await run({ command, env });
+    const result = await run({ command: [...psql, "-c", sql], env });
     if (result.exitCode !== 0) throw new Error(`the disposable PostgreSQL: ${result.stderr}`);
     return result.stdout.trim();
   };
 
+  const release = await claimServer({ command: psql, env });
   const others = await asAdmin(
     `SELECT string_agg(datname, ', ') FROM pg_database ` +
       `WHERE NOT datistemplate AND datname NOT IN ('postgres', '${database}')`,
@@ -103,8 +140,11 @@ export async function findNativePostgresServer({
     getDatabase: () => database,
     getIpAddress: () => url.hostname,
     getPort: () => Number(env.PGPORT),
-    logs: () => Promise.reject(new Error("the disposable PostgreSQL's log is not read")),
+    logs: () =>
+      Promise.reject(
+        new Error(`a suite that reads PostgreSQL's log runs without ${DISPOSABLE_POSTGRES_URL}`),
+      ),
     // Its owner stops it; the next suite empties it.
-    stop: () => Promise.resolve(),
+    stop: release,
   };
 }
