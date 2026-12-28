@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { messageOf, rowsOf } from "../organization-copy.replicas.ts";
 import {
   A_TABLE_OF_EACH_KIND,
+  copyWith,
   HAS_CLICKHOUSE,
   MoveHarness,
 } from "./support/organization-move.harness.ts";
@@ -98,14 +99,14 @@ describe.skipIf(!HAS_CLICKHOUSE)("given a move that has to stop or wait", () => 
         untilRoom: async () => void seen.push("memory"),
       },
       afterStep: async (step) => void seen.push(step),
-      copyOf: ({ request, copy }) => ({
-        plan: () => copy.plan(),
-        dropHelperTables: () => copy.dropHelperTables(),
-        copy: (hooks) => {
-          seen.push(request.kind);
-          return copy.copy(hooks);
-        },
-      }),
+      copyOf: ({ request, copy }) =>
+        copyWith({
+          moveCopy: copy,
+          copy: (hooks) => {
+            seen.push(request.kind);
+            return copy.copy(hooks);
+          },
+        }),
     });
 
     await driver.run();
@@ -134,7 +135,7 @@ describe.skipIf(!HAS_CLICKHOUSE)("given a move that has to stop or wait", () => 
   it.each(["out", "back"] as const)(
     "neither plans nor moves %s an organization that a third server serves",
     async (direction) => {
-      await harness.ledger.flip({ number: 0, label: "globex" });
+      await harness.ledger.flip({ number: 0, preparedNumber: 0, label: "globex", goneAfterMs: 0 });
       const driver = await harness.driver({ direction });
       const refusal = "the organization is served by the server labelled globex, not acme";
 

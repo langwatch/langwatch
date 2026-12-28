@@ -161,7 +161,7 @@ describe("given organizations recorded on a placement whose route is set", () =>
 
 describe("given an organization on a placement this process cannot reach", () => {
   /** @scenario "One answer says which organizations another server serves" */
-  it.each([
+  it.each<{ environment: Record<string, string> }>([
     { environment: {} },
     { environment: { [VARIABLE]: "no url" } },
     { environment: { CLICKHOUSE_URL__free2__placement_free2: "https://other.test:8443/free2" } },
@@ -205,7 +205,7 @@ describe("given an organization on a placement this process cannot reach", () =>
   });
 
   /** @scenario "An organization on a placement this process cannot reach is refused" */
-  it.each([
+  it.each<{ problem: string; environment: Record<string, string> }>([
     { problem: "missing", environment: {} },
     { problem: "malformed", environment: { [VARIABLE]: "no url" } },
     {

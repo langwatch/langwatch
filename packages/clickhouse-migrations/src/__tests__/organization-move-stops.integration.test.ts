@@ -14,6 +14,7 @@ import { describeEstimate, type MoveStep } from "../organization-move.ts";
 import { neverAnswer } from "./support/never-answer.ts";
 import {
   A_TABLE_OF_EACH_KIND,
+  copyWith,
   HAS_CLICKHOUSE,
   MoveHarness,
 } from "./support/organization-move.harness.ts";
@@ -128,14 +129,14 @@ describe.skipIf(!HAS_CLICKHOUSE)("given a move whose driver stops", () => {
     const driver = await harness.driver({
       direction: "out",
       afterStep: writeAtFirstHold(harness),
-      copyOf: ({ request, copy }) => ({
-        plan: () => copy.plan(),
-        dropHelperTables: () => copy.dropHelperTables(),
-        copy: (hooks) =>
-          request.kind === "last"
-            ? Promise.reject(new Error("the disk is full"))
-            : copy.copy(hooks),
-      }),
+      copyOf: ({ request, copy }) =>
+        copyWith({
+          moveCopy: copy,
+          copy: (hooks) =>
+            request.kind === "last"
+              ? Promise.reject(new Error("the disk is full"))
+              : copy.copy(hooks),
+        }),
     });
 
     await expect(driver.run()).rejects.toThrow("the disk is full");
@@ -331,11 +332,7 @@ describe.skipIf(!HAS_CLICKHOUSE)("given a move whose driver stops", () => {
             void ended.then(() => reject(new Error("over")));
           });
         });
-        return {
-          plan: () => copy.plan(),
-          copy: () => hung,
-          dropHelperTables: () => copy.dropHelperTables(),
-        };
+        return copyWith({ moveCopy: copy, copy: () => hung });
       },
     });
 

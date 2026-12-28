@@ -127,6 +127,24 @@ interface DriverOptions {
   readonly copyOf?: (input: { request: MoveCopyRequest; copy: MoveCopy }) => MoveCopy;
 }
 
+/** `moveCopy` with another way to copy. */
+export function copyWith({
+  moveCopy,
+  copy,
+}: {
+  moveCopy: MoveCopy;
+  copy: MoveCopy["copy"];
+}): MoveCopy {
+  return {
+    plan: () => moveCopy.plan(),
+    copy,
+    addLacking: (input) => moveCopy.addLacking(input),
+    countLacking: (input) => moveCopy.countLacking(input),
+    dropReturned: (input) => moveCopy.dropReturned(input),
+    dropHelperTables: () => moveCopy.dropHelperTables(),
+  };
+}
+
 export class MoveHarness {
   readonly ledger = new MemoryLedger();
   /** Every line the drivers said. */
