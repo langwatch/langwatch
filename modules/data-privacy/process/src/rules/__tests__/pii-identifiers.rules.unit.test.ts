@@ -81,6 +81,10 @@ describe("given the identifiers a trace holds", () => {
     '{"file_name":"mark-laptop"}',
     '{"host_name":"grace"}',
     '{"serverName":"Grace"}',
+    '{"project_name":"Mark"}',
+    '{"app_name":"grace"}',
+    '{"tool_name":"Jenkins"}',
+    '{"model":{"name":"Mistral Large"}}',
   ])("leaves %s as it is, though a person can have that name", (text) => {
     expect(foundIn(text)).toEqual([]);
   });
@@ -89,6 +93,10 @@ describe("given the identifiers a trace holds", () => {
   it.each([
     ['{"file_name":"Julia Brandt CV.pdf"}', "Julia Brandt"],
     ['{"provider":"Julia Brandt"}', "Julia Brandt"],
+    ['{"project_name":"Letter for Julia Brandt"}', "Julia Brandt"],
+    ['{"app_name":"Letter for Julia Brandt"}', "Julia Brandt"],
+    ['{"function":"Letter for Julia Brandt"}', "Julia Brandt"],
+    ['{"function":{"name":"Letter for Julia Brandt"}}', "Julia Brandt"],
     ['{"provider":"王小明医生"}', "王小明"],
   ])("finds the person in %s", (text, name) => {
     expect(foundIn(text).join(" ")).toContain(name);

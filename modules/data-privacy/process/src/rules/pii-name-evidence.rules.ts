@@ -118,7 +118,7 @@ function isPartOfIdentifier({
   place: JsonPlace;
 }): boolean {
   const isSmall = shape === "small";
-  if (place.isFile && isInValueOf({ text, keyEnd: place.keyEnd, start })) return true;
+  if (place.isThing && isInValueOf({ text, keyEnd: place.keyEnd, start })) return true;
   if (isSmall && place.isIdentifier && isWholeValue({ text, start, end })) return true;
   return isInIdentifier({ text, start, end, isSmall });
 }

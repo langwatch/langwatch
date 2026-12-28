@@ -17,20 +17,21 @@ const WINDOWS_PATH = /\b[A-Za-z]:\\[^\s"]{0,64}$/;
 const IDENTIFIER_KEY =
   /["_. -](?:model|engine|provider|tool|function|method|type|kind|id|service|package|library|framework|class|format|version|deployment|status|host|server)(?:[_ -]?(?:name|id))?\\*"/;
 
-/** A key whose value is a model, a tool or a company: "Claude Sonnet 4.5", "Jenkins". */
+/** A key whose value is a model, a product or a company: "Claude Sonnet 4.5", "Morgan Stanley". */
 const PRODUCT_KEY =
-  /["_. -](?:(?:model|engine|tool|function|package|library|framework)(?:[_ -]?(?:name|id))?|(?:product|company|org(?:ani[sz]ation)?|business|brand|project|repo(?:sitory)?|app)[_ -]?(?:full[_ -]?)?name)\\*"/;
+  /["_. -](?:model(?:[_ -]?(?:name|id))?|(?:product|company|org(?:ani[sz]ation)?|business|brand)[_ -]?(?:full[_ -]?)?name)\\*"/;
 
-/** A key whose value is the name of a file or a host, where only a full name is a person's. */
-const FILE_KEY = /["_. -](?:file|host|server)[_ -]?name\\*"/;
+/** A key whose value is the name of a file, a tool or a project: only a full name is a person's. */
+const THING_KEY =
+  /["_. -](?:(?:engine|tool|function|package|library|framework)(?:[_ -]?(?:name|id))?|(?:file|host|server|project|repo(?:sitory)?|app)[_ -]?(?:full[_ -]?)?name)\\*"/;
 
 const NAME_KEY = /^\\*"name\\*"/;
 
 /** What stands before the "name" key of a tool: `"function":{` or `"type":"function",`. */
-const TOOL_BEFORE = /"(?:function|tool\w{0,10}|model)\\*" ?[:,] ?\{? ?$/;
+const TOOL_BEFORE = /"(?:function|tool\w{0,10})\\*" ?[:,] ?\{? ?$/;
 
 /** And before the "name" key of a company: `"company":{`. */
-const THING_BEFORE = /"(?:product|company|organi[sz]ation|business|brand)\\*" ?: ?\{ ?$/i;
+const PRODUCT_BEFORE = /"(?:model|product|company|organi[sz]ation|business|brand)\\*" ?: ?\{ ?$/i;
 
 /** The unbroken row of identifier characters around a word, cut at 64 to each side. */
 function rowAround({ text, start, end }: PlacedWord): { before: string; after: string } {
@@ -67,10 +68,10 @@ export function isIdentifierKey({ key, before }: { key: string; before: string }
   return IDENTIFIER_KEY.test(key) || isNameOfTool({ key, before });
 }
 
-/** Whether a JSON key says its value is the name of a model, a tool or a package. */
+/** Whether a JSON key says its value is the name of a model, a product or a company. */
 export function isProductKey({ key, before }: { key: string; before: string }): boolean {
-  if (PRODUCT_KEY.test(key) || isNameOfTool({ key, before })) return true;
-  return NAME_KEY.test(key) && THING_BEFORE.test(before.replace(/\s+/g, " "));
+  if (PRODUCT_KEY.test(key)) return true;
+  return NAME_KEY.test(key) && PRODUCT_BEFORE.test(before.replace(/\s+/g, " "));
 }
 
 /** Whether an attribute's name says its value is the name of a product: "company.name". */
@@ -83,9 +84,9 @@ export function asFieldName(key: string): string {
   return key.replace(/(\p{Ll})(?=\p{Lu})/gu, "$1_").toLowerCase();
 }
 
-/** Whether a JSON key says its value is the name of a file or a host. */
-export function isFileKey(key: string): boolean {
-  return FILE_KEY.test(key);
+/** Whether a JSON key says its value is the name of a file, a tool or a project. */
+export function isThingKey({ key, before }: { key: string; before: string }): boolean {
+  return THING_KEY.test(key) || isNameOfTool({ key, before });
 }
 
 function isNameOfTool({ key, before }: { key: string; before: string }): boolean {

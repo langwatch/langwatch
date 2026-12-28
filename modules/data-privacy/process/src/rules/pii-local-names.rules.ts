@@ -124,7 +124,7 @@ function wholeNamesIn({
   const keyAt = jsonKeysOf(text);
   const rows = fullNamesIn({
     tokens,
-    isIntroduced: (at) => !isAfterFileName({ tokens, at }) && isIntroduced({ tokens, at }),
+    isIntroduced: (at) => !isAfterThingName({ tokens, at }) && isIntroduced({ tokens, at }),
   });
   return rows.flatMap(({ first, last }) => {
     const { start = 0 } = tokens[first] ?? {};
@@ -139,11 +139,17 @@ function wholeNamesIn({
   });
 }
 
-/** "mark-laptop" of "file_name":"mark-laptop": the "name" before it introduces no person. */
-function isAfterFileName({ tokens, at }: { tokens: readonly NameToken[]; at: number }): boolean {
+/** What a "name" can be of, when it introduces no person: "file_name":"mark-laptop". */
+const THINGS: ReadonlySet<string> = new Set(
+  "file host server project repo repository app engine tool function package library framework".split(
+    " ",
+  ),
+);
+
+function isAfterThingName({ tokens, at }: { tokens: readonly NameToken[]; at: number }): boolean {
   const [thing, name] = [tokens[at - 2], tokens[at - 1]];
   if (!thing || name?.lower !== "name" || !/^[ _-]$/.test(name.gap)) return false;
-  return ["file", "host", "server"].includes(thing.lower);
+  return THINGS.has(thing.lower);
 }
 
 /** Whether a place is inside a JSON key, or in the value of one that names a model or a tool. */

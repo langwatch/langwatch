@@ -25,7 +25,10 @@ const WHOLE_NAME = 3;
 const INTRODUCED =
   /(?:我叫|名字是|名字叫|名叫|姓名[:：]\s?|联系人[:：]\s?)(\p{Script=Han}{2,3})(?!\p{Script=Han})/gu;
 
-/** "Name: 王小明" and `"name":"王小明"`: a surname first, as such a label can name a thing too. */
+/** Surnames that also start ordinary words: high, white, gold, yellow. */
+const WORD_STARTS: ReadonlySet<string> = new Set("高白金黄");
+
+/** "Name: 王小明" and `"name":"王小明"`: such a label can also stand before an ordinary word. */
 const LABELLED =
   /(?<![\p{L}_-] ?)(?:full name|name|customer|contact(?: person)?|client|patient)\\*"?\s?[:：]\s?(?:\\*")?(\p{Script=Han}{2,3})(?!\p{Script=Han})/giu;
 
@@ -37,8 +40,8 @@ export function chineseNamesIn({
   /** Splits Chinese into words. */
   segmenter: Intl.Segmenter;
 }): TextRange[] {
-  const labelled = Array.from(text.matchAll(LABELLED)).filter(({ 1: [surname = ""] = "" }) =>
-    SURNAMES.has(surname),
+  const labelled = Array.from(text.matchAll(LABELLED)).filter(({ 1: name = "" }) =>
+    isLabelledName({ name, segmenter }),
   );
   const introduced = [...text.matchAll(INTRODUCED), ...labelled].map(
     ({ 0: whole, 1: name = "", index }) => ({
@@ -53,6 +56,13 @@ export function chineseNamesIn({
     })),
   );
   return mergedRanges([...introduced, ...listed]);
+}
+
+/** "王小明" is split into a surname and a given name, while "高血压" (high blood pressure) is a word. */
+function isLabelledName({ name, segmenter }: { name: string; segmenter: Intl.Segmenter }): boolean {
+  const [surname = "", given = ""] = Array.from(segmenter.segment(name), (part) => part.segment);
+  if (!SURNAMES.has(surname) || WORD_STARTS.has(surname)) return false;
+  return given.length === LONGEST_GIVEN_NAME;
 }
 
 /** The word splitter knows no names, so it cuts one into its characters. */

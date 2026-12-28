@@ -196,6 +196,14 @@ describe("given a text checked for names and places in this process", () => {
     expect(hidden("高级经理")).toBe("高级经理");
   });
 
+  /** @scenario "A Chinese name is found after words that announce it or before a title" */
+  it.each(["Patient: 高血压", "Patient: 高血糖", "name: 白色", '{"name":"黄金"}', "Name: 金项链"])(
+    "leaves the ordinary word after the label in %s",
+    (text) => {
+      expect(hidden(text)).toBe(text);
+    },
+  );
+
   /** @scenario "A person and a place beside each other are two findings" */
   it.each([
     ["Jan van der Berg in Rotterdam", "[PERSON] in [LOCATION]"],

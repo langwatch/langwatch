@@ -2,7 +2,7 @@
  * The JSON keys of a text, which say what the value after them is.
  * Spec: modules/data-privacy/specs/pii-local-names.feature
  */
-import { asFieldName, isFileKey, isIdentifierKey, isProductKey } from "./pii-identifiers.rules.ts";
+import { asFieldName, isThingKey, isIdentifierKey, isProductKey } from "./pii-identifiers.rules.ts";
 
 /** A key stands first in its object or line, or after a comma; other quotes are a value's. */
 const JSON_KEY =
@@ -19,10 +19,10 @@ export type JsonPlace = Readonly<{
   keyEnd: number;
   /** Whether the key names an identifier: a model, a type, an id. */
   isIdentifier: boolean;
-  /** Whether it names a model, a tool or a package, which are written with capitals too. */
+  /** Whether it names a model, a product or a company, which are written like people too. */
   isProduct: boolean;
-  /** Whether it names a file or a host, which can hold a full name. */
-  isFile: boolean;
+  /** Whether it names a file, a tool or a project, which can hold a full name. */
+  isThing: boolean;
 }>;
 
 /** The JSON key before each place of a text, asked in order. */
@@ -38,7 +38,7 @@ export function jsonKeysOf(text: string): (at: number) => JsonPlace {
   let keyEnd = 0;
   let isIdentifier = false;
   let isProduct = false;
-  let isFile = false;
+  let isThing = false;
   return (at) => {
     for (let found = keys[next]; found && found.end <= at; found = keys[next]) {
       key = found.key;
@@ -46,10 +46,10 @@ export function jsonKeysOf(text: string): (at: number) => JsonPlace {
       keyEnd = found.end;
       isIdentifier = isIdentifierKey({ key: found.field, before });
       isProduct = isProductKey({ key: found.field, before });
-      isFile = isFileKey(found.field);
+      isThing = isThingKey({ key: found.field, before });
       next += 1;
     }
     const isKey = (keys[next]?.start ?? Number.POSITIVE_INFINITY) <= at;
-    return { isKey, key, keyEnd, isIdentifier, isProduct, isFile };
+    return { isKey, key, keyEnd, isIdentifier, isProduct, isThing };
   };
 }
