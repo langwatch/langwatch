@@ -44,9 +44,10 @@ type anthropicTranslatedStreamIterator struct {
 	// doneSearches counts finished web_search_call items, the count of last
 	// resort when neither the provider nor the final response states one
 	// (the Codex backend completes with an empty output); countStated marks
-	// that the engine stated one.
+	// that the engine stated one, statedMax the largest it stated.
 	doneSearches int
 	countStated  bool
+	statedMax    int
 }
 
 func (it *anthropicTranslatedStreamIterator) RawFraming() bool { return true }
@@ -197,6 +198,7 @@ func (it *anthropicTranslatedStreamIterator) consume(resp *bfschemas.BifrostResp
 		statesCount := false
 		if d := resp.Response.Usage.OutputTokensDetails; d != nil && d.NumSearchQueries != nil {
 			it.countStated, statesCount = true, true
+			it.statedMax = max(it.statedMax, *d.NumSearchQueries)
 		}
 		u := extractResponsesUsage(resp.Response)
 		if u.PromptTokens > 0 {
@@ -214,8 +216,11 @@ func (it *anthropicTranslatedStreamIterator) consume(resp *bfschemas.BifrostResp
 		if u.CacheCreation1hTokens > 0 {
 			it.usage.CacheCreation1hTokens = u.CacheCreation1hTokens
 		}
-		if u.WebSearchRequests > 0 || statesCount {
-			// A stated count, zero included, replaces an earlier estimate.
+		switch {
+		case statesCount:
+			// The largest stated count, zero included, replaces an item estimate.
+			it.usage.WebSearchRequests = it.statedMax
+		case u.WebSearchRequests > 0:
 			it.usage.WebSearchRequests = u.WebSearchRequests
 		}
 		if u.TotalTokens > 0 {

@@ -444,6 +444,15 @@ func TestTranslatedStream_CountsFinishedSearchItemsWhenNothingStatesACount(t *te
 		Usage: &bfschemas.ResponsesResponseUsage{OutputTokensDetails: &bfschemas.ResponsesResponseOutputTokens{NumSearchQueries: &none}},
 	}})
 	assert.Equal(t, 0, zero.Usage().WebSearchRequests, "a stated zero replaces the item estimate")
+
+	three := 3
+	later := &anthropicTranslatedStreamIterator{framer: newAnthropicStreamFramer("", "m"), bfCtx: bfschemas.NewBifrostContext(context.Background(), time.Time{})}
+	for _, n := range []*int{&three, &none} {
+		later.consume(&bfschemas.BifrostResponsesStreamResponse{Response: &bfschemas.BifrostResponsesResponse{
+			Usage: &bfschemas.ResponsesResponseUsage{OutputTokensDetails: &bfschemas.ResponsesResponseOutputTokens{NumSearchQueries: n}},
+		}})
+	}
+	assert.Equal(t, 3, later.Usage().WebSearchRequests, "a later stated zero never lowers a stated count")
 }
 
 // @scenario "A Messages answer without streaming counts the web searches the provider reports"
