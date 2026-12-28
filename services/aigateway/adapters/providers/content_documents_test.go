@@ -129,14 +129,34 @@ func TestContentDocumentReachesEveryTranslatedProvider(t *testing.T) {
 	})
 }
 
-/** @scenario "A document given as text blocks with a title and a context reaches the model whole" */
-func TestContentDocumentWithTitleAndContextIsSent(t *testing.T) {
-	const titled = `{"type":"document","title":"Memo","context":"Written by ACME.","cache_control":{"type":"ephemeral"},"source":{"type":"content","content":"Only line."}}`
+/** @scenario "A document given as text blocks with a title and a context sends its text without them" */
+func TestContentDocumentWithTitleAndContextSendsItsText(t *testing.T) {
+	const titled = `{"type":"document","title":"Memo","context":"Written by ACME.","source":{"type":"content","content":"Only line."}}`
 	eachTranslatedRoute(t, func(t *testing.T, target *translatedTarget, stream bool) {
 		t.Helper()
 		sent, err := sentForMessages(t, target, stream, `{"role":"user","content":[`+titled+`,{"type":"text","text":"Sum it up."}]}`)
 		require.NoError(t, err)
 		assertSentInOrder(t, sent, "Only line.", "Sum it up.")
+		assert.NotContains(t, sent, "Memo")
+		assert.NotContains(t, sent, "Written by ACME.")
+	})
+}
+
+/** @scenario "Bedrock and Mistral carry an image in a document in a tool result" */
+func TestContentDocumentToolImageReachesBedrockAndMistral(t *testing.T) {
+	const result = `{"role":"user","content":[{"type":"tool_result","tool_use_id":"c1","content":[{"type":"document","source":{"type":"content","content":[{"type":"text","text":"Chart:"},` + redSource + `]}}]}]}`
+
+	got, err := sendOnBifrost(t, bedrockRequest(domain.RequestTypeMessages, claudeID, anthropicToolCall+`,`+result))
+	require.NoError(t, err)
+	assert.Equal(t, []string{"c1> Chart:", "c1> png red"}, got[2])
+
+	eachMistralRoute(t, func(t *testing.T, stream, baseURL bool) {
+		t.Helper()
+		sent, err := sentToMistral(t, mistralSend{kind: domain.RequestTypeMessages, model: "mistral-5-nano", stream: stream, baseURL: baseURL,
+			fields: `"max_tokens":300,"messages":[` + anthropicToolCall + `,` + result + `]`})
+		require.NoError(t, err)
+		assert.Equal(t, "Chart:", gjson.Get(sent, "messages.2.content.0.text").String(), sent)
+		assert.Equal(t, "data:image/png;base64,cmVk", gjson.Get(sent, "messages.2.content.1.image_url.url").String(), sent)
 	})
 }
 

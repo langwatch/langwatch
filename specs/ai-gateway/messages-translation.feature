@@ -285,10 +285,17 @@ Feature: Anthropic Messages translation: reaching non-Anthropic providers from a
     And no empty file is sent in its place
 
   @bdd @messages-translation @unit
-  Scenario: A document given as text blocks with a title and a context reaches the model whole
-    Given a document given as content blocks with a title, a context and a cache marker
+  Scenario: A document given as text blocks with a title and a context sends its text without them
+    Given a document given as content blocks with a title and a context
     When it is sent to a translated provider
     Then its text reaches the provider before the text that follows it
+    And the title and context are not sent, as on Bedrock and Mistral
+
+  @bdd @messages-translation @unit
+  Scenario: Bedrock and Mistral carry an image in a document in a tool result
+    Given a tool result that holds a document given as a text and an image
+    When it is sent to Bedrock or Mistral
+    Then the provider's request carries the text and the image inside the tool result
 
   @bdd @messages-translation @unit
   Scenario: An image in a document given as content blocks reaches the model
