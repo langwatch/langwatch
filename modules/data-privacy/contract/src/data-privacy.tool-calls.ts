@@ -25,6 +25,8 @@ const TOOL_CALL_LOCATIONS = {
   ]),
   /** Fields of a message that hold its tool calls: OpenAI, LangChain, the legacy one, Vercel v4. */
   messageFields: ["tool_calls", "function_call", "toolInvocations"],
+  /** Of those, the ones that hold tool calls only as a list, so any other value is a project's. */
+  listOnlyFields: ["toolInvocations"],
   /** Where LangChain and LlamaIndex keep the provider's raw tool calls of a message. */
   extraFields: "additional_kwargs",
   /** Fields of a message that hold its parts or blocks. */
@@ -132,6 +134,13 @@ function isToolPart(part: UnknownRecord, type: string): boolean {
   );
 }
 
+/** A message field that holds tool calls: a named one with a value, a list where only a list is. */
+function isToolCallField(field: string, value: unknown): boolean {
+  if (!L.messageFields.includes(field as never) || value == null) return false;
+
+  return !L.listOnlyFields.includes(field as never) || Array.isArray(value);
+}
+
 /** One part of a message: gone when it is a tool's, or without its tool keys. */
 function stripPart(part: unknown): Stripped {
   if (!isRecord(part)) return { next: part, removed: 0 };
@@ -172,7 +181,7 @@ function stripMessageFields(message: UnknownRecord): Stripped {
   let removed = 0;
   const kept: [string, unknown][] = [];
   for (const [field, value] of Object.entries(message)) {
-    if (L.messageFields.includes(field as never) && value != null) {
+    if (isToolCallField(field, value)) {
       removed++;
       continue;
     }
@@ -206,9 +215,7 @@ function hasMessageFields(entry: UnknownRecord): boolean {
 
 /** A message's tool call fields only, as main removed them; its parts stay. */
 function stripCallFields(entry: UnknownRecord): Stripped {
-  const kept = Object.entries(entry).filter(
-    ([field, value]) => !(L.messageFields.includes(field as never) && value != null),
-  );
+  const kept = Object.entries(entry).filter(([field, value]) => !isToolCallField(field, value));
   const removed = Object.keys(entry).length - kept.length;
 
   return removed === 0 ? { next: entry, removed } : { next: Object.fromEntries(kept), removed };

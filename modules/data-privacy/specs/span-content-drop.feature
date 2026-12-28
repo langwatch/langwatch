@@ -115,6 +115,7 @@ Feature: Dropping span content a project asked never to store
     And a model step's own structured answer or tool definitions are stored exactly as they arrived
     And JSON a person typed in a message event's text is stored exactly as it arrived
     And rows of code typed function or class with their content are stored exactly as they arrived
+    And a project's own count named toolInvocations is stored as it arrived
 
   @unit
   Scenario: Entries without a role are read as tool items only in a model conversation

@@ -94,6 +94,19 @@ const MESSAGE_EVENTS = [
   "gen_ai.choice",
 ];
 
+const CHAT_ROLES = [
+  "user",
+  "assistant",
+  "system",
+  "developer",
+  "model",
+  "tool",
+  "function",
+  "human",
+  "ai",
+];
+const CHAT_FIELDS = ["parts", "blocks", "tool_calls", "function_call", "refusal", "tool_call_id"];
+
 const toolTurn = { role: "tool", tool_call_id: "c1", content: GONE };
 const callTurn = {
   role: "assistant",
@@ -143,8 +156,46 @@ const SHAPES: readonly Shape[] = [
     },
   })),
   ...MESSAGE_ATTRIBUTES.map((key) => ({
-    shape: `a tool message under ${key}`,
-    attributes: { [key]: json([user, toolTurn]) },
+    shape: `a tool item under ${key} on a step that is no model step`,
+    attributes: { ...agent, [key]: json([user, { type: "function_call", arguments: GONE }]) },
+  })),
+  {
+    shape: "the function_call in a message's additional_kwargs",
+    attributes: {
+      "gen_ai.input.messages": json([
+        user,
+        {
+          role: "assistant",
+          content: "ok",
+          additional_kwargs: { function_call: { arguments: GONE } },
+        },
+      ]),
+    },
+  },
+  ...CHAT_ROLES.map((role) => ({
+    shape: `a chat list on another step with role ${role}`,
+    attributes: {
+      ...agent,
+      "input.value": json([
+        {
+          role,
+          content: [
+            { type: "text", text: "x" },
+            { type: "tool_use", input: GONE },
+          ],
+        },
+      ]),
+    },
+  })),
+  ...CHAT_FIELDS.map((field) => ({
+    shape: `a chat list on another step with an entry holding only ${field}`,
+    attributes: {
+      ...agent,
+      "input.value": json([
+        { role: "assistant", content: [{ type: "tool_use", input: GONE }] },
+        { role: "user", [field]: "x" },
+      ]),
+    },
   })),
   ...["messages", "contents", "input"].map((list) => ({
     shape: `a model request's ${list} list`,
@@ -380,7 +431,11 @@ describe("OtlpSpanContentDropService over every shape the docs name", () => {
     )("when %s is stripped", (_name, format) => {
       /** @scenario "A step marked as a tool loses its input and output" */
       it("keeps the step's name, its type and its times", () => {
-        const span = spanOf(format);
+        const span = {
+          ...spanOf(format),
+          startTimeUnixNano: { low: 1_700_000_000, high: 412 },
+          endTimeUnixNano: { low: 1_700_500_000, high: 412 },
+        };
         const before = {
           name: span.name,
           start: span.startTimeUnixNano,

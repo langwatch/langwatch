@@ -662,6 +662,17 @@ export const OWN_DATA_SPANS: readonly ToolCallFormat[] = [
     hasText: false,
   },
   {
+    name: "Own daily counts with a toolInvocations number (output.value)",
+    spanName: "usage report",
+    attributes: {
+      "langwatch.span.type": "span",
+      "output.value": json([
+        { type: "daily", date: "2026-12-01", toolInvocations: 42, label: OWN_DATA_MARKER },
+      ]),
+    },
+    hasText: false,
+  },
+  {
     name: "A person's JSON parts in a message event (content)",
     spanName: "chat gpt-5",
     attributes: { "gen_ai.request.model": "gpt-5" },
