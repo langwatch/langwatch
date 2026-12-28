@@ -108,6 +108,6 @@ The rules above hold everywhere. Where the code runs depends on your path.
 
 A Scenario Connector and setup hooks read the test data from the scenario's parameters, as the scenario set it: `input["params"]` in a block, `params` in a hook. LangWatch fills in no defaults, so setup applies its own. Test code keeps its test data, and its factories, in the test files.
 
-In pytest or vitest there are no `changes`: the judge reads the `state` the test hands `scenario.run`. That `state` argument needs a Scenario SDK release after 2.0.0, not published yet. Keep that state to the records the criteria check, with no secrets.
+In pytest or vitest there are no `changes`: the judge reads the `state` the test hands `scenario.run`. That `state` argument needs a Scenario SDK release of `langwatch-scenario` and `@langwatch/scenario` that is not published yet. Keep that state to the records the criteria check, with no secrets.
 
 Next: [Parameters and suites](/agent-testing/best-practices/parameters-and-suites), for what varies from run to run.

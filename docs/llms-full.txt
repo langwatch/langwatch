@@ -601,7 +601,7 @@ The rules above hold everywhere. Where the code runs depends on your path.
 
 A Scenario Connector and setup hooks read the test data from the scenario's parameters, as the scenario set it: `input["params"]` in a block, `params` in a hook. LangWatch fills in no defaults, so setup applies its own. Test code keeps its test data, and its factories, in the test files.
 
-In pytest or vitest there are no `changes`: the judge reads the `state` the test hands `scenario.run`. That `state` argument needs a Scenario SDK release after 2.0.0, not published yet. Keep that state to the records the criteria check, with no secrets.
+In pytest or vitest there are no `changes`: the judge reads the `state` the test hands `scenario.run`. That `state` argument needs a Scenario SDK release of `langwatch-scenario` and `@langwatch/scenario` that is not published yet. Keep that state to the records the criteria check, with no secrets.
 
 Next: [Parameters and suites](/agent-testing/best-practices/parameters-and-suites), for what varies from run to run.
 
@@ -635,7 +635,7 @@ A different world is a different scenario. Anna with an order still in transit i
 
 ## Write criteria a judge can verify
 
-The judge reads the conversation, what setup changed and, when you turn it on, the agent's traces. A criterion passes or fails on evidence in those, so name facts the judge can check against them.
+The judge reads the conversation, the run's parameters, what setup changed and, when you turn it on, the agent's traces. A criterion passes or fails on evidence in those, so name facts the judge can check against them.
 
 | Instead of | Write |
 |---|---|
@@ -1421,7 +1421,9 @@ This needs Python `langwatch` 2.4.0 or TypeScript `langwatch` 3.4.0, the version
 async def setup(run: langwatch.agent.ScenarioRun, customer: dict, order: dict) -> dict:
     if not run.scenario_run_id:  # every record is tagged with the run id; never create untagged data
         raise ValueError("No run id: setup creates no test data without one")
-    total = float(order["total"])  # before any record exists, so a bad value leaves no data behind
+    # ORDER_DEFAULTS: your values for the fields the scenario leaves out. Read the total before any
+    # record exists, so a bad value leaves no data behind.
+    total = float({**ORDER_DEFAULTS, **order}["total"])
     created = await create_test_data(customer, order, run_id=run.scenario_run_id)
     return {
         "changes": [
@@ -5068,7 +5070,7 @@ In a red team run, the call blocks' changes show after the conversation, under t
 
 Setup fails when its `changes` is set and is not a list of strings; `null` counts as no changes. In a call or teardown block, only a list of strings counts as changes: any other `changes` value in a call block is ignored, and in teardown it shows as part of what teardown returned. Teardown's other keys show under **Returned by teardown**.
 
-For the limits on changes and what happens over one, see [What are the limits](#what-are-the-limits) and [What happens when something fails](#what-happens-when-a-block-fails).
+For the limits on changes and what happens over one, see [What are the limits](#what-are-the-limits) and [What happens when a block fails](#what-happens-when-a-block-fails).
 
 A setup that returns a state and no `changes` still shows the run's current state, including a call's updates, to the judge and the simulated user, and the run asks for `changes`. This ends in the next major release.
 
@@ -6339,7 +6341,7 @@ This page gets one voice test running from the platform, against an ElevenLabs a
 ## Before you start
 
 <Note>
-  Voice agents are in private beta. On cloud, write to support@langwatch.ai to enable them for your organization. Self-hosted, set `FEATURE_FLAG_FORCE_ENABLE=release_voice_agents_enabled` on the app.
+  Voice agents are in private beta. On cloud, write to support@langwatch.ai to enable them for your organization. Self-hosted, set `FEATURE_FLAG_FORCE_ENABLE=release_voice_agents_enabled` on the app. To test a phone number on a self-hosted production install, also set `VOICE_PUBLIC_BASE_URL`, or `VOICE_TUNNEL=true`, so Twilio can reach the worker: see [Environment variables](/self-hosting/configuration/environment-variables#voice-agents).
 </Note>
 
 Add the providers under **Settings > Model Providers**. See [Model Providers](/platform/model-providers).
@@ -35818,7 +35820,7 @@ The running example is the same: Anna, a gold customer with a delivered order of
 
 `SUPPORT_API_URL` is the base address of your own app's API, the one your agent already uses, and `SUPPORT_API_KEY` is a key for it.
 
-The test data module below calls six of its endpoints. `POST /customers` and `POST /orders` must accept an `externalRef` field and answer with the new record's `id`. `GET /customers/{id}` and `GET /orders/{id}` must return the record with its `externalRef`, which teardown checks. `DELETE /customers/{id}` and `DELETE /orders/{id}` remove it. If yours differ, change the paths and field names in the module.
+The test data module below calls six of its endpoints. `POST /customers` and `POST /orders` must accept an `externalRef` field and answer with the new record's `id`. `GET /customers/{id}` and `GET /orders/{id}` must return the record with its `externalRef`, which teardown checks: an API without them answers 404, so teardown reports each record as already deleted and deletes nothing. `DELETE /customers/{id}` and `DELETE /orders/{id}` remove it. If yours differ, change the paths and field names in the module.
 
 Install the packages on a first run:
 
@@ -35871,6 +35873,7 @@ export async function createTestData({
   order: unknown;
   runId: string;
 }): Promise<{ customer: Customer; order: Order }> {
+  if (!runId) throw new Error("No run id: every record must carry one");
   // externalRef: a field the test data never sets, so this run's records can be told apart
   const customerBody = { ...CUSTOMER_DEFAULTS, ...(customer as Entity), externalRef: runId };
   const createdCustomer = { ...customerBody, id: (await request("POST", "/customers", customerBody))?.id } as Customer;
@@ -35889,6 +35892,7 @@ export async function createTestData({
  * Returns one sentence per record: deleted, already gone, or skipped.
  */
 export async function deleteTestData(state: Record<string, unknown>, runId: string) {
+  if (!runId) throw new Error("No run id: without one, untagged records would match");
   const changes: string[] = [];
   for (const [key, path] of [["order", "/orders"], ["customer", "/customers"]] as const) {
     const id = (state[key] as Entity | undefined)?.id;
@@ -35932,6 +35936,8 @@ async def _create(client: httpx.AsyncClient, path: str, body: dict) -> dict:
 
 async def create_test_data(customer: dict, order: dict, run_id: str) -> dict:
     """Create the customer, then its order, and return both with defaults and real ids filled in."""
+    if not run_id:
+        raise ValueError("No run id: every record must carry one")
     async with _client() as client:
         # externalRef: a field the test data never sets, so this run's records can be told apart
         created_customer = await _create(
@@ -35957,6 +35963,8 @@ async def delete_test_data(state: dict, run_id: str) -> dict:
 
     Return one sentence per record: deleted, already gone, or skipped.
     """
+    if not run_id:
+        raise ValueError("No run id: without one, untagged records would match")
     changes: list[str] = []
     async with _client() as client:
         for key, path in (("order", "/orders"), ("customer", "/customers")):
@@ -36551,7 +36559,7 @@ Most of it happens in the platform. One step needs a developer: step 2, where th
 
 ### If your API differs from the example
 
-The blocks below call `POST /customers`, `POST /orders`, `GET /customers/{id}`, `GET /orders/{id}`, `DELETE /customers/{id}`, `DELETE /orders/{id}` and `POST /chat`. Each GET must return the record with its `externalRef`, which teardown checks. The blocks use camelCase fields such as `loyaltyTier` and `customerId`, and read the agent's answer from the `reply` field.
+The blocks below call `POST /customers`, `POST /orders`, `GET /customers/{id}`, `GET /orders/{id}`, `DELETE /customers/{id}`, `DELETE /orders/{id}` and `POST /chat`. Each GET must return the record with its `externalRef`, which teardown checks: an API without them answers 404, so teardown reports each record as already deleted and deletes nothing. The blocks use camelCase fields such as `loyaltyTier` and `customerId`, and read the agent's answer from the `reply` field.
 
 If your app's API uses other paths or names, the developer changes the setup, call and teardown blocks to match. Send them this, with the blanks filled in if you know them:
 
@@ -92545,7 +92553,7 @@ The judge and the simulated user read setup's `changes` on every turn, not the s
 
 Keep secrets out of `changes` and the state: both show on the run page to anyone with access to the run.
 
-In pytest or vitest there are no `changes`: the judge reads the `state` the test hands `scenario.run`. That `state` argument needs a Scenario SDK release after 2.0.0, not published yet. Also check: [Test data](https://langwatch.ai/docs/agent-testing/best-practices/test-data), [Scenario Connector](https://langwatch.ai/docs/agent-testing/scenario-connector).
+In pytest or vitest there are no `changes`: the judge reads the `state` the test hands `scenario.run`. That `state` argument needs a Scenario SDK release of `langwatch-scenario` and `@langwatch/scenario` that is not published yet. Also check: [Test data](https://langwatch.ai/docs/agent-testing/best-practices/test-data), [Scenario Connector](https://langwatch.ai/docs/agent-testing/scenario-connector).
 
 ### Iterating
 
@@ -92885,7 +92893,9 @@ This needs Python `langwatch` 2.4.0 or TypeScript `langwatch` 3.4.0, the version
 async def setup(run: langwatch.agent.ScenarioRun, customer: dict, order: dict) -> dict:
     if not run.scenario_run_id:  # every record is tagged with the run id; never create untagged data
         raise ValueError("No run id: setup creates no test data without one")
-    total = float(order["total"])  # before any record exists, so a bad value leaves no data behind
+    # ORDER_DEFAULTS: your values for the fields the scenario leaves out. Read the total before any
+    # record exists, so a bad value leaves no data behind.
+    total = float({**ORDER_DEFAULTS, **order}["total"])
     created = await create_test_data(customer, order, run_id=run.scenario_run_id)
     return {
         "changes": [
@@ -96228,7 +96238,7 @@ The judge and the simulated user read setup's `changes` on every turn, not the s
 
 Keep secrets out of `changes` and the state: both show on the run page to anyone with access to the run.
 
-In pytest or vitest there are no `changes`: the judge reads the `state` the test hands `scenario.run`. That `state` argument needs a Scenario SDK release after 2.0.0, not published yet. Also check: [Test data](https://langwatch.ai/docs/agent-testing/best-practices/test-data), [Scenario Connector](https://langwatch.ai/docs/agent-testing/scenario-connector).
+In pytest or vitest there are no `changes`: the judge reads the `state` the test hands `scenario.run`. That `state` argument needs a Scenario SDK release of `langwatch-scenario` and `@langwatch/scenario` that is not published yet. Also check: [Test data](https://langwatch.ai/docs/agent-testing/best-practices/test-data), [Scenario Connector](https://langwatch.ai/docs/agent-testing/scenario-connector).
 
 ### Iterating
 
@@ -100370,7 +100380,7 @@ The judge and the simulated user read setup's `changes` on every turn, not the s
 
 Keep secrets out of `changes` and the state: both show on the run page to anyone with access to the run.
 
-In pytest or vitest there are no `changes`: the judge reads the `state` the test hands `scenario.run`. That `state` argument needs a Scenario SDK release after 2.0.0, not published yet. Also check: [Test data](https://langwatch.ai/docs/agent-testing/best-practices/test-data), [Scenario Connector](https://langwatch.ai/docs/agent-testing/scenario-connector).
+In pytest or vitest there are no `changes`: the judge reads the `state` the test hands `scenario.run`. That `state` argument needs a Scenario SDK release of `langwatch-scenario` and `@langwatch/scenario` that is not published yet. Also check: [Test data](https://langwatch.ai/docs/agent-testing/best-practices/test-data), [Scenario Connector](https://langwatch.ai/docs/agent-testing/scenario-connector).
 
 ### Iterating
 

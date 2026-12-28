@@ -2006,7 +2006,7 @@ The judge and the simulated user read setup's `changes` on every turn, not the s
 
 Keep secrets out of `changes` and the state: both show on the run page to anyone with access to the run.
 
-In pytest or vitest there are no `changes`: the judge reads the `state` the test hands `scenario.run`. That `state` argument needs a Scenario SDK release after 2.0.0, not published yet. Also check: [Test data](https://langwatch.ai/docs/agent-testing/best-practices/test-data), [Scenario Connector](https://langwatch.ai/docs/agent-testing/scenario-connector).
+In pytest or vitest there are no `changes`: the judge reads the `state` the test hands `scenario.run`. That `state` argument needs a Scenario SDK release of `langwatch-scenario` and `@langwatch/scenario` that is not published yet. Also check: [Test data](https://langwatch.ai/docs/agent-testing/best-practices/test-data), [Scenario Connector](https://langwatch.ai/docs/agent-testing/scenario-connector).
 
 ### Iterating
 
@@ -2346,7 +2346,9 @@ This needs Python `langwatch` 2.4.0 or TypeScript `langwatch` 3.4.0, the version
 async def setup(run: langwatch.agent.ScenarioRun, customer: dict, order: dict) -> dict:
     if not run.scenario_run_id:  # every record is tagged with the run id; never create untagged data
         raise ValueError("No run id: setup creates no test data without one")
-    total = float(order["total"])  # before any record exists, so a bad value leaves no data behind
+    # ORDER_DEFAULTS: your values for the fields the scenario leaves out. Read the total before any
+    # record exists, so a bad value leaves no data behind.
+    total = float({**ORDER_DEFAULTS, **order}["total"])
     created = await create_test_data(customer, order, run_id=run.scenario_run_id)
     return {
         "changes": [
@@ -5689,7 +5691,7 @@ The judge and the simulated user read setup's `changes` on every turn, not the s
 
 Keep secrets out of `changes` and the state: both show on the run page to anyone with access to the run.
 
-In pytest or vitest there are no `changes`: the judge reads the `state` the test hands `scenario.run`. That `state` argument needs a Scenario SDK release after 2.0.0, not published yet. Also check: [Test data](https://langwatch.ai/docs/agent-testing/best-practices/test-data), [Scenario Connector](https://langwatch.ai/docs/agent-testing/scenario-connector).
+In pytest or vitest there are no `changes`: the judge reads the `state` the test hands `scenario.run`. That `state` argument needs a Scenario SDK release of `langwatch-scenario` and `@langwatch/scenario` that is not published yet. Also check: [Test data](https://langwatch.ai/docs/agent-testing/best-practices/test-data), [Scenario Connector](https://langwatch.ai/docs/agent-testing/scenario-connector).
 
 ### Iterating
 

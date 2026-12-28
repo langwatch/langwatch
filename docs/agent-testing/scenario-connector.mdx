@@ -123,7 +123,7 @@ In a red team run, the call blocks' changes show after the conversation, under t
 
 Setup fails when its `changes` is set and is not a list of strings; `null` counts as no changes. In a call or teardown block, only a list of strings counts as changes: any other `changes` value in a call block is ignored, and in teardown it shows as part of what teardown returned. Teardown's other keys show under **Returned by teardown**.
 
-For the limits on changes and what happens over one, see [What are the limits](#what-are-the-limits) and [What happens when something fails](#what-happens-when-a-block-fails).
+For the limits on changes and what happens over one, see [What are the limits](#what-are-the-limits) and [What happens when a block fails](#what-happens-when-a-block-fails).
 
 A setup that returns a state and no `changes` still shows the run's current state, including a call's updates, to the judge and the simulated user, and the run asks for `changes`. This ends in the next major release.
 

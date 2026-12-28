@@ -19,7 +19,7 @@ The running example is the same: Anna, a gold customer with a delivered order of
 
 `SUPPORT_API_URL` is the base address of your own app's API, the one your agent already uses, and `SUPPORT_API_KEY` is a key for it.
 
-The test data module below calls six of its endpoints. `POST /customers` and `POST /orders` must accept an `externalRef` field and answer with the new record's `id`. `GET /customers/{id}` and `GET /orders/{id}` must return the record with its `externalRef`, which teardown checks. `DELETE /customers/{id}` and `DELETE /orders/{id}` remove it. If yours differ, change the paths and field names in the module.
+The test data module below calls six of its endpoints. `POST /customers` and `POST /orders` must accept an `externalRef` field and answer with the new record's `id`. `GET /customers/{id}` and `GET /orders/{id}` must return the record with its `externalRef`, which teardown checks: an API without them answers 404, so teardown reports each record as already deleted and deletes nothing. `DELETE /customers/{id}` and `DELETE /orders/{id}` remove it. If yours differ, change the paths and field names in the module.
 
 Install the packages on a first run:
 
@@ -72,6 +72,7 @@ export async function createTestData({
   order: unknown;
   runId: string;
 }): Promise<{ customer: Customer; order: Order }> {
+  if (!runId) throw new Error("No run id: every record must carry one");
   // externalRef: a field the test data never sets, so this run's records can be told apart
   const customerBody = { ...CUSTOMER_DEFAULTS, ...(customer as Entity), externalRef: runId };
   const createdCustomer = { ...customerBody, id: (await request("POST", "/customers", customerBody))?.id } as Customer;
@@ -90,6 +91,7 @@ export async function createTestData({
  * Returns one sentence per record: deleted, already gone, or skipped.
  */
 export async function deleteTestData(state: Record<string, unknown>, runId: string) {
+  if (!runId) throw new Error("No run id: without one, untagged records would match");
   const changes: string[] = [];
   for (const [key, path] of [["order", "/orders"], ["customer", "/customers"]] as const) {
     const id = (state[key] as Entity | undefined)?.id;
@@ -133,6 +135,8 @@ async def _create(client: httpx.AsyncClient, path: str, body: dict) -> dict:
 
 async def create_test_data(customer: dict, order: dict, run_id: str) -> dict:
     """Create the customer, then its order, and return both with defaults and real ids filled in."""
+    if not run_id:
+        raise ValueError("No run id: every record must carry one")
     async with _client() as client:
         # externalRef: a field the test data never sets, so this run's records can be told apart
         created_customer = await _create(
@@ -158,6 +162,8 @@ async def delete_test_data(state: dict, run_id: str) -> dict:
 
     Return one sentence per record: deleted, already gone, or skipped.
     """
+    if not run_id:
+        raise ValueError("No run id: without one, untagged records would match")
     changes: list[str] = []
     async with _client() as client:
         for key, path in (("order", "/orders"), ("customer", "/customers")):

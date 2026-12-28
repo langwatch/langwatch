@@ -172,7 +172,9 @@ This needs Python `langwatch` 2.4.0 or TypeScript `langwatch` 3.4.0, the version
 async def setup(run: langwatch.agent.ScenarioRun, customer: dict, order: dict) -> dict:
     if not run.scenario_run_id:  # every record is tagged with the run id; never create untagged data
         raise ValueError("No run id: setup creates no test data without one")
-    total = float(order["total"])  # before any record exists, so a bad value leaves no data behind
+    # ORDER_DEFAULTS: your values for the fields the scenario leaves out. Read the total before any
+    # record exists, so a bad value leaves no data behind.
+    total = float({**ORDER_DEFAULTS, **order}["total"])
     created = await create_test_data(customer, order, run_id=run.scenario_run_id)
     return {
         "changes": [
