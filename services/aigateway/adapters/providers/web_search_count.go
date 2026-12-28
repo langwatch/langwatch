@@ -44,9 +44,11 @@ func (s *searchTally) readEvent(raw any) {
 }
 
 func (s *searchTally) take(get func(path string) gjson.Result) {
-	if n := get("usage.server_tool_use.web_search_requests"); n.Type == gjson.Number {
-		s.count, s.counted = max(s.count, max(int(n.Int()), 0)), true
-		return
+	for _, path := range []string{"usage.server_tool_use.web_search_requests", "message.usage.server_tool_use.web_search_requests"} {
+		if n := get(path); n.Type == gjson.Number {
+			s.count, s.counted = max(s.count, max(int(n.Int()), 0)), true
+			return
+		}
 	}
 	if model := get("modelVersion").String(); model != "" {
 		s.perPrompt = geminiBillsPerPrompt(model)

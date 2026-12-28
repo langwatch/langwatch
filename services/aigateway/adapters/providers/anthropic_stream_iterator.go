@@ -194,8 +194,9 @@ func (it *anthropicTranslatedStreamIterator) consume(resp *bfschemas.BifrostResp
 		it.doneSearches++
 	}
 	if resp.Response != nil && resp.Response.Usage != nil {
+		statesCount := false
 		if d := resp.Response.Usage.OutputTokensDetails; d != nil && d.NumSearchQueries != nil {
-			it.countStated = true
+			it.countStated, statesCount = true, true
 		}
 		u := extractResponsesUsage(resp.Response)
 		if u.PromptTokens > 0 {
@@ -213,7 +214,8 @@ func (it *anthropicTranslatedStreamIterator) consume(resp *bfschemas.BifrostResp
 		if u.CacheCreation1hTokens > 0 {
 			it.usage.CacheCreation1hTokens = u.CacheCreation1hTokens
 		}
-		if u.WebSearchRequests > 0 {
+		if u.WebSearchRequests > 0 || statesCount {
+			// A stated count, zero included, replaces an earlier estimate.
 			it.usage.WebSearchRequests = u.WebSearchRequests
 		}
 		if u.TotalTokens > 0 {

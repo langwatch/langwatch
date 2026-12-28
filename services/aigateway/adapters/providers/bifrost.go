@@ -2987,7 +2987,7 @@ func anthropicStreamedUsage(counts gjson.Result) domain.Usage {
 		// Present only when the request asked for the hour-long lifetime;
 		// absent leaves it zero and the writes price short-lived.
 		CacheCreation1hTokens: int(counts.Get("cache_creation.ephemeral_1h_input_tokens").Int()),
-		WebSearchRequests:     int(counts.Get("server_tool_use.web_search_requests").Int()),
+		WebSearchRequests:     max(int(counts.Get("server_tool_use.web_search_requests").Int()), 0),
 	}.ReconcileCacheWrites()
 	u.PromptTokens = int(counts.Get("input_tokens").Int()) + u.CacheReadTokens + u.CacheCreationTokens
 	return u

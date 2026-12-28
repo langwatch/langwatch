@@ -433,6 +433,28 @@ func TestTranslatedStream_CountsFinishedSearchItemsWhenNothingStatesACount(t *te
 		Usage: &bfschemas.ResponsesResponseUsage{OutputTokensDetails: &bfschemas.ResponsesResponseOutputTokens{NumSearchQueries: &billed}},
 	}})
 	assert.Equal(t, 1, stated.Usage().WebSearchRequests, "a stated count wins over the items")
+
+	none := 0
+	zero := &anthropicTranslatedStreamIterator{framer: newAnthropicStreamFramer("", "m"), bfCtx: bfschemas.NewBifrostContext(context.Background(), time.Time{})}
+	zero.consume(done())
+	zero.consume(&bfschemas.BifrostResponsesStreamResponse{Response: &bfschemas.BifrostResponsesResponse{
+		Output: []bfschemas.ResponsesMessage{{Type: &search}},
+	}})
+	zero.consume(&bfschemas.BifrostResponsesStreamResponse{Response: &bfschemas.BifrostResponsesResponse{
+		Usage: &bfschemas.ResponsesResponseUsage{OutputTokensDetails: &bfschemas.ResponsesResponseOutputTokens{NumSearchQueries: &none}},
+	}})
+	assert.Equal(t, 0, zero.Usage().WebSearchRequests, "a stated zero replaces the item estimate")
+}
+
+// @scenario "A Messages answer without streaming counts the web searches the provider reports"
+func TestAnthropicSearchCount_ReadsMessageStartAndNeverGoesNegative(t *testing.T) {
+	start := `{"type":"message_start","message":{"usage":{"input_tokens":30,"output_tokens":1,"server_tool_use":{"web_search_requests":2}}}}`
+	n, ok := statedWebSearches([]byte(start))
+	assert.True(t, ok)
+	assert.Equal(t, 2, n, "a count on message_start")
+
+	body := `{"type":"message","usage":{"input_tokens":30,"output_tokens":12,"server_tool_use":{"web_search_requests":-4}}}`
+	assert.Equal(t, 0, usageFromRawJSON([]byte(body), domain.RequestTypeMessages).WebSearchRequests, "a negative count is clamped")
 }
 
 // @scenario "A Gemini answer counts the search queries it lists"
