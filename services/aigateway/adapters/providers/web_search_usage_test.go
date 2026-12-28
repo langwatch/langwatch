@@ -266,6 +266,19 @@ func TestGemini_PassthroughReadsEveryFrameOfOneRead(t *testing.T) {
 }
 
 // @scenario "A Gemini answer counts the search queries it lists"
+func TestGemini_WholeBodySayingDataIsNotReadAsFrames(t *testing.T) {
+	body := `{"candidates":[{"content":{"parts":[{"text":"Here is the data: 42 and metadata: none"}]},` +
+		`"groundingMetadata":{"webSearchQueries":["a"]}}],"usageMetadata":{"promptTokenCount":30,"candidatesTokenCount":12}}`
+
+	u, ok := parseGeminiPassthroughUsage([]byte(body))
+
+	require.True(t, ok)
+	assert.Equal(t, 30, u.PromptTokens)
+	assert.Equal(t, 12, u.CompletionTokens)
+	assert.Equal(t, 1, u.WebSearchRequests)
+}
+
+// @scenario "A Gemini answer counts the search queries it lists"
 func TestGemini_StreamedChatKeepsTheGroundingCount(t *testing.T) {
 	ch := make(chan *bfschemas.BifrostStreamChunk, 3)
 	first := &bfschemas.BifrostChatResponse{}

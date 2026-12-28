@@ -149,12 +149,8 @@ func codexFrameData(frame []byte) ([]byte, bool) {
 }
 
 // codexPayloadUsage reads token usage from a `response.completed` frame's data
-// payload. The codex backend reports usage the Responses-API way:
-// `response.usage.{input_tokens,output_tokens}`, with the prompt-cache hit
-// and write counts nested in `input_tokens_details`. Per the Responses
-// convention, input_tokens INCLUDES both, matching the
-// domain.Usage contract (PromptTokens is the full prompt total; the trace
-// bridge derives the fresh remainder from the cache breakdown).
+// payload, the Responses way: input_tokens includes the cache hits and writes
+// nested in input_tokens_details, as domain.Usage's PromptTokens does.
 func codexPayloadUsage(payload []byte) (domain.Usage, bool) {
 	eventType := gjson.GetBytes(payload, "type").String()
 	if eventType != "response.completed" && eventType != "response.done" {

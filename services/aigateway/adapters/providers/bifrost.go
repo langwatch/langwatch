@@ -2889,28 +2889,24 @@ func passthroughUsageTail(scan []byte) []byte {
 	return append([]byte(nil), tail...)
 }
 
-// parseGeminiPassthroughUsage extracts Gemini's `usageMetadata` block from a
-// raw generateContent body or streamGenerateContent SSE chunk. Lines have the form
-//
-//	data: {"candidates":[…],"usageMetadata":{…},"modelVersion":"…"}\n\n
-//
-// One socket read may hold several frames; each is read, the last usage wins
-// and the largest stated search count is kept. Returns (Usage{}, false) when
-// no frame carries usageMetadata, so the iterator keeps what it has read.
+// parseGeminiPassthroughUsage reads Gemini's usageMetadata off a whole
+// generateContent body or a streamed read of `data: {...}` frames. A read may
+// hold several frames: the last usage wins and the largest search count is
+// kept. ok is false when no frame carries usage, so the iterator keeps its own.
 func parseGeminiPassthroughUsage(body []byte) (domain.Usage, bool) {
-	if !bytes.Contains(body, []byte("data:")) {
+	// A frame starts a line, and a JSON body holds no raw newline, so answer
+	// text that says "data:" never reads as a frame.
+	if !bytes.HasPrefix(bytes.TrimSpace(body), []byte("data:")) && !bytes.Contains(body, []byte("\ndata:")) {
 		return geminiFrameUsage(body)
 	}
 	var usage domain.Usage
 	var matched bool
-	scan := body
-	for {
-		i := bytes.Index(scan, []byte("data:"))
-		if i < 0 {
-			break
+	for line := range bytes.Lines(body) {
+		frame, isData := bytes.CutPrefix(line, []byte("data:"))
+		if !isData {
+			continue
 		}
-		scan = scan[i+len("data:"):]
-		if u, ok := geminiFrameUsage(scan); ok {
+		if u, ok := geminiFrameUsage(frame); ok {
 			u.WebSearchRequests = max(u.WebSearchRequests, usage.WebSearchRequests)
 			usage, matched = u, true
 		}
