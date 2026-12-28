@@ -460,6 +460,8 @@ Feature: Guided welcome flow and takeover screens
     Given LangWatch Models is not offered
     When the value screen and the provider screen open
     Then the four cards and the providers are shown, with no LangWatch card
+    # Below the medium breakpoint the cards still stack in one column (next scenario): the
+    # narrow-screen fix holds whatever the flags say, so "as before" is true from that width up.
 
   @unit
   Scenario: Both flags are needed, and they are read for the new organization
@@ -488,6 +490,8 @@ Feature: Guided welcome flow and takeover screens
 
   @integration
   Scenario: The value cards stack in one column on a narrow screen
+    # Not behind the flags: on main two columns squeezed each card to a few letters at 390 px.
+    Given LangWatch Models is offered or not
     When the value screen opens on a phone-width screen
     Then the cards sit one above the other, each as wide as the screen allows
     And from the medium breakpoint up they sit two to a row

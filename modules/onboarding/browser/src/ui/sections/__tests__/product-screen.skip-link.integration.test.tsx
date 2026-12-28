@@ -1,7 +1,6 @@
 /**
  * @vitest-environment jsdom
- * The product step's "Continue to LangWatch" leads into the project the address names, which
- * belongs to the organization just created, not into the organization the reader came from.
+ * "Continue to LangWatch" and the setup tokens follow the address's project, in the new org.
  * Spec: specs/features/onboarding/intent-fork.feature
  */
 import { DesignSystemProvider } from "@langwatch/design-system/provider";
@@ -29,14 +28,21 @@ vi.mock("../../../behavior/use-product-flow.ts", () => ({
   }),
 }));
 
+const mintScopes = vi.hoisted(
+  () => [] as { organizationId?: string; projectId?: string; name: string }[],
+);
+
 vi.mock("@langwatch/api-key-client", () => ({
   PROJECT_READ_PERMISSIONS: [],
-  useMintPersonalToken: () => ({
-    token: undefined,
-    isMinting: false,
-    scopeNote: "",
-    mint: vi.fn(),
-  }),
+  useMintPersonalToken: (scope: { organizationId?: string; projectId?: string; name: string }) => {
+    mintScopes.push(scope);
+    return {
+      token: undefined,
+      isMinting: false,
+      scopeNote: "",
+      mint: vi.fn(),
+    };
+  },
 }));
 
 vi.mock("../create-product-screens.tsx", () => ({
@@ -164,7 +170,18 @@ function renderProductStep(query: Record<string, string>) {
   );
 }
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  mintScopes.length = 0;
+});
+
+function lastMintScopes() {
+  const byName = new Map(mintScopes.map((scope) => [scope.name, scope]));
+  return [...byName.values()].map(({ organizationId, projectId }) => ({
+    organizationId,
+    projectId,
+  }));
+}
 
 describe("ProductScreen way out", () => {
   /** @scenario The product step's way out leads into the organization just created */
@@ -174,9 +191,23 @@ describe("ProductScreen way out", () => {
     expect(link).toHaveAttribute("href", "/second-proj");
   });
 
+  /** @scenario The product step's way out leads into the organization just created */
+  it("makes the setup tokens for the project the way out opens after an organization switch", async () => {
+    renderProductStep({ projectSlug: "second-proj", step: "via-platform" });
+    await screen.findByRole("link", { name: /Continue to LangWatch/ });
+    expect(lastMintScopes()).toEqual([
+      { organizationId: "org_second", projectId: "proj_second" },
+      { organizationId: "org_second", projectId: "proj_second" },
+    ]);
+  });
+
   it("opens the organization's latest project when the address names none", async () => {
     renderProductStep({});
     const link = await screen.findByRole("link", { name: /Continue to LangWatch/ });
     expect(link).toHaveAttribute("href", "/first-proj");
+    expect(lastMintScopes()).toEqual([
+      { organizationId: "org_first", projectId: "proj_first" },
+      { organizationId: "org_first", projectId: "proj_first" },
+    ]);
   });
 });

@@ -192,6 +192,7 @@ Feature: Onboarding forks on declared intent — Agent Governance vs LLMOps
       Given a member created an organization from "New organization" and the product step names its project
       When the product step shows "Continue to LangWatch"
       Then the link opens that project, not the latest project of the organization they came from
+      And the setup tokens made on that step are for that same project and its organization
 
   Rule: the governance track provisions the signer's personal workspace
 

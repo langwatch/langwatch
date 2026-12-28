@@ -9,7 +9,7 @@ import { useFeatureFlag } from "@langwatch/feature-flag-client";
 import { FrontendFlags, NOT_TARGETED } from "@langwatch/feature-flag-contract";
 
 export interface LangwatchModelsOffer {
-  /** The card and the provider entry are shown. */
+  /** The value step shows the Models card (the value step only). */
   offered: boolean;
   /** The Models Overview is there to land on, whatever the card flag says. */
   areaAvailable: boolean;

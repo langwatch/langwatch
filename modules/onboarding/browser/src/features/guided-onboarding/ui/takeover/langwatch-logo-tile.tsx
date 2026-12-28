@@ -1,5 +1,5 @@
 /**
- * The orange LangWatch mark tile, shared by the value card and the provider panel.
+ * The orange LangWatch mark tile on the value step's Models card.
  * @see specs/features/onboarding/guided-welcome-takeover.feature
  */
 import { LogoIcon } from "@langwatch/design-system/logo-icon";

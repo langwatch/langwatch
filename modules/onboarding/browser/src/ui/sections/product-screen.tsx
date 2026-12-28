@@ -18,12 +18,19 @@ const PRODUCT_BOUNDARY = "onboarding_product";
 
 export const ProductScreen: React.FC = () => {
   const { currentScreenIndex, flow, navigation, canGoBack, handleSelectProduct } = useProductFlow();
-  const { organization, organizations, isLoading, isOrganizationListUnconfirmed } =
-    useOrganizationTeamProject();
-  const { project: resolvedProject, slug: skipSlug } = useProjectBySlugOrLatest(
-    organization,
+  const {
+    organization: rememberedOrganization,
     organizations,
-  );
+    isLoading,
+    isOrganizationListUnconfirmed,
+  } = useOrganizationTeamProject();
+  // The project the address names, and its organization, even when that is not the remembered
+  // one: the setup token and "Continue to LangWatch" must name the same project.
+  const {
+    project: resolvedProject,
+    organization,
+    slug: skipSlug,
+  } = useProjectBySlugOrLatest(rememberedOrganization, organizations);
   const host = useOnboardingHost();
   // The shell exempts this route from its no-organization redirect, and every screen here
   // needs one. A failed read, or an empty list restored from disk, is not a new sign-up.

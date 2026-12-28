@@ -34,47 +34,64 @@ function latestProject(projects: readonly MinimalProject[]): MinimalProject | un
   return [...projects].toSorted(sortByNewestProject)[0];
 }
 
+function projectsOf(organization: MinimalOrganization): MinimalProject[] {
+  return (organization.teams ?? []).flatMap((team) => [...(team?.projects ?? [])]).filter(Boolean);
+}
+
+function projectBySlugOrLatest(
+  organization: MinimalOrganization | undefined,
+  slug: string | undefined,
+): MinimalProject | undefined {
+  if (!organization) return undefined;
+  const allProjects = projectsOf(organization);
+  const matching = slug
+    ? latestProject(allProjects.filter((project) => project.slug === slug))
+    : undefined;
+  return matching ?? latestProject(allProjects);
+}
+
+/** The newest project with this slug in any of `organizations`, with the organization it is in. */
+function findAddressed<TOrganization extends MinimalOrganization>(
+  organizations: readonly TOrganization[],
+  slug: string,
+): { organization: TOrganization; project: MinimalProject } | undefined {
+  for (const organization of organizations) {
+    const project = latestProject(projectsOf(organization).filter((p) => p.slug === slug));
+    if (project) return { organization, project };
+  }
+  return undefined;
+}
+
 /**
- * Get a project by slug (from router query `projectSlug`) or fallback to the
- * latest-created project across all teams in the provided organization.
+ * Get a project by slug (from router query `projectSlug`) or fallback to the latest-created
+ * project of `organization`. A slug naming a project of another of `organizations` wins, with
+ * its organization, so the setup token and the way out name the same project.
  */
-export function useProjectBySlugOrLatest(
-  organization?: MinimalOrganization,
-  organizations?: readonly MinimalOrganization[],
+export function useProjectBySlugOrLatest<TOrganization extends MinimalOrganization>(
+  organization?: TOrganization,
+  organizations?: readonly TOrganization[],
 ) {
   const router = useRouter();
   const query = router.query.projectSlug;
   const rawSlug = Array.isArray(query) ? query[0] : query;
 
-  const project = useMemo(() => {
-    if (!organization) return undefined;
+  const project = useMemo(
+    () => projectBySlugOrLatest(organization, rawSlug),
+    [organization, rawSlug],
+  );
 
-    const allProjects: MinimalProject[] = (organization.teams ?? [])
-      .flatMap((team) => [...(team?.projects ?? [])])
-      .filter(Boolean);
+  // The address names a project of another organization when the reader just created one.
+  const addressedElsewhere = useMemo(
+    () =>
+      rawSlug && project?.slug !== rawSlug
+        ? findAddressed(organizations ?? [], rawSlug)
+        : undefined,
+    [organizations, project, rawSlug],
+  );
 
-    if (!allProjects.length) return undefined;
-
-    if (rawSlug) {
-      const matching = latestProject(allProjects.filter((project) => project.slug === rawSlug));
-      if (matching) return matching;
-    }
-
-    return latestProject(allProjects);
-  }, [organization, rawSlug]);
-
-  // The address names a project of another organization when the reader just created one: the
-  // remembered organization has no such project, but the way out must lead into the new one.
-  const addressedElsewhere = useMemo(() => {
-    if (!rawSlug || project?.slug === rawSlug) return false;
-    return (organizations ?? []).some((other) =>
-      (other.teams ?? []).some((team) =>
-        (team?.projects ?? []).some((candidate) => candidate.slug === rawSlug),
-      ),
-    );
-  }, [organizations, project, rawSlug]);
-
-  const slug = addressedElsewhere ? rawSlug : (project?.slug ?? rawSlug ?? undefined);
-
-  return { project, slug };
+  if (addressedElsewhere) {
+    const { organization: owner, project: addressed } = addressedElsewhere;
+    return { project: addressed, organization: owner, slug: addressed.slug };
+  }
+  return { project, organization, slug: project?.slug ?? rawSlug ?? undefined };
 }
