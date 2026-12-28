@@ -57,11 +57,57 @@ Feature: Hosted MCP answers main's root paths on the api process
     And the bearer is not resolved to any key
 
   @unit
-  Scenario: A person's MCP session is refused the organization's ingestion templates
+  Scenario: A person's MCP session is not offered the organization's ingestion templates
     Given an MCP session opened by a person, capped at one project
-    When it calls any governance ingestion template tool, the OTTL rules included
-    Then it is refused as "api_key_scope_violation" and no template is read or written
-    And the person's own ingestion-key tools still answer
+    When it lists its tools
+    Then no governance ingestion template tool is offered, the OTTL rules included
+    And the person's own ingestion-key tools are still offered
+
+  @unit
+  Scenario: A person's MCP session is not offered tools that act on the whole organization
+    Given an MCP session opened by a person who signed in, capped at one project
+    When it lists its tools
+    Then platform_get_credits and the project and API key tools are not offered
+    And platform_list_models and the project's tools are still offered
+    And a session opened with an API key still offers platform_get_credits and the project and API key tools
+
+  @unit
+  Scenario: A project key's MCP session is offered only the template reads it can use
+    Given an MCP session opened with a project API key, so with no person behind it
+    When it lists its tools
+    Then the ingestion template list and get tools are offered
+    And no template write and no ingestion-key tool is offered, since each needs a signed-in person
+
+  @unit
+  Scenario: A hosted session opened with a project key is not offered tools that need another credential
+    Given an MCP session opened on the hosted server with a project's own key
+    When it lists its tools
+    Then the project and API key tools, which take only an organization key, are not offered
+    And platform_list_models, whose gateway takes only an API key, is not offered
+    And platform_list_insights and platform_get_insight, which read a person's insights, are not offered
+    And platform_get_credits and the project's tools are still offered
+    And a local server run with an API key still offers every one of them
+
+  @unit
+  Scenario: A hosted session's tools run against the session's own project
+    Given an MCP session opened on the hosted server for one project
+    When one of its tools runs
+    Then the tool's configuration names that project, so the project-scoped secret tools can run
+
+  @unit
+  Scenario: A signed-in session whose person did not resolve is not offered a key's tools
+    Given an MCP session opened with a person's access token
+    And the person behind the token did not resolve when the session was built
+    When its tools are installed
+    Then it is offered the signed-in tool set and no governance tool, never a project key's tools
+
+  @unit
+  Scenario: No MCP session is offered a tool that always fails for it
+    Given one MCP session opened by a signed-in person, one with a project's own key and one local
+    When each lists its tools and calls every one of them
+    Then no listed tool reaches a route the API's access policy refuses that kind of caller
+    And every tool left out of a session reaches such a route when a local API key calls it
+    And the five ingestion template writes are offered to neither session
 
   @unit
   Scenario: An MCP authorization code is not issued while an operator acts as another member
@@ -113,6 +159,68 @@ Feature: Hosted MCP answers main's root paths on the api process
     When the client sends a request for it
     Then the response status is 404 without a WWW-Authenticate challenge
     And an initialize sent under that id opens a new session
+
+  # --- API keys made in Settings: resolved as the REST API resolves them (issue 11024) ---
+
+  @integration
+  Scenario: An API key bound to one project opens a hosted MCP session for that project
+    Given an API key made in Settings, bound to one shared project
+    When an MCP client sends it as the bearer to /mcp
+    Then a session opens for that project and the key is marked used
+
+  @integration
+  Scenario: A personal project's API key opens a hosted MCP session
+    Given its owner's API key for a personal project, whose own project key the server refuses
+    When an MCP client sends the API key as the bearer
+    Then a session opens for the personal project
+
+  @integration
+  Scenario: An API key reaching several projects is told how to name one
+    Given an API key that reaches two projects
+    When an MCP client sends it naming no project
+    Then the answer is 400 project_required, says to send X-Project-Id and lists the two projects
+    And the same key sending one of them in X-Project-Id opens a session for that project
+    And the list leaves out other people's personal projects the key may not look inside
+
+  @integration
+  Scenario: A revoked or unknown API key is refused by the hosted MCP
+    Given a revoked API key, an unknown key, or a key naming a project it does not reach
+    When an MCP client sends it as the bearer
+    Then the answer is 401 and no session opens
+    And a key that only works behind an access gate this server does not run is refused the same way
+
+  @integration
+  Scenario: An API key session keeps the project it opened with
+    Given an MCP session opened with an API key for one project
+    When a later request of that session names another project in X-Project-Id
+    Then the answer is 400 mcp_session_project_mismatch, saying to open a new session for it
+    And a browser client may send X-Project-Id, as the CORS answer allows it
+
+  @unit
+  Scenario: An API key session is offered every tool and each runs as the key in its project
+    Given an MCP session opened with an API key for one project
+    When it lists its tools and one runs
+    Then it is offered the tools a local server run with an API key offers
+    And the tool calls the API with that key and that project, so the API asks the key's permission
+
+  @unit
+  Scenario: Every tool of an API key session relays the API's refusal of a permission the key lacks
+    Given an MCP session opened with a read-only API key
+    When it calls each of its tools and the API refuses the key a permission
+    Then each tool answers with the API's refusal, and none answers as if it had run
+
+  @unit
+  Scenario: Each in-process tool is held to the API key's own permissions
+    Given an MCP session opened with an API key
+    When a governance tool that runs in the server, not through the API, is called
+    Then it first asks whether the key holds the permission the matching API route asks
+    And a key without it is refused by name with a way that works, and a revoked key holds nothing
+    And a key the matching API route would refuse is refused or not offered the tool, as there
+
+  @integration
+  Scenario: The credential census counts an API key as an API key
+    When an MCP request is authenticated with an API key made in Settings
+    Then the census line names it api_key, not legacy_project_key
 
   @integration
   Scenario: A bad credential still asks the client to sign in

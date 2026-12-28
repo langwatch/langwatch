@@ -31,7 +31,7 @@ export const HOSTED_SERVICES = [
     id: "managed_models",
     name: "Managed models",
     description:
-      "Calls a model on LangWatch when you write it as langwatch/<model>, so this install needs no provider account for it.",
+      "Calls a model on LangWatch when you write it as langwatch/<model>, so this install needs no provider account for it. This includes LangWatch Instant, Evals and Judge, paid by the license's contract.",
     dataStatements: [
       "The prompts and completions of calls you route to a langwatch model are sent to LangWatch.",
       "Calls to your own providers are unaffected and are never sent.",

@@ -109,6 +109,7 @@ function installation() {
             organizationRole: null,
           };
         },
+        recordPersonalProjectLooks: async () => undefined,
       }),
       organization: createApiFixture<OrganizationApi>({
         findPersonalTeamOwners: async () => [],

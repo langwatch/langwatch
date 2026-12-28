@@ -25,6 +25,8 @@ const TARGET_FILES = new Set([
   // How that failure's issue path is logged: declared keys only.
   "output-issue-path.ts",
   "ports.ts",
+  // Alone in its file, so a contract that names it does not load the WebSocket host.
+  "protocol-connection.ts",
   "schema.ts",
   "sse-keepalive.ts",
   "websocket.ts",
@@ -37,6 +39,8 @@ const TARGET_FILES = new Set([
   "access/declaration.ts",
   "access/declared-middleware.ts",
   "access/input-permission.ts",
+  // ADR-272: how long one answer lets an open stream or socket go on, and the socket's own check.
+  "access/open-socket-access.ts",
   // Transport hosting: HTTP mux, API hosts and browser bundle (record section 4).
   "hosting/index.ts",
   "hosting/api-door.ts",
@@ -94,6 +98,8 @@ const TARGET_FILES = new Set([
   "trpc/compose.ts",
   "trpc/host.ts",
   "trpc/infinite-input.ts",
+  // ADR-272: every subscription passes it, so an open stream ends once its reader is refused.
+  "trpc/open-stream-access.ts",
   "trpc/policy.ts",
   "trpc/runtime.ts",
   "trpc/sse.ts",

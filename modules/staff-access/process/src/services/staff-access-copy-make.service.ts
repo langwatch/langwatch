@@ -12,6 +12,8 @@ import {
   type EvaluatorApi,
 } from "@langwatch/evaluator-contract";
 import {
+  MonitorCheckSettingsInvalidError,
+  MonitorCheckTypeUnknownError,
   MonitorQueryInvalidError,
   monitorCreateInputSchema,
   type MonitorCreateInput,
@@ -212,15 +214,19 @@ export class StaffAccessCopyMakeService {
     return { targetId: created.id, targetProjectId: projectId };
   }
 
-  /** A monitor whose online evaluation query the target cannot hold is skipped, not widened. */
+  /** Skips a monitor whose query the target cannot hold, or whose check no run can use. */
   private async createMonitor(
     input: MonitorCreateInput,
   ): Promise<{ id: string } | { skipped: string }> {
     try {
       return await this.deps.monitors.create(input);
     } catch (error) {
-      if (!(error instanceof MonitorQueryInvalidError)) throw error;
-      return { skipped: "monitor_query_not_copied" };
+      if (error instanceof MonitorQueryInvalidError) return { skipped: "monitor_query_not_copied" };
+      const cannotRun =
+        error instanceof MonitorCheckTypeUnknownError ||
+        error instanceof MonitorCheckSettingsInvalidError;
+      if (cannotRun) return { skipped: "monitor_check_cannot_run" };
+      throw error;
     }
   }
 

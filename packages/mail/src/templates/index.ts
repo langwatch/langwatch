@@ -1,5 +1,6 @@
 import { addressConfirmationEmailTemplate } from "./address-confirmation-email.tsx";
 import { automationLimitEmailTemplate } from "./automation-limit-email.tsx";
+import { automationQueryRefusedEmailTemplate } from "./automation-query-refused-email.tsx";
 import { billingFixedEmailTemplate } from "./billing-fixed-email.tsx";
 import { budgetIncreaseRequestEmailTemplate } from "./budget-increase-request-email.tsx";
 import { cliSignInNoticeEmailTemplate } from "./cli-sign-in-notice-email.tsx";
@@ -21,6 +22,7 @@ import {
 } from "./join-request-emails.tsx";
 import { licenseEmailTemplate } from "./license-email.tsx";
 import { monitorAutoPausedEmailTemplate } from "./monitor-auto-paused-email.tsx";
+import { monitorQueryRefusedEmailTemplate } from "./monitor-query-refused-email.tsx";
 import { organizationMfaRequirementEmailTemplate } from "./organization-mfa-requirement-email.tsx";
 import { paymentRecoveryEmailTemplate } from "./payment-recovery-email.tsx";
 import { platformOperatorChangeEmailTemplate } from "./platform-operator-change-email.tsx";
@@ -40,6 +42,7 @@ import {
 } from "./sso-domain-proof-emails.tsx";
 import { staffAccessNoticeEmailTemplate } from "./staff-access-notice-email.tsx";
 import { traceErasureCompletedEmailTemplate } from "./trace-erasure-completed-email.tsx";
+import { traceErasureFailedEmailTemplate } from "./trace-erasure-failed-email.tsx";
 import { triggerDigestEmailTemplate } from "./trigger-digest-email.tsx";
 import { upgradeAlertEmailTemplate } from "./upgrade-alert-email.tsx";
 import { usageLimitEmailTemplate } from "./usage-limit-email.tsx";
@@ -82,8 +85,11 @@ export const mailTemplates: readonly MailTemplate[] = [
   budgetIncreaseRequestEmailTemplate,
   usageLimitEmailTemplate,
   automationLimitEmailTemplate,
+  automationQueryRefusedEmailTemplate,
   monitorAutoPausedEmailTemplate,
+  monitorQueryRefusedEmailTemplate,
   traceErasureCompletedEmailTemplate,
+  traceErasureFailedEmailTemplate,
   triggerDigestEmailTemplate,
   digestWeekTemplate,
   digestTracesWeekTemplate,

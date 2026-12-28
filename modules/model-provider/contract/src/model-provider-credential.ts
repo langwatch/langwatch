@@ -58,3 +58,37 @@ export function getSchemaShape(schema: unknown, depth = 0): Record<string, unkno
   if (typeof innerType === "function") return getSchemaShape(innerType.call(schema), depth + 1);
   return {};
 }
+
+/** The header an Azure API gateway reads its key from, as the settings drawer saves it. */
+const API_KEY_HEADER = "api-key";
+
+type SavedHeader = { key: string; value: string };
+
+function savedHeaders(extraHeaders: unknown): SavedHeader[] {
+  if (!Array.isArray(extraHeaders)) return [];
+  return (extraHeaders as unknown[]).filter(
+    (header): header is SavedHeader =>
+      typeof header === "object" &&
+      header !== null &&
+      typeof (header as { key?: unknown }).key === "string" &&
+      typeof (header as { value?: unknown }).value === "string",
+  );
+}
+
+const isApiKeyHeader = ({ key }: SavedHeader) => key.trim().toLowerCase() === API_KEY_HEADER;
+
+/** The headers a row sends: one `api-key` header in any letter case, the last one saved. */
+export function headersToSend(extraHeaders: unknown): Record<string, string> {
+  const headers = savedHeaders(extraHeaders);
+  const apiKey = headers.findLast(isApiKeyHeader);
+  return Object.fromEntries(
+    headers
+      .filter((header) => !isApiKeyHeader(header) || header === apiKey)
+      .map(({ key, value }) => [key, value]),
+  );
+}
+
+/** The value of the `api-key` header a row sends, trimmed; empty when it sends none. */
+export function apiKeyHeaderValue(extraHeaders: unknown): string {
+  return savedHeaders(extraHeaders).findLast(isApiKeyHeader)?.value.trim() ?? "";
+}

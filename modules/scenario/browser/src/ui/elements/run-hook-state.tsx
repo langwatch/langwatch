@@ -12,7 +12,8 @@ import type { ReactNode } from "react";
 import type { CreatedEntity } from "../../model/run-hooks.ts";
 import { JsonCopyBox } from "./json-copy-box.tsx";
 
-function BandLabel({ children, info }: { children: ReactNode; info?: string }) {
+/** The label over one part of a hook band, with an optional info tooltip. */
+export function BandLabel({ children, info }: { children: ReactNode; info?: string }) {
   return (
     <HStack gap={1} marginBottom={1}>
       <Text textStyle="xs" fontWeight="semibold" color="fg">

@@ -6,17 +6,15 @@
 import {
   AutomationFiltersUnsupportedError,
   AutomationWebhookUpsertRequiredError,
-  findReportFromTriggerRow,
   hasActionableTriggerFilters,
   InvalidActionParamsError,
   MissingAnnotatorError,
   MissingSlackWebhookError,
-  ReportScheduleMissingError,
   TriggerAction,
   type UpdateTriggerCommand,
   type AutomationApiCreateInput,
   type AutomationApiListSlackChannelsInput,
-  type AutomationApiPreviewEmailInput,
+  type AutomationApiPreviewMatchedEmailInput,
   type AutomationApiTestFireInput,
   type AutomationEmailPreview,
   type AutomationApiToggleTriggerInput,
@@ -44,6 +42,7 @@ import type {
 } from "../app/automation.app.ts";
 import type { AutomationSlackConnectionService } from "../features/slack/services/automation-slack-connection.service.ts";
 import type { SlackDestinationService } from "../features/slack/services/slack-destination.service.ts";
+import type { CheckedTriggerQuery } from "../repositories/trigger.repository.ts";
 import {
   extractCheckKeys,
   namesEmailRecipients,
@@ -52,6 +51,8 @@ import {
   validateEmailRecipientFormats,
 } from "../rules/automation-authoring.rules.ts";
 import { TRIGGER_KSUID_RESOURCE } from "../rules/automation-row.rules.ts";
+import { AutomationActivationService } from "./automation-activation.service.ts";
+import type { AutomationHolds } from "./automation-owner-hold.service.ts";
 import type { AutomationRulesService } from "./automation-rules.service.ts";
 import { AutomationTestFireDestinationService } from "./automation-test-fire-destination.service.ts";
 import { AutomationUpsertService } from "./automation-upsert.service.ts";
@@ -78,6 +79,8 @@ interface AutomationAuthoringCollaborators {
   /** Refuses structured conditions that save fine and then match nothing. */
   filterValidation: Pick<TriggerFilterValidationService, "assertWritable">;
   logger: AutomationLogger;
+  /** Which rows wait for their personal project's owner (ADR-272). */
+  holds: Pick<AutomationHolds, "findHeld">;
   /** Plans a drawer save that states a query; absent, such a save is refused. */
   queries?: TriggerQueryPlanner;
 }
@@ -89,10 +92,12 @@ export class AutomationAuthoringService {
     return new AutomationAuthoringService(collaborators);
   }
 
+  private readonly activation: AutomationActivationService;
   private readonly upserts: AutomationUpsertService;
   private readonly testFireDestinations: AutomationTestFireDestinationService;
 
   private constructor(private readonly collaborators: AutomationAuthoringCollaborators) {
+    this.activation = AutomationActivationService.create(collaborators);
     this.upserts = AutomationUpsertService.create(collaborators);
     this.testFireDestinations = AutomationTestFireDestinationService.create(collaborators);
   }
@@ -115,7 +120,7 @@ export class AutomationAuthoringService {
       // A row saved under another credentials secret cannot be decrypted by
       // this one; it still lists, with its delivery configuration empty.
       this.collaborators.logger.warn(
-        { error: error instanceof Error ? error.message : String(error), action: trigger.action },
+        { error, action: trigger.action },
         "trigger delivery configuration could not be read; returning it empty",
       );
       return { ...trigger, actionParams: {} };
@@ -161,10 +166,10 @@ export class AutomationAuthoringService {
           })
         : [];
     const customGraphsById = new Map(customGraphs.map((graph) => [graph.id, graph]));
-    const followUpStates = await this.collaborators.monitorGate.classify({
-      projectId: input.projectId,
-      triggers,
-    });
+    const { projectId } = input;
+    const followUpStates = await this.collaborators.monitorGate.classify({ projectId, triggers });
+    const active = triggers.filter((trigger) => trigger.active);
+    const held = await this.collaborators.holds.findHeld({ projectId, triggers: active });
 
     return triggers.map((trigger) => ({
       ...this.redactForRead(trigger),
@@ -175,6 +180,7 @@ export class AutomationAuthoringService {
         ? (customGraphsById.get(trigger.customGraphId) ?? null)
         : null,
       pausedWithEvaluation: followUpStates.get(trigger.id) === "paused",
+      heldForOwner: held.has(trigger.id),
     }));
   }
 
@@ -286,74 +292,17 @@ export class AutomationAuthoringService {
     return this.redactForRead(trigger);
   }
 
-  /**
-   * Pausing and resuming. A report's schedule does not live on `Trigger.active`
-   * - it lives on the scheduler - so flipping the flag alone left the calendar
-   * entry claiming its slot every cadence for a report that delivers nothing.
-   */
-  async setActive(input: AutomationApiToggleTriggerInput): Promise<Trigger> {
-    const existing = await this.collaborators.rules.getById({
-      triggerId: input.triggerId,
-      projectId: input.projectId,
-    });
-
-    const isReport = existing.triggerKind === "REPORT";
-    const report = isReport ? findReportFromTriggerRow(existing.actionParams) : null;
-
-    if (isReport && input.active && !report) throw new ReportScheduleMissingError();
-
-    const trigger = await this.collaborators.automation.update({
-      id: input.triggerId,
-      projectId: input.projectId,
-      active: input.active,
-      // Resuming clears the platform's pause record. Leaving it behind would
-      // make a running automation keep claiming it was paused for runaway
-      // volume, and the next genuine pause would be indistinguishable from it.
-      ...(input.active ? { pausedReason: null, pausedAt: null } : {}),
-    });
-
-    if (isReport) {
-      if (input.active && report) {
-        await this.collaborators.automation.syncReportSchedule({
-          projectId: input.projectId,
-          triggerId: input.triggerId,
-          cron: report.schedule.cron,
-          timezone: report.schedule.timezone,
-        });
-      } else {
-        await this.collaborators.automation.removeReportSchedule({
-          projectId: input.projectId,
-          triggerId: input.triggerId,
-        });
-      }
-    }
-
-    return this.redactForRead(trigger);
+  /** Pauses or resumes one automation; see AutomationActivationService. */
+  async setActive(
+    input: AutomationApiToggleTriggerInput,
+    checked?: CheckedTriggerQuery,
+  ): Promise<Trigger> {
+    return this.redactForRead(await this.activation.setActive(input, checked));
   }
 
-  /** Suspension (ADR-209): each active trigger of the projects, paused as `setActive` pauses. */
-  async deactivateProjects({
-    projectIds,
-  }: {
-    projectIds: readonly string[];
-  }): Promise<{ deactivated: number }> {
-    let deactivated = 0;
-    for (const projectId of projectIds) {
-      const triggers = await this.collaborators.automation.getAllForProject({ projectId });
-      for (const trigger of triggers) {
-        if (trigger.active) {
-          await this.setActive({ projectId, triggerId: trigger.id, active: false });
-          deactivated += 1;
-        } else if (trigger.triggerKind === "REPORT") {
-          // Finishes a pause whose calendar entry was not retired; a no-op otherwise.
-          await this.collaborators.automation.removeReportSchedule({
-            projectId,
-            triggerId: trigger.id,
-          });
-        }
-      }
-    }
-    return { deactivated };
+  /** Suspension (ADR-209): every active trigger of the projects, paused. */
+  deactivateProjects(input: { projectIds: readonly string[] }): Promise<{ deactivated: number }> {
+    return this.activation.deactivateProjects(input);
   }
 
   /**
@@ -410,7 +359,13 @@ export class AutomationAuthoringService {
   }
 
   /** Replaces one automation's condition, keeping it from matching everything. */
-  async replaceFilters(input: AutomationApiUpdateTriggerFiltersInput): Promise<Trigger> {
+  async replaceFilters({
+    input,
+    author,
+  }: {
+    input: AutomationApiUpdateTriggerFiltersInput;
+    author: AutomationAuthor;
+  }): Promise<Trigger> {
     const { sanitized, unknownFields } = partitionFilterFields(input.filters);
 
     if (unknownFields.length > 0 && Object.keys(sanitized).length === 0) {
@@ -434,13 +389,16 @@ export class AutomationAuthoringService {
       id: input.triggerId,
       projectId: input.projectId,
       filters: sanitized,
+      savedById: author.id,
     });
 
     return this.redactForRead(trigger);
   }
 
   /** Renders and delivers one test notification to the author themselves. */
-  async previewEmail(input: AutomationApiPreviewEmailInput): Promise<AutomationEmailPreview> {
+  async previewEmail(
+    input: AutomationApiPreviewMatchedEmailInput,
+  ): Promise<AutomationEmailPreview> {
     const project = await this.collaborators.rules.getProjectIdentity(input.projectId);
 
     return this.collaborators.automation.previewEmail({ ...input, project });

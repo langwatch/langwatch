@@ -1,6 +1,7 @@
 /**
  * Member starter spec—every shape run through validator so a broken editor
  * never rejects the starting point.
+ * @see modules/insight/specs/insight-inbox.feature
  */
 import { describe, expect, it } from "vitest";
 
@@ -167,6 +168,73 @@ describe("the starting chart specification", () => {
 
         expect(text).toContain("\n");
         expect(JSON.parse(text)).toEqual(starterVegaLiteSpec({ columns, datasetName: DATASET }));
+      });
+    });
+  });
+
+  describe("given a time bucket and a measure, as an insight's query returns them", () => {
+    const columns: readonly LangWatchQLDatasetColumn[] = [
+      { name: "bucket", type: "DateTime" },
+      { name: "p95_seconds", type: "Float64" },
+    ];
+    const axesOf = (spec: Record<string, unknown>) => {
+      const encoding = objectOf(spec.encoding);
+      return { x: objectOf(encoding.x), y: objectOf(encoding.y) };
+    };
+
+    describe("when no axis titles are asked for, as on a dashboard", () => {
+      it("leaves both axes as Vega titles them, with no title of its own", () => {
+        const { x, y } = axesOf(starterVegaLiteSpec({ columns, datasetName: DATASET }));
+
+        expect(x).not.toHaveProperty("title");
+        expect(y).not.toHaveProperty("title");
+      });
+    });
+
+    describe("when titles are asked for and none is given", () => {
+      /** @scenario "A chart without a label shows the measure in words" */
+      it("names the measure in words", () => {
+        const spec = starterVegaLiteSpec({ columns, datasetName: DATASET, axisTitles: {} });
+
+        expect(axesOf(spec).y.title).toBe("p95 (seconds)");
+        expect(validate(spec, columns).ok).toBe(true);
+      });
+
+      /** @scenario "The time axis has no title" */
+      it("leaves the time axis with no title, as its dates speak for themselves", () => {
+        const spec = starterVegaLiteSpec({ columns, datasetName: DATASET, axisTitles: {} });
+
+        expect(axesOf(spec).x.title).toBeNull();
+        expect(validate(spec, columns).ok).toBe(true);
+      });
+
+      it("names a category axis in words, and a row count as Count", () => {
+        const { x, y } = axesOf(
+          starterVegaLiteSpec({
+            columns: [{ name: "model_name", type: "String" }],
+            datasetName: DATASET,
+            axisTitles: { x: null, y: null },
+          }),
+        );
+
+        expect(x.title).toBe("Model name");
+        expect(y.title).toBe("Count");
+      });
+    });
+
+    describe("when titles are given", () => {
+      /** @scenario "A chart shows Langy's axis label" */
+      it("puts each given title on its axis, time axis included", () => {
+        const spec = starterVegaLiteSpec({
+          columns,
+          datasetName: DATASET,
+          axisTitles: { y: "Slowest answers (seconds)", x: "Hour" },
+        });
+        const { x, y } = axesOf(spec);
+
+        expect(y.title).toBe("Slowest answers (seconds)");
+        expect(x.title).toBe("Hour");
+        expect(validate(spec, columns).ok).toBe(true);
       });
     });
   });

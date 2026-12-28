@@ -54,8 +54,10 @@ func NewRegistry(opts Options) *Registry {
 	return &Registry{opts: opts, entries: make(map[string]*slot)}
 }
 
-// Allow reports whether a request to the given slot may proceed.
-func (r *Registry) Allow(id string) bool {
+// Admit reports whether a request to the given slot may proceed. When it
+// takes the half-open probe it also returns that probe's ticket, the only key
+// Release accepts; every other admission returns ticket 0.
+func (r *Registry) Admit(id string) (probe uint64, ok bool) {
 	s := r.getSlot(id)
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -65,18 +67,16 @@ func (r *Registry) Allow(id string) bool {
 	case Open:
 		if now.After(s.openedAt.Add(r.opts.OpenDuration)) {
 			s.state = HalfOpen
-			s.inFlight = 1
-			return true
+			return s.takeProbe(), true
 		}
-		return false
+		return 0, false
 	case HalfOpen:
-		if s.inFlight > 0 {
-			return false
+		if s.probe != 0 {
+			return 0, false
 		}
-		s.inFlight = 1
-		return true
+		return s.takeProbe(), true
 	default:
-		return true
+		return 0, true
 	}
 }
 
@@ -87,11 +87,29 @@ func (r *Registry) RecordSuccess(id string) {
 	defer s.mu.Unlock()
 	s.state = Closed
 	s.failures = s.failures[:0]
-	s.inFlight = 0
+	s.probe = 0
 }
 
-// RecordFailure marks a failed attempt. Opens the breaker if threshold is reached.
-func (r *Registry) RecordFailure(id string) {
+// Release frees the half-open probe the given ticket took, when its attempt
+// never reached the slot, so a later request can probe it. A stale or zero
+// ticket frees nothing; state and failure window stay as they were.
+func (r *Registry) Release(id string, probe uint64) {
+	if probe == 0 {
+		return
+	}
+	s := r.getSlot(id)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.probe == probe {
+		s.probe = 0
+	}
+}
+
+// RecordFailure marks a failed attempt, made under the given probe ticket (0
+// when it took none). Opens the breaker if the threshold is reached. While a
+// half-open probe is live, only that probe's own failure reopens the slot; a
+// stale request's failure only counts in the window.
+func (r *Registry) RecordFailure(id string, probe uint64) {
 	s := r.getSlot(id)
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -107,7 +125,10 @@ func (r *Registry) RecordFailure(id string) {
 	}
 	pruned = append(pruned, now)
 	s.failures = pruned
-	s.inFlight = 0
+	if s.state == HalfOpen && s.probe != 0 && s.probe != probe {
+		return
+	}
+	s.probe = 0
 
 	if s.state == HalfOpen {
 		s.state = Open
@@ -153,5 +174,12 @@ type slot struct {
 	state    State
 	failures []time.Time
 	openedAt time.Time
-	inFlight int
+	probe    uint64 // ticket of the half-open probe in flight, 0 when none
+	tickets  uint64 // last ticket handed out, so tickets never repeat
+}
+
+func (s *slot) takeProbe() uint64 {
+	s.tickets++
+	s.probe = s.tickets
+	return s.probe
 }

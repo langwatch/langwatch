@@ -82,13 +82,14 @@ describe("given the command tree the CLI runs", () => {
   });
 
   /** @scenario "a management command keeps the credential where the resource lives" */
-  it("leaves the gateway-budgets management commands without the flag", () => {
+  it("leaves the gateway-budgets and models credits commands without the flag", () => {
     const program = tree();
     for (const path of [
       "gateway-budgets archive",
       "gateway-budgets list",
       "gateway-budgets reset",
       "gateway-budgets update",
+      "models credits",
     ]) {
       expect(declaresProject(leafAt(program, path)), path).toBe(false);
       expect(isProjectScoped(leafAt(program, path)), path).toBe(false);

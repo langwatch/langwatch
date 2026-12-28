@@ -58,7 +58,8 @@ func recoveredPanicCounter() metric.Int64Counter {
 // recovered-panic counter tagged by goroutine name, and flushes the logger.
 // Exposed for callers that must recover themselves so they can act on the value
 // — e.g. a process root setting a non-zero exit code — while still producing the
-// full panic observability. HandlePanic delegates its logging here.
+// full panic observability. HandlePanic delegates its logging here. The value
+// is stated by its type, because it can hold what a customer sent.
 func LogPanic(ctx context.Context, v any) {
 	stack := make([]byte, 1<<16)
 	stack = stack[:runtime.Stack(stack, false)]
@@ -67,7 +68,7 @@ func LogPanic(ctx context.Context, v any) {
 	logger := Get(ctx)
 	logger.Error("panic",
 		zap.String("goroutine", name),
-		zap.Any("panic", v),
+		zap.String("panic_type", fmt.Sprintf("%T", v)),
 		zap.ByteString("stack_trace", stack),
 	)
 
@@ -75,7 +76,7 @@ func LogPanic(ctx context.Context, v any) {
 	// spawn span). RecordError + Error status make recovered panics visible in
 	// the trace UI, not just the logs.
 	if span := trace.SpanFromContext(ctx); span.SpanContext().IsValid() {
-		span.RecordError(fmt.Errorf("panic: %v", v), trace.WithStackTrace(true))
+		span.RecordError(fmt.Errorf("panic: %T", v), trace.WithStackTrace(true))
 		span.SetStatus(codes.Error, "panic recovered")
 	}
 

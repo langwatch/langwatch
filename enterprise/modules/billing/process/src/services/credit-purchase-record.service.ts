@@ -44,9 +44,13 @@ type CreditPurchaseRecordOptions = Readonly<{
   now?: () => Instant;
 }>;
 
+/** The event a reconcile reads Stripe for, and the purchases whose win the previous release announced. */
+type Reconciling = Readonly<{ stripeDisputeId: string; announcedWins: ReadonlySet<string> }>;
+
 /**
  * One alert per dispute of the purchase stamped at `at`: a win, or a chargeback still open. A win of
- * no length found while reconciling another dispute's event is history ops already heard of.
+ * no length found while reconciling is history ops already heard of: another dispute's, or any on a
+ * purchase the previous release recorded won with no dispute rows (#10838).
  */
 function disputeAlertsOf({
   purchase,
@@ -55,13 +59,14 @@ function disputeAlertsOf({
 }: {
   purchase: CreditPurchaseRecord;
   at: Instant;
-  reconciling?: { stripeDisputeId: string };
+  reconciling?: Reconciling;
 }): CreditsPaymentAlert["event"][] {
   const atMs = at.epochMilliseconds;
   return purchase.disputes.flatMap(({ stripeDisputeId, disputedAt, keptAt }) => {
     const history =
       reconciling !== undefined &&
-      stripeDisputeId !== reconciling.stripeDisputeId &&
+      (stripeDisputeId !== reconciling.stripeDisputeId ||
+        reconciling.announcedWins.has(purchase.id)) &&
       disputedAt.epochMilliseconds === atMs;
     if (keptAt?.epochMilliseconds === atMs) return history ? [] : ["dispute_won" as const];
     return keptAt === null && disputedAt.epochMilliseconds === atMs
@@ -69,6 +74,10 @@ function disputeAlertsOf({
       : [];
   });
 }
+
+/** A win the previous release recorded and announced on the purchase alone, with no dispute rows. */
+const winAnnouncedBefore = ({ keptAt, disputes }: CreditPurchaseRecord): boolean =>
+  keptAt !== null && disputes.length === 0;
 
 /** Any purchase ever disputed reads Stripe: the previous release may have dropped or won one (ADR-250 d18). */
 const disputesNeedStripe = ({ disputedAt }: CreditPurchaseRecord): boolean => disputedAt !== null;
@@ -181,7 +190,10 @@ export class CreditPurchaseRecordService {
     await this.#stampStanding({
       eventId,
       stripePaymentIntentId,
-      reconciling: { stripeDisputeId },
+      reconciling: {
+        stripeDisputeId,
+        announcedWins: new Set(stored.filter(winAnnouncedBefore).map(({ id }) => id)),
+      },
       standing: await this.options.payments.getPaymentStanding({
         paymentIntentId: stripePaymentIntentId,
       }),
@@ -239,7 +251,7 @@ export class CreditPurchaseRecordService {
     eventId: string;
     stripePaymentIntentId: string;
     standing: BillingPaymentStanding;
-    reconciling?: { stripeDisputeId: string };
+    reconciling?: Reconciling;
   }): Promise<void> {
     const at = this.now();
     const disputes = standing.disputes.flatMap(({ id, status }) => {

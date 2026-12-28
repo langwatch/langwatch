@@ -33,6 +33,7 @@ import {
   type ProjectLwqlKey,
   type ProjectLwqlKeyPage,
   type ProjectLwqlKeysByOrganizationInput,
+  type ProjectNamesByIdsInput,
   type ProjectOrganizationPage,
   type ProjectOrganizationRef,
   type ProjectPrivateS3Page,
@@ -289,10 +290,10 @@ export class ProjectService {
     return this.repository.findAllByTeam(input);
   }
 
-  listNamesByIds(input: { projectIds: string[] }): Promise<ProjectIdentity[]> {
-    const parsed = projectNamesByIdsInputSchema.parse(input);
+  listNamesByIds(input: ProjectNamesByIdsInput): Promise<ProjectIdentity[]> {
+    const { projectIds, liveOnly = false } = projectNamesByIdsInputSchema.parse(input);
 
-    return this.repository.findNamesByIds([...new Set(parsed.projectIds)]);
+    return this.repository.findNamesByIds({ projectIds: [...new Set(projectIds)], liveOnly });
   }
 
   countUsage(input: {

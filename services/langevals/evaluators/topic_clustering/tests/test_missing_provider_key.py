@@ -222,7 +222,7 @@ def test_a_batch_that_finds_no_topic_needs_no_naming_key(client, embeddings_only
 
 CREDENTIALS_IN_THE_REQUEST = [
     {"model": "openai/text-embedding-3-small", "api_key": "sk-request"},
-    {"model": "openai/text-embedding-3-small", "api_base": "http://localhost:4000"},
+    {"model": "openai/text-embedding-3-small", "api_base": "http://localhost:4000", "api_key": "sk-request"},
     {
         "model": "bedrock/amazon.titan-embed-text-v2:0",
         "aws_access_key_id": "AKIA-request",

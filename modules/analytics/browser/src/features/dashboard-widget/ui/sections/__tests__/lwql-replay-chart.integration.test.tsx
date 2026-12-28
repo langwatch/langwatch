@@ -1,18 +1,31 @@
 /**
  * @vitest-environment jsdom
  * The evidence chart analytics lends an insight card, over the real tRPC hooks: what it
- * asks the query door for, and what a reader the door refuses is shown.
+ * asks the query door for, how it titles its axes, and what a refused reader is shown.
  * @see modules/insight/specs/insight-inbox.feature
  */
 
+import type { LwqlReplayChartProps } from "@langwatch/analytics-client";
 import { UiProcedureRefusal, type UiProcedureCall } from "@langwatch/browser/testing-transport";
 import { cleanup, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-// Vega does nothing useful under jsdom; the marker echoes the rows the chart was handed.
+// Vega does nothing useful under jsdom; the marker echoes the rows and the spec it was handed.
 vi.mock("../langwatch-ql-widget-chart.tsx", () => ({
-  default: ({ rows, ariaLabel }: { rows: readonly unknown[]; ariaLabel: string }) => (
-    <figure aria-label={ariaLabel} data-testid="replay-chart">
+  default: ({
+    rows,
+    ariaLabel,
+    vegaLiteSpec,
+  }: {
+    rows: readonly unknown[];
+    ariaLabel: string;
+    vegaLiteSpec?: Record<string, unknown>;
+  }) => (
+    <figure
+      aria-label={ariaLabel}
+      data-testid="replay-chart"
+      data-spec={JSON.stringify(vegaLiteSpec)}
+    >
       {JSON.stringify(rows)}
     </figure>
   ),
@@ -43,7 +56,13 @@ const RESULT = {
   followsGranularity: false,
 };
 
-function renderReplay({ door }: { door: () => Promise<unknown> }) {
+function renderReplay({
+  door,
+  labels = {},
+}: {
+  door: () => Promise<unknown>;
+  labels?: Pick<LwqlReplayChartProps, "yLabel" | "xLabel">;
+}) {
   const runs: UiProcedureCall[] = [];
   renderDashboards({
     element: (
@@ -52,6 +71,7 @@ function renderReplay({ door }: { door: () => Promise<unknown> }) {
         window={WINDOW}
         parameters={{ model: "gpt-5" }}
         name="Errors by day"
+        {...labels}
       />
     ),
     host: new StubAnalyticsHost(),
@@ -98,6 +118,50 @@ describe("given an insight whose query the reader may not run", () => {
       expect(await screen.findByRole("alert")).toBeInTheDocument();
       await waitFor(() => expect(runs).toHaveLength(1));
       expect(screen.queryByTestId("replay-chart")).not.toBeInTheDocument();
+    });
+  });
+});
+
+describe("given an insight whose query returns an hourly bucket and a p95 in seconds", () => {
+  const latency = {
+    ...RESULT,
+    columns: [
+      { name: "bucket", type: "DateTime" },
+      { name: "p95_seconds", type: "Float64" },
+    ],
+    rows: [{ bucket: "2026-07-05 00:00:00", p95_seconds: 1.2 }],
+  };
+
+  /** The axes as the chart was handed them. */
+  async function axes(labels: Pick<LwqlReplayChartProps, "yLabel" | "xLabel"> = {}) {
+    renderReplay({ door: () => Promise.resolve(latency), labels });
+    const chart = await screen.findByRole("figure", { name: "Errors by day" });
+    const spec = JSON.parse(chart.getAttribute("data-spec") ?? "{}");
+    return { x: spec.encoding?.x, y: spec.encoding?.y };
+  }
+
+  describe("when Langy wrote a label for the chart", () => {
+    /** @scenario "A chart shows Langy's axis label" */
+    it("titles the value axis with Langy's words", async () => {
+      const { y } = await axes({ yLabel: "Slowest answers (seconds)" });
+
+      expect(y).toMatchObject({ field: "p95_seconds", title: "Slowest answers (seconds)" });
+    });
+  });
+
+  describe("when it carries no label", () => {
+    /** @scenario "A chart without a label shows the measure in words" */
+    it("titles the value axis with the column's name in words", async () => {
+      const { y } = await axes();
+
+      expect(y).toMatchObject({ field: "p95_seconds", title: "p95 (seconds)" });
+    });
+
+    /** @scenario "The time axis has no title" */
+    it("gives the time axis no title", async () => {
+      const { x } = await axes();
+
+      expect(x).toMatchObject({ field: "bucket", type: "temporal", title: null });
     });
   });
 });

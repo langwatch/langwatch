@@ -7,6 +7,9 @@ import type { Instant } from "@langwatch/time";
  */
 import { z } from "zod";
 
+import type { OnlineEvaluationSpendReference } from "../budget/online-evaluation-budget.ts";
+import { PROJECT_COST_RULE_RATE_VERSION } from "./gateway.spend-rating.ts";
+
 export type SpendEventStatus = "admitted" | "confirmed" | "failed" | "settled";
 
 /**
@@ -143,6 +146,8 @@ const spendUsageSchemaDefinition = z.object({
   input_tokens: z.number().int().min(0).default(0),
   output_tokens: z.number().int().min(0).default(0),
   cache_read_input_tokens: z.number().int().min(0).default(0),
+  /** The part of `cache_read_input_tokens` that was audio, which has a rate of its own. */
+  cache_read_audio_tokens: z.number().int().min(0).default(0),
   cache_creation_input_tokens: z.number().int().min(0).default(0),
   cache_creation_1h_tokens: z.number().int().min(0).default(0),
   reasoning_tokens: z.number().int().min(0).default(0),
@@ -192,14 +197,16 @@ export interface GatewayPricedSpend {
   readonly costNanoUsd: number;
   /** JSON the row carries beside the price. Empty when there is none. */
   readonly metadata?: string;
+  /** The online evaluation the call judged for, named on its row (ADR-275). */
+  readonly onlineEvaluation?: OnlineEvaluationSpendReference;
   /** Epoch milliseconds. */
   readonly occurredAt: number;
 }
 
 /**
  * One provider call LangWatch itself made with an organization's stored model provider
- * credentials (an evaluator, topic clustering, a decision model). Quantities only: the spine
- * rates them against the model registry like any drained outcome. @see ADR-193
+ * credentials (an evaluator, topic clustering, a decision model). The spine rates the quantities
+ * against the registry unless the call carries the project's own price. @see ADR-193
  */
 const gatewayProviderUsageSchemaDefinition = z.object({
   /** Addresses the call; a repeat under the same id is one ledger row. */
@@ -213,6 +220,24 @@ const gatewayProviderUsageSchemaDefinition = z.object({
   requestType: z.string().min(1),
   usage: spendUsageSchema,
   durationMs: z.number().min(0).optional(),
+  /** The online evaluation the call judged for, named on its row (ADR-275). */
+  onlineEvaluation: z
+    .object({
+      id: z.string().min(1),
+      name: z.string(),
+      backfillId: z.string().min(1).optional(),
+    })
+    .optional(),
+  /**
+   * What the project's own cost rule makes the call cost, which the row keeps instead of the
+   * registry's rate. model-provider sets it only for a call on the customer's own provider account.
+   */
+  projectPrice: z
+    .object({
+      costNanoUsd: z.number().int().min(0),
+      rateVersion: z.literal(PROJECT_COST_RULE_RATE_VERSION),
+    })
+    .optional(),
   /** Epoch milliseconds. */
   occurredAt: z.number().int(),
 });

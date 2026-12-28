@@ -10,6 +10,7 @@ import type {
   MicrobatchEnqueueOutcome,
   MicrobatchMonitorKey,
   MicrobatchQueuedRead,
+  MicrobatchStatementKey,
 } from "../evaluation-microbatch-queue.repository.ts";
 
 const KEY_PREFIX = "evaluation:microbatch";
@@ -26,6 +27,16 @@ function keysOf({ projectId, monitorId }: { projectId: string; monitorId?: strin
     queued: (slot: string) => `${base}:queued:${monitorId ?? ""}:${slot}`,
   };
 }
+
+function refusalKeyOf({ projectId, monitorId, revision, statement }: MicrobatchStatementKey) {
+  return `${KEY_PREFIX}:{${projectId}}:refused:${monitorId}:${revision}:${statement}`;
+}
+
+/** KEYS: first refusal. ARGV: at, ttl ms. The first of two workers' writes stands. */
+const KEEP_FIRST_REFUSAL_SCRIPT = `
+redis.call('SET', KEYS[1], ARGV[1], 'NX', 'PX', ARGV[2])
+return redis.call('GET', KEYS[1])
+`;
 
 /**
  * KEYS: queue, entries, monitors, queued marker. ARGV: slot, entry, now, cap, ttl ms, monitor id,
@@ -109,11 +120,14 @@ export class RedisEvaluationMicrobatchQueueRepository implements EvaluationMicro
     if (outcome === "full") return "full";
     // Also on `present`: a resent trace lists its project again if a crash lost the first listing.
     // GT adds a new project and moves a listed one to its latest queueing, never back.
-    await this.redis
+    const listed = await this.redis
       .pipeline()
       .zadd(PROJECTS_KEY, "GT", String(input.now), input.projectId)
       .pexpire(PROJECTS_KEY, MICROBATCH_QUEUE_TTL_MS)
       .exec();
+    // A command error comes back inside the result; the caller's retry lists it via `present`.
+    const failed = (listed ?? []).find(([error]) => error !== null)?.[0];
+    if (failed) throw failed;
     return outcome === "queued" ? "queued" : "present";
   }
 
@@ -182,6 +196,21 @@ export class RedisEvaluationMicrobatchQueueRepository implements EvaluationMicro
       .del(keys.queue, keys.entries)
       .srem(keys.monitors, input.monitorId)
       .exec();
+  }
+
+  async keepFirstRefusal(input: MicrobatchStatementKey & { at: number }): Promise<number> {
+    const first = await this.redis.eval(
+      KEEP_FIRST_REFUSAL_SCRIPT,
+      1,
+      refusalKeyOf(input),
+      String(input.at),
+      String(MICROBATCH_QUEUE_TTL_MS),
+    );
+    return Number(first);
+  }
+
+  async clearRefusal(input: MicrobatchStatementKey): Promise<void> {
+    await this.redis.del(refusalKeyOf(input));
   }
 
   async settleMonitor(input: MicrobatchMonitorKey): Promise<void> {

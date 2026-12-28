@@ -5,7 +5,7 @@ import { organizationGroupGrantInputSchema } from "./group.ts";
 
 /**
  * The transport inputs the group surface publishes; every call also carries
- * `organizationApiScopeSchema` from `organization.api.ts`.
+ * `organizationApiScopeSchema` from `organization.trpc-schemas.ts`.
  */
 
 export const groupApiNameSchema = z.string().trim().min(1, "Group name is required").max(100);

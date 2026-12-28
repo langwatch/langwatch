@@ -654,6 +654,8 @@ export const SAMPLES = {
     { step: "search_help_center", traces: 61 },
     { step: "issue_refund", traces: 33 },
   ],
+  // A trace that both loops and retries counts once here, so fewer than daily's kinds summed.
+  "up-loops/repeated": [{ traces: 640 }],
   "up-loops/totals": [{ traces: TRACES, cost: round(COST, 2) }],
   "up-failing-traces/present": PRESENT,
   "up-failing-traces/main": [

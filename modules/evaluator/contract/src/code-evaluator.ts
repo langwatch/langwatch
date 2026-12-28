@@ -31,6 +31,8 @@ export type CodeEvaluatorExecutionInput = {
   evaluatorId: string;
   /** The version whose code runs; absent or null, the latest. */
   version?: number | null;
+  /** Code still being written, run in place of any saved version; `evaluatorId` is not read. */
+  unsaved?: CodeEvaluatorConfig | undefined;
   data: Record<string, unknown>;
   traceId?: string;
   parentCausalityDepth?: number;
@@ -39,12 +41,20 @@ export type CodeEvaluatorExecutionInput = {
   principal?: { userId: string } | undefined;
   /** The caller stopped waiting, as a guardrail does at its deadline: no run starts after it. */
   signal?: AbortSignal | undefined;
+  /** How long the caller waits for the answer; absent, as long as the engine call can take. */
+  answerWithinMs?: number | undefined;
   /**
    * Run as an online evaluation's code engine (ADR-242): every variable the code declares must
    * be supplied, the code is stopped after `timeoutMs`, and each result field must have its type.
    * Absent, a missing variable reads as empty text and result fields are coerced, as before.
    */
   engineRun?: { timeoutMs: number } | undefined;
+  /**
+   * False where the caller retries a pending run key itself (a queued online run): the key is
+   * not waited for here, and its retryable refusal is thrown instead of answered as an error.
+   * Its code starts after the runs somebody waits for.
+   */
+  waitForPendingGrant?: boolean | undefined;
 };
 
 /** The fixed result fields a stored code evaluator may return. */
@@ -108,6 +118,25 @@ export const defaultCodeEvaluatorConfig: CodeEvaluatorConfig = {
   ],
   outputs: codeEvaluatorOutputFields.map((field) => ({ ...field })),
 };
+
+/** The built-in evaluators that run as code; their programs are the `./exact-checks` subpath. */
+export const EXACT_CHECK_TYPES = [
+  "langevals/exact_match",
+  "langevals/basic",
+  "langevals/competitor_blocklist",
+  "langevals/valid_format",
+  "ragas/context_precision",
+  "ragas/context_recall",
+  "ragas/context_f1",
+] as const;
+
+export type ExactCheckType = (typeof EXACT_CHECK_TYPES)[number];
+
+export const isExactCheckType = (evaluatorType: string): evaluatorType is ExactCheckType =>
+  (EXACT_CHECK_TYPES as readonly string[]).includes(evaluatorType);
+
+/** The error type of a run the code engine cannot do here at all, so another service must. */
+export const EXACT_CHECK_ENGINE_UNAVAILABLE = "ExactCheckEngineUnavailable";
 
 export const CODE_EVALUATOR_CHECK_PREFIX = "code/";
 export const isCodeEvaluatorCheckType = (value: string): boolean =>

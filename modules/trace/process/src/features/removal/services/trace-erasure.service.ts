@@ -40,7 +40,7 @@ type TraceErasureServiceDeps = {
     ProjectApi,
     "getOrganizationId" | "findLiveNonGovernanceIdsByOrganization" | "listNamesByIds"
   >;
-  authz: Pick<AuthzApi, "canBatchByIds">;
+  authz: Pick<AuthzApi, "authorizeContentPermission" | "canBatchByIds">;
   users: Pick<UserApi, "getProfiles">;
   commands: TraceRemovalCommandsService;
   recovery: Pick<TraceErasureRecoveryService, "retryFailedChunks">;
@@ -62,6 +62,7 @@ export class TraceErasureService {
     return new TraceErasureService(deps);
   }
 
+  /** Choosing traces takes seeing them; a request by person shows none and does not (ADR-272). */
   async requestTraceErasure({
     projectId,
     traceIds,
@@ -75,6 +76,11 @@ export class TraceErasureService {
     source: TraceErasureSource;
     callerUserId: string;
   }): Promise<TraceErasureFiled> {
+    await this.deps.authz.authorizeContentPermission({
+      principal: { type: "user", id: callerUserId },
+      projectId,
+      permission: "traces:view",
+    });
     const organizationId = await this.deps.projects.getOrganizationId(projectId);
     const unique = [...new Set(traceIds)];
     const chunks = chunkTraceIds(unique);

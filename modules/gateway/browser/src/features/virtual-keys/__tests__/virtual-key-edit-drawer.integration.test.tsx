@@ -74,7 +74,7 @@ vi.mock("../../../behavior/gateway-api.ts", () => ({
               provider: "openai",
               enabled: true,
               scopes: [{ scopeType: "ORGANIZATION", scopeId: ORG_ID }],
-              models: ["gpt-5-mini", "gpt-5"],
+              models: ["gpt-6-luna", "gpt-6-sol"],
             },
             {
               id: "mp-anthropic",
@@ -82,7 +82,7 @@ vi.mock("../../../behavior/gateway-api.ts", () => ({
               provider: "anthropic",
               enabled: true,
               scopes: [{ scopeType: "PROJECT", scopeId: PROJECT_ID }],
-              models: ["claude-sonnet-4-5"],
+              models: ["claude-sonnet-5-5"],
             },
           ],
           isLoading: false,

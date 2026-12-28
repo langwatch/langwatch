@@ -99,7 +99,8 @@ function composition(
     commands: commands(),
     credentials: {
       sessionKeys: { mint: vi.fn(), revokeManaged: vi.fn() },
-      teamKeys: { mintRunKey: vi.fn() },
+      teamKeys: { createHeld: vi.fn() },
+      teamKeyBindings: { saveKeyBinding: vi.fn() },
       virtualKeys: { provision: vi.fn() },
       github: { enabled: false, findTurnTokens: vi.fn() },
       runtime: {
@@ -297,7 +298,7 @@ describe("LangyPostgresService", () => {
         const capabilityBySubject = {
           conversations: ["getPage", "getById", "forkById", "deleteById"],
           turns: ["startConversationTurn", "stopTurn", "ingestAgentTurnResult"],
-          messages: ["recordUserMessage", "getEventsAfter"],
+          messages: ["recordSystemNotice", "getEventsAfter"],
           credentials: ["findRunToken", "revokeWorkerSessionKey"],
           "relay frames": ["openRelayConnection"],
         };

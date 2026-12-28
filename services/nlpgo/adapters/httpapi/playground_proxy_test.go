@@ -348,6 +348,53 @@ func TestPlaygroundProxy_DispatcherErrorReturns502(t *testing.T) {
 	}
 }
 
+// The Bedrock Converse lane keeps no native body, so its refusal is an envelope of the status and
+// message; every other lane's body is passed on as it came.
+//
+// @scenario "a provider's refusal keeps its status, message and retry headers"
+func TestPlaygroundProxy_ProviderRefusalKeepsItsStatusAndMessage(t *testing.T) {
+	refused := &domain.UpstreamError{
+		StatusCode: http.StatusForbidden,
+		Message:    "The security token included in the request is invalid.",
+		ErrorCode:  "UnrecognizedClientException",
+		Provider:   "bedrock",
+	}
+	native := &domain.UpstreamError{
+		StatusCode: http.StatusTooManyRequests,
+		Body:       []byte(`{"error":{"message":"slow down","code":"rate_limit_exceeded"}}`),
+		Headers:    map[string]string{"Retry-After": "7"},
+	}
+	for name, stream := range map[string]string{"sync": "false", "stream": "true"} {
+		t.Run(name, func(t *testing.T) {
+			call := func(refusal error) (*http.Response, string) {
+				srv := newProxyTestServer(t, &fakeProxy{syncErr: refusal, streamErr: refusal})
+				body := `{"model":"gpt-5-mini","messages":[],"stream":` + stream + `}`
+				req, err := http.NewRequest(http.MethodPost, srv.URL+"/go/proxy/v1/chat/completions", strings.NewReader(body))
+				require.NoError(t, err)
+				req.Header.Set("x-litellm-model", "openai/gpt-5-mini")
+				req.Header.Set("x-litellm-api_key", "sk-test")
+				resp, err := http.DefaultClient.Do(req)
+				require.NoError(t, err)
+				defer resp.Body.Close()
+				raw, err := io.ReadAll(resp.Body)
+				require.NoError(t, err)
+				return resp, string(raw)
+			}
+
+			answered, body := call(refused)
+			assert.Equal(t, http.StatusForbidden, answered.StatusCode)
+			assert.JSONEq(t, `{"type":"error","error":{"type":"provider_error",
+				"code":"UnrecognizedClientException",
+				"message":"The security token included in the request is invalid."}}`, body)
+
+			limited, body := call(native)
+			assert.Equal(t, http.StatusTooManyRequests, limited.StatusCode)
+			assert.Equal(t, "7", limited.Header.Get("Retry-After"))
+			assert.JSONEq(t, string(native.Body), body)
+		})
+	}
+}
+
 // A refusal the dispatcher made of the caller keeps its own status, so a
 // scenario judge that hits a rate limit reads the limit, not "Bad Gateway".
 func TestPlaygroundProxy_DispatcherRefusalKeepsItsStatus(t *testing.T) {

@@ -72,6 +72,7 @@ Feature: The workflow studio shows one quiet connection status
   @integration
   Scenario: The studio stops resending after a minute and shows the error
     Given starting a run keeps answering "authz_grant_not_confirmed"
-    When the studio has sent the same event again 12 times
+    When another send, taking as long as the last one did, would answer more than a minute after the first
     Then it stops resending
     And the usual error for a run that could not start is shown
+    And when the server held its answer for 45 seconds, nothing is resent and the error shows with that answer

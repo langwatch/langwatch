@@ -128,6 +128,24 @@ describe("EvaluatorModule.findTraceIdsPassingPreconditions", () => {
       });
     });
 
+    /** @scenario "Try it out refuses a precondition the run would hold, naming the element" */
+    it("refuses a keyless metadata precondition the run would hold", async () => {
+      const { app } = createEvaluatorTestApp();
+
+      await expect(
+        app.findTraceIdsPassingPreconditions({
+          evaluatorType: "custom/refunds",
+          preconditions: [{ field: "metadata.value", rule: "not_contains", value: "free" }],
+          traces: [trace({ traceId: "t-1", input: "a" })],
+        }),
+      ).rejects.toMatchObject({
+        code: "validation_error",
+        meta: {
+          fieldErrors: { preconditions: [expect.stringContaining("Precondition 0")] },
+        },
+      });
+    });
+
     /** @scenario "A platform-native evaluator type is refused as main's catalogue refused it" */
     it("refuses a type outside main's generated catalogue", async () => {
       const { app } = createEvaluatorTestApp();

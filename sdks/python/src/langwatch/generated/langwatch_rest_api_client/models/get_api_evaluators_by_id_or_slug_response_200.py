@@ -16,6 +16,9 @@ if TYPE_CHECKING:
     from ..models.get_api_evaluators_by_id_or_slug_response_200_created_by_type_0 import (
         GetApiEvaluatorsByIdOrSlugResponse200CreatedByType0,
     )
+    from ..models.get_api_evaluators_by_id_or_slug_response_200_decision_asks_type_0 import (
+        GetApiEvaluatorsByIdOrSlugResponse200DecisionAsksType0,
+    )
     from ..models.get_api_evaluators_by_id_or_slug_response_200_fields_item import (
         GetApiEvaluatorsByIdOrSlugResponse200FieldsItem,
     )
@@ -59,6 +62,10 @@ class GetApiEvaluatorsByIdOrSlugResponse200:
         platform_url (str):
         workflow_name (str | Unset):
         workflow_icon (str | Unset):
+        fail_on (list[str] | None | Unset): The answers of an LLM judge that count as a fail. Null when none are saved,
+            or the evaluator is not an LLM judge.
+        decision_asks (GetApiEvaluatorsByIdOrSlugResponse200DecisionAsksType0 | None | Unset): The extra questions and
+            reason codes a judge on a decision model answers next to its verdict. Null when none are saved.
     """
 
     id: str
@@ -80,6 +87,8 @@ class GetApiEvaluatorsByIdOrSlugResponse200:
     platform_url: str
     workflow_name: str | Unset = UNSET
     workflow_icon: str | Unset = UNSET
+    fail_on: list[str] | None | Unset = UNSET
+    decision_asks: GetApiEvaluatorsByIdOrSlugResponse200DecisionAsksType0 | None | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
         from ..models.get_api_evaluators_by_id_or_slug_response_200_config_type_0 import (
@@ -87,6 +96,9 @@ class GetApiEvaluatorsByIdOrSlugResponse200:
         )
         from ..models.get_api_evaluators_by_id_or_slug_response_200_created_by_type_0 import (
             GetApiEvaluatorsByIdOrSlugResponse200CreatedByType0,
+        )
+        from ..models.get_api_evaluators_by_id_or_slug_response_200_decision_asks_type_0 import (
+            GetApiEvaluatorsByIdOrSlugResponse200DecisionAsksType0,
         )
         from ..models.get_api_evaluators_by_id_or_slug_response_200_updated_by_type_0 import (
             GetApiEvaluatorsByIdOrSlugResponse200UpdatedByType0,
@@ -155,6 +167,23 @@ class GetApiEvaluatorsByIdOrSlugResponse200:
 
         workflow_icon = self.workflow_icon
 
+        fail_on: list[str] | None | Unset
+        if isinstance(self.fail_on, Unset):
+            fail_on = UNSET
+        elif isinstance(self.fail_on, list):
+            fail_on = self.fail_on
+
+        else:
+            fail_on = self.fail_on
+
+        decision_asks: dict[str, Any] | None | Unset
+        if isinstance(self.decision_asks, Unset):
+            decision_asks = UNSET
+        elif isinstance(self.decision_asks, GetApiEvaluatorsByIdOrSlugResponse200DecisionAsksType0):
+            decision_asks = self.decision_asks.to_dict()
+        else:
+            decision_asks = self.decision_asks
+
         field_dict: dict[str, Any] = {}
 
         field_dict.update(
@@ -182,6 +211,10 @@ class GetApiEvaluatorsByIdOrSlugResponse200:
             field_dict["workflowName"] = workflow_name
         if workflow_icon is not UNSET:
             field_dict["workflowIcon"] = workflow_icon
+        if fail_on is not UNSET:
+            field_dict["failOn"] = fail_on
+        if decision_asks is not UNSET:
+            field_dict["decisionAsks"] = decision_asks
 
         return field_dict
 
@@ -192,6 +225,9 @@ class GetApiEvaluatorsByIdOrSlugResponse200:
         )
         from ..models.get_api_evaluators_by_id_or_slug_response_200_created_by_type_0 import (
             GetApiEvaluatorsByIdOrSlugResponse200CreatedByType0,
+        )
+        from ..models.get_api_evaluators_by_id_or_slug_response_200_decision_asks_type_0 import (
+            GetApiEvaluatorsByIdOrSlugResponse200DecisionAsksType0,
         )
         from ..models.get_api_evaluators_by_id_or_slug_response_200_fields_item import (
             GetApiEvaluatorsByIdOrSlugResponse200FieldsItem,
@@ -321,6 +357,40 @@ class GetApiEvaluatorsByIdOrSlugResponse200:
 
         workflow_icon = d.pop("workflowIcon", UNSET)
 
+        def _parse_fail_on(data: object) -> list[str] | None | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            try:
+                if not isinstance(data, list):
+                    raise TypeError()
+                fail_on_type_0 = cast(list[str], data)
+
+                return fail_on_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(list[str] | None | Unset, data)
+
+        fail_on = _parse_fail_on(d.pop("failOn", UNSET))
+
+        def _parse_decision_asks(data: object) -> GetApiEvaluatorsByIdOrSlugResponse200DecisionAsksType0 | None | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                decision_asks_type_0 = GetApiEvaluatorsByIdOrSlugResponse200DecisionAsksType0.from_dict(data)
+
+                return decision_asks_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(GetApiEvaluatorsByIdOrSlugResponse200DecisionAsksType0 | None | Unset, data)
+
+        decision_asks = _parse_decision_asks(d.pop("decisionAsks", UNSET))
+
         get_api_evaluators_by_id_or_slug_response_200 = cls(
             id=id,
             project_id=project_id,
@@ -341,6 +411,8 @@ class GetApiEvaluatorsByIdOrSlugResponse200:
             platform_url=platform_url,
             workflow_name=workflow_name,
             workflow_icon=workflow_icon,
+            fail_on=fail_on,
+            decision_asks=decision_asks,
         )
 
         return get_api_evaluators_by_id_or_slug_response_200

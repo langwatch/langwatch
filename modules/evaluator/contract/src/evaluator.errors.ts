@@ -1,4 +1,4 @@
-import { HandledError, NotFoundError } from "@langwatch/handled-error";
+import { HandledError, NotFoundError, remediation } from "@langwatch/handled-error";
 
 export class EvaluatorNotFoundError extends NotFoundError {
   declare readonly code: "evaluator_not_found";
@@ -10,8 +10,8 @@ export class EvaluatorNotFoundError extends NotFoundError {
 
 export class EvaluatorInvalidTypeError extends HandledError {
   declare readonly code: "evaluator_invalid_type";
-  constructor(type: string) {
-    super("evaluator_invalid_type", `Unsupported evaluator type: ${type}`, {
+  constructor(type: string, message = `Unsupported evaluator type: ${type}`) {
+    super("evaluator_invalid_type", message, {
       httpStatus: 400,
       meta: { type },
       fault: "customer",
@@ -273,6 +273,75 @@ export class EvaluatorVersionSelectorConflictError extends HandledError {
   }
 }
 
+/** What would stop the guardrails: an evaluator's version or label, or a workflow's publication. */
+type StoppingChange =
+  | {
+      evaluatorId: string;
+      label?: string;
+      labels?: undefined;
+      workflowId?: undefined;
+      unpublishes?: undefined;
+    }
+  | {
+      workflowId: string;
+      /** The labels the guardrails run at, whose versions a new evaluator version leaves as is. */
+      labels?: string[];
+      unpublishes?: true;
+      evaluatorId?: undefined;
+      label?: undefined;
+    };
+
+function stoppingChangeWords(change: StoppingChange): [refused: string, runs: string, fix: string] {
+  const { workflowId, unpublishes, label } = change;
+  if (unpublishes) {
+    return ["unpublished", "evaluators on this workflow", "Choose another evaluator for them"];
+  }
+  if (workflowId !== undefined) {
+    const labels = (change.labels ?? []).map((name) => `"${name}"`).join(", ");
+    const moves = labels ? `, then move ${labels} to the new evaluator version` : "";
+    return [
+      "published",
+      "evaluators that follow this workflow",
+      `Keep those evaluators on the workflow version they run${moves}`,
+    ];
+  }
+  return label === undefined
+    ? [
+        "saved",
+        "the latest version of this evaluator",
+        "Point them at a label on the current version",
+      ]
+    : ["saved", `this evaluator at "${label}"`, "Point them at another label"];
+}
+
+/** A write after which gateway guardrails that run an evaluator now could not run it. */
+export class EvaluatorGuardrailsStoppedError extends HandledError {
+  declare readonly code: "evaluator_guardrails_stopped";
+
+  constructor({ guardrails, ...change }: StoppingChange & { guardrails: string[] }) {
+    const { evaluatorId, label, workflowId, unpublishes } = change;
+    const names = guardrails.map((name) => `"${name}"`).join(", ");
+    const [refused, runs, fix] = stoppingChangeWords(change);
+    super(
+      "evaluator_guardrails_stopped",
+      `Not ${refused}: gateway guardrails run ${runs} and could not run after this change (${names}). ${fix}, or remove them, then try again.`,
+      {
+        httpStatus: 409,
+        fault: "customer",
+        meta: {
+          guardrails,
+          ...(evaluatorId === undefined ? {} : { evaluatorId }),
+          ...(label === undefined ? {} : { label }),
+          ...(workflowId === undefined ? {} : { workflowId }),
+          ...(change.labels?.length ? { labels: change.labels } : {}),
+          ...(unpublishes ? { unpublishes } : {}),
+        },
+      },
+    );
+    this.name = "EvaluatorGuardrailsStoppedError";
+  }
+}
+
 /** Deleting an evaluator a deploy label points at needs `evaluators:deploy`. */
 export class EvaluatorDeployedLabelProtectedError extends HandledError {
   declare readonly code: "evaluator_deployed_label_protected";
@@ -296,6 +365,62 @@ export class EvaluatorTemplateNotFoundError extends NotFoundError {
   }
 }
 
+/** The evaluator cannot learn from the example: no judge, or an answer it cannot give. ADR-283. */
+export class EvaluatorExamplesUnavailableError extends HandledError {
+  declare readonly code: "evaluator_examples_unavailable";
+  constructor(evaluatorId: string) {
+    super("evaluator_examples_unavailable", "This evaluator cannot learn from this example.", {
+      httpStatus: 409,
+      meta: { evaluatorId },
+      fault: "customer",
+    });
+    this.name = "EvaluatorExamplesUnavailableError";
+  }
+}
+
+/** A save adds an example whose correction was deleted, or no longer corrects anything. ADR-283. */
+export class EvaluatorExampleCorrectionGoneError extends HandledError {
+  declare readonly code: "evaluator_example_correction_gone";
+  constructor({ evaluatorId, annotationIds }: { evaluatorId: string; annotationIds: string[] }) {
+    super("evaluator_example_correction_gone", "The correction behind an example was deleted.", {
+      httpStatus: 409,
+      meta: { evaluatorId, annotationIds },
+      fault: "customer",
+    });
+    this.name = "EvaluatorExampleCorrectionGoneError";
+  }
+}
+
+/** The judge already holds the most examples one carries. ADR-283. */
+export class EvaluatorExamplesFullError extends HandledError {
+  declare readonly code: "evaluator_examples_full";
+  constructor({ evaluatorId, max }: { evaluatorId: string; max: number }) {
+    super("evaluator_examples_full", `A judge holds at most ${max} examples.`, {
+      httpStatus: 409,
+      meta: { evaluatorId, max },
+      fault: "customer",
+    });
+    this.name = "EvaluatorExamplesFullError";
+  }
+}
+
+/** A proposal asked for in a project without the online evaluations editor. ADR-265. */
+export class EvaluatorTemplatesNotEnabledError extends HandledError {
+  declare readonly code: "evaluator_templates_not_enabled";
+  constructor() {
+    super(
+      "evaluator_templates_not_enabled",
+      "Proposing an evaluation is not available for this project.",
+      {
+        httpStatus: 403,
+        fault: "customer",
+        ...remediation("evaluator_templates_not_enabled"),
+      },
+    );
+    this.name = "EvaluatorTemplatesNotEnabledError";
+  }
+}
+
 /** A module caller asked for an evaluator id another evaluator already holds. ADR-266. */
 export class EvaluatorIdTakenError extends HandledError {
   declare readonly code: "evaluator_id_taken";
@@ -308,3 +433,26 @@ export class EvaluatorIdTakenError extends HandledError {
     this.name = "EvaluatorIdTakenError";
   }
 }
+
+/**
+ * The `error_type` each LangWatch engine names a failed run with, set where the run failed. A
+ * reader files a failure by these, never by the message a customer's own code wrote.
+ */
+
+/** The error types a code engine run records, one per way it can fail (ADR-242). */
+export const CODE_ENGINE_ERROR_TYPES = {
+  variableMissing: "CodeVariableMissing",
+  syntax: "CodeSyntaxError",
+  timeout: "CodeTimeout",
+  raised: "CodeRaised",
+  resultInvalid: "CodeResultInvalid",
+  engineFailed: "CodeEngineFailed",
+  /** The code never started: too many code runs were in progress, so the run can be sent again. */
+  busy: "CodeRunnerBusy",
+} as const;
+
+/** A code evaluator's failed run outside the code engine. */
+export const CODE_EVALUATOR_ERROR_TYPE = "CODE_EVALUATOR_ERROR";
+
+/** A workflow evaluator's failed run. */
+export const WORKFLOW_ERROR_TYPE = "WORKFLOW_ERROR";

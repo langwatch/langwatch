@@ -16,7 +16,10 @@ import type React from "react";
 
 import { useExplorerStore } from "../../../../behavior/explorer.store.ts";
 import { type TimeRange } from "../../../../behavior/query.slice.ts";
-import { useDataPrivacySnapshot } from "../../../../behavior/reads/use-project-reads.ts";
+import {
+  useDataPrivacySnapshot,
+  useLeavesOutPrivateProjects,
+} from "../../../../behavior/reads/use-project-reads.ts";
 import { useOrganizationTeamProject } from "../../../../behavior/use-organization-team-project.ts";
 import { useSearchSubmitRequestStore } from "../../../../features/explorer/behavior/search-submit-request.store.ts";
 import { useExplorerCounts } from "../../../../features/explorer/behavior/use-explorer-counts.ts";
@@ -29,6 +32,7 @@ import { useInstantEvalRuns } from "../../../../features/instant-eval/behavior/u
 import { useRetryInstantEval } from "../../../../features/instant-eval/behavior/use-retry-instant-eval.ts";
 import {
   failedInstantEvalChip,
+  instantEvalChargeText,
   instantEvalFailureMessage,
 } from "../../../../model/instant-eval-failure.ts";
 import { UNJUDGEABLE_NOT_COPY } from "../../../../model/surely-instant-eval-chip.ts";
@@ -108,13 +112,6 @@ export function skippedEmptyRunOf<
   return null;
 }
 
-/** What a finished run cost, in words: a charge under a cent is never read as nothing. */
-function chargeText(priceUsd: number): string {
-  if (priceUsd <= 0) return "Nothing was charged.";
-  if (priceUsd < 0.01) return "It cost less than 0.01 USD.";
-  return `It cost ${priceUsd.toFixed(2)} USD.`;
-}
-
 export interface EmptyContent {
   title: string;
   description: string;
@@ -131,6 +128,13 @@ export interface EmptyContent {
  */
 export const AGGREGATE_HISTORY_NOTE =
   "An aggregate built from a department lists each member's traces from the day that member joined it. Older traces stay in the member project.";
+
+/** An aggregate that leaves out personal projects closed to the reader (ADR-272). */
+const PRIVATE_PROJECTS_COPY = {
+  title: "Personal projects are private in this organization",
+  description:
+    "This view leaves out every personal project that isn't open to you. Traces from the other projects it covers appear here when there are some in this time range.",
+} satisfies EmptyContent;
 
 const FAILURE_SHOWN_ABOVE_COPY: EmptyContent = {
   title: "No judged results to show",
@@ -181,7 +185,7 @@ function instantEvalEmptyContent({
   }
   if (finishedEmptyRun) {
     const { judged, priceUsd } = finishedEmptyRun;
-    const charge = chargeText(priceUsd);
+    const charge = instantEvalChargeText(priceUsd);
     return {
       title: "The Instant Eval found no matches",
       description: `It judged ${judged.toLocaleString()} ${judged === 1 ? "row" : "rows"} and none matched. ${charge} Try widening the window or changing the question.`,
@@ -190,7 +194,7 @@ function instantEvalEmptyContent({
   if (skippedEmptyRun) {
     return {
       title: "The Instant Eval judged nothing",
-      description: `The judge gave no verdict for any row, so none could match. ${chargeText(skippedEmptyRun.priceUsd)} Check the Instant Evals model in Model Providers, or retry in a few minutes.`,
+      description: `The judge gave no verdict for any row, so none could match. ${instantEvalChargeText(skippedEmptyRun.priceUsd)} Check the Instant Evals model in Model Providers, or retry in a few minutes.`,
       link: { label: "Open Model Providers", href: MODEL_PROVIDERS_HREF },
     };
   }
@@ -228,6 +232,7 @@ export function emptyContent({
   finishedEmptyRun = null,
   skippedEmptyRun = null,
   isAggregate = false,
+  leavesOutPrivateProjects = false,
 }: {
   activeLensId: string;
   hasFilters: boolean;
@@ -248,6 +253,8 @@ export function emptyContent({
   skippedEmptyRun?: { priceUsd: number } | null;
   /** The open project is an aggregate, which reads its members' traces. */
   isAggregate?: boolean;
+  /** Some of the aggregate's members are personal projects closed to the reader. */
+  leavesOutPrivateProjects?: boolean;
 }): EmptyContent {
   const judging = instantEvalEmptyContent({
     isJudging,
@@ -261,7 +268,12 @@ export function emptyContent({
   // A run still judging, or not started, explains the empty table on its own.
   if (judging) return judging;
   const content = lensEmptyContent({ activeLensId, hasFilters, rangeHours });
-  return isAggregate ? { ...content, note: AGGREGATE_HISTORY_NOTE } : content;
+  if (!isAggregate) return content;
+  if (!leavesOutPrivateProjects) return { ...content, note: AGGREGATE_HISTORY_NOTE };
+  // A filter or a lens can empty the table by itself, so it keeps its own words.
+  return hasFilters || activeLensId !== "all-traces"
+    ? { ...content, note: `${PRIVATE_PROJECTS_COPY.title}. ${AGGREGATE_HISTORY_NOTE}` }
+    : { ...PRIVATE_PROJECTS_COPY, note: AGGREGATE_HISTORY_NOTE };
 }
 
 function lensEmptyContent({
@@ -420,13 +432,36 @@ export function emptyStateActions({
 }
 
 export const EmptyFilterState: React.FC = () => {
+  const { project } = useOrganizationTeamProject();
+  return isAggregateProjectKind(project?.kind) ? (
+    <AggregateEmptyFilterState />
+  ) : (
+    <EmptyFilterStateOf isAggregate={false} leavesOutPrivateProjects={false} />
+  );
+};
+
+function AggregateEmptyFilterState() {
+  const { project, organization } = useOrganizationTeamProject();
+  const leavesOutPrivateProjects = useLeavesOutPrivateProjects({
+    organizationId: organization?.id,
+    projectId: project?.id,
+  });
+  return <EmptyFilterStateOf isAggregate leavesOutPrivateProjects={leavesOutPrivateProjects} />;
+}
+
+function EmptyFilterStateOf({
+  isAggregate,
+  leavesOutPrivateProjects,
+}: {
+  isAggregate: boolean;
+  leavesOutPrivateProjects: boolean;
+}) {
   const clearAll = useExplorerStore((s) => s.clearAll);
   const queryText = useExplorerStore((s) => s.queryText);
   const timeRange = useExplorerStore((s) => s.timeRange);
   const setTimeRange = useExplorerStore((s) => s.setTimeRange);
   const activeLensId = useExplorerStore((s) => s.activeLensId);
   const selectLens = useExplorerStore((s) => s.selectLens);
-  const { project } = useOrganizationTeamProject();
 
   const { instantEval } = useExplorerCounts();
   const isJudging = instantEval !== null;
@@ -463,7 +498,8 @@ export const EmptyFilterState: React.FC = () => {
     failureShownAbove,
     finishedEmptyRun: finishedEmptyRunOf({ chips: evalChips, runs, queryText }),
     skippedEmptyRun: skipped,
-    isAggregate: isAggregateProjectKind(project?.kind),
+    isAggregate,
+    leavesOutPrivateProjects,
   });
 
   const actions = emptyStateActions({
@@ -491,7 +527,7 @@ export const EmptyFilterState: React.FC = () => {
       footer={hasFilters ? <QueryBreakdownChips /> : null}
     />
   );
-};
+}
 
 /** What the empty table shows, given its content and actions; reads no store or API. */
 export function EmptyFilterStateView({

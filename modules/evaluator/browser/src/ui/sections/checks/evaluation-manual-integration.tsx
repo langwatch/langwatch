@@ -49,7 +49,11 @@ function buildGoResponseHandling(isGuardrail: boolean): string {
 \tfmt.Println(string(out))`;
   }
 
-  return `\tvar guardrail struct {
+  return `\t// An error status is not a verdict: stop instead of reading passed
+\tif resp.StatusCode < 200 || resp.StatusCode > 299 {
+\t\tpanic(fmt.Errorf("langwatch guardrail answered %s", resp.Status))
+\t}
+\tvar guardrail struct {
 \t\tPassed bool \`json:"passed"\`
 \t}
 \tif err := json.NewDecoder(resp.Body).Decode(&guardrail); err != nil {
@@ -310,8 +314,8 @@ export function EvaluationManualIntegration({
                         code={`# Set your API key and endpoint URL
 API_KEY="${token ?? API_KEY_PLACEHOLDER}"
 
-# Use curl to send the POST request, e.g.:
-curl -X POST "${langwatchEndpoint()}/api/evaluations/${checkSlug}/evaluate" \\
+# Use curl to send the POST request, e.g. (--fail-with-body exits non-zero on an error status):
+curl --fail-with-body -X POST "${langwatchEndpoint()}/api/evaluations/${checkSlug}/evaluate" \\
      -H "X-Auth-Token: $API_KEY" \\
      -H "Content-Type: application/json" \\
      -d @- <<EOF

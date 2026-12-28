@@ -9,6 +9,7 @@ import {
   getStaticModelCostRates,
   modelCostRatesOf,
   type ModelCost,
+  type ModelCostRate,
   type ModelProviderEmbeddingInput,
   type ModelProviderEmbeddingResult,
 } from "@langwatch/model-provider-contract";
@@ -33,7 +34,14 @@ type EmbeddingDependencies = Readonly<{
     resolveEmbedding(input: {
       projectId: string;
       featureKey: string;
-    }): Promise<{ handle: EmbeddingModel; model: string; modelProviderId: string }>;
+      projectRates?: readonly ModelCostRate[];
+    }): Promise<{
+      handle: EmbeddingModel;
+      model: string;
+      modelProviderId: string;
+      /** The rules that may price the call: none on a provider LangWatch supplies. */
+      projectRates: readonly ModelCostRate[];
+    }>;
   };
   aiCallFailures: AiCallFailureService;
   costRules: { listCosts(input: { projectId: string }): Promise<ModelCost[]> };
@@ -43,8 +51,14 @@ type EmbeddingDependencies = Readonly<{
 
 type EmbeddedBatch = { embeddings: number[][]; tokens: number };
 
-/** What the answered batches of one call have metered so far. */
-type Spent = { model: string; tokens: number };
+/** What the answered batches of one call have metered so far, and the rules that price them. */
+type Spent = { model: string; tokens: number; projectRates: readonly ModelCostRate[] };
+
+/** Gemini reports no usage for embeddings: about four bytes of text per token stand in for it. */
+function embeddedTokensOf({ reported, texts }: { reported: number; texts: string[] }): number {
+  if (Number.isFinite(reported)) return reported;
+  return Math.ceil(texts.reduce((bytes, text) => bytes + Buffer.byteLength(text), 0) / 4);
+}
 
 export class ModelProviderEmbeddingService {
   static create(deps: EmbeddingDependencies): ModelProviderEmbeddingService {
@@ -57,20 +71,27 @@ export class ModelProviderEmbeddingService {
     const feature = findFeatureByKey(input.featureKey)[0];
     // A missing registry entry is a build-time mistake, not a customer-actionable cause.
     if (!feature) throw new Error(`${input.featureKey} feature is not registered`);
-    const spent: Spent = { model: "", tokens: 0 };
+    const spent: Spent = { model: "", tokens: 0, projectRates: [] };
+    // One lookup prices the run and its spend rows alike (10986); unreadable rules price neither.
+    const rules = await this.readRules(input.projectId);
     const answered = await this.deps.aiCallFailures
       .wrapAiCall(feature, async () => {
-        const { handle, model, modelProviderId } = await this.deps.execution.resolveEmbedding({
+        const resolved = await this.deps.execution.resolveEmbedding({
           projectId: input.projectId,
           featureKey: input.featureKey,
+          ...(rules?.length ? { projectRates: rules } : {}),
         });
+        const { handle, model, modelProviderId, projectRates } = resolved;
         const call = {
           projectId: input.projectId,
           model,
           modelProviderId,
           featureKey: input.featureKey,
+          onlineEvaluation: input.onlineEvaluation,
+          ...(projectRates.length > 0 ? { projectRates } : {}),
         };
         spent.model = model;
+        spent.projectRates = projectRates;
         const results = await this.embedBatches({ input, handle, call, spent });
         return {
           model,
@@ -78,24 +99,22 @@ export class ModelProviderEmbeddingService {
           tokens: results.reduce((sum, result) => sum + result.tokens, 0),
         };
       })
-      .catch((error: unknown) =>
-        this.rethrowWithSpend({ projectId: input.projectId, spent, error }),
-      );
-    return { ...answered, costUsd: await this.priceOf(input.projectId, answered) };
+      .catch((error: unknown) => this.rethrowWithSpend({ rules, spent, error }));
+    return { ...answered, costUsd: this.priceOf({ rules, spent: { ...spent, ...answered } }) };
   }
 
   /** Rethrows a failure, carrying the priced spend of the batches that answered before it. */
-  private async rethrowWithSpend({
-    projectId,
+  private rethrowWithSpend({
+    rules,
     spent,
     error,
   }: {
-    projectId: string;
+    rules: readonly ModelCostRate[] | null;
     spent: Spent;
     error: unknown;
-  }): Promise<never> {
+  }): never {
     if (spent.tokens === 0) throw error;
-    const costUsd = await this.priceOf(projectId, spent);
+    const costUsd = this.priceOf({ rules, spent });
     if (!costUsd) throw error;
     throw new EmbeddingsSpentError({ costUsd, cause: error });
   }
@@ -132,7 +151,7 @@ export class ModelProviderEmbeddingService {
           values: batches[index]!,
           abortSignal: signal,
         });
-        const tokens = answer.usage.tokens ?? 0;
+        const tokens = embeddedTokensOf({ reported: answer.usage.tokens, texts: batches[index]! });
         await this.deps.metering?.recordEmbeddings({ call, tokens, startedAt });
         spent.tokens += tokens;
         results[index] = { embeddings: answer.embeddings, tokens };
@@ -154,24 +173,33 @@ export class ModelProviderEmbeddingService {
   }
 
   /** The embedded tokens at the model's input rate; unpriced, or unreadable rules, is null. */
-  private async priceOf(
-    projectId: string,
-    answered: { model: string; tokens: number },
-  ): Promise<number | null> {
+  private priceOf({
+    rules,
+    spent,
+  }: {
+    rules: readonly ModelCostRate[] | null;
+    spent: Spent;
+  }): number | null {
+    if (rules === null) return null;
+    const cost = judgeCostOf({
+      model: spent.model,
+      usage: {
+        inputTokens: spent.tokens,
+        cacheReadInputTokens: 0,
+        cacheWriteInputTokens: 0,
+        outputTokens: 0,
+        reasoningTokens: 0,
+      },
+      projectRates: spent.projectRates,
+      catalogueRates: getStaticModelCostRates(),
+    });
+    return cost.priced ? cost.usd : null;
+  }
+
+  /** The project's cost rules, or null when they cannot be read. */
+  private async readRules(projectId: string): Promise<ModelCostRate[] | null> {
     try {
-      const cost = judgeCostOf({
-        model: answered.model,
-        usage: {
-          inputTokens: answered.tokens,
-          cacheReadInputTokens: 0,
-          cacheWriteInputTokens: 0,
-          outputTokens: 0,
-          reasoningTokens: 0,
-        },
-        projectRates: modelCostRatesOf(await this.deps.costRules.listCosts({ projectId })),
-        catalogueRates: getStaticModelCostRates(),
-      });
-      return cost.priced ? cost.usd : null;
+      return modelCostRatesOf(await this.deps.costRules.listCosts({ projectId }));
     } catch (error) {
       logger.warn({ projectId, error }, "custom model costs unreadable; embeddings unpriced");
       return null;

@@ -421,6 +421,38 @@ describe.each(stores)("SignUpAttemptRepository (%s)", (store, repository) => {
     ).toEqual([older.screeningId]);
   });
 
+  /** @scenario "An unlinked screening holds its account past the reuse window" */
+  it("finds recent attempts and, older, only an allowed one or an unlinked one staff left open", async () => {
+    const email = `awaiting-${scope}@acme.io`;
+    const at = (minutes: number, change: Partial<SignUpAttemptRow> = {}): SignUpAttemptRow => ({
+      ...row({ email, minutes }),
+      ...change,
+    });
+    const recentLinked = at(5, { decision: "refuse", userId: `user_${scope}_recent` });
+    const oldUnlinked = at(-60);
+    const oldAllowed = at(-90, {
+      decision: "allow",
+      underReview: false,
+      userId: `user_${scope}_a`,
+    });
+    const oldLinked = at(-120, { userId: `user_${scope}_linked` });
+    const oldSettled = at(-150);
+    const recentCompany = at(10, { door: "company" });
+    const elsewhere = row({ email: `other-${email}`, minutes: 5 });
+    for (const stored of [recentLinked, oldUnlinked, oldAllowed, oldLinked, oldSettled]) {
+      await repository.create({ row: stored });
+    }
+    await repository.create({ row: recentCompany });
+    await repository.create({ row: elsewhere });
+    await repository.settleReview({ screeningId: oldSettled.screeningId, review: "accepted" });
+
+    const found = await repository.findAwaitingCandidates({ emails: [email], since: START });
+
+    expect(found.map(({ screeningId }) => screeningId).toSorted()).toEqual(
+      [recentLinked, oldUnlinked, oldAllowed].map(({ screeningId }) => screeningId).toSorted(),
+    );
+  });
+
   /** @scenario "Where the decision model gave no answer, the other layers decide at the runner doors" */
   it("keeps the other layers' verdict beside a model that gave none, for the runner gate", async () => {
     const userId = `user_runner_${scope}`;

@@ -39,10 +39,7 @@ import {
   RecordTriggerMatchCommand,
   recordTriggerMatchDedupeId,
 } from "../automation.pipeline.ts";
-import {
-  handleEvaluationAlertTriggerMatch,
-  type AutomationTraceResultRows,
-} from "../evaluation-alert-trigger-match.subscriber.ts";
+import { handleEvaluationAlertTriggerMatch } from "../evaluation-alert-trigger-match.subscriber.ts";
 import { handleTraceAlertTriggerMatch } from "../trace-alert-trigger-match.subscriber.ts";
 
 /** A settle-window boundary for a 30s debounce, so NOW..NOW+29s share one bucket. */
@@ -243,9 +240,6 @@ async function matchEvaluations(
     metrics: inertMetrics(),
     queryFlag: fixedQueryFlag(false),
     microbatchQueue: recordingMicrobatchQueue(),
-    traceResults: createApiFixture<AutomationTraceResultRows>({
-      findTraceResultRows: async () => [],
-    }),
   };
   for (const evaluation of evaluations) {
     await handleEvaluationAlertTriggerMatch(
@@ -328,7 +322,7 @@ describe("trigger match deduplication before staging", () => {
 
   describe("given K settled evaluations of one trace", () => {
     /** @scenario "Settled evaluations of one trace stage one match per trigger" */
-    it("wakes reported-evaluation matching once and stages one match per trigger", async () => {
+    it("reads every reported result and stages one match per trigger", async () => {
       const evaluations = Array.from({ length: 5 }, (_, index) =>
         reported({ evaluationId: `eval-${index}`, status: "processed", occurredAt: NOW + index }),
       );
@@ -336,7 +330,7 @@ describe("trigger match deduplication before staging", () => {
       const woken = stageOnLane("evaluationReportedTriggerMatch", evaluations);
       const staged = stageMatches(await matchEvaluations(settledFrom(woken)));
 
-      expect(woken).toHaveLength(1);
+      expect(woken).toHaveLength(5);
       expect(staged.map((match) => match.triggerId).toSorted()).toEqual(["trigger-a", "trigger-b"]);
     });
 
@@ -482,33 +476,21 @@ describe("trace trigger matching on a spent job", () => {
     });
   });
 
-  describe("given two reported results of one trace inside one settle window", () => {
-    const guardrailFails = event({
-      type: EVALUATION_REPORTED_EVENT_TYPE,
-      aggregateId: "eval-guardrail",
-      occurredAt: NOW,
-      data: {
-        evaluationId: "eval-guardrail",
-        evaluatorId: "monitor_1",
-        status: "processed",
-        traceId: "trace-1",
-        isGuardrail: true,
-        passed: false,
-      },
-    });
-    const otherPasses = event({
-      type: EVALUATION_REPORTED_EVENT_TYPE,
-      aggregateId: "eval-other",
-      occurredAt: NOW + 1,
-      data: {
-        evaluationId: "eval-other",
-        evaluatorId: "monitor_2",
-        status: "processed",
-        traceId: "trace-1",
-        isGuardrail: true,
-        passed: true,
-      },
-    });
+  describe("given results of several evaluations on one trace inside one settle window", () => {
+    const reportedBy = (input: { monitorId: string; passed: boolean; occurredAt: number }) =>
+      event({
+        type: EVALUATION_REPORTED_EVENT_TYPE,
+        aggregateId: `eval-${input.monitorId}`,
+        occurredAt: input.occurredAt,
+        data: {
+          evaluationId: `eval-${input.monitorId}`,
+          evaluatorId: input.monitorId,
+          status: "processed",
+          traceId: "trace-1",
+          isGuardrail: true,
+          passed: input.passed,
+        },
+      });
     const rowOf = (staged: Event) =>
       triggerEvaluationRowOf({
         status: "processed",
@@ -516,10 +498,13 @@ describe("trace trigger matching on a spent job", () => {
         run: null,
       });
 
-    /** @scenario "A result collapsed into its trace's pending job still fires its trigger" */
-    it("collapses to the last result, and still records the failing guardrail from the trace's stored results", async () => {
-      const woken = stageOnLane("evaluationReportedTriggerMatch", [guardrailFails, otherPasses]);
-      expect(woken.map((staged) => staged.aggregateId)).toEqual(["eval-other"]);
+    /** @scenario "A failing result fires its trigger whatever else lands on the trace" */
+    it("records the failing one's match, with the other results staged after it", async () => {
+      const woken = stageOnLane("evaluationReportedTriggerMatch", [
+        reportedBy({ monitorId: "monitor_1", passed: false, occurredAt: NOW }),
+        reportedBy({ monitorId: "monitor_2", passed: true, occurredAt: NOW + 1 }),
+        reportedBy({ monitorId: "monitor_3", passed: true, occurredAt: NOW + 2 }),
+      ]);
 
       const sent: Match[] = [];
       const onFailures = {
@@ -527,36 +512,33 @@ describe("trace trigger matching on a spent job", () => {
         query: "SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0",
         matchPlan: failingResultsPlan("monitor_1"),
       };
-      await handleEvaluationAlertTriggerMatch(
-        {
-          monitorGate: monitorGateOver([]),
-          labels: labelRemovalOver(),
-          automation: createApiFixture<
-            Pick<AutomationTraceTriggerCatalogueRepository, "findActiveTraceTriggersForProject">
-          >({ findActiveTraceTriggersForProject: async () => [onFailures] }),
-          traces: createApiFixture<AutomationEvaluationTraceSummary>({
-            findSummary: async () => traceSummary(),
-          }),
-          triggerMatches: recorderInto(sent),
-          evaluationFilters: createApiFixture<AutomationEvaluationTriggerFilter>({
-            readsEvaluations: () => false,
-          }),
-          metrics: inertMetrics(),
-          queryFlag: fixedQueryFlag(true),
-          microbatchQueue: recordingMicrobatchQueue(),
-          traceResults: createApiFixture<AutomationTraceResultRows>({
-            findTraceResultRows: async () => [
-              { evaluationId: "eval-guardrail", row: rowOf(guardrailFails) },
-              { evaluationId: "eval-other", row: rowOf(otherPasses) },
-            ],
-          }),
-        },
-        { occurredAt: NOW + 1 },
-        {
-          tenantId: TENANT,
-          state: { status: "processed", traceId: "trace-1", row: rowOf(otherPasses) },
-        },
-      );
+      const deps = {
+        monitorGate: monitorGateOver([]),
+        labels: labelRemovalOver(),
+        automation: createApiFixture<
+          Pick<AutomationTraceTriggerCatalogueRepository, "findActiveTraceTriggersForProject">
+        >({ findActiveTraceTriggersForProject: async () => [onFailures] }),
+        traces: createApiFixture<AutomationEvaluationTraceSummary>({
+          findSummary: async () => traceSummary(),
+        }),
+        triggerMatches: recorderInto(sent),
+        evaluationFilters: createApiFixture<AutomationEvaluationTriggerFilter>({
+          readsEvaluations: () => false,
+        }),
+        metrics: inertMetrics(),
+        queryFlag: fixedQueryFlag(true),
+        microbatchQueue: recordingMicrobatchQueue(),
+      };
+      for (const staged of woken) {
+        await handleEvaluationAlertTriggerMatch(
+          deps,
+          { occurredAt: staged.occurredAt },
+          {
+            tenantId: TENANT,
+            state: { status: "processed", traceId: "trace-1", row: rowOf(staged) },
+          },
+        );
+      }
 
       expect(sent.map((match) => `${match.triggerId}:${match.traceId}`)).toEqual([
         "on-failures:trace-1",

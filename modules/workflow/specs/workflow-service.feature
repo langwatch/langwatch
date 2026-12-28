@@ -57,6 +57,20 @@ Feature: Workflow service boundary
     Then the autosaved version is still numbered 1
 
   @unit
+  Scenario: Committing a version number the workflow already holds is refused as a conflict
+    Given a workflow with a committed version numbered 2
+    When a version is committed whose graph is also numbered 2
+    Then the commit fails with code "workflow_version_taken" and status 409
+    And the refusal names the workflow and the version number
+    And the workflow still has its one version numbered 2
+
+  @unit
+  Scenario: A concurrent commit that takes the number first is refused as the same conflict
+    Given the database refuses a version write on the workflow's unique version number
+    When the version is written
+    Then the write fails with code "workflow_version_taken" and status 409
+
+  @unit
   Scenario: Published version selection is tenant scoped
     Given a workflow with a published version in a project
     When the service resolves its published version
@@ -406,6 +420,15 @@ Feature: Workflow service boundary
     When the run asks for a key with less than 5 minutes of life left on the one it holds
     Then a fresh key is minted for the same member, project and permissions
     And a key with at least 5 minutes left is reused, and never lent to a narrower or different run
+
+  @unit
+  Scenario: A run waits out a run key whose grants have not landed yet
+    Given the run key's mint answers authz_grant_not_confirmed marked retryable, as during a deploy
+    When the run is prepared
+    Then the mint is tried again after the wait the error asks for, until its grants land
+    And no mint starts once 45 seconds of retries have passed, and the run fails with the last authz_grant_not_confirmed
+    And any other mint failure fails the run at once, without a retry
+    And a studio send is answered at once with the pending refusal, since the studio resends it itself
 
   @unit
   Scenario: The run's key stops working after the run ends

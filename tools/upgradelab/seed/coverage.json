@@ -42,10 +42,25 @@
       "seed": "unplanned",
       "note": "The step only triggers the upgrade. The LangWatchQL reconciler replaces the evaluators view with its two template columns."
     },
+    "analytics:reprovision-lwql-conversations-origin": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "The step only triggers the upgrade. The LangWatchQL reconciler replaces the view and its floored twin."
+    },
+    "analytics:reprovision-lwql-session-events-unjoined-twin": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "The step only triggers the upgrade. The LangWatchQL reconciler creates the coding_session_events__unjoined twin."
+    },
     "analytics:reprovision-lwql-batch-evaluation-nullable-results": {
       "status": "pending",
       "seed": "unplanned",
       "note": "The step only triggers the upgrade. The LangWatchQL reconciler replaces the batch evaluations view with a nullable Score and Passed."
+    },
+    "analytics:reprovision-lwql-traces-window-twin": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "The step only triggers the upgrade. The LangWatchQL reconciler creates the twin and its grant."
     },
     "annotation:record-trace-annotations": {
       "status": "pending",
@@ -153,6 +168,11 @@
       "seed": "unplanned",
       "note": "needs Evaluator rows without EvaluatorVersion rows, as the previous release wrote them"
     },
+    "evaluator:move-to-engines": {
+      "status": "seeded",
+      "seed": "evaluators",
+      "note": "upgradelab evaluators: one saved evaluator of every type, judged before and after"
+    },
     "evaluator:pin-workflow-versions": {
       "status": "pending",
       "seed": "unplanned",
@@ -189,6 +209,16 @@
       "seed": "tenancy-sql:sso",
       "cells": ["C2"],
       "note": "was identity-sso-domain-ownership-backfill"
+    },
+    "monitor:move-retired-evaluators": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "needs saved lingua/language_detection evaluators, their language in the config or on the online evaluation, as the previous release wrote them (the case in evaluators.json names no language); apps/worker worker-online-evaluations-move.integration.test.ts runs it over live stores meanwhile"
+    },
+    "monitor:move-to-queries": {
+      "status": "seeded",
+      "seed": "evaluators",
+      "note": "upgradelab evaluators: online evaluations with a label precondition, on and switched off; conversation-level and empty preconditions run over memory stores in apps/worker worker-online-evaluations-move.integration.test.ts"
     },
     "ops:copy-identity-authz-migration-state": {
       "status": "pending",

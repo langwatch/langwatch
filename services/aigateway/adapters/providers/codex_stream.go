@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"io"
 
 	"github.com/tidwall/gjson"
@@ -26,6 +27,8 @@ type codexStreamIterator struct {
 	usage   domain.Usage
 	err     error
 	done    bool
+	// finished marks that the answer's final event arrived (stream_end.go).
+	finished bool
 }
 
 func (it *codexStreamIterator) Next(ctx context.Context) bool {
@@ -46,15 +49,19 @@ func (it *codexStreamIterator) Next(ctx context.Context) bool {
 		frame.Write(line)
 		if err != nil {
 			// The final frame may end at EOF without a trailing blank line.
-			if err != io.EOF {
-				it.err = err
+			tail := frame.Bytes()
+			if !it.finished && !sseEnds(tail) {
+				tail = cutTail(tail)
+			}
+			if len(tail) > 0 {
+				it.emit(tail)
+			}
+			it.err = err
+			if errors.Is(err, io.EOF) {
+				it.err = endedEarly(ctx, it.finished)
 			}
 			it.close()
-			if frame.Len() > 0 {
-				it.emit(frame.Bytes())
-				return true
-			}
-			return false
+			return len(tail) > 0
 		}
 		// A blank line terminates one SSE frame.
 		if len(bytes.TrimRight(line, "\r\n")) == 0 && frame.Len() > len(line) {
@@ -66,6 +73,7 @@ func (it *codexStreamIterator) Next(ctx context.Context) bool {
 
 func (it *codexStreamIterator) emit(frame []byte) {
 	it.current = frame
+	it.finished = it.finished || sseEnds(frame)
 	if usage, ok := parseCodexUsage(frame); ok {
 		it.usage = usage
 	}
@@ -121,8 +129,8 @@ func codexFrameData(frame []byte) ([]byte, bool) {
 // parseCodexUsage reads token usage from a `response.completed` frame's data
 // payload. The codex backend reports usage the Responses-API way:
 // `response.usage.{input_tokens,output_tokens}`, with the prompt-cache hit
-// count nested in `input_tokens_details.cached_tokens`. Per the Responses
-// convention, input_tokens INCLUDES the cached prefix — matching the
+// and write counts nested in `input_tokens_details`. Per the Responses
+// convention, input_tokens INCLUDES both, matching the
 // domain.Usage contract (PromptTokens is the full prompt total; the trace
 // bridge derives the fresh remainder from the cache breakdown).
 func parseCodexUsage(frame []byte) (domain.Usage, bool) {
@@ -138,12 +146,5 @@ func parseCodexUsage(frame []byte) (domain.Usage, bool) {
 	if !usage.Exists() {
 		return domain.Usage{}, false
 	}
-	in := int(usage.Get("input_tokens").Int())
-	out := int(usage.Get("output_tokens").Int())
-	return domain.Usage{
-		PromptTokens:     in,
-		CompletionTokens: out,
-		TotalTokens:      in + out,
-		CacheReadTokens:  int(usage.Get("input_tokens_details.cached_tokens").Int()),
-	}, true
+	return openAIUsage(usage), true
 }

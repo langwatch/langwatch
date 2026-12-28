@@ -62,7 +62,22 @@ describe("given the memory Models Usage twin", () => {
       });
 
       expect(ofGroups(groups)).toEqual(EXPECTED_SEEDED_GROUPS(ids).map((row) => [...row]));
-      expect(groups.reduce((sum, g) => sum + g.calls, 0)).toBe(54);
+      expect(groups.reduce((sum, g) => sum + g.calls, 0)).toBe(55);
+    });
+
+    /** @scenario "A call paid from credits is counted" */
+    it("counts a LangWatch models call paid from credits, as an API key call writes it", async () => {
+      const { repository } = await seeded();
+
+      const groups = await repository.findGroups({ tenantIds: [ids.projectA], ...window });
+
+      expect(groups.filter((g) => g.requestType === "langwatch_models")).toEqual([
+        expect.objectContaining({
+          model: "langwatch/judge-preview",
+          calls: 1,
+          costNanoUsd: 22_100n,
+        }),
+      ]);
     });
 
     /** @scenario Rows that are not charged are left out */
@@ -82,7 +97,7 @@ describe("given the memory Models Usage twin", () => {
     });
 
     /** @scenario The total equals the sum billing makes over the same rows */
-    it("totals the same nano-USD billing sums for both request types", async () => {
+    it("totals the same nano-USD billing sums for every request type it counts", async () => {
       const { repository, spendEvents } = await seeded();
       const tenantIds = [ids.projectA, ids.projectB];
 
@@ -92,15 +107,17 @@ describe("given the memory Models Usage twin", () => {
         coverage: "organization",
         projectNames: new Map(),
       });
-      const [instant, pii] = await Promise.all(
-        [INSTANT_EVAL_REQUEST_TYPE, "pii_redaction"].map((requestType) =>
+      const [instant, pii, models] = await Promise.all(
+        [INSTANT_EVAL_REQUEST_TYPE, "pii_redaction", "langwatch_models"].map((requestType) =>
           spendEvents.sumCostNanoUsdByRequestType({ tenantIds, requestType, ...window }),
         ),
       );
 
       expect(read).toBeDefined();
-      expect(BigInt(Math.round(Number(read.totalUsd) * 1e9))).toBe(BigInt(instant! + pii!));
-      expect(instant! + pii!).toBe(55_000 + 1_100 + 130_000 + 7 + 48_050);
+      expect(BigInt(Math.round(Number(read.totalUsd) * 1e9))).toBe(
+        BigInt(instant! + pii! + models!),
+      );
+      expect(instant! + pii! + models!).toBe(55_000 + 1_100 + 130_000 + 7 + 48_050 + 22_100);
     });
   });
 });

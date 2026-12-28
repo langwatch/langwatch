@@ -13,6 +13,7 @@ import type {
   gatewayGuardrailTrpc,
   gatewaySpendEventTrpc,
   gatewayUsageTrpc,
+  langwatchModelsPlaygroundTrpc,
   virtualKeyTrpc,
 } from "@langwatch/gateway-contract";
 
@@ -22,6 +23,7 @@ type GatewayApiMap = ContractApiMap<typeof gatewayA2aTargetTrpc> &
   ContractApiMap<typeof gatewayGuardrailTrpc> &
   ContractApiMap<typeof gatewaySpendEventTrpc> &
   ContractApiMap<typeof gatewayUsageTrpc> &
+  ContractApiMap<typeof langwatchModelsPlaygroundTrpc> &
   ContractApiMap<typeof virtualKeyTrpc>;
 
 export const gatewayClient: ModuleApi<GatewayApiMap> = createModuleApi<GatewayApiMap>();

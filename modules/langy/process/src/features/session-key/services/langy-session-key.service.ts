@@ -12,7 +12,7 @@ import {
   langyUnattendedPermissions,
 } from "@langwatch/langy-contract";
 import { createLogger } from "@langwatch/observability";
-import { nowInstant, toDate } from "@langwatch/time";
+import { fromDate, nowInstant, Temporal, toDate } from "@langwatch/time";
 
 import type { LangyDeleteConfirmationRepository } from "../../../repositories/langy-delete-confirmation.repository.ts";
 import type { LangySessionKeyRepository } from "../../../repositories/langy-session-key.repository.ts";
@@ -49,6 +49,14 @@ type LangySessionKeyMintInput = {
   holdKey?: string;
   /** The life a held key must still have to be handed out again, to outlast its run's lease. */
   heldKeyMinRemainingMs?: number;
+} & LangySessionKeyParent;
+
+type LangySessionKeyParent = {
+  /**
+   * The API key the work was started or approved with, recorded as parent only: it narrows no
+   * permission, since the route already checked that key. Absent for work started in the app.
+   */
+  requestingApiKeyId?: string;
 };
 
 /** Where a minted key's conversation is written, so a delete it asks for can show its card. */
@@ -169,6 +177,7 @@ export class LangySessionKeyService extends LangySessionKey {
       permissions: permissionsToGrant,
       bindings: [{ role: "CUSTOM", scopeType: "PROJECT", scopeId: input.projectId }],
       expiresAt: toDate(nowInstant().add({ milliseconds: sessionKeyLifetimeMs })),
+      ...(input.requestingApiKeyId ? { requestingApiKeyId: input.requestingApiKeyId } : {}),
     } satisfies CreateApiKeyInput;
     const { created, ...result } = input.holdKey
       ? await this.apiKeys.createHeld({
@@ -196,21 +205,34 @@ export class LangySessionKeyService extends LangySessionKey {
     return result;
   }
 
-  mintForUser(input: {
-    userId: string;
-    projectId: string;
-    organizationId: string;
-    conversation?: { id: string; turnId?: string };
-    /** The ceiling the turn ran under; absent means `full`. */
-    ceiling?: LangySessionKeyCeiling;
-  }): Promise<{ token: string; apiKeyId: string }> {
+  mintForUser(
+    input: {
+      userId: string;
+      projectId: string;
+      organizationId: string;
+      conversation?: { id: string; turnId?: string };
+      /** The ceiling the turn ran under; absent means `full`. */
+      ceiling?: LangySessionKeyCeiling;
+    } & LangySessionKeyParent,
+  ): Promise<{ token: string; apiKeyId: string }> {
     return this.mint({
       session: { user: { id: input.userId } },
       projectId: input.projectId,
       organizationId: input.organizationId,
       ...(input.ceiling ? { ceiling: input.ceiling } : {}),
       ...(input.conversation ? { conversation: input.conversation } : {}),
+      ...(input.requestingApiKeyId ? { requestingApiKeyId: input.requestingApiKeyId } : {}),
     });
+  }
+
+  /** Whether the key is known to be revoked or past its expiry; a key with no row is not. */
+  async isRetired({ apiKeyId }: { apiKeyId: string }): Promise<boolean> {
+    const key = await this.apiKeys.findById({ id: apiKeyId });
+    if (!key) return false;
+    if (key.revokedAt) return true;
+    return (
+      key.expiresAt !== null && Temporal.Instant.compare(fromDate(key.expiresAt), nowInstant()) < 0
+    );
   }
 
   async revoke(input: { apiKeyId: string; projectId: string; holdKey?: string }): Promise<void> {

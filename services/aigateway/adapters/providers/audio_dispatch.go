@@ -63,10 +63,11 @@ func (r *BifrostRouter) directAudioEndpoint(call audioCall, resource string) (au
 	}
 }
 
-// openAIAudioEndpoint serves an OpenAI credential on OpenAI's own host. One
-// that names another base URL is a proxy, which stays on the Bifrost path.
+// openAIAudioEndpoint serves an OpenAI credential on OpenAI's own host, and
+// its speech on the base URL it names. Transcription behind a base URL stays
+// on the Bifrost path, which has no speech call for one.
 func (r *BifrostRouter) openAIAudioEndpoint(cred domain.Credential, resource string) (audioEndpoint, bool) {
-	if credBaseURL(cred) != "" || cred.APIKey == "" {
+	if cred.APIKey == "" || (credBaseURL(cred) != "" && resource != "speech") {
 		return audioEndpoint{}, false
 	}
 	base := r.openAIBaseURL
@@ -74,18 +75,18 @@ func (r *BifrostRouter) openAIAudioEndpoint(cred domain.Credential, resource str
 		base = openAIAudioDefaultBaseURL
 	}
 	return audioEndpoint{
-		url:        strings.TrimRight(base, "/") + "/v1/audio/" + resource,
+		url:        realtimeEndpoint(cred, strings.TrimRight(base, "/"), "/v1/audio/"+resource),
 		authHeader: "Authorization",
 		authValue:  "Bearer " + cred.APIKey,
 	}, true
 }
 
-// azureAudioEndpoint serves an Azure OpenAI credential that holds an API key.
+// azureAudioEndpoint serves an Azure OpenAI credential that holds a non-blank API key.
 // Speech is on the v1 path; transcription is scoped to a deployment.
 func azureAudioEndpoint(call audioCall, resource string) (audioEndpoint, bool) {
 	cred := call.cred
 	endpoint := azureResourceEndpoint(credExtra(cred, "endpoint", "api_base"))
-	if endpoint == "" || cred.APIKey == "" {
+	if endpoint == "" || strings.TrimSpace(cred.APIKey) == "" {
 		return audioEndpoint{}, false
 	}
 	target := endpoint + "/openai/v1/audio/" + resource

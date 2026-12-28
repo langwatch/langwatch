@@ -39,6 +39,7 @@ export function buildAgentInventory({
   registered,
   discovered,
   registry = [],
+  closedProjectIds = new Set(),
   memberNames,
   now,
 }: {
@@ -46,6 +47,8 @@ export function buildAgentInventory({
   discovered: readonly DiscoveredAgentRecord[];
   /** The registry's active entries: each row's posture and platform, and the traced-only agents. */
   registry?: readonly RegistryInventoryEntry[];
+  /** Personal projects closed to the reader: their agents are listed without their models. */
+  closedProjectIds?: ReadonlySet<string>;
   memberNames: ReadonlyMap<string, string>;
   now: Instant;
 }): AgentInventory {
@@ -58,14 +61,22 @@ export function buildAgentInventory({
     return { ...row, posture: entry.posture, platform: entry.platform, models };
   };
 
+  const shownFrom = (projectId: string | null, row: GovernanceAgentRow): GovernanceAgentRow =>
+    projectId !== null && closedProjectIds.has(projectId)
+      ? { ...row, models: [], detailsHidden: true }
+      : row;
+
   const registeredRows = registered.map((agent) =>
-    withPosture(
-      registeredAgentRow({
-        agent,
-        ownerName: agent.ownerUserId ? (memberNames.get(agent.ownerUserId) ?? null) : null,
-        now,
-      }),
-      `langwatch:${agent.id}`,
+    shownFrom(
+      agent.projectId,
+      withPosture(
+        registeredAgentRow({
+          agent,
+          ownerName: agent.ownerUserId ? (memberNames.get(agent.ownerUserId) ?? null) : null,
+          now,
+        }),
+        `langwatch:${agent.id}`,
+      ),
     ),
   );
 
@@ -81,7 +92,7 @@ export function buildAgentInventory({
 
   const trafficRows = registry
     .filter(({ entry }) => entry.source === "traffic")
-    .map(({ entry }) => trafficAgentRow({ entry, now }));
+    .map(({ entry }) => shownFrom(entry.project_id, trafficAgentRow({ entry, now })));
 
   return {
     rows: [...registeredRows, ...discoveredRows, ...trafficRows],

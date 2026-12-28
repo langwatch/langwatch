@@ -1,6 +1,6 @@
 ---
 title: POST /v1/systemone
-description: Ask questions about a text and get a verdict per question, on LangWatch models or on your own TypeSafe provider.
+description: Ask questions about a text and get a verdict per question, on LangWatch models or on your own TypeSafe or Azure provider.
 sidebarTitle: System One
 tag: "Preview"
 ---
@@ -24,7 +24,7 @@ One route, two callers. The key and the model you name decide which one answers:
 | Key                               | Who answers                                                                                                                           |
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | A LangWatch API key (`sk-lw-...`) | [LangWatch models](#with-a-langwatch-api-key): Instant or Evals answers each question with a verdict, and LangWatch charges the call. |
-| A virtual key (`vk-lw-...`)       | [Your TypeSafe provider](#with-a-virtual-key): the body is relayed to TypeSafe and the answer comes back as TypeSafe wrote it. With [LangWatch models switched on](/ai-gateway/virtual-keys#langwatch-models), a body naming a `langwatch/*` model is answered by LangWatch models instead, as for a LangWatch API key. |
+| A virtual key (`vk-lw-...`)       | [Your TypeSafe or Azure provider](#with-a-virtual-key): the body is relayed to the provider and the answer comes back as the provider wrote it. With [LangWatch models switched on](/ai-gateway/virtual-keys#langwatch-models), a body naming a `langwatch/*` model is answered by LangWatch models instead, as for a LangWatch API key. |
 
 A virtual key calls a LangWatch model only with [LangWatch models switched on](/ai-gateway/virtual-keys#langwatch-models); otherwise a body naming a `langwatch/*` model answers `400 model_not_allowed`. A LangWatch API key cannot reach a provider model: any other model answers `400 model_not_allowed`.
 
@@ -99,7 +99,7 @@ X-Langwatch-Route: decision
 
 ### What a call is charged
 
-Each call is charged once, on the project that owns the key, at the prices on [Models](/ai-gateway/api/models#langwatch-models). The project's [gateway budgets](/ai-gateway/budgets) apply: a spent blocking budget answers `402 budget_exceeded` before the model runs.
+Each call is charged on the project that owns the key, at the prices on [Models](/ai-gateway/api/models#langwatch-models). A model that answers after LangWatch stopped waiting for it may be charged as [a separate entry](/ai-gateway/langwatch-models#prices-and-credits). The project's [gateway budgets](/ai-gateway/budgets) apply: a spent blocking budget answers `402 budget_exceeded` before the model runs.
 
 Replay with Idempotency-Key is not supported yet.
 
@@ -109,8 +109,8 @@ A refusal before the model runs is not charged: a bad body, a model the key cann
 
 | Response                                                   | Charged                                                                                  |
 | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `422 model_call_incomplete`                                | Yes. The model was paid for and gave no answer. `usage` beside `error` shows the charge. |
-| `503 hosted_service_unavailable`, "did not answer in time" | Possibly. The gateway stopped waiting, so check your usage before you retry.             |
+| `422 model_call_incomplete`                                | Yes. The model was paid for and gave no answer. `usage` beside `error` shows the charge, and the message says when more may follow. |
+| `503 hosted_service_unavailable`, "did not answer in time" | Possibly. It may already have been charged, or a model may finish and be charged a few minutes later, so an empty Usage right after the call does not rule a charge out. A retry is charged on its own. |
 | `503 hosted_service_unavailable`, any other message        | No. Retry the call.                                                                      |
 | `429 rate_limited`, `413 payload_too_large`                | No. The model is busy, the questions leave no room for any text, or the text is too large for the model even after being cut.                                   |
 
@@ -133,6 +133,8 @@ A charged refusal:
 | ---------------------------- | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `invalid_api_key`            | 401  | The key is unknown or revoked, or LangWatch models are off for the organization.                                                                                                         |
 | `permission_denied`          | 403  | The key does not hold `models:call`, or it is a legacy project key.                                                                                                                      |
+| `hosted_models_disabled`     | 403  | LangWatch switched its Instant, Evals and Judge models off for your organization.                                                                                                        |
+| `hosted_model_restricted`    | 403  | LangWatch keeps your organization on `langwatch/instant-preview`, which cannot answer this call.                                                                                         |
 | `project_required`           | 400  | The key is not bound to exactly one project: a team or organization key, even one whose team holds a single project, or a key bound to several projects. Use a key bound to one project. |
 | `bad_request`                | 400  | The body is not JSON.                                                                                                                                                                    |
 | `invalid_request`            | 400  | The body has no `text` or no `questions`, a score question has no `min` or `max`, `min` is not below `max`, or Evals got more than 20 questions.                                         |
@@ -142,7 +144,7 @@ A charged refusal:
 | `payload_too_large`          | 413  | The body is over 2 MiB, the questions leave no room for any text, or the text is too large for the model even after being cut.                                                           |
 | `model_call_incomplete`      | 422  | The model was paid for and gave no answer. `usage` shows the charge.                                                                                                                     |
 | `rate_limited`               | 429  | LangWatch models are busy. Retry soon.                                                                                                                                                   |
-| `hosted_service_unavailable` | 503  | LangWatch models could not answer. Read the message: a call that "did not answer in time" may have been charged.                                                                         |
+| `hosted_service_unavailable` | 503  | LangWatch models could not answer. Read the message: a call that "did not answer in time" may still be charged.                                                                         |
 
 Every error uses the gateway's [error envelope](/ai-gateway/api/errors).
 
@@ -150,7 +152,7 @@ Every error uses the gateway's [error envelope](/ai-gateway/api/errors).
 
 A virtual key with [LangWatch models switched on](/ai-gateway/virtual-keys#langwatch-models) that names a `langwatch/*` model is answered as in [With a LangWatch API key](#with-a-langwatch-api-key), held to the key's budget.
 
-Otherwise a virtual key relays the call to the TypeSafe provider bound to it, on TypeSafe's own System One wire. The gateway reads only `model`: it resolves it through the key's aliases and allowlist, writes the bare model name in its place, and swaps the virtual key for the provider's API key. Every other field reaches TypeSafe as you wrote it, so see TypeSafe's documentation for the body.
+Otherwise a virtual key relays the call to the TypeSafe or Azure provider bound to it, on the System One wire both of them speak. The gateway reads only `model`: it resolves it through the key's aliases and allowlist, writes the bare model name in its place, and swaps the virtual key for the provider's API key. Every other field reaches the provider as you wrote it, so see the provider's documentation for the body.
 
 ### Request
 
@@ -173,7 +175,7 @@ curl https://gateway.langwatch.ai/v1/systemone \
 
 ### Response
 
-TypeSafe's answer, unchanged:
+The provider's answer, unchanged:
 
 ```json
 {
@@ -187,7 +189,12 @@ TypeSafe's answer, unchanged:
 
 ### Which providers serve it
 
-Only a TypeSafe provider. The call goes to the provider's base URL, written with or without `/v1`, and to `https://api.typesafe.ai` when none is set. The gateway never follows a redirect from it, so the provider key never travels to another host. A TypeSafe provider serves no other route.
+A TypeSafe or an Azure provider. A key with neither answers `400 model_provider_not_bound`.
+
+- **TypeSafe:** the call goes to the provider's base URL, written with or without `/v1`, and to `https://api.typesafe.ai` when none is set. A TypeSafe provider serves no other route.
+- **Azure:** the call goes to `https://<resource>.services.ai.azure.com/providers/microsoft/v1/systemone`, where Azure serves Microsoft's decision models, with the deployment name in `model` and the key in the `api-key` header. See [Azure OpenAI](/ai-gateway/providers/azure-openai#microsoft-decision-models).
+
+Prefix the model to pick the provider: `typesafe/jev-1.14.0` or `azure/decision-1.1`. The gateway never follows a redirect, so the provider key never travels to another host.
 
 ### Metering and tracing
 
@@ -195,7 +202,7 @@ Budgets and rate limits on the key are checked before the call; a virtual key's 
 
 ### Errors
 
-Codes the gateway raises before TypeSafe is called: `missing_model`, `model_not_allowed`, `model_not_recognized`, `model_provider_not_bound`, `bad_request` (all `400`), `budget_exceeded` (`402`), `payload_too_large` (`413`) and `rate_limited` (`429`). TypeSafe's own error is forwarded with its status, its body and its `Retry-After`. The full table is on [Errors](/ai-gateway/api/errors).
+Codes the gateway raises before the provider is called: `missing_model`, `model_not_allowed`, `model_not_recognized`, `model_provider_not_bound`, `provider_config_invalid`, `bad_request` (all `400`), `budget_exceeded` (`402`), `payload_too_large` (`413`) and `rate_limited` (`429`). The provider's own error is forwarded with its status, its body and its `Retry-After`. The full table is on [Errors](/ai-gateway/api/errors).
 
 ## Streaming
 

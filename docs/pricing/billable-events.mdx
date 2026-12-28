@@ -56,7 +56,7 @@ Instant Evals are not events. A judged query or run is charged per input token s
 - Anything you create: prompts, evaluators, scenarios, agents, datasets, dashboards, custom graphs, automations, projects, or teams.
 - Users. Seats are priced separately from events, not metered as events.
 - Retries and replays of an event you already sent (see deduplication below).
-- The skipped result an online evaluation records when it has reached its daily cap. Only that monitor's skipped result is excluded: the trace's spans, and results from other evaluations of the same trace, are billed as usual. Skips counted before this rule shipped stay in their billing period.
+- The skipped result an online evaluation records when its daily cap or a budget stopped it. Only that monitor's skipped result is excluded: the trace's spans, and results from other evaluations of the same trace, are billed as usual. Skips counted before this rule shipped stay in their billing period.
 - Platform-internal work: projections, rollups, queue processing, and background jobs.
 
 ## Deduplication

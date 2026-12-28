@@ -135,6 +135,7 @@ async function bootAuth({ challenge }: { challenge?: "fails" } = {}) {
     recordSignedUp: ignored,
     recordAppPageOpened: ignored,
     recordSignUpBlocked: { send: recordSignUpBlocked },
+    recordSessionRenewed: ignored,
   });
   return { app, sent, facts, recordSignUpBlocked };
 }

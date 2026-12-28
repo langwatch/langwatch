@@ -6,8 +6,8 @@ import {
   parseSummedNanoUsd,
   PROVIDER_BUCKET_SEPARATOR,
   type GatewayBudgetLedgerStatus,
-  type GatewayBudgetResource,
   type GatewayBudgetWindow,
+  type GatewayLedgerScope,
 } from "@langwatch/gateway-contract";
 import { nowInstant, Temporal, type Instant } from "@langwatch/time";
 
@@ -388,7 +388,7 @@ function spentFromNano(nano: bigint): { spentNanoUsd: number; spentUsd: string }
 }
 
 /** The ledger's spelling of a budget scope. */
-function scopeOf(scope: GatewayBudgetResource["scopeType"]): string {
+function scopeOf(scope: GatewayLedgerScope): string {
   switch (scope) {
     case "ORGANIZATION":
       return "org";
@@ -404,5 +404,7 @@ function scopeOf(scope: GatewayBudgetResource["scopeType"]): string {
       return "group";
     case "ATTRIBUTED_USER":
       return "attributed_user";
+    case "ONLINE_EVALUATION":
+      return "online_evaluation";
   }
 }

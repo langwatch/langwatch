@@ -7,7 +7,7 @@
 import { createTrpcRuntime, TrpcRootDefinition } from "@langwatch/api/trpc";
 import type { DashboardScope } from "@langwatch/dashboard-contract";
 import { trpcTestMembers } from "@langwatch/test-harness/trpc-members";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   createDashboardTestApp,
@@ -23,6 +23,8 @@ const ACME = "organization-acme";
 const SHOP = "project-shop";
 const OPS = "project-ops";
 const SECRET = "project-secret";
+const COMBINED = "project-combined";
+const SECRET_COMBINED = "project-secret-combined";
 const MINE = "project-personal-me";
 const THEIRS = "project-personal-colleague";
 const ME = "member-me";
@@ -31,18 +33,21 @@ const EDITOR = ["organization:view", "analytics:view", "analytics:create", "anal
 const VIEWER = ["organization:view", "analytics:view"];
 const PRODUCTS = ["virtualKeys:view", "governance:view"];
 
-/** Acme's projects; I read every one but Secret, and the personal projects are each member's. */
+/** Acme's projects; I read all but the two Secret ones, and each personal project is a member's. */
 function world({ permissions = [...EDITOR, ...PRODUCTS] }: { permissions?: string[] } = {}) {
   const repositories = MemoryDashboardRepositories.create();
   const app = createDashboardTestApp({
     repositories,
     dependencies: {
       projects: createDashboardTestProjects({
-        organizations: { [SHOP]: ACME, [OPS]: ACME, [SECRET]: ACME, [MINE]: ACME, [THEIRS]: ACME },
+        organizations: Object.fromEntries(
+          [SHOP, OPS, SECRET, COMBINED, SECRET_COMBINED, MINE, THEIRS].map((id) => [id, ACME]),
+        ),
         personalOwners: { [MINE]: ME, [THEIRS]: COLLEAGUE },
+        aggregateIds: [COMBINED, SECRET_COMBINED],
       }),
       authz: createDashboardTestAuthz({
-        openProjectIds: [SHOP, OPS, MINE, THEIRS],
+        openProjectIds: [SHOP, OPS, COMBINED, MINE, THEIRS],
         permissions,
       }),
     },
@@ -75,16 +80,39 @@ function world({ permissions = [...EDITOR, ...PRODUCTS] }: { permissions?: strin
     });
     return row;
   };
-  return { as, board, stored };
+  /** A source stored before the server refused it. */
+  const storeDataFrom = (dashboardId: string, projectId: string) =>
+    repositories.boards.updateBoard({
+      projectId: SHOP,
+      dashboardId,
+      data: { dataFrom: { kind: "project", projectId } },
+    });
+  /** Every board stored in Shop. */
+  const boards = () => repositories.boards.findBoardsInProjects({ projectIds: [SHOP] });
+  const updates = vi.spyOn(repositories.boards, "updateBoard");
+  return { app, as, board, boards, stored, storeDataFrom, updates };
 }
 
-async function codeOf(answer: Promise<unknown>): Promise<string | undefined> {
+type Refusal = { code?: string; meta?: Record<string, unknown> };
+
+async function refusalOf(answer: Promise<unknown>): Promise<Refusal | undefined> {
   const refused = await answer.then(
     () => expect.fail("the call was answered"),
-    (error: { cause?: { code?: string } }) => error,
+    (error: { cause?: Refusal }) => error,
   );
-  return refused.cause?.code;
+  return refused.cause;
 }
+
+/** Sources I may not pick, each with the kind its refusal names. */
+const REFUSED_SOURCES = [
+  ["a project I cannot read", { kind: "project", projectId: SECRET }, "project"],
+  ["a combined project I read", { kind: "project", projectId: COMBINED }, "aggregate"],
+  ["a combined project I cannot read", { kind: "project", projectId: SECRET_COMBINED }, "project"],
+  ["another's personal project", { kind: "project", projectId: THEIRS }, "project"],
+  ["another's coding agents", { kind: "coding-agents", userId: COLLEAGUE }, "coding-agents"],
+] as const;
+
+const codeOf = async (answer: Promise<unknown>) => (await refusalOf(answer))?.code;
 
 const ref = (dashboardId: string) => ({ projectId: SHOP, dashboardId });
 
@@ -190,6 +218,143 @@ describe("a board's Data from", () => {
 
       expect(refused).toEqual(["dashboard_data_from_refused", "dashboard_data_from_refused"]);
       expect((await stored(mine.id))?.dataFrom ?? null).toBeNull();
+    });
+
+    /** @scenario "Data from never offers a combined project" */
+    it("never offers a combined project, though I read it", async () => {
+      const { as } = world();
+
+      const sources = await as(ME).dataFromSources({ organizationId: ACME });
+
+      expect(sources.projects.map(({ id }) => id)).toEqual([OPS, SHOP]);
+    });
+
+    /** @scenario "Data from never offers a combined project" */
+    it("refuses a combined project by name, and the board is unchanged", async () => {
+      const { as, board, stored } = world();
+      const mine = await board();
+      const pick = (projectId: string) =>
+        refusalOf(
+          as(ME).setDataFrom({ ...ref(mine.id), dataFrom: { kind: "project", projectId } }),
+        );
+
+      expect(await pick(COMBINED)).toMatchObject({
+        code: "dashboard_data_from_refused",
+        meta: { kind: "aggregate" },
+      });
+      // One I cannot read is refused as any project I cannot read: nothing says what it is.
+      expect(await pick(SECRET_COMBINED)).toMatchObject({
+        code: "dashboard_data_from_refused",
+        meta: { kind: "project" },
+      });
+      expect((await stored(mine.id))?.dataFrom ?? null).toBeNull();
+    });
+
+    /** @scenario "A board already on a combined project says so in place of its charts" */
+    it.each([
+      ["names a combined project I read", COMBINED, `Project ${COMBINED}`],
+      ["names no combined project I cannot read", SECRET_COMBINED, undefined],
+      ["names no ordinary project", OPS, undefined],
+    ])("%s on the board already reading it", async (_says, projectId, name) => {
+      const { as, board, storeDataFrom } = world();
+      const mine = await board();
+      await storeDataFrom(mine.id, projectId);
+
+      const [listed] = await as(ME).getAll({ projectId: SHOP });
+
+      expect(listed?.dataFrom).toEqual({ kind: "project", projectId });
+      expect(listed?.dataFromAggregateName).toBe(name);
+    });
+  });
+
+  describe("given a new board made with a Data from", () => {
+    const OPS_DATA = { kind: "project", projectId: OPS } as const;
+
+    /** @scenario "A new board's Data from is checked before the board is made" */
+    it.each(["PRIVATE", "PROJECT", "ORGANIZATION"] as const)(
+      "stores one I may pick in the write that makes the %s board",
+      async (scope) => {
+        const { as, boards, updates } = world();
+
+        const made = await as(ME).createAtScope({
+          projectId: SHOP,
+          name: "Copy",
+          scope,
+          dataFrom: OPS_DATA,
+        });
+
+        expect(made).toMatchObject({ scope, dataFrom: OPS_DATA });
+        expect(await boards()).toEqual([
+          expect.objectContaining({ id: made.id, scope, dataFrom: OPS_DATA }),
+        ]);
+        expect(updates).not.toHaveBeenCalled();
+      },
+    );
+
+    /** @scenario "A new board's Data from is checked before the board is made" */
+    it.each(REFUSED_SOURCES)("refuses %s, and makes no board", async (_source, dataFrom, kind) => {
+      const { as, boards } = world();
+
+      const refused = await refusalOf(
+        as(ME).createAtScope({ projectId: SHOP, name: "Copy", scope: "PRIVATE", dataFrom }),
+      );
+
+      expect(refused).toMatchObject({ code: "dashboard_data_from_refused", meta: { kind } });
+      expect(await boards()).toEqual([]);
+    });
+
+    /** @scenario "A new board's Data from is checked before the board is made" */
+    it.each(REFUSED_SOURCES)("refuses %s with no scope named", async (_source, dataFrom, kind) => {
+      const { app, boards } = world();
+
+      await expect(
+        app.createBoard({ projectId: SHOP, name: "Copy", createdById: ME, dataFrom }),
+      ).rejects.toMatchObject({ code: "dashboard_data_from_refused", meta: { kind } });
+      expect(await boards()).toEqual([]);
+    });
+
+    /** @scenario "A new board's Data from is checked before the board is made" */
+    it("stores one I may pick with no scope named, and none when none is given", async () => {
+      const { app, boards } = world();
+
+      const mine = { projectId: SHOP, createdById: ME };
+      await app.createBoard({ ...mine, name: "Reads Ops", dataFrom: OPS_DATA });
+      await app.createBoard({ ...mine, name: "Never picked" });
+
+      const read = (await boards()).map(({ name, scope, dataFrom }) => [name, scope, dataFrom]);
+      expect(read).toEqual([
+        ["Reads Ops", "PROJECT", OPS_DATA],
+        ["Never picked", "PROJECT", undefined],
+      ]);
+    });
+
+    /** @scenario "A new board's Data from is checked before the board is made" */
+    it("refuses any source to a caller who is no member, and makes no board", async () => {
+      const { app, boards } = world();
+
+      await expect(
+        app.createBoard({ projectId: SHOP, name: "Copy", dataFrom: { kind: "all" } }),
+      ).rejects.toMatchObject({ code: "dashboard_data_from_refused" });
+      expect(await boards()).toEqual([]);
+    });
+
+    /** @scenario "A new board's Data from is checked before the board is made" */
+    it("refuses a member who may create but not edit, as a Data from change does", async () => {
+      const { as, boards } = world({
+        permissions: ["organization:view", "analytics:view", "analytics:create"],
+      });
+
+      const refused = await codeOf(
+        as(ME).createAtScope({
+          projectId: SHOP,
+          name: "Copy",
+          scope: "PROJECT",
+          dataFrom: OPS_DATA,
+        }),
+      );
+
+      expect(refused).toBe("permission_denied");
+      expect(await boards()).toEqual([]);
     });
   });
 

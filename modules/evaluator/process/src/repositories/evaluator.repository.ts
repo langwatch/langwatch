@@ -3,6 +3,10 @@ import type {
   EvaluatorConfig,
   EvaluatorCopy,
   EvaluatorEngine,
+  EvaluatorModelCount,
+  EvaluatorModelUse,
+  EvaluatorPromptConditions,
+  EvaluatorPromptConditionsQuery,
   EvaluatorTemplateRef,
   EvaluatorUpdateInput,
   EvaluatorVersionAuthorKind,
@@ -43,7 +47,22 @@ export type UpdatePersistedEvaluatorInput = Pick<
   workflowVersionId?: string | null;
   /** Refuses the write unless the row is still a workflow evaluator on this workflow. */
   onWorkflowId?: string;
+  /** The config and engine the caller read; a row that differs throws EvaluatorReadStaleError. */
+  onRead?: Pick<Evaluator, "config" | "engine">;
+  /**
+   * An older version written back whole: a row that already holds it keeps its last editor and
+   * time, and a workflow another evaluator runs throws EvaluatorWorkflowAlreadyAssignedError.
+   */
+  isRestore?: boolean;
 };
+
+/** The row changed after the caller read it, so nothing was written; read it again and retry. */
+export class EvaluatorReadStaleError extends Error {
+  constructor(evaluatorId: string) {
+    super(`Evaluator ${evaluatorId} changed after it was read`);
+    this.name = "EvaluatorReadStaleError";
+  }
+}
 
 /**
  * One page of evaluators scanned for workflow pins: the pinned ones, and the last id scanned so a
@@ -87,6 +106,34 @@ export type EvaluatorVersionLookup = {
 
 export type EvaluatorIdsInput = { projectId: string; ids: string[] };
 
+/** A label the engine move left on an older version, with that version's number. */
+export type EngineMoveLeftLabel = { label: string; version: number };
+
+/** What the engine move wrote, or `stale` when the row changed after the caller read it. */
+export type EngineMoveWrite =
+  | {
+      kind: "written";
+      version: number;
+      labelsMoved: string[];
+      labelsLeft: EngineMoveLeftLabel[];
+    }
+  | { kind: "stale" };
+
+/** The engine move's one write: the row, one system version, and the latest version's labels. */
+export type AppendEngineMoveInput = {
+  id: string;
+  projectId: string;
+  /** The row's updatedAt as the caller read it; any later write makes this one `stale`. */
+  readUpdatedAt: Instant;
+  /** The latest version number as the caller read it (null: none); a newer one is `stale`. */
+  readLatestVersion: number | null;
+  /** The row's config and engine as the caller read them; a locked row that differs is `stale`. */
+  read: Pick<Evaluator, "config" | "engine">;
+  config: EvaluatorConfig;
+  engine: EvaluatorEngine;
+  commitMessage: string;
+};
+
 /** The evaluator rows a project owns. Absence is an answer, never a refusal. */
 export interface EvaluatorRepository {
   findById(input: { id: string; projectId: string }): Promise<Evaluator | undefined>;
@@ -105,6 +152,14 @@ export interface EvaluatorRepository {
     projectIds: string[];
     excludingSlugs?: readonly string[];
   }): Promise<number>;
+  /** Active evaluators whose settings name one of the models, per model and project. */
+  countByModel(input: { models: readonly string[] }): Promise<EvaluatorModelCount[]>;
+  /** Evaluators with a latest or labelled version on a model, archived ones included. */
+  findModelUses(input: { models: readonly string[] }): Promise<EvaluatorModelUse[]>;
+  /** The workflow versions active evaluators run: pinned on the row, or on a labelled version. */
+  findPinnedWorkflowVersionIds(): Promise<string[]>;
+  /** Judges with `{% %}` tags in their latest or an older version, archived ones included. */
+  findPromptConditions(input: EvaluatorPromptConditionsQuery): Promise<EvaluatorPromptConditions[]>;
   findCopies(input: { evaluatorId: string }): Promise<EvaluatorCopy[]>;
   create(input: PersistEvaluatorInput): Promise<Evaluator>;
   /**
@@ -118,9 +173,11 @@ export interface EvaluatorRepository {
     id: string;
     projectId: string;
     name: string;
+    type: string;
     config: EvaluatorConfig;
     engine?: EvaluatorEngine | null;
     commitMessage?: string;
+    onRead?: UpdatePersistedEvaluatorInput["onRead"];
   }): Promise<void>;
   findVersions(input: {
     projectId: string;
@@ -137,6 +194,11 @@ export interface EvaluatorRepository {
     actorId: string | null;
   }): Promise<EvaluatorLabelRecord>;
   removeLabel(input: { projectId: string; evaluatorId: string; label: string }): Promise<boolean>;
+  /**
+   * Writes the move in one transaction: the row's config and engine (updatedAt kept), one version
+   * authored by the system, and every label on the version that was the latest moved onto it.
+   */
+  appendEngineMove(input: AppendEngineMoveInput): Promise<EngineMoveWrite>;
   /** A page of every unarchived evaluator, by id, across projects: the backfill's input. */
   findUnversioned(input: { afterId: string | null; limit: number }): Promise<Evaluator[]>;
   /** Writes version 1 from the row as it stands; false when it already has a version. */

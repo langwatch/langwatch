@@ -1,8 +1,18 @@
+import { STAGED_ROUTE_ENV_PREFIX } from "@langwatch/clickhouse-client";
 import type { ScopedSecrets } from "@langwatch/secrets";
 
-import { clickhouseRouteFamilyOf } from "./clickhouse-routes.ts";
+import {
+  clickhouseRouteFamilyOf,
+  READER_ROUTE_ENV_PREFIX,
+  WRITER_ROUTE_ENV_PREFIX,
+} from "./clickhouse-routes.ts";
 import { storesOwner, type StoresConfig } from "./config-owner.ts";
-import type { ObjectStorageAzureConfig, ObjectStorageConfig, ProcessConfig } from "./config.ts";
+import type {
+  ClickHousePrivateRoute,
+  ObjectStorageAzureConfig,
+  ObjectStorageConfig,
+  ProcessConfig,
+} from "./config.ts";
 import { buildProcessStores, type ProcessStores } from "./create-members.ts";
 import { objectStoragePrivateFamilyOf } from "./object-storage-private-accounts.ts";
 import type { PipelineParticipation } from "./pipeline-selection.ts";
@@ -105,29 +115,76 @@ function objectStorageConfig(options: {
   }
 }
 
+/** The app reader's credentials (ADR-272), beside the system's; all absent keeps one identity. */
+interface ClickHouseReaderSecrets {
+  readonly url: string | undefined;
+  readonly routes: ReturnType<typeof clickhouseRouteFamilyOf>;
+  /** The shadow sampler's enforcing reader on the shared server. */
+  readonly enforcingUrl: string | undefined;
+  /** The insert-only writer (ADR-272 Decided 12), shared and per route. */
+  readonly writerUrl: string | undefined;
+  readonly writerRoutes: ReturnType<typeof clickhouseRouteFamilyOf>;
+}
+
+function readerConfigOf(reader: ClickHouseReaderSecrets) {
+  return {
+    ...(reader.url ? { readerUrl: reader.url } : {}),
+    ...(reader.enforcingUrl ? { enforcingReaderUrl: reader.enforcingUrl } : {}),
+    ...(reader.routes.routes.length > 0 ? { readerPrivateRoutes: reader.routes.routes } : {}),
+    ...(reader.routes.malformed.length > 0
+      ? { malformedReaderRoutes: reader.routes.malformed }
+      : {}),
+    ...(reader.writerUrl ? { writerUrl: reader.writerUrl } : {}),
+    ...(reader.writerRoutes.routes.length > 0
+      ? { writerPrivateRoutes: reader.writerRoutes.routes }
+      : {}),
+    ...(reader.writerRoutes.malformed.length > 0
+      ? { malformedWriterRoutes: reader.writerRoutes.malformed }
+      : {}),
+  };
+}
+
+function privateRoutesConfigOf({
+  clickhouseRoutes: { routes, malformed, retired },
+  stagedRoutes,
+}: {
+  clickhouseRoutes: ReturnType<typeof clickhouseRouteFamilyOf>;
+  stagedRoutes: readonly ClickHousePrivateRoute[];
+}) {
+  return {
+    ...(routes.length > 0 ? { privateRoutes: routes } : {}),
+    ...(malformed.length > 0 ? { malformedRoutes: malformed } : {}),
+    ...(retired.length > 0 ? { retiredRoutes: retired } : {}),
+    ...(stagedRoutes.length > 0 ? { stagedRoutes } : {}),
+  };
+}
+
 /** A deployment whose every tenant is private names no shared URL, and still has ClickHouse. */
 function clickhouseConfigOf({
   config,
   url,
   clickhouseRoutes,
+  stagedRoutes,
+  reader,
 }: {
   config: StoresConfig;
   url: string | undefined;
   clickhouseRoutes: ReturnType<typeof clickhouseRouteFamilyOf>;
+  stagedRoutes: readonly ClickHousePrivateRoute[];
+  reader: ClickHouseReaderSecrets;
 }) {
-  return url || clickhouseRoutes.routes.length > 0
+  const hasRoutes = [clickhouseRoutes, reader.routes].some(({ routes }) => routes.length > 0);
+  return url || reader.url || hasRoutes
     ? {
         clickhouse: {
-          ...(url ? { url: url } : {}),
+          ...(url ? { url } : {}),
+          ...readerConfigOf(reader),
+          ...(config.clickhouseCluster ? { cluster: config.clickhouseCluster } : {}),
           ...(config.clickhousePasswordFile ? { passwordFile: config.clickhousePasswordFile } : {}),
-          ...(clickhouseRoutes.routes.length > 0 ? { privateRoutes: clickhouseRoutes.routes } : {}),
-          ...(clickhouseRoutes.malformed.length > 0
-            ? { malformedRoutes: clickhouseRoutes.malformed }
-            : {}),
-          ...(clickhouseRoutes.retired.length > 0
-            ? { retiredRoutes: clickhouseRoutes.retired }
-            : {}),
+          ...privateRoutesConfigOf({ clickhouseRoutes, stagedRoutes }),
           poolSizing: config.clickhousePool,
+          shadowSampleRate: config.clickhouseShadowSampleRate,
+          fastStatementTraceShare: config.clickhouseFastStatementTraceShare,
           ...(config.clickhouseStatementLaneReserveShare === undefined
             ? {}
             : { statementLaneReserveShare: config.clickhouseStatementLaneReserveShare }),
@@ -138,6 +195,7 @@ function clickhouseConfigOf({
 
 function processConfigOf(options: {
   name: string;
+  role: ProcessConfig["role"] | undefined;
   config: StoresConfig;
   pipelines: PipelineParticipation;
   urls: Readonly<{
@@ -147,6 +205,8 @@ function processConfigOf(options: {
     redisClusterEndpoints: string | undefined;
   }>;
   clickhouseRoutes: ReturnType<typeof clickhouseRouteFamilyOf>;
+  stagedRoutes: readonly ClickHousePrivateRoute[];
+  clickhouseReader: ClickHouseReaderSecrets;
   encryption: string | undefined;
   previousEncryption: string | undefined;
   storage: StorageSecrets;
@@ -155,9 +215,16 @@ function processConfigOf(options: {
   const { name, config, pipelines, urls, clickhouseRoutes, encryption, storage, production } =
     options;
   const previousEncryptionKey = options.previousEncryption;
-  const clickhouse = clickhouseConfigOf({ config, url: urls.clickhouse, clickhouseRoutes });
+  const clickhouse = clickhouseConfigOf({
+    config,
+    url: urls.clickhouse,
+    clickhouseRoutes,
+    stagedRoutes: options.stagedRoutes,
+    reader: options.clickhouseReader,
+  });
   return {
     processName: name,
+    ...(options.role === undefined ? {} : { role: options.role }),
     encryptionKey: encryption ?? "",
     ...(previousEncryptionKey ? { previousEncryptionKey } : {}),
     secrets: {},
@@ -180,6 +247,7 @@ function processConfigOf(options: {
       queueTenantCap: config.queueTenantCap,
       queueGlobalBudget: config.queueGlobalBudget,
       queueTenantBacklogBound: config.queueTenantBacklogBound,
+      outboxDatabasePressure: config.outboxDatabasePressure,
     }),
     objectStorage: objectStorageConfig({
       settings: config.objectStorage,
@@ -192,35 +260,90 @@ function processConfigOf(options: {
 /** Connection values remain inside the construction closure; only opened members escape. */
 export function openStores(options: {
   name: string;
+  /** The role `ProcessServer.boot` runs; absent states none and warns of nothing. */
+  role?: ProcessConfig["role"];
   config: StoresConfig;
   secrets: ScopedSecrets;
   pipelines: PipelineParticipation;
   production: boolean;
 }): Promise<ProcessStores> {
-  const { name, config, secrets, pipelines, production } = options;
+  const { name, role, config, secrets, pipelines, production } = options;
   return secrets.into(storesOwner.secrets.database, (database) =>
     secrets.into(storesOwner.secrets.clickhouse, (clickhouse) =>
       secrets.into(storesOwner.secrets.clickhouseRoutes, (routes) =>
-        secrets.into(storesOwner.secrets.clickhouseRetiredRoutes, (retired) =>
-          secrets.into(storesOwner.secrets.redis, (redis) =>
-            secrets.into(storesOwner.secrets.redisClusterEndpoints, (redisClusterEndpoints) =>
-              secrets.into(storesOwner.secrets.encryption, (credentials) =>
-                secrets.into(storesOwner.secrets.encryptionFallback, (session) =>
-                  secrets.into(storesOwner.secrets.encryptionPrevious, (previous) =>
-                    withStorageSecrets(secrets, (storage) =>
-                      buildProcessStores({
-                        config: processConfigOf({
-                          name,
-                          config,
-                          pipelines,
-                          urls: { database, clickhouse, redis, redisClusterEndpoints },
-                          clickhouseRoutes: clickhouseRouteFamilyOf(routes, retired),
-                          encryption: credentials ?? session,
-                          previousEncryption: previous,
-                          storage,
-                          production,
-                        }),
-                      }),
+        secrets.into(storesOwner.secrets.clickhouseStagedRoutes, (staged) =>
+          secrets.into(storesOwner.secrets.clickhouseRetiredRoutes, (retired) =>
+            secrets.into(storesOwner.secrets.clickhouseServerKinds, (serverKinds) =>
+              secrets.into(storesOwner.secrets.clickhouseReader, (readerUrl) =>
+                secrets.into(storesOwner.secrets.clickhouseReaderRoutes, (readerRoutes) =>
+                  secrets.into(storesOwner.secrets.clickhouseEnforcingReader, (enforcingUrl) =>
+                    secrets.into(storesOwner.secrets.clickhouseWriter, (writerUrl) =>
+                      secrets.into(storesOwner.secrets.clickhouseWriterRoutes, (writerRoutes) =>
+                        secrets.into(storesOwner.secrets.redis, (redis) =>
+                          secrets.into(
+                            storesOwner.secrets.redisClusterEndpoints,
+                            (redisClusterEndpoints) =>
+                              secrets.into(storesOwner.secrets.encryption, (credentials) =>
+                                secrets.into(storesOwner.secrets.encryptionFallback, (session) =>
+                                  secrets.into(storesOwner.secrets.encryptionPrevious, (previous) =>
+                                    withStorageSecrets(secrets, (storage) =>
+                                      buildProcessStores({
+                                        config: processConfigOf({
+                                          name,
+                                          role,
+                                          config,
+                                          pipelines,
+                                          urls: {
+                                            database,
+                                            clickhouse,
+                                            redis,
+                                            redisClusterEndpoints,
+                                          },
+                                          clickhouseRoutes: clickhouseRouteFamilyOf(
+                                            routes,
+                                            retired,
+                                            {
+                                              serverKinds,
+                                            },
+                                          ),
+                                          stagedRoutes: clickhouseRouteFamilyOf(staged, new Map(), {
+                                            prefix: STAGED_ROUTE_ENV_PREFIX,
+                                            serverKinds,
+                                          }).routes,
+                                          clickhouseReader: {
+                                            url: readerUrl,
+                                            routes: clickhouseRouteFamilyOf(
+                                              readerRoutes,
+                                              new Map(),
+                                              {
+                                                prefix: READER_ROUTE_ENV_PREFIX,
+                                                serverKinds,
+                                              },
+                                            ),
+                                            enforcingUrl,
+                                            writerUrl,
+                                            writerRoutes: clickhouseRouteFamilyOf(
+                                              writerRoutes,
+                                              new Map(),
+                                              {
+                                                prefix: WRITER_ROUTE_ENV_PREFIX,
+                                                serverKinds,
+                                              },
+                                            ),
+                                          },
+                                          encryption: credentials ?? session,
+                                          previousEncryption: previous,
+                                          storage,
+                                          production,
+                                        }),
+                                      }),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ),

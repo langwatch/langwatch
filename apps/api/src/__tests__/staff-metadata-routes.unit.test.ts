@@ -23,8 +23,15 @@ const CONTENT_ROUTES = [
   "GET files.readNamedProjectStoredObjectBytes",
   "GET files.readProjectStoredObjectBytes",
   "GET files.readStoredObjectBytes",
+  "GET insights.getApiInsights",
+  "GET insights.getApiInsightsById",
   "GET instant-evals.listInstantEvalRunResults",
   "GET instant-evals.sampleInstantEvalRun",
+  "GET monitors.getApiMonitorsByMonitorIdBatches",
+  "GET monitors.getApiMonitorsByMonitorIdResults",
+  "GET monitors.getApiMonitorsByMonitorIdResultsLatest",
+  "GET monitors.getApiMonitorsByMonitorIdTopics",
+  "GET monitors.getApiMonitorsResultsSummary",
   "GET stored-objects.getStoredObject",
   "POST query.postApiV1Query",
 ];
@@ -55,6 +62,7 @@ const METADATA_ROUTES = [
   "GET gateway.getApiGatewayV1VirtualKeysByIdSpend",
   "GET graphs.getApiGraphs",
   "GET graphs.getApiGraphsById",
+  "GET insights.getApiInsightsByIdReactions",
   "GET instant-evals.getInstantEvalRun",
   "GET instant-evals.listInstantEvalRuns",
   "GET langy.langyLocalReadCall",
@@ -67,6 +75,7 @@ const METADATA_ROUTES = [
   "GET model-providers.getApiModelProviders",
   "GET monitors.getApiMonitors",
   "GET monitors.getApiMonitorsById",
+  "GET monitors.getApiMonitorsDefaults",
   "GET monitors.getApiMonitorsTemplateSpanNames",
   "GET onboarding.getApiOnboardingGuided",
   "GET project-analytics-boards.getApiV1ProjectsByProjectIdAnalyticsBoards",
@@ -89,6 +98,7 @@ const METADATA_ROUTES = [
   "GET workflows.getApiWorkflowsById",
   "POST analytics-legacy.postApiAnalytics",
   "POST analytics.postApiAnalyticsTimeseries",
+  "POST monitors.postApiMonitorsDescribeQuery",
 ];
 
 type DeclaredRoute = Readonly<{

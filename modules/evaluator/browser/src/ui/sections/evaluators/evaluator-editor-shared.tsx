@@ -23,10 +23,12 @@ import { WorkflowCardDisplay } from "@langwatch/design-system/workflow-card";
 import { evaluatorClient } from "@langwatch/evaluator-client";
 import { type EvaluatorOutputs } from "@langwatch/evaluator-client";
 import {
-  AVAILABLE_EVALUATORS,
+  type EvaluatorDefinition,
   type EvaluatorTypes,
   evaluatorSettingsSchemaFor,
+  findEvaluatorDefinitions,
   getEvaluatorDefaultSettings,
+  savedEvaluatorSettingsOf,
   savedSettingsForEditing,
 } from "@langwatch/evaluator-contract";
 import type {
@@ -35,7 +37,6 @@ import type {
   TargetConfig,
 } from "@langwatch/experiment-contract";
 import { isComparisonEvaluatorType } from "@langwatch/experiment-contract";
-import { DEFAULT_MODEL } from "@langwatch/model-provider-contract";
 import { toEpochMs } from "@langwatch/time";
 import type { AvailableSource, FieldMapping as UIFieldMapping } from "@langwatch/workflow-contract";
 import debounce from "lodash-es/debounce";
@@ -46,6 +47,7 @@ import { z } from "zod";
 
 import { ComparisonConfigForm } from "../../../behavior/lent-peers.tsx";
 import { useEvaluatorDefaultModels } from "../../../behavior/use-evaluator-default-models.ts";
+import { useNewJudgeFallbackModel } from "../../../behavior/use-new-judge-fallback-model.ts";
 import { isPersistedEvaluatorType } from "../../../model/persisted-evaluator-type.ts";
 import {
   type WorkflowVersionNotice as WorkflowVersionNoticeModel,
@@ -149,7 +151,7 @@ export type EvaluatorEditorController = {
   form: UseFormReturn<EvaluatorFormValues>;
   evaluatorId: string | undefined;
   evaluatorType: string | undefined;
-  evaluatorDef: (typeof AVAILABLE_EVALUATORS)[keyof typeof AVAILABLE_EVALUATORS] | undefined;
+  evaluatorDef: EvaluatorDefinition | undefined;
   effectiveEvaluatorDef: { requiredFields?: string[]; optionalFields?: string[] } | undefined;
   isLoadingEvaluator: boolean;
   workflowCard:
@@ -318,9 +320,7 @@ export function useEvaluatorEditorController(
     (complexProps.evaluatorType as string | undefined) ??
     loadedEvaluatorType;
 
-  const evaluatorDef = evaluatorType
-    ? AVAILABLE_EVALUATORS[evaluatorType as EvaluatorTypes]
-    : undefined;
+  const [evaluatorDef] = evaluatorType ? findEvaluatorDefinitions(evaluatorType) : [];
 
   const effectiveEvaluatorDef = useMemo(
     () => effectiveFieldsOf(evaluatorQuery.data?.fields, evaluatorDef),
@@ -331,6 +331,7 @@ export function useEvaluatorEditorController(
 
   const { defaultSettings, isLoading: resolvedDefaultsLoading } = useResolvedDefaultSettings({
     evaluatorDef,
+    evaluatorType,
     project,
     isOpen,
   });
@@ -1043,10 +1044,12 @@ function useRequiredToggle({
 /** The evaluator's defaults, preferring the models this project actually has configured. */
 function useResolvedDefaultSettings({
   evaluatorDef,
+  evaluatorType,
   project,
   isOpen,
 }: {
   evaluatorDef: Parameters<typeof getEvaluatorDefaultSettings>[0];
+  evaluatorType: string | undefined;
   project: { id: string } | undefined;
   isOpen: boolean;
 }) {
@@ -1058,6 +1061,7 @@ function useResolvedDefaultSettings({
     projectId: project?.id,
     enabled: isOpen,
   });
+  const fallback = useNewJudgeFallbackModel({ evaluatorType, enabled: isOpen });
 
   const defaultSettings = useMemo(() => {
     if (!evaluatorDef || !project) return {};
@@ -1069,7 +1073,7 @@ function useResolvedDefaultSettings({
           embeddingsModel: resolvedDefaultEmbeddings.data?.model ?? null,
         },
         {
-          defaultModel: DEFAULT_MODEL,
+          defaultModel: fallback.fallbackModel,
           embeddingsModel: DEFAULT_EMBEDDINGS_MODEL,
         },
       ) ?? {}
@@ -1079,10 +1083,12 @@ function useResolvedDefaultSettings({
     project,
     resolvedDefaultModel.data?.model,
     resolvedDefaultEmbeddings.data?.model,
+    fallback.fallbackModel,
   ]);
   return {
     defaultSettings,
-    isLoading: resolvedDefaultModel.isLoading || resolvedDefaultEmbeddings.isLoading,
+    isLoading:
+      resolvedDefaultModel.isLoading || resolvedDefaultEmbeddings.isLoading || fallback.isLoading,
   };
 }
 
@@ -1267,7 +1273,7 @@ function savedValuesOf(evaluator: { name: string; config: unknown }): EvaluatorF
     name: evaluator.name,
     settings: savedSettingsForEditing({
       evaluatorType: config?.evaluatorType,
-      settings: config?.settings,
+      settings: savedEvaluatorSettingsOf(config).settings,
     }),
   };
 }

@@ -11,6 +11,7 @@ import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 
 import { EvaluationLlmJudgeService } from "../../features/execution/services/evaluation-llm-judge.service.ts";
+import { judgeFiles } from "../support/judge-files.fixtures.ts";
 import {
   MATRIX_ORGANIZATION_ID,
   modelProviderOverNlpgo,
@@ -18,6 +19,20 @@ import {
 } from "./provider-matrix.model-provider.ts";
 
 export const MATRIX_PROJECT_ID = "project-matrix";
+
+/** The providers one API key opens, each with the base URL field its row takes, if any. */
+const KEYED_PROVIDERS: readonly { provider: string; key: string; endpoint?: string }[] = [
+  { provider: "openai", key: "OPENAI_API_KEY", endpoint: "OPENAI_BASE_URL" },
+  { provider: "anthropic", key: "ANTHROPIC_API_KEY", endpoint: "ANTHROPIC_BASE_URL" },
+  { provider: "gemini", key: "GEMINI_API_KEY" },
+  { provider: "mistral", key: "MISTRAL_API_KEY", endpoint: "MISTRAL_BASE_URL" },
+  // Any OpenAI-compatible address, such as our own gateway in front of a provider above.
+  { provider: "custom", key: "CUSTOM_API_KEY", endpoint: "CUSTOM_BASE_URL" },
+];
+
+function listOf(value: string | undefined): string[] {
+  return (value ?? "").split(",").filter(Boolean);
+}
 
 /** The provider rows the environment holds credentials for; a provider with none is absent. */
 export function matrixRowsOf(env: Readonly<Record<string, string | undefined>>): {
@@ -49,13 +64,40 @@ export function matrixRowsOf(env: Readonly<Record<string, string | undefined>>):
       customEmbeddingsModels: (env.MATRIX_AZURE_EMBEDDINGS ?? "").split(",").filter(Boolean),
     });
   } else missing.azure = "no Azure OpenAI key and endpoint in the environment";
-  if (env.MATRIX_OPENAI_API_KEY) {
-    const customKeys: Record<string, string> = { OPENAI_API_KEY: env.MATRIX_OPENAI_API_KEY };
-    // A stand-in server, e.g. one that records the request body nlpgo forwards.
-    if (env.MATRIX_OPENAI_BASE_URL) customKeys.OPENAI_BASE_URL = env.MATRIX_OPENAI_BASE_URL;
-    rows.push({ provider: "openai", customKeys });
-  } else missing.openai = "no OpenAI key in the environment";
+  for (const { provider, key, endpoint } of KEYED_PROVIDERS) {
+    const apiKey = env[`MATRIX_${key}`];
+    if (!apiKey) {
+      missing[provider] = `no ${key} in the environment`;
+      continue;
+    }
+    const customKeys: Record<string, string> = { [key]: apiKey };
+    // A stand-in server, or our own gateway in front of the same provider.
+    const baseUrl = endpoint === undefined ? undefined : env[`MATRIX_${endpoint}`];
+    if (endpoint !== undefined && baseUrl) customKeys[endpoint] = baseUrl;
+    const customModels = provider === "custom" ? listOf(env.MATRIX_CUSTOM_MODELS) : [];
+    rows.push({ provider, customKeys, customModels });
+  }
   return { rows, missing };
+}
+
+/** The rows with keys no provider accepts, sent to each provider's own address. */
+export function withRefusedKeys(rows: readonly MatrixProviderRow[]): MatrixProviderRow[] {
+  return rows.map((row) => ({
+    ...row,
+    customKeys: Object.fromEntries(
+      Object.entries(row.customKeys).flatMap(([name, value]) => {
+        if (name.endsWith("_BASE_URL")) return [];
+        return [
+          [name, name.endsWith("_KEY") || name.endsWith("_KEY_ID") ? refusedKeyOf(value) : value],
+        ];
+      }),
+    ),
+  }));
+}
+
+/** A key of the same shape as `key`, its every letter and digit replaced. */
+function refusedKeyOf(key: string): string {
+  return key.replace(/[a-z]/g, "x").replace(/[A-Z]/g, "X").replace(/[0-9]/g, "0");
 }
 
 /** The online path's judge over a real model-provider application, its flag on. */
@@ -74,6 +116,7 @@ export async function matrixJudge({
 }> {
   const { models, stop } = await modelProviderOverNlpgo({ nlpServiceUrl, nlpInternalSecret, rows });
   const judge = EvaluationLlmJudgeService.create({
+    media: judgeFiles(),
     models,
     flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => true }),
     projects: createApiFixture<ProjectApi>({
@@ -82,6 +125,8 @@ export async function matrixJudge({
     evaluators: createApiFixture<EvaluatorApi>({
       augmentResult: ({ result }) => result,
     }),
+    // Every block counts as repeating, so a call that asks for a cache gets its marker.
+    stableBlocks: { stableBlockRepeats: async () => true, stableBlockSent: async () => {} },
   });
   return { judge, models, stop };
 }

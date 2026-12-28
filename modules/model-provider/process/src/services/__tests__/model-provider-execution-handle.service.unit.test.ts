@@ -131,7 +131,102 @@ function getNamedModel(providers: Record<string, ModelProviderExecution>) {
   });
 }
 
+/** Which provider row the call's spend is charged to, against one openai row. */
+async function chargedRow(models: string[] | null): Promise<string | undefined> {
+  const charged: string[] = [];
+  const openai = { ...codexProvider, id: "provider-openai", provider: "openai", models };
+  await ModelProviderExecutionHandleService.getVercelAIModel({
+    projectId: project.id,
+    model: "openai/gpt-5-mini",
+    modelProviders: createApiFixture<ModelProviderApi>({
+      getExecutionProviders: async () => ({ openai }),
+      prepareExecution: async () => ({ model: "openai/gpt-5-mini" }),
+    }),
+    projects: createApiFixture<ProjectApi>({ findWithTeam: async () => project }),
+    executionProxyBaseUrl: "https://nlp.example.test/go/proxy/v1",
+    metering: {
+      metered: (handle, call) => {
+        charged.push(call.modelProviderId);
+        return handle;
+      },
+    },
+  });
+  return charged[0];
+}
+
+const OWN_RULE = { model: "gpt-5-mini", regex: "gpt-5-mini$", inputCostPerToken: 1e-6 };
+
+/** The rules the judge's handle prices by, and those its metered call carries (10986). */
+async function pricingRates(isManaged: boolean) {
+  const carried: unknown[] = [];
+  const openai = { ...codexProvider, id: "provider-openai", provider: "openai", models: null };
+  const managedAsked: unknown[] = [];
+  const resolved = await ModelProviderExecutionHandleService.prepareVercelAIModel({
+    projectId: project.id,
+    model: "openai/gpt-5-mini",
+    projectRates: [OWN_RULE],
+    modelProviders: createApiFixture<ModelProviderApi>({
+      getExecutionProviders: async () => ({ openai }),
+      prepareExecution: async () => ({ model: "openai/gpt-5-mini" }),
+      isManagedProvider: (input) => {
+        managedAsked.push(input);
+        return isManaged;
+      },
+    }),
+    projects: createApiFixture<ProjectApi>({ findWithTeam: async () => project }),
+    executionProxyBaseUrl: "https://nlp.example.test/go/proxy/v1",
+    metering: {
+      metered: (handle, call) => {
+        carried.push(call.projectRates);
+        return handle;
+      },
+    },
+  });
+  return { returned: resolved.projectRates, carried, managedAsked };
+}
+
+/** The rules an embeddings handle prices by on an own or a managed provider (10986). */
+async function embeddingRates(isManaged: boolean) {
+  const openai = { ...codexProvider, id: "provider-openai", provider: "openai", models: null };
+  const resolved = await ModelProviderExecutionHandleService.prepareEmbeddingModel({
+    projectId: project.id,
+    model: "openai/text-embedding-3-small",
+    featureKey: "dataset.embeddings",
+    projectRates: [OWN_RULE],
+    modelProviders: createApiFixture<ModelProviderApi>({
+      getExecutionProviders: async () => ({ openai }),
+      prepareExecution: async () => ({ model: "openai/text-embedding-3-small" }),
+      isManagedProvider: () => isManaged,
+    }),
+    projects: createApiFixture<ProjectApi>({ findWithTeam: async () => project }),
+    executionProxyBaseUrl: "https://nlp.example.test/go/proxy/v1",
+  });
+  return resolved.projectRates;
+}
+
 describe("ModelProviderExecutionHandleService", () => {
+  /** @scenario A judge call is charged to the provider row it runs on */
+  it("names the project's row when it lists the model, else leaves the ledger to find the row", async () => {
+    expect(await chargedRow(["gpt-5-mini"])).toBe("provider-openai");
+    expect(await chargedRow(["gpt-5"])).toBe("");
+  });
+
+  /** @scenario A judge call on a provider LangWatch supplies keeps the catalogue price */
+  it("hands the project's rules to the call only on the customer's own provider account", async () => {
+    const own = await pricingRates(false);
+    const managed = await pricingRates(true);
+
+    expect(own.managedAsked).toEqual([{ organizationId: "organization-1", provider: "openai" }]);
+    expect(own).toMatchObject({ returned: [OWN_RULE], carried: [[OWN_RULE]] });
+    expect(managed).toMatchObject({ returned: [], carried: [undefined] });
+  });
+
+  /** @scenario A judge call on a provider LangWatch supplies keeps the catalogue price */
+  it("hands the project's rules to an embeddings call only on the customer's own account", async () => {
+    expect(await embeddingRates(false)).toEqual([OWN_RULE]);
+    expect(await embeddingRates(true)).toEqual([]);
+  });
+
   describe("given a model named outright", () => {
     describe("when the project has no row for its provider", () => {
       /** @scenario "A named model whose provider is not set up is refused with a typed code" */

@@ -26,6 +26,15 @@ Feature: GroupQueue brings back a job whose worker died while running it
     And the death is counted against the group by the poison guard
     And the total-pending counter returns to zero
 
+  # Its claim is recorded at the head of the group before its handler starts, not at its own score.
+  @integration
+  Scenario: A job that keeps its place comes back first after its worker died
+    Given a job that keeps its place and a worker that dies while running it for the first time
+    And an older job staged in its group meanwhile
+    When another worker takes the group
+    Then it runs the job that keeps its place first
+    And the worker that lost the claim changes nothing in its record
+
   @integration
   Scenario: A batch claimed by a dead worker comes back in order
     Given a group with three staged jobs

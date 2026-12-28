@@ -47,7 +47,9 @@
     "@langwatch/instant-eval-contract": "workspace:*",
     "@langwatch/ksuid": "workspace:*",
     "@langwatch/langy-contract": "workspace:*",
+    "@langwatch/log-contract": "workspace:*",
     "@langwatch/mail": "workspace:*",
+    "@langwatch/metric-contract": "workspace:*",
     "@langwatch/model-provider-contract": "workspace:*",
     "@langwatch/monitor-contract": "workspace:*",
     "@langwatch/notification-contract": "workspace:*",
@@ -64,6 +66,7 @@
     "@langwatch/topic-contract": "workspace:*",
     "@langwatch/trace-contract": "workspace:*",
     "@langwatch/user-contract": "workspace:*",
+    "@langwatch/workflow-contract": "workspace:*",
     "zod": "catalog:"
   },
   "devDependencies": {
@@ -75,7 +78,6 @@
     "@langwatch/test-harness": "workspace:*",
     "@langwatch/user-process": "workspace:*",
     "@langwatch/vitest-config": "workspace:*",
-    "@langwatch/workflow-contract": "workspace:*",
     "@types/node": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"

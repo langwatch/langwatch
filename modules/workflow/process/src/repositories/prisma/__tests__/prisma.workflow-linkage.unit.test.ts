@@ -1,3 +1,4 @@
+import { workflowDslSchema } from "@langwatch/workflow-contract";
 import { describe, expect, it, vi } from "vitest";
 
 import { PrismaWorkflowRepository } from "../prisma.workflow.repository.ts";
@@ -79,5 +80,45 @@ describe("workflow linkage persistence", () => {
     expect(workflowVersion.deleteMany.mock.invocationCallOrder[0]).toBeLessThan(
       workflow.delete.mock.invocationCallOrder[0]!,
     );
+  });
+});
+
+const versionTwo = {
+  id: "version_2",
+  workflowId: "workflow_1",
+  projectId: "project_1",
+  parentId: null,
+  version: "2",
+  autoSaved: false,
+  commitMessage: "again",
+  dsl: workflowDslSchema.parse({ name: "Triage", version: "2", nodes: [], edges: [] }),
+};
+
+describe("workflow version writes", () => {
+  /** @scenario "A concurrent commit that takes the number first is refused as the same conflict" */
+  it.each(["createVersion", "updateAutoSavedVersion"] as const)(
+    "refuses %s that hits the unique version number as workflow_version_taken",
+    async (method) => {
+      const { workflowVersion, repository } = fixture();
+      const uniqueViolation = Object.assign(new Error("Unique constraint failed"), {
+        code: "P2002",
+        meta: { target: ["workflowId", "version"] },
+      });
+      workflowVersion.create.mockRejectedValue(uniqueViolation);
+      workflowVersion.update.mockRejectedValue(uniqueViolation);
+
+      await expect(repository[method](versionTwo)).rejects.toMatchObject({
+        code: "workflow_version_taken",
+        httpStatus: 409,
+      });
+    },
+  );
+
+  it("lets a failure that is not a unique violation through unchanged", async () => {
+    const { workflowVersion, repository } = fixture();
+    const outage = new Error("connection reset");
+    workflowVersion.create.mockRejectedValue(outage);
+
+    await expect(repository.createVersion(versionTwo)).rejects.toBe(outage);
   });
 });

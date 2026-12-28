@@ -64,13 +64,15 @@ func epochMillis(at time.Time) int64 {
 // speaks. Same field names, so the control plane validates it with the same
 // schema it validates a confirmation with and hands it straight on.
 type realtimeUsageWire struct {
-	InputTokens       int `json:"input_tokens"`
-	OutputTokens      int `json:"output_tokens"`
-	CacheReadTokens   int `json:"cache_read_input_tokens"`
-	InputAudioTokens  int `json:"input_audio_tokens"`
-	OutputAudioTokens int `json:"output_audio_tokens"`
-	AudioMS           int `json:"audio_ms"`
-	InputChars        int `json:"input_chars"`
+	InputTokens     int `json:"input_tokens"`
+	OutputTokens    int `json:"output_tokens"`
+	CacheReadTokens int `json:"cache_read_input_tokens"`
+	// CacheReadAudioTokens is the part of CacheReadTokens that was audio.
+	CacheReadAudioTokens int `json:"cache_read_audio_tokens"`
+	InputAudioTokens     int `json:"input_audio_tokens"`
+	OutputAudioTokens    int `json:"output_audio_tokens"`
+	AudioMS              int `json:"audio_ms"`
+	InputChars           int `json:"input_chars"`
 }
 
 // usageWire maps the gateway's usage onto the spend wire, with the cached
@@ -80,13 +82,14 @@ func usageWire(usage *domain.Usage) *realtimeUsageWire {
 		return nil
 	}
 	return &realtimeUsageWire{
-		InputTokens:       usage.BillableInputTokens(),
-		OutputTokens:      usage.CompletionTokens,
-		CacheReadTokens:   usage.CacheReadTokens,
-		InputAudioTokens:  usage.InputAudioTokens,
-		OutputAudioTokens: usage.OutputAudioTokens,
-		AudioMS:           int(math.Round(usage.AudioSeconds * 1000)),
-		InputChars:        usage.InputChars,
+		InputTokens:          usage.BillableInputTokens(),
+		OutputTokens:         usage.CompletionTokens,
+		CacheReadTokens:      usage.CacheReadTokens,
+		CacheReadAudioTokens: usage.CacheReadAudioTokens,
+		InputAudioTokens:     usage.InputAudioTokens,
+		OutputAudioTokens:    usage.OutputAudioTokens,
+		AudioMS:              int(math.Round(usage.AudioSeconds * 1000)),
+		InputChars:           usage.InputChars,
 	}
 }
 
@@ -117,8 +120,9 @@ type reportUsageAnswer struct {
 	} `json:"budget"`
 }
 
-// Reserve books a session, or answers why it may not open.
-func (c *Client) Reserve(ctx context.Context, r domain.RealtimeReservation) error {
+// Reserve books a session, or answers why it may not open. A booking answers
+// how many unreported sessions to warn the caller of, zero for no warning.
+func (c *Client) Reserve(ctx context.Context, r domain.RealtimeReservation) (int, error) {
 	payload, err := json.Marshal(reserveRequest{
 		SessionID:       r.SessionID,
 		ProjectID:       r.ProjectID,
@@ -138,17 +142,23 @@ func (c *Client) Reserve(ctx context.Context, r domain.RealtimeReservation) erro
 		CredentialExpiresAt: epochMillis(r.CredentialExpiresAt),
 	})
 	if err != nil {
-		return realtimeRegistryUnavailable(ctx, 0, err)
+		return 0, realtimeRegistryUnavailable(ctx, 0, err)
 	}
 	status, body, err := c.realtimeCall(ctx, realtimeRequest{
 		method: http.MethodPost, path: realtimeSessionsPath, payload: payload,
 	})
 	if err != nil {
-		return realtimeRegistryUnavailable(ctx, 0, err)
+		return 0, realtimeRegistryUnavailable(ctx, 0, err)
 	}
 	switch {
 	case status >= 200 && status < 300:
-		return nil
+		var booked struct {
+			Unreported struct {
+				Count int `json:"count"`
+			} `json:"unreported_sessions"`
+		}
+		_ = json.Unmarshal(body, &booked)
+		return booked.Unreported.Count, nil
 	case status == http.StatusTooManyRequests:
 		var refusal struct {
 			Error struct {
@@ -157,14 +167,14 @@ func (c *Client) Reserve(ctx context.Context, r domain.RealtimeReservation) erro
 			} `json:"error"`
 		}
 		_ = json.Unmarshal(body, &refusal)
-		return herr.New(ctx, domain.ErrRealtimeSessionLimit, herr.M{
+		return 0, herr.New(ctx, domain.ErrRealtimeSessionLimit, herr.M{
 			"message": "this virtual key already holds the most realtime voice sessions it may keep open at once. A session frees its slot when the call ends",
 			"fault":   "customer",
 			"open":    refusal.Error.Open,
 			"limit":   refusal.Error.Limit,
 		})
 	default:
-		return realtimeRegistryUnavailable(ctx, status, nil)
+		return 0, realtimeRegistryUnavailable(ctx, status, nil)
 	}
 }
 

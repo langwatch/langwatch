@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
+import type { AuthzApi } from "@langwatch/authz-contract";
 import type {
+  AgentRegistryEvent,
   AgentStopMilestoneEvent,
   AgentStopView,
   AgentStopWebhookEventType,
@@ -11,10 +13,12 @@ import { nowInstant, type Instant, Temporal } from "@langwatch/time";
 import { eventMatches, type WebhookApi } from "@langwatch/webhook-contract";
 
 import type { AgentRegistryRepository } from "../../../repositories/agent-registry.repository.ts";
+import type { GovernancePersonalProjectsService } from "../../../services/governance-personal-projects.service.ts";
 import type {
   AgentRegistryAlertIntent,
   AgentRegistryDeliveryIntent,
 } from "../eventing/agent-registry-delivery.process.ts";
+import { withoutClosedDetails } from "../rules/registry-privacy.rules.ts";
 import {
   changedSince,
   planRegistryChanges,
@@ -58,6 +62,10 @@ type AgentRegistryDependencies = {
   sources: AgentRegistrySourcesService;
   organizations: Pick<OrganizationApi, "listAllIds" | "findAdministrators">;
   webhooks: Pick<WebhookApi, "getAll">;
+  /** Nobody in particular reads a webhook, so it carries no details of a closed personal project. */
+  personalProjects: Pick<GovernancePersonalProjectsService, "findClosedTo">;
+  /** Asked by the scheduled passes, which leave a suspended organisation untouched (ADR-209). */
+  standing: Pick<AuthzApi, "getStanding">;
   /** The registry is an Enterprise feature: an organisation without the plan is never reconciled. */
   entitlements: { hasEnterprisePlan: (organizationId: string) => Promise<boolean> };
   /** Present in the worker, where the delivery process runs; the api records no fan-out. */
@@ -116,6 +124,14 @@ export class AgentRegistryService {
     organizationId: string;
   }): Promise<{ events: number }> {
     if (!(await this.deps.entitlements.hasEnterprisePlan(organizationId))) return { events: 0 };
+    return this.reconcileEntries({ organizationId });
+  }
+
+  private async reconcileEntries({
+    organizationId,
+  }: {
+    organizationId: string;
+  }): Promise<{ events: number }> {
     let events = 0;
     for (let attempt = 1; attempt <= RECONCILE_ATTEMPTS; attempt++) {
       const readAt = this.deps.now();
@@ -224,7 +240,9 @@ export class AgentRegistryService {
     const endpoints = (await this.deps.webhooks.getAll({ organizationId })).filter(
       (endpoint) => endpoint.status === "ACTIVE",
     );
-    const intents = pending.flatMap((event) =>
+    const published =
+      endpoints.length > 0 ? await this.forWebhooks({ organizationId, events: pending }) : [];
+    const intents = published.flatMap((event) =>
       endpoints
         .filter((endpoint) => eventMatches(endpoint.enabledEvents, event.type))
         .map((endpoint) => ({
@@ -280,7 +298,7 @@ export class AgentRegistryService {
   }): Promise<AgentStopMilestoneEvent> {
     const outbox = this.deps.outbox();
     if (!outbox) throw new Error("A kill switch milestone is announced only where the outbox runs");
-    const event: AgentStopMilestoneEvent = {
+    const milestoneEvent: AgentStopMilestoneEvent = {
       id: eventId,
       type: milestone,
       organization_id: organizationId,
@@ -292,6 +310,10 @@ export class AgentRegistryService {
       agent: await this.deps.registry.getEntry({ organizationId, id: stop.agentId }),
       stop,
     };
+    const [event = milestoneEvent] = await this.forWebhooks({
+      organizationId,
+      events: [milestoneEvent],
+    });
     const endpoints = (await this.deps.webhooks.getAll({ organizationId })).filter(
       (endpoint) => endpoint.status === "ACTIVE" && eventMatches(endpoint.enabledEvents, milestone),
     );
@@ -309,10 +331,31 @@ export class AgentRegistryService {
     return event;
   }
 
-  /** Reconciles one organisation, logging a failure instead of throwing so the caller's loop goes on. */
+  private async forWebhooks<Event extends AgentRegistryEvent | AgentStopMilestoneEvent>({
+    organizationId,
+    events,
+  }: {
+    organizationId: string;
+    events: readonly Event[];
+  }): Promise<Event[]> {
+    const closed = await this.deps.personalProjects.findClosedTo({
+      organizationId,
+      projectIds: events.map(({ agent }) => agent.project_id),
+      reader: null,
+    });
+    return withoutClosedDetails({ events, closed });
+  }
+
+  /**
+   * One organisation of a scheduled pass: a failure is logged, so the caller's loop goes on. The
+   * standing is read after the plan, so a walk reads it for Enterprise organisations only.
+   */
   private async reconcileLogged({ organizationId }: { organizationId: string }): Promise<void> {
     try {
-      await this.reconcileOrganization({ organizationId });
+      if (!(await this.deps.entitlements.hasEnterprisePlan(organizationId))) return;
+      const standing = await this.deps.standing.getStanding({ organizationId, userId: null });
+      if (!standing.organization) return;
+      await this.reconcileEntries({ organizationId });
     } catch (error) {
       this.deps.logger.warn(
         { organizationId, error },

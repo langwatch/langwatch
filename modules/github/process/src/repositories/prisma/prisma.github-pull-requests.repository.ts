@@ -323,7 +323,8 @@ export class PrismaGithubPullRequestsRepository extends GithubPullRequestsReposi
 
   /**
    * Atomic claim via INSERT ... ON CONFLICT DO UPDATE WHERE. Raw SQL needed
-   * because Prisma's upsert update is unconditional.
+   * because Prisma's upsert update is unconditional. A branch never answered
+   * counts as not found yet, so the sweep asks again when this lookup fails.
    */
   async claimBranchLookup({
     organizationId,
@@ -365,12 +366,17 @@ export class PrismaGithubPullRequestsRepository extends GithubPullRequestsReposi
       )
       VALUES (
         ${generate(GITHUB_BRANCH_CHECK_KSUID_RESOURCE).toString()}, ${organizationId}, ${host}, ${fullName},
-        ${headBranch}, ${at}::timestamp, 0, NULL,
+        ${headBranch}, ${at}::timestamp, 0, ${at}::timestamp,
         ${leaseUntil}::timestamp, 0, ${at}::timestamp, ${at}::timestamp, ${at}::timestamp
       )
       ON CONFLICT ("organizationId", "repositoryHost", "repositoryFullName", "headBranch")
       DO UPDATE SET
         "recheckAfter" = ${leaseUntil}::timestamp,
+        "notFoundAt" = CASE
+          WHEN "GithubBranchPullRequestCheck"."prCount" = 0
+            AND "GithubBranchPullRequestCheck"."notFoundAt" IS NULL THEN ${at}::timestamp
+          ELSE "GithubBranchPullRequestCheck"."notFoundAt"
+        END,
         "lastRequestedAt" = CASE
           WHEN ${shouldRecordDemand}::boolean THEN ${at}::timestamp
           ELSE "GithubBranchPullRequestCheck"."lastRequestedAt"

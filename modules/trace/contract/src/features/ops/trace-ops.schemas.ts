@@ -30,3 +30,31 @@ const tracePresenceSchemaDefinition = z.object({
 export interface TracePresenceSchema extends Named<typeof tracePresenceSchemaDefinition> {}
 export const tracePresenceSchema: TracePresenceSchema = tracePresenceSchemaDefinition;
 export type TracePresence = z.infer<typeof tracePresenceSchema>;
+
+/** The content categories a project drops, and from when on its stored spans are counted. */
+const storedSpanContentQuerySchemaDefinition = z.object({
+  projectId: z.string(),
+  categories: z.array(z.enum(["input", "output", "system", "tools"])).readonly(),
+  since: z.number().int(),
+  /** The last change to any of the project's drop rules. */
+  changedAt: z.number().int(),
+});
+export interface StoredSpanContentQuerySchema extends Named<
+  typeof storedSpanContentQuerySchemaDefinition
+> {}
+export const storedSpanContentQuerySchema: StoredSpanContentQuerySchema =
+  storedSpanContentQuerySchemaDefinition;
+export type StoredSpanContentQuery = z.infer<typeof storedSpanContentQuerySchema>;
+
+/** Stored Claude Code spans that hold a field of a dropped category under its own names. */
+const storedSpanContentCountSchemaDefinition = z.object({
+  records: z.number().int().nonnegative(),
+  recordsSinceChange: z.number().int().nonnegative(),
+  oldestAt: z.number().int().nullable(),
+});
+export interface StoredSpanContentCountSchema extends Named<
+  typeof storedSpanContentCountSchemaDefinition
+> {}
+export const storedSpanContentCountSchema: StoredSpanContentCountSchema =
+  storedSpanContentCountSchemaDefinition;
+export type StoredSpanContentCount = z.infer<typeof storedSpanContentCountSchema>;

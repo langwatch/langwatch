@@ -20,6 +20,8 @@ import (
 type anthropicTranslatedStreamIterator struct {
 	ch    chan *bfschemas.BifrostStreamChunk
 	bfCtx *bfschemas.BifrostContext
+	// cancel ends a stream the gateway reads itself (the Mistral lane).
+	cancel context.CancelFunc
 
 	framer  *anthropicStreamFramer
 	logger  *zap.Logger
@@ -34,6 +36,9 @@ type anthropicTranslatedStreamIterator struct {
 	drained bool
 	// held is a reasoning block waiting for its completed item.
 	held *heldReasoning
+	// gemini marks a Gemini stream and wantsUsage ordinary Bedrock, whose cut
+	// end bifrost makes up; see madeUpFinal.
+	gemini, wantsUsage bool
 }
 
 func (it *anthropicTranslatedStreamIterator) RawFraming() bool { return true }
@@ -51,6 +56,9 @@ func (it *anthropicTranslatedStreamIterator) Err() error { return it.err }
 // the background because Close is on the request path and must not wait on an
 // upstream that is still streaming.
 func (it *anthropicTranslatedStreamIterator) Close() error {
+	if it.cancel != nil {
+		it.cancel()
+	}
 	if it.ch == nil {
 		return nil
 	}
@@ -129,12 +137,13 @@ func (it *anthropicTranslatedStreamIterator) Next(ctx context.Context) bool {
 
 		case chunk, ok := <-it.ch:
 			if !ok {
-				// Upstream closed without a terminal event. finish() supplies
-				// the message_delta + message_stop the client is waiting for
-				// instead of letting the connection stall.
+				// Upstream closed without a terminal event: the answer was cut,
+				// so its open blocks close and the stream ends with an error.
 				it.drained = true
-				it.flushHeldReasoning()
-				it.emit(it.framer.finish())
+				if it.framer.terminated {
+					continue
+				}
+				it.endEarly(anthropicEndedEarly(ctx))
 				continue
 			}
 			if chunk.BifrostError != nil {
@@ -151,6 +160,22 @@ func (it *anthropicTranslatedStreamIterator) Next(ctx context.Context) bool {
 			it.consume(resp)
 		}
 	}
+}
+
+// endEarly closes the open blocks of a cut answer and ends it with cause.
+func (it *anthropicTranslatedStreamIterator) endEarly(cause error) {
+	it.drained = true
+	it.flushHeldReasoning()
+	it.emit(it.framer.closeAllBlocks(nil))
+	it.err = cause
+}
+
+// anthropicEndedEarly is endedEarly in Anthropic's shape.
+func anthropicEndedEarly(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return anthropicUpstreamError(http.StatusBadGateway, streamEndedEarlyMessage)
 }
 
 // consume converts one Bifrost Responses stream event into framed Anthropic
@@ -181,6 +206,10 @@ func (it *anthropicTranslatedStreamIterator) consume(resp *bfschemas.BifrostResp
 		it.framer.setUsage(bfanthropic.ConvertBifrostUsageToAnthropicUsage(resp.Response.Usage))
 	}
 
+	if madeUpFinal(resp, finalCheck{wantsUsage: it.wantsUsage, stopless: it.gemini, gemini: it.gemini, wrote: it.framer.nextDense > 0}) {
+		it.endEarly(anthropicUpstreamError(http.StatusBadGateway, streamEndedEarlyMessage))
+		return
+	}
 	// Terminal events the vendored converter has no case for. Left to it they
 	// convert to nothing, and the client waits for a message_stop that never
 	// comes. Map them onto a stop reason and close the message here.

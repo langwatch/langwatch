@@ -47,7 +47,7 @@ const storeDspySteps = async ({
   projectId: string;
   steps: DSPyStepRESTParams[];
 }) => {
-  const costs = await app.listModelCosts({ projectId });
+  const ownRules = await app.listModelCosts({ projectId });
 
   for (const param of steps) {
     try {
@@ -63,7 +63,7 @@ const storeDspySteps = async ({
           tenantId: projectId,
           experimentId: experiment.id,
           param,
-          costs,
+          ownRules,
           now: nowInstant().epochMilliseconds,
         }),
       );

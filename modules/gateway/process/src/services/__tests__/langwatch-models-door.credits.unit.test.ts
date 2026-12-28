@@ -84,6 +84,7 @@ function doorOver({
     }),
     isInstantRouted: async () => false,
     isModelsApiReleased,
+    licenceOf: async () => "none" as const,
   });
   const call = (
     operation: LangwatchModelsOperation,

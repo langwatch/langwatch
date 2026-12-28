@@ -513,34 +513,29 @@ class PostApiScenarioEventsBodyType2MessagesItemType2:
         ):
             if isinstance(data, Unset):
                 return data
-            role_type_0 = cast(Literal["system"], data)
-            if role_type_0 != "system":
-                raise ValueError(f"role_type_0 must match const 'system', got '{role_type_0}'")
-            return role_type_0
-            role_type_1 = cast(Literal["developer"], data)
-            if role_type_1 != "developer":
-                raise ValueError(f"role_type_1 must match const 'developer', got '{role_type_1}'")
-            return role_type_1
-            role_type_2 = cast(Literal["user"], data)
-            if role_type_2 != "user":
-                raise ValueError(f"role_type_2 must match const 'user', got '{role_type_2}'")
-            return role_type_2
-            role_type_3 = cast(Literal["assistant"], data)
-            if role_type_3 != "assistant":
-                raise ValueError(f"role_type_3 must match const 'assistant', got '{role_type_3}'")
-            return role_type_3
-            role_type_4 = cast(Literal["function"], data)
-            if role_type_4 != "function":
-                raise ValueError(f"role_type_4 must match const 'function', got '{role_type_4}'")
-            return role_type_4
-            role_type_5 = cast(Literal["tool"], data)
-            if role_type_5 != "tool":
-                raise ValueError(f"role_type_5 must match const 'tool', got '{role_type_5}'")
-            return role_type_5
-            role_type_6 = cast(Literal["unknown"], data)
-            if role_type_6 != "unknown":
-                raise ValueError(f"role_type_6 must match const 'unknown', got '{role_type_6}'")
-            return role_type_6
+            if data in (
+                "system",
+                "developer",
+                "user",
+                "assistant",
+                "function",
+                "tool",
+                "unknown",
+            ):
+                return cast(
+                    Literal["assistant"]
+                    | Literal["developer"]
+                    | Literal["function"]
+                    | Literal["system"]
+                    | Literal["tool"]
+                    | Literal["unknown"]
+                    | Literal["user"]
+                    | Unset,
+                    data,
+                )
+            raise ValueError(
+                f"role must be one of 'system', 'developer', 'user', 'assistant', 'function', 'tool', 'unknown', got '{data}'"
+            )
 
         role = _parse_role(d.pop("role", UNSET))
 

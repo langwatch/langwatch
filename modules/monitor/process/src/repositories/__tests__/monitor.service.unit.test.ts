@@ -57,6 +57,15 @@ function harness(
       evaluators,
       featureFlags: new FakeRecoverySwitch(),
       users: noPeople,
+      privacy: {
+        getPiiEvaluationAccess: async () => ({ kind: "available" }),
+        getPiiCheckTerms: async () => ({
+          terms: { kind: "charged", by: "checks_price", since: 0 },
+          monthlyMaximumNanoUsd: null,
+          usedNanoUsd: 0,
+          pausedUntil: null,
+        }),
+      },
       generateId: () => options.id ?? "monitor_test",
     }),
   };
@@ -142,6 +151,15 @@ describe("MonitorService", () => {
         }),
         featureFlags: recoverySwitch,
         users: noPeople,
+        privacy: {
+          getPiiEvaluationAccess: async () => ({ kind: "available" }),
+          getPiiCheckTerms: async () => ({
+            terms: { kind: "charged", by: "checks_price", since: 0 },
+            monthlyMaximumNanoUsd: null,
+            usedNanoUsd: 0,
+            pausedUntil: null,
+          }),
+        },
         generateId: () => "monitor_test",
       });
 
@@ -420,6 +438,22 @@ describe("MonitorService", () => {
 
         await expect(service.upsertForExperiment(published)).resolves.toBeDefined();
         expect(evaluators.archived).toEqual([]);
+      });
+    });
+
+    describe("when another evaluation in the project cannot be read", () => {
+      /** @scenario "Another evaluation that cannot be read does not block an experiment" */
+      it("still publishes the experiment and removes its evaluation", async () => {
+        const { service, repository } = harness();
+        const findAll = repository.findAll.bind(repository);
+        repository.findAll = () => Promise.reject(new Error("unreadable row"));
+
+        await expect(service.upsertForExperiment(published)).resolves.toMatchObject({
+          experimentId: "experiment_1",
+        });
+        await service.deleteForExperiment({ projectId: "project_1", experimentId: "experiment_1" });
+
+        await expect(findAll({ projectId: "project_1" })).resolves.toEqual([]);
       });
     });
 

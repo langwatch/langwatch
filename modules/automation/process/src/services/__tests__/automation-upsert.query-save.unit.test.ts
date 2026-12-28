@@ -116,6 +116,22 @@ describe("Feature: the drawer's save accepts a query", () => {
       expect(rig.store.triggers.size).toBe(0);
     });
 
+    /** @scenario "A query that reads cost is refused to a member who may not see cost" */
+    it("checks the query for the member who saves it", async () => {
+      const rig = followUpRig({ refusedSaver: "user-without-cost" });
+      const save = (id: string) =>
+        rig.authoring.save({
+          input: draft({ query: rowsQuery("mon-1"), monitorId: "mon-1" }),
+          author: { id },
+        });
+
+      expect(await refusal(save("user-without-cost"))).toMatchObject({
+        code: "trigger_query_invalid",
+      });
+      expect(rig.store.triggers.size).toBe(0);
+      await expect(save(AUTHOR.id)).resolves.toMatchObject({ query: rowsQuery("mon-1") });
+    });
+
     /** @scenario "A query that does not name the monitor is refused" */
     it("refuses a query on another evaluation", async () => {
       const rig = followUpRig();
@@ -352,6 +368,69 @@ describe("Feature: the drawer's save accepts a query", () => {
 
       const row = await rig.triggers.findById({ projectId: PROJECT, triggerId: "rows-1" });
       expect(row).toMatchObject({ query: null, matchPlan: null, monitorId: null });
+    });
+
+    /** @scenario "Saving a query automation without a query or a filter keeps its query" */
+    it.each([
+      {
+        action: "ADD_LABEL" as const,
+        actionParams: { label: "needs-review", removeOnPass: false },
+      },
+      {
+        action: "ADD_TO_ANNOTATION_QUEUE" as const,
+        actionParams: { annotators: [{ id: "user-2", name: "Reviewer" }] },
+      },
+    ])("keeps the query of a renamed $action automation", async ({ action, actionParams }) => {
+      const rig = followUpRig();
+      await rig.seed({
+        id: "rows-1",
+        action,
+        actionParams,
+        query: rowsQuery("mon-1"),
+        matchPlan: failingResultsPlan("mon-1"),
+        monitorId: "mon-1",
+      });
+
+      await rig.authoring.save({
+        input: draft({
+          triggerId: "rows-1",
+          name: "Renamed",
+          action,
+          actionParams,
+          filterQuery: null,
+        }),
+        author: AUTHOR,
+      });
+
+      const row = await rig.triggers.findById({ projectId: PROJECT, triggerId: "rows-1" });
+      expect(row).toMatchObject({
+        name: "Renamed",
+        action,
+        actionParams,
+        query: rowsQuery("mon-1"),
+        matchPlan: { subject: "evaluations", shape: "rows" },
+        monitorId: "mon-1",
+      });
+    });
+
+    /** @scenario "Emptying the filter of an automation is refused, whatever query it derived" */
+    it("refuses an emptied filter over a query derived from it", async () => {
+      const rig = followUpRig();
+      await rig.seed({
+        id: "rows-1",
+        query: rowsQuery("mon-1"),
+        matchPlan: failingResultsPlan("mon-1"),
+        filterQuery: "status:error",
+      });
+
+      const error = await refusal(
+        rig.authoring.save({
+          input: draft({ triggerId: "rows-1", filterQuery: null }),
+          author: AUTHOR,
+        }),
+      );
+
+      expect(error.code).toBe("trigger_filters_required");
     });
 
     /** @scenario "A save without a query writes the same row as before" */

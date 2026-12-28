@@ -394,10 +394,8 @@ rotation lands in a future iteration if SOC2 review requests.)
 
 ### Can my org admin see my personal-workspace traces?
 
-No, not via this feature. Personal-project traces are scoped to your personal project; the
-admin's drill-in path (governance dashboards) requires the explicit drill-in flow
-described in the governance dashboard docs and is logged + persistent-banner'd.
-Templates do not change that.
+A template does not change who can look. [Privacy](/coding-agents/privacy#who-else-can-look-inside-your-personal-project)
+says who can look inside a personal project, and when a look is recorded.
 
 ### What if my tool isn't in the catalog?
 
@@ -413,7 +411,7 @@ and we'll evaluate.
 
 - [Personal Workspace](/ai-governance/personal-portal/end-user): broader personal-workspace
   feature surface (Datasets, Evaluations, Annotations, Automations).
-- [Personas](/ai-governance/personas): how admin drill-in works (and why it doesn't see personal-workspace traces by default).
+- [Personas](/ai-governance/personas): where each kind of person lands when they sign in.
 - [Governance REST API](/ai-governance/api): the same IngestionTemplate surface, exposed
   over Hono REST/JSON for agentic workflows.
 - `specs/ai-gateway/governance/ingestion-templates-catalog.feature` and siblings, the

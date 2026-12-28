@@ -1,5 +1,4 @@
 import {
-  findModelProviderDefinition,
   ModelProviderCredentialsRequiredError,
   ModelProviderCredentialsUnreadableError,
   ModelProviderInvalidError,
@@ -10,6 +9,7 @@ import {
 
 import type { ModelProviderRepository } from "../repositories/model-provider.repository.ts";
 import { isUnpinnableBoundEndpoint } from "../rules/private-endpoint-providers.rules.ts";
+import { savedProviderEndpoints } from "../rules/provider-endpoints.rules.ts";
 import { isGivenValue, resolveProviderSecrets } from "../rules/provider-secrets.rules.ts";
 import type { ModelProviderCredentialPolicy } from "./model-provider-keys.service.ts";
 import type { ModelProviderCatalog } from "./registry-model-provider-catalog.service.ts";
@@ -91,7 +91,7 @@ export class ModelProviderCredentialWriteService {
     return { customKeys, extraHeaders: resolved.extraHeaders };
   }
 
-  /** A kept Azure or Bedrock endpoint whose host was bound since is refused, as a new one is. */
+  /** A kept Azure or Bedrock endpoint or gateway URL whose host was bound since is refused. */
   private assertRetainedEndpointPinnable({
     provider,
     existing,
@@ -101,10 +101,12 @@ export class ModelProviderCredentialWriteService {
     existing: ModelProvider | null;
     privateEndpoints: readonly PrivateEndpointBindingWire[];
   }): void {
-    const endpointKey = findModelProviderDefinition(provider)?.endpointKey;
-    const stored = endpointKey ? existing?.customKeys?.[endpointKey] : undefined;
-    const endpoint = typeof stored === "string" ? stored.trim() : "";
-    if (isUnpinnableBoundEndpoint({ provider, endpoint, privateEndpoints })) {
+    const endpoints = savedProviderEndpoints({ provider, customKeys: existing?.customKeys });
+    if (
+      endpoints.some((endpoint) =>
+        isUnpinnableBoundEndpoint({ provider, endpoint, privateEndpoints }),
+      )
+    ) {
       throw new ModelProviderInvalidError("The endpoint is not allowed", "endpoint_not_allowed");
     }
   }

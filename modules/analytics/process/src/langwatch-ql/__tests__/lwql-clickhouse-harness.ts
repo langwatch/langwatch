@@ -2,12 +2,11 @@
  * Test harness for the LangWatchQL analytics SQL isolation proof. Starts a ClickHouse container
  * and applies the *shipped* provisioning from `../provisioning` to it.
  */
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Readable } from "node:stream";
-import { clearTimeout, setTimeout } from "node:timers";
+import { setTimeout } from "node:timers";
 import { fileURLToPath } from "node:url";
 
 import { type ClickHouseClient, ClickHouseLogLevel, createClient } from "@clickhouse/client";
@@ -15,13 +14,15 @@ import type { LangWatchQLResourceLimits } from "@langwatch/analytics-contract/la
 import type { ClickHouseSchemaLock } from "@langwatch/clickhouse-client";
 import {
   cloneClickHouseTemplate,
+  keepExpiredTestRows,
   nativeClickHouseBaseUrl,
+  startOneAtATime,
   testClickHouseProfilePins,
 } from "@langwatch/clickhouse-client/testing";
 import { TRACE_REMOVALS_TABLE } from "@langwatch/clickhouse-markers";
 import { ClickHouseMigrateTask, shippedMigrationsDigest } from "@langwatch/clickhouse-migrations";
 import { ClickHouseContainer, type StartedClickHouseContainer } from "@testcontainers/clickhouse";
-import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import { load as loadYaml } from "js-yaml";
 import { expect, vi } from "vitest";
 
@@ -55,6 +56,11 @@ import {
   CLICKHOUSE_CUSTOM_SETTINGS_PREFIX_CONFIG_XML,
   LangWatchQLServerConfigService,
 } from "./support/langwatch-ql-server-config.service.ts";
+import {
+  findNativePostgresServer,
+  type PostgresTestServer,
+} from "./support/native-postgres-server.ts";
+import { readLogUpToMarker } from "./support/read-log-up-to-marker.ts";
 
 /** Every version of the migrated template starts with this; building one drops the others. */
 const MIGRATED_TEMPLATE_PREFIX = "lwql_migrated_template_";
@@ -429,19 +435,25 @@ function nativeServer(baseUrl: string): LangWatchQLServer {
 async function containerServer({
   extraConfigFiles,
   image,
+  settingsPrefixes,
 }: {
   extraConfigFiles: { name: string; target: string; contents: string }[];
   image: string;
+  /** The server's `custom_settings_prefixes`, when a suite needs more than `custom_`. */
+  settingsPrefixes: readonly string[] | undefined;
 }): Promise<LangWatchQLServer> {
   const accessManagementXml = serverConfig.accessManagementConfigXml({
     administrativeUser: ADMIN_USER,
   });
   const pins = testClickHouseProfilePins();
+  const settingsPrefixXml = settingsPrefixes
+    ? serverConfig.customSettingsPrefixConfigXml({ prefixes: settingsPrefixes })
+    : CLICKHOUSE_CUSTOM_SETTINGS_PREFIX_CONFIG_XML;
   const configDigest = extraConfigFiles
     .reduce(
       (hash, file) => hash.update(file.target).update(file.contents),
       createHash("sha256")
-        .update(CLICKHOUSE_CUSTOM_SETTINGS_PREFIX_CONFIG_XML)
+        .update(settingsPrefixXml)
         .update(accessManagementXml)
         .update(pins.file.content),
     )
@@ -449,7 +461,7 @@ async function containerServer({
     .slice(0, 16);
 
   const configDirectory = mkdtempSync(join(tmpdir(), "lwql-config-"));
-  const container = await new ClickHouseContainer(image)
+  const configured = new ClickHouseContainer(image)
     .withUsername(ADMIN_USER)
     .withPassword(ADMIN_PASSWORD)
     .withLabels({
@@ -461,11 +473,7 @@ async function containerServer({
     })
     .withCopyFilesToContainer([
       {
-        source: writeConfigFile(
-          configDirectory,
-          "custom-settings-prefix.xml",
-          CLICKHOUSE_CUSTOM_SETTINGS_PREFIX_CONFIG_XML,
-        ),
+        source: writeConfigFile(configDirectory, "custom-settings-prefix.xml", settingsPrefixXml),
         target: CLICKHOUSE_CUSTOM_SETTINGS_PREFIX_CONFIG_PATH,
       },
       {
@@ -485,8 +493,11 @@ async function containerServer({
     // Reaching PostgreSQL on the docker host; see the module comment.
     .withExtraHosts([{ host: "host.docker.internal", ipAddress: "host-gateway" }])
     .withReuse()
-    .withStartupTimeout(120_000)
-    .start();
+    .withStartupTimeout(120_000);
+  const container = await startOneAtATime({
+    key: `${image} ${configDigest}`,
+    start: () => configured.start(),
+  });
   return {
     httpUrl: container.getHttpUrl(),
     username: ADMIN_USER,
@@ -506,10 +517,13 @@ export async function startLangWatchQLClickHouse({
   facts = "fixture",
   extraConfigFiles = [],
   image = LWQL_CLICKHOUSE_TEST_IMAGE,
+  settingsPrefixes,
   server: serverChoice = "container",
 }: {
   suite: string;
   facts?: LangWatchQLFactTableMode;
+  /** The container's `custom_settings_prefixes`, when a suite needs more than `custom_`. */
+  settingsPrefixes?: readonly string[];
   /** The server image; LangWatchQL's own 26.8 unless a suite pins another. */
   image?: string;
   /** Extra server config files to install before ClickHouse starts. */
@@ -521,7 +535,7 @@ export async function startLangWatchQLClickHouse({
     serverChoice === "native-when-configured" ? nativeClickHouseBaseUrl(process.env) : null;
   const server = nativeBase
     ? nativeServer(nativeBase)
-    : await containerServer({ extraConfigFiles, image });
+    : await containerServer({ extraConfigFiles, image, settingsPrefixes });
   const { httpUrl, container } = server;
   const connection = new URL(httpUrl);
   connection.username = encodeURIComponent(server.username);
@@ -566,6 +580,7 @@ export async function startLangWatchQLClickHouse({
       target: factDatabase,
       build: ({ database, lock }) => runShippedMigrations({ connectionUrl, database, lock }),
     });
+    await keepExpiredTestRows({ client: admin, database: factDatabase });
   } else {
     await applyAsAdmin(
       Object.entries(FACT_TABLE_DDL).map(
@@ -1982,7 +1997,8 @@ export interface PostgresExecResult {
 }
 
 export interface LangWatchQLPostgresHarness {
-  container: StartedPostgreSqlContainer;
+  /** The server, a container unless the developer names one of their own. */
+  container: PostgresTestServer;
   /** The base relation behind {@link PG_MAPPED_VIEW}. Never granted to the reader. */
   baseTable: string;
   /** The approved view over it. The reader's only relation for that dataset. */
@@ -2000,7 +2016,7 @@ export interface LangWatchQLPostgresHarness {
   asReader(sql: string): Promise<PostgresExecResult>;
   /** Runs statements as the superuser, each committing alone, a few `docker exec` calls in all. */
   applyAsAdmin(statements: string[]): Promise<void>;
-  /** Everything the server has logged so far. */
+  /** Everything the server had logged when it was called. */
   readLog(): Promise<string>;
   /** Clears the server's table statistics, so the next {@link rowsRead} is a delta. */
   resetStatistics(): Promise<void>;
@@ -2248,34 +2264,43 @@ function psqlBatches(statements: readonly string[]): string[][] {
   return batches;
 }
 
+/** A throwaway PostgreSQL in a container of its own. */
+function startPostgresContainer(): Promise<PostgresTestServer> {
+  return (
+    new PostgreSqlContainer(TEST_POSTGRES_IMAGE)
+      .withUsername(PG_ADMIN_USER)
+      .withPassword(PG_ADMIN_PASSWORD)
+      .withDatabase(PG_DATABASE)
+      .withLabels({
+        "langwatch.test": "true",
+        "langwatch.test.type": "integration",
+      })
+      // A throwaway server: data in memory and no flush to disk, which takes the image's init
+      // and the migration replay below from tens of seconds to a few on a loaded runner.
+      .withTmpFs({ "/var/lib/postgresql/data": "rw" })
+      .withCommand([
+        "postgres",
+        "-c",
+        "fsync=off",
+        "-c",
+        "synchronous_commit=off",
+        "-c",
+        "full_page_writes=off",
+      ])
+      .withStartupTimeout(120_000)
+      .start()
+  );
+}
+
 /**
  * Starts PostgreSQL, seeds two tenants' annotations, and provisions the dedicated reader role
  * from the shipped statements. `log_statement='all'` is turned on *before* ClickHouse ever
  * connects.
  */
 export async function startLangWatchQLPostgres(): Promise<LangWatchQLPostgresHarness> {
-  const container = await new PostgreSqlContainer(TEST_POSTGRES_IMAGE)
-    .withUsername(PG_ADMIN_USER)
-    .withPassword(PG_ADMIN_PASSWORD)
-    .withDatabase(PG_DATABASE)
-    .withLabels({
-      "langwatch.test": "true",
-      "langwatch.test.type": "integration",
-    })
-    // A throwaway server: data in memory and no flush to disk, which takes the image's init
-    // and the migration replay below from tens of seconds to a few on a loaded runner.
-    .withTmpFs({ "/var/lib/postgresql/data": "rw" })
-    .withCommand([
-      "postgres",
-      "-c",
-      "fsync=off",
-      "-c",
-      "synchronous_commit=off",
-      "-c",
-      "full_page_writes=off",
-    ])
-    .withStartupTimeout(120_000)
-    .start();
+  const container =
+    (await findNativePostgresServer({ database: PG_DATABASE, admin: PG_ADMIN_USER })) ??
+    (await startPostgresContainer());
 
   const psql = async ({
     sql,
@@ -2397,7 +2422,11 @@ export async function startLangWatchQLPostgres(): Promise<LangWatchQLPostgresHar
     asAdmin,
     asReader,
     applyAsAdmin,
-    readLog: () => readContainerLog(container.logs()),
+    async readLog() {
+      const marker = `lwql-log-marker-${randomUUID()}`;
+      await applyAsAdmin([`SELECT '${marker}'`]);
+      return readLogUpToMarker({ stream: await container.logs(), marker });
+    },
     async resetStatistics() {
       await applyAsAdmin(["SELECT pg_stat_reset()"]);
     },
@@ -2449,13 +2478,19 @@ export async function startLangWatchQLPostgres(): Promise<LangWatchQLPostgresHar
  * Where the ClickHouse container dials PostgreSQL: the host's published port, as CI does, or the
  * PostgreSQL container on the default bridge when a host firewall drops container-to-host traffic.
  */
-async function postgresAddressFromClickHouse({
+export async function postgresAddressFromClickHouse({
   harness,
   postgres,
 }: {
   harness: LangWatchQLClickHouseHarness;
   postgres: LangWatchQLPostgresHarness;
 }): Promise<{ host: string; port: number }> {
+  if (!harness.container) {
+    return {
+      host: new URL(postgres.container.getConnectionUri()).hostname,
+      port: postgres.container.getPort(),
+    };
+  }
   const published = { host: "host.docker.internal", port: postgres.container.getPort() };
   const probe = await requireContainer(harness).exec([
     "bash",
@@ -2516,40 +2551,6 @@ export async function mapPostgresIntoClickHouse({
     }),
   ]);
   return lwqlTables;
-}
-
-/**
- * Drains a container log stream into a string. `logs()` follows the container, so it never ends
- * on its own: collection stops once the stream has been quiet for a moment, bounded by a hard
- * cap.
- */
-async function readContainerLog(
-  streamPromise: Promise<Readable>,
-  { quietMs = 400, maxMs = 8_000 } = {},
-): Promise<string> {
-  const stream = await streamPromise;
-  return new Promise<string>((resolve) => {
-    let buffer = "";
-    let settled = false;
-    let quiet: ReturnType<typeof setTimeout> | undefined;
-    const finish = (): void => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(quiet);
-      clearTimeout(cap);
-      stream.destroy();
-      resolve(buffer);
-    };
-    const cap = setTimeout(finish, maxMs);
-    quiet = setTimeout(finish, quietMs);
-    stream.on("data", (chunk: Buffer | string) => {
-      buffer += chunk.toString();
-      clearTimeout(quiet);
-      quiet = setTimeout(finish, quietMs);
-    });
-    stream.on("end", finish);
-    stream.on("error", finish);
-  });
 }
 
 /**

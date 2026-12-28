@@ -49,6 +49,7 @@ import {
   type GatewayBudgetCheckReadInput,
   type GatewayBudgetReadInput,
   type GatewayKeyReachRow,
+  type ScopeReachCandidatesInput,
   type GatewayBudgetResolutionRead,
   type GatewayOrganizationBudgetReadInput,
   type GatewayProjectBudgetReadInput,
@@ -788,8 +789,8 @@ export class PrismaGatewayBudgetRepository extends GatewayBudgetRepository {
    * from the create guard (which only refuses three scopes), since omitting
    * it from create's response would disagree with the very next read.
    */
-  findScopeReachCandidates(organizationId: string): Promise<GatewayKeyReachRow[]> {
-    return this.scopeReach.findAll(organizationId);
+  findScopeReachCandidates(input: ScopeReachCandidatesInput): Promise<GatewayKeyReachRow[]> {
+    return this.scopeReach.findAll(input);
   }
 
   /** Every request-supplied scope id must name something in the budget's own organization. */

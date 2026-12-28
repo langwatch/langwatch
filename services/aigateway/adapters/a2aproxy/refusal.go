@@ -10,6 +10,7 @@ import (
 	"go.opentelemetry.io/otel/codes"
 	"go.uber.org/zap"
 
+	"github.com/langwatch/langwatch/pkg/logsafe"
 	"github.com/langwatch/langwatch/services/aigateway/adapters/egress"
 	"github.com/langwatch/langwatch/services/aigateway/domain"
 )
@@ -56,12 +57,13 @@ func (h *Handler) refuseWithCause(c *call, r refusal, cause error) {
 	c.refuse(r)
 }
 
-// recordCause puts the error behind a refusal on the hop span and in a log
-// line, as app/pipeline/guardrail.go does; the caller's reply never holds it.
+// recordCause puts the error behind a refusal on the hop span, which is in the
+// caller's own project, and states it without its text in a log line; the
+// caller's reply never holds it.
 func (h *Handler) recordCause(c *call, reason string, cause error) {
 	cause = withoutURLSecrets(cause)
 	c.span.RecordError(cause)
-	fields := []zap.Field{zap.String("a2a.target", c.name), zap.String("a2a.method", c.method), zap.Error(cause)}
+	fields := []zap.Field{zap.String("a2a.target", c.name), zap.String("a2a.method", c.method), zap.String("cause", logsafe.Cause(cause))}
 	if refused := egress.RefusalReason(cause); refused != "" {
 		fields = append(fields, zap.String("egress.reason", refused))
 	}

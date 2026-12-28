@@ -8,9 +8,19 @@ import {
   LWQL_PERIOD_START_PARAMETER,
   type LangWatchQLTimeWindow,
 } from "@langwatch/analytics-contract";
+/**
+ * A batch-level online evaluation's pure rules: which windows of its schedule are due, how one
+ * window pages its items, and what a batch item's command carries. ADR-261.
+ */
+import {
+  EVALUATION_BUDGET_SKIP_REASON,
+  EVALUATION_DAILY_CAP_SKIP_REASON,
+  EVALUATION_SPEND_SKIP_REASONS,
+} from "@langwatch/evaluation-contract";
 import {
   evaluatorRunsQueryEngine,
   evaluatorRunsTopicClustering,
+  evaluatorTypeAliasOfVersion,
   QUERY_EVALUATOR_TYPE,
   TOPIC_CLUSTERING_EVALUATOR_TYPE,
 } from "@langwatch/evaluator-contract";
@@ -18,12 +28,13 @@ import { HandledError } from "@langwatch/handled-error";
 import type { MonitorSchedule, MonitorWithEvaluator } from "@langwatch/monitor-contract";
 import { cronFireTimesAtOrBefore, Temporal } from "@langwatch/time";
 import { TOPIC_TEXT_MAX_CHARACTERS } from "@langwatch/topic-contract";
+import { conversationSaidText } from "@langwatch/trace-contract/conversation";
 
-import { DAILY_CAP_SKIP } from "./evaluation-daily-cap.rules.ts";
 import {
   topicWindowFailureOf,
   topicWindowFailureReasonOf,
 } from "./evaluation-topic-clustering.rules.ts";
+import { checkCallsNoModel, spendDayOf } from "./online-evaluation-budget.rules.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -43,8 +54,6 @@ export const BATCH_SCHEDULES_PER_PAGE = 500;
 export const BATCH_SCHEDULE_PAGES_PER_TICK = 400;
 /** A window still running this long after it started stopped with its worker. */
 export const BATCH_STALE_RUNNING_MS = 60 * 60 * 1000;
-/** How long a window's judged, capped and failed tally is kept. */
-export const BATCH_TALLY_TTL_MS = 90 * DAY_MS;
 /** How long a sent batch item's job id absorbs a resend. */
 export const BATCH_ITEM_DEDUP_TTL_MS = 2 * DAY_MS;
 
@@ -60,10 +69,17 @@ export type BatchWindow = Readonly<{ startMs: number; endMs: number; owed?: true
 /** An evaluation's earliest recorded window, and whether a crash left it failed. */
 export type BatchFirstWindow = Readonly<{ startMs: number; endMs: number; crashed: boolean }>;
 
-/** How a window ended. */
-export type BatchWindowStatus = "running" | "judged" | "capped" | "limited" | "failed";
+/** How a window ended; `crashed` is one whose worker stopped, which the clock may run again. */
+export type BatchWindowStatus = "running" | "judged" | "capped" | "limited" | "failed" | "crashed";
 
-/** What one batch item's judged run counted as, for its window's tally. */
+/** The status a window is shown and reported with: a crash reads as a failure. */
+export function shownBatchStatusOf<Status extends BatchWindowStatus>(
+  status: Status,
+): Exclude<Status, "crashed"> | "failed" {
+  return status === "crashed" ? "failed" : (status as Exclude<Status, "crashed">);
+}
+
+/** What one batch item's judged run counts as in its window. */
 export type BatchItemOutcome = "judged" | "capped" | "skipped" | "failed";
 
 /** The window that ends at `endMs`: back to the slot before it, or `windowDays` when set. */
@@ -105,8 +121,8 @@ export function getLatestClosedBatchWindow({
 
 /**
  * Windows due at `nowMs`, oldest first: the latest closed one, or every slot since the last run
- * (at most {@link BATCH_CATCH_UP_WINDOWS}). With a first window start, the time from it that no
- * recorded window covers comes first, owed; no window reads before that start (ADR-266).
+ * (at most {@link BATCH_CATCH_UP_WINDOWS}). With a first window start, uncovered time from it
+ * comes first, owed. None reads before that start or, without `windowDays`, twice (ADR-266).
  */
 export function dueBatchWindows({
   schedule,
@@ -123,38 +139,77 @@ export function dueBatchWindows({
   /** The earliest recorded window, when there is one. */
   first?: BatchFirstWindow | null;
 }): BatchWindow[] {
-  const owed = owedRangesOf({ firstStartMs, first: first ?? null, lastEndMs, nowMs });
-  const owedWindows = owed.flatMap((range) => owedWindowsOf({ schedule, ...range }));
-  if (lastEndMs === null && owed.length > 0) return owedWindows;
-  const later = slotWindows({ schedule, sinceMs: lastEndMs, untilMs: nowMs }).map((window) =>
-    firstStartMs == null ? window : { ...window, startMs: Math.max(window.startMs, firstStartMs) },
-  );
+  const owedWindows = owedWindowsFrom({
+    schedule,
+    firstStartMs,
+    first: first ?? null,
+    lastEndMs,
+    nowMs,
+  });
+  if (lastEndMs === null && owedWindows.length > 0) return owedWindows;
+  const readUntilMs = schedule.windowDays === undefined ? lastEndMs : null;
+  const earliestMs = Math.max(firstStartMs ?? -Infinity, readUntilMs ?? -Infinity);
+  const later = slotWindows({ schedule, sinceMs: lastEndMs, untilMs: nowMs })
+    .filter((window) => window.endMs > earliestMs)
+    .map((window) => ({ ...window, startMs: Math.max(window.startMs, earliestMs) }));
   return [...owedWindows, ...later];
 }
 
 /**
- * The time from the first window start no window covers: all of it before any window ran, the
- * time before the earliest window an older release recorded later, or the first window again when
- * a crash failed it.
+ * The time from the first window start no window covers: all of it before any window ran, up to
+ * the start of an earliest window an older release recorded later, or a first window a crash
+ * failed, by its recorded bounds so a slot moved since still reclaims it under its key (ADR-266).
  */
-function owedRangesOf({
+function owedWindowsFrom({
+  schedule,
   firstStartMs,
   first,
   lastEndMs,
   nowMs,
 }: {
+  schedule: MonitorSchedule;
   firstStartMs?: number | null;
   first: BatchFirstWindow | null;
   lastEndMs: number | null;
   nowMs: number;
-}): { sinceMs: number; untilMs: number }[] {
+}): BatchWindow[] {
   if (firstStartMs == null) return [];
-  if (!first) return lastEndMs === null ? [{ sinceMs: firstStartMs, untilMs: nowMs }] : [];
-  if (first.startMs > firstStartMs) return [{ sinceMs: firstStartMs, untilMs: first.startMs }];
+  if (!first) {
+    if (lastEndMs !== null) return [];
+    return owedWindowsOf({ schedule, sinceMs: firstStartMs, untilMs: nowMs });
+  }
+  if (first.startMs > firstStartMs) {
+    const owed = owedWindowsOf({ schedule, sinceMs: firstStartMs, untilMs: first.startMs });
+    const reachedMs = owed.at(-1)?.endMs ?? firstStartMs;
+    if (reachedMs >= first.startMs) return owed;
+    return [...owed, { startMs: reachedMs, endMs: first.startMs, owed: true as const }];
+  }
   if (first.crashed && first.endMs > firstStartMs) {
-    return [{ sinceMs: firstStartMs, untilMs: first.endMs }];
+    return [{ startMs: Math.max(first.startMs, firstStartMs), endMs: first.endMs, owed: true }];
   }
   return [];
+}
+
+/**
+ * Whether the latest slot at `nowMs` is the schedule's last of its UTC day, the day a cap covers.
+ * Refused late traces go out only then, so they never take the cap of the day's other windows.
+ */
+export function isLastBatchSlotOfDay({
+  schedule,
+  nowMs,
+}: {
+  schedule: MonitorSchedule;
+  nowMs: number;
+}): boolean {
+  const slotAt = (atOrBeforeMs: number) =>
+    cronFireTimesAtOrBefore({
+      cron: schedule.cron,
+      timezone: schedule.timezone,
+      atOrBeforeMs,
+      count: 1,
+    })[0];
+  const slot = slotAt(nowMs);
+  return slot === undefined || slotAt(spendDayOf(slot).endsAt - 1) === slot;
 }
 
 /**
@@ -198,7 +253,10 @@ function owedWindowsOf({
   }));
 }
 
-/** The earliest recorded window as the clock reads it; crashed when stale cleanup failed it. */
+/**
+ * The earliest recorded window as the clock reads it. Releases before the `crashed` status stored
+ * a crash as failed with {@link BATCH_STALE_REASON}, so those rows read as crashed too.
+ */
 export function batchFirstWindowOf(
   earliest: Readonly<{
     periodStartMs: number;
@@ -210,7 +268,9 @@ export function batchFirstWindowOf(
   return {
     startMs: earliest.periodStartMs,
     endMs: earliest.periodEndMs,
-    crashed: earliest.status === "failed" && earliest.error === BATCH_STALE_REASON,
+    crashed:
+      earliest.status === "crashed" ||
+      (earliest.status === "failed" && earliest.error === BATCH_STALE_REASON),
   };
 }
 
@@ -255,14 +315,21 @@ export function batchRunDedupId(data: {
   return `batch:${data.monitorId}:${data.dueEndMs}:${data.occurredAt}`;
 }
 
-/** One batch item's job identity: the evaluation, the window and the trace. */
-export function batchItemJobId(data: {
-  tenantId: string;
-  evaluatorId: string;
-  traceId: string;
-  batch?: { periodEndMs: number } | undefined;
-}): string {
-  return `exec:${data.tenantId}:batch:${data.evaluatorId}:${data.batch?.periodEndMs ?? 0}:${data.traceId}`;
+/**
+ * One batch item's job identity: the evaluation, the window and the trace, and for one judged
+ * again after a spent cap refused it, the day of the retry.
+ */
+export function batchItemJobId(
+  data: {
+    tenantId: string;
+    evaluatorId: string;
+    traceId: string;
+    batch?: { periodEndMs: number } | undefined;
+  },
+  { retryDay }: { retryDay?: string } = {},
+): string {
+  const id = `exec:${data.tenantId}:batch:${data.evaluatorId}:${data.batch?.periodEndMs ?? 0}:${data.traceId}`;
+  return retryDay === undefined ? id : `${id}:retry:${retryDay}`;
 }
 
 /** The status a window ends with, from how its paging stopped and the items it may read. */
@@ -276,15 +343,24 @@ export function batchWindowStatusOf({
   sent: number;
   matched: number;
   limit?: number;
-}): Exclude<BatchWindowStatus, "running" | "failed"> {
+}): Exclude<BatchWindowStatus, "running" | "failed" | "crashed"> {
   if (capped) return "capped";
   if (sent >= limit && matched > sent) return "limited";
   return "judged";
 }
 
 /**
- * What a run counts as for its window, read off its status and reason code: a cap skip is
- * capped, an error failed. A run not settled yet is pending and counts as nothing.
+ * The spent limits after which a late trace is sent again. Not the monthly maximum of PII checks:
+ * like a trace that arrived in time, one it refused stays unchecked and is never billed later.
+ */
+export const BATCH_RESENT_SKIP_REASONS: readonly string[] = [
+  EVALUATION_DAILY_CAP_SKIP_REASON,
+  EVALUATION_BUDGET_SKIP_REASON,
+];
+
+/**
+ * What a run counts as for its window, read off its status and reason code: a skip on a spent cap
+ * or budget is capped, an error failed. A run not settled yet is pending and counts as nothing.
  */
 export function batchItemOutcomeOf({
   status,
@@ -294,7 +370,9 @@ export function batchItemOutcomeOf({
   reason: string | null | undefined;
 }): BatchItemOutcome | "pending" {
   if (status === "processed") return "judged";
-  if (status === "skipped") return reason === DAILY_CAP_SKIP.reason ? "capped" : "skipped";
+  if (status === "skipped") {
+    return EVALUATION_SPEND_SKIP_REASONS.includes(reason ?? "") ? "capped" : "skipped";
+  }
   if (status === "error") return "failed";
   return "pending";
 }
@@ -340,6 +418,16 @@ export function batchRunsQueryEngine(
   );
 }
 
+/** Whether a page of the monitor's items can spend: false for a query engine or a rule check. */
+export function batchCallsAModel(
+  monitor: Pick<MonitorWithEvaluator, "checkType" | "parameters" | "evaluator">,
+): boolean {
+  if (batchRunsQueryEngine(monitor)) return false;
+  if (!monitor.evaluator) return !checkCallsNoModel(monitor.checkType);
+  const alias = evaluatorTypeAliasOfVersion(monitor.evaluator);
+  return alias.kind !== "alias" || !checkCallsNoModel(alias.evaluatorType);
+}
+
 /**
  * Whether a batch item carries the system-created mark: only while the evaluator it runs, at its
  * resolved version, is still topic clustering, so any edit to another engine bills (ADR-266).
@@ -375,43 +463,20 @@ function textOfValue(value: unknown): string {
   return JSON.stringify(value);
 }
 
-/** An item's text to group: its variables in order, joined by lines, cut to 2,000 characters. */
+/**
+ * An item's text to group: its variables in order, a conversation as what was said in it, joined
+ * by lines and cut to 2,000 characters.
+ */
 export function topicTextOf(variables: Readonly<Record<string, unknown>>): string {
   return Object.values(variables)
-    .map(textOfValue)
-    .map((text) => text.trim())
+    .map((value) => conversationSaidText(textOfValue(value)).trim())
     .filter((text) => text.length > 0)
     .join("\n")
     .slice(0, TOPIC_TEXT_MAX_CHARACTERS);
 }
 
-/** How many times a batch item's tally write is tried before it is given up. */
-export const BATCH_TALLY_ATTEMPTS = 3;
-
 /** How a window's items settled: judged, capped, skipped and failed. */
 export type BatchItemCounts = Readonly<Record<BatchItemOutcome, number>>;
-
-/**
- * A window's counts as read (ADR-261 §7): its runs when any recorded the window; else the tally,
- * kept for a window whose runs predate the column; once that expired, its sent items read as
- * judged. Expiry counts from the window's start: every tally write comes later and outlives it.
- */
-export function batchCountsOf({
-  window,
-  counts,
-  tally,
-  nowMs,
-}: {
-  window: { sent: number; startedAtMs: number };
-  counts: BatchItemCounts | null;
-  tally: BatchItemCounts | null;
-  nowMs: number;
-}): BatchItemCounts {
-  if (counts) return counts;
-  if (tally) return tally;
-  const expired = nowMs - window.startedAtMs > BATCH_TALLY_TTL_MS;
-  return { judged: expired ? window.sent : 0, capped: 0, skipped: 0, failed: 0 };
-}
 
 /** What a window's judged items said: passes among those with a verdict, and their scores. */
 export type BatchVerdicts = Readonly<{
@@ -426,7 +491,8 @@ export type BatchWindowRunCounts = BatchItemCounts & BatchVerdicts;
 
 /** A batch run as its window's counts read it. */
 export type BatchItemRun = Readonly<{
-  traceId: string;
+  /** What counts once: its trace, or its conversation in an evaluation over conversations. */
+  item: string;
   status: string;
   reason: string | null;
   updatedAt: number;
@@ -435,14 +501,14 @@ export type BatchItemRun = Readonly<{
 }>;
 
 /**
- * A window's counts over its runs: each trace once, as its latest run's outcome, so a replay or
+ * A window's counts over its runs: each item once, as its latest run's outcome, so a replay or
  * a resend under a new evaluation id never counts twice.
  */
 export function batchCountsOfRuns(runs: readonly BatchItemRun[]): BatchWindowRunCounts {
   const latest = new Map<string, BatchItemRun>();
   for (const run of runs) {
-    const known = latest.get(run.traceId);
-    if (!known || run.updatedAt >= known.updatedAt) latest.set(run.traceId, run);
+    const known = latest.get(run.item);
+    if (!known || run.updatedAt >= known.updatedAt) latest.set(run.item, run);
   }
   const counts = { judged: 0, capped: 0, skipped: 0, failed: 0 };
   const verdicts = { passed: 0, withVerdict: 0, scored: 0, scoreSum: 0 };
@@ -491,4 +557,15 @@ export function batchFailureReasonOf(error: unknown): string {
   return error instanceof HandledError && error.fault === "customer"
     ? error.message
     : BATCH_UNEXPLAINED_REASON;
+}
+
+/** The ends a counts read lists, and which of those windows count conversations. */
+export function batchCountEndsOf(
+  windows: readonly Readonly<{ periodEndMs: number; byConversation: boolean | null }>[],
+): { periodEndsMs: number[]; conversationEndsMs: number[] } {
+  const byConversation = windows.filter((window) => window.byConversation === true);
+  return {
+    periodEndsMs: windows.map((window) => window.periodEndMs),
+    conversationEndsMs: byConversation.map((window) => window.periodEndMs),
+  };
 }

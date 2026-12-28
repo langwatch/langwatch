@@ -80,12 +80,12 @@ export abstract class LangyTurnHandoffRepository {
   abstract refresh(input: { conversationId: string; turnId: string }): Promise<boolean>;
 
   /**
-   * Records that this turn was stopped, so a re-driven outbox handoff is not
-   * dispatched again. Same TTL as the handoff it guards.
+   * Records that this turn was stopped or finished, so a re-driven outbox handoff is not
+   * dispatched again. Outlives the handoff it guards.
    */
   abstract markStopped(input: { conversationId: string; turnId: string }): Promise<void>;
 
-  /** Whether a stop was recorded for this turn (see `markStopped`). */
+  /** Whether this turn was recorded as stopped or finished (see `markStopped`). */
   abstract isStopped(input: { conversationId: string; turnId: string }): Promise<boolean>;
 }
 

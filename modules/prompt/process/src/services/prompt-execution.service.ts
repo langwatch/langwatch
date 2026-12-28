@@ -155,6 +155,12 @@ export class PromptExecutionService {
     const { projectId, formValues, variables, messages, threadId } = input;
 
     if (this.#authz.isDemoProject({ projectId })) throw new PromptPlaygroundNotPermittedError();
+    // Seeing a prompt opens this route, but a run spends on the project and leaves a trace in it.
+    await this.#authz.authorizeContentPermission({
+      principal: by ? { type: "user", id: by.id } : null,
+      projectId,
+      permission: "prompts:view",
+    });
 
     // Counted after the permission probe: a caller without standing never
     // reaches the budget, and a refused caller never spends it.

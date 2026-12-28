@@ -46,7 +46,7 @@ func main() {
 	)
 
 	response, err := client.Chat.Completions.New(context.Background(), openai.ChatCompletionNewParams{
-		Model: openai.ChatModel("openai/gpt-5-mini"),
+		Model: openai.ChatModel("openai/gpt-6-luna"),
 		Messages: []openai.ChatCompletionMessageParamUnion{
 			openai.UserMessage("Say hi in one word"),
 		},
@@ -127,7 +127,7 @@ func traceOptions(ctx context.Context) []option.RequestOption {
 
 func ask(ctx context.Context, client openai.Client) (*openai.ChatCompletion, error) {
 	return client.Chat.Completions.New(ctx, openai.ChatCompletionNewParams{
-		Model: openai.ChatModel("openai/gpt-5-mini"),
+		Model: openai.ChatModel("openai/gpt-6-luna"),
 		Messages: []openai.ChatCompletionMessageParamUnion{
 			openai.UserMessage("Say hi in one word"),
 		},

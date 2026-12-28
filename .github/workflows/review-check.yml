@@ -1,4 +1,4 @@
-# Posts the required "review" check on a pull request's head from its reviews.
+# Posts the required "review" commit status on a pull request's head from its reviews.
 # workflow_run runs this file from main, not from the pull request.
 # Spec: specs/ci/review-gate.feature
 name: review check
@@ -10,20 +10,23 @@ on:
 
 permissions: {}
 
+# A new run cancels the pending one in its group, so skipped (comment) runs get their own.
 concurrency:
-  group: review-check-${{ github.event.workflow_run.head_sha }}
+  group: review-check-${{ github.event.workflow_run.head_sha }}-${{ github.event.workflow_run.conclusion == 'skipped' }}
   cancel-in-progress: false
 
 jobs:
   verdict:
+    if: github.event.workflow_run.conclusion != 'skipped'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       checks: write
       contents: read
       pull-requests: read
+      statuses: write
     steps:
-      - name: Post the review check from the head's verdict
+      - name: Post the review status from the head's verdict
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -83,25 +86,30 @@ jobs:
             echo "review: #$number: $state from $want on $HEAD_SHA."
             notes="$notes#$number: $state from $want. "
           done
+          # A status counts for the commit. GitHub ignores a check run in a suite its workflow has run again since.
+          # Heads from before the status may hold "review" check runs; both must pass, so those keep the same verdict.
+          earlier_check=$(gh api --paginate "repos/$REPO/commits/$HEAD_SHA/check-runs?check_name=review&filter=all&per_page=100" \
+            --jq '.check_runs[] | select(.app.slug == "github-actions") | "\(.id) \(.conclusion // .status)"' </dev/null | sort -n | tail -n 1)
           post() {
-            local fields=(-f name=review -f head_sha="$HEAD_SHA" -f status="$1" -f "output[title]=review $2" -f "output[summary]=$notes")
-            [ "$1" = queued ] || fields+=(-f conclusion="$2")
-            gh api -X POST "repos/$REPO/check-runs" "${fields[@]}" </dev/null >/dev/null
-            echo "review: posted $2 on $HEAD_SHA."
+            gh api -X POST "repos/$REPO/statuses/$HEAD_SHA" -f state="$1" -f context=review -f description="${notes:0:140}" </dev/null >/dev/null
+            if [ -n "$earlier_check" ]; then
+              local fields=(-f name=review -f head_sha="$HEAD_SHA" -f "output[title]=review $1" -f "output[summary]=$notes")
+              if [ "$1" = pending ]; then fields+=(-f status=queued); else fields+=(-f status=completed -f conclusion="$1"); fi
+              gh api -X POST "repos/$REPO/check-runs" "${fields[@]}" </dev/null >/dev/null
+            fi
+            echo "review: posted $1 on $HEAD_SHA."
           }
           # Any request for changes fails the head. A pass needs one approval and no bot-opened pull request
           # without its own writer's approval; another pull request's approval never passes the bot's.
-          if [ "$changes" = true ]; then post completed failure; exit 0; fi
-          if [ "$approved" = true ] && [ "$unapproved_bot" = false ]; then post completed success; exit 0; fi
-          # No pass stands: replace an earlier pass or fail with a pending check, never a stale one.
-          latest=$(gh api --paginate "repos/$REPO/commits/$HEAD_SHA/check-runs?check_name=review&filter=all&per_page=100" \
-            --jq '.check_runs[] | select(.app.slug == "github-actions") | "\(.id) \(.status) \(.conclusion)"' </dev/null | sort -n | tail -n 1)
-          case "$latest" in
-            *" completed success" | *" completed failure")
-              notes="${notes}No passing verdict on the head stands any more."
-              post queued pending
+          if [ "$changes" = true ]; then post failure; exit 0; fi
+          if [ "$approved" = true ] && [ "$unapproved_bot" = false ]; then post success; exit 0; fi
+          # No pass stands: replace an earlier pass or fail with pending, never leave a stale one.
+          latest=$(gh api --paginate "repos/$REPO/commits/$HEAD_SHA/statuses?per_page=100" \
+            --jq '.[] | select(.context == "review" and .creator.login == "github-actions[bot]") | "\(.id) \(.state)"' </dev/null | sort -n | tail -n 1)
+          case "${latest:-$earlier_check}" in
+            *" success" | *" failure")
+              notes="No passing verdict on the head stands any more. $notes"
+              post pending
               ;;
-            # GitHub marks a queued check stale after 14 days; stale does not pass, so it still blocks the merge.
-            *" completed stale") echo "review: the pending check on $HEAD_SHA went stale; it still blocks until a verdict." ;;
             *) echo "review: no verdict on $HEAD_SHA yet; the check stays pending." ;;
           esac

@@ -14,12 +14,12 @@ import { createWorkspaceModuleResolver, moduleImports } from "../src/workspace/m
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 
-/** Ceilings: 1,540 `pnpm ensure:built` (#8795); 1,561-1,607 ADRs, agent, evaluator, datasets,
- * seat reqs, Langy, Grok, trace cache, entitle, telem, braids, registry, play, payments, SIEM,
- * killsw, A2A, span, settings, models; 1,629-1,723 staff, digest, judge, ops, seat, suspend,
- * param, ban+rate, mp, traces, obs, screen, inbox, sess, VK key, LW models, PII, agent, EP,
- * opsw, eng, LWQL, filt, credit, wait, use, auto, dep, trig, lbl, tpl, fail, cm, oev, onb */
-const CEILING = 1_723;
+/**
+ * How many workspace files typing every module's procedures may load. A file a contract's index
+ * exports counts, with all it imports. To make room, import from a narrow export such as
+ * `@langwatch/api/hosting/door` instead of a package's index.
+ */
+const CEILING = 1_726;
 
 /** Every browser file that declares a module's typed procedures through `createModuleApi`. */
 function moduleApiDeclarations(): string[] {

@@ -86,7 +86,12 @@ function harness({
   result?: GatewayPricedSpendResult;
 } = {}) {
   const recorded: GatewayPricedSpend[] = [];
-  const keysAsked: { virtualKeyId: string; organizationId: string }[] = [];
+  const keysAsked: { organizationId: string; ids: readonly string[] }[] = [];
+  const keys = [
+    { id: "vk-personal", principalUserId: "user-owner", purpose: "USER" as const },
+    { id: "vk-shared", principalUserId: null, purpose: "USER" as const },
+    { id: "vk-connect-licence-1", principalUserId: null, purpose: "CONNECT" as const },
+  ];
   const logger = { error: vi.fn() };
   const spend = GatewayInstantEvalJudgeSpendService.create({
     projects: { findWithTeam: async (id) => (id === PROJECT_ID ? project : null) },
@@ -94,9 +99,11 @@ function harness({
       recorded.push(input);
       return result;
     },
-    principalOfKey: async (key) => {
-      keysAsked.push(key);
-      return key.virtualKeyId === "vk-personal" ? "user-owner" : null;
+    keys: {
+      findByIdsInternal: async (input) => {
+        keysAsked.push(input);
+        return keys.filter((key) => input.ids.includes(key.id));
+      },
     },
     logger,
   });
@@ -271,7 +278,7 @@ describe("when the fact names a personal virtual key", () => {
     await append({ ...pricedFact(), virtualKeyId: "vk-personal" }, "evt-priced-1");
     await vi.waitFor(() => expect(recorded).toHaveLength(1));
 
-    expect(keysAsked).toEqual([{ virtualKeyId: "vk-personal", organizationId: ORGANIZATION_ID }]);
+    expect(keysAsked).toEqual([{ organizationId: ORGANIZATION_ID, ids: ["vk-personal"] }]);
     expect(recorded[0]).toEqual(
       expect.objectContaining({ virtualKeyId: "vk-personal", principalUserId: "user-owner" }),
     );
@@ -308,5 +315,25 @@ describe("given a priced fact the gateway cannot place", () => {
         /spend pipeline/,
       );
     });
+  });
+});
+
+describe("given a paid model call made with a licence's managed key (ADR-271)", () => {
+  /** @scenario "A licence call is recorded as hosted Instant Evals spend on the contract" */
+  it("writes the row as instant_eval naming the key, so the contract budget is charged and credits never pay it", async () => {
+    const { eventing, append, recorded } = harness();
+
+    await append(
+      { ...pricedFact(), billedAs: "model_call", virtualKeyId: "vk-connect-licence-1" },
+      "evt-licence-1",
+    );
+    await vi.waitFor(() => expect(recorded).toHaveLength(1));
+
+    expect(recorded[0]).toMatchObject({
+      requestType: INSTANT_EVAL_REQUEST_TYPE,
+      virtualKeyId: "vk-connect-licence-1",
+      costNanoUsd: 100_000_000,
+    });
+    await eventing.close();
   });
 });

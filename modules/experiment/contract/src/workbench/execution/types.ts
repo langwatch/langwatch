@@ -307,6 +307,8 @@ export type ExecutionSummary = {
 
 export type EvaluationV3EvaluatorResult = SingleEvaluationResult & {
   domainError?: SerializedHandledError;
+  /** Why it failed, when the place that failed said so; its text is then never matched. */
+  reason?: string;
 };
 
 // Marker when an error frame has no code (ADR-045). Unhandled failures have

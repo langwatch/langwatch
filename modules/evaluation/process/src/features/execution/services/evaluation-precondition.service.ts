@@ -1,4 +1,5 @@
 import {
+  findPreconditionRunProblems,
   matchesPreconditions,
   PRECONDITION_RULES,
   preconditionsReadEvents,
@@ -9,6 +10,8 @@ import { findEvaluatorDefinitions } from "@langwatch/evaluator-contract";
 import type { EvaluationTraceEvent, EvaluationTraceSpan } from "@langwatch/trace-contract";
 import { z } from "zod";
 
+import type { buildTraceEvaluationFields } from "../../../rules/evaluation-trace-fields.rules.ts";
+
 const preconditionSchema = z.object({
   field: z.string().min(1),
   rule: z.enum(PRECONDITION_RULES),
@@ -18,6 +21,10 @@ const preconditionSchema = z.object({
 });
 
 const preconditionsSchema = z.array(preconditionSchema);
+
+/** What the preconditions read of a run's command: the fields a trace summary folds into it. */
+type PreconditionFields = Omit<ReturnType<typeof buildTraceEvaluationFields>, "spanEndedAt"> &
+  Pick<ExecuteEvaluationCommandData, "spanTypes">;
 
 export class EvaluationPreconditionService {
   static create(): EvaluationPreconditionService {
@@ -30,12 +37,29 @@ export class EvaluationPreconditionService {
     evaluatorType: string;
     spans: EvaluationTraceSpan[];
   }): boolean {
-    const [evaluator] = findEvaluatorDefinitions(input.evaluatorType);
-
     return (
-      !evaluator?.requiredFields.includes("contexts") ||
+      !requiresContexts(input.evaluatorType) ||
       input.spans.some((span) => span.type === "rag" && span.ragContextTexts.length > 0)
     );
+  }
+
+  /**
+   * The reason a run on this stored list is held and reported, naming its first element no run
+   * can apply; none when every element can. A held run is never a silent skip.
+   */
+  findHeldReasons(preconditions: unknown): string[] {
+    const [first, ...rest] = findPreconditionRunProblems(preconditions);
+    if (first === undefined) return [];
+    const more = rest.length > 0 ? ` The list has ${rest.length} more problem(s).` : "";
+    return [`${first.message}${more} Edit the online evaluation's preconditions to run it again.`];
+  }
+
+  /** Whether a check reads the trace's spans: the evaluator's contexts or a span precondition. */
+  needSpans(input: { evaluatorType: string; preconditions: unknown }): boolean {
+    if (requiresContexts(input.evaluatorType)) return true;
+    const parsed = preconditionsSchema.safeParse(input.preconditions);
+
+    return parsed.success && parsed.data.some(({ field }) => field.startsWith("spans."));
   }
 
   needEvents(preconditions: unknown): boolean {
@@ -45,7 +69,7 @@ export class EvaluationPreconditionService {
   }
 
   areMet(input: {
-    data: ExecuteEvaluationCommandData;
+    data: PreconditionFields;
     preconditions: unknown;
     spans: EvaluationTraceSpan[];
     events: EvaluationTraceEvent[] | null;
@@ -63,7 +87,7 @@ export class EvaluationPreconditionService {
 
   /** The command's trace as the shared matchers read it; annotations arrive after the trace. */
   private traceData(input: {
-    data: ExecuteEvaluationCommandData;
+    data: PreconditionFields;
     spans: EvaluationTraceSpan[];
     events: EvaluationTraceEvent[] | null;
   }): PreconditionTraceData {
@@ -93,4 +117,9 @@ export class EvaluationPreconditionService {
         })) ?? null,
     };
   }
+}
+
+function requiresContexts(evaluatorType: string): boolean {
+  const [evaluator] = findEvaluatorDefinitions(evaluatorType);
+  return evaluator?.requiredFields.includes("contexts") ?? false;
 }

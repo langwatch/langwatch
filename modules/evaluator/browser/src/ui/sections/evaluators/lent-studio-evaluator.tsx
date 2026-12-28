@@ -71,8 +71,10 @@ export function LentEvaluatorSettingsForm({
     const subscription = form.watch(() => onChangeRef.current(form.getValues().settings));
     return () => subscription.unsubscribe();
   }, [form, onChangeRef]);
-  useEvaluatorDefaultSettings({ form, evaluatorType, enabled: applyDefaults });
+  const defaults = useEvaluatorDefaultSettings({ form, evaluatorType, enabled: applyDefaults });
   const settingsSchema = settingsSchemaOf(evaluatorType);
+  // Held until the new judge's defaults are applied, so no edit can cancel them.
+  if (defaults.isLoading) return null;
   if (!(settingsSchema instanceof z.ZodObject) || Object.keys(settingsSchema.shape).length === 0) {
     return null;
   }

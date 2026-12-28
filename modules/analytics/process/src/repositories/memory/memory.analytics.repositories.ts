@@ -1,4 +1,6 @@
 import type { AppFunctionStoreProbe } from "../../features/app-functions/rules/langwatch-ql-app-function-store.rules.ts";
+import { AnalyticsAttributeKeysRepository } from "../../features/unseen-attributes/repositories/analytics-attribute-keys.repository.ts";
+import type { AttributeMapKeys } from "../../features/unseen-attributes/rules/langwatch-ql-attribute-reads.rules.ts";
 import type { AnalyticsRepositories } from "../analytics.repositories.ts";
 import { LangWatchQLAppFunctionStoreRepository } from "../langwatch-ql-app-function-store.repository.ts";
 import {
@@ -30,6 +32,21 @@ class MemoryLangWatchQLAppFunctionStoreRepository extends LangWatchQLAppFunction
   }
 }
 
+/** Trace and span rows are another module's writes, so this tier holds none to judge a key by. */
+class MemoryAnalyticsAttributeKeysRepository extends AnalyticsAttributeKeysRepository {
+  static create(): MemoryAnalyticsAttributeKeysRepository {
+    return new MemoryAnalyticsAttributeKeysRepository();
+  }
+
+  private constructor() {
+    super();
+  }
+
+  findCarriedKeys(): Promise<AttributeMapKeys[]> {
+    return Promise.resolve([]);
+  }
+}
+
 /** The "memory" tier: no ClickHouse or PostgreSQL server, so LangWatchQL is unavailable. */
 export class MemoryAnalyticsRepositories {
   static readonly requires = [] as const;
@@ -47,6 +64,7 @@ export class MemoryAnalyticsRepositories {
       evaluations: { open: () => evaluations },
       appFunctionStore: MemoryLangWatchQLAppFunctionStoreRepository.create(),
       recency: MemoryAnalyticsRecencyRepository.create({ evaluations: evaluationRows }),
+      attributeKeys: MemoryAnalyticsAttributeKeysRepository.create(),
       rateLimits: MemoryAnalyticsRateLimitRepository.create(),
       traceRemovalHolds: MemoryAnalyticsTraceRemovalHoldRepository.create(),
       lwqlPlacement: MemoryLangWatchQLPlacementRepository.create(),

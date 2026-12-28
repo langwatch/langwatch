@@ -78,6 +78,7 @@ import { useLangyPanelNotifications } from "../../behavior/panel/use-langy-panel
 import {
   useLangyDraftRestore,
   useLangyPanelSend,
+  useLangyRetryWithClicks,
 } from "../../behavior/panel/use-langy-panel-send.ts";
 import { useLangyPanelStop } from "../../behavior/panel/use-langy-panel-stop.ts";
 import {
@@ -302,10 +303,12 @@ function LangyPanel({
     if (projectId) useLangyStore.getState().resetForProject(projectId);
   }, [projectId]);
 
+  const foreignTurnIdRef = useRef<string | null>(null);
   const { transport, refs } = useLangyPanelTransport({
     projectId,
     organizationId,
     actionHandlersRef,
+    foreignTurnIdRef,
   });
   const model = useLangyComposerModel({ projectId });
   const makeDefault = useLangyMakeDefault({ resolvedDefault: model.resolvedDefault });
@@ -375,6 +378,8 @@ function LangyPanel({
   useLangyAdoptedTurnResume({
     dispatchedTurnIdRef: refs.dispatchedTurnIdRef,
     resumedTurnIdRef: refs.resumedTurnIdRef,
+    foreignTurnIdRef,
+    readerUserId: team.currentUserId,
     foldInFlightTurnId: history.inFlightTurnId,
     historyMessageCount: history.messages.length,
     isFetchingHistory: history.isFetching,
@@ -437,14 +442,19 @@ function LangyPanel({
     visibility: team.draftVisibility,
   });
 
-  const restoreDraftOnFailure = useLangyDraftRestore({ lastSentTextRef: refs.lastSentTextRef });
+  const restoreDraftOnFailure = useLangyDraftRestore({ lastSentRef: refs.lastSentRef });
+  const retryEngineTurn = useLangyRetryWithClicks({
+    messages: engine.messages,
+    lastSentRef: refs.lastSentRef,
+    retryEngineTurn: engine.retryTurn,
+  });
   const failure = useLangyTurnFailure({
     error: engine.error,
     isBusy,
     turnActive,
     durableLastError: history.lastError,
     messages: engine.messages,
-    retryEngineTurn: engine.retryTurn,
+    retryEngineTurn,
     restoreDraftOnFailure,
   });
   useReleaseTurnOfLostConversation({
@@ -464,7 +474,7 @@ function LangyPanel({
     isBusy,
     holdsFirstMessage: team.holdsFirstMessage,
     latestAssistantMessageId: latestAssistant(engine.messages)?.id,
-    lastSentTextRef: refs.lastSentTextRef,
+    lastSentRef: refs.lastSentRef,
     resetRecovery: failure.recovery.reset,
     sendMessage: engine.sendMessage,
     restoreDraftOnFailure,
@@ -541,8 +551,7 @@ function LangyPanel({
     projectId,
     isBusy,
     questionWaits: waits.questionWaits,
-    resetRecovery: failure.recovery.reset,
-    sendMessage: engine.sendMessage,
+    send,
   });
   const askCodeAccessAgain = useLangyCodeAccessReAsk({
     busy: isBusy || turnActive,
@@ -594,6 +603,7 @@ function LangyPanel({
         interruptedConversationId,
         pinnedFeedbackMessageId,
         guided,
+        authors: team.transcriptAuthors,
       })}
       cardAnchorIndex={waitingCardsAnchor({
         turnInFlight: view.turnInFlight,

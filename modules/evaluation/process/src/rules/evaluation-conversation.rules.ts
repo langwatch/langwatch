@@ -26,6 +26,7 @@ export const CONVERSATION_SKIP = {
   endQueued: "Queued for the one-minute micro-batch to check the ended conversation",
   arrivalWithoutEditor: "Conversation end checks read release_online_evaluations_editor",
   judged: "The conversation was already judged at this end",
+  queueFull: "The micro-batch queue is full, so this conversation end check is dropped",
   arrivalMoved:
     "The online evaluation no longer runs a conversation-level query, so a conversation check is dropped",
   oldQuery:
@@ -61,6 +62,12 @@ export function conversationEndCheckOf(stored: unknown): ConversationEndCheck {
   if (ends.length === 0) return { endsOnArrival: false };
   const where = ends.map((end) => `(${end})`).join(" OR ");
   return { endsOnArrival: true, statement: `SELECT TraceId FROM traces WHERE ${where}` };
+}
+
+/** Whether the end rule also ends a conversation after quiet minutes, with no end check. */
+export function endsWhenQuiet(stored: unknown): boolean {
+  const parsed = monitorEndRuleSchema.safeParse(stored);
+  return parsed.success && (parsed.data.quietMinutes ?? 0) > 0;
 }
 
 /** Whether a command for a conversation-level monitor is its quiet end rather than an arrival. */

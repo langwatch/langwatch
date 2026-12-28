@@ -9,6 +9,7 @@ import {
   DashboardPointerToken,
   DashboardsSidebarStarsToken,
   FilterSidebarToken,
+  LwqlQueryEditorToken,
   LwqlReplayChartToken,
   ProductDashboardsToken,
   SavedDashboardsToken,
@@ -164,6 +165,12 @@ export const analyticsWeb = defineBrowserModule("analytics")
   .lends(FilterSidebarToken, {
     load: async () => ({
       default: (await import("./ui/sections/filter-sidebar.tsx")).FilterSidebar,
+    }),
+  })
+  /** The LangWatchQL editor with the live schema, lent to a peer's own statement (§10.1). */
+  .lends(LwqlQueryEditorToken, {
+    load: async () => ({
+      default: (await import("./ui/sections/lwql-query-editor.tsx")).LwqlQueryEditor,
     }),
   })
   /** A custom graph over the project's traces, lent to the home that charts it (§10.1). */

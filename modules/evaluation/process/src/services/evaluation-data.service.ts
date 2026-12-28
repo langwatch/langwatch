@@ -4,7 +4,7 @@
  */
 
 import {
-  defaultEvaluatorMappings,
+  effectiveEvaluatorMappings,
   hasMappingEntries,
   mapTraceToDatasetEntry,
   type MappingState,
@@ -19,13 +19,9 @@ import {
   passesEvaluatorDataThrough,
   TraceNotEvaluatableError,
 } from "@langwatch/evaluation-contract";
-import {
-  AVAILABLE_EVALUATORS,
-  isLlmJudgeEvaluator,
-  type EvaluatorTypes,
-} from "@langwatch/evaluator-contract";
+import { findEvaluatorDefinitions, isLlmJudgeEvaluator } from "@langwatch/evaluator-contract";
 import { EvaluatorConfigError } from "@langwatch/model-provider-contract";
-import type { Protections, Trace } from "@langwatch/trace-contract";
+import type { Trace } from "@langwatch/trace-contract";
 
 import type {
   DataForEvaluation,
@@ -35,28 +31,15 @@ import {
   canonicalMappingsOf,
   evaluatorDataOfVariables,
 } from "../rules/evaluation-dispatch.rules.ts";
+import {
+  INTERNAL_PROTECTIONS,
+  type ReadProtections,
+} from "../rules/evaluation-read-protections.rules.ts";
 import { EVALUATION_THREAD_READ_MAX_BYTES } from "../rules/evaluation-render-budget.rules.ts";
 import {
   hasThreadMappings,
   resolveThreadMappingsIntoData,
 } from "../rules/evaluation-thread-mapping-service.rules.ts";
-import {
-  findUnavailability,
-  unavailableEvaluatorMessage,
-} from "../rules/evaluator-availability-service.rules.ts";
-
-// Evaluations need full access to trace data — no user-facing redaction.
-/** The three redactions a trace read honours. */
-type ReadProtections = Pick<
-  Protections,
-  "canSeeCosts" | "canSeeCapturedInput" | "canSeeCapturedOutput"
->;
-
-const INTERNAL_PROTECTIONS: ReadProtections = {
-  canSeeCosts: true,
-  canSeeCapturedInput: true,
-  canSeeCapturedOutput: true,
-};
 
 /**
  * What a built-in judge's prompt may name beyond its canonical fields: the statement's variables
@@ -159,10 +142,11 @@ export class EvaluationDataService {
       mappings: params.mappings,
       upstream: params.upstream,
     });
-    const mappings = effectiveMappings({
-      evaluatorType,
+    const mappings = effectiveEvaluatorMappings({
       mappings: params.mappings,
       level: isThreadLevel ? "thread" : "trace",
+      isBuiltIn: findEvaluatorDefinitions(evaluatorType).length > 0,
+      readsWholeTrace: isLlmJudgeEvaluator(evaluatorType),
     });
 
     const data = isThreadLevel
@@ -179,12 +163,10 @@ export class EvaluationDataService {
       return { type: "custom", data: { ...params.upstream, ...data } };
     }
 
-    const evaluator = AVAILABLE_EVALUATORS[evaluatorType as EvaluatorTypes];
+    const [evaluator] = findEvaluatorDefinitions(evaluatorType);
     if (!evaluator) {
       throw new EvaluatorNotFoundError(evaluatorType);
     }
-
-    this.assertInstalled(evaluatorType);
 
     const fields = [...evaluator.requiredFields, ...evaluator.optionalFields];
     const filtered = Object.fromEntries(fields.map((field) => [field, data[field] ?? ""]));
@@ -217,25 +199,8 @@ export class EvaluationDataService {
     evaluatorType: string;
     variables: Record<string, unknown>;
   }): DataForEvaluation {
-    if (!passesEvaluatorDataThrough(evaluatorType)) this.assertInstalled(evaluatorType);
     const built = evaluatorDataOfVariables({ evaluatorType, variables });
     return built.type === "default" ? { ...built, ...placeholdersOf(variables) } : built;
-  }
-
-  /**
-   * An evaluator this install skipped is not a broken one: say which it is and how to get it,
-   * rather than letting the request reach an evaluator service with no route and a bare 404.
-   */
-  private assertInstalled(evaluatorType: string): void {
-    const unavailable = findUnavailability({
-      evaluatorType,
-      environment: this.deps.installEnvironment,
-    });
-    if (unavailable) {
-      throw new EvaluatorConfigError(unavailableEvaluatorMessage({ unavailability: unavailable }), {
-        meta: { evaluatorType },
-      });
-    }
   }
 
   private async buildTraceData({
@@ -427,26 +392,6 @@ function assertCustomInputsMapped({
     "This evaluator's inputs are not mapped, so it would run on empty values. Map each input in the online evaluation.",
     { meta: { evaluatorType, reason: "inputs_unmapped" } },
   );
-}
-
-/**
- * The mappings an evaluation runs with. A built-in evaluator with no saved
- * mapping (null, or the `{}` a create with no mappings stores) gets its
- * defaults, so an LLM judge reads the whole trace instead of empty fields.
- * @see specs/evaluators/judges-read-tool-evidence.feature
- */
-function effectiveMappings({
-  evaluatorType,
-  mappings,
-  level,
-}: {
-  evaluatorType: string;
-  mappings: MappingState | null;
-  level: "trace" | "thread";
-}): MappingState {
-  if (hasMappingEntries(mappings)) return mappings;
-  if (mappings !== null && !(evaluatorType in AVAILABLE_EVALUATORS)) return mappings;
-  return defaultEvaluatorMappings({ level, readsWholeTrace: isLlmJudgeEvaluator(evaluatorType) });
 }
 
 type SourcedMapping = Extract<MappingState["mapping"][string], { source: unknown }>;

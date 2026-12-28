@@ -29,6 +29,7 @@ const EVERYTHING = {
   canSeeCapturedInput: true,
   canSeeCapturedOutput: true,
   canSeeCosts: true,
+  contentCategories: { tools: { canSee: true } },
   catalogue: { permissions: cataloguePermissions({ catalog: LWQL_CATALOG }) },
 };
 

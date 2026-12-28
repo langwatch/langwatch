@@ -10,6 +10,19 @@ import {
 } from "../model/eligible-model-providers.ts";
 
 describe("resolveProviderDefaultModel", () => {
+  describe("when the provider is Mistral", () => {
+    /** @scenario A project with only Mistral starts on a current Mistral model */
+    it("names Mistral 5 Flash, not the first model listed", () => {
+      expect(
+        resolveProviderDefaultModel({
+          providerKey: "mistral",
+          providerLabel: "Mistral",
+          providerModels: ["codestral-2508", "mistral-5-flash"],
+        }),
+      ).toBe("mistral/mistral-5-flash");
+    });
+  });
+
   describe("when the provider is a self-hosted custom endpoint", () => {
     it("uses the first custom model in resolver-safe vendor/model form", () => {
       expect(
@@ -22,7 +35,7 @@ describe("resolveProviderDefaultModel", () => {
       ).toBe("custom/Qwen2.5-0.5B-Instruct");
     });
 
-    it("does not fall back to the OpenAI-only gpt-5-mini", () => {
+    it("does not fall back to the OpenAI-only gpt-6-luna", () => {
       expect(
         resolveProviderDefaultModel({
           providerKey: "custom",
@@ -30,7 +43,7 @@ describe("resolveProviderDefaultModel", () => {
           providerModels: [],
           customModels: [{ modelId: "Qwen2.5-0.5B-Instruct" }],
         }),
-      ).not.toContain("gpt-5-mini");
+      ).not.toContain("gpt-6-luna");
     });
 
     it("prefers a registry chat model over a custom model when both exist", () => {
@@ -147,7 +160,7 @@ describe("resolveEligible", () => {
     provider: "openai",
     enabled: true,
     scopes: [{ scopeType: "ORGANIZATION", scopeId: ORG_ID }],
-    models: ["gpt-5-mini"],
+    models: ["gpt-6-luna"],
   };
 
   describe("when the provider lives at the organization and the key at a project", () => {
@@ -163,6 +176,20 @@ describe("resolveEligible", () => {
         scopeType: "ORGANIZATION",
         scopeId: ORG_ID,
       });
+    });
+  });
+
+  describe("when the provider lists a model it has shut down", () => {
+    /** @scenario A virtual key's provider does not count a model that was shut down */
+    it("leaves that model out of the count and the example model", () => {
+      const [row] = resolveEligible({
+        scopes: keyAtProject,
+        providers: [{ ...orgProvider, models: ["gpt-5", "gpt-6-luna"] }],
+        hierarchy,
+      });
+
+      expect(row?.modelCount).toBe(1);
+      expect(row?.defaultModel).not.toBe("openai/gpt-5");
     });
   });
 
@@ -263,7 +290,7 @@ describe("resolveEligible", () => {
       provider: "anthropic",
       enabled: true,
       scopes: [{ scopeType: "PROJECT", scopeId: PROJECT_ID }],
-      models: ["claude-sonnet-4-5"],
+      models: ["claude-sonnet-5-5"],
     };
 
     /** @scenario "The provider panel shows what the key may use, not what its scope reaches" */

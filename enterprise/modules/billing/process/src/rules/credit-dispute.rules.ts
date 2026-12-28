@@ -102,3 +102,88 @@ export function disputeWonAt({
     ? purchaseKeptAt
     : at;
 }
+
+/** A purchase's first-dispute and refund stamps, as one dispute mark reads them. */
+type DisputedPurchase = Readonly<{
+  disputedAt: Instant | null;
+  keptAt: Instant | null;
+  refundedAt: Instant | null;
+}>;
+
+/** The purchase columns one dispute mark patches. Null skips the update; `{}` still runs it, as before. */
+export type DisputePurchasePatch = Readonly<{
+  disputedAt?: Instant;
+  keptAt?: Instant;
+  state?: "disputed" | "kept";
+}> | null;
+
+/** What one dispute mark writes: nothing, or the dispute row (new or closed) and the purchase patch. */
+export type DisputeWrite =
+  | Readonly<{ outcome: "unchanged" }>
+  | Readonly<{
+      outcome: "written";
+      dispute: CreditPurchaseDispute;
+      created: boolean;
+      purchase: DisputePurchasePatch;
+    }>;
+
+/** A dispute mark that writes, as the repositories apply it. */
+export type DisputeWritten = Extract<DisputeWrite, { outcome: "written" }>;
+
+type DisputeMarkInput = {
+  purchase: DisputedPurchase;
+  disputes: readonly CreditPurchaseDispute[];
+  mark: Readonly<{ stripeDisputeId: string; won: boolean }>;
+  at: Instant;
+};
+
+const UNCHANGED: DisputeWrite = { outcome: "unchanged" };
+
+/**
+ * What one dispute's opening or win writes on a purchase (ADR-250 decision 18): nothing for a seen
+ * opening, a recorded win or a win after a refund. Both credit purchase repositories apply it.
+ */
+export function disputeWriteOf(input: DisputeMarkInput): DisputeWrite {
+  return input.mark.won ? wonWriteOf(input) : openedWriteOf(input);
+}
+
+/** A chargeback: its open row once, and the first-dispute stamp and state as before. */
+function openedWriteOf({ purchase, disputes, mark, at }: DisputeMarkInput): DisputeWrite {
+  if (disputes.some((each) => each.stripeDisputeId === mark.stripeDisputeId)) return UNCHANGED;
+  return {
+    outcome: "written",
+    dispute: { stripeDisputeId: mark.stripeDisputeId, disputedAt: at, keptAt: null },
+    created: true,
+    purchase: {
+      ...(purchase.disputedAt ? {} : { disputedAt: at }),
+      ...(purchase.refundedAt ? {} : { state: "disputed" as const }),
+    },
+  };
+}
+
+/** A win: closes its row, or a dispute of no length when never seen; kept once none is open. */
+function wonWriteOf({ purchase, disputes, mark, at }: DisputeMarkInput): DisputeWrite {
+  const seen = disputes.find((each) => each.stripeDisputeId === mark.stripeDisputeId);
+  if (purchase.refundedAt || seen?.keptAt) return UNCHANGED;
+  const dispute: CreditPurchaseDispute = seen
+    ? {
+        ...seen,
+        keptAt: disputeWonAt({ disputedAt: seen.disputedAt, purchaseKeptAt: purchase.keptAt, at }),
+      }
+    : { stripeDisputeId: mark.stripeDisputeId, disputedAt: at, keptAt: at };
+  const open = disputes.some(
+    (each) => each.stripeDisputeId !== mark.stripeDisputeId && each.keptAt === null,
+  );
+  return {
+    outcome: "written",
+    dispute,
+    created: !seen,
+    purchase: open
+      ? null
+      : {
+          ...(purchase.disputedAt ? {} : { disputedAt: at }),
+          ...(purchase.keptAt ? {} : { keptAt: at }),
+          state: "kept" as const,
+        },
+  };
+}

@@ -617,3 +617,36 @@ func TestHasLiveWorker_MatchesAWorkerBootedWithTheSameKeyRole(t *testing.T) {
 	assert.False(t, p.HasLiveWorker("conv-same", sigOf(noRole)),
 		"a probe naming no role never matches a worker of a known role")
 }
+
+// The worker keeps the session key it booted with, and that key names what started
+// the turn. A turn with another starter, the app included, must get its own worker.
+//
+// @scenario "A running worker serves only turns with the same starter"
+func TestAcquire_TurnNeverReusesAWorkerBootedForAnotherStarter(t *testing.T) {
+	for name, starters := range map[string]struct{ booted, next string }{
+		"an API key's turn on the app's worker": {"", "key-a"},
+		"the app's turn on an API key's worker": {"key-a", ""},
+		"another API key's turn":                {"key-a", "key-b"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := newSpawningPool(t, stubPiBinary(t), nil)
+			booted := spawnableCreds()
+			booted.StartedByAPIKeyID = starters.booted
+			running := &Worker{conversationID: "conv-starter", credSig: sigOf(booted)}
+			p.mu.Lock()
+			p.workers["conv-starter"] = running
+			p.mu.Unlock()
+			next := booted
+			next.StartedByAPIKeyID = starters.next
+			next.LangwatchAPIKey = "sk-lw-next"
+
+			require.True(t, p.HasLiveWorker("conv-starter", sigOf(booted)), "the same starter reuses it")
+			assert.False(t, p.HasLiveWorker("conv-starter", sigOf(next)), "another starter's probe must miss")
+
+			got, err := p.Acquire(context.Background(), "conv-starter", "turn-next", next)
+
+			require.NoError(t, err)
+			assert.NotSame(t, running, got, "the turn must run on a worker booted with its own key")
+		})
+	}
+}

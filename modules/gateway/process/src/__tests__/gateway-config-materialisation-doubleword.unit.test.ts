@@ -5,7 +5,7 @@
  */
 
 import type { ModelProvider } from "@langwatch/gateway-contract";
-import type { ModelProviderApi } from "@langwatch/model-provider-contract";
+import { llmModels, type ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
@@ -81,8 +81,12 @@ describe("findDeclaredModelsForProvider", () => {
         customEmbeddingsModels: null,
       });
 
-      expect(declared).toContain("deepseek-ai/DeepSeek-V4.1-Flash");
-      expect(declared).toContain("Qwen/Qwen3-Embedding-8B");
+      // Read, not pinned: Doubleword retires models, and the weekly sync follows it.
+      const inCatalog = Object.keys(llmModels.models)
+        .filter((id) => /^doubleword\/[^/]+\/[^/]+$/.test(id))
+        .map((id) => id.slice("doubleword/".length));
+      expect(inCatalog).not.toEqual([]);
+      expect(declared).toEqual(expect.arrayContaining(inCatalog));
       expect(declared.some((id) => id.startsWith("doubleword/"))).toBe(false);
     });
   });

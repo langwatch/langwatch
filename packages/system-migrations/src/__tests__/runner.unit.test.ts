@@ -1067,6 +1067,72 @@ describe("SystemMigrationRunnerService over a step that never finalizes by desig
     expect(record).not.toHaveProperty("heldSince");
     expect(await runner.hasUnfinishedTenant({ migrationName: "m1" })).toBe(false);
   });
+
+  function steadyRunner({
+    state,
+    outcome,
+  }: {
+    state: FakeStateRepository;
+    outcome: () => Promise<TenantMigrationOutcome>;
+  }): SystemMigrationRunnerService {
+    return new SystemMigrationRunnerService({
+      now: nowInstant,
+      state,
+      lease: new FakeLeaseRepository(),
+      tenants: tenantSourceOf(["org_acme"]),
+      cohort: () => true,
+      migrations: [{ ...migrationOf("m1", outcome), migratedIsSteady: true }],
+    });
+  }
+
+  /** @scenario "A steady step's outcome that names a held reason is still a hold" */
+  it("keeps an explicit pending hold, which leaves the tenant unfinished", async () => {
+    const state = new FakeStateRepository();
+    const runner = steadyRunner({
+      state,
+      outcome: async () => ({ status: "migrated", report: null, heldReason: "pending" }),
+    });
+
+    await runner.runPass();
+
+    const record = await state.getRecord({ migrationName: "m1", tenantId: "org_acme" });
+    expect(record.heldReason).toBe("pending");
+    expect(record.heldSince).toBeDefined();
+    expect(await runner.hasUnfinishedTenant({ migrationName: "m1" })).toBe(true);
+  });
+
+  /** @scenario "A steady step's tenant held for a person settles the step" */
+  it("keeps a person hold, which settles the step", async () => {
+    const state = new FakeStateRepository();
+    const runner = steadyRunner({
+      state,
+      outcome: async () => ({ status: "migrated", report: null, heldReason: "person" }),
+    });
+
+    await runner.runPass();
+
+    const record = await state.getRecord({ migrationName: "m1", tenantId: "org_acme" });
+    expect(record.heldReason).toBe("person");
+    expect(await runner.hasUnfinishedTenant({ migrationName: "m1" })).toBe(false);
+  });
+
+  /** @scenario "A steady step's settled tenant is re-checked by the next pass" */
+  it("asks the migration about the settled tenant again on the next pass", async () => {
+    const state = new FakeStateRepository();
+    let calls = 0;
+    const runner = steadyRunner({
+      state,
+      outcome: async () => {
+        calls += 1;
+        return { status: "migrated", report: null };
+      },
+    });
+
+    await runner.runPass();
+    await runner.runPass();
+
+    expect(calls).toBe(2);
+  });
 });
 
 describe("isHeldTenantFailed", () => {

@@ -3,8 +3,7 @@
  * of either on a schedule.
  */
 import { SegmentedControl } from "@langwatch/design-system/segmented-control";
-
-import type { LevelChoice } from "../../model/online-evaluation-query-words.ts";
+import type { LevelChoice } from "@langwatch/monitor-contract/draft";
 
 const LEVELS = [
   { value: "trace", label: "Trace" },
@@ -19,13 +18,15 @@ function isLevelChoice(value: string | null): value is LevelChoice {
 export function LevelPicker({
   level,
   onChange,
+  size = "sm",
 }: {
   level: LevelChoice;
   onChange: (level: LevelChoice) => void;
+  size?: "xs" | "sm";
 }) {
   return (
     <SegmentedControl
-      size="sm"
+      size={size}
       aria-label="Level"
       items={LEVELS}
       value={level}

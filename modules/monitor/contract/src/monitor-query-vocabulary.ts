@@ -9,6 +9,7 @@ import type {
   LangWatchQLLiteral,
   LangWatchQLSelection,
 } from "@langwatch/analytics-contract";
+import { APPLICATION_ORIGINS, TRACE_ORIGIN_ATTRIBUTE } from "@langwatch/evaluator-contract";
 
 import {
   MONITOR_MATCH_PLAN_VERSION,
@@ -303,7 +304,7 @@ export function joinMonitorConditionFilters(filters: readonly string[]): string 
  * each, field names never hold one), per parenthesis, and per AND, OR or NOT standing alone.
  */
 export function countMonitorFilterNodes(filter: string): number {
-  const unquoted = filter.replace(/"(?:[^"\\]|\\.)*"/g, '""');
+  const unquoted = filter.replace(/"(?:[^"\\]|\\.)*("?)/g, (text, close) => (close ? '""' : text));
   const tags = (unquoted.match(/:/g) ?? []).length;
   const groups = (unquoted.match(/\(/g) ?? []).length;
   const operators = (unquoted.match(/(?:^|[\s(])(?:AND|OR|NOT)(?=[\s(])/g) ?? []).length;
@@ -471,11 +472,27 @@ function pickComparedLiteral(expression: LangWatchQLExpression): LangWatchQLLite
   return value?.kind === "literal" ? value.value : undefined;
 }
 
-/** `Attributes['k'] = 'v'` as `trace.attribute.k:"v"`, by text equality. */
+/** Whether a comparison keeps exactly the origins that count as the application. */
+function keepsApplicationOrigins(expression: LangWatchQLExpression): boolean {
+  if (expression.kind !== "call" || expression.name !== "in") return false;
+  const origins = [pickComparedLiteral(expression)].flat();
+  return (
+    origins.length === APPLICATION_ORIGINS.length &&
+    APPLICATION_ORIGINS.every((origin) => origins.includes(origin))
+  );
+}
+
+/**
+ * `Attributes['k'] = 'v'` as `trace.attribute.k:"v"`, by text equality. The application's
+ * traffic is `origin:"application"`, which reads a missing origin as application too.
+ */
 function translateAttribute(expression: LangWatchQLExpression): string | undefined {
   const access = pickComparedOperand(expression);
   const key = access === undefined ? undefined : pickComparedLiteral(access);
   if (typeof key !== "string") return undefined;
+  if (key === TRACE_ORIGIN_ATTRIBUTE && keepsApplicationOrigins(expression)) {
+    return 'origin:"application"';
+  }
   return translateComparison({
     expression,
     field: `trace.attribute.${key}`,
@@ -655,7 +672,10 @@ const COLUMN_SOURCES: ReadonlyMap<string, MonitorVariableSource> = new Map([
 const ARRIVING_DIGEST = /^llm_readable_trace\(\s*TraceId\s*(?:,\s*([1-9]\d{0,8})\s*)?\)$/i;
 
 function selectionExpression(selection: Pick<LangWatchQLSelection, "text">): string {
-  return selection.text.replace(/\s+AS\s+[`"]?\w+[`"]?\s*$/i, "").trim();
+  return selection.text
+    .trimEnd()
+    .replace(/\sAS\s+[`"]?\w+[`"]?$/i, "")
+    .trim();
 }
 
 /** Where the arriving trace already has a selection's value; undefined if only ClickHouse does. */

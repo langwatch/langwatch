@@ -450,6 +450,103 @@ Feature: Langy recovers from a failed turn without making the user re-ask
     When the turn is revived with a fresh session key
     Then the fresh key carries the read-only ceiling the turn ran under, never full access
 
+  # An idle worker revokes its session key when it exits, and the revival record
+  # of a turn not yet delivered may still carry that key.
+  @unit
+  Scenario: A turn delivered again after its key was revoked runs on a fresh key
+    Given a turn whose revival record carries a session key that was revoked or has expired
+    When the turn is dispatched
+    Then a fresh session key is minted under the same ceiling and kept in the revival record
+    And the worker is handed the fresh key
+
+  @unit
+  Scenario: A key not known to be revoked is dispatched as it is
+    Given a turn whose session key is live, has no row yet, or cannot be checked
+    When the turn is dispatched
+    Then the worker is handed that same key
+    And no key is minted
+
+  @unit
+  Scenario: A team turn's key is never replaced by a person's
+    Given a team turn whose revival record carries the team key
+    When the turn is dispatched
+    Then the worker is handed the team key, even if it was revoked
+    And no key is minted
+
+  # Every turn is dispatched at once and again from the outbox. The worker that
+  # ran the turn knows the second copy, but that worker may be gone by the time
+  # the copy lands, so the turn's ending is marked beside its revival record.
+  @unit
+  Scenario: A finished turn delivered again does not run a second time
+    Given a turn whose answer is recorded
+    And a copy of its dispatch is still queued
+    When that copy is delivered
+    Then the turn is not sent to a worker again
+
+  @unit
+  Scenario: A failed turn delivered again does not run a second time
+    Given a turn whose failure is recorded
+    And a copy of its dispatch is still queued
+    When that copy is delivered
+    Then the turn is not sent to a worker again
+
+  @unit
+  Scenario: A turn whose ending could not be recorded can still be delivered again
+    Given a turn that ended but whose ending could not be recorded
+    When the turn is delivered again
+    Then the turn is sent to a worker
+
+  @unit
+  Scenario: A handed-over turn still resumes when it is delivered again
+    Given a turn that the worker handed off with a resume token on shutdown
+    When the turn is delivered again
+    Then a worker revives the turn from the resume token
+
+  @unit
+  Scenario: The next turn still runs after the previous one finished
+    Given a conversation whose previous turn finished
+    When the next turn is dispatched
+    Then the next turn is sent to a worker
+
+  @unit
+  Scenario: Trying again runs a new turn however the one before it ended
+    Given a message whose turn finished, failed or was stopped by a person
+    When the person tries again, and once more after that turn ends the same way
+    Then each try is a turn of its own and is sent to a worker
+    And the turns that ended are not sent to a worker again
+
+  @unit
+  Scenario: A running turn a person stopped stays stopped when it is delivered again
+    Given a running turn that a person stopped
+    And a copy of its dispatch is still queued
+    When that copy is delivered
+    Then the turn is not sent to a worker again
+
+  @unit
+  Scenario: The next message still runs after a person stopped the turn before it
+    Given a conversation whose previous turn a person stopped
+    When the person sends the next message
+    Then the new turn is sent to a worker
+
+  @unit
+  Scenario: A turn waiting on a person is not taken for finished
+    Given a running turn that waits on a person to allow a command
+    When the turn is delivered again
+    Then the turn is sent to a worker
+
+  @unit
+  Scenario: A finished mark that cannot be written never costs the answer
+    Given the store holding revival records refuses the request
+    When the worker posts the end of the turn
+    Then the answer or the failure is still recorded and the worker is told the turn ended
+    And the refused mark is logged
+
+  @unit
+  Scenario: A finished turn stays finished while its answer is still being delivered
+    Given a finished turn whose worker posts heartbeats while it delivers the answer
+    When the delivery takes as long as the worker allows
+    Then the turn is still marked finished for as long as its revival record lives
+
   @unit
   Scenario: A worker that checkpoints on shutdown leaves the same turn running
     Given a running turn whose revival record is parked

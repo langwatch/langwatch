@@ -2,6 +2,7 @@ import {
   ModelDefaultNotFoundError,
   modelDefaultConfigSchema,
   type ModelDefaultConfig,
+  type ModelDefaultModelCount,
   type ModelDefaultScope,
 } from "@langwatch/model-provider-contract";
 import { nowInstant, toDate } from "@langwatch/time";
@@ -41,6 +42,20 @@ export class MemoryModelDefaultRepository implements ModelDefaultRepository {
         .filter((row) => row.organizationId === organizationId)
         .toSorted(byCreatedAtDescending),
     );
+  }
+
+  async countByModel({ models }: { models: readonly string[] }): Promise<ModelDefaultModelCount[]> {
+    const counts = new Map<string, ModelDefaultModelCount>();
+    for (const { organizationId, config } of this.rows()) {
+      if (!organizationId) continue;
+      const named = new Set(Object.values(config));
+      for (const model of models.filter((id) => named.has(id))) {
+        const key = `${model} ${organizationId}`;
+        const configs = (counts.get(key)?.configs ?? 0) + 1;
+        counts.set(key, { model, organizationId, configs });
+      }
+    }
+    return [...counts.values()];
   }
 
   getById(id: string): Promise<ModelDefaultConfig> {

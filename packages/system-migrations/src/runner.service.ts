@@ -551,7 +551,7 @@ export class SystemMigrationRunnerService {
   }
 }
 
-/** Finished for its step: terminal, a steady step's `migrated`, or a hold waiting on a person. */
+/** Finished for its step: terminal, a steady step's unheld `migrated`, or a hold on a person. */
 function isFinishedRecord({
   record,
   steady,
@@ -560,7 +560,7 @@ function isFinishedRecord({
   steady: boolean;
 }): boolean {
   if (isTerminalTenantStatus(record.status) || isWaitingOnPerson(record)) return true;
-  return steady && record.status === "migrated";
+  return steady && record.status === "migrated" && record.heldReason === undefined;
 }
 
 /**
@@ -590,8 +590,9 @@ function heldFields({
   existing: TenantMigrationRecord | undefined;
   now: () => Instant;
 }): Pick<TenantMigrationRecord, "heldReason" | "heldSince"> {
-  // A steady step's `migrated` is its settled state, never a hold (`migratedIsSteady`).
-  if (outcome.status !== "migrated" || migration.migratedIsSteady) return {};
+  if (outcome.status !== "migrated") return {};
+  // A steady step's bare `migrated` is its settled state; an explicit reason still holds it.
+  if (migration.migratedIsSteady && outcome.heldReason === undefined) return {};
   const heldSince = existing?.status === "migrated" ? existing.heldSince : undefined;
   return { heldReason: outcome.heldReason ?? "proof", heldSince: heldSince ?? now() };
 }

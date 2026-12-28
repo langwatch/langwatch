@@ -39,6 +39,6 @@ Feature: Evaluation trigger subscriber gating
 
   @unit
   Scenario: A replayed late application mark scores nothing
-    Given an origin resolution that was written over an hour ago
+    Given an origin resolution that was written over a day ago
     When it is delivered to the evaluation trigger again
     Then no evaluation is dispatched

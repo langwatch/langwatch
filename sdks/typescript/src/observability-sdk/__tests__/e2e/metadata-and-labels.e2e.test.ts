@@ -13,6 +13,7 @@ import {
   generateTestIds,
   delay,
   E2E_CONFIG,
+  expectTraceMetadata,
   expectTraceToBeIngested,
   getTraceIdFromSpan,
   expectSpanAttributeWithTrace,
@@ -43,7 +44,13 @@ describe("Metadata and Labels E2E", () => {
           await delay(50);
         });
 
-        const trace = await expectTraceToBeIngested(setup.client, traceId!, 1);
+        const ingested = await expectTraceToBeIngested(setup.client, traceId!, 1);
+        const metadata = await expectTraceMetadata({
+          client: setup.client,
+          traceId: traceId!,
+          key: "user_id",
+        });
+        const trace = { ...ingested, metadata };
         const span = trace.spans![0]!;
 
         expectSpanAttributeWithTrace(trace, span, semconv.ATTR_LANGWATCH_USER_ID, testIds.userId);
@@ -84,12 +91,15 @@ describe("Metadata and Labels E2E", () => {
           await delay(50);
         });
 
-        const trace = await expectTraceToBeIngested(setup.client, traceId!, 1);
+        await expectTraceToBeIngested(setup.client, traceId!, 1);
 
         // Labels should be on the trace metadata
-        const traceLabels = (trace.metadata as any)?.labels;
-        expect(traceLabels).toBeTruthy();
-        expect(traceLabels).toEqual(expect.arrayContaining(labels));
+        const metadata = await expectTraceMetadata({
+          client: setup.client,
+          traceId: traceId!,
+          key: "labels",
+        });
+        expect(metadata.labels).toEqual(expect.arrayContaining(labels));
       },
       E2E_CONFIG.timeout,
     );
@@ -119,11 +129,14 @@ describe("Metadata and Labels E2E", () => {
           await delay(50);
         });
 
-        const trace = await expectTraceToBeIngested(setup.client, traceId!, 1);
+        await expectTraceToBeIngested(setup.client, traceId!, 1);
 
         // Custom metadata should be accessible on the trace
-        const metadata = trace.metadata as Record<string, any>;
-        expect(metadata).toBeTruthy();
+        const metadata = await expectTraceMetadata({
+          client: setup.client,
+          traceId: traceId!,
+          key: "request_source",
+        });
         expect(metadata.request_source).toBe("e2e-test");
         expect(metadata.custom_sdk_ver).toBe("1.0.0");
       },
@@ -151,11 +164,15 @@ describe("Metadata and Labels E2E", () => {
           await delay(50);
         });
 
-        const trace = await expectTraceToBeIngested(setup.client, traceId!, 1);
+        await expectTraceToBeIngested(setup.client, traceId!, 1);
 
         // gen_ai.conversation.id should map to thread_id
-        const metadata = trace.metadata as Record<string, any>;
-        expect(metadata?.thread_id).toBe(conversationId);
+        const metadata = await expectTraceMetadata({
+          client: setup.client,
+          traceId: traceId!,
+          key: "thread_id",
+        });
+        expect(metadata.thread_id).toBe(conversationId);
       },
       E2E_CONFIG.timeout,
     );

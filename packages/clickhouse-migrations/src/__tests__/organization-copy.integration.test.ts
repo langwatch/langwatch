@@ -15,10 +15,13 @@ import {
 import type { CopyWindow, OrganizationCopyReport } from "../organization-copy.report.ts";
 import { ClickHouseOrganizationCopy } from "../organization-copy.ts";
 import { startMigratedTestClickHouses } from "../testing/migrated-test-clickhouse.ts";
+import { nativeAddressOf } from "./support/native-address.ts";
 
 const enabled = Boolean(process.env.LANGWATCH_TEST_CLICKHOUSE_URL ?? process.env.CI);
 const RUN = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 const TENANTS = ["org_1", "project_a", "project_b"];
+/** When the evaluation ran: a cancel row only collapses the row that has its exact OccurredAt. */
+const EVALUATED_AT_MS = Date.now();
 /**
  * Tables a delta copy to a live target cannot take: rollups projections write with no write-time
  * column, and a table whose rows cancel each other by Sign.
@@ -53,6 +56,7 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy", () => {
   let target: ClickHouseClient;
   let sourceDatabase = "";
   let targetDatabase = "";
+  let nativeAddress = "";
   let password = "";
   let user = "";
 
@@ -61,18 +65,19 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy", () => {
     excluded: readonly string[] = [],
     targetTakesWrites = true,
     into: ClickHouseClient = target,
+    isComparedLater = false,
   ) =>
     ClickHouseOrganizationCopy.create({
       source,
       target: into,
       sourceDatabase,
       targetDatabase,
-      // remote() runs inside the server itself, so its own native port answers.
-      access: { address: "localhost:9000", secure: false, user, password },
+      access: { address: nativeAddress, secure: false, user, password },
       tenantIds: TENANTS,
       window,
       excluded,
       targetTakesWrites,
+      isComparedLater,
     });
 
   const insertRollup = ({
@@ -91,7 +96,7 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy", () => {
   /** One revision of an evaluation, or its cancel row with sign -1. */
   const insertEvaluation = ({ revision, sign }: { revision: number; sign: 1 | -1 }) =>
     source.command({
-      query: `INSERT INTO trace_evaluation_analytics (TenantId, TraceId, EvaluationId, OccurredAt, UpdatedAt, TraceOccurredAt, Status, IsGuardrail, Sign, Revision) SELECT 'project_a', 't1', 'e1', at, at, at, ${revision === 1 ? "'scheduled'" : "'processed'"}, false, ${sign}, ${revision} FROM (SELECT toStartOfHour(now64(3)) AS at)`,
+      query: `INSERT INTO trace_evaluation_analytics (TenantId, TraceId, EvaluationId, OccurredAt, UpdatedAt, TraceOccurredAt, Status, IsGuardrail, Sign, Revision) SELECT 'project_a', 't1', 'e1', at, at, at, ${revision === 1 ? "'scheduled'" : "'processed'"}, false, ${sign}, ${revision} FROM (SELECT fromUnixTimestamp64Milli(${EVALUATED_AT_MS}) AS at)`,
     });
 
   /** Recent times: the tables' retention TTLs drop old rows as they are written. */
@@ -123,6 +128,7 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy", () => {
     user = decodeURIComponent(server.username) || "default";
     password = decodeURIComponent(server.password);
     admin = createClient({ url: server.toString() });
+    nativeAddress = await nativeAddressOf(admin);
     source = createClient({ url: sourceEndpoint.url });
     target = createClient({ url: targetEndpoint.url });
 
@@ -185,8 +191,11 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy", () => {
     });
 
     /** @scenario "A second full copy is refused before it writes" */
-    it("refuses a second full copy before writing a row", async () => {
-      const error = await copyWith()
+    it.each([
+      ["a copy that compares both servers itself", false],
+      ["one whose caller compares them later", true],
+    ])("refuses a second full copy before writing a row, for %s", async (_who, isComparedLater) => {
+      const error = await copyWith({}, [], true, target, isComparedLater)
         .copy()
         .catch((caught: unknown) => caught);
 

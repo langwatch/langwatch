@@ -11,15 +11,18 @@ const (
 	laneShared      = "shared"
 	laneIntegration = "integration"
 	laneBrowser     = "browser"
+
+	integrationScript = "test:integration"
+	browserScript     = "test:browser"
 )
 
 // LaneOf is a script's serial lane. Integration files share one datastore and browser files one
 // Playwright browser cache, so each lane runs one suite at a time; every other script is shared.
 func LaneOf(script string) string {
-	switch script {
-	case "test:integration":
+	switch {
+	case script == integrationScript, strings.HasPrefix(script, integrationScript+":"):
 		return laneIntegration
-	case "test:browser":
+	case script == browserScript:
 		return laneBrowser
 	}
 	return laneShared

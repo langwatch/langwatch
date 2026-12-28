@@ -22,6 +22,12 @@ export interface LangWatchQLViewJoin {
   /** Join kind. `INNER` when absent. */
   readonly kind?: "INNER" | "LEFT" | "ASOF LEFT";
   /**
+   * Set only where {@link on} is proven to match at most one joined row per primary row. With a
+   * `LEFT` join the view's rows are then the same without it, so a statement that reads no joined
+   * column is answered by the view's unjoined twin (analytics ADR-012, which holds the proof).
+   */
+  readonly matchesAtMostOneRow?: true;
+  /**
    * A derived relation over {@link table} joined in its place, reading only {@link sourceColumns}.
    * Given a floored twin's bound, it may read only what primary rows from it join to, which it
    * finds in the view's own `source` table (ADR-005).

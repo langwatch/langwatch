@@ -25,6 +25,8 @@ export type LangyWorkerProbeInput = {
   llmVirtualKeyHash?: string;
   /** Whose authority the turn's key carries: a worker started with another role's key misses. */
   langwatchKeyRole?: LangyWorkerKeyRole;
+  /** The API key that started the turn: a worker started for another starter's turn misses. */
+  startedByApiKeyId?: string;
 };
 
 export type LangyWorkerWarmInput = {

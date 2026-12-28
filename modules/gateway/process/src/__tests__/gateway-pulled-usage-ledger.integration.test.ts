@@ -268,7 +268,7 @@ describe.skipIf(!databaseUrl)(
         projects: suiteProjects(),
         // The key's principal reads its groups; this suite seeds none, so no group budget applies.
         organizations: createApiFixture<OrganizationApi>(
-          { listGroupsForMember: async () => [] },
+          { listGroupIdsForMember: async () => [] },
           "OrganizationApi",
         ),
         evaluators: {} as never,

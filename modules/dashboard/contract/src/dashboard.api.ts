@@ -54,6 +54,19 @@ export interface DashboardUsageCount {
   readonly charts: number;
 }
 
+/** What a new Dashboards board is made from; an absent field takes its default. */
+export interface CreateBoardInput {
+  projectId: string;
+  name: string;
+  createdById?: string;
+  scope?: DashboardScope;
+  homeProduct?: DashboardHomeProduct;
+  /** Stars it for `createdById` as it is made (ADR-003, decision 6). */
+  starred?: boolean;
+  /** Checked as `setBoardDataFrom` checks it, for `createdById`, before the board is made. */
+  dataFrom?: DashboardDataFrom;
+}
+
 /** Flat operations a door or a peer calls once the dashboard app is composed. */
 export interface DashboardApi {
   /**
@@ -143,15 +156,7 @@ export interface DashboardApi {
    * `createdById` is its author. A member's own My dashboard starts starred at Only me (AC160b,
    * AC170). Refuses `dashboards_not_enabled` (AC189), `dashboard_home_needs_org_scope` (ADR-002).
    */
-  createBoard(input: {
-    projectId: string;
-    name: string;
-    createdById?: string;
-    scope?: DashboardScope;
-    homeProduct?: DashboardHomeProduct;
-    /** Stars it for `createdById` as it is made (ADR-003, decision 6). */
-    starred?: boolean;
-  }): Promise<Board>;
+  createBoard(input: CreateBoardInput): Promise<Board>;
   /**
    * The board's name and description, an absent field left as it is; `dashboards_not_enabled`
    * while `release_dashboards` is off.
@@ -259,10 +264,7 @@ export interface DashboardApi {
     organizationId: string;
     viewer: DashboardViewer;
   }): Promise<DashboardDataFromSources>;
-  /**
-   * Dashboards area: where a board's widgets read, set by a member who may edit it. A source
-   * they may not pick is refused, and the board is left as it was.
-   */
+  /** Dashboards area: where a board's widgets read; one its editor may not pick is refused. */
   setBoardDataFrom(input: {
     projectId: string;
     dashboardId: string;

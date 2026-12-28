@@ -28,6 +28,7 @@ on:
       - "enterprise/modules/*/process/src/*.module.ts"
       - "modules/*/process/src/migrations/*.ts"
       - "enterprise/modules/*/process/src/migrations/*.ts"
+      - "modules/evaluator/contract/src/evaluators.catalogue.ts"
       - "*/go.mod"
       - "*/go.sum"
       - ".golangci.yml"
@@ -125,13 +126,14 @@ jobs:
               - '*/go.sum'
               - '.golangci.yml'
               - '.github/workflows/go-ci.yaml'
-            # upgradelab's coverage test reads every module's declared migration
-            # steps; ciguard's upgradelab-trigger guard pins these globs.
+            # upgradelab's tests read every module's declared migration steps and
+            # the evaluator list; ciguard's upgradelab-trigger guard pins these.
             upgradelab:
               - 'modules/*/process/src/*.module.ts'
               - 'enterprise/modules/*/process/src/*.module.ts'
               - 'modules/*/process/src/migrations/*.ts'
               - 'enterprise/modules/*/process/src/migrations/*.ts'
+              - 'modules/evaluator/contract/src/evaluators.catalogue.ts'
             ciguards:
               - '.github/workflows/**'
               - '.github/pr-filters.yml'

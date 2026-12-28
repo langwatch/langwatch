@@ -19,7 +19,7 @@ export type InsightsNavCountProps = Record<string, never>;
 export const InsightsNavCountToken =
   uiTokens("insight").component<InsightsNavCountProps>("insightsNavCount");
 
-export const INSIGHT_FOLDERS = ["inbox", "stale", "archived"] as const;
+export const INSIGHT_FOLDERS = ["inbox", "postponed", "stale", "archived"] as const;
 export type InsightFolder = (typeof INSIGHT_FOLDERS)[number];
 
 const DAY_MS = 86_400_000;
@@ -34,15 +34,30 @@ export function insightExpiresAt(entry: InsightEntry): number {
   return insightEffectiveAt(entry) + entry.validDays * DAY_MS;
 }
 
-/** Archived once the reader marked it done; kept or still valid is Inbox; otherwise Stale. */
-export function insightFolder({ entry, now }: { entry: InsightEntry; now: number }): InsightFolder {
+/**
+ * Archived once marked done; Postponed until the date the reader chose, then back in the Inbox
+ * to stay, past its validity too, as a kept one does; else Inbox while valid, Stale after. With
+ * `release_insight_actions` off (`actionsOn: false`) a stored postponement is ignored.
+ */
+export function insightFolder({
+  entry,
+  now,
+  actionsOn = true,
+}: {
+  entry: InsightEntry;
+  now: number;
+  actionsOn?: boolean;
+}): InsightFolder {
   if (entry.archivedAt !== null) return "archived";
-  if (entry.keptAt !== null || now < insightExpiresAt(entry)) return "inbox";
-  return "stale";
+  const postponedUntil = actionsOn ? entry.postponedUntil : null;
+  if (postponedUntil !== null && now < postponedUntil) return "postponed";
+  if (postponedUntil !== null || entry.keptAt !== null) return "inbox";
+  return now < insightExpiresAt(entry) ? "inbox" : "stale";
 }
 
 export type InsightInbox = Readonly<{
   inbox: readonly InsightEntry[];
+  postponed: readonly InsightEntry[];
   stale: readonly InsightEntry[];
   archived: readonly InsightEntry[];
   /** Inbox entries this reader has not seen yet. */
@@ -51,18 +66,26 @@ export type InsightInbox = Readonly<{
   count: number;
 }>;
 
+/** `actionsOn` is `release_insight_actions` as the reader sees it; see `insightFolder`. */
 export function deriveInsightInbox({
   entries,
   now,
+  actionsOn = true,
 }: {
   entries: readonly InsightEntry[];
   now: number;
+  actionsOn?: boolean;
 }): InsightInbox {
   const sorted = entries.toSorted(
     (a, b) => insightEffectiveAt(b) - insightEffectiveAt(a) || a.id.localeCompare(b.id),
   );
-  const folders: Record<InsightFolder, InsightEntry[]> = { inbox: [], stale: [], archived: [] };
-  for (const entry of sorted) folders[insightFolder({ entry, now })].push(entry);
+  const folders: Record<InsightFolder, InsightEntry[]> = {
+    inbox: [],
+    postponed: [],
+    stale: [],
+    archived: [],
+  };
+  for (const entry of sorted) folders[insightFolder({ entry, now, actionsOn })].push(entry);
   const unseen = folders.inbox.filter((entry) => entry.seenAt === null);
 
   return {

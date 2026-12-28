@@ -2,6 +2,7 @@ import type { InsightDailyRun, InsightDailyRunSetting } from "@langwatch/insight
 import { type PrismaModelClient, prismaTables, skipTenantCheck } from "@langwatch/prisma-client";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
 
+import { insightBoardPointerId } from "../../rules/insight-daily-run.rules.ts";
 import {
   byNewestRun,
   dailyRunFromState,
@@ -176,6 +177,29 @@ export class PrismaInsightDailyScheduleRepository implements InsightDailySchedul
         started: startedOf(row.id),
       }),
     );
+  }
+
+  async findConversation({
+    projectId,
+    userId,
+    boardPointerId,
+  }: {
+    projectId: string;
+    userId: string;
+    boardPointerId: string;
+  }): Promise<string | null> {
+    const rows = await this.database.insightDailyScheduleProjection.findMany({
+      where: { projectId, userId, conversationId: { not: null } },
+      orderBy: { id: "asc" },
+    });
+    // A From LangWatch board's pointer is derived from its template id, so the match is read here.
+    const schedule = rows
+      .map((row) => dailyScheduleStateFromRow(row))
+      .find(
+        (state) =>
+          insightBoardPointerId({ kind: state.boardKind, id: state.boardId }) === boardPointerId,
+      );
+    return schedule?.conversationId ?? null;
   }
 
   /** The run in flight rows of schedules in any project, by their ids, for the operator's list. */

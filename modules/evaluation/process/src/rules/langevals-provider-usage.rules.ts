@@ -2,7 +2,10 @@
  * The provider usage a langevals response reports, summed per model, as the gateway ledger
  * entries it becomes (ADR-193). A malformed or absent block is no usage, never a failed call.
  */
-import type { GatewayProviderUsage } from "@langwatch/gateway-contract";
+import type {
+  GatewayProviderUsage,
+  OnlineEvaluationSpendReference,
+} from "@langwatch/gateway-contract";
 import { z } from "zod";
 
 const quantity = z.number().int().min(0).catch(0);
@@ -26,6 +29,7 @@ export function langevalsProviderUsagesOf({
   requestKey,
   occurredAt,
   durationMs,
+  onlineEvaluation,
 }: {
   usage: unknown;
   projectId: string;
@@ -34,6 +38,8 @@ export function langevalsProviderUsagesOf({
   requestKey: string;
   occurredAt: number;
   durationMs: number;
+  /** The online evaluation the evaluator ran for (ADR-275). */
+  onlineEvaluation?: OnlineEvaluationSpendReference | undefined;
 }): GatewayProviderUsage[] {
   return langevalsUsageBlockSchema.parse(usage).flatMap((entry) => {
     const parsed = langevalsModelUsageSchema.safeParse(entry);
@@ -49,6 +55,7 @@ export function langevalsProviderUsagesOf({
         usage: quantities,
         durationMs: Math.max(0, Math.round(durationMs)),
         occurredAt,
+        ...(onlineEvaluation ? { onlineEvaluation } : {}),
       },
     ];
   });

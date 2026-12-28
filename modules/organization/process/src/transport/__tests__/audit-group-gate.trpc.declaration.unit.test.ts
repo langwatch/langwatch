@@ -42,6 +42,12 @@ describe("given an organization below Enterprise", () => {
     });
   });
 
+  /** @scenario "PP60 The owner sees who looked inside" */
+  it("asks for no plan when an owner reads who looked in their own personal project", () => {
+    expect(organization.has("getPersonalProjectLooks")).toBe(true);
+    expect(organization.get("getPersonalProjectLooks")).toBeUndefined();
+  });
+
   /** @scenario "Non-enterprise org cannot access group management endpoints" */
   it("asks for Enterprise, naming SCIM, before groups are listed or created", () => {
     for (const name of ["listAll", "create"]) {

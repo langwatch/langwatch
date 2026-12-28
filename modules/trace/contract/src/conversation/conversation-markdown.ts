@@ -198,6 +198,19 @@ function renderReplySide({
   return null;
 }
 
+const CONVERSATION_HEADING = /^# Conversation\b/;
+const TURN_HEADING = /^## Turn \d+ · \d{4}-\d{2}-\d{2}T.*$\n*/gm;
+
+/**
+ * What was said in a rendered conversation: its text without the heading, the system prompt and
+ * the turn headings, which say nothing about its subject. Any other text comes back as it is.
+ */
+export function conversationSaidText(text: string): string {
+  const firstTurn = text.search(TURN_HEADING);
+  if (firstTurn === -1 || !CONVERSATION_HEADING.test(text)) return text;
+  return text.slice(firstTurn).replace(TURN_HEADING, "").trim();
+}
+
 /** Join chunks into a single markdown blob (clipboard / fallback). */
 export function joinConversationMarkdown(chunks: ConversationMarkdownChunk[]): string {
   return chunks

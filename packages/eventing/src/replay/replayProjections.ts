@@ -12,7 +12,6 @@ import type {
   FoldProjectionOptions,
   FoldProjectionStore,
 } from "../projections/foldProjection.types.ts";
-import { RedisCachedFoldStore } from "../projections/redisCachedFoldStore.ts";
 import {
   projectionConsumes,
   type SealedFoldProjection,
@@ -153,7 +152,7 @@ export function replayLeanOf(
 export function durableFoldStoreOf<State>(
   store: FoldProjectionStore<State>,
 ): FoldProjectionStore<State> {
-  return store instanceof RedisCachedFoldStore ? store.replayTier() : store;
+  return store.replayTier?.() ?? store;
 }
 
 function leanOf<

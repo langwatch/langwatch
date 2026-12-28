@@ -103,7 +103,7 @@ interface EventingLangyConversationAdapterOptions {
   worker: LangyWorker;
   turnHolder: LangyTurnHolder;
   titleGenerator: LangyTitleGenerator;
-  sessionKeys: Pick<LangySessionKeyService, "mintForUser" | "revoke">;
+  sessionKeys: Pick<LangySessionKeyService, "mintForUser" | "revoke" | "isRetired">;
   /** The folder's owed connect turn (ADR-129); presence is read at handle time. */
   localConnectTurn: { presence: () => LocalConnectTurnPresence; turns: ControlTurnStarter };
   /** Onboarding's answer for a project; where failed turns and first answers are recorded. */
@@ -167,6 +167,7 @@ export class EventingLangyConversationAdapter {
       mintSessionKey: (input) => options.sessionKeys.mintForUser(input),
       revokeSessionKey: ({ apiKeyId, projectId }) =>
         options.sessionKeys.revoke({ apiKeyId, projectId }),
+      isSessionKeyRetired: (input) => options.sessionKeys.isRetired(input),
       titleGenerator: options.titleGenerator,
       saveTitle: (args) => this.saveTitle.fn(args),
       failTurn: { failTurn: (args) => this.failTurn.fn(args) },

@@ -86,7 +86,12 @@ import type {
   FacetValuesResult,
   TraceListPage,
 } from "./features/list/trace-list-view.ts";
-import type { TraceIngestionCount, TracePresence } from "./features/ops/trace-ops.schemas.ts";
+import type {
+  StoredSpanContentCount,
+  StoredSpanContentQuery,
+  TraceIngestionCount,
+  TracePresence,
+} from "./features/ops/trace-ops.schemas.ts";
 import type { AiActionResult, AiQueryResult } from "./features/query/trace-ai-query.ts";
 import type {
   LangWatchQLTraceConditions,
@@ -113,6 +118,13 @@ import type {
   ModelUsageStatsRow,
   ModelSpanSampleRow,
 } from "./features/span/trace-span-read-model.ts";
+import type {
+  ThumbsDownTracesInput,
+  TraceCandidate,
+  TraceCandidatePageInput,
+  TraceCandidateRange,
+  TraceCandidateSampleInput,
+} from "./trace-candidates.contract.ts";
 import type { Trace, Span, ElasticSearchEvent } from "./trace-format.schemas.ts";
 import type {
   TraceFullReadInput,
@@ -123,7 +135,12 @@ import type { TraceDateField } from "./trace-legacy-read.types.ts";
 import type { CheckPreconditions } from "./trace-precondition.schemas.ts";
 import type {
   AgentCallGraph,
+  LateArrival,
+  LateArrivalsInput,
+  LateTraceCountInput,
   TraceCost,
+  TraceHeadline,
+  TraceHeadlinesInput,
   TraceLegacyListInput,
   TraceSummaryListOptions,
   TraceSummaryListQuery,
@@ -143,7 +160,12 @@ import type {
   TraceHeader,
   TraceResourceInfoDto,
 } from "./trace-view.contract.ts";
-import type { Protections, TraceWithholding } from "./trace-viewer-protections.contract.ts";
+import type {
+  Protections,
+  TraceOutgoingContent,
+  TraceOutgoingMarker,
+  TraceWithholding,
+} from "./trace-viewer-protections.contract.ts";
 import type { TracePageSizeBound } from "./trace.errors.ts";
 import type {
   SpanTreeDeltaInput,
@@ -160,7 +182,14 @@ import type {
   TracesSessionsPage,
 } from "./trace.responses.ts";
 import type { NormalizedSpan, OwnedSpan } from "./trace.spans.ts";
-import type { SpanTreeNode, SpanTreePage, TraceRemovalApi, TraceRemovalReadsApi } from "./trace.ts";
+import type {
+  FailedTraceErasureApi,
+  SpanTreeNode,
+  SpanTreePage,
+  TraceErasureRepeatApi,
+  TraceRemovalApi,
+  TraceRemovalReadsApi,
+} from "./trace.ts";
 import type { TraceSessionGroupsInput } from "./traces.trpc.ts";
 
 /** A reviewer correction target owned by Trace, shared structurally with Annotation. */
@@ -221,7 +250,13 @@ export type TraceDrawerReadInput = {
   viewerUserId: string;
 };
 
-export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemovalReadsApi {
+export interface TraceApi
+  extends
+    TraceOtlpIngestApi,
+    TraceRemovalApi,
+    TraceRemovalReadsApi,
+    TraceErasureRepeatApi,
+    FailedTraceErasureApi {
   extractInlineMediaFromEvent(input: {
     event: unknown;
     projectId: string;
@@ -477,6 +512,8 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
     protections: unknown;
     occurredAt?: { from: number; to: number };
     withEditOverlay?: boolean;
+    /** One named trace may be answered from a copy read within the last minute, if unchanged. */
+    allowsRecentCopy?: boolean;
   }): Promise<Trace[]>;
   readTracesWithSpansPreview(input: {
     projectId: string;
@@ -557,6 +594,16 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
    * reading its own run's trace (ADR-229). Content restricted to no one stays hidden.
    */
   resolveAdminProtections(input: { projectId: string }): Promise<Protections>;
+  /**
+   * Trace text for a message whose reader is unknown (an alert, a scheduled report): what the
+   * project's privacy rules hide from an anonymous viewer reads as `marker`, the rest unchanged.
+   * A limit on any content category hides input, output, custom metadata and event details whole.
+   */
+  hideRestrictedContent<Content extends TraceOutgoingContent>(input: {
+    projectId: string;
+    contents: readonly Content[];
+    marker: TraceOutgoingMarker;
+  }): Promise<Content[]>;
   /** Adds and removes platform labels on one trace for one source; idempotent. */
   setTraceLabels(input: SetTraceLabelsInput): Promise<void>;
   /** The platform labels one trace holds now, with who wrote each. */
@@ -565,12 +612,33 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
     projectId: string;
     traceIds: readonly string[];
   }): Promise<string[]>;
+  /** One page of the project's stored traces in the range, newest first. */
+  listTraceCandidates(input: TraceCandidatePageInput): Promise<TraceCandidate[]>;
+  /** The range's distinct stored traces. */
+  countTraceCandidates(input: TraceCandidateRange): Promise<number>;
+  /** A spread of the range's stored traces by the hash of their ids, for an estimate. */
+  findTraceCandidateSample(input: TraceCandidateSampleInput): Promise<TraceCandidate[]>;
+  /** The traces whose latest vote in the range is a thumbs down, the latest vote first. */
+  findThumbsDownTraceIds(input: ThumbsDownTracesInput): Promise<string[]>;
+  /**
+   * Traces that reached the project before `until` more than {@link LATE_TRACE_LIMIT_MS} after
+   * they started, counted from each moment of `since` (epoch ms), in the order asked.
+   */
+  countLateTraces(input: LateTraceCountInput): Promise<number[]>;
+  /**
+   * Traces stored after a window holding their start was read, once per such window. Only those
+   * that arrived within {@link LATE_TRACE_LIMIT_MS} of their start. A summary rebuilt after the
+   * read is none when its trace arrived over a day before it.
+   */
+  findLateArrivals(input: LateArrivalsInput): Promise<LateArrival[]>;
   /** Each named trace's latest summary cost inside `occurredAt` (epoch ms); unknown ids absent. */
   findTraceCosts(input: {
     projectId: string;
     traceIds: readonly string[];
     occurredAt: { from: number; to: number };
   }): Promise<TraceCost[]>;
+  /** Each named trace's latest name and duration, at most 50 ids; unknown or removed ids absent. */
+  findTraceHeadlines(input: TraceHeadlinesInput): Promise<TraceHeadline[]>;
   loadTraces(input: {
     userId: string;
     projectId: string;
@@ -872,9 +940,9 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
     spanAnalyticsFloor?: SpanAnalyticsFloor | null;
   }): { conditions: string[]; params: Record<string, unknown>; hasUnsupportedFilters: boolean };
   /**
-   * The Explorer's own filter: the query compiled, hidden origins left out
-   * unless the query (or `originNamed`) names one or the project is personal;
-   * `dateField` refuses a span/event clause on the `updated` axis.
+   * The Explorer's own filter: the query compiled, hidden origins left out unless the query (or
+   * `originNamed`) names one or the project is personal; `dateField` refuses a span/event clause
+   * on the `updated` axis; `traceIds`, the ids the read selects, bound the hidden-origin lookup.
    */
   compileExplorerTraceFilter(input: {
     query: string;
@@ -884,6 +952,7 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
     originNamed?: boolean;
     dateField?: TraceDateField;
     protections?: Protections;
+    traceIds?: readonly string[];
   }): Promise<{ sql: string; params: Record<string, unknown> }>;
   /**
    * The filter compiled against the LangWatchQL trace view, for a statement a
@@ -965,6 +1034,7 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
     authorization: Authorization;
     timeRange: { from: number; to: number; live?: boolean };
   }): Promise<DiscoverResult>;
+  /** With `protections`, a facet the viewer may not list answers no values. */
   readFacetValues(params: {
     authorization: Authorization;
     timeRange: { from: number; to: number };
@@ -972,11 +1042,13 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
     prefix?: string;
     limit: number;
     offset: number;
+    protections?: Protections;
   }): Promise<FacetValuesResult>;
   /** A sentence to a trace query, on the project's `traces.ai_search` model. */
   aiQuery(input: {
     projectId: string;
     authorization: Authorization;
+    protections: Protections;
     prompt: string;
     timeRange: { from: number; to: number };
   }): Promise<AiQueryResult>;
@@ -984,12 +1056,13 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
   aiAction(input: {
     projectId: string;
     authorization: Authorization;
+    protections: Protections;
     prompt: string;
     timeRange: { from: number; to: number };
   }): Promise<AiActionResult>;
   /** Enter on a sentence: a filter, a judgement, a phrase or the assistant. */
   routeSearch(
-    input: RouteSearchInput & { authorization: Authorization },
+    input: RouteSearchInput & { authorization: Authorization; protections: Protections },
   ): Promise<RouteSearchResult>;
   /** The proof narrowed to the member holding the trace; an unreadable member is not found. */
   authorizationForTrace(input: {
@@ -1200,6 +1273,11 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
     since: number;
     until: number;
   }): Promise<TraceIngestionCount[]>;
+  /**
+   * One project's stored Claude Code spans that hold a field of a dropped category under a name
+   * of Claude Code's own, for staff (ADR-202). Reads attribute names, never a value.
+   */
+  countStoredSpanContent(input: StoredSpanContentQuery): Promise<StoredSpanContentCount>;
   /** Whether a trace id is stored in the project, with counts and arrival times only (ADR-202). */
   findTracePresence(input: { projectId: string; traceId: string }): Promise<TracePresence[]>;
   /**

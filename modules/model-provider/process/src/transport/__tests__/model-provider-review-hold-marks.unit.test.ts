@@ -43,12 +43,13 @@ describe("model provider review hold marks", () => {
   });
 
   /** @scenario "Creating keys, saving a provider credential, webhooks and model calls carry their marks" */
-  it("marks the organization-level provider save sendsToUrl over REST", () => {
-    const put = modelProviderRest
-      .router()
-      .routes.find((route) => route.operation === "putApiModelProvidersOrganizationByProvider");
+  it.each([
+    "putApiModelProvidersOrganizationByProvider",
+    "postApiModelProvidersOrganizationByProvider",
+  ])("marks the organization-level %s sendsToUrl over REST", (operation) => {
+    const route = modelProviderRest.router().routes.find((each) => each.operation === operation);
 
-    expect(put?.sendsToUrl?.when({ provider: "openai", enabled: true })).toBe(true);
+    expect(route?.sendsToUrl?.when({ provider: "openai", enabled: true })).toBe(true);
   });
 
   /** @scenario "Creating keys, saving a provider credential, webhooks and model calls carry their marks" */

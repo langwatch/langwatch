@@ -85,6 +85,8 @@ const governanceAgentRowSchemaDefinition = z.object({
   posture: z.enum(AGENT_REGISTRY_POSTURES).nullable(),
   /** Where the agent runs at its source (`aws_bedrock`, `gcp_vertex`, ...), when it says. */
   platform: z.string().nullable(),
+  /** Set when the agent is in a personal project closed to the reader: its models are left out. */
+  detailsHidden: z.boolean().optional(),
 });
 export interface GovernanceAgentRowSchema extends Named<
   typeof governanceAgentRowSchemaDefinition

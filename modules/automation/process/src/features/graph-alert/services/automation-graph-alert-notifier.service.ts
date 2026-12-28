@@ -10,6 +10,7 @@ import type {
   AutomationClock,
   AutomationRepositories,
 } from "../../../repositories/automation.repositories.ts";
+import type { AutomationHolds } from "../../../services/automation-owner-hold.service.ts";
 import type { AutomationProviderRegistryService } from "../../../services/automation-provider-registry.service.ts";
 import type { AutomationEmailCapService } from "../../runaway/services/email-cap.service.ts";
 import { AutomationGraphDeliveryService } from "./automation-graph-delivery.service.ts";
@@ -29,10 +30,13 @@ export class AutomationGraphAlertNotifierService extends AutomationGraphNotifier
     clock: AutomationClock;
     delivery: AutomationNotificationDelivery;
     emailCaps: AutomationEmailCapService;
+    /** Whether the alert waits for its personal project's owner (ADR-272). */
+    holds: Pick<AutomationHolds, "isHeld">;
   }): AutomationGraphAlertNotifierService {
-    if (!input.publicBaseUrl) return new AutomationGraphAlertNotifierService(undefined);
+    if (!input.publicBaseUrl) return new AutomationGraphAlertNotifierService(input.holds);
 
     return new AutomationGraphAlertNotifierService(
+      input.holds,
       GraphAlertDispatchService.create({
         persistence: AutomationGraphDeliveryService.create(input.repositories),
         emailCaps: input.emailCaps,
@@ -45,13 +49,17 @@ export class AutomationGraphAlertNotifierService extends AutomationGraphNotifier
     );
   }
 
-  private constructor(private readonly dispatcher: GraphAlertDispatchService | undefined) {
+  private constructor(
+    private readonly holds: Pick<AutomationHolds, "isHeld">,
+    private readonly dispatcher?: GraphAlertDispatchService,
+  ) {
     super();
   }
 
-  dispatch(input: GraphAlertDispatchInput): Promise<GraphAlertDispatchResult> {
-    if (!this.dispatcher) {
-      return Promise.reject(new ApiAutomationUnavailableError("deliver graph alerts"));
+  async dispatch(input: GraphAlertDispatchInput): Promise<GraphAlertDispatchResult> {
+    if (!this.dispatcher) throw new ApiAutomationUnavailableError("deliver graph alerts");
+    if (await this.holds.isHeld(input.trigger)) {
+      return { channel: "none", didSend: false, missingVariables: [], renderErrors: [] };
     }
     return this.dispatcher.dispatch(input);
   }

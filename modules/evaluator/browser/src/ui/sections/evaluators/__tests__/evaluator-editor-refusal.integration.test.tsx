@@ -39,6 +39,8 @@ function server(calls: UiProcedureCall[]) {
     switch (call.path) {
       case "modelProvider.getResolvedDefault":
         return null;
+      case "modelProvider.listAllForProjectForFrontend":
+        return [];
       case "evaluators.create":
         throw new UiProcedureRefusal("email_confirmation_required", 403);
       default:

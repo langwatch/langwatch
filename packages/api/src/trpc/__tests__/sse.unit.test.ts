@@ -63,6 +63,39 @@ describe("a live subscription whose store has no connection to give", () => {
   });
 });
 
+describe("a live subscription given a value the store cannot hold", () => {
+  /** @scenario "A live subscription given a value the store cannot hold ends with a validation failure" */
+  it("ends with the handled validation_error frame, logged as a warning", async () => {
+    const records: LogRecord[] = [];
+
+    const lane = SseLane.create({
+      members: {
+        createCaller: async () => ({
+          traces: {
+            watch: async () => {
+              throw Object.assign(new Error("Database error. Code: `22021`. Message: x"), {
+                code: "P2039",
+              });
+            },
+          },
+        }),
+        procedureTypeAt: () => "subscription",
+      },
+      logger: recordingLogger(records),
+    });
+
+    const response = await lane.answer(
+      new Request("http://api.test/api/sse/traces/watch", {
+        headers: { "sec-fetch-site": "same-origin" },
+      }),
+      new Headers(),
+    );
+
+    expect(await response.text()).toContain('"message":"validation_error"');
+    expect(records.map(({ level }) => level)).toEqual(["warn"]);
+  });
+});
+
 describe("a live subscription the client closed", () => {
   /** @scenario "A live subscription the client closed is not logged as a failure" */
   it("logs nothing when the stream rejects with the client's abort", async () => {

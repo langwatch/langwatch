@@ -22,6 +22,14 @@ const refused = () =>
     code: "ECONNREFUSED",
   });
 
+const tooManyQueries = () =>
+  Object.assign(
+    new Error(
+      "Too many simultaneous queries. Maximum: 50. (TOO_MANY_SIMULTANEOUS_QUERIES) (version 25.10)",
+    ),
+    { code: "202", type: "TOO_MANY_SIMULTANEOUS_QUERIES" },
+  );
+
 /** A clock that moves only when the code under test sleeps. */
 const fakeClock = () => {
   let time = 0;
@@ -175,6 +183,57 @@ describe("waitForClickHouseReady", () => {
         expect(error).toBeInstanceOf(MigrationError);
         expect(attempts).toBe(1);
         expect(clock.sleeps).toHaveLength(0);
+      });
+    });
+  });
+
+  describe("given ClickHouse answers with too many simultaneous queries", () => {
+    describe("when it takes the query after a few attempts", () => {
+      /** @scenario "A busy ClickHouse is waited for with a growing backoff" */
+      it("retries with a doubling backoff capped at ten seconds", async () => {
+        const clock = fakeClock();
+        const logs: string[] = [];
+        let attempts = 0;
+
+        await waitForClickHouseReady({
+          displayUrl: redactUrl(SERVER_URL),
+          waitSeconds: 180,
+          ping: async () => {
+            attempts += 1;
+            if (attempts < 6) throw tooManyQueries();
+          },
+          now: clock.now,
+          sleep: clock.sleep,
+          log: (message) => logs.push(message),
+        });
+
+        expect(attempts).toBe(6);
+        expect(clock.sleeps).toEqual([2_000, 4_000, 8_000, 10_000, 10_000]);
+        expect(logs[0]).toContain("to take queries");
+      });
+    });
+
+    describe("when it stays busy past the configured wait", () => {
+      /** @scenario "A ClickHouse that stays busy fails after the wait with a clear next step" */
+      it("fails in the preflight phase naming the wait setting and the next step", async () => {
+        const clock = fakeClock();
+
+        const error = await waitForClickHouseReady({
+          displayUrl: redactUrl(SERVER_URL),
+          waitSeconds: 30,
+          ping: async () => {
+            throw tooManyQueries();
+          },
+          now: clock.now,
+          sleep: clock.sleep,
+          log: () => undefined,
+        }).catch((caught: unknown) => caught);
+
+        expect(error).toBeInstanceOf(MigrationError);
+        expect((error as MigrationError).phase).toBe("preflight");
+        expect((error as MigrationError).message).toContain("stayed too busy");
+        expect((error as MigrationError).message).toContain("CLICKHOUSE_MIGRATE_WAIT_SECONDS");
+        expect(clock.sleeps.reduce((sum, ms) => sum + ms, 0)).toBe(30_000);
       });
     });
   });

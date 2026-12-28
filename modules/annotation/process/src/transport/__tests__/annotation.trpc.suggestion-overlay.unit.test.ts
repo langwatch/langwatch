@@ -234,3 +234,25 @@ describe("given a caller who may only create annotations", () => {
     expect(writeTraceSuggestion).not.toHaveBeenCalled();
   });
 });
+
+describe("given an annotation on an evaluation result", () => {
+  /** @scenario "A correction is saved, kept and cleared through the app's own calls" */
+  it("saves its correction, keeps it when unnamed, changes it and clears it", async () => {
+    const { caller } = harness();
+    const review = { projectId: "project-1", traceId: "trace-1", comment: "", scoreOptions: {} };
+
+    const { id, correction } = await caller.create({
+      ...review,
+      anchorKind: "evaluation",
+      anchorId: "evaluation-1",
+      correction: { passed: false },
+    });
+    expect(correction).toEqual({ passed: false });
+
+    const edit = { ...review, id };
+    expect((await caller.updateByTraceId(edit)).correction).toEqual({ passed: false });
+    const changed = await caller.updateByTraceId({ ...edit, correction: { passed: true } });
+    expect(changed.correction).toEqual({ passed: true });
+    expect((await caller.updateByTraceId({ ...edit, correction: null })).correction).toBeNull();
+  });
+});

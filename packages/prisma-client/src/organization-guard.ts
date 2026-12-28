@@ -186,8 +186,12 @@ const ORG_SCOPED_MODELS: Record<string, OrgScopedModelConfig> = {
   SeatRequest: {
     extraBound: ({ clause, action }) => READ_ACTIONS.has(action) && hasUserBound(clause),
   },
+  OverseerAccessRequest: {},
   OrganizationAccessNotice: {},
   OrganizationSeatLease: {},
+  // A move between ClickHouse servers and what each process follows of it, by organizationId.
+  ClickHouseServerMove: {},
+  ClickHouseServerMoveReport: {},
   // A member's own sidebar order, read and written by its (userId, organizationId, product) key.
   DashboardSidebarOrder: {},
   // A member's own sidebar placements, read and written by their (userId, organizationId) key.

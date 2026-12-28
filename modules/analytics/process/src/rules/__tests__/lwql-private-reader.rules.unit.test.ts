@@ -1,4 +1,8 @@
-import { privateRouteNameOf } from "@langwatch/process-stores";
+import {
+  privateRouteNameOf,
+  READER_ROUTE_ENV_PREFIX,
+  WRITER_ROUTE_ENV_PREFIX,
+} from "@langwatch/process-stores";
 import { describe, expect, it, vi } from "vitest";
 
 import { withChainedSecrets } from "../lwql-default-credentials.rules.ts";
@@ -265,6 +269,24 @@ describe("withChainedSecrets, given the reader password family", () => {
 
     expect(resolved["LWQL_PRIVATE_READER_PASSWORD__acme__org-acme"]).toBe(chained);
     expect(readerPasswordsOf(resolved).refused.has("org-blank")).toBe(true);
+  });
+
+  /** @scenario "The upgrade reads the app reader and writer URLs through the secrets chain" */
+  it("lays the app reader and writer URLs and their routes the chain answers over the environment", async () => {
+    const reader = "http://fake-reader:fake-pass@clickhouse:8123/langwatch";
+    const route = "http://fake-writer:fake-pass@clickhouse:8123/langwatch";
+    const resolved = await withChainedSecrets({
+      environment: {},
+      lookup: async (id) => (id === "CLICKHOUSE_READER_URL" ? reader : undefined),
+      lookupFamily: async (prefix) =>
+        [READER_ROUTE_ENV_PREFIX, WRITER_ROUTE_ENV_PREFIX].includes(prefix)
+          ? new Map([[`${prefix}acme__org-acme`, route]])
+          : new Map(),
+    });
+
+    expect(resolved.CLICKHOUSE_READER_URL).toBe(reader);
+    expect(resolved[`${READER_ROUTE_ENV_PREFIX}acme__org-acme`]).toBe(route);
+    expect(resolved[`${WRITER_ROUTE_ENV_PREFIX}acme__org-acme`]).toBe(route);
   });
 
   /** @scenario "The upgrade and render tasks read private reader passwords through the secrets chain" */

@@ -3,7 +3,11 @@
  * decision 13), looking up the team through gateway's own project dependency. The meter reads
  * the row unchanged. Spec: modules/instant-eval/specs/instant-eval-judge-model.feature
  */
-import type { GatewayPricedSpend, GatewayPricedSpendResult } from "@langwatch/gateway-contract";
+import type {
+  GatewayPricedSpend,
+  GatewayPricedSpendResult,
+  VirtualKeyPurpose,
+} from "@langwatch/gateway-contract";
 import type { InstantEvalJudgeSpendPricedEventData } from "@langwatch/instant-eval-judge-contract";
 import { createLogger, type Logger } from "@langwatch/observability";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -16,8 +20,13 @@ type GatewayInstantEvalJudgeSpendDeps = Readonly<{
   projects: Pick<ProjectApi, "findWithTeam">;
   /** The spend spine's priced append, keyed by request id, so a repeat is one row. */
   recordPricedSpend: (input: GatewayPricedSpend) => Promise<GatewayPricedSpendResult>;
-  /** A virtual key's owner, or null for a shared key or one gone since the call. */
-  principalOfKey: (key: { virtualKeyId: string; organizationId: string }) => Promise<string | null>;
+  /** The internal read: a licence's product-managed CONNECT key must be found, not hidden. */
+  keys: Readonly<{
+    findByIdsInternal(input: {
+      organizationId: string;
+      ids: readonly string[];
+    }): Promise<readonly { principalUserId: string | null; purpose: VirtualKeyPurpose }[]>;
+  }>;
   logger?: Pick<Logger, "error">;
 }>;
 
@@ -47,14 +56,19 @@ export class GatewayInstantEvalJudgeSpendService {
       );
       return;
     }
-    const principalUserId = fact.virtualKeyId
-      ? await this.deps.principalOfKey({
-          virtualKeyId: fact.virtualKeyId,
+    const [key] = fact.virtualKeyId
+      ? await this.deps.keys.findByIdsInternal({
           organizationId: fact.organizationId,
+          ids: [fact.virtualKeyId],
         })
-      : null;
+      : [];
     const { status } = await this.deps.recordPricedSpend(
-      gatewayPricedSpendOfJudge({ fact, teamId: project.team.id, principalUserId }),
+      gatewayPricedSpendOfJudge({
+        fact,
+        teamId: project.team.id,
+        principalUserId: key?.principalUserId ?? null,
+        keyPurpose: key?.purpose ?? null,
+      }),
     );
     // Throw so the fact is delivered again: a dropped row is usage given away.
     if (status === "unavailable") throw new Error("the gateway spend pipeline is not registered");

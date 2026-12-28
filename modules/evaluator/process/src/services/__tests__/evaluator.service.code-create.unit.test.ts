@@ -32,6 +32,10 @@ function unusedRepository(): EvaluatorRepository {
     findByIdOrSlug: notUsedHere,
     findAll: notUsedHere,
     countActiveByProjects: notUsedHere,
+    countByModel: notUsedHere,
+    findModelUses: notUsedHere,
+    findPromptConditions: notUsedHere,
+    findPinnedWorkflowVersionIds: notUsedHere,
     findCopies: notUsedHere,
     create: notUsedHere,
     update: notUsedHere,
@@ -48,6 +52,7 @@ function unusedRepository(): EvaluatorRepository {
     findWithWorkflowPins: notUsedHere,
     findVersionsRunning: notUsedHere,
     clearWorkflowPins: notUsedHere,
+    appendEngineMove: notUsedHere,
   };
 }
 
@@ -125,6 +130,7 @@ function buildService() {
       users: createApiFixture<UserApi>({ getProfiles: async () => [] }),
     }),
     codeExecution,
+    guardrails: { assertKeepsRunning: async () => undefined },
     generateId: () => "generated-id",
   });
 }

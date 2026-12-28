@@ -1,3 +1,5 @@
+import type { AuthzApi } from "@langwatch/authz-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal, type Instant } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
@@ -58,6 +60,9 @@ function service(repository: MaintenanceRepository) {
   );
 
   return GithubBranchMaintenanceService.create({
+    standing: createApiFixture<AuthzApi>({
+      getStanding: async () => ({ person: true, organization: true }),
+    }),
     repository,
     mapping: GithubBranchMappingService.create({
       repository,

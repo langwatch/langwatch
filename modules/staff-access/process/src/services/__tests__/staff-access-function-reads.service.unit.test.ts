@@ -7,20 +7,24 @@ import { describe, expect, it } from "vitest";
 
 /** @see modules/staff-access/specs/staff-access-functions.feature */
 import { MemoryStaffAccessChannels } from "../../channels/memory/memory.staff-access.channels.ts";
+import { StaffAccessLogFunctionReadsService } from "../../features/logs/services/staff-access-log-function-reads.service.ts";
 import { StaffAccessTraceFunctionReadsService } from "../../features/traces/services/staff-access-trace-function-reads.service.ts";
 import { StaffAccessActivityFunctionReadsService } from "../staff-access-activity-function-reads.service.ts";
 import { StaffAccessBillingFunctionReadsService } from "../staff-access-billing-function-reads.service.ts";
 import { StaffAccessDigestFunctionService } from "../staff-access-digest-function.service.ts";
+import { StaffAccessErasureFunctionService } from "../staff-access-erasure-function.service.ts";
 import { StaffAccessExperimentFunctionReadsService } from "../staff-access-experiment-function-reads.service.ts";
 import { StaffAccessExperimentReplayFunctionService } from "../staff-access-experiment-replay-function.service.ts";
 import { StaffAccessFunctionReadsService } from "../staff-access-function-reads.service.ts";
 import { StaffAccessLangyFunctionReadsService } from "../staff-access-langy-function-reads.service.ts";
 import { StaffAccessObservabilityFunctionReadsService } from "../staff-access-observability-function-reads.service.ts";
 import { StaffAccessOnlineEvaluationConfigReadsService } from "../staff-access-online-evaluation-config-reads.service.ts";
+import { StaffAccessOnlineEvaluationMoveReadsService } from "../staff-access-online-evaluation-move-reads.service.ts";
 import { StaffAccessPeopleFunctionReadsService } from "../staff-access-people-function-reads.service.ts";
 import { StaffAccessPlatformFunctionReadsService } from "../staff-access-platform-function-reads.service.ts";
 import { StaffAccessPrivacyFunctionService } from "../staff-access-privacy-function.service.ts";
 import { StaffAccessProviderFunctionReadsService } from "../staff-access-provider-function-reads.service.ts";
+import { StaffAccessStoredErrorFunctionService } from "../staff-access-stored-error-function.service.ts";
 import { StaffAccessTelemetryFunctionReadsService } from "../staff-access-telemetry-function-reads.service.ts";
 import { StaffAccessTopicFunctionReadsService } from "../staff-access-topic-function-reads.service.ts";
 import { inFlightCounter } from "./support/in-flight.ts";
@@ -112,9 +116,14 @@ function evaluatorErrorsOver({
       entitlements: createApiFixture({}),
       auth: createApiFixture({}),
       dataPrivacy: createApiFixture({}),
+      logs: createApiFixture({}),
+      metrics: createApiFixture({}),
       gateway: createApiFixture({}),
       billing: createApiFixture({}),
       automations: createApiFixture({}),
+      evaluators: createApiFixture({}),
+      modelShutdowns: createApiFixture({}),
+      modelShutdownProjects: createApiFixture({}),
       lease: createApiFixture({}),
     }),
     billing: StaffAccessBillingFunctionReadsService.create({ billing: createApiFixture({}) }),
@@ -125,6 +134,16 @@ function evaluatorErrorsOver({
     experimentReplay: StaffAccessExperimentReplayFunctionService.create({
       projects: createApiFixture({}),
       ops: createApiFixture({}),
+    }),
+    erasures: StaffAccessErasureFunctionService.create({
+      organizations: createApiFixture({}),
+      projects: createApiFixture({}),
+      traces: createApiFixture({}),
+    }),
+    storedErrors: StaffAccessStoredErrorFunctionService.create({
+      evaluations: createApiFixture({}),
+      experiments: createApiFixture({}),
+      scenarios: createApiFixture({}),
     }),
     observability: StaffAccessObservabilityFunctionReadsService.create({
       channels: MemoryStaffAccessChannels.create(),
@@ -139,6 +158,9 @@ function evaluatorErrorsOver({
       projects: createApiFixture({}),
       topics: createApiFixture({}),
     }),
+    onlineEvaluationMove: StaffAccessOnlineEvaluationMoveReadsService.create({
+      monitors: createApiFixture({}),
+    }),
     onlineEvaluations: StaffAccessOnlineEvaluationConfigReadsService.create({
       projects: createApiFixture({}),
       monitors: createApiFixture({}),
@@ -152,6 +174,12 @@ function evaluatorErrorsOver({
     }),
     platformTraces: StaffAccessTraceFunctionReadsService.create({
       tempo: { configured: false },
+      slots: { run: ({ read }) => read() },
+      projects: createApiFixture({}),
+      organizations: createApiFixture({}),
+    }),
+    logs: StaffAccessLogFunctionReadsService.create({
+      logs: { configured: false },
       slots: { run: ({ read }) => read() },
       projects: createApiFixture({}),
       organizations: createApiFixture({}),

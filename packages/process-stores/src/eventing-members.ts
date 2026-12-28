@@ -45,6 +45,7 @@ import {
   type GroupQueueContextMetadata,
 } from "@langwatch/group-queue";
 import { BlobSweeper } from "@langwatch/group-queue/operational";
+import type { Logger } from "@langwatch/observability";
 import {
   createContextFromJobData,
   getJobContextMetadata,
@@ -53,8 +54,13 @@ import {
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
 import type { RedisConnection } from "@langwatch/redis-client";
 
-import type { EventingConfig, EventingGroupQueueConfig, EventingStoreConfig } from "./config.ts";
-import type { BuiltMember } from "./datastore-members.ts";
+import type {
+  DatabaseConfig,
+  EventingConfig,
+  EventingGroupQueueConfig,
+  EventingStoreConfig,
+} from "./config.ts";
+import { buildPrisma, type BuiltMember } from "./datastore-members.ts";
 
 /** The event log a draining role reads. */
 export interface EventingEventLogMembers {
@@ -87,6 +93,8 @@ export function buildEventing(options: {
   readonly privateTenants?: () => AsyncIterable<string>;
   /** Whether the event log's aggregate index may bound reads; none keeps them unbounded. */
   readonly eventLogIndexReadiness?: EventLogIndexReadiness;
+  /** Where the outbox gate's probe opens its own connection; absent probes on the shared pool. */
+  readonly probeDatabase?: { readonly config: DatabaseConfig; readonly logger: Logger };
 }): BuiltMember<EventSourcing> {
   const { config } = options;
   const eventLogIndex = eventLogIndexOf(options);
@@ -114,6 +122,8 @@ export function buildEventing(options: {
           consumersEnabled: config.consumersEnabled,
         });
 
+  const ownProbe = outboxGateProbe({ config, probeDatabase: options.probeDatabase });
+
   const eventing = new EventSourcing({
     enabled: true,
     eventStore,
@@ -121,6 +131,7 @@ export function buildEventing(options: {
     consumersEnabled: config.consumersEnabled,
     executionTarget: config.executionTarget,
     processManagerMode: config.processManagerMode ?? "run",
+    ...pressureOptions({ config, ownProbe }),
     warnWhenProjectionsRunInline: false,
     ...(options.participation === undefined ? {} : { participation: options.participation }),
     ...(queueFactory === undefined ? {} : { queueFactory }),
@@ -160,7 +171,141 @@ export function buildEventing(options: {
               definitions: eventing.definitions,
             }),
         });
-  return { value, close: () => eventing.close() };
+  return {
+    value,
+    close: async () => {
+      try {
+        await eventing.close();
+      } finally {
+        await ownProbe?.close();
+      }
+    },
+  };
+}
+
+/** The gate's settings as the runtime takes them, with the probe's own connection if any. */
+function pressureOptions({
+  config,
+  ownProbe,
+}: {
+  config: EventingConfig;
+  ownProbe: { probe: () => Promise<void> } | undefined;
+}): Pick<EventSourcingOptions, "outboxDatabasePressure"> {
+  if (config.outboxDatabasePressure === undefined) return {};
+  if (ownProbe === undefined) return { outboxDatabasePressure: config.outboxDatabasePressure };
+  return {
+    outboxDatabasePressure: { ...config.outboxDatabasePressure, probe: ownProbe.probe },
+  };
+}
+
+/** The gate's own-connection probe, for a role whose gate runs and whose database is stated. */
+export function outboxGateProbe({
+  config,
+  probeDatabase,
+}: {
+  config: EventingConfig;
+  probeDatabase: { readonly config: DatabaseConfig; readonly logger: Logger } | undefined;
+}): { probe: () => Promise<void>; close: () => Promise<void> } | undefined {
+  if (probeDatabase === undefined || !gateRuns(config)) return undefined;
+  if (!urlParses(probeDatabase)) return undefined;
+  return outboxProbeOver(probeDatabase);
+}
+
+/** A socket-path URL the driver accepts is not one `URL` reads: the probe stays on the pool. */
+function urlParses({ config, logger }: { config: DatabaseConfig; logger: Logger }): boolean {
+  if (URL.canParse(config.url.trim())) return true;
+  logger.warn("The outbox gate cannot open its own connection; it probes on the shared pool");
+  return false;
+}
+
+/** Only a role that runs process managers, with the gate on, ever reads the probe. */
+function gateRuns(config: EventingConfig): boolean {
+  const mode = config.outboxDatabasePressure?.mode;
+  return (
+    config.consumersEnabled &&
+    config.processManagerMode !== "producer-only" &&
+    mode !== undefined &&
+    mode !== "off"
+  );
+}
+
+/**
+ * The gate's probe on a connection nothing else uses, opened at the first reading. A probe on
+ * the shared pool rides a session that just ran, and reads a busy database as calm (ADR-279).
+ */
+function outboxProbeOver({ config, logger }: { config: DatabaseConfig; logger: Logger }): {
+  probe: () => Promise<void>;
+  close: () => Promise<void>;
+} {
+  type Opened = {
+    member: ReturnType<typeof buildPrisma>;
+    store: PrismaProcessStore;
+    /** When a probe last answered on it, by the monotonic clock. */
+    answeredAt: number;
+  };
+  let opened: Opened | undefined;
+  /** The last connection given up, until it has closed: two at the most are ever held. */
+  let closing: Promise<void> | undefined;
+  const open = (): Opened => {
+    const url = new URL(config.url.trim());
+    url.searchParams.set("connection_limit", "1");
+    const member = buildPrisma({ config: { ...config, url: url.toString() }, logger });
+    const store = PrismaProcessStore.create({ database: member.value });
+    return { member, store, answeredAt: Number.NEGATIVE_INFINITY };
+  };
+  const drop = (stale: Opened): void => {
+    opened = undefined;
+    closing = Promise.resolve(stale.member.close?.())
+      .catch(() => undefined)
+      .finally(() => (closing = undefined));
+  };
+  return {
+    probe: async () => {
+      // Rejects, which reads as busy, rather than open one more connection beside a stuck one.
+      if (closing !== undefined) throw new Error("the last probe's connection is still closing");
+      opened ??= open();
+      const using = opened;
+      try {
+        await within({ ms: probeLimitMs(using), work: using.store.probe() });
+        using.answeredAt = performance.now();
+      } catch (error) {
+        // A probe that did not answer still holds its session: a later one takes a new one.
+        if (opened === using) drop(using);
+        throw error;
+      }
+    },
+    close: async () => {
+      if (opened) drop(opened);
+      // Bounded, so a session stuck behind an unanswered probe never holds up a shutdown.
+      await within({ ms: PROBE_CLOSE_MS, work: closing }).catch(() => undefined);
+    },
+  };
+}
+
+const PROBE_ANSWER_MS = 1_500;
+/** For a probe that may have to open the session first, which a far database makes slow. */
+const PROBE_CONNECT_MS = 10_000;
+/** The pool closes a session idle for ten seconds, so a probe this late may open one again. */
+const PROBE_SESSION_FRESH_MS = 5_000;
+const PROBE_CLOSE_MS = 2_000;
+
+/** Dropping a session that is still opening would start the next one from nothing, for good. */
+function probeLimitMs({ answeredAt }: { answeredAt: number }): number {
+  const isFresh = performance.now() - answeredAt <= PROBE_SESSION_FRESH_MS;
+  return isFresh ? PROBE_ANSWER_MS : PROBE_CONNECT_MS;
+}
+
+/** The work, or a rejection once the time is up; the work itself is not cancelled. */
+async function within<T>({ ms, work }: { ms: number; work: Promise<T> | undefined }): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error(`no answer within ${ms} ms`)), ms);
+  });
+  try {
+    return await Promise.race([Promise.resolve(work) as Promise<T>, late]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /**

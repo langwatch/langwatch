@@ -243,6 +243,24 @@ describe("a completion in the caller's JSON schema", () => {
     expect(searchCalls[0]?.text ?? "").toBe(isInstantRouted ? completion().transcript : "");
   });
 
+  /** @scenario "A fitted Instant call honours the project's routed Instant flag" */
+  it("asks about every call when the every-call flag is on, whatever the routed flag says", async () => {
+    const { service, judge, searchCalls } = harness({ isSearchRoutable: true });
+    const judged = vi.spyOn(judge, "judge");
+
+    await service.complete(
+      completion({
+        job: "instant",
+        spendModel: "langwatch/instant-preview",
+        isInstantRouted: false,
+        isEveryCallRouted: true,
+      }),
+    );
+
+    expect(searchCalls[0]).toMatchObject({ coverage: "every_call" });
+    expect(judged.mock.calls[0]?.[0].route).toEqual({ job: "search" });
+  });
+
   /** @scenario "A schema that does not fit is written by one LLM call with the schema as its forced tool" */
   it.each([
     ["a one-type-list root", { ...REASONING, type: ["object"] }],
@@ -277,6 +295,22 @@ describe("a completion in the caller's JSON schema", () => {
       );
     },
   );
+
+  /** @scenario "A licence call is recorded as hosted Instant Evals spend on the contract" */
+  it.each([
+    ["a decision", POLITE_WITH_PROBABILITY, "decision"],
+    ["an LLM", REASONING, "llm"],
+  ] as const)("names the calling key on the priced fact for %s", async (_n, schema, route) => {
+    const { service, recorded } = harness();
+
+    const answer = await service.complete(
+      completion({ schema: { name: "verdict", schema }, virtualKeyId: "vk-connect-licence-1" }),
+    );
+
+    expect(answer).toMatchObject({ outcome: "completed", route });
+    expect(recorded).toHaveLength(1);
+    expect(recorded[0]).toMatchObject({ virtualKeyId: "vk-connect-licence-1" });
+  });
 
   /** @scenario "A writer that answers no tool falls back to the next, and both are charged in one row" */
   it("records one row with both writers' tokens and price when the fallback writer answers", async () => {
@@ -360,7 +394,7 @@ describe("a completion in the caller's JSON schema", () => {
   });
 
   /** @scenario "One LLM-written completion is one spend row under the public model, billed as a model call" */
-  it("records one priced fact under the public id, the same spend id for the same key", async () => {
+  it("records one priced fact per paid send under the public id, one retry key or not", async () => {
     const { service, recorded } = harness();
     const call = completion({
       job: "judge",
@@ -374,7 +408,7 @@ describe("a completion in the caller's JSON schema", () => {
 
     expect(recorded).toHaveLength(2);
     expect(recorded[0]).toMatchObject({ model: "langwatch/judge-preview", billedAs: "model_call" });
-    expect(recorded[0]?.requestId).toBe(recorded[1]?.requestId);
+    expect(recorded[0]?.requestId).not.toBe(recorded[1]?.requestId);
   });
 
   /** @scenario "A capped organization's LLM completion holds its worst case before it sends" */

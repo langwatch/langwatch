@@ -12,6 +12,7 @@ import {
   inertPeerReactions,
 } from "../../__tests__/fixtures/pipeline-test-harness.ts";
 import { sealWith } from "../../__tests__/fixtures/trigger-secrets.fixture.ts";
+import { NOTHING_HELD } from "../../__tests__/testing.ts";
 import { AutomationSlackConnectionService } from "../../features/slack/services/automation-slack-connection.service.ts";
 import { MemoryAutomationStore } from "../../repositories/memory/memory.automation.store.ts";
 import { MemoryTriggerRepository } from "../../repositories/memory/memory.trigger.repository.ts";
@@ -45,6 +46,8 @@ function harness({
   };
   const released: string[] = [];
   const claimed: string[] = [];
+  // Releasing a claim that is not held changes nothing, as in the connection store.
+  const free = new Set<string>();
   const softDeletes: string[] = [];
   const automation = AutomationService.create({
     triggers: writes,
@@ -59,11 +62,13 @@ function harness({
     graph: createApiFixture({}),
     templates: createApiFixture({}),
     persistCaps: createApiFixture({}),
+    holds: NOTHING_HELD,
     slackConnections: AutomationSlackConnectionService.create({
       slack: {
         getUsableSlackConnection: () => Promise.reject(new Error("unused")),
         findOrCreateSlackConnectionForSecret: () => Promise.reject(new Error("unused")),
         claimConnection: async ({ connectionId, claimant }) => {
+          free.delete(`${connectionId}:${claimant.id}`);
           claimed.push(`${connectionId}:${claimant.id}`);
         },
         releaseConnection: async ({ connectionId, claimantId }) => {
@@ -71,7 +76,9 @@ function harness({
             releasesToFail -= 1;
             throw new Error("slack connection store unavailable");
           }
-          released.push(`${connectionId}:${claimantId}`);
+          const claim = `${connectionId}:${claimantId}`;
+          if (!free.has(claim)) released.push(claim);
+          free.add(claim);
         },
       },
       projects: { getOrganizationId: async () => "organization-1" },

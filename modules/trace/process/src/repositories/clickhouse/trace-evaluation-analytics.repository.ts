@@ -258,7 +258,7 @@ export class TraceEvaluationAnalyticsClickHouseRepository extends TraceEvaluatio
         {
           tenantId,
           count: writes.length,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Failed to insert trace_evaluation_analytics rows into ClickHouse",
       );
