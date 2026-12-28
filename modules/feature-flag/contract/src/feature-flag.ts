@@ -128,6 +128,15 @@ export const FEATURE_FLAGS = [
       "Disables the oversized evaluator-inputs offload to durable object storage (ADR-040). While on, inputs flow inline and only the unconditional 8 MiB repository cap bounds the ClickHouse row. Emergency operator override for object-storage trouble.",
     family: "Event sourcing",
   },
+  {
+    key: "ops_stored_retention_rewrites_held",
+    scope: "SYSTEM",
+    defaultValue: true,
+    selfHostedDefaultValue: false,
+    description:
+      "Holds every rewrite of stored rows to a new retention period (spec: modules/data-retention/specs/retention-rewrite-hold.feature). On, a longer period saved, a plan activation and an Apply on the data retention page are recorded and wait on the worker's queue; new data still follows the setting at once. Off, the waiting rewrites run within ten minutes, each on the period in force then, and new ones run at once. A switch that cannot be read counts as on. On by default on LangWatch Cloud until stored data is repaired; off for self-hosted installs.",
+    family: "Data retention",
+  },
   // Per-span token estimation kill switches resolve locally on the hot path.
   {
     key: "token-estimation-killswitch",
