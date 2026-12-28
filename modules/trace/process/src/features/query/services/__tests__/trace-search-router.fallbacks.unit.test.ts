@@ -2,6 +2,7 @@
  * The router when the browser brought no classification: the model decides.
  * Spec: specs/traces-v2/search.feature
  */
+import { AiQueryProviderError } from "@langwatch/trace-contract";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -145,6 +146,37 @@ describe("given no classification", () => {
         fellBackFrom: "routing",
         modelTrouble: "model_failed",
       });
+    });
+  });
+
+  describe("when the provider refuses the key", () => {
+    /** @scenario "The router tells a refused key from other provider failures" */
+    it.each([401, 403])("names a refused key on a %i", async (httpStatus) => {
+      const d = deps({
+        routeWithModel: vi.fn(async () => {
+          throw new AiQueryProviderError({ httpStatus, keyRefused: true });
+        }),
+      });
+
+      const result = await router(d).route(input());
+
+      expect(result).toMatchObject({
+        kind: "free_text",
+        modelTrouble: "key_refused",
+        modelErrorCode: "ai_query_provider_error",
+      });
+    });
+
+    it("leaves a rate limit as a plain model failure", async () => {
+      const d = deps({
+        routeWithModel: vi.fn(async () => {
+          throw new AiQueryProviderError({ httpStatus: 429 });
+        }),
+      });
+
+      const result = await router(d).route(input());
+
+      expect(result).toMatchObject({ modelTrouble: "model_failed" });
     });
   });
 

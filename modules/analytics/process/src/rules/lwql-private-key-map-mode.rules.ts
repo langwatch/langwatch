@@ -1,7 +1,7 @@
 /**
- * How an organisation's private ClickHouse gets its LangWatchQL key map: read from the
- * PostgreSQL-engine table ("postgres") or from rows LangWatch pushes to it ("pushed"). The
- * variable's value is never echoed: callers log variable names only (ADR-200).
+ * How an organisation's private ClickHouse gets its LangWatchQL key map: from PostgreSQL
+ * ("postgres"), from a managed server's copy of those rows ("local"), or from rows LangWatch
+ * pushes ("pushed"). Callers log variable names, never the value (ADR-200).
  * @see specs/lwql/isolation.feature
  */
 import { organizationVariablesOf } from "./lwql-organization-variables.rules.ts";
@@ -9,7 +9,7 @@ import type { LwqlFamilyNameSplit } from "./lwql-private-reader.rules.ts";
 
 export const LWQL_PRIVATE_KEY_MAP_ENV_PREFIX = "LWQL_PRIVATE_KEY_MAP__";
 
-export type LwqlKeyMapMode = "pushed" | "postgres";
+export type LwqlKeyMapMode = "pushed" | "postgres" | "local";
 
 /** An organisation's mode, or the variables that made it unreadable: it is refused everywhere. */
 export type LwqlKeyMapModeResult =
@@ -43,7 +43,7 @@ function readMode({
   organizationId: string;
   value: string;
 }): { kind: "mode"; mode: LwqlKeyMapMode } | { kind: "unreadable" } {
-  if (value === "postgres") return { kind: "mode", mode: value };
+  if (value === "postgres" || value === "local") return { kind: "mode", mode: value };
   const isPlacement = isPlacementId({ organizationId });
   if (value === "pushed" && !isPlacement) return { kind: "mode", mode: value };
   return { kind: "unreadable" };
