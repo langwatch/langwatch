@@ -5,11 +5,9 @@ Feature: A judge's prompt can hold a section only when its variable has a value
   optional, and a condition may sit inside another. No other tag is read: a filter, a loop, a
   comparison or an elsif stays the plain text it always was, with what it encloses.
 
-  Conditions are settled before the prompt is measured, filled or sent, by the LLM judge while the
-  project has release_online_evaluations_editor on and by a decision model. The RAGAS checks that ask
-  a model, and a judge whose prompt names expected_output, settle theirs with that flag on or off. A
-  judge that runs on the langevals service is sent
-  its prompt as it is saved, as its {{name}} are.
+  Conditions are settled before the prompt is measured, filled or sent, whatever model answers it.
+  The judges of the retired evaluators use them for a text that may be missing
+  (retired-evaluators.feature).
 
   # --- What a run is asked ---
 
@@ -18,9 +16,25 @@ Feature: A judge's prompt can hold a section only when its variable has a value
     Given a prompt with {% if expected_output %}, {% else %} and {% endif %}
     When a run has an expected_output
     Then the judge reads the first side
-    When a run has none, a blank one or an empty list
+    When a run has none, a blank one, an empty list or a null that a trace mapping wrote as text
     Then the judge reads the other side
     And 0 and false count as values
+
+  @unit
+  Scenario: A condition is settled on every value the judge is given
+    Given a prompt with {% if policy %} Follow {{policy}}. {% endif %}
+    When a call sends a policy, a variable no evaluator declares, to an LLM judge
+    Then the judge is asked to follow that policy
+    And a condition in one of the judge's messages is settled the same way
+    But a judge that is never given that variable is asked without the section
+
+  @unit
+  Scenario: A conversation without a turn is no value
+    Given a prompt with {% if conversation %} and {% else %}
+    When a call has no conversation, which it carries as an empty list
+    Then the judge reads the other side
+    When the conversation has a turn with text
+    Then the judge reads the first side
 
   @unit
   Scenario: A file counts as a value only for the field it is sent with

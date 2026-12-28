@@ -5,7 +5,7 @@ import { estimatedEngineOf } from "../../features/estimate/rules/online-evaluati
 import { usuallyFilledOf } from "../../features/estimate/rules/online-evaluation-estimate.rules.ts";
 import { llmJudgeRequestOf, llmJudgeSettingsOf } from "../evaluation-llm-judge.rules.ts";
 import { judgeVariablesCheckOf } from "../evaluation-missing-variables.rules.ts";
-import { settledJudgeRunOf } from "../evaluation-settled-judge.rules.ts";
+import { settledCallOf, settledJudgeRunOf } from "../evaluation-settled-judge.rules.ts";
 import { findMissingGuardrailVariables } from "../guardrail-call.rules.ts";
 import { hasPromptValue, settledJudgePromptOf } from "../judge-prompt-conditions.rules.ts";
 
@@ -39,6 +39,8 @@ describe("whether a run has a value of a name", () => {
     [{ x: undefined }, false],
     [{ x: null }, false],
     [{ x: "  \n" }, false],
+    [{ x: "null" }, false],
+    [{ x: "null and void" }, true],
     [{ x: [] }, false],
     [{ x: ["", null] }, false],
     [{ x: {} }, false],
@@ -51,6 +53,22 @@ describe("whether a run has a value of a name", () => {
     expect(hasPromptValue({ name: "contexts", data: { contexts: "[]" } })).toBe(false);
     expect(hasPromptValue({ name: "contexts", data: { contexts: '["one"]' } })).toBe(true);
     expect(hasPromptValue({ name: "toString", data: {} })).toBe(false);
+  });
+
+  /** @scenario "A conversation without a turn is no value" */
+  it.each([
+    ["[]", false],
+    ["  ", false],
+    ['[{"input":"","output":" "}]', false],
+    ["[{}]", false],
+    [[], false],
+    [[{ input: "" }], false],
+    ['[{"input":"hi"}]', true],
+    [[{ output: "hello" }], true],
+    ["user: hi", true],
+    ["[10:02] user: hi", true],
+  ])("reads the conversation %j as %s", (conversation, expected) => {
+    expect(hasPromptValue({ name: "conversation", data: { conversation } })).toBe(expected);
   });
 
   /** @scenario "A file counts as a value only for the field it is sent with" */
@@ -134,6 +152,34 @@ describe("an LLM judge's call", () => {
   });
 });
 
+describe("the content of a settled run", () => {
+  const prompt = "{% if expected_output %}Grade {{expected_output}}{% else %}{{output}}{% endif %}";
+  const data = { input: "why", output: "SECRET", expected_output: "41" };
+  const kept = { input: "why", expected_output: "41" };
+
+  /** @scenario "Content that only the side left out names is not sent" */
+  it("leaves out the field only the other side names", () => {
+    const settings = llmJudgeSettingsOf({ resultType: "pass_fail", settings: { prompt } });
+
+    expect(settledJudgeRunOf({ settings, data })).toMatchObject({
+      settings: { prompt: "Grade {{expected_output}}" },
+    });
+    expect(settledJudgeRunOf({ settings, data }).data).toEqual(kept);
+    expect(settledCallOf({ settings: { prompt }, data })).toEqual({
+      settings: { prompt: "Grade {{expected_output}}" },
+      data: kept,
+    });
+  });
+
+  /** @scenario "Content that only the side left out names is not sent" */
+  it("keeps a call whose prompt holds no condition as it is", () => {
+    const call = { settings: { prompt: "Is {{output}} polite?" }, data };
+
+    expect(settledCallOf(call)).toEqual(call);
+    expect(settledCallOf({ settings: {}, data })).toEqual({ settings: {}, data });
+  });
+});
+
 describe("the variables a prompt with a condition needs", () => {
   const engine = { kind: "llm_judge", resultType: "pass_fail" } as const;
   const checkOf = (prompt: string, selectedVariables: string[]) =>
@@ -169,6 +215,7 @@ describe("the variables a prompt with a condition needs", () => {
     const prompt = "{% if conversation %}{{conversation}}{% else %}{{summary}}{% endif %}{{input}}";
     expect(missingOf(prompt, { input: "hi", conversation: "" })).toEqual([]);
     expect(missingOf(prompt, { input: "hi" })).toEqual(["summary"]);
+    expect(missingOf(prompt, { input: "hi", conversation: "[]" })).toEqual(["summary"]);
   });
 });
 

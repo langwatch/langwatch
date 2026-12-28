@@ -2,10 +2,12 @@ import {
   type AVAILABLE_EVALUATORS,
   type EvaluatorApi,
   type EvaluatorTypes,
+  isLlmJudgeEvaluator,
   type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
 import type { OnlineEvaluationSpendReference } from "@langwatch/gateway-contract";
 
+import { settledCallOf } from "../../../rules/evaluation-settled-judge.rules.ts";
 import type { EvaluatorModelEnvService } from "../../evaluators/services/evaluator-model-env.service.ts";
 import type { LangevalsEvaluatorService } from "../../evaluators/services/langevals-evaluator.service.ts";
 
@@ -54,10 +56,10 @@ export class EvaluationLangevalsRunService {
     });
     // langevals knows no judge messages: it reads the saved prompt, the messages joined.
     const { messages: _judgeMessages, ...langevalsSettings } = settings ?? {};
+    const sent = { settings: langevalsSettings, data };
     const result = await this.deps.langevalsClient.evaluate({
       evaluatorType,
-      data,
-      settings: langevalsSettings,
+      ...(isLlmJudgeEvaluator(evaluatorType) ? settledCallOf(sent) : sent),
       env,
       headers,
       idempotencyKey,

@@ -208,7 +208,9 @@ export function findMissingGuardrailVariables({
   const isJudge = LLM_JUDGES.has(checkType);
   // A thread's first message is told that nothing came before it, so its conversation has a value.
   const hasValue = (name: string): boolean =>
-    name === GUARDRAIL_CONVERSATION_VARIABLE ? has(name) : hasPromptValue({ name, data: sent });
+    name === GUARDRAIL_CONVERSATION_VARIABLE && isBlank(sent[name])
+      ? has(name)
+      : hasPromptValue({ name, data: sent });
   const read = settledPromptOf({ prompt: judgeTextOf(settings), hasValue });
   const named = isJudge ? promptVariablesOf(read) : [];
   const missing = [...new Set([...requiredFields, ...named])].filter((name) => !has(name));
