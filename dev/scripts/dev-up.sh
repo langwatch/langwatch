@@ -84,7 +84,7 @@ echo "Starting LangWatch (project=${COMPOSE_PROJECT_NAME}, app_port=${APP_PORT})
 # dev/scripts/dev.sh — only the URLs whose services actually start for this
 # profile are overridden (#3860 AC#6). The helper honors each service's
 # compose profile membership: langwatch_nlp runs under [nlp, scenarios,
-# full], langevals only under [nlp, full]. test/debug profiles add no
+# full]. test/debug profiles add no
 # extra URL overrides.
 . "$(dirname "$0")/lib/write-dev-overrides.sh"
 # Map compose-profile names (dev-up's input) to write-dev-overrides preset

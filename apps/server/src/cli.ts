@@ -81,9 +81,7 @@ const program = new Command();
 
 program
   .name("langwatch-server")
-  .description(
-    "Run LangWatch locally — postgres, redis, clickhouse, langwatch app, langevals, ai-gateway",
-  )
+  .description("Run LangWatch locally: postgres, redis, clickhouse, langwatch app, ai-gateway")
   .version(VERSION, "-v, --version");
 
 program
@@ -267,7 +265,7 @@ async function settleDatabases({
 }
 
 /**
- * First-run signpost: cold start can take a few minutes (the downloads, the uv environment);
+ * First-run signpost: cold start can take a few minutes (the downloads);
  * warm starts are under 30s. Shown only when neither paths.bin nor install-manifest.json exist.
  */
 function printFirstRunSignpost(): void {

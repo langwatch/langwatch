@@ -534,9 +534,6 @@ describeHelm("Helm sizing as the sizing and install pages quote it", () => {
     expect(toMiB(/drops ClickHouse to (\S+) and/.exec(doc)?.[1])).toBe(
       workload(minimal, "ClickHouse").requests.memory,
     );
-    expect(toMiB(/so its limit stays at (\S+)\./.exec(doc)?.[1])).toBe(
-      workload(minimal, "LangEvals").limits.memory,
-    );
   });
 
   /** @scenario "The sizing documentation quotes the profile it is describing" */

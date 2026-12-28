@@ -2,7 +2,7 @@
 # this runner's prebuilt app archive (ADR-180), then runs the CLI from a fresh
 # sandbox dir with LANGWATCH_APP_ARCHIVE pointing at that archive, on every
 # supported platform.
-# Asserts the full stack (postgres + redis + clickhouse + nlpgo + langevals
+# Asserts the full stack (postgres + redis + clickhouse + nlpgo
 # + ai-gateway + the langwatch backend) reaches healthy state and that the
 # backend serves the browser bundle at `/`.
 #
@@ -303,8 +303,7 @@ jobs:
           set -e
           base=${PORT_BASE}
           # CI runners have nothing cached — predep download (postgres ~80MB,
-          # clickhouse ~100MB, redis tarball, uv installer) + uv venv install
-          # for langevals + aigateway/nlpgo monobinary download + extracting
+          # clickhouse ~100MB, redis tarball), the aigateway/nlpgo monobinary and extracting
           # the app archive can take several minutes on a cold runner.
           # Be generous so the smoke isn't flaky on the initial provisioning
           # window. Subsequent runs hit the cached ~/.langwatch and finish
@@ -355,12 +354,9 @@ jobs:
           # because of this).
           set -eo pipefail
           base=${RESOLVED_BASE}
-          # The Wait step only gates on langwatch /api/health (~13s on a
-          # cold runner), but langevals normally finishes its fastapi boot
-          # + evaluator discovery ~1-2s later (~14-15s). One-shot probes
-          # raced langevals and intermittently failed on all runners.
-          # Retry each endpoint for up to 60s — same pattern the CLI
-          # orchestrator uses internally.
+          # The Wait step only gates on langwatch /api/health, and another
+          # service may still be booting then: retry each endpoint for up
+          # to 60s, the pattern the CLI orchestrator uses internally.
           probe() {
             local name="$1" url="$2" out="$3"
             for i in $(seq 1 60); do
@@ -382,7 +378,6 @@ jobs:
           # falls through to goOnlyModeFallback OR the proxypass
           # 502-after-hang loop and is not a valid probe.
           probe nlpgo     "http://127.0.0.1:$((base + 1))/healthz" /tmp/health-nlp.json
-          probe langevals "http://127.0.0.1:$((base + 2))/"        /tmp/health-langevals.json
           probe gateway   "http://127.0.0.1:$((base + 3))/healthz" /tmp/health-gateway.json
 
       # The assistant has exactly two legitimate outcomes, and the CLI's own

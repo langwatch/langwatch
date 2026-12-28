@@ -14,7 +14,6 @@ services:
       CLICKHOUSE_BACKUP_METRICS_ENABLED: "false"
       REDIS_URL: redis://redis:6379
       LANGWATCH_NLP_SERVICE: http://langwatch_nlp:5561
-      LANGEVALS_ENDPOINT: http://langevals:5562
       LANGWATCH_ENDPOINT: http://app:5560
       INSTALL_METHOD: docker
       NODE_ENV: production
@@ -53,7 +52,6 @@ services:
       CLICKHOUSE_BACKUP_METRICS_ENABLED: "false"
       REDIS_URL: redis://redis:6379
       LANGWATCH_NLP_SERVICE: http://langwatch_nlp:5561
-      LANGEVALS_ENDPOINT: http://langevals:5562
       LANGWATCH_ENDPOINT: http://app:5560
       NODE_ENV: production
     env_file:
@@ -99,16 +97,6 @@ services:
       # It never connects to the datastores, so it does not get their passwords.
       - POSTGRES_PASSWORD=
       - CLICKHOUSE_PASSWORD=
-
-  langevals:
-    image: langwatch/langevals:latest
-    # No host port: the app and workers reach it as "langevals:5562" on the
-    # compose network, and it runs evaluators for any request it receives.
-    restart: always
-    pull_policy: always
-    environment:
-      - DISABLE_EVALUATORS_PRELOAD=true
-      - LANGWATCH_NLP_SERVICE=http://langwatch_nlp:5561
 
   postgres:
     image: postgres:16

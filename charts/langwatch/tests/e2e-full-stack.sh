@@ -2,7 +2,7 @@
 # Full-stack E2E tests for the langwatch Helm chart.
 #
 # Deploys the complete stack (ClickHouse 3-node cluster, app, 2 workers, NLP,
-# langevals, PostgreSQL, Redis) to a Kind cluster, seeds the database, sends a
+# PostgreSQL, Redis) to a Kind cluster, seeds the database, sends a
 # trace through the collector API, and verifies every service is healthy.
 #
 # Requirements: kind, helm, kubectl, docker
@@ -31,7 +31,6 @@ trap cleanup_cluster EXIT
 # ─── Image names ───────────────────────────────────────────────────────────
 APP_IMAGE="langwatch/langwatch:local"
 NLP_IMAGE="langwatch/langwatch_nlp:local"
-LANGEVALS_IMAGE="langwatch/langevals:local"
 CH_IMAGE="langwatch/clickhouse-serverless:next"
 
 # ─── Helpers ───────────────────────────────────────────────────────────────
@@ -66,18 +65,12 @@ build_and_load_images() {
       info "Building NLP image..."
       docker build -t "$NLP_IMAGE" -f "$REPO_ROOT/infra/docker/Dockerfile.go-services" --target nlp "$REPO_ROOT"
     fi
-
-    # Langevals
-    if ! docker image inspect "$LANGEVALS_IMAGE" &>/dev/null; then
-      info "Building langevals image..."
-      docker build -t "$LANGEVALS_IMAGE" -f "$REPO_ROOT/infra/docker/Dockerfile.langevals" "$REPO_ROOT"
-    fi
   else
     info "SKIP_BUILD=true — using pre-built images"
   fi
 
   info "Loading images into Kind..."
-  for img in "$CH_IMAGE" "$APP_IMAGE" "$NLP_IMAGE" "$LANGEVALS_IMAGE"; do
+  for img in "$CH_IMAGE" "$APP_IMAGE" "$NLP_IMAGE"; do
     if docker image inspect "$img" &>/dev/null; then
       kind load docker-image "$img" --name "$CLUSTER_NAME"
     else
@@ -137,10 +130,6 @@ test_pod_health() {
   # NLP
   wait_pod_ready "app.kubernetes.io/name=${RELEASE}-langwatch-nlp" 300
   pass "NLP pod ready"
-
-  # Langevals
-  wait_pod_ready "app.kubernetes.io/name=${RELEASE}-langevals" 300
-  pass "Langevals pod ready"
 }
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -223,12 +212,6 @@ test_service_health() {
     "http://${RELEASE}-langwatch-nlp:5561/healthz")
   assert_eq "NLP /healthz → 200" "$http_code" "200"
 
-  # Langevals /healthcheck via service
-  http_code=$(kc exec "$app_pod" -- \
-    curl -sf -o /dev/null -w '%{http_code}' \
-    "http://${RELEASE}-langevals:5562/healthcheck")
-  assert_eq "Langevals /healthcheck → 200" "$http_code" "200"
-
   # ClickHouse — query each replica
   for i in 0 1 2; do
     assert_eq "ClickHouse-${i} SELECT 1" \
@@ -307,7 +290,6 @@ test_logs() {
   check_logs "App"      "app.kubernetes.io/name=${RELEASE}-app"
   check_logs "Workers"  "app.kubernetes.io/name=${RELEASE}-workers"
   check_logs "NLP"      "app.kubernetes.io/name=${RELEASE}-langwatch-nlp"
-  check_logs "Langevals" "app.kubernetes.io/name=${RELEASE}-langevals"
 }
 
 # ─────────────────────────────────────────────────────────────────────────────

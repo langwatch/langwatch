@@ -45,12 +45,6 @@ export { planManagementHref };
  */
 const ORGANIZATION_ADMIN_ROLE = "ADMIN";
 
-/** The service variables evaluations and workflows need that this deployment has not set. */
-const missingServiceVariables = (deployment: { hasNlpService: boolean; hasLangevals: boolean }) => [
-  ...(deployment.hasNlpService ? [] : ["LANGWATCH_NLP_SERVICE"]),
-  ...(deployment.hasLangevals ? [] : ["LANGEVALS_ENDPOINT"]),
-];
-
 /**
  * Whether the page draws for this reader, or the "not part of any team"
  * refusal does. Lifted out of the component so the chrome's one refusal
@@ -246,13 +240,13 @@ export const ShellPageBody = ({
       {/* Banners are chrome: a positioned layer so a page's own zIndex or bleed (the home
           hero's bloom) cannot wash them out; `docked` stays under every portaled overlay. */}
       <VStack width="full" gap={0} position="relative" zIndex="docked" data-part="page-banners">
-        {(!deployment.hasNlpService || !deployment.hasLangevals) && (
+        {!deployment.hasNlpService && (
           <Banner
             status="warning"
             placement="top"
-            title="Evaluations and workflows are off: environment variables are missing."
+            title="Evaluations and workflows are off: an environment variable is missing."
           >
-            Set {missingServiceVariables(deployment).join(" and ")}.
+            Set LANGWATCH_NLP_SERVICE.
           </Banner>
         )}
         {organization && deployment.isSaaS && (

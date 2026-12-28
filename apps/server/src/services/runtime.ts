@@ -55,11 +55,11 @@ const runtimeImpl: RuntimeApi = {
   async installServices(ctx) {
     const bus = busFor(ctx);
     // The app tree is already in place: the `app` predep installed the prebuilt app, or this is a
-    // checkout its developer installed and built (ADR-180). What is left is per machine: the uv
-    // environment and the tokenizer cache, each idempotent and in parallel.
+    // checkout its developer installed and built (ADR-180). What is left is per machine: the
+    // tokenizer cache and, with LangEvals on, its uv environment, idempotent and in parallel.
     const features = resolveEffectiveFeatures(ctx.envFile);
     await Promise.all([
-      syncVenvs(ctx, bus),
+      ...(features.isLangevalsEnabled ? [syncVenvs(ctx, bus)] : []),
       ensureTiktokenEncodings({ paths: ctx.paths, bus, appRootDir: appRoot() }),
       // The assistant's CLI: only an install running it needs the download.
       ...(features.isLangyEnabled ? [ensureLangyCli(ctx, bus)] : []),
@@ -98,6 +98,7 @@ const runtimeImpl: RuntimeApi = {
     const envFor = (isLangyEnabled: boolean): Record<string, string> => {
       const env = { ...userEnv, ...featureEnv({ ...features, isLangyEnabled }) };
       if (!isLangyEnabled) hideLangyFrom(env);
+      pointAtLangevals({ env, isEnabled: features.isLangevalsEnabled, port: ctx.ports.langevals });
       return env;
     };
 
@@ -133,16 +134,17 @@ const runtimeImpl: RuntimeApi = {
       keep(async () => [await startLangwatch(ctx, bus, envFor(langyUp))]),
     );
     // LangEvals reads none of the assistant's settings, so it does not wait on that decision.
-    const langevals = Promise.all([predepsReady(["app"]), predepsPresent(["uv"])]).then(
-      async ([, hasUv]) => {
-        if (!hasUv) {
-          notice({ bus, service: "langevals", line: SKIPPED_LINE.langevals });
-          return [];
-        }
-        await syncVenvs(ctx, bus);
-        return keep(async () => [await startLangevals(ctx, bus, envFor(features.isLangyEnabled))]);
-      },
-    );
+    const langevals = features.isLangevalsEnabled
+      ? bootLangevals({
+          ctx,
+          bus,
+          keep,
+          env: envFor(features.isLangyEnabled),
+          hasUv: Promise.all([predepsReady(["app"]), predepsPresent(["uv"])]).then(
+            ([, has]) => has,
+          ),
+        })
+      : [];
     // A checkout fills its tokenizer cache here (the prebuilt app ships it); nothing waits on it.
     const tokenizers = predepsReady(["app"]).then(() =>
       ensureTiktokenEncodings({ paths: ctx.paths, bus, appRootDir: appRoot() }),
@@ -183,6 +185,28 @@ async function stopHandles(handles: { stop(): Promise<void> }[]): Promise<void> 
       // Swallow — we still want to stop the rest.
     }
   }
+}
+
+/** Starts LangEvals once its environment is synced; without uv it stays off and the CLI says so. */
+async function bootLangevals({
+  ctx,
+  bus,
+  keep,
+  env,
+  hasUv,
+}: {
+  ctx: RuntimeContext;
+  bus: EventBus;
+  keep: Keep;
+  env: Record<string, string>;
+  hasUv: Promise<boolean>;
+}): Promise<SupervisedHandle[]> {
+  if (!(await hasUv)) {
+    notice({ bus, service: "langevals", line: SKIPPED_LINE.langevals });
+    return [];
+  }
+  await syncVenvs(ctx, bus);
+  return keep(async () => [await startLangevals(ctx, bus, env)]);
 }
 
 /** What the terminal says when a predep the person skipped leaves a service off. */
@@ -260,6 +284,23 @@ function hideLangyFrom(childEnv: Record<string, string>): void {
     .filter((f) => f && f !== "release_langy_enabled");
   if (forced.length > 0) childEnv.FEATURE_FLAG_FORCE_ENABLE = forced.join(",");
   else delete childEnv.FEATURE_FLAG_FORCE_ENABLE;
+}
+
+/** The address earlier versions wrote to .env for the LangEvals this CLI started itself. */
+const OWN_LANGEVALS_ADDRESS = /^http:\/\/localhost:\d+$/;
+
+/** With LangEvals off, an address left in .env by an earlier version would reach no service. */
+function pointAtLangevals({
+  env,
+  isEnabled,
+  port,
+}: {
+  env: Record<string, string>;
+  isEnabled: boolean;
+  port: number;
+}): void {
+  if (isEnabled) env.LANGEVALS_ENDPOINT ||= `http://localhost:${port}`;
+  else if (OWN_LANGEVALS_ADDRESS.test(env.LANGEVALS_ENDPOINT ?? "")) delete env.LANGEVALS_ENDPOINT;
 }
 
 function toServiceHandle(h: SupervisedHandle): ServiceHandle {

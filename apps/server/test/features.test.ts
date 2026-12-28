@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   featureEnv,
+  LANGEVALS_ENV_KEY,
   LANGY_ENV_KEY,
   PRESIDIO_ENV_KEY,
   resolveFeatures,
@@ -12,6 +13,7 @@ describe("optional install pieces", () => {
     it("installs the assistant and skips every heavyweight evaluator", () => {
       const f = resolveFeatures({});
       expect(f.isLangyEnabled).toBe(true);
+      expect(f.isLangevalsEnabled).toBe(false);
       expect(f.isPresidioEnabled).toBe(false);
     });
   });
@@ -53,6 +55,7 @@ describe("optional install pieces", () => {
       const env = featureEnv(resolveFeatures({ [PRESIDIO_ENV_KEY]: "true" }));
       expect(env).toEqual({
         [LANGY_ENV_KEY]: "true",
+        [LANGEVALS_ENV_KEY]: "false",
         [PRESIDIO_ENV_KEY]: "true",
       });
     });

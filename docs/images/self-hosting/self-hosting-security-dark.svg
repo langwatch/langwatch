@@ -48,7 +48,7 @@
 <text x="300" y="503.5" font-size="13.5" font-weight="400" fill="#b4bccb" text-anchor="middle">API keys stored as a keyed hash, never in clear</text>
 <text x="300" y="522" font-size="13.5" font-weight="400" fill="#b4bccb" text-anchor="middle">audit log of who did what (Enterprise license)</text>
 <rect x="64" y="580" width="472" height="122" rx="10" fill="#2a1c0d" stroke="#c8782a" stroke-width="1.5"/>
-<text x="300" y="619.25" font-size="16" font-weight="650" fill="#ffc78a" text-anchor="middle">Workers, NLP, LangEvals, Langy</text>
+<text x="300" y="619.25" font-size="16" font-weight="650" fill="#ffc78a" text-anchor="middle">Workers, NLP, Langy</text>
 <text x="300" y="639.75" font-size="13.5" font-weight="400" fill="#b4bccb" text-anchor="middle">no external address, reached over cluster DNS</text>
 <text x="300" y="658.25" font-size="13.5" font-weight="400" fill="#b4bccb" text-anchor="middle">PII redaction runs here, before anything is stored</text>
 <text x="300" y="676.75" font-size="13.5" font-weight="400" fill="#b4bccb" text-anchor="middle">Langy has no internet access unless you allow it</text>

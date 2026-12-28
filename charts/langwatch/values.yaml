@@ -364,7 +364,7 @@ app:
   ## @param app.upstreams.nlp.name [string, default: ""] Service name for NLP upstream. If empty, defaults to {{ .Release.Name }}-langwatch-nlp.
   ## @param app.upstreams.nlp.port [default: 5561] Port for NLP upstream.
   ## @param app.upstreams.langevals.scheme [string, default: http] Scheme for Langevals upstream.
-  ## @param app.upstreams.langevals.name [string, default: ""] Service name for Langevals upstream. If empty, defaults to {{ .Release.Name }}-langevals.
+  ## @param app.upstreams.langevals.name [string, default: ""] Service name for an externally-run Langevals. If empty, the app gets the chart-managed service when langevals.enabled is true, and no LANGEVALS_ENDPOINT otherwise.
   ## @param app.upstreams.langevals.port [default: 5562] Port for Langevals upstream.
   upstreams:
     nlp: { scheme: http, port: 5561 }
@@ -1421,18 +1421,15 @@ langwatch_nlp:
 # =============================================================================
 # LangEvals Service Configuration
 # =============================================================================
-# Configuration for the evaluation service
-# This service handles model evaluation, testing, and quality assessment
+# The Python evaluations service. Off by default and no longer needed.
 ## @section Langevals service
 langevals:
-  # Deploy the evaluations service as part of this release. Same shape as
-  # langwatch_nlp.enabled: turn it off to point at a shared or externally-run
-  # instance via app.upstreams.langevals. Disabling stops the chart rendering
-  # the Deployment, the Service AND the PodDisruptionBudget. Evaluators that
-  # call this service will fail at runtime if it is disabled without an
-  # upstream override.
-  ## @param langevals.enabled [default: true] Deploy the evaluations service (Deployment, Service and PDB).
-  enabled: true
+  # LangWatch runs every evaluator itself, so this service is off and the values
+  # below do nothing. They are still accepted, so an existing values file keeps
+  # installing. Set true to run the service anyway: the chart then renders the
+  # Deployment, the Service and the PodDisruptionBudget, and points the app at it.
+  ## @param langevals.enabled [default: false] Deploy the evaluations service (Deployment, Service and PDB). LangWatch no longer needs it, and a coming release removes it.
+  enabled: false
 
   # Number of evaluation service replicas
   # See: https://kubespec.dev/apps/v1/Deployment#spec.replicas

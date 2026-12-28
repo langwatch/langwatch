@@ -19,13 +19,13 @@ export function predepRegistry({
   version: string;
   development: LocalOrchestratorDevelopmentConfig;
 }): Predep[] {
-  // pnpm first, then the app every service runs from; the assistant runtime last (optional,
-  // feature-gated).
+  // pnpm first, then the app every service runs from; uv only for LangEvals; the assistant runtime
+  // last (optional, feature-gated).
   const features = resolveEffectiveFeatures(paths.envFile);
   return [
     pnpmPredep,
     makeAppPredep({ version, development }),
-    uvPredep,
+    ...(features.isLangevalsEnabled ? [uvPredep] : []),
     makePostgresPredep(development),
     redisPredep,
     clickhousePredep,

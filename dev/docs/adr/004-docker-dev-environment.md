@@ -147,8 +147,8 @@ The 2026-03 worktree-isolation amendment treated **every** volume as per-worktre
 | `frontend-only`  | (none)                                                      | (none — pure `.env`)                                  |
 | `backend-shared` | postgres + redis + clickhouse + app + init                  | `DATABASE_URL`, `REDIS_URL`, `CLICKHOUSE_URL`         |
 | `migration`      | postgres + clickhouse on host ports (5432, 8123)            | `DATABASE_URL` and `CLICKHOUSE_URL` (localhost forms) |
-| `nlp`            | + langwatch_nlp + langevals                                 | + `LANGWATCH_NLP_SERVICE`, `LANGEVALS_ENDPOINT`       |
-| `full-local`     | `--profile full` (workers, scenarios, bullboard, ai-server) | all five infrastructure URLs                          |
+| `nlp`            | + langwatch_nlp                                             | + `LANGWATCH_NLP_SERVICE`                             |
+| `full-local`     | `--profile full` (workers, scenarios, bullboard, ai-server) | all four infrastructure URLs                          |
 
 Migration mode uses `dev/compose.dev.migration.yml` to expose host ports so the contributor can run `pnpm prisma migrate dev` and `pnpm clickhouse:migrate` from their host shell.
 

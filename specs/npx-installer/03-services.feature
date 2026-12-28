@@ -6,7 +6,7 @@ Feature: Service orchestration after pre-deps are installed
   See _shared/contract.md §4–§8 for paths, ports, secrets, supervision rules.
 
   Background:
-    Given pre-dependencies (uv, postgres, redis, clickhouse, ai-gateway) are installed under "~/.langwatch/bin/"
+    Given pre-dependencies (postgres, redis, clickhouse, ai-gateway) are installed under "~/.langwatch/bin/"
     And every port in the services-tier (5560..5563) and infra-tier (6560..6563) is free
 
   # =========================================================================
@@ -92,8 +92,8 @@ Feature: Service orchestration after pre-deps are installed
     When services run for 30 seconds
     Then "~/.langwatch/logs/postgres.log" is being written to
     And "~/.langwatch/logs/langwatch.log" is being written to
-    And `runtime.events(ctx)` emits "log" events with "service" ∈ {postgres, redis, clickhouse, go, langevals, langwatch}
-    And the CLI renders each log line to TTY with a stable prefix+color (langwatch=green, go=cyan, langevals=magenta, gateway=yellow, the stores dim)
+    And `runtime.events(ctx)` emits "log" events with "service" ∈ {postgres, redis, clickhouse, go, langwatch}
+    And the CLI renders each log line to TTY with a stable prefix+color (langwatch=green, go=cyan, gateway=yellow, the stores dim)
 
   Scenario: A service that crashes after being healthy is restarted with backoff
     Given all services are running
@@ -162,7 +162,7 @@ Feature: Service orchestration after pre-deps are installed
     When `runtime.startAll(ctx)` runs
     Then "BASE_HOST" in the running app's env is "http://localhost:5570"
     And the CLI's door binds 5570 and the backend binds its internal port 5576
-    And nlpgo binds 5571, langevals 5572, ai-gateway 5573
+    And nlpgo binds 5571, ai-gateway 5573
     And postgres binds 6570, redis 6571, clickhouse-http 6572, clickhouse-native 6573
     And the browser auto-open targets "http://localhost:5570"
 
@@ -210,8 +210,30 @@ Feature: Service orchestration after pre-deps are installed
     Then no browser is launched
 
   # =========================================================================
-  # LangEvals' uv environment (prepared while the rest of the stack starts)
+  # LangEvals, off unless LANGWATCH_ENABLE_LANGEVALS=true: LangWatch runs its evaluators itself
   # =========================================================================
+
+  @unit
+  Scenario: LangEvals and uv are left out by default
+    Given LANGWATCH_ENABLE_LANGEVALS is not set
+    When the CLI installs and starts LangWatch
+    Then uv is not installed and no Python environment is built
+    And LangEvals is not started
+    And a new .env holds no LANGEVALS_ENDPOINT
+
+  @unit
+  Scenario: An .env written by an earlier version does not point the app at a stopped LangEvals
+    Given the .env holds "LANGEVALS_ENDPOINT=http://localhost:5562" from an earlier version
+    When the CLI starts the backend without LangEvals
+    Then the backend's env has no LANGEVALS_ENDPOINT
+    But an address on another machine is passed on unchanged
+
+  @unit
+  Scenario: LANGWATCH_ENABLE_LANGEVALS=true starts LangEvals as before
+    Given LANGWATCH_ENABLE_LANGEVALS is "true"
+    When the CLI installs and starts LangWatch
+    Then uv is installed, LangEvals' environment is built and LangEvals starts
+    And the backend's env has LANGEVALS_ENDPOINT at the LangEvals port
 
   @unit
   Scenario: LangEvals' environment is reused while nothing it depends on changed

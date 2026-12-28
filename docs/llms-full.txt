@@ -1021,7 +1021,6 @@ Compare one fact, not the whole `state_of_world` object, because a whole-object 
 - **Sweep what teardown missed.** A teardown does not run if the agent process dies, so also delete leftover test data on a schedule. Match the sweep on the test flag, never on age alone: an age-only sweep deletes real records.
 
   Like the hooks, the sweep calls `require_test_environment()` first. It deletes only test-flagged records whose `external_ref` names a finished run and that are older than a few hours. It never touches the shared read-only seed data from [Designing a suite](/agent-testing/designing-a-suite#how-to-seed-test-data-for-a-scenario), which carries its own marker instead of a run id.
-- **Self-hosted: run langevals.** Exact Match runs in langevals. If langevals is not running, the evaluator errors, and a required one fails the run.
 - **Background work is not covered.** The span reports the state when the function returns. Work that continues after the call, such as a queued job, is not in it.
 
 ## Next steps
@@ -49017,7 +49016,6 @@ graph LR
         App["LangWatch App<br/>UI · Evaluations · Prompts"]
         Workers["Workers"]
         NLP["NLP"]
-        Evals["LangEvals"]
     end
     subgraph customer["Your Infrastructure (Data Plane)"]
         CH["ClickHouse<br/>Traces · Spans · Analytics"]
@@ -49026,8 +49024,7 @@ graph LR
     App -->|"queries"| CH
     Workers -->|"events & projections"| CH
     CH -->|"cold tiering"| S3
-    Workers -->|"evals"| Evals
-    Workers -->|"NLP"| NLP
+    Workers -->|"evals & NLP"| NLP
 ```
 
 ### What stays in your infrastructure
@@ -82744,8 +82741,7 @@ If your outbound calls leave through a proxy, have the proxy refuse private, loo
 | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
 | `LANGWATCH_NLP_SERVICE`         | URL of the NLP service. Required                                                                                                                                                                                                                | - (Docker Compose: `http://langwatch_nlp:5561`, Helm: `http://<release>-langwatch-nlp:5561`) |
 | `LANGWATCH_NLP_INTERNAL_SECRET` | Shared credential for the app to NLP service hop. The app sends it on every NLP request and the NLP service refuses requests that do not carry it, so set the same value on both. Unset on the NLP service, it accepts unauthenticated requests | -                                                                                            |
-| `LANGEVALS_ENDPOINT`            | URL of the LangEvals service                                                                                                                                                                                                                    | - (Docker Compose: `http://langevals:5562`, Helm: `http://<release>-langevals:5562`)         |
-| `LANGWATCH_EVALUATOR_RETRY_WINDOW_MINUTES` | How long an evaluation keeps retrying while LangEvals is unreachable or starting before it is recorded as an error, in minutes (at most 120) | `120` |
+| `LANGWATCH_EVALUATOR_RETRY_WINDOW_MINUTES` | How long an evaluation keeps retrying while the service it runs on is unreachable or starting before it is recorded as an error, in minutes (at most 120) | `120` |
 | `OTLP_TRACES_MAX_BODY_BYTES` | Largest OTLP trace export accepted at `/api/otel/v1/traces`, in bytes, checked on the wire and again after decompression. The default fits about an hour of compressed call audio sent inline. Each request is held in memory while it is read, so size the app's memory for a few of these at once. A proxy in front of the app needs a body limit at least this large; the Helm chart sets 64m on an nginx Ingress | `67108864` (64 MiB) |
 
 `LANGWATCH_NLP_INTERNAL_SECRET` is optional, and how you provide it depends on the deployment:
@@ -83400,7 +83396,6 @@ These are the default resource requests and limits from the Helm chart (`values.
 | LangWatch App                             | 250m        | 1000m     | 2Gi            | 4Gi          | 10Gi stored objects, shared with the workers |
 | LangWatch Workers                         | 250m        | 1000m     | 2Gi            | 4Gi          | ---                                          |
 | LangWatch NLP                             | 250m        | 1000m     | 256Mi          | 1Gi          | ---                                          |
-| LangEvals                                 | 1000m       | 2000m     | 6Gi            | 8Gi          | ---                                          |
 | AI Gateway (2 to 10 replicas, autoscaled) | 200m        | 1000m     | 256Mi          | 512Mi        | ---                                          |
 | Langy                                     | 500m        | 2000m     | 1Gi            | 4Gi          | ---                                          |
 | PII redaction model (off by default)      | 2000m       | 4000m     | 7Gi            | 7Gi          | ---                                          |
@@ -83427,14 +83422,13 @@ For development, demos and small teams.
 - LangWatch App: 1 replica, 250m/1 CPU, 1Gi/3Gi memory
 - LangWatch Workers: 1 replica, 250m/1 CPU, 768Mi/2Gi memory
 - LangWatch NLP: 1 replica, 100m/1 CPU, 512Mi/1Gi memory
-- LangEvals: 1 replica, 100m/500m CPU, 768Mi/4Gi memory
 - AI Gateway: 2 replicas (autoscaled up to 10), 200m/1 CPU, 256Mi/512Mi memory
 - Langy: 1 replica, 500m/2 CPU, 1Gi/4Gi memory
 - ClickHouse: 1 CPU, 2Gi memory, 5Gi storage
 - PostgreSQL: 100m/500m CPU, 256Mi/512Mi memory, 2Gi storage
 - Redis: 50m/250m CPU, 256Mi/1Gi memory, 1Gi storage
 - Prometheus: 50m/250m CPU, 128Mi/512Mi memory, 7d retention, 2Gi storage
-- Total: ~2.8 CPU, ~7.1 Gi RAM requests
+- Total: ~2.7 CPU, ~6.4 Gi RAM requests
 
 ```bash
 helm install langwatch langwatch/langwatch \
@@ -83442,7 +83436,7 @@ helm install langwatch langwatch/langwatch \
 --set autogen.enabled=true
 ```
 
-`examples/values-local.yaml` is the same sizing without Prometheus (~2.75 CPU, ~7.0 Gi), bundled with NodePort access and images pinned to a locally built `local` tag. That last part makes it Kind-only: see [Local Kubernetes](/self-hosting/deployment/kubernetes-local).
+`examples/values-local.yaml` is the same sizing without Prometheus (~2.65 CPU, ~6.2 Gi), bundled with NodePort access and images pinned to a locally built `local` tag. That last part makes it Kind-only: see [Local Kubernetes](/self-hosting/deployment/kubernetes-local).
 
 ### Minimal (`size-minimal.yaml`)
 
@@ -83451,15 +83445,12 @@ The smallest configuration the platform still boots in. Trims the app, NLP, Post
 - LangWatch App: 1 replica, 250m/1 CPU, 768Mi/2Gi memory
 - LangWatch Workers: 1 replica, 250m/1 CPU, 768Mi/2Gi memory
 - LangWatch NLP: 1 replica, 50m/250m CPU, 256Mi/512Mi memory
-- LangEvals: 1 replica, 100m/500m CPU, 768Mi/4Gi memory
 - AI Gateway: 2 replicas (autoscaled up to 10), 200m/1 CPU, 256Mi/512Mi memory
 - Langy: 1 replica, 500m/2 CPU, 1Gi/4Gi memory
 - ClickHouse: 1 CPU, 1Gi memory, 1Gi storage
 - PostgreSQL: 50m/250m CPU, 128Mi/256Mi memory, 1Gi storage
 - Redis: 25m/100m CPU, 32Mi/512Mi memory, 1Gi storage
-- Total: ~2.6 CPU, ~5.2 Gi RAM requests
-
-LangEvals is the one thing this overlay does not shrink much. A single worker holding every local model needs roughly 2.6 Gi resident, so its limit stays at 4Gi. The limit is a ceiling rather than a reservation, so the node only spends that memory once an evaluator loads a model.
+- Total: ~2.5 CPU, ~4.4 Gi RAM requests
 
 ### Production (`size-prod.yaml`)
 
@@ -83468,14 +83459,13 @@ For production with single-node ClickHouse.
 - LangWatch App: 2 replicas, 500m/2 CPU, 2Gi/4Gi memory, PDB minAvailable 1
 - LangWatch Workers: 2 replicas, 500m/2 CPU, 2Gi/4Gi memory
 - LangWatch NLP: 1 replica, 250m/1 CPU, 256Mi/1Gi memory
-- LangEvals: 1 replica, 1/2 CPU, 4Gi/8Gi memory
 - AI Gateway: 2 replicas (autoscaled up to 10), 200m/1 CPU, 256Mi/512Mi memory
 - Langy: 1 replica, 500m/2 CPU, 1Gi/4Gi memory
 - ClickHouse: 4 CPU, 8Gi memory, 100Gi storage
 - PostgreSQL: 250m/1 CPU, 512Mi/1Gi memory, 20Gi storage
 - Redis: 500m/1 CPU, 1Gi/3Gi memory, 5Gi storage
 - Prometheus: 200m/500m CPU, 512Mi/2Gi memory, 30d retention, 20Gi storage
-- Total: ~9.1 CPU, ~23.8 Gi RAM requests
+- Total: ~8.1 CPU, ~19.8 Gi RAM requests
 - If you enable the PII redaction model: 2 replicas, 2/4 CPU, 7Gi/7Gi memory, PDB maxUnavailable 1, adding 4 CPU and 14 Gi to the requests
 
 ```bash
@@ -83491,7 +83481,6 @@ For production with replicated ClickHouse.
 - LangWatch App: 3 replicas, 1/2 CPU, 4Gi/4Gi memory, PDB minAvailable 2
 - LangWatch Workers: 3 replicas, 1/2 CPU, 4Gi/4Gi memory, PDB minAvailable 2
 - LangWatch NLP: 2 replicas, 250m/1 CPU, 256Mi/1Gi memory
-- LangEvals: 2 replicas, 1/2 CPU, 4Gi/8Gi memory
 - AI Gateway: 2 replicas (autoscaled up to 10), 200m/1 CPU, 256Mi/512Mi memory
 - Langy: 1 replica, 500m/2 CPU, 1Gi/4Gi memory
 - ClickHouse: 3 nodes, 4 CPU, 16Gi memory, 300Gi storage each
@@ -83499,7 +83488,7 @@ For production with replicated ClickHouse.
 - PostgreSQL: 250m/1 CPU, 512Mi/1Gi memory, 50Gi storage
 - Redis: 500m/1 CPU, 1Gi/3Gi memory, 10Gi storage
 - Prometheus: 200m/500m CPU, 512Mi/2Gi memory, 60d retention, 50Gi storage
-- Total: ~23.1 CPU, ~85.5 Gi RAM requests
+- Total: ~21.1 CPU, ~77.5 Gi RAM requests
 - If you enable the PII redaction model: 2 replicas, 2/4 CPU, 7Gi/7Gi memory, PDB maxUnavailable 1, spread across zones, adding 4 CPU and 14 Gi to the requests
 
 ```bash
@@ -83668,16 +83657,15 @@ Workers can slow their background work down while PostgreSQL is busy. By default
 | Background work lags while PostgreSQL CPU is high   | PostgreSQL         | Give PostgreSQL more CPU; see [Background work and a busy PostgreSQL](/self-hosting/configuration/background-work) |
 | ClickHouse queries are slow, trace summaries lag    | ClickHouse         | Increase `clickhouse.cpu` and `clickhouse.memory`                    |
 | Traces wait while the workers' CPU is low           | ClickHouse         | Check `clickhouse.asyncInsertBusyTimeoutMs`; see [How long a write waits](#how-long-a-write-waits) |
-| Evaluations are slow                                | LangEvals          | Increase `langevals.replicaCount`                                    |
+| Evaluations or topic clustering are slow           | LangWatch Workers  | Increase `workers.replicaCount`                                      |
 | Code, regex rule, blocklist, format or context (precision, recall, F1) evaluations are slow, or the NLP service restarts with `OOMKilled` | LangWatch NLP | Increase `langwatch_nlp.replicaCount`. Each of these runs starts a Python process of about 14 MB; see [Code runs at once](#code-runs-at-once) |
-| Topic clustering is slow                            | LangEvals          | Increase `langevals.replicaCount`                                    |
 | `pii_redaction_model_fallbacks` grows with `reason="timeout"` or `"breaker_open"` | PII redaction model | Increase `piiRedactionModel.replicaCount` (7Gi each; about 250 to 300 characters per second each, measured on Lambda) |
 
 ### Code runs at once
 
 Everything that runs Python code starts a Python process in the NLP service: code evaluators, code blocks and Python conditions in workflows, code agents and connector code in scenarios, and regex rule, blocklist, format and context evaluations, also as guardrails. Each replica starts a limited number of them at once, and the rest wait their turn.
 
-Exact match evaluations and basic rules without a regular expression run in the App and the Workers and start no Python process. The exceptions are an exact match on over 30,000 characters, basic rules on over 250,000, more than 200 rules, and many rules on a long text. Guardrails with a regex rule, blocklist, format or context check on streamed chunks run on LangEvals and do not count here.
+Exact match evaluations and basic rules without a regular expression run in the App and the Workers and start no Python process. The exceptions are an exact match on over 30,000 characters, basic rules on over 250,000, more than 200 rules, and many rules on a long text.
 
 - The limit is 4 for each CPU of the container's CPU limit, and at least 2. A replica with the chart's 1 CPU limit runs 4 at once, and one with 2 CPUs runs 8. Without a CPU limit, and on AWS Lambda, it is 8 for each CPU the service may use (`GOMAXPROCS`), counting at least 2 CPUs, so never below 16.
 - A short run is nearly all CPU, so a higher limit does not complete more of them and makes each one slower. With 1 CPU and 360 traces to evaluate at once, a code check called over the API took 1.7 s (slowest 5%: 2.4 s) at 4 runs at once, and 3.5 s (4.4 s) at 8. On an idle service it took 0.3 s.
@@ -83691,7 +83679,7 @@ Exact match evaluations and basic rules without a regular expression run in the 
 
 ### Exact checks used as guardrails
 
-A guardrail that runs a regex rule, blocklist, format or context check starts a Python process in the NLP service, and the request it guards waits for it. This needs an NLP service with code blocks on. Without one, LangEvals runs these checks: the numbers and the limit below do not apply, and `langevals.replicaCount` is the setting to raise.
+A guardrail that runs a regex rule, blocklist, format or context check starts a Python process in the NLP service, and the request it guards waits for it. This needs an NLP service with code blocks on.
 
 The more code runs at once, the longer a check waits. On one CPU and 1 GiB:
 
@@ -83704,7 +83692,7 @@ The more code runs at once, the longer a check waits. On one CPU and 1 GiB:
 
 That is about 11 regex rules or 6 SQL checks a second for each CPU. A check waits up to 5 seconds for its turn and is stopped after 10 seconds of running. In both cases the gateway answers a `503` the caller can send again, or lets the request through if you set the guardrail to fail open.
 
-If your guarded traffic runs 8 or more checks at once, raise `langwatch_nlp.replicaCount` or give the service more CPU. Guardrails on streamed chunks do not use the NLP service.
+If your guarded traffic runs 8 or more checks at once, raise `langwatch_nlp.replicaCount` or give the service more CPU.
 
 ### Horizontal Pod Autoscaler (HPA)
 
@@ -84416,7 +84404,7 @@ This page lists every outbound connection the install can make, what each carrie
 
 ## Every outbound connection
 
-The tables below cover every component of the `langwatch` Helm chart: the App, the Workers, the AI Gateway, NLP, LangEvals and the Langy agent. Connections to LangWatch use HTTPS on port 443. Services you configure use the protocol and port you give them, for example SMTP for email.
+The tables below cover every component of the `langwatch` Helm chart: the App, the Workers, the AI Gateway, NLP and the Langy agent. Connections to LangWatch use HTTPS on port 443. Services you configure use the protocol and port you give them, for example SMTP for email.
 
 The chart ships a NetworkPolicy for the Langy agent only, and the AI Gateway's NetworkPolicy is off by default. To enforce this list, use an egress firewall or your own NetworkPolicies.
 
@@ -84524,7 +84512,7 @@ With a license that names hosted services, the install also runs the daily licen
 
 | Property | Details |
 | --- | --- |
-| Component | AI Gateway, NLP, LangEvals; App when it validates a key |
+| Component | AI Gateway, NLP, App, Workers |
 | When | A feature uses a provider you configured |
 | What it carries | Content: prompts and completions |
 | How to stop it | Remove the provider |
@@ -84603,29 +84591,10 @@ Libraries inside the images can call third parties on their own. A self-hosted i
 
 | Property | Details |
 | --- | --- |
-| Component | App, Workers, LangEvals |
+| Component | App, Workers |
 | What it would do | Download a tokenizer file for token counting |
-| Default | Never: the app image ships every file and sets `TIKTOKENS_PATH`, and the LangEvals image ships them in its tiktoken cache |
+| Default | Never: the app image ships every file and sets `TIKTOKENS_PATH` |
 | How to turn it on | No switch |
-
-#### `raw.githubusercontent.com`
-
-| Property | Details |
-| --- | --- |
-| Component | LangEvals |
-| What it would do | Download the LiteLLM model price list at startup |
-| Default | Never: LangEvals prices model calls from LangWatch's own model catalog, shipped in the image, on top of the list bundled with the pinned LiteLLM |
-| How to turn it on | No switch |
-
-#### `t.explodinggradients.com`
-
-| Property | Details |
-| --- | --- |
-| Component | LangEvals |
-| What it would do | RAGAS usage analytics: a random id, the RAGAS version, provider and model names, request counts |
-| Default | Off: LangEvals, its image and the chart set `RAGAS_DO_NOT_TRACK=true` |
-| How to turn it on | `RAGAS_DO_NOT_TRACK=false` |
-
 
 Emails the install sends embed the LangWatch logo from `app.langwatch.ai`, so the recipient's mail client loads it when it shows images.
 
@@ -85004,7 +84973,6 @@ Docker Compose starts the following services:
 | `app`           | `langwatch/langwatch:latest`            | 5560      | Main application            |
 | `workers`       | `langwatch/langwatch:latest`            | -         | Background job processing   |
 | `langwatch_nlp` | `langwatch/langwatch_nlp:latest`        | -         | NLP processing, workflows   |
-| `langevals`     | `langwatch/langevals:latest`            | -         | Evaluators, guardrails      |
 | `postgres`      | `postgres:16`                           | 127.0.0.1:5432 | Control plane database |
 | `redis`         | `redis:alpine`                          | -         | Job queue, caching          |
 | `clickhouse`    | `langwatch/clickhouse-serverless:0.4.0` | 127.0.0.1:8123 | Trace and analytics storage |
@@ -85013,7 +84981,7 @@ Only the app listens on every interface. Postgres (5432) and ClickHouse (HTTP, 8
 
 Other machines cannot connect to loopback ports on Docker Engine 28.0 or later. Older engines let hosts on the same local network (L2) reach them, so upgrade Docker Engine on any host that shares a network with machines you do not trust.
 
-Services with no host port do not answer on `localhost` either. The app and the workers reach `langwatch_nlp` on 5561 and `langevals` on 5562 inside the Docker network, which is where `LANGWATCH_NLP_SERVICE` and `LANGEVALS_ENDPOINT` point.
+Services with no host port do not answer on `localhost` either. The app and the workers reach `langwatch_nlp` on 5561 inside the Docker network, which is where `LANGWATCH_NLP_SERVICE` points.
 
 A process on the Docker host itself can still reach a container directly on its own network address, so treat this as removing an exposed entry point, not as a network boundary.
 
@@ -85137,17 +85105,15 @@ docker compose -f infra/compose.yml --project-directory . up
 
 ### Disable optional services
 
-If you don't need NLP or evaluators, comment them out in `infra/compose.yml`:
+If you don't need workflows, code evaluators or the playground, comment out the NLP service in `infra/compose.yml`:
 
 ```yaml
 services:
   # langwatch_nlp:
   #   ...
-  # langevals:
-  #   ...
 ```
 
-Remove the corresponding upstream URLs from the app environment to avoid connection errors.
+Remove `LANGWATCH_NLP_SERVICE` from the app environment to avoid connection errors.
 
 ### Connect to external databases
 
@@ -85247,30 +85213,6 @@ Go service (`nlpgo`) that runs workflows. The image keeps a Python interpreter o
 - Runs Python code blocks in a sandboxed process
 - Proxies LLM calls from the playground and prompts
 
-### langwatch/langevals
-
-Python service providing the built-in evaluator library.
-
-|            |                                                                                   |
-| ---------- | --------------------------------------------------------------------------------- |
-| **Port**   | 5562                                                                              |
-| **Base**   | Python                                                                            |
-| **Memory** | Higher memory requirements due to model loading (default: 6Gi request, 8Gi limit) |
-
-**What it does:**
-
-- LLM-as-a-Judge evaluators (boolean, category, score)
-- RAG evaluators (faithfulness, context precision, context recall, answer relevancy)
-- Safety evaluators (content safety, jailbreak detection, PII detection)
-- Quality evaluators (summarization, query resolution, semantic similarity)
-- Custom evaluators (exact match, BLEU/ROUGE scores, format validation)
-
-<Note>
-  LangEvals calls external LLM providers (OpenAI, Azure OpenAI, Google) to run model-based
-  evaluations. Ensure your evaluator pods have network access to these providers, or configure your
-  own provider credentials via the Helm chart.
-</Note>
-
 ### Additional Images
 
 The Helm chart also deploys:
@@ -85290,10 +85232,8 @@ graph LR
     Workers["Workers"] -->|consume jobs| Redis
     Workers -->|write events| CH["ClickHouse<br/>:8123"]
     Workers -->|SSE broadcast| App
-    Workers -->|evaluation requests| Evals["LangEvals<br/>:5562"]
     Workers -->|NLP tasks| NLP["NLP<br/>:5561"]
-    Evals -->|LLM calls| LLMs["External LLMs"]
-    NLP -->|LLM calls| LLMs
+    NLP -->|LLM calls| LLMs["External LLMs"]
     App -->|queries| CH
     App -->|control plane| PG["PostgreSQL<br/>:5432"]
 ```
@@ -85321,7 +85261,7 @@ For air-gapped or private environments, mirror the images to your own registry:
 VERSION=3.37.0 # x-release-please-version
 REGISTRY=registry.example.com
 
-for image in langwatch langwatch_nlp langevals; do
+for image in langwatch langwatch_nlp; do
   docker pull "langwatch/$image:$VERSION"
   docker tag "langwatch/$image:$VERSION" "$REGISTRY/langwatch/$image:$VERSION"
   docker push "$REGISTRY/langwatch/$image:$VERSION"
@@ -85338,14 +85278,11 @@ images:
   langwatch_nlp:
     repository: registry.example.com/langwatch/langwatch_nlp
     tag: "3.37.0" # x-release-please-version
-  langevals:
-    repository: registry.example.com/langwatch/langevals
-    tag: "3.37.0" # x-release-please-version
 ```
 
 Mirror and override the bundled services the same way: `gateway.image.repository`, `langyagent.image.repository`, `clickhouse.image.repository`, `postgresql.image.repository`, `redis.image.repository`, `prometheus.server.image.repository`, `prometheus.configmapReload.prometheus.image.repository`, `cronjobs.image.repository` and `app.storedObjects.localFilesystem.serializeUpgradesImage` (the image the stored-objects upgrade hooks run). Two more only when you turn the feature on: `images.pii_redaction_model.repository` and `app.migrations.oldWritersGoneHookImage`. If your registry needs credentials and `app.migrations.oldWritersGoneHook` is on, also list the secret under `images.pullSecrets`: that hook has its own ServiceAccount.
 
-The chart has no chart-wide `imagePullSecrets` value. If your registry needs credentials, attach the pull secret to the ServiceAccount the pods run as. The NLP, LangEvals, gateway, Langy, PostgreSQL and Redis pods use the namespace `default` ServiceAccount. The app and workers use it too, unless `global.serviceAccount.create` or `global.serviceAccount.name` gives them their own, in which case patch that one as well:
+The chart has no chart-wide `imagePullSecrets` value. If your registry needs credentials, attach the pull secret to the ServiceAccount the pods run as. The NLP, gateway, Langy, PostgreSQL and Redis pods use the namespace `default` ServiceAccount. The app and workers use it too, unless `global.serviceAccount.create` or `global.serviceAccount.name` gives them their own, in which case patch that one as well:
 
 ```bash
 kubectl -n langwatch patch serviceaccount default \
@@ -85482,7 +85419,7 @@ See [Editions and licensing](/self-hosting/licensing#two-forms-of-license) for w
 
 ## Low-Resources Deployment
 
-The default install requests ~5 CPU and ~17 Gi RAM. For smaller clusters or evaluation purposes, use the dev overlay which requests approximately **~2.8 CPU and ~7.1 Gi RAM**:
+The default install requests ~4 CPU and ~11 Gi RAM. For smaller clusters or evaluation purposes, use the dev overlay which requests approximately **~2.7 CPU and ~6.4 Gi RAM**:
 
 ```bash
 helm pull langwatch/langwatch --untar
@@ -85755,11 +85692,6 @@ langwatch_nlp:
   podDisruptionBudget:
     minAvailable: 1
 
-langevals:
-  replicaCount: 2
-  podDisruptionBudget:
-    minAvailable: 1
-
 # 3-node replicated ClickHouse with Keeper
 clickhouse:
   replicas: 3
@@ -85817,11 +85749,11 @@ The chart ships with composable overlay files in `examples/overlays/`. Combine t
 
 | Overlay                 | Use Case                      | Approx Resources (requests) |
 | ----------------------- | ----------------------------- | --------------------------- |
-| _(default, no overlay)_ | Quick start, small production | ~5 CPU, ~17 Gi              |
-| `size-minimal.yaml`     | CI smoke tests, tiny demos    | ~2.6 CPU, ~5.2 Gi           |
-| `size-dev.yaml`         | Local dev, small teams        | ~2.8 CPU, ~7.1 Gi           |
-| `size-prod.yaml`        | Production, single-node CH    | ~9.1 CPU, ~23.8 Gi          |
-| `size-ha.yaml`          | HA production, replicated CH  | ~23.1 CPU, ~85.5 Gi         |
+| _(default, no overlay)_ | Quick start, small production | ~4 CPU, ~11 Gi              |
+| `size-minimal.yaml`     | CI smoke tests, tiny demos    | ~2.5 CPU, ~4.4 Gi           |
+| `size-dev.yaml`         | Local dev, small teams        | ~2.7 CPU, ~6.4 Gi           |
+| `size-prod.yaml`        | Production, single-node CH    | ~8.1 CPU, ~19.8 Gi          |
+| `size-ha.yaml`          | HA production, replicated CH  | ~21.1 CPU, ~77.5 Gi         |
 
 `size-prod.yaml` and `size-ha.yaml` run more than one replica, so they need `app.dataplane` (S3 or Azure Blob) for stored objects. `cold-storage-s3.yaml` covers ClickHouse only.
 
@@ -86019,7 +85951,7 @@ redis:
 For clusters without internet access:
 
 1. Push LangWatch images to your private registry
-2. Update `images.app.repository`, `images.langwatch_nlp.repository`, `images.langevals.repository`, `images.pii_redaction_model.repository` (when `piiRedactionModel.enabled`), plus the bundled services listed in [Docker Images](/self-hosting/deployment/docker-images#private-registries)
+2. Update `images.app.repository`, `images.langwatch_nlp.repository`, `images.pii_redaction_model.repository` (when `piiRedactionModel.enabled`), plus the bundled services listed in [Docker Images](/self-hosting/deployment/docker-images#private-registries)
 3. If your registry requires authentication, attach the pull secret to the ServiceAccount the pods use. The chart has no chart-wide `imagePullSecrets` value; see [Private Registries](/self-hosting/deployment/docker-images#private-registries)
 4. License with a signed license key in `app.license.key`, not an activation code: redeeming a code needs outbound access to `connect.langwatch.ai`
 
@@ -86091,11 +86023,10 @@ make images
 make images-local
 ```
 
-This builds four images:
+This builds three images:
 
 - `langwatch/langwatch:local`, App
 - `langwatch/langwatch_nlp:local`, NLP service
-- `langwatch/langevals:local`, Evaluators
 - `langwatch/clickhouse-serverless:next`, ClickHouse
 
 ### 3. Install the Helm Chart
@@ -86146,7 +86077,6 @@ The `values-local.yaml` profile deploys:
 | LangWatch App     | 1        | NodePort on 30560                        |
 | LangWatch Workers | 1        | Separate pod                             |
 | LangWatch NLP     | 1        |                                          |
-| LangEvals         | 1        |                                          |
 | PostgreSQL        | 1        | Chart-managed                            |
 | ClickHouse        | 1        | Chart-managed, standalone                |
 | Redis             | 1        | Chart-managed                            |
@@ -86154,7 +86084,7 @@ The `values-local.yaml` profile deploys:
 | Langy assistant   | 1        | Image pulled from Docker Hub             |
 
 - `autogen.enabled: true`, secrets are auto-generated
-- `pullPolicy: Never` for the app, NLP, LangEvals and ClickHouse images, so they must be built and loaded first
+- `pullPolicy: Never` for the app, NLP and ClickHouse images, so they must be built and loaded first
 - Prometheus and CronJobs are disabled to save resources
 
 ## Teardown
@@ -86415,9 +86345,9 @@ Event sourcing pipeline via BullMQ, span ingestion, trace summarisation, cost en
 
 </Card>
 <Card title="Services" icon="flask">
-**LangWatch NLP** (:5561) and **LangEvals** (:5562)
+**LangWatch NLP** (:5561)
 
-Workflow execution and built-in evaluators, guardrails. Call external LLMs for model-based operations.
+Workflow execution, code evaluators and the playground's model calls. Calls external LLMs for model-based operations.
 </Card>
 <Card title="AI Gateway" icon="route">
 **AI Gateway** (:5563)
@@ -86481,20 +86411,9 @@ Go service (`services/nlpgo`, shipped as the `langwatch_nlp` image) for:
 
 - Optimization Studio workflow execution, synchronous and streamed
 - The prompt playground's model calls, proxied to the configured provider
+- Evaluators and guardrails that run Python code
 
-Topic clustering is not in this service: the Workers schedule it and send the clustering batches to LangEvals.
-
-### LangEvals (port 5562)
-
-Built-in evaluator library (Python):
-
-- LLM-as-a-Judge (boolean, categorical, scored)
-- Safety (content safety, jailbreak detection, prompt shield)
-- Quality (faithfulness, relevancy, correctness, summarization)
-- RAG (context precision, context recall, context relevancy)
-- Format (exact match, BLEU, ROUGE, semantic similarity)
-
-Both NLP and LangEvals make outbound calls to external LLM providers for model-based operations.
+Topic clustering is not in this service: the Workers schedule and run it.
 
 ### AI Gateway (port 5563)
 
@@ -86627,15 +86546,15 @@ The pipeline produces three types of output:
 ## Data Flow
 
 <Frame caption="The path of one trace. PII redaction runs on the Workers before the trace is written to ClickHouse.">
-  <img src="/images/self-hosting/self-hosting-trace-flow-light.svg" alt="The path of one trace: agent, App, Redis queue, Workers, ClickHouse and object storage, with LangEvals and the model provider below" className="block dark:hidden" />
-  <img src="/images/self-hosting/self-hosting-trace-flow-dark.svg" alt="The path of one trace: agent, App, Redis queue, Workers, ClickHouse and object storage, with LangEvals and the model provider below" className="hidden dark:block" />
+  <img src="/images/self-hosting/self-hosting-trace-flow-light.svg" alt="The path of one trace: agent, App, Redis queue, Workers, ClickHouse and object storage, with the evaluators and the model provider below" className="block dark:hidden" />
+  <img src="/images/self-hosting/self-hosting-trace-flow-dark.svg" alt="The path of one trace: agent, App, Redis queue, Workers, ClickHouse and object storage, with the evaluators and the model provider below" className="hidden dark:block" />
 </Frame>
 
 1. Your application sends spans to the App over OTLP or REST.
 2. The App enqueues a span ingestion job in Redis (BullMQ).
 3. A Worker picks up the job.
 4. The Worker runs the pipeline steps (enrichment, PII redaction) and writes events and projections to ClickHouse.
-5. When evaluators are configured, the Worker requests the evaluation from LangEvals and writes the scores to ClickHouse.
+5. When evaluators are configured, the Worker runs them and writes the scores to ClickHouse. Evaluators that run code do so in NLP.
 6. The Worker broadcasts the change. The App reads ClickHouse and pushes the update to connected browsers over SSE.
 7. After the hot-storage TTL, ClickHouse moves data to object storage.
 
@@ -86650,7 +86569,6 @@ The App is exposed externally. The AI Gateway is exposed only when you set `ingr
 | App | ClusterIP (`app.service.type`), plus an Ingress when `ingress.enabled` is set | Yes |
 | Workers | None (no Service needed) | No |
 | NLP | ClusterIP | No |
-| LangEvals | ClusterIP | No |
 | AI Gateway | ClusterIP, plus an Ingress when `ingress.gateway.host` is set | Optional, for clients outside the cluster |
 | Langy Agent | ClusterIP | No |
 | PostgreSQL | ClusterIP | No |
@@ -86658,7 +86576,7 @@ The App is exposed externally. The AI Gateway is exposed only when you set `ingr
 | Redis | ClusterIP | No |
 
 <Note>
-LangEvals, NLP and the AI Gateway make outbound calls to external LLM providers (OpenAI, Azure, etc.). Ensure these pods have network egress to the relevant endpoints. For the full list of outbound hosts, see [Data and telemetry](/self-hosting/data-and-telemetry#every-outbound-connection).
+The App, the Workers, NLP and the AI Gateway make outbound calls to external LLM providers (OpenAI, Azure, etc.). Ensure these pods have network egress to the relevant endpoints. For the full list of outbound hosts, see [Data and telemetry](/self-hosting/data-and-telemetry#every-outbound-connection).
 </Note>
 
 ### Connected agents
@@ -86682,7 +86600,6 @@ Without Redis, a mismatch fails in one of two ways. If `app.replicaCount` is abo
 |-------|------|---------|
 | `langwatch/langwatch` | 5560 | App + Workers (same image, different entrypoint) |
 | `langwatch/langwatch_nlp` | 5561 | NLP engine (Go): workflows, playground proxy |
-| `langwatch/langevals` | 5562 | Evaluators, guardrails |
 | `langwatch/ai-gateway` | 5563 | AI Gateway |
 | `langwatch/langyagent` | 8080 | Langy assistant agent |
 
@@ -86714,7 +86631,7 @@ LangWatch manages the control plane in a dedicated, single-tenant environment. E
 
 ### Hybrid (Bring Your Own Storage)
 
-LangWatch manages compute (App, Workers, NLP, LangEvals, AI Gateway). You bring your own ClickHouse + S3 in your VPC.
+LangWatch manages compute (App, Workers, NLP, AI Gateway). You bring your own ClickHouse + S3 in your VPC.
 
 For Cloud Enterprise or Hybrid, [contact the LangWatch team](https://langwatch.ai/get-a-demo).
 
@@ -88602,11 +88519,11 @@ helm install langwatch ./langwatch \
   --wait --timeout 10m
 ```
 
-That fits a small cluster at roughly 2.8 CPU and 7.1 Gi of requests, and generates its own secrets, so you have no secret to prepare first. Auto-generated secrets change on every reinstall, so swap them for real ones before you rely on the deployment: see [Kubernetes (Helm)](/self-hosting/deployment/kubernetes-helm) for full setup instructions.
+That fits a small cluster at roughly 2.7 CPU and 6.4 Gi of requests, and generates its own secrets, so you have no secret to prepare first. Auto-generated secrets change on every reinstall, so swap them for real ones before you rely on the deployment: see [Kubernetes (Helm)](/self-hosting/deployment/kubernetes-helm) for full setup instructions.
 
 Reach the UI with `kubectl -n langwatch port-forward svc/langwatch-app 5560:5560`.
 
-`examples/values-local.yaml` is a different thing and is not the one to start with: it pins the app, NLP and LangEvals images to a `local` tag and sets `pullPolicy: Never` on those and on ClickHouse, which only resolves on a Kind cluster you have loaded those images into with `make images-local`. On any other cluster the pods sit in `ErrImageNeverPull`. See [Local Kubernetes](/self-hosting/deployment/kubernetes-local) if that is what you want.
+`examples/values-local.yaml` is a different thing and is not the one to start with: it pins the app and NLP images to a `local` tag and sets `pullPolicy: Never` on those and on ClickHouse, which only resolves on a Kind cluster you have loaded those images into with `make images-local`. On any other cluster the pods sit in `ErrImageNeverPull`. See [Local Kubernetes](/self-hosting/deployment/kubernetes-local) if that is what you want.
 
 Langy, the AI assistant, is part of this install and runs on the node's normal container runtime. To harden it with a sandboxed runtime on EKS, see [installing gVisor on EKS](/self-hosting/langy/setup#eks-install-gvisor-on-a-node-group).
 </Tip>
@@ -88665,7 +88582,7 @@ LangWatch manages the application. Your data lives on exclusive, dedicated insta
 </Card>
 
 <Card title="Hybrid" icon="arrows-split-up-and-left">
-LangWatch manages the control plane (App, Workers, NLP, LangEvals). You provide the data plane, ClickHouse and S3 in your VPC. Your trace data never leaves your network.
+LangWatch manages the control plane (App, Workers, NLP). You provide the data plane, ClickHouse and S3 in your VPC. Your trace data never leaves your network.
 
 [Read the hybrid setup guide](/hybrid-setup/overview)
 
@@ -88924,7 +88841,7 @@ When `API_KEY_PEPPER` is set, API key hashes use it instead of `CREDENTIALS_SECR
 | App to PostgreSQL | TLS (configure via connection string: `?sslmode=require`) |
 | App to ClickHouse | HTTPS (configure ClickHouse with TLS certificates) |
 | App to Redis | TLS (configure via connection string: `rediss://...`) |
-| Inter-service (App, Workers, NLP, LangEvals) | Plain HTTP within cluster (use a service mesh for mTLS). App and workers authenticate to NLP with `LANGWATCH_NLP_INTERNAL_SECRET` |
+| Inter-service (App, Workers, NLP) | Plain HTTP within cluster (use a service mesh for mTLS). App and workers authenticate to NLP with `LANGWATCH_NLP_INTERNAL_SECRET` |
 
 <Tip>
   For inter-service encryption, deploy a service mesh like Istio or Linkerd. This adds mTLS between
@@ -88985,7 +88902,7 @@ The Helm chart's `secretKeyRef` pattern works with any Kubernetes Secret, regard
 ### Recommended Network Architecture
 
 - **Only the LangWatch App should be exposed externally** via Ingress or Load Balancer
-- All other components (Workers, NLP, LangEvals, PostgreSQL, ClickHouse, Redis) should be on internal networks only (ClusterIP services)
+- All other components (Workers, NLP, PostgreSQL, ClickHouse, Redis) should be on internal networks only (ClusterIP services)
 - Place databases in private subnets with no internet access
 - Use VPC endpoints, PrivateLink for S3 access
 
@@ -89087,13 +89004,12 @@ spec:
 | App, Workers | ClickHouse | 8123 | HTTP |
 | App, Workers | Redis | 6379 | TCP |
 | App, Workers | NLP | 5561 | HTTP |
-| App, Workers | LangEvals | 5562 | HTTP |
-| NLP, LangEvals | External LLMs | 443 | HTTPS |
+| App, Workers, NLP | External LLMs | 443 | HTTPS |
 | CronJobs you add under `cronjobs.jobs` | App | 5560 | HTTP |
 
 ## Pod Security
 
-Every LangWatch pod (app, workers, NLP, LangEvals, gateway, and the cron pods) and every bundled datastore (PostgreSQL, Redis, ClickHouse, Keeper) runs hardened. The defaults the first-party services inherit:
+Every LangWatch pod (app, workers, NLP, gateway, and the cron pods) and every bundled datastore (PostgreSQL, Redis, ClickHouse, Keeper) runs hardened. The defaults the first-party services inherit:
 
 ```yaml
 # Pod-level (global.podSecurityContext)
@@ -89364,43 +89280,6 @@ clickhouse:
 
 The subchart auto-tunes internal memory limits based on this value.
 
-### Evaluations service OOM kills
-
-The evaluations service runs a pool of workers, and each worker that serves a
-local-model evaluator (PII detection) loads its own copy of
-that model, around 2.1Gi per worker. Its memory is therefore set by how many
-workers it runs, and the chart sizes the pool from `langevals.resources`: ask
-for less CPU and you get a smaller pool and a smaller footprint.
-
-Give one worker room for every local model it may load:
-
-```yaml
-langevals:
-  resources:
-    requests: { cpu: 100m, memory: 768Mi }
-    limits: { cpu: 500m, memory: 4Gi }
-```
-
-The limit is a ceiling, not a reservation, so a generous one uses no extra
-memory until an evaluator actually loads a model.
-
-To pin the pool independently of the CPU allowance, set `CPU_COUNT`:
-
-```yaml
-langevals:
-  extraEnvs:
-    - { name: CPU_COUNT, value: "1" }
-```
-
-`CPU_COUNT` is the variable that governs this, and yours wins over the chart's.
-`WEB_CONCURRENCY` has no effect: the service passes an explicit worker count to
-gunicorn, which overrides the environment default.
-
-If you are on an older chart that does not set `CPU_COUNT`, set it yourself. The
-service otherwise sizes the pool from the **node's** CPU count rather than the
-container's, so a container limited to half a core still starts one worker per
-core on the node.
-
 ### ClickHouse connection errors
 
 ```bash
@@ -89565,14 +89444,12 @@ helm install langwatch langwatch/langwatch \
 
 See [Kubernetes (Helm)](/self-hosting/deployment/kubernetes-helm#production-deployment) for full instructions.
 
-### Can I run without LangEvals or NLP?
+### Can I run without NLP?
 
-Yes. These services are optional. If you don't need built-in evaluators or NLP features, you can leave them out. `enabled: false` removes the Deployment, Service and PodDisruptionBudget:
+Yes. Without it, workflows, code evaluators and the playground don't run. `enabled: false` removes the Deployment, Service and PodDisruptionBudget:
 
 ```yaml
 langwatch_nlp:
-  enabled: false
-langevals:
   enabled: false
 ```
 
@@ -90659,6 +90536,17 @@ When you upgrade again, set the variable to `1`, or remove it to go back to the 
 
 ## Breaking Changes
 
+### langevals is off by default
+
+Evaluators, guardrails and topic clustering now run inside LangWatch, so the langevals service is no longer deployed. The upgrade moves every saved evaluator by itself. You can keep your old settings: they are accepted and do no harm.
+
+- **Helm**: `langevals.enabled` is now `false`. Without it the other `langevals` values have no effect, and `helm upgrade` prints a note when your release still sets them. Remove the `langevals` block and `images.langevals` from your values file.
+- **Docker Compose**: run `docker compose -f infra/compose.yml --project-directory . up -d --remove-orphans` once, to remove the old container.
+- **LANGEVALS_ENDPOINT**: a deployment that still sets it starts as before, and the app and the workers each log one line saying it can go.
+- **npx @langwatch/server**: langevals is no longer installed or started.
+
+The upgrade frees 1 CPU and 6 Gi of memory requests on a default Helm install.
+
 ### ClickHouse cold storage keeps new data on the local disk (Helm)
 
 This applies only with `clickhouse.cold.enabled: true`, which is off by default. New data used to go straight to S3. It now stays on the local disk until it is older than `clickhouse.cold.defaultTtlDays` (49 days by default), and then moves to S3. Data already on S3 stays there.
@@ -90676,6 +90564,8 @@ clickhouse:
 Don't let the disk run full. Traces go to S3 again when 1 GB is left, but ClickHouse's system logs and its index of the files on S3 are on the same disk and don't respect that limit. Once they use up the last 1 GB, inserts can fail.
 
 ### Evaluators and model servers on private addresses (Helm)
+
+This applies only while you run langevals, with `langevals.enabled: true` or on a chart before it was off by default.
 
 LLM evaluators follow the same outbound policy as workflows. Leave `langevals.security.blockLocalHTTPCalls` unset and it takes the value of `langwatch_nlp.security.blockLocalHTTPCalls`, which is `false` by default, so an evaluator reaches an internal model server such as LiteLLM, Ollama or vLLM. Set `langwatch_nlp.security.blockLocalHTTPCalls: true` to refuse private addresses in both. A value under `langevals` decides for evaluators alone.
 

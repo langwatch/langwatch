@@ -228,7 +228,6 @@ Compare one fact, not the whole `state_of_world` object, because a whole-object 
 - **Sweep what teardown missed.** A teardown does not run if the agent process dies, so also delete leftover test data on a schedule. Match the sweep on the test flag, never on age alone: an age-only sweep deletes real records.
 
   Like the hooks, the sweep calls `require_test_environment()` first. It deletes only test-flagged records whose `external_ref` names a finished run and that are older than a few hours. It never touches the shared read-only seed data from [Designing a suite](/agent-testing/designing-a-suite#how-to-seed-test-data-for-a-scenario), which carries its own marker instead of a run id.
-- **Self-hosted: run langevals.** Exact Match runs in langevals. If langevals is not running, the evaluator errors, and a required one fails the run.
 - **Background work is not covered.** The span reports the state when the function returns. Work that continues after the call, such as a queued job, is not in it.
 
 ## Next steps

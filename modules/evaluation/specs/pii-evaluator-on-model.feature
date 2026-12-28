@@ -757,6 +757,13 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       And the pii_presidio_calls counter goes up for that level
 
     @unit
+    Scenario: The Presidio call counter starts at zero for every level
+      Given a process that has sent Presidio no batch
+      When the PII metrics are read
+      Then the pii_presidio_calls counter reads 0 for every PII level a batch can carry
+      And it reads 0 for a batch whose level was not resolved
+
+    @unit
     Scenario: Repeated Presidio calls log one line per level per minute
       Given Presidio analysed many batches of one level within a minute
       Then one error line is logged for that level, carrying how many batches it stands for

@@ -170,4 +170,18 @@ describe("given the PII analysis metrics pushed over OTLP", () => {
       vi.useRealTimers();
     }
   });
+
+  /** @scenario "The Presidio call counter starts at zero for every level" */
+  it("starts the Presidio call counter at 0 for every level a batch can carry", () => {
+    const adapter = PiiAnalysisMetricsOtelService.create();
+
+    for (const level of ["essential", "strict", "custom", "unresolved"]) {
+      expect(metrics.valueOf("pii_presidio_calls", { level })).toBe(0);
+    }
+
+    adapter.presidioCalled("strict");
+
+    expect(metrics.valueOf("pii_presidio_calls", { level: "strict" })).toBe(1);
+    expect(metrics.valueOf("pii_presidio_calls", { level: "essential" })).toBe(0);
+  });
 });

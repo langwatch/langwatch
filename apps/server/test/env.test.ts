@@ -18,7 +18,7 @@ describe("buildEnv", () => {
       expect(env).toContain("REDIS_URL=redis://localhost:6561/0");
       expect(env).toContain("CLICKHOUSE_URL=http://localhost:6562/langwatch");
       expect(env).toContain("LANGWATCH_NLP_SERVICE=http://localhost:5561");
-      expect(env).toContain("LANGEVALS_ENDPOINT=http://localhost:5562");
+      expect(env).not.toContain("LANGEVALS_ENDPOINT");
       // The gateway's own port, not the app's: this value is what the app
       // hands Langy's workers and CLI users as an OpenAI-compatible base URL.
       // The gateway process reads the same name to mean the opposite direction
