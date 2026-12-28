@@ -250,6 +250,7 @@ Feature: PII detection runs only once someone switches it on with its price know
     When a member opens the list or the page of PII detection that is on
     Then the list says "Monthly maximum reached" and the page says how much of the maximum is used and on which day checks start again
     And both amounts are in the currency the organization pays in, and while that is not known the page names no amount
+    And a member who may not see the organization's plan reads no amount, never one in the currency detected for them
     And an evaluation's page says traces until then are not checked
     And a guardrail's page says it lets everything through until then
 

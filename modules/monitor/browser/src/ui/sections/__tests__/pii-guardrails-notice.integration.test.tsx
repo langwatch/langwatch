@@ -16,7 +16,8 @@ const state = vi.hoisted(() => ({
     usedNanoUsd: 0 as number | null,
     pausedUntil: null as number | null,
   },
-  currency: { data: { currency: "USD" } } as { data?: { currency: string }; isLoading?: boolean },
+  plan: {} as { data?: { type: string }; isLoading?: boolean },
+  billed: {} as { data?: { currency: string | null } },
 }));
 
 vi.mock("../../../behavior/monitor-api.ts", () => ({
@@ -24,16 +25,31 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
     monitors: {
       getPiiCheckTerms: { useQuery: () => ({ data: state.terms, isError: false }) },
     },
-    plan: { getActivePlan: { useQuery: () => ({}) } },
+    plan: {
+      getActivePlan: {
+        useQuery: (_input: unknown, { enabled }: { enabled: boolean }) =>
+          enabled ? state.plan : {},
+      },
+    },
     currency: {
-      billedCurrency: { useQuery: () => ({}) },
-      detectCurrency: { useQuery: () => state.currency },
+      billedCurrency: { useQuery: () => state.billed },
+      detectCurrency: { useQuery: () => ({ data: { currency: "USD" } }) },
     },
   },
 }));
 
-const show = (options: ConstructorParameters<typeof FakeMonitorHost>[0] = {}) =>
-  renderWithMonitorHost(<PiiGuardrailsNotice projectId="proj-1" />, new FakeMonitorHost(options));
+const show = ({ mayReadPlan = true } = {}) =>
+  renderWithMonitorHost(
+    <PiiGuardrailsNotice projectId="proj-1" />,
+    new FakeMonitorHost({
+      scope: { organizationId: "org-1" },
+      grants: new Set([
+        "evaluations:view",
+        "cost:view",
+        ...(mayReadPlan ? ["organization:view"] : []),
+      ]),
+    }),
+  );
 
 const CHARGED = {
   kind: "charged",
@@ -44,7 +60,8 @@ const CHARGED = {
 
 beforeEach(() => {
   state.terms = { ...CHARGED };
-  state.currency = { data: { currency: "USD" } };
+  state.plan = { data: { type: "GROWTH_SEAT_USD_MONTHLY" } };
+  state.billed = {};
 });
 
 describe("given guardrails that detect PII", () => {
@@ -75,28 +92,47 @@ describe("given guardrails that detect PII", () => {
   /** @scenario "PII checks paused at the monthly maximum say until when" */
   it.each([
     {
-      reader: "that pays in euros",
-      currency: { data: { currency: "EUR" } },
+      organization: "with a euro subscription",
+      plan: { data: { type: "GROWTH_SEAT_EUR_MONTHLY" } },
       says: "used €85.34 of its €85 monthly maximum",
     },
     {
-      reader: "whose currency is still read",
-      currency: { isLoading: true },
+      organization: "that billing says pays in euros",
+      plan: { data: { type: "ENTERPRISE" } },
+      billed: { data: { currency: "EUR" } },
+      says: "used €85.34 of its €85 monthly maximum",
+    },
+    {
+      organization: "whose currency billing does not know",
+      plan: { data: { type: "ENTERPRISE" } },
+      billed: { data: { currency: null } },
       says: "reached its monthly maximum",
     },
     {
-      reader: "whose currency cannot be read",
-      currency: {},
+      organization: "whose plan is still read",
+      plan: { isLoading: true },
       says: "reached its monthly maximum",
     },
-  ])("tells an organization $reader that it $says", ({ currency, says }) => {
-    state.currency = currency;
+    {
+      organization: "whose plan cannot be read",
+      plan: {},
+      says: "reached its monthly maximum",
+    },
+    {
+      organization: "whose plan the reader may not see",
+      plan: { data: { type: "GROWTH_SEAT_EUR_MONTHLY" } },
+      mayReadPlan: false,
+      says: "reached its monthly maximum",
+    },
+  ])("tells an organization $organization that it $says", ({ says, mayReadPlan, ...reads }) => {
+    state.plan = reads.plan;
+    state.billed = reads.billed ?? {};
     state.terms = {
       ...CHARGED,
       usedNanoUsd: 100_400_000_000,
       pausedUntil: Date.UTC(2027, 0, 1, 12),
     };
-    show();
+    show({ mayReadPlan });
 
     expect(screen.getByTestId("pii-guardrails-notice")).toHaveTextContent(
       `Your organization ${says} for PII checks. They start again on 1 January.`,

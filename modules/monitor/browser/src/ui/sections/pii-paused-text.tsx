@@ -14,7 +14,7 @@ export function PiiPausedText({
   ...paused
 }: Omit<Parameters<typeof piiPausedTextOf>[0], "timeZone" | "currency"> & { testId: string }) {
   const host = useMonitorHost();
-  const { currency } = usePiiPriceCurrency();
+  const { organizationCurrency: currency } = usePiiPriceCurrency();
   return (
     <Text textStyle="sm" color="fg.muted" data-testid={testId}>
       {piiPausedTextOf({ ...paused, currency, timeZone: host.timeZone() })}
