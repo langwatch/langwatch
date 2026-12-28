@@ -18,6 +18,13 @@ Feature: A cell's cost prices cached prompt tokens at the cache rates
     Then its cost is 1000 input, 8000 cache-read and 1000 cache-write tokens at their own rates
 
   @unit
+  Scenario: A cell on Vertex AI is priced from the catalogue with its cache
+    Given a cell whose model is Gemini or Claude on Vertex AI
+    When it reports 10000 prompt tokens of which 8000 were read from the cache
+    Then its cost takes the catalogue's cache read rate for those 8000
+    And the full input rate only for the rest
+
+  @unit
   Scenario: A prompt total smaller than its cache counts is kept whole
     Given a model with distinct input and cache-read rates
     When a cell reports 500 prompt tokens and 800 cache-read tokens

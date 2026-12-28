@@ -1138,6 +1138,7 @@ describe("given the project's own cost rule for a judge model the catalogue does
   /** The provider's answer on the wire: the verdict tool called, 1,000 + 200 cached in, 80 out. */
   function providerAnswer(
     promptDetails: Record<string, number> = { cached_tokens: 200 },
+    { prompt, completion } = { prompt: 1_200, completion: 80 },
   ): Response {
     const body = {
       id: "chatcmpl-acme",
@@ -1165,9 +1166,9 @@ describe("given the project's own cost rule for a judge model the catalogue does
         },
       ],
       usage: {
-        prompt_tokens: 1_200,
-        completion_tokens: 80,
-        total_tokens: 1_280,
+        prompt_tokens: prompt,
+        completion_tokens: completion,
+        total_tokens: prompt + completion,
         prompt_tokens_details: promptDetails,
       },
     };
@@ -1179,21 +1180,24 @@ describe("given the project's own cost rule for a judge model the catalogue does
     isManaged,
     model = OWN_MODEL,
     promptDetails,
+    tokens,
   }: {
     isManaged: boolean;
     model?: string;
     promptDetails?: Record<string, number>;
+    tokens?: { prompt: number; completion: number };
   }) {
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => providerAnswer(promptDetails)),
+      vi.fn(async () => providerAnswer(promptDetails, tokens)),
     );
     const ledger = MemoryModelProviderSpendChannel.create();
-    const openai: ModelProviderExecution = {
-      id: "mp_openai",
+    const [provider = "openai"] = model.split("/");
+    const stored: ModelProviderExecution = {
+      id: "mp_1",
       organizationId: "organization-1",
-      provider: "openai",
-      name: "OpenAI",
+      provider,
+      name: provider,
       enabled: true,
       routingHandle: null,
       scopes: [],
@@ -1208,13 +1212,13 @@ describe("given the project's own cost rule for a judge model the catalogue does
       providerConfig: null,
       createdAt: new Date(0),
       updatedAt: new Date(0),
-      models: [model.replace("openai/", "")],
+      models: [model.slice(provider.length + 1)],
       embeddingsModels: null,
       isSystem: false,
       embeddingsUnsupported: false,
     };
     const modelProviders = createApiFixture<ModelProviderApi>({
-      getExecutionProviders: async () => ({ openai }),
+      getExecutionProviders: async () => ({ [provider]: stored }),
       prepareExecution: async () => ({ model }),
       isManagedProvider: () => isManaged,
       listCosts: async () => [ownRule],
@@ -1253,6 +1257,34 @@ describe("given the project's own cost rule for a judge model the catalogue does
       costNanoUsd: Math.round((answer.costUsd ?? 0) * 1_000_000_000),
       rateVersion: "project-cost-rule",
     });
+  });
+
+  /** @scenario "A judge on the project's own Vertex AI prices its cached tokens at the cached rate" */
+  it.each([
+    {
+      model: "vertex_ai/gemini-2.5-flash",
+      details: { cached_tokens: 8_000, cache_write_tokens: 0 },
+      usage: { inputTokens: 2_000, cacheReadInputTokens: 8_000, cacheWriteInputTokens: 0 },
+      cost: (2_000 * 0.3 + 8_000 * 0.03 + 500 * 2.5) / 1e6,
+      uncached: (10_000 * 0.3 + 500 * 2.5) / 1e6,
+    },
+    {
+      model: "vertex_ai/claude-sonnet-4-5",
+      details: { cached_tokens: 8_000, cache_write_tokens: 1_000 },
+      usage: { inputTokens: 1_000, cacheReadInputTokens: 8_000, cacheWriteInputTokens: 1_000 },
+      cost: (1_000 * 3 + 8_000 * 0.3 + 1_000 * 3.75 + 500 * 15) / 1e6,
+      uncached: (10_000 * 3 + 500 * 15) / 1e6,
+    },
+  ])("prices the cached tokens of $model once", async ({ model, details, ...expected }) => {
+    const tokens = { prompt: 10_000, completion: 500 };
+    const cached = meteredJudge({ isManaged: false, model, promptDetails: details, tokens });
+    const answer = await cached.judge({ ...request, model });
+    const plain = meteredJudge({ isManaged: false, model, promptDetails: {}, tokens });
+    const uncached = await plain.judge({ ...request, model });
+
+    expect(answer.usage).toMatchObject(expected.usage);
+    expect(answer.costUsd).toBeCloseTo(expected.cost, 12);
+    expect(uncached.costUsd).toBeCloseTo(expected.uncached, 12);
   });
 
   /** @scenario "Audio a judge listened to is priced at the model's audio rate" */

@@ -60,6 +60,25 @@ def test_falls_back_to_the_llm_output_token_usage_block():
     assert handler.total_tokens == 10
 
 
+def test_counts_the_cached_part_of_the_prompt_in_both_shapes():
+    chat = _chat_result(100, 5)
+    chat.generations[0][0].message.usage_metadata["input_token_details"] = {  # type: ignore[union-attr]
+        "cache_read": 60,
+        "cache_creation": 10,
+    }
+    output = _llm_output_result(50, 3)
+    assert output.llm_output is not None
+    output.llm_output["token_usage"]["prompt_tokens_details"] = {"cached_tokens": 20}
+
+    handler = TokenUsageCallbackHandler()
+    handler.on_llm_end(chat)
+    handler.on_llm_end(output)
+
+    assert handler.prompt_tokens == 150
+    assert handler.cache_read_tokens == 80
+    assert handler.cache_creation_tokens == 10
+
+
 def test_sums_across_every_call_in_the_block():
     handler = TokenUsageCallbackHandler()
     handler.on_llm_end(_chat_result(10, 2))

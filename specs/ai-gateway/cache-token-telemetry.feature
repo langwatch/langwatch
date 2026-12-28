@@ -54,6 +54,14 @@ Feature: AI Gateway — prompt-cache token telemetry and cache-aware cost
     Then the span records no cache-read or cache-write tokens
     And the input-token count is the full prompt
 
+  @bdd @gateway @cache-telemetry @unit
+  Scenario: A cached prompt on Vertex AI keeps its cached count in the chat answer
+    Given Gemini on Vertex AI counts cached tokens inside its prompt count
+    And Claude on Vertex AI counts them beside its input count
+    When either answers a chat request whose prompt was partly cached
+    Then the answer states the whole prompt and how much of it was cached
+    And the metered fresh input leaves the cached tokens out
+
   # A streamed response reaches the gateway as a sequence of network reads,
   # and a read boundary can land in the middle of the provider's usage
   # report. The report must survive that split: the input and cache counts

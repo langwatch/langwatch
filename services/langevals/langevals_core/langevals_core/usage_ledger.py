@@ -120,6 +120,20 @@ def quantities_of(response: Any) -> Optional[dict[str, int]]:
     }
 
 
+def cost_per_token_arguments(quantities: dict[str, int]) -> dict[str, int]:
+    """The counts of `quantities_of` as litellm's `cost_per_token` takes them:
+    the whole prompt, and the part of it the prompt cache read and wrote, which
+    it prices at the model's cache rates."""
+    cache_read = quantities["cache_read_input_tokens"]
+    cache_creation = quantities["cache_creation_input_tokens"]
+    return {
+        "prompt_tokens": quantities["input_tokens"] + cache_read + cache_creation,
+        "completion_tokens": quantities["output_tokens"],
+        "cache_read_input_tokens": cache_read,
+        "cache_creation_input_tokens": cache_creation,
+    }
+
+
 def record_usage(model: Optional[str], response: Any) -> None:
     """Called by the litellm patch for every answered call. A call made
     outside any collection (a library user, a test) is not recorded."""

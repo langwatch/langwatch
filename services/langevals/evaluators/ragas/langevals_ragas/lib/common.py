@@ -123,14 +123,14 @@ def capture_cost(llm: LangchainLLMWrapper):
         captured = CapturedCost(money=Money(amount=0, currency="USD"))
         yield captured
 
-        prompt_tokens = cb.prompt_tokens
-        completion_tokens = cb.completion_tokens
         model = llm.langchain_llm.model_name  # type: ignore
         try:
             prompt_cost, completion_cost = cost_per_token(
                 model=model,
-                prompt_tokens=prompt_tokens,
-                completion_tokens=completion_tokens,
+                prompt_tokens=cb.prompt_tokens,
+                completion_tokens=cb.completion_tokens,
+                cache_read_input_tokens=cb.cache_read_tokens,
+                cache_creation_input_tokens=cb.cache_creation_tokens,
             )
             captured.money = Money(amount=prompt_cost + completion_cost, currency="USD")
         except Exception as e:

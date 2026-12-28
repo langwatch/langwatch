@@ -282,6 +282,13 @@ Feature: A judge call answers a parsed verdict with the tokens it used and what 
     And the cache write the provider reports is read back
 
   @unit
+  Scenario: A judge on the project's own Vertex AI prices its cached tokens at the cached rate
+    Given Gemini or Claude on the project's own Vertex AI answers a judge call
+    When it reports 10000 prompt tokens of which 8000 were read from its cache
+    Then the 8000 cost the model's cache read rate and are left out of the fresh input
+    And an answer with no cached count costs the full input rate
+
+  @unit
   Scenario: Cache writes and reads are priced apart, writes at the rate of their lifetime
     Given a Claude judge call that wrote and read the prompt cache
     When it is priced
