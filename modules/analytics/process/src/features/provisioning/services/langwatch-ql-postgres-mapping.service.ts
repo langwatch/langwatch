@@ -18,7 +18,11 @@ import {
 } from "../../../services/langwatch-ql-access-model.service.ts";
 import { LangWatchQLSqlTextService } from "../../../services/langwatch-ql-sql-text.service.ts";
 import type { PostgresApprovedViewJoin } from "../../lwql-catalogue/rules/lwql-tenant-paths.rules.ts";
-import { LWQL_SCOPED_READER_GROUP, lwqlOrgRoleName } from "../rules/lwql-scoped-view.rules.ts";
+import {
+  LWQL_SCOPED_READER_GROUP,
+  lwqlOrgRoleName,
+  lwqlPlacementRoleName,
+} from "../rules/lwql-scoped-view.rules.ts";
 
 const accessModel = LangWatchQLAccessModelService.create();
 
@@ -92,8 +96,8 @@ interface PostgresReaderRowScope {
 
 /**
  * The predicate ANDed into every scoped copy: a login sees the projects of the organizations whose
- * role it holds, and no login is exempt. Inner aliases are prefixed so they cannot shadow the view
- * body's own.
+ * role it holds, or whose placement's role it holds, and no login is exempt. Inner aliases are
+ * prefixed so they cannot shadow the view body's own.
  */
 function readerRowScopePredicate({
   scope,
@@ -103,13 +107,17 @@ function readerRowScopePredicate({
   quotedSchema: string;
 }): string {
   const tenant = `${sqlText.postgresQuoted(scope.tenant.alias)}.${sqlText.postgresQuoted(scope.tenant.column)}`;
-  const orgRole = lwqlOrgRoleName({ organizationIdExpression: 'lwql_t."organizationId"' });
+  const orgRole = lwqlOrgRoleName({ organizationIdExpression: "lwql_o.id" });
+  const placementRole = lwqlPlacementRoleName({
+    labelExpression: 'lwql_o."privateClickHouseLabel"',
+  });
 
   return (
     `EXISTS (SELECT 1 ` +
     `FROM ${quotedSchema}."Project" lwql_p ` +
     `JOIN ${quotedSchema}."Team" lwql_t ON lwql_t.id = lwql_p."teamId" ` +
-    `JOIN pg_roles lwql_g ON lwql_g.rolname = ${orgRole} ` +
+    `JOIN ${quotedSchema}."Organization" lwql_o ON lwql_o.id = lwql_t."organizationId" ` +
+    `JOIN pg_roles lwql_g ON lwql_g.rolname IN (${orgRole}, ${placementRole}) ` +
     `JOIN pg_auth_members lwql_m ON lwql_m.roleid = lwql_g.oid ` +
     `JOIN pg_roles lwql_u ON lwql_u.oid = lwql_m.member AND lwql_u.rolname = current_user ` +
     `WHERE lwql_p.id = ${tenant})`

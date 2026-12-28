@@ -28,6 +28,9 @@ const QUOTED_SCOPED_SCHEMA = `"${LWQL_SCOPED_SCHEMA}"`;
 /** Prefix of the per-organization role; the suffix is the md5 of the organization id. */
 const ORG_ROLE_PREFIX = "lwql_org_";
 
+/** Prefix of a placement's role; the suffix is the md5 of the placement id. */
+const PLACEMENT_ROLE_PREFIX = "lwql_placement_";
+
 /**
  * The canonical text of the row scope's org-role lookup. The view source spells it exactly so,
  * and PostgreSQL's `pg_get_viewdef` keeps it verbatim, so the scoped-reader-group grant can prove a
@@ -41,6 +44,13 @@ export const lwqlOrgRoleName = ({
 }: {
   organizationIdExpression: string;
 }): string => `${LWQL_ORG_SCOPE_FRAGMENT}${organizationIdExpression})`;
+
+/**
+ * The role of the placement an organization's ClickHouse label names, NULL for an organization
+ * with no label. The label is read per query, so a move between servers counts at once.
+ */
+export const lwqlPlacementRoleName = ({ labelExpression }: { labelExpression: string }): string =>
+  `${postgresLiteral(PLACEMENT_ROLE_PREFIX)}::text || md5(${labelExpression})`;
 
 /**
  * Lower-cased fragments a scoped copy's stored definition must also carry: the membership catalog

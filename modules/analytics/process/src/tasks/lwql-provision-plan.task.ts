@@ -20,6 +20,10 @@ import {
   parsePrivateKeyMapModes,
 } from "../rules/lwql-private-key-map-mode.rules.ts";
 import {
+  type LwqlPrivatePostgresLogins,
+  parsePrivatePostgresLogins,
+} from "../rules/lwql-private-postgres-url.rules.ts";
+import {
   type LwqlPrivateReaderPasswords,
   parsePrivateReaderPasswords,
 } from "../rules/lwql-private-reader.rules.ts";
@@ -82,6 +86,7 @@ export function privateTargetInputsOf({
   keyPepper: string | undefined;
   readerPasswords: LwqlPrivateReaderPasswords;
   keyMapModes: LwqlPrivateKeyMapModes;
+  postgresLogins: LwqlPrivatePostgresLogins;
   shared: LwqlConvergencePlan;
 } {
   return {
@@ -89,6 +94,7 @@ export function privateTargetInputsOf({
     keyPepper: findKeyPeppers(source)[0],
     readerPasswords: parsePrivateReaderPasswords({ source, nameOf: privateRouteNameOf }),
     keyMapModes: parsePrivateKeyMapModes({ source, nameOf: privateRouteNameOf }),
+    postgresLogins: parsePrivatePostgresLogins({ source, nameOf: privateRouteNameOf }),
     shared: plan,
   };
 }

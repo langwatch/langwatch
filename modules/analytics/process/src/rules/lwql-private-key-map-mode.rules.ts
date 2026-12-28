@@ -4,6 +4,7 @@
  * variable's value is never echoed: callers log variable names only (ADR-200).
  * @see specs/lwql/isolation.feature
  */
+import { organizationVariablesOf } from "./lwql-organization-variables.rules.ts";
 import type { LwqlFamilyNameSplit } from "./lwql-private-reader.rules.ts";
 
 export const LWQL_PRIVATE_KEY_MAP_ENV_PREFIX = "LWQL_PRIVATE_KEY_MAP__";
@@ -42,21 +43,11 @@ export function parsePrivateKeyMapModes({
   source: Readonly<Record<string, string | undefined>>;
   nameOf: LwqlFamilyNameSplit;
 }): LwqlPrivateKeyMapModes {
-  const byOrganization = new Map<string, { variable: string; value: string }[]>();
-  const ignored: string[] = [];
-  for (const [variable, value] of Object.entries(source)) {
-    if (!variable.startsWith(LWQL_PRIVATE_KEY_MAP_ENV_PREFIX) || value === undefined) continue;
-    const { organizationId } = nameOf({ prefix: LWQL_PRIVATE_KEY_MAP_ENV_PREFIX, variable });
-    if (organizationId === "" || organizationId.startsWith("_")) {
-      ignored.push(variable);
-      continue;
-    }
-    byOrganization.set(organizationId, [
-      ...(byOrganization.get(organizationId) ?? []),
-      { variable, value },
-    ]);
-  }
-
+  const { byOrganization, ignored } = organizationVariablesOf({
+    source,
+    prefix: LWQL_PRIVATE_KEY_MAP_ENV_PREFIX,
+    nameOf,
+  });
   const modes = new Map<string, LwqlKeyMapMode>();
   const refused = new Map<string, readonly string[]>();
   for (const [organizationId, entries] of byOrganization) {

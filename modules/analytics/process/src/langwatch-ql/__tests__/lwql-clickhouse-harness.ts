@@ -22,7 +22,7 @@ import {
 import { TRACE_REMOVALS_TABLE } from "@langwatch/clickhouse-markers";
 import { ClickHouseMigrateTask, shippedMigrationsDigest } from "@langwatch/clickhouse-migrations";
 import { ClickHouseContainer, type StartedClickHouseContainer } from "@testcontainers/clickhouse";
-import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import { load as loadYaml } from "js-yaml";
 import { expect, vi } from "vitest";
 
@@ -56,6 +56,10 @@ import {
   CLICKHOUSE_CUSTOM_SETTINGS_PREFIX_CONFIG_XML,
   LangWatchQLServerConfigService,
 } from "./support/langwatch-ql-server-config.service.ts";
+import {
+  findNativePostgresServer,
+  type PostgresTestServer,
+} from "./support/native-postgres-server.ts";
 import { readLogUpToMarker } from "./support/read-log-up-to-marker.ts";
 
 /** Every version of the migrated template starts with this; building one drops the others. */
@@ -1993,7 +1997,8 @@ export interface PostgresExecResult {
 }
 
 export interface LangWatchQLPostgresHarness {
-  container: StartedPostgreSqlContainer;
+  /** The server, a container unless the developer names one of their own. */
+  container: PostgresTestServer;
   /** The base relation behind {@link PG_MAPPED_VIEW}. Never granted to the reader. */
   baseTable: string;
   /** The approved view over it. The reader's only relation for that dataset. */
@@ -2259,34 +2264,42 @@ function psqlBatches(statements: readonly string[]): string[][] {
   return batches;
 }
 
+/** A throwaway PostgreSQL in a container of its own. */
+function startPostgresContainer(): Promise<PostgresTestServer> {
+  return (
+    new PostgreSqlContainer(TEST_POSTGRES_IMAGE)
+      .withUsername(PG_ADMIN_USER)
+      .withPassword(PG_ADMIN_PASSWORD)
+      .withDatabase(PG_DATABASE)
+      .withLabels({
+        "langwatch.test": "true",
+        "langwatch.test.type": "integration",
+      })
+      // A throwaway server: data in memory and no flush to disk, which takes the image's init
+      // and the migration replay below from tens of seconds to a few on a loaded runner.
+      .withTmpFs({ "/var/lib/postgresql/data": "rw" })
+      .withCommand([
+        "postgres",
+        "-c",
+        "fsync=off",
+        "-c",
+        "synchronous_commit=off",
+        "-c",
+        "full_page_writes=off",
+      ])
+      .withStartupTimeout(120_000)
+      .start()
+  );
+}
+
 /**
  * Starts PostgreSQL, seeds two tenants' annotations, and provisions the dedicated reader role
  * from the shipped statements. `log_statement='all'` is turned on *before* ClickHouse ever
  * connects.
  */
 export async function startLangWatchQLPostgres(): Promise<LangWatchQLPostgresHarness> {
-  const container = await new PostgreSqlContainer(TEST_POSTGRES_IMAGE)
-    .withUsername(PG_ADMIN_USER)
-    .withPassword(PG_ADMIN_PASSWORD)
-    .withDatabase(PG_DATABASE)
-    .withLabels({
-      "langwatch.test": "true",
-      "langwatch.test.type": "integration",
-    })
-    // A throwaway server: data in memory and no flush to disk, which takes the image's init
-    // and the migration replay below from tens of seconds to a few on a loaded runner.
-    .withTmpFs({ "/var/lib/postgresql/data": "rw" })
-    .withCommand([
-      "postgres",
-      "-c",
-      "fsync=off",
-      "-c",
-      "synchronous_commit=off",
-      "-c",
-      "full_page_writes=off",
-    ])
-    .withStartupTimeout(120_000)
-    .start();
+  const container =
+    (await findNativePostgresServer({ database: PG_DATABASE })) ?? (await startPostgresContainer());
 
   const psql = async ({
     sql,
@@ -2464,13 +2477,19 @@ export async function startLangWatchQLPostgres(): Promise<LangWatchQLPostgresHar
  * Where the ClickHouse container dials PostgreSQL: the host's published port, as CI does, or the
  * PostgreSQL container on the default bridge when a host firewall drops container-to-host traffic.
  */
-async function postgresAddressFromClickHouse({
+export async function postgresAddressFromClickHouse({
   harness,
   postgres,
 }: {
   harness: LangWatchQLClickHouseHarness;
   postgres: LangWatchQLPostgresHarness;
 }): Promise<{ host: string; port: number }> {
+  if (!harness.container) {
+    return {
+      host: new URL(postgres.container.getConnectionUri()).hostname,
+      port: postgres.container.getPort(),
+    };
+  }
   const published = { host: "host.docker.internal", port: postgres.container.getPort() };
   const probe = await requireContainer(harness).exec([
     "bash",

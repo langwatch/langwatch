@@ -494,6 +494,109 @@ Feature: Keeping one organization's ClickHouse data on a managed ClickHouse serv
     When the upgrade reports it
     Then the warning names the organization, the database and the other reader
 
+  # LangWatch's PostgreSQL datasets on a managed server: tables that read PostgreSQL as one login
+  # of its own, with a view there of its own organizations' rows alone. A managed service mounts no
+  # file with that login, so the upgrade writes it: LWQL_PRIVATE_POSTGRES_URL__<label>__<id>, which
+  # only the upgrade and the tasks are given.
+  @unit
+  Scenario: A managed server's PostgreSQL login is read from its own variable
+    Given a PostgreSQL login set for "org_1" and for the placement "placement_free1"
+    When the upgrade reads the logins
+    Then each has its host, its port or 5432, its database, its user and its password
+
+  @unit
+  Scenario: A PostgreSQL login that cannot be read is refused by the name of its variable
+    Given a PostgreSQL login that is no PostgreSQL URL, lacks a part, carries parameters or is set twice
+    When the upgrade plans that managed server
+    Then nothing runs on the server
+    And the warning names the variable and no part of its value
+
+  @unit
+  Scenario: A PostgreSQL login that nothing uses is reported by name
+    Given a PostgreSQL login for a self-run server, for a pushed key map, for no route or for no organization
+    When the upgrade plans the private servers
+    Then it names each variable and changes nothing
+
+  @unit
+  Scenario: A managed server without a PostgreSQL login is refused before anything is written
+    Given a managed server whose key map comes from PostgreSQL, with no login set for it
+    When LangWatchQL is provisioned there and the server holds no login either
+    Then no statement is written to it and the warning names the variable to set
+    And a server that holds a working login already is provisioned with it
+
+  @unit
+  Scenario: A PostgreSQL login is tried on every replica before it replaces the one in use
+    Given a PostgreSQL login that PostgreSQL refuses
+    When LangWatchQL is provisioned on the managed server
+    Then the login the server holds is not changed and no table is written
+
+  @unit
+  Scenario: A PostgreSQL login that is busy for a moment is tried again
+    Given a PostgreSQL login that is refused once because its connections are in use
+    When LangWatchQL is provisioned on the managed server
+    Then the login is tried again and the tables are written
+
+  @unit
+  Scenario: The PostgreSQL tables wait until every replica reads through the login
+    Given a managed server of three replicas where one takes the new login late
+    When LangWatchQL is provisioned there
+    Then the tables are written once a read through the login works on every replica
+    And they are not written when it never does
+
+  @integration
+  Scenario: A managed server reads the PostgreSQL datasets as its own login
+    Given a managed server and a PostgreSQL login of its own
+    When LangWatchQL is provisioned there with a PostgreSQL login
+    Then a reader sees the rows of the project its key hash names in a PostgreSQL dataset
+    And a second run changes nothing it sees
+
+  @integration
+  Scenario: Every PostgreSQL dataset takes a new password
+    Given a managed server provisioned with a PostgreSQL login
+    When the login gets a new password and LangWatchQL is provisioned with it
+    Then every PostgreSQL dataset answers again
+
+  @integration
+  Scenario: Only the administrator may use a managed server's PostgreSQL login
+    Given a managed server provisioned with a PostgreSQL login
+    When the reader or the app's user reads PostgreSQL through that login directly
+    Then the server refuses it
+    And neither is shown the login's password
+
+  @integration
+  Scenario: A managed server's PostgreSQL password is in no log of its own
+    When LangWatchQL is provisioned with a PostgreSQL login
+    Then the password is in no statement the server logged
+
+  @integration
+  Scenario: A managed server changes from pushed key rows to the PostgreSQL datasets
+    Given a managed server whose key map holds pushed rows
+    When LangWatchQL is provisioned there with a PostgreSQL login
+    Then the key map reads PostgreSQL and the reader's rows are those its key hash names
+    And provisioned with a pushed key map again, it holds rows of its own once more
+
+  # PostgreSQL serves the app from the same allowance, so the login of a managed server gets a low
+  # CONNECTION LIMIT. PostgreSQL refuses a connection past it at once, and the query waits its turn.
+  @integration
+  Scenario: A query past the login's connection limit waits for a free connection
+    Given a PostgreSQL login that has every one of its connections in use
+    When a member runs a query over a PostgreSQL dataset and a connection is free a second later
+    Then the query is answered
+
+  @integration
+  Scenario: A query is refused when no connection comes free
+    Given a PostgreSQL login that has every one of its connections in use
+    When a member runs a query over a PostgreSQL dataset
+    Then it is refused within seconds with "lwql_busy", which asks to try again
+    And it changes no other login's connections
+
+  @unit
+  Scenario: Only a refusal for the connection limit is sent again
+    Given PostgreSQL refuses a connection for the login's limit, or for any other reason
+    When a member runs a query
+    Then the refusal for the limit is sent again, a bounded number of times and seconds
+    And any other failure is reported after one attempt
+
   # ---------------------------------------------------------------------------
   # Operations
   # ---------------------------------------------------------------------------

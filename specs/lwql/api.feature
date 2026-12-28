@@ -1675,8 +1675,8 @@ Feature: LangWatchQL analytics SQL API — read-only native ClickHouse SQL over 
   # Scoped readers read copies of the approved views in schema lwql_scoped, under
   # the same names. Each copy reads the base tables directly and carries a
   # per-reader row scope: a login sees only the projects of the organizations
-  # whose lwql_org_<md5(organizationId)> role it is a member of, and no login is
-  # exempt. The shared lwql_* views keep main's definition; the shared reader
+  # whose lwql_org_<md5(organizationId)> role it is a member of, or whose
+  # placement's lwql_placement_<md5(placement id)> role, and no login is exempt. The shared lwql_* views keep main's definition; the shared reader
   # reads those and keeps every row.
   @integration
   Scenario: Each Postgres reader login sees only its own organizations' projects
@@ -1711,8 +1711,8 @@ Feature: LangWatchQL analytics SQL API — read-only native ClickHouse SQL over 
     And no subquery scan above the barrier carries that filter
 
   # The scoped-reader group's grant reads the live copy's stored definition
-  # (pg_get_viewdef): it must be a security barrier and carry the org-role
-  # lookup, the pg_auth_members join and the rolname = current_user tie.
+  # (pg_get_viewdef): it must be a security barrier and carry the org-role and
+  # placement-role lookup, the pg_auth_members join and the rolname = current_user tie.
   @integration
   Scenario: The scoped-reader group is granted only a live view that is provably row-scoped
     Given a live copy in lwql_scoped that is unscoped, or carries the org-role lookup without the membership join or the current-user tie

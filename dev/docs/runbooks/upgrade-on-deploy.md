@@ -339,6 +339,13 @@ GRANT lwql_org_<hash> TO <login>;                 -- once per organization it ma
 ALTER ROLE <login> SET search_path = lwql_scoped;
 ```
 
+**One role for a placement.** Organizations that share a ClickHouse server carry the same label in
+`Organization.privateClickHouseLabel`. A direct member of `lwql_placement_<md5 of that label>` reads
+the rows of every organization that carries it, so an organization that joins or leaves the
+placement needs no grant: the next query follows the label. Create the role and grant it as above,
+with `md5('<label>')`. Give such a login a `CONNECTION LIMIT`, because every statement of that server
+opens PostgreSQL connections: 30 for a placement, 15 for a server of one organization.
+
 During a rolling deploy that adds the PostgreSQL schema to the credential digest, old and new workers may
 rebuild each other's engine tables on each check until the last old worker stops; the old form reads `public`.
 

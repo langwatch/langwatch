@@ -16,6 +16,7 @@ import {
 } from "../../features/provisioning/services/langwatch-ql-self-provisioning.service.ts";
 import type { LangWatchQLProvisioningRepository } from "../../repositories/langwatch-ql-provisioning.repository.ts";
 import { parsePrivateKeyMapModes } from "../../rules/lwql-private-key-map-mode.rules.ts";
+import { parsePrivatePostgresLogins } from "../../rules/lwql-private-postgres-url.rules.ts";
 import {
   parsePrivateReaderPasswords,
   privateReaderOf,
@@ -125,6 +126,7 @@ function run({
   keyPepper = PEPPER,
   readerPasswords,
   keyMapVariables = {},
+  postgresVariables = {},
   converge = async () => undefined,
   shared = SHARED_PLAN,
 }: {
@@ -134,6 +136,8 @@ function run({
   readerPasswords?: Record<string, string>;
   /** The `LWQL_PRIVATE_KEY_MAP__` variables; none by default, so every organisation is postgres. */
   keyMapVariables?: Record<string, string>;
+  /** The `LWQL_PRIVATE_POSTGRES_URL__` variables. */
+  postgresVariables?: Record<string, string>;
   converge?: (plan: LwqlConvergencePlan) => Promise<void>;
   shared?: LwqlConvergencePlan;
 }) {
@@ -154,6 +158,10 @@ function run({
       keyPepper: keyPepper ?? undefined,
       readerPasswords: readerPasswordsOf(readerPasswords ?? ownPasswords),
       keyMapModes: parsePrivateKeyMapModes({ source: keyMapVariables, nameOf: privateRouteNameOf }),
+      postgresLogins: parsePrivatePostgresLogins({
+        source: postgresVariables,
+        nameOf: privateRouteNameOf,
+      }),
       shared,
       converge: converged,
     }),
@@ -1062,5 +1070,112 @@ describe("given a managed private server beside a self-run one, and a rendered s
       settings: { LWQL_ACCESS_MODEL_MODE: "rendered" },
       names: { tenantSetting: "custom_lwql_key_hash" },
     });
+  });
+});
+
+const PLACED_LOGIN = "postgresql://placed:placed-secret@pg.invalid:6432/langwatch";
+const LOGIN_VARIABLE = "LWQL_PRIVATE_POSTGRES_URL__label__org-acme";
+
+describe("given a managed private server with a PostgreSQL login of its own", () => {
+  /** @scenario "A managed server's PostgreSQL login is read from its own variable" */
+  it("plans that login for it, and none for the self-run server beside it", async () => {
+    const { converged, done } = run({
+      endpoints: [
+        { organizationId: "org-acme", url: ADMIN_URL, serverKind: "managed" },
+        { organizationId: "org-other", url: OTHER_URL },
+      ],
+      postgresVariables: { [LOGIN_VARIABLE]: PLACED_LOGIN },
+    });
+    await done;
+
+    const [managed, selfRun] = converged.mock.calls.map(([plan]) => plan);
+    expect(managed?.postgresLogin).toEqual({
+      host: "pg.invalid",
+      port: 6432,
+      database: "langwatch",
+      user: "placed",
+      password: "placed-secret",
+    });
+    expect(selfRun?.postgresLogin).toBeUndefined();
+    expect(JSON.stringify(logCalls)).not.toContain("placed-secret");
+  });
+
+  /** @scenario "A PostgreSQL login that cannot be read is refused by the name of its variable" */
+  it("runs nothing on its server when the login cannot be read, and warns with the name alone", async () => {
+    const { converged, done } = run({
+      endpoints: [
+        { organizationId: "org-acme", url: ADMIN_URL, serverKind: "managed" },
+        { organizationId: "org-other", url: OTHER_URL },
+      ],
+      postgresVariables: { [LOGIN_VARIABLE]: `${PLACED_LOGIN}?sslmode=require` },
+    });
+    await done;
+
+    expect(converged.mock.calls.map(([plan]) => plan.names.database)).toEqual(["other_db"]);
+    expect(warnings().map((call) => call.fields)).toEqual([
+      { organizationId: "org-acme", variables: [LOGIN_VARIABLE] },
+    ]);
+    expect(JSON.stringify(logCalls)).not.toMatch(/placed|pg\.invalid|sslmode=require/);
+  });
+});
+
+describe("given PostgreSQL logins that no server reads through", () => {
+  /** @scenario "A PostgreSQL login that nothing uses is reported by name" */
+  it("names each variable, and plans every server as if it were not set", async () => {
+    const postgresVariables = Object.fromEntries(
+      ["org-acme", "org-pushed", "org-unrouted", ""].map((id) => [
+        `LWQL_PRIVATE_POSTGRES_URL__label__${id}`,
+        PLACED_LOGIN,
+      ]),
+    );
+    const { converged, done } = run({
+      endpoints: [
+        { organizationId: "org-acme", url: ADMIN_URL },
+        { organizationId: "org-pushed", url: OTHER_URL, serverKind: "managed" },
+      ],
+      keyMapVariables: { "LWQL_PRIVATE_KEY_MAP__label__org-pushed": "pushed" },
+      postgresVariables,
+    });
+    await done;
+
+    expect(converged.mock.calls.map(([plan]) => plan.postgresLogin)).toEqual([
+      undefined,
+      undefined,
+    ]);
+    expect(warnings().map((call) => call.fields)).toEqual([
+      { variable: "LWQL_PRIVATE_POSTGRES_URL__label__" },
+      ...["org-acme", "org-pushed", "org-unrouted"].map((organizationId) => ({
+        organizationId,
+        variables: [`LWQL_PRIVATE_POSTGRES_URL__label__${organizationId}`],
+      })),
+    ]);
+    expect(JSON.stringify(logCalls)).not.toContain("placed-secret");
+  });
+});
+
+describe("given a managed private server with no PostgreSQL login anywhere", () => {
+  /** @scenario "A managed server without a PostgreSQL login is refused before anything is written" */
+  it("writes no statement on it, and warns naming the variable to set", async () => {
+    vi.useFakeTimers();
+    const { repository, statements } = repositoryHolding({ available: [] });
+    try {
+      const { done } = run({
+        endpoints: [{ organizationId: "org-acme", url: ADMIN_URL, serverKind: "managed" }],
+        converge: (plan) => convergeLwqlPrivateRepository({ repository, plan }),
+      });
+      await vi.advanceTimersByTimeAsync(30_000);
+
+      expect(await done).toEqual([]);
+      expect(statements).toEqual([]);
+      expect(warnings().map((call) => call.fields)).toEqual([
+        expect.objectContaining({
+          organizationId: "org-acme",
+          variable: "LWQL_PRIVATE_POSTGRES_URL__<label>__org-acme",
+          collection: "lwql_postgres_acme_db",
+        }),
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
