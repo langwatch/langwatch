@@ -15,6 +15,7 @@ package redisbrew
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os/exec"
 	"strings"
@@ -30,22 +31,27 @@ type Server struct {
 	formula     string
 	port        int
 	maxMemoryMB int
+	// readyWait is how long Ensure waits for a server that is not ready yet.
+	readyWait time.Duration
 }
+
+// defaultReadyWait covers a start and the loading of a normal local data set.
+const defaultReadyWait = 15 * time.Second
 
 // New builds a Server for the given formula/port/cap as-is; defaulting to
 // domain.DefaultRedisPort / domain.DefaultRedisMaxMemoryMB happens at the
 // composition root (cmd/root.go), not here. An empty formula picks valkey or
 // redis by what is installed. maxMemoryMB 0 means no cap.
 func New(formula string, port, maxMemoryMB int) *Server {
-	return &Server{formula: formula, port: port, maxMemoryMB: maxMemoryMB}
+	return &Server{formula: formula, port: port, maxMemoryMB: maxMemoryMB, readyWait: defaultReadyWait}
 }
 
 // Ensure starts the formula via `brew services start` unless a server is
 // already answering on the configured port, applies the maxmemory ceiling,
-// then returns that port.
+// then returns that port. Without brew it adopts the machine's own server.
 func (s *Server) Ensure(ctx context.Context) (int, error) {
 	if _, err := exec.LookPath("brew"); err != nil {
-		return 0, fmt.Errorf("brew is not installed — haven manages Redis via `brew services` (install: https://brew.sh)")
+		return s.adopt(ctx)
 	}
 	formula := s.formula
 	if !s.ping(ctx) {
@@ -62,17 +68,34 @@ func (s *Server) Ensure(ctx context.Context) (int, error) {
 			if ctxErr := ctx.Err(); ctxErr != nil {
 				return 0, fmt.Errorf("could not check whether %s is installed: %w", formula, ctxErr)
 			}
-			return 0, fmt.Errorf("%s is not installed — `brew install %s` (or set HAVEN_REDIS_FORMULA to a formula you already have)", formula, formula)
+			return 0, &domain.NotInstalledError{Cause: fmt.Errorf("%s is not installed — `brew install %s` (or set HAVEN_REDIS_FORMULA to a formula you already have)", formula, formula)}
 		}
 		if err := exec.CommandContext(ctx, "brew", "services", "start", formula).Run(); err != nil {
 			return 0, fmt.Errorf("brew services start %s: %w", formula, err)
 		}
 	}
-	if err := s.waitReady(ctx, formula, 15*time.Second); err != nil {
-		return 0, err
+	if !s.waitReady(ctx) {
+		if formula == "" {
+			formula = domain.DefaultRedisFormula
+		}
+		return 0, fmt.Errorf("redis (%s) did not become ready on :%d within %s — check `brew services info %s`",
+			formula, s.port, s.readyWait, formula)
 	}
 	if err := s.applyMemoryCap(ctx); err != nil {
 		return 0, err
+	}
+	return s.port, nil
+}
+
+// adopt reuses the server a machine without brew runs itself, such as a Linux
+// package. It gets no memory ceiling: haven did not install it, and it can
+// already hold more than haven's own would allow.
+func (s *Server) adopt(ctx context.Context) (int, error) {
+	if _, err := exec.LookPath(CLI()); err != nil {
+		return 0, &domain.NotInstalledError{Cause: errors.New("neither brew nor a Redis client is installed; haven manages Redis through `brew services` (install: https://brew.sh)")}
+	}
+	if !s.waitReady(ctx) {
+		return 0, fmt.Errorf("no Redis was ready on :%d within %s, and haven can only start one through brew, which is not installed", s.port, s.readyWait)
 	}
 	return s.port, nil
 }
@@ -143,24 +166,17 @@ func (s *Server) applyMemoryCap(ctx context.Context) error {
 	return fmt.Errorf("redis on :%d refused the %s memory ceiling (`config set maxmemory`): %s — set HAVEN_REDIS_MAXMEMORY_MB=0 to run without a cap", s.port, target, detail)
 }
 
-// waitReady polls until the server answers. formula is the one Ensure
-// started, or "" when it adopted a server already answering.
-func (s *Server) waitReady(ctx context.Context, formula string, timeout time.Duration) error {
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		if s.ping(ctx) {
-			return nil
+// waitReady polls until the server answers, or says it did not. A server still
+// loading its data refuses the ping, so it is waited for as well.
+func (s *Server) waitReady(ctx context.Context) bool {
+	deadline := time.Now().Add(s.readyWait)
+	for !s.ping(ctx) {
+		if ctx.Err() != nil || !time.Now().Before(deadline) {
+			return false
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
-	if formula == "" {
-		formula = domain.DefaultRedisFormula
-	}
-	return fmt.Errorf("redis (%s) did not become ready on :%d within %s — check `brew services info %s`",
-		formula, s.port, timeout, formula)
+	return true
 }
 
 func (s *Server) ping(ctx context.Context) bool {
