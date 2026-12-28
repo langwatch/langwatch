@@ -19,6 +19,17 @@ Feature: A judge that runs in langevals is priced with its prompt cache
       | vertex_ai/gemini-2.5-flash    |
       | vertex_ai/claude-sonnet-4-5   |
 
+  @unit @regression
+  Scenario Outline: A cached prompt on an OpenAI service tier keeps its cached rate
+    Given a ragas evaluator or an LLM Answer Match judging on an OpenAI model
+    When OpenAI answers on its "<tier>" tier and states a cached count
+    Then the cached part of the prompt is charged at the cached rate, once
+
+    Examples:
+      | tier     |
+      | priority |
+      | flex     |
+
   @unit
   Scenario: A judge answer that states no cached count is priced in full
     Given a ragas evaluator judging on a priced model

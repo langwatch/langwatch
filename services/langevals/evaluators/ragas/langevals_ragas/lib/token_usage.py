@@ -10,7 +10,7 @@ directly on the langchain-core callback surface instead.
 import threading
 from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import Any, Generator, Optional
+from typing import Any, Generator, Mapping, Optional
 
 from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.messages import AIMessage
@@ -78,12 +78,20 @@ class TokenUsageCallbackHandler(BaseCallbackHandler):
                     {
                         "prompt_tokens": usage.get("input_tokens"),
                         "completion_tokens": usage.get("output_tokens"),
-                        "cache_read_input_tokens": details.get("cache_read"),
-                        "cache_creation_input_tokens": details.get("cache_creation"),
+                        "cache_read_input_tokens": _cache_count(details, "cache_read"),
+                        "cache_creation_input_tokens": _cache_count(
+                            details, "cache_creation"
+                        ),
                     }
                 )
 
         return _counts_of((response.llm_output or {}).get("token_usage") or {})
+
+
+def _cache_count(details: Mapping[str, Any], name: str) -> int:
+    """langchain-openai puts the service tier in front of the name when OpenAI
+    answers on its priority or flex tier."""
+    return sum(details.get(f"{tier}{name}") or 0 for tier in ("", "priority_", "flex_"))
 
 
 def _counts_of(token_usage: dict[str, Any]) -> dict[str, int]:

@@ -69,6 +69,19 @@ def test_the_cached_part_of_the_prompt_has_the_cached_rate(model, cache, expecte
     assert money.amount == pytest.approx(expected)
 
 
+# @scenario "A cached prompt on an OpenAI service tier keeps its cached rate"
+@pytest.mark.parametrize("tier", ["priority", "flex"])
+def test_the_cached_part_has_the_cached_rate_on_an_openai_service_tier(tier):
+    money = _captured(
+        "gpt-4.1-mini",
+        input_tokens=10000,
+        output_tokens=500,
+        **{f"{tier}_cache_read": 8000, tier: 2000},
+    )
+    assert money is not None
+    assert money.amount == pytest.approx((2000 * 0.40 + 8000 * 0.10 + 500 * 1.60) / 1e6)
+
+
 # @scenario "A judge answer that states no cached count is priced in full"
 def test_a_prompt_without_a_cached_count_is_priced_in_full():
     money = _captured("vertex_ai/gemini-2.5-flash", input_tokens=10000, output_tokens=500)

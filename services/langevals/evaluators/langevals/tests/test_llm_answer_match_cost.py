@@ -24,8 +24,9 @@ True
 [[ ## completed ## ]]"""
 
 
-def _cost(model: str, usage: Usage) -> float:
+def _cost(model: str, usage: Usage, **answer_fields) -> float:
     answer = ModelResponse(
+        **answer_fields,
         model=model,
         choices=[{"message": {"role": "assistant", "content": ANSWER}, "finish_reason": "stop"}],
         usage=usage,
@@ -67,3 +68,17 @@ def test_the_cached_part_of_the_prompt_has_the_cached_rate(model, usage, expecte
 
     assert cost == pytest.approx(expected)
     assert cost < uncached
+
+
+# @scenario "A cached prompt on an OpenAI service tier keeps its cached rate"
+@pytest.mark.parametrize("tier", ["priority", "flex"])
+def test_the_cached_part_has_the_cached_rate_on_an_openai_service_tier(tier):
+    usage = Usage(
+        prompt_tokens=10000,
+        completion_tokens=500,
+        total_tokens=10500,
+        prompt_tokens_details={"cached_tokens": 8000},
+    )
+    cost = _cost("openai/gpt-4.1-mini", usage, service_tier=tier)
+
+    assert cost == pytest.approx((2000 * 0.40 + 8000 * 0.10 + 500 * 1.60) / 1e6)
