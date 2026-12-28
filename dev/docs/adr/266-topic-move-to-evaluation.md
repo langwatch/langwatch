@@ -198,8 +198,9 @@ daily clustering and langevals can be removed later (row 9.3).
     - The daily clustering stops per project at the same moment: while the row marks the
       evaluation created and that evaluation still exists, enabled, as the move's kind, its run
       intent and the manual clustering task run no page and record no run event. A member who
-      deletes or disables the evaluation brings the daily clustering back at its next slot, so
-      topics never stop silently. A project not moved yet (its organization's flag off, or no
+      deletes or disables the evaluation brings the daily clustering back at its next slot, and so
+      does turning the organization's editor flag off, which stops the evaluation's windows, so
+      topics never stop silently. An unreadable flag changes nothing. A project not moved yet (its organization's flag off, or no
       topics) keeps the daily clustering and its readers read it as before.
     - **Run topic clustering** on such a project starts nothing. It answers
       `topics_from_evaluation` with the evaluation's id, and the settings page shows that the

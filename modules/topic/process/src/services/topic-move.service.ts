@@ -119,8 +119,9 @@ export class TopicMoveService {
   }
 
   /**
-   * The default topic evaluation while it still exists and is enabled: the project's topics come
-   * from it, and the daily clustering writes none. Deleted or paused, the daily clustering resumes.
+   * The default topic evaluation while the project's topics come from it and the daily clustering
+   * writes none. Deleted, paused or with the editor flag off its windows never run, so the daily
+   * clustering resumes; an unreadable flag changes nothing.
    */
   async findActiveDefaultEvaluations({
     projectId,
@@ -131,7 +132,8 @@ export class TopicMoveService {
     if (!row?.monitorId || !row.monitorCreated) return [];
     const { monitorId, evaluatorId } = row;
     const active = await this.deps.provisioning.isActive({ projectId, monitorId, evaluatorId });
-    return active ? [{ projectId, monitorId, evaluatorId }] : [];
+    if (!active || (await this.isEditorOff(projectId))) return [];
+    return [{ projectId, monitorId, evaluatorId }];
   }
 
   async migrateTenant({
@@ -253,6 +255,17 @@ export class TopicMoveService {
     return { status: "finalized", report: { skipped: GONE_REASON[state] } };
   }
 
+  /** Whether the editor flag is off for the project, which stops its batch windows (ADR-261). */
+  private async isEditorOff(projectId: string): Promise<boolean> {
+    const organizationId = await this.deps.projects.findOrganizationId(projectId);
+    if (!organizationId) return true;
+    return (await this.editorFlagState({ projectId, organizationId })) === "off";
+  }
+
+  private editorFlagState(scope: { projectId: string; organizationId: string }) {
+    return this.deps.flags.resolveEnabledState(EDITOR_FLAG, { kind: "project", ...scope });
+  }
+
   /** The hold while the editor flag is off (a person turns it on) or unreadable; none when on. */
   private async editorFlagHold({
     projectId,
@@ -261,11 +274,7 @@ export class TopicMoveService {
     projectId: string;
     organizationId: string;
   }): Promise<MoveHold | undefined> {
-    const state = await this.deps.flags.resolveEnabledState(EDITOR_FLAG, {
-      kind: "project",
-      projectId,
-      organizationId,
-    });
+    const state = await this.editorFlagState({ projectId, organizationId });
     if (state === "on") return undefined;
     return state === "off"
       ? {
