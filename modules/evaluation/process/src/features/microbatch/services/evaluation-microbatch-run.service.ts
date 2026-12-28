@@ -142,13 +142,13 @@ export class EvaluationMicrobatchRunService {
       } catch (error) {
         if (error instanceof MicrobatchRunHaltedError) {
           logger.warn(
-            { projectId, monitorId, error: error.message },
+            { projectId, monitorId, error },
             "The project's micro-batch run stopped before it could read; its traces stay due",
           );
           break;
         }
         logger.error(
-          { projectId, monitorId, error: error instanceof Error ? error.message : String(error) },
+          { projectId, monitorId, error },
           "An online evaluation's micro-batch run failed; its traces stay queued",
         );
       }
@@ -169,7 +169,7 @@ export class EvaluationMicrobatchRunService {
       return standing.organization;
     } catch (error) {
       logger.warn(
-        { projectId, error: error instanceof Error ? error.message : String(error) },
+        { projectId, error },
         "Could not read whether the project runs the micro-batch; its traces stay queued",
       );
       return false;
@@ -283,7 +283,7 @@ export class EvaluationMicrobatchRunService {
         {
           ...key,
           traces: traces.length,
-          error: failure instanceof Error ? failure.message : failure,
+          error: failure,
         },
         "An online evaluation's micro-batch pass failed; its traces count one tick",
       );
@@ -358,7 +358,7 @@ export class EvaluationMicrobatchRunService {
           {
             ...key,
             traceId: trace.entry.data.traceId,
-            error: error instanceof Error ? error.message : error,
+            error,
           },
           "A micro-batch match could not be sent; it is sent again on the next tick",
         );
@@ -427,7 +427,7 @@ export class EvaluationMicrobatchRunService {
       return new Set(existing);
     } catch (error) {
       logger.warn(
-        { ...key, error: error instanceof Error ? error.message : error },
+        { ...key, error },
         "Could not read which micro-batch traces are projected; they count one tick",
       );
       return new Set();

@@ -37,12 +37,20 @@ Feature: Every evaluator failure is filed under its own cause with a plain messa
       | Your request was flagged as potentially violating our usage policy                                   | evaluator_content_filtered   |
       | 500 Internal Server Error                                                                            | evaluator_internal_error     |
       | Instant Evals could not judge this trace: instant_eval_free_budget_exhausted. This organization has used its $1 of free Instant Evals. | evaluator_free_evals_used_up |
+      | LangWatch's hosted models are switched off for this organization. Contact LangWatch, or use a model of your own. | evaluator_hosted_models_off |
 
   @unit
   Scenario: A stored plain message reads back as the same cause, and storing it again changes nothing
     Given an error already stored as a cause's plain sentence
     When it is read back or stored again
     Then it is filed under the same cause and its text is unchanged
+
+  @unit
+  Scenario: Code that got no turn in the sandbox reads as busy, with what to do
+    Given a code evaluator whose code never started, because too many were running
+    When its error is stored or shown
+    Then it is filed under evaluator_busy
+    And the text says that too many code evaluators are running, and to try again in a moment
 
   @unit
   Scenario: An unnamed failure keeps one plain line of its own message
@@ -98,6 +106,12 @@ Feature: Every evaluator failure is filed under its own cause with a plain messa
     When its error is stored
     Then its cause is evaluator_internal_error or evaluator_timeout
     And a caller that stopped waiting names no cause
+
+  @unit
+  Scenario: A code evaluator's run over the size limit says how large it is
+    Given a code evaluator whose code and inputs are over the size limit of the engine
+    When its run is refused
+    Then its error names the size of the run, the limit and what to do
 
   @unit
   Scenario: A trace re-evaluated on demand stores its failure's cause

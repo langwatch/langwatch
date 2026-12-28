@@ -174,6 +174,33 @@ Feature: Archive traces and delete them forever (GDPR)
     Then the run's progress is folded again without the erased trace's content
 
   @integration
+  Scenario: A run whose old row takes long to delete is deleted and rebuilt once
+    Given the erasure job rebuilds an experiment run and ClickHouse is slow to delete its old row
+    When the job asks again on its last attempt, while the delete runs and after it finished
+    Then each earlier attempt ends as a wait, which is no failure
+    And the server ran one delete of the run's row, and the row left holds the results left
+
+  @unit
+  Scenario: A session whose old row takes long to delete makes the erasure wait
+    Given the erasure job rebuilds a coding agent session whose old row is still being deleted
+    When the rebuild stops waiting, on the job's last attempt
+    Then the attempt ends as a wait, and no failure is recorded
+    And once the delete finished the next attempt erases the traces
+
+  @unit
+  Scenario: A rebuilt run or session holds nothing of the erased traces while a replica is behind
+    Given the deletes of the traces' events are done, and the server that answers still returns them
+    When the erasure job rebuilds the runs and sessions
+    Then their rows hold the other traces' events only
+
+  @integration
+  Scenario: A session's row is deleted once per erasure and a rebuilt one stays
+    Given ClickHouse is slow to delete a coding agent session's row for an erasure
+    When the row is stored again and the same erasure asks for the delete once more
+    Then the erasure is told to wait while the delete runs
+    And the old row is gone and the new one stays
+
+  @integration
   Scenario: The erasure job erases the traces' annotations, pins, sent alerts and voice sessions
     Given an erasure request marked for deletion
     And the traces have annotations, queue items, a pin, a sent alert and a voice session
@@ -250,6 +277,59 @@ Feature: Archive traces and delete them forever (GDPR)
     When Ana retries it and the storage delete now succeeds
     Then the status goes back to "Erasing" and then "Done"
     And retrying it a second time while it is erasing changes nothing
+
+  @integration
+  Scenario: A delete that outlasts one attempt keeps the request erasing until it is done
+    Given an erasure request with one storage delete that runs for longer than an attempt waits
+    When the erasure job asks again on its last attempt and the delete still runs
+    Then the request stays "Erasing" and no attempt is spent
+    And it is "Done" once the delete is done, without a Retry
+
+  @integration
+  Scenario: A retry keeps the date the traces start from
+    Given an erasure request that reads "Failed" and whose traces were marked with the date they start from
+    When Ana retries it
+    Then the failed traces are marked again with the same date
+
+  @unit
+  Scenario: A retry of traces marked without a start date names none
+    Given an erasure request that reads "Failed" and whose traces were marked without a start date
+    When Ana retries it
+    Then the failed traces are marked again without a start date
+
+  @unit
+  Scenario: The requester is emailed when an erasure fails
+    Given Ana filed an erasure request for user ID "cust_8812" with the reference "DSR-2291"
+    When an owner gives up on its traces
+    Then Ana gets an email saying some data is not deleted yet and to press Retry on the request's record
+    And the email says the traces stay hidden and holds no trace content or server error
+
+  @unit
+  Scenario: A request that fails in several places is one email until it is retried
+    Given an erasure request on which two owners give up
+    When both failures are recorded
+    Then the first one asks for the email, so Ana gets one whichever provider sends it
+    And a failure after a Retry is a new email
+
+  @unit
+  Scenario: No email goes out for a failure that a Retry already took up
+    Given an erasure request that failed and was retried before its failure email was sent
+    When the failure is handled
+    Then no email is sent
+
+  @unit
+  Scenario: Every failed erasure is counted and logged for our own alerts
+    Given an erasure request on which evaluation gives up, filed by someone with no live address
+    When the failure is recorded
+    Then the count of failed erasures goes up for evaluation
+    And one error line names the request and evaluation, even though no email is sent
+
+  @unit
+  Scenario: A failure recorded on a request reaches its requester and our alerts
+    Given an erasure request filed by Ana
+    When an owner gives up on its traces, or marking them gives up
+    Then Ana is emailed and the failure is counted for the step that failed
+    And a failure is counted too when the requester has no address
 
   @integration
   Scenario: A failed request shows Failed with a Retry action
@@ -481,6 +561,48 @@ Feature: Archive traces and delete them forever (GDPR)
     When the worker schedules the deletes of the traces' rows and media
     Then each one runs 90 seconds after the traces were marked
 
+  @unit
+  Scenario: Another owner's late event of a deleted trace is not written
+    Given a trace of a coding session, an experiment, a simulation or an annotation was deleted forever
+    When an event naming the trace is recorded, or its queued write runs, after the deletion
+    Then no event or row of it is stored
+    And the events of other traces are stored as before
+
+  @integration
+  Scenario: An owner's stored event is erased although its projection was refused
+    Given an event of a coding session or a simulation was stored just before its trace was deleted
+    And its projection ran after the deletion and was refused, so no row names the trace
+    When the owner erases the trace
+    Then the event is erased
+    And the events of other traces stay
+
+  @unit
+  Scenario: A retry still finds what an earlier attempt erased the events of
+    Given an owner found a session or a run only by its stored events
+    And its erase stopped after those events were gone
+    When the erase is retried
+    Then the session or run is found again and the erase is finished
+
+  @unit
+  Scenario: A retry leaves out the verdicts an earlier attempt found, though its read finds none
+    Given an attempt found the verdicts on a trace's results and stopped before the run was rebuilt
+    And one replica finished the delete while another still answers the erased events
+    When the erase is retried and its first read finds no verdict
+    Then the rebuilt run counts none of those verdicts
+
+  @unit
+  Scenario: Another owner's late write waits while the deleted traces cannot be read
+    Given the record of deleted traces cannot be read
+    When an owner is about to write a row or event that names a trace
+    Then nothing is written and the queue retries it
+
+  @unit
+  Scenario: An Instant Evals judgment that ends after its trace was deleted is not kept
+    Given a trace was deleted forever while Instant Evals judged it
+    When the judgment is about to be kept
+    Then no judgment or result of the trace is stored
+    And the judgments of other traces are kept
+
   @integration
   Scenario: Erasing a trace removes the evaluations OpenTelemetry reported on it
     Given a trace with one evaluation from a log record and one from a span event
@@ -499,6 +621,14 @@ Feature: Archive traces and delete them forever (GDPR)
     Given an evaluation was recorded before its trace was deleted forever
     When it is stored after the deletion
     Then its run and its event are erased
+
+  # A delete sent before does not cover the run, and the replica asked may not hold the run yet.
+  @integration
+  Scenario: A late evaluation's delete is sent whatever was sent before
+    Given a trace whose evaluations were erased, and one more stored just now
+    When that evaluation is erased
+    Then new deletes are sent for its run and its event, without asking whether rows are left
+    And the evaluation does not wait for them
 
   @unit
   Scenario: A log record that arrives after its trace was deleted is dropped
@@ -589,6 +719,20 @@ Feature: Archive traces and delete them forever (GDPR)
     When the call has been closed for an hour and the erasure sweep runs
     Then the spend it billed after the erasure holds no end user ID
     And its amounts are unchanged
+
+  @unit
+  Scenario: A sweep that was cut short still evicts the cached spend of a closed call
+    Given the sweep stopped waiting for ClickHouse before the call's row was cleared
+    And the row has been cleared since
+    When the next sweep runs
+    Then the call's cached spend is evicted, so no end user is written back from it
+
+  @unit
+  Scenario: A sweep goes on past a project whose spend is still being deleted
+    Given closed calls of two projects, and a delete of the first one's spend that still runs
+    When the sweep runs
+    Then the second project's spend is cleared and old records of erased calls are deleted
+    And the sweep then says the delete still runs, or fails when another project's spend failed
 
   @unit
   Scenario: A voice call that settles after its trace was deleted names no end user
@@ -809,6 +953,74 @@ Feature: Archive traces and delete them forever (GDPR)
   Scenario: Every remove dialog says removed traces stay on usage and the invoice
     When the archive dialog, the Delete forever (GDPR) dialog or the Data deletion page is shown
     Then it says "These traces stay on your usage and invoice. They were billed when they arrived."
+
+  # ── What a finished erasure left behind ─────────────────────────────────
+
+  @unit
+  Scenario: Rows left behind by a finished erasure are counted and nothing is filed unless asked
+    Given a finished erasure request of two traces, one of which has rows again
+    When staff check the organization's finished erasures
+    Then the answer names the project, the one trace, its rows and the request that deleted it
+    And no erasure request is filed
+
+  @unit
+  Scenario: Repeating a finished erasure files its leftover traces as a new request
+    Given a finished erasure request of two traces, one of which has rows again
+    When staff repeat the organization's finished erasures
+    Then a new request of the same requester names that trace only and the request it repeats
+    And asked for every trace, the new request names both
+
+  @unit
+  Scenario: Two people who repeat the same finished erasure file one request
+    Given a finished erasure request with a trace that has rows again
+    When two people repeat it at the same time
+    Then both are answered the same new request
+    And filing it a second time changes neither its status nor its record
+
+  @unit
+  Scenario: An erasure that is running or failed is not repeated
+    Given traces of a running and of a failed erasure request, with rows left
+    When staff repeat the organization's finished erasures
+    Then none of them is counted and no erasure request is filed
+
+  @unit
+  Scenario: A check of finished erasures goes on where the previous answer stopped
+    Given a project with more erased traces than one request may name
+    When staff check them and then ask again with the cursor of the answer
+    Then each trace is checked once and the last answer carries no cursor
+
+  @integration
+  Scenario: Rows stored after an erasure finished are found and erased by repeating it
+    Given a finished erasure request whose trace was stored again
+    When staff check the organization's finished erasures and then repeat them
+    Then the check counts the trace's rows in trace's tables and its events
+    And after the repeat finishes, no row of the trace is left
+
+  # ── Failed erasures, for staff ──────────────────────────────────────────
+
+  @integration
+  Scenario: Staff find a failed request and retry it
+    Given an erasure request that reads failed because evaluation gave up
+    When staff list the organization's failed requests and retry it
+    Then the list names the project, evaluation and one failed part, with no error text or trace ID
+    And only evaluation is asked again, and the request reads done and is no longer listed
+
+  @integration
+  Scenario: Failed requests are listed oldest first
+    Given two erasure requests of the organization that read failed
+    When staff list the organization's failed requests
+    Then the one filed first comes first
+
+  @unit
+  Scenario: A request whose marking stopped is listed as failed without a module
+    Given a failed request whose traces were not all marked
+    When staff list the organization's failed requests
+    Then its project says that marking stopped, and names no module
+
+  @unit
+  Scenario: Staff cannot retry a request the organization does not have
+    When staff retry a request ID of another organization
+    Then it is refused as not found and no retry is recorded
 
   # ── What a member sees ──────────────────────────────────────────────────
 

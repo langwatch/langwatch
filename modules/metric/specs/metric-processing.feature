@@ -65,3 +65,40 @@ Feature: Canonical OTLP metric processing
     Given cumulative points stored in ClickHouse before, inside and after a period
     When their increases inside the period are read
     Then every series reads the increase the memory store answers
+
+  @unit
+  Scenario: Dropped content is in no stored data point
+    Given a project whose privacy policy drops an attribute
+    When the Metric service prepares a point carrying it
+    Then the prepared point and its series have no copy of it
+
+  @unit
+  Scenario: The drop rules see every resource of a metric request together
+    Given a request with the metrics of two hosts
+    When the Metric service prepares it
+    Then the drop rules are applied once, to both resources
+
+  @unit
+  Scenario: A metric request whose drop rules cannot be read is refused whole
+    Given a project whose privacy policy cannot be read
+    When a metric request arrives
+    Then nothing is stored and it answers unavailable so the sender retries
+
+  @integration
+  Scenario: Stored metric points are counted by the content fields they hold
+    Given a project's metric points, some holding error text, one of them sent twice
+    When the points holding a field looked for are counted from a day on
+    Then each scope, metric and set of fields has its count, its count since the change and its oldest date
+    And a point without such a field and one from before that day are not counted
+
+  @unit
+  Scenario: Metric points in too many groups are not summed
+    Given a project whose metric points fall into more than 5,000 groups of scope, metric and fields
+    When its kept metric content is counted
+    Then the count is refused, as the sum of a cut list would be too low
+
+  @unit
+  Scenario: Kept metric content counts only points that hold a dropped field
+    Given metric points of which some hold a dropped field
+    When a project's kept metric content is counted
+    Then only those are counted, with their oldest date

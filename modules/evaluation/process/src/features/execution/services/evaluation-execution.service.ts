@@ -13,16 +13,18 @@ import {
 } from "@langwatch/evaluation-contract";
 import {
   AVAILABLE_EVALUATORS,
+  type CodeEvaluatorConfig,
   type EvaluatorApi,
   type EvaluatorTypes,
   PII_DETECTION_EVALUATOR,
   type SingleEvaluationResult,
+  isExactCheckType,
   isLlmJudgeEvaluator,
   isNativeEvaluatorType,
 } from "@langwatch/evaluator-contract";
 import type { OnlineEvaluationSpendReference } from "@langwatch/gateway-contract";
 import type { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
-import { EvaluatorConfigError, type ModelProviderApi } from "@langwatch/model-provider-contract";
+import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import type { Trace, TraceApi } from "@langwatch/trace-contract";
 
@@ -43,30 +45,21 @@ import {
 } from "../../../rules/evaluation-read-protections.rules.ts";
 import { evaluationRenderBudget } from "../../../rules/evaluation-render-budget.rules.ts";
 import { hasThreadMappings } from "../../../rules/evaluation-thread-mapping-service.rules.ts";
-import {
-  type EvaluatorInstallEnvironment,
-  findUnavailability,
-  unavailableEvaluatorMessage,
-} from "../../../rules/evaluator-availability-service.rules.ts";
 import { instantEvalJudgeOf } from "../../../rules/instant-eval-judge-dispatch.rules.ts";
 import { EvaluationDataService } from "../../../services/evaluation-data.service.ts";
+import type { EvaluationJudgeRouting } from "../../../services/evaluation-judge-route.service.ts";
 import type { EvaluatorModelEnvService } from "../../evaluators/services/evaluator-model-env.service.ts";
 import type { LangevalsEvaluatorService } from "../../evaluators/services/langevals-evaluator.service.ts";
 import type { WorkflowEvaluationService } from "../../evaluators/services/workflow-evaluation.service.ts";
 import { EvaluationCustomEvaluationService } from "./evaluation-custom-evaluation.service.ts";
+import { EvaluationExactCheckService } from "./evaluation-exact-check.service.ts";
 import type { EvaluationExecutionMetricsService } from "./evaluation-execution-metrics.service.ts";
 import type { EvaluationJudgeMediaService } from "./evaluation-judge-media.service.ts";
 import type { EvaluationPlanReader } from "./evaluation-judge-refusal.service.ts";
-import {
-  EvaluationJudgingService,
-  type EvaluationJudgeRouting,
-} from "./evaluation-judging.service.ts";
+import { EvaluationJudgingService } from "./evaluation-judging.service.ts";
 import { EvaluationLangevalsRunService } from "./evaluation-langevals-run.service.ts";
-import {
-  EvaluationLanguageDetectionService,
-  LANGUAGE_DETECTION_EVALUATOR,
-} from "./evaluation-language-detection.service.ts";
 import type { EvaluationLlmJudgeService } from "./evaluation-llm-judge.service.ts";
+import type { EvaluationModelCascadeService } from "./evaluation-model-cascade.service.ts";
 import type {
   EvaluationMonitorJudgmentsService,
   EvaluationMonitorReference,
@@ -75,6 +68,7 @@ import type {
 import { EvaluationNativeRunService } from "./evaluation-native-run.service.ts";
 import { EvaluationPiiModelService } from "./evaluation-pii-model.service.ts";
 import { EvaluationReaderAccessService } from "./evaluation-reader-access.service.ts";
+import { EvaluationRetiredEvaluatorService } from "./evaluation-retired-evaluator.service.ts";
 import type { EvaluationSpanDigestService } from "./evaluation-span-digest.service.ts";
 import { EvaluationTraceLoadingService } from "./evaluation-trace-loading.service.ts";
 
@@ -91,8 +85,6 @@ export interface EvaluationExecutionDeps {
   spanDigest: Pick<EvaluationSpanDigestService, "format" | "formatThread">;
   modelEnvResolver: Pick<EvaluatorModelEnvService, "resolveForEvaluator">;
   langevalsClient: Pick<LangevalsEvaluatorService, "evaluate">;
-  /** Language detection in nlpgo (ADR-281); absent, langevals runs it. */
-  languageDetectionClient?: Pick<LangevalsEvaluatorService, "evaluate">;
   evaluators: EvaluatorApi;
   workflowExecutor: Pick<WorkflowEvaluationService, "run">;
   /** Answers a judge whose model is Instant Evals (ADR-174 decision 1). */
@@ -100,19 +92,20 @@ export interface EvaluationExecutionDeps {
   /** Checks a PII evaluator's text on the PII redaction model where routed (ADR-213). */
   privacy: Pick<DataPrivacyApi, "evaluatePiiOnModel">;
   /** The project's Instant Evals column: LangWatch's classifier or its own model (ADR-182). */
-  decisionModels: Pick<ModelProviderApi, "resolveDecisionModel">;
+  decisionModels: Pick<ModelProviderApi, "resolveDecisionModel" | "listDecisionModelsForProject">;
+  /** The project's normal evaluator model, asked where no decision model can answer. */
+  projectModels: Pick<EvaluationModelCascadeService, "findModelToCall">;
+  /**
+   * The hosted product, where LangWatch Instant answers when the project has no model of its own
+   * for Instant Evals.
+   */
+  isSaas: boolean;
   /** Whether an organization's Instant Evals judges go through the judge router (ADR-190). */
   judgeRouting: EvaluationJudgeRouting;
   /** A monitor's kept Instant Evals verdicts, behind `release_instant_eval_results` (ADR-189). */
   monitorJudgments: Pick<EvaluationMonitorJudgmentsService, "recall" | "keep">;
   /** The project's organization, looked up at most once per judge call for every flag read. */
   projects: Pick<ProjectApi, "findOrganizationId">;
-  /**
-   * The install environment the optional evaluators read their opt-out
-   * switches from. Stated by the process rather than read here, because a
-   * package does not read `process.env`.
-   */
-  installEnvironment: EvaluatorInstallEnvironment;
   /** Absent on a process that composes no metrics registry. */
   telemetry?: Pick<EvaluationExecutionMetricsService, "record">;
   /** Runs a monitor's LLM judge engine in TypeScript where the project has it on (ADR-238). */
@@ -203,9 +196,13 @@ type RunEvaluationParams = {
   workflowId?: string | null;
   evaluatorId?: string | null;
   evaluatorVersion?: number | null;
+  /** A draft's code, run in place of a saved version's. */
+  unsavedCode?: CodeEvaluatorConfig | undefined;
   parentCausalityDepth?: number;
   idempotencyKey?: string;
   signal?: AbortSignal | undefined;
+  /** How long the caller waits for the answer; absent, as long as the engine call can take. */
+  answerWithinMs?: number | undefined;
   guardrailDirection?: GuardrailCheckDirection | undefined;
   isGuardrail?: boolean | undefined;
   monitor?: EvaluationMonitorRun | undefined;
@@ -225,7 +222,8 @@ export class EvaluationExecutionService {
   private readonly piiModel: EvaluationPiiModelService;
   private readonly nativeRun: EvaluationNativeRunService;
   private readonly langevalsRun: EvaluationLangevalsRunService;
-  private readonly languageDetection: EvaluationLanguageDetectionService;
+  private readonly retired: EvaluationRetiredEvaluatorService;
+  private readonly exactChecks: EvaluationExactCheckService;
   private readonly traceLoading: EvaluationTraceLoadingService;
   private readonly readerAccess: EvaluationReaderAccessService;
 
@@ -236,8 +234,9 @@ export class EvaluationExecutionService {
     this.piiModel = EvaluationPiiModelService.create(deps);
     this.nativeRun = EvaluationNativeRunService.create(deps);
     this.langevalsRun = EvaluationLangevalsRunService.create(deps);
+    this.retired = EvaluationRetiredEvaluatorService.create(deps);
     const { langevalsRun } = this;
-    this.languageDetection = EvaluationLanguageDetectionService.create({ ...deps, langevalsRun });
+    this.exactChecks = EvaluationExactCheckService.create({ ...deps, langevalsRun });
     this.traceLoading = EvaluationTraceLoadingService.create(deps);
     this.readerAccess = EvaluationReaderAccessService.create({ traceLoading: this.traceLoading });
   }
@@ -433,20 +432,27 @@ export class EvaluationExecutionService {
     });
   }
 
-  /** An evaluator this install left out fails with how to get it, never langevals' bare 404. */
-  private assertInstalled(evaluatorType: EvaluatorTypes): void {
-    const unavailability = findUnavailability({
-      evaluatorType,
-      environment: this.deps.installEnvironment,
+  /** A retired evaluator's id runs the judge it means (ADR-286); any other runs as it is. */
+  private async runEvaluation(params: RunEvaluationParams): Promise<SingleEvaluationResult> {
+    const [judge] = await this.retired.judgesOf({
+      projectId: params.projectId,
+      evaluatorType: params.evaluatorType,
+      settings: params.settings,
     });
-    if (unavailability) {
-      throw new EvaluatorConfigError(unavailableEvaluatorMessage({ unavailability }), {
-        meta: { evaluatorType },
-      });
-    }
+    if (!judge) return this.runEvaluator(params);
+    const { evaluatorType, settings, engine } = judge;
+    const monitor = params.monitor && { ...params.monitor, engine };
+    const reading = this.retired.readingOf({ judge, data: params.data.data });
+    if (reading.kind === "unasked") return reading.result;
+    // Its question names all it reads, so the agent's own instructions are not sent beside it.
+    const context = { systemInstructions: "", variables: undefined };
+    const data = { ...params.data, data: reading.data };
+    const asked = { ...params, ...context, evaluatorType, settings, monitor, data };
+    const result = await this.runEvaluator(asked);
+    return this.retired.resultOf({ judge, result });
   }
 
-  private async runEvaluation(params: RunEvaluationParams): Promise<SingleEvaluationResult> {
+  private async runEvaluator(params: RunEvaluationParams): Promise<SingleEvaluationResult> {
     const { projectId, evaluatorType, data, settings, trace, idempotencyKey, signal } = params;
 
     if (data.type === "custom") {
@@ -458,7 +464,6 @@ export class EvaluationExecutionService {
     if (!evaluator) {
       throw new EvaluatorNotFoundError(evaluatorType);
     }
-    this.assertInstalled(builtInType);
 
     const droppedCategories = params.droppedCategories ?? trace?.privacy?.droppedCategories ?? [];
     const here = await this.deps.llmJudge?.judgeHere({ ...params, droppedCategories });
@@ -470,17 +475,19 @@ export class EvaluationExecutionService {
       return this.answerInstantEval({ params, dispatch, droppedCategories });
     }
 
+    const check = { data: data.data, settings, droppedCategories };
     if (isNativeEvaluatorType(builtInType)) {
-      const native = { builtInType, data: data.data, settings };
-      return this.nativeRun.run({ ...native, droppedCategories });
+      return this.nativeRun.run({ ...check, builtInType });
     }
 
-    const { onlineEvaluation } = params;
-    const check = { projectId, data: data.data, settings, idempotencyKey, signal };
-    const run = { ...check, onlineEvaluation, droppedCategories };
-    if (builtInType === PII_DETECTION_EVALUATOR) return this.piiModel.run(run);
-    if (builtInType === LANGUAGE_DETECTION_EVALUATOR) {
-      return this.languageDetection.run({ ...run, evaluator });
+    const { onlineEvaluation, isGuardrail, guardrailDirection } = params;
+    const run = { ...check, projectId, idempotencyKey, signal, onlineEvaluation };
+    const guardrail = isGuardrail === true || guardrailDirection !== undefined;
+    if (builtInType === PII_DETECTION_EVALUATOR) return this.piiModel.run({ ...run, guardrail });
+    if (isExactCheckType(builtInType)) {
+      const isQueued = params.monitor?.queued;
+      const exactCheck = { ...run, evaluatorType: builtInType, evaluator, isQueued };
+      return this.exactChecks.run({ ...exactCheck, isGuardrail: guardrail, guardrailDirection });
     }
     return this.langevalsRun.run({ ...run, evaluatorType: builtInType, evaluator });
   }

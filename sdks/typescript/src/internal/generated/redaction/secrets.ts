@@ -1,7 +1,9 @@
 /** In-process credential redaction: scrubs API keys, JWTs, tokens from free text. */
 import {
   allReadings,
+  CUT_REACH,
   type JsonReading,
+  MAX_SCAN_LENGTH,
   mayHoldJson,
   mergeRanges,
   type ReplaceRule,
@@ -14,9 +16,6 @@ import { SECRET_MARKER } from "./markers.ts";
 /** The placeholder a redacted secret is replaced with. */
 export const SECRETS_REDACTION_MARKER = SECRET_MARKER;
 const REPLACEMENT = SECRETS_REDACTION_MARKER;
-
-/** Inputs longer than this are passed through untouched, mirroring the PII size budget. */
-const MAX_SCAN_LENGTH = 250_000;
 
 interface ValueRule {
   id: string;
@@ -32,6 +31,11 @@ interface ValueRule {
   precondition?: (text: string) => boolean;
   /** Pattern that must precede the match but is left out of the reported span. */
   precededBy?: RegExp;
+  /**
+   * The pieces to read for a value that has no greatest length. No match may be possible past the
+   * last one, or a pattern that fails there is tried again from every start.
+   */
+  windowsOf?: (text: string) => ScanWindow[];
 }
 
 /** Entropy sample size: score leading chars, not full greedy match. */
@@ -501,25 +505,32 @@ function isBasicAuthPayload(value: string): boolean {
 const PEM_KEY_LABEL = "(?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----";
 
 /**
- * Built-in value patterns, matched only via `.replace` (never `.test`/`.exec`,
- * which carry `lastIndex` on a global regex). Order matters: precise vendor
- * rules run before the broad shape/context ones, so a match reports under its vendor.
+ * Built-in value patterns. Never `.test` one: a global regex carries `lastIndex`. Precise vendor
+ * rules run first, so a match reports under its vendor. A rule that can fail after a long run
+ * matches that run and declines it, or it is read again from every start.
  */
 const VALUE_RULES: ValueRule[] = [
   {
     id: "pem_private_key",
     description: "PEM private key block",
-    regex: new RegExp(`-----BEGIN ${PEM_KEY_LABEL}[\\s\\S]*?-----END ${PEM_KEY_LABEL}`, "g"),
-    keptLength: (match) =>
-      QUOTED_KEY_LINES.test(match) ? match.length : keptLengthAtBoundary(match),
+    // Up to its closing line. Past a quote also up to the next block, for a block that is cut
+    // short in one string must not hide a whole one in the next.
+    regex: new RegExp(
+      `-----BEGIN ${PEM_KEY_LABEL}[^"'\`]*?` +
+        `(?:-----END ${PEM_KEY_LABEL}|["'\`][\\s\\S]*?(?:-----END ${PEM_KEY_LABEL}|(?=-----BEGIN ${PEM_KEY_LABEL})))`,
+      "g",
+    ),
+    keptLength: keptLengthOfKeyBlock,
+    windowsOf: keyBlockWindows,
   },
   {
     // PuTTY's own private-key format, which carries no PEM armour. The body
-    // runs to the end of the file, so it is clamped at the next blank line
-    // rather than allowed to swallow the rest of the payload.
+    // runs to the end of the file, so it is clamped at the next blank line or
+    // quote rather than allowed to swallow the rest of the payload.
     id: "putty_private_key",
     description: "PuTTY private key file",
-    regex: /PuTTY-User-Key-File-\d+:[\s\S]*?(?:\n\s*\n|$)/g,
+    regex: /PuTTY-User-Key-File-\d+:[\s\S]*?(?:(?=["'`])|\n\s*\n|$)/g,
+    windowsOf: (text) => [{ from: 0, to: text.length }],
   },
   {
     // A kubeconfig embeds the client certificate and its key as base64. The
@@ -576,7 +587,9 @@ const VALUE_RULES: ValueRule[] = [
   {
     id: "jwt",
     description: "JSON Web Token",
-    regex: /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g,
+    // A header with no payload after it is matched alone, then declined.
+    regex: /\beyJ[A-Za-z0-9_-]{8,}(\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b)?/g,
+    accept: ([, payload]) => Boolean(payload),
   },
   {
     id: "url_credentials",
@@ -853,9 +866,47 @@ function findGuardedPattern(pattern: string): RegExp | undefined {
  */
 const VALUE_BOUNDARY = /["'`]/;
 
-/** A PEM block whose lines are strings of their own, as in an array or a concatenation. */
-const QUOTED_KEY_LINES =
-  /^-----[^-]+-----(?=[^-]*[A-Za-z0-9+/=]{16})(?:[\s"'`,+A-Za-z0-9/=]|\\[nr"])*-----END /;
+const PEM_BEGIN = new RegExp(`-----BEGIN ${PEM_KEY_LABEL}`, "g");
+const PEM_END = new RegExp(`-----END ${PEM_KEY_LABEL}`, "g");
+
+/**
+ * One piece for each closing line, from the first opening line before it that a slice of text
+ * would hold too, or the last one for a longer block. An opening line far above it is only text.
+ */
+function keyBlockWindows(text: string): ScanWindow[] {
+  const openings = Array.from(text.matchAll(PEM_BEGIN), ({ index }) => index);
+  const windows: ScanWindow[] = [];
+  let next = 0;
+  for (const { index, 0: closing } of text.matchAll(PEM_END)) {
+    const to = index + closing.length;
+    let from: number | undefined;
+    for (; next < openings.length && openings[next]! < index; next++) {
+      if (from === undefined || to - from > MAX_SCAN_LENGTH) from = openings[next];
+    }
+    if (from !== undefined) windows.push({ from, to });
+  }
+  return windows;
+}
+
+/** How far a rule reads a text that is scanned in one go. */
+function readLength(rule: ValueRule, text: string): number {
+  return rule.windowsOf === undefined ? text.length : (rule.windowsOf(text).at(-1)?.to ?? 0);
+}
+
+/** The opening line of a PEM block. */
+const PEM_OPENING = /^-----[^-]+-----/;
+/** What does not belong in a PEM block whose lines are strings of their own, as in an array. */
+const NOT_IN_QUOTED_KEY = /[^\s"'`,+A-Za-z0-9/=\\]|\\(?![nr"])/;
+const KEY_MATERIAL_RUN = /[A-Za-z0-9+/=]{16}/;
+
+/** The whole of a block whose lines are separate strings, any other up to its first quote. */
+function keptLengthOfKeyBlock(match: string): number {
+  const inside = match.slice(PEM_OPENING.exec(match)?.[0].length ?? 0);
+  const end = inside.search(NOT_IN_QUOTED_KEY);
+  const isQuoted =
+    inside.startsWith("-----END ", end) && KEY_MATERIAL_RUN.test(inside.slice(0, end));
+  return isQuoted ? match.length : keptLengthAtBoundary(match);
+}
 
 /** Length of `match` up to the first structural boundary char (or its full length). */
 function keptLengthAtBoundary(match: string): number {
@@ -896,47 +947,22 @@ function replacementFor(rule: ValueRule, args: string[]): string | null {
 
 /**
  * Where a slice may end: on whitespace, since a mid-token split matches no rule on either half.
- * A PEM block is the exception: an unterminated `-----BEGIN` pulls its `-----END` in. What a
- * cut still splits, such as a label from its value, `windowsAroundCuts` finds.
+ * What a cut still splits, such as a label from its value, `windowsAroundCuts` finds.
  */
 function sliceEndAfter(text: string, start: number): number {
   const target = Math.min(start + MAX_SCAN_LENGTH, text.length);
   if (target >= text.length) return text.length;
 
-  let end: number;
   const lastSpace = text.slice(start, target).search(/\s(?=\S*$)/);
-  if (lastSpace > 0) {
-    end = start + lastSpace;
-  } else {
-    // The whole window is one unbroken run, such as compact JSON: look ahead for whitespace, but
-    // not without end, or the payload would not be cut at all.
-    const lookahead = text.slice(target, target + SAFE_CUT_LOOKAHEAD);
-    const next = lookahead.search(/\s/);
-    end = next === -1 ? Math.min(target + SAFE_CUT_LOOKAHEAD, text.length) : target + next;
-  }
-
-  const begin = text.lastIndexOf(PEM_BEGIN, end);
-  const close = text.indexOf(PEM_END, begin);
-  // `close >= end` implies the block opened inside this slice and closes past
-  // its end, so the cut moves out to take the whole block. A missing END gives
-  // -1, which fails that same test, so an unterminated block is left alone.
-  if (begin >= start && close >= end) {
-    end = close + PEM_END.length;
-  }
-  return end;
+  if (lastSpace > 0) return start + lastSpace;
+  // The whole slice is one unbroken run, such as compact JSON: look ahead for whitespace, but
+  // not without end, or the payload would not be cut at all.
+  const next = text.slice(target, target + SAFE_CUT_LOOKAHEAD).search(/\s/);
+  return next === -1 ? Math.min(target + SAFE_CUT_LOOKAHEAD, text.length) : target + next;
 }
 
 /** How far past the budget a cut may hunt for whitespace. */
 const SAFE_CUT_LOOKAHEAD = 4_096;
-
-const PEM_BEGIN = "-----BEGIN";
-const PEM_END = "-----END";
-
-/** How each kind of private key block starts, and what ends the part of it that is masked. */
-const KEY_BLOCKS = [
-  { opening: PEM_BEGIN, closing: new RegExp(`${PEM_END} ${PEM_KEY_LABEL}`, "g") },
-  { opening: "PuTTY-User-Key-File-", closing: /["'`]|\n\s*\n|$/g },
-];
 
 /**
  * Redacts secrets from one string: built-in rules, any custom patterns, then `laterRules`, a
@@ -989,84 +1015,96 @@ export function secretRules({
     regex: rule.regex,
     replacementOf: (groups) => replacementFor(rule, groups),
     mayMatch: rule.precondition,
-    windowsOf: scanWindows,
+    windowsOf: rule.windowsOf ?? builtInWindows,
   }));
   const custom = customPatterns.map((regex): ReplaceRule => ({
     regex,
     replacementOf: customReplacementFor,
-    windowsOf: scanWindows,
+    windowsOf: customWindows,
   }));
   return [...builtIn, ...custom];
 }
 
+/** What no value of a built-in rule holds, but for the rules that read the whole text. */
+const BUILT_IN_VALUE_END = /[\s"'`,;<>(){}[\]\\]/g;
+const builtInWindows = (view: string): ScanWindow[] =>
+  scanWindows({ view, valueEnd: BUILT_IN_VALUE_END, longest: MAX_SCAN_LENGTH });
+
+const CUSTOM_VALUE_END = new RegExp(CUSTOM_VALUE_BOUNDARY, "g");
+/** A custom pattern may read a text again from every start, so the piece around a cut is short. */
+const CUSTOM_WINDOW_LENGTH = 4 * CUT_REACH;
+const customWindows = (view: string): ScanWindow[] =>
+  scanWindows({ view, valueEnd: CUSTOM_VALUE_END, longest: CUSTOM_WINDOW_LENGTH });
+
 /**
  * Cuts oversized text into pieces, then adds one around every cut for what a cut splits: a value,
- * or a value and its label. Returning long text untouched was a hard bypass, not a budget: an
- * 885 KB input carrying a live key once went through unscanned.
+ * or a value and its label. A match at the edge of a piece is left to the piece that also shows
+ * what stands beside it, for a rule may turn a value down for that, such as the bracket of a call.
  */
-function scanWindows(view: string): ScanWindow[] {
+function scanWindows({
+  view,
+  valueEnd,
+  longest,
+}: {
+  view: string;
+  valueEnd: RegExp;
+  longest: number;
+}): ScanWindow[] {
   const slices: ScanWindow[] = [];
+  const cuts: number[] = [];
+  const endAfter = nextIndexOf({ view, pattern: valueEnd });
   for (let from = 0; from < view.length;) {
     const to = sliceEndAfter(view, from);
-    slices.push({ from, to });
+    const seenFrom = Math.max(0, from - CUT_REACH);
+    const openFrom = to < view.length ? to - CUT_REACH : Infinity;
+    slices.push({ from, to, seenFrom, openFrom, valueEnd: endAfter(to) });
+    if (to < view.length) cuts.push(to);
     from = to;
   }
-  return [...slices, ...windowsAroundCuts({ view, slices })];
+  return [...slices, ...windowsAroundCuts({ view, cuts, valueEnd, longest })];
 }
 
 /**
- * How far a window around a cut reaches to each side: longer than any credential and its label.
- * A private key block gets as much as it needs.
+ * One window around each cut. It ends where a value there does, so a rule judges a long one whole.
+ * Of a value that goes on for more than `longest` it judges that much, to bound the cost.
  */
-const CUT_REACH = 16_384;
-
-/** One window around each cut, unless one for an earlier key block covers it. */
 function windowsAroundCuts({
   view,
-  slices,
+  cuts,
+  valueEnd,
+  longest,
 }: {
   view: string;
-  slices: readonly ScanWindow[];
+  cuts: readonly number[];
+  valueEnd: RegExp;
+  longest: number;
 }): ScanWindow[] {
-  const windows: ScanWindow[] = [];
-  const blockEnds = KEY_BLOCKS.map(({ closing }) => nextEndOf({ view, closing }));
-  for (const slice of slices.slice(0, -1)) {
-    const cut = slice.to;
-    let from = Math.max(0, cut - CUT_REACH);
-    let to = Math.min(view.length, cut + CUT_REACH);
-    const text = view.slice(slice.from, cut);
-    for (const [index, { opening }] of KEY_BLOCKS.entries()) {
-      const at = text.lastIndexOf(opening);
-      const end = at === -1 ? 0 : blockEnds[index]!(slice.from + at);
-      if (end <= cut) continue;
-      from = Math.min(from, slice.from + at);
-      to = Math.max(to, end);
-    }
-    const last = windows.at(-1);
-    if (last === undefined || to > last.to) windows.push({ from, to, seesBefore: true });
-  }
-  return windows;
+  const endAfter = nextIndexOf({ view, pattern: valueEnd });
+  return cuts.map((cut) => {
+    const from = Math.max(0, cut - CUT_REACH);
+    const startsBefore = cut + CUT_REACH;
+    const to = Math.min(endAfter(startsBefore), cut + longest);
+    const seenFrom = Math.max(0, from - CUT_REACH);
+    const openFrom = to < view.length ? cut : Infinity;
+    return { from, to, seenFrom, startsBefore, openFrom, valueEnd: endAfter(to) };
+  });
 }
 
-/** Finds where the first `closing` at or after a position ends, 0 for none; positions only grow. */
-function nextEndOf({
+/** Finds the first match at or after a position, else the end of the view; positions only grow. */
+function nextIndexOf({
   view,
-  closing,
+  pattern,
 }: {
   view: string;
-  closing: RegExp;
+  pattern: RegExp;
 }): (position: number) => number {
-  let next = { start: -1, end: 0 };
+  let known = { from: 0, index: -1 };
   return (position) => {
-    if (position > next.start) {
-      closing.lastIndex = position;
-      const match = closing.exec(view);
-      next =
-        match === null
-          ? { start: view.length, end: 0 }
-          : { start: match.index, end: match.index + match[0].length };
+    if (position < known.from || position > known.index) {
+      pattern.lastIndex = position;
+      known = { from: position, index: pattern.exec(view)?.index ?? view.length };
     }
-    return next.end;
+    return known.index;
   };
 }
 
@@ -1088,12 +1126,14 @@ function redactShortText(
   for (const rule of VALUE_RULES) {
     if (skipped?.has(rule.id)) continue;
     if (rule.precondition && !rule.precondition(result)) continue;
-    result = result.replace(rule.regex, (...args: string[]) => {
+    const end = readLength(rule, result);
+    const read = result.slice(0, end).replace(rule.regex, (...args: string[]) => {
       const replacement = replacementFor(rule, args);
       if (replacement === null) return args[0] ?? "";
       redactedCount++;
       return replacement;
     });
+    result = read + result.slice(end);
   }
 
   for (const pattern of customPatterns) {
@@ -1158,7 +1198,7 @@ export function detectSecretsInText({
 function matchesOfRule(rule: ValueRule, text: string): SecretMatch[] {
   if (rule.precondition && !rule.precondition(text)) return [];
   const found: SecretMatch[] = [];
-  for (const match of text.matchAll(rule.regex)) {
+  for (const match of text.slice(0, readLength(rule, text)).matchAll(rule.regex)) {
     if (ruleDeclines(rule, match)) continue;
     const kept = claimedLength(rule, match);
     if (kept === 0) continue;

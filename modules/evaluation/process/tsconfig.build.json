@@ -45,6 +45,9 @@
       "path": "../../../packages/time/tsconfig.build.json"
     },
     {
+      "path": "../../../packages/task/tsconfig.build.json"
+    },
+    {
       "path": "../../stored-object/contract/tsconfig.build.json"
     },
     {
@@ -145,6 +148,9 @@
     },
     {
       "path": "../../../packages/api/tsconfig.build.json"
+    },
+    {
+      "path": "../../annotation/contract/tsconfig.build.json"
     },
     {
       "path": "../../analytics/contract/tsconfig.build.json"

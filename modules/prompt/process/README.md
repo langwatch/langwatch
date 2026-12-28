@@ -599,7 +599,7 @@ Answers at `/api/prompts/:id{.+}`, `/api/v1/prompts/:id{.+}`.
 
 ```typescript
 type Params = z.infer<typeof idParamsSchema>; // ../contract/src/prompt-rest.schemas.ts:187
-// Response: successSchema, ../../../packages/api/src/rest/response.ts:252
+// Response: successSchema, ../../../packages/api/src/rest/response.ts:258
 interface Response {
   success: boolean;
 }

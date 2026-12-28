@@ -86,6 +86,16 @@ export function ConfigurationSecondaryDrawer({
           />
         );
       }
+      case TriggerAction.ADD_LABEL: {
+        const Form = CLIENT_PROVIDERS.ADD_LABEL.client.ConfigForm;
+        return (
+          <Form
+            slice={draft.slices.ADD_LABEL}
+            onChange={(next) => dispatch({ type: "SET_SLICE", action, slice: next })}
+            ctx={ctx}
+          />
+        );
+      }
     }
   })();
 

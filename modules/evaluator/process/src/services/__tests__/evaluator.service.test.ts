@@ -101,6 +101,7 @@ function service(
         return { status: "success", result: {} };
       },
     },
+    guardrails: { assertKeepsRunning: async () => undefined },
     generateId: () => "test",
   });
 }

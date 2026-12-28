@@ -22,18 +22,25 @@ import { failMonitorResponse } from "./findMonitor";
 import { levelLabel, type MonitorQueryRow, queryFieldLines } from "./monitorLines";
 import {
   definedFields,
+  ONLY_WHEN_AT_BATCH,
   isConversationLevel,
   type MonitorQueryFlags,
   readDailyCap,
   readEndRule,
   readEvaluatorLabel,
   readLevel,
+  readOnlyWhen,
   readQuery,
   readSchedule,
   refusal,
 } from "./queryFlags";
 
-type UpdatedMonitor = MonitorQueryRow & { id: string; name: string; enabled: boolean };
+type UpdatedMonitor = MonitorQueryRow & {
+  id: string;
+  name: string;
+  enabled: boolean;
+  sample?: number;
+};
 
 type UpdateMonitorFlags = MonitorQueryFlags & {
   name?: string;
@@ -138,10 +145,14 @@ const queryFields = async (
   options: UpdateMonitorFlags,
   { read, service }: { read: ReturnType<typeof readUpdateFlags>; service: MonitorsApiService },
 ): Promise<Record<string, unknown>> => {
-  const { level, query, dailyCapUsd } = read;
+  const { level, query, dailyCapUsd, onlyWhen } = read;
   const { evaluatorId } = options;
-  const readsSaved = level !== undefined || query !== undefined || needsSaved(options);
+  const readsSaved =
+    level !== undefined || query !== undefined || needsSaved(options) || Boolean(onlyWhen?.length);
   const saved = readsSaved ? await readSaved(service, id) : null;
+  if (onlyWhen?.length && (level ?? saved?.level) === "batch") {
+    throw refusal(ONLY_WHEN_AT_BATCH, ["onlyWhen"]);
+  }
   const needsEnd = !givesWholeEndRule(options) && needsEndRule({ level, query, saved });
   const defaults =
     evaluatorId !== undefined || needsEnd
@@ -172,6 +183,7 @@ const readUpdateFlags = (options: UpdateMonitorFlags) => ({
   level: readLevel(options.level),
   query: readQuery(options),
   dailyCapUsd: readDailyCap(options.dailyCap),
+  onlyWhen: readOnlyWhen(options),
 });
 
 /**
@@ -196,6 +208,7 @@ export const updateMonitorCommand = async (
     const service = new MonitorsApiService({ apiKey, endpoint });
     const body = {
       ...plainFields(options),
+      ...(read.onlyWhen === undefined ? {} : { preconditions: read.onlyWhen }),
       ...(await queryFields(id, options, { read, service })),
     };
 
@@ -237,12 +250,15 @@ export const updateMonitorCommand = async (
     data: monitor,
     table: () => {
       console.log();
-      console.log(`  ${chalk.gray("ID:")}      ${chalk.green(monitor.id)}`);
-      console.log(`  ${chalk.gray("Name:")}    ${chalk.cyan(monitor.name)}`);
+      console.log(`  ${chalk.gray("ID:")}        ${chalk.green(monitor.id)}`);
+      console.log(`  ${chalk.gray("Name:")}      ${chalk.cyan(monitor.name)}`);
       console.log(
-        `  ${chalk.gray("Enabled:")} ${monitor.enabled ? chalk.green("yes") : chalk.gray("no")}`,
+        `  ${chalk.gray("Enabled:")}   ${monitor.enabled ? chalk.green("yes") : chalk.gray("no")}`,
       );
-      if (monitor.level) console.log(`  ${chalk.gray("Level:")}   ${levelLabel(monitor.level)}`);
+      if (monitor.level) console.log(`  ${chalk.gray("Level:")}     ${levelLabel(monitor.level)}`);
+      if (monitor.sample !== undefined) {
+        console.log(`  ${chalk.gray("Sample:")}    ${Math.round(monitor.sample * 100)}%`);
+      }
       for (const line of queryFieldLines(monitor)) console.log(line);
       console.log();
     },

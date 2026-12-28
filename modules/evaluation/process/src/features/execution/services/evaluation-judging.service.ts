@@ -5,12 +5,18 @@
  * @see modules/instant-eval/specs/instant-eval-judge-model.feature
  */
 import type { GuardrailCheckDirection } from "@langwatch/evaluation-contract";
-import type { EvaluatorApi, SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import {
+  isJudgeEngine,
+  judgeExamplesOf,
+  type EvaluatorApi,
+  type EvaluatorJudgeEngine,
+  type SingleEvaluationResult,
+} from "@langwatch/evaluator-contract";
 import type { OnlineEvaluationSpendReference } from "@langwatch/gateway-contract";
 import { instantEvalJudgeModelOf } from "@langwatch/instant-eval-contract";
 import {
+  INSTANT_EVAL_HOSTED_DISABLED_MESSAGE,
   instantEvalOwnDecisionModelOf,
-  SEARCH_ROUTE,
   instantEvalUnavailableDecisionModelSkipOf,
   type InstantEvalJudgeApi,
   type InstantEvalJudgeCall,
@@ -19,7 +25,6 @@ import {
   type InstantEvalQuestion,
 } from "@langwatch/instant-eval-judge-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
-import { createLogger } from "@langwatch/observability";
 import type { ProjectApi } from "@langwatch/project-contract";
 import type { Trace } from "@langwatch/trace-contract";
 
@@ -40,8 +45,13 @@ import {
 import {
   instantEvalJudgeResult,
   instantEvalRecalledResultOf,
+  instantEvalRefusalResultOf,
   instantEvalSkipResultOf,
 } from "../../../rules/instant-eval-judge-result.rules.ts";
+import {
+  EvaluationJudgeRouteService,
+  type EvaluationJudgeRouting,
+} from "../../../services/evaluation-judge-route.service.ts";
 import { EvaluationDecisionMediaService } from "./evaluation-decision-media.service.ts";
 import type { EvaluationJudgeMediaService } from "./evaluation-judge-media.service.ts";
 import {
@@ -55,7 +65,7 @@ import type {
 } from "./evaluation-monitor-judgments.service.ts";
 
 type EvaluationJudgingDeps = Readonly<{
-  /** `routedSearchCall` is read only with the routed Instant flag on. */
+  /** `routedSearchCall` is read only with a routed Instant flag on. */
   judges: Pick<InstantEvalJudgeApi, "judge" | "routedSearchCall">;
   /** The project's Instant Evals column: LangWatch's classifier or its own model (ADR-182). */
   decisionModels: Pick<ModelProviderApi, "resolveDecisionModel">;
@@ -80,32 +90,12 @@ type DecisionResolution = Awaited<
   ReturnType<EvaluationJudgingDeps["decisionModels"]["resolveDecisionModel"]>
 >;
 
-/** The project and its organization, which every organization-ruled flag is read for. */
-type EvaluationFlagTarget = { projectId: string; organizationId: string | undefined };
-
-export type EvaluationJudgeRouting = Readonly<{
-  /** The judge router flag (ADR-190 decision 8). */
-  isRouted: (input: EvaluationFlagTarget) => Promise<boolean>;
-  /**
-   * The routed Instant flag (ADR-190 decision 14): yes or no questions on LangWatch Instant
-   * (preview) send the search route.
-   */
-  isInstantRouted: (input: EvaluationFlagTarget) => Promise<boolean>;
-  /** Whether LangWatch switched its hosted model off for the organization, whatever its plan. */
-  isHostedOff: (input: EvaluationFlagTarget) => Promise<boolean>;
-}>;
-
 /** A judge call's result, and the judgement it read when the classifier answered. */
 type JudgedAnswer = {
   result: SingleEvaluationResult;
   judgement?: InstantEvalJudgement;
   judgedOn?: JudgeMediaView["judgedOn"];
 };
-
-const logger = createLogger("langwatch:evaluation:judging");
-
-/** What an LLM-as-judge evaluator asks the router for; the table picks its slot and mode. */
-const LLM_JUDGE_ROUTE: InstantEvalJudgeRouteRequest = { job: "llm_judge" };
 
 /** A verdict with the files its judge did not read named after its details. */
 function withUnreadNote({
@@ -139,10 +129,12 @@ function judgeOptionsOf({
 export class EvaluationJudgingService {
   private readonly decisionMedia: EvaluationDecisionMediaService;
   private readonly refusals: EvaluationJudgeRefusalService;
+  private readonly routes: EvaluationJudgeRouteService;
 
   private constructor(private readonly deps: EvaluationJudgingDeps) {
     this.decisionMedia = EvaluationDecisionMediaService.create(deps);
     this.refusals = EvaluationJudgeRefusalService.create(deps);
+    this.routes = EvaluationJudgeRouteService.create(deps);
   }
 
   static create(deps: EvaluationJudgingDeps): EvaluationJudgingService {
@@ -183,6 +175,7 @@ export class EvaluationJudgingService {
     const organizationOf = () =>
       (organization ??= this.deps.projects.findOrganizationId(call.projectId));
     const extraQuestions = await this.extraQuestionsOf({ ...call, judge, organizationOf });
+    const examplesOf = await this.examplesOf({ ...call, organizationOf });
     const {
       result,
       judgement,
@@ -191,6 +184,7 @@ export class EvaluationJudgingService {
       ...call,
       judge,
       extraQuestions,
+      examplesOf,
       organizationOf,
       mappedData: data.data,
     });
@@ -203,6 +197,7 @@ export class EvaluationJudgingService {
     });
     if (!judgement) return augmented;
     const answered = withDecisionAnswers({
+      engine: call.monitor?.engine,
       result: augmented,
       verdictQuestion: judge.settings.prompt,
       extraQuestions,
@@ -235,6 +230,22 @@ export class EvaluationJudgingService {
     return (await this.deps.llmJudge.isOn({ projectId, organizationOf })) ? extra : [];
   }
 
+  /** The monitor's judge when it holds corrected results to read, under the same flag. */
+  private async examplesOf({
+    projectId,
+    monitor,
+    organizationOf,
+  }: {
+    projectId: string;
+    monitor?: EvaluationMonitorRun | undefined;
+    organizationOf: () => Promise<string | undefined>;
+  }): Promise<EvaluatorJudgeEngine | undefined> {
+    const engine = monitor?.engine;
+    if (!engine || !isJudgeEngine(engine) || judgeExamplesOf(engine).length === 0) return undefined;
+    if (!this.deps.llmJudge) return undefined;
+    return (await this.deps.llmJudge.isOn({ projectId, organizationOf })) ? engine : undefined;
+  }
+
   /** Whether the resolved model may judge, or the skip that says why it may not. */
   private async offerOf({
     resolved,
@@ -254,15 +265,19 @@ export class EvaluationJudgingService {
     // An organization LangWatch keeps on its own models never reaches the hosted judge.
     const organizationId = await organizationOf();
     const isOff = await this.deps.judgeRouting.isHostedOff({ projectId, organizationId });
-    return isOff
-      ? { kind: "none", result: instantEvalSkipResultOf("classifier_not_configured") }
-      : { kind: "offered" };
+    if (!isOff) return { kind: "offered" };
+    const result = instantEvalRefusalResultOf({
+      code: "instant_eval_hosted_disabled",
+      message: INSTANT_EVAL_HOSTED_DISABLED_MESSAGE,
+    });
+    return { kind: "none", result };
   }
 
   private async judged({
     projectId,
     judge,
     extraQuestions,
+    examplesOf,
     organizationOf,
     mappedData,
     idempotencyKey,
@@ -279,6 +294,7 @@ export class EvaluationJudgingService {
     projectId: string;
     judge: InstantEvalJudge;
     extraQuestions: readonly InstantEvalQuestion[];
+    examplesOf: EvaluatorJudgeEngine | undefined;
     organizationOf: () => Promise<string | undefined>;
     mappedData: Record<string, unknown>;
     idempotencyKey?: string | undefined;
@@ -316,7 +332,7 @@ export class EvaluationJudgingService {
     const { view } = media;
 
     const inputs = instantEvalJudgeInputsOf({ data: { ...mappedData, ...view.values }, prompt });
-    const request = buildInstantEvalJudgeRequest({ judge, inputs, extraQuestions });
+    const request = buildInstantEvalJudgeRequest({ judge, inputs, extraQuestions, examplesOf });
     if (request.kind === "nothing_to_judge") {
       return { result: instantEvalSkipResultOf("nothing_to_judge") };
     }
@@ -387,8 +403,7 @@ export class EvaluationJudgingService {
 
   /**
    * Decides routing first, then recalls, so a verdict is recalled only from the judge used.
-   * One route at most: `llm_judge`, else `search` for yes or no questions (ADR-190 decision 14),
-   * else none.
+   * One route at most: a guardrail's own, else `llm_judge`, else `search` (ADR-190 decision 18).
    */
   private async recalled({
     resolved,
@@ -404,7 +419,14 @@ export class EvaluationJudgingService {
     text: string;
     questions: readonly InstantEvalQuestion[];
   }) {
-    const route = await this.routeOf({ resolved, isRoutable, isGuardrail, text, questions, call });
+    const { route } = await this.routes.routingOf({
+      isHostedModel: resolved.kind === "langwatch",
+      isRoutable,
+      isGuardrail,
+      text,
+      questions,
+      call,
+    });
     const recall = await this.deps.monitorJudgments.recall({
       ...call,
       judgeModel: instantEvalJudgeModelOf({
@@ -413,61 +435,5 @@ export class EvaluationJudgingService {
       }),
     });
     return { route, recall };
-  }
-
-  private async routeOf({
-    resolved,
-    isRoutable,
-    isGuardrail,
-    text,
-    questions,
-    call,
-  }: {
-    resolved: DecisionResolution;
-    isRoutable: boolean;
-    isGuardrail: boolean;
-    text: string;
-    questions: readonly InstantEvalQuestion[];
-    call: Pick<RecallCall, "projectId" | "organizationOf">;
-  }): Promise<InstantEvalJudgeRouteRequest | undefined> {
-    // Never an own decision model: only LangWatch's hosted model is routed.
-    if (resolved.kind !== "langwatch") return undefined;
-    if (
-      isRoutable &&
-      (await this.deps.judgeRouting.isRouted({
-        projectId: call.projectId,
-        organizationId: await call.organizationOf(),
-      }))
-    ) {
-      return LLM_JUDGE_ROUTE;
-    }
-    // A guardrail has 0.8 s or 5 s to answer: it keeps the single call (ADR-190 decision 14).
-    if (isGuardrail) return undefined;
-    return this.instantRouteOf({ ...call, text, questions });
-  }
-
-  /** A flag or leaf read that throws leaves the call unrouted, as runs and the door do. */
-  private async instantRouteOf({
-    projectId,
-    organizationOf,
-    text,
-    questions,
-  }: {
-    projectId: string;
-    organizationOf: () => Promise<string | undefined>;
-    text: string;
-    questions: readonly InstantEvalQuestion[];
-  }): Promise<InstantEvalJudgeRouteRequest | undefined> {
-    const { judgeRouting, judges } = this.deps;
-    try {
-      // The lookup is inside the try: with the flag off a failing one must not fail the judge.
-      const organizationId = await organizationOf();
-      if (!(await judgeRouting.isInstantRouted({ projectId, organizationId }))) return undefined;
-      const routed = await judges.routedSearchCall({ text, questions });
-      return routed.outcome === "routed" ? SEARCH_ROUTE : undefined;
-    } catch (error) {
-      logger.warn({ error, projectId }, "routed Instant read failed; unrouted");
-      return undefined;
-    }
   }
 }

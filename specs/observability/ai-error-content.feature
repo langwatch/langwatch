@@ -55,7 +55,7 @@ Feature: A failed AI call leaves its facts in the log, never its content
 
   @unit
   Scenario: Errors around an AI error are logged without their text
-    Given an error that holds an AI SDK error in its cause, a list or a plain field
+    Given an error that holds an AI SDK error in its cause, a list, a map, a set or a plain field
     When it is logged with or without a message
     Then neither its own text nor that of the errors beside it is in the line
     And an error with no AI SDK error in it is logged as before
@@ -96,6 +96,26 @@ Feature: A failed AI call leaves its facts in the log, never its content
     Then the line holds its type and its call sites
     And the marker is nowhere in the line
     And the caller still reads the sentence
+
+  @unit
+  Scenario: A database refusal keeps Postgres's own code
+    Given a deadlock and a statement that ran out of time, each inside Prisma's error
+    When it is logged
+    Then the line holds the code Postgres gave, which tells the two apart
+    And the line holds the model and the columns Prisma named
+
+  @unit
+  Scenario: An HTTP error of our own keeps its sentence
+    Given an error of ours with an HTTP status, whose sentence we wrote
+    When it is logged, plain or inside another error
+    Then the line holds its sentence and its status
+
+  @unit
+  Scenario: A refused transform statement is logged by its place
+    Given an ingestion source whose statement the gateway refuses, with an answer that quotes it
+    When the batch is read without the transform
+    Then the line holds the number of refusals, the statement, the line and the column
+    And the marker is nowhere in the line
 
   @unit
   Scenario: Customer.io's refusal is logged by its length
@@ -277,6 +297,77 @@ Feature: A failed AI call leaves its facts in the log, never its content
     And the child ends with exit code 1
 
   @unit
+  Scenario: A failed topic clustering page is logged without the service's answer
+    Given a clustering page whose service fails with an answer that holds the marker
+    When the page is tried again, and when it was the last attempt
+    Then the line holds the error's type and its code
+    And the marker is nowhere in the line
+    And the run's record keeps the whole sentence
+
+  @unit
+  Scenario: A warning email that could not be sent is logged without its address
+    Given a usage warning whose email is refused with a sentence that holds the address
+    When the refusal and the summary of the warning are logged
+    Then the lines hold the ids of the admins it did not reach
+    And the address is nowhere in the lines
+
+  @unit
+  Scenario: An evaluator's error that holds a key is logged without its sentence
+    Given an evaluator's error, or the error under it, whose sentence holds an API key
+    When it is made ready for a log line
+    Then the line holds its type and not its sentence
+    And an error that holds no key keeps its sentence, whatever file it was thrown from
+
+  @unit
+  Scenario: An error that keeps a request or a storage address is logged without it
+    Given a Stripe delivery whose signature does not match, and a stored payload that cannot be read
+    When the failure is logged
+    Then the line holds the error's type
+    And neither the delivery's body and signature nor the storage address is in the line
+
+  @unit
+  Scenario: A refused Genie request is logged with its path
+    Given a Databricks workspace that refuses a pull or an agent listing
+    When the refusal is logged
+    Then the line holds the status and the path that was asked
+    And the workspace's own status text is not part of the error
+
+  @unit
+  Scenario: A refusal of another service is logged by its status
+    Given another service, an agent or a customer's endpoint that refuses a call
+    When the refusal is logged
+    Then the line holds the status, or our own sentence with it
+    And the answer's text is not in the line
+    And a person who is shown the answer still is
+
+  @unit
+  Scenario: A migration that failed on too few replicas logs their counts
+    Given a ClickHouse cluster with fewer live replicas than a write waits for
+    When the migration run fails on it
+    Then the line holds how many replicas are alive and how many are needed
+
+  @unit
+  Scenario: A blocked job's handler stack names the handler, never its message
+    Given a handler's error with a two-line message, wrapped by the queue
+    When the group is blocked and the line about it is written
+    Then the handler stack names the function that threw
+    And neither line of the message is in it
+
+  @unit
+  Scenario: Text that arrived from outside is logged by its length
+    Given a tracked event, a broadcast or a cancellation that cannot be read or sent
+    And a provider that refuses a credential check with a sentence
+    When the line about it is written
+    Then the line holds the ids, the codes and the length that are known
+    And the text itself is nowhere in the line
+
+  @unit
+  Scenario: A span the pipeline refused is noted by the error's type
+    Given a span whose hand-off fails with an error that quotes the marker
+    When the failure is noted on the request's own span
+    Then the note holds the error's type and never its message
+
+  @unit
   Scenario: A failed node's log line never holds what the node was given
     Given a workflow node whose failure quotes the marker
     When the node failure is recorded
@@ -297,3 +388,17 @@ Feature: A failed AI call leaves its facts in the log, never its content
     When the query is asked for again, and when every attempt failed
     Then the line holds the kind of problem, its position and the length of the query
     And neither the query nor the sentence is in the line, also where the search falls back
+
+  @unit
+  Scenario: A failed scenario run is logged by its error's code and status
+    Given a run that fails, before it starts or in its child, with a sentence
+    When the failure line is written
+    Then the line holds the error's code, the HTTP status it names and its length
+    And the sentence is on the run and nowhere in the line
+
+  @unit
+  Scenario: A run refused before it starts is logged with its cause
+    Given a run whose secret parameter does not open, or whose starter lacks a permission
+    And an agent test whose target, project or agent does not allow it
+    When the run is prepared
+    Then a line of its own holds the error, or says what was missing

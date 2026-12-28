@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.7.0](https://github.com/langwatch/langwatch/compare/clickhouse-serverless@v0.6.0...clickhouse-serverless@v0.7.0) (2026-12-27)
+
+
+### Features
+
+* **clickhouse-serverless:** keep SQL access entities and named collections in Keeper behind a flag ([#10702](https://github.com/langwatch/langwatch/issues/10702)) ([b3942a5](https://github.com/langwatch/langwatch/commit/b3942a5d6099e3a99932d1859dd916fac2a72546))
+
+
+### Bug Fixes
+
+* **clickhouse:** hold a write for at most 200 ms by default ([#11337](https://github.com/langwatch/langwatch/issues/11337)) ([cfc0361](https://github.com/langwatch/langwatch/commit/cfc03615ac248e5608f7f9e59b3a526d00f24153))
+* **self-hosted:** evaluators reach private model servers, and installs with no internet start clean ([#11311](https://github.com/langwatch/langwatch/issues/11311)) ([1fc75c0](https://github.com/langwatch/langwatch/commit/1fc75c0787ab32b0e0943a9cfd2d02457c7f6243))
+
 ## [0.6.0](https://github.com/langwatch/langwatch/compare/clickhouse-serverless@v0.5.1...clickhouse-serverless@v0.6.0) (2026-12-07)
 
 

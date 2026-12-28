@@ -63,7 +63,7 @@ export class TraceErasedIngestService extends TraceIngressErasures {
     }
   }
 
-  /** The same answer, at the same cost, for a caller that can retry: a failed lookup throws. */
+  /** The same answer for trace's own writers, which can retry: a failed lookup throws. */
   async knownErasedTraceIds({
     tenantId,
     traceIds,
@@ -95,19 +95,23 @@ export class TraceErasedIngestService extends TraceIngressErasures {
 
   /**
    * For another module's late writes: once the tenant has an erasure the store is asked every
-   * time, since not every owner waits out this process's memory of a trace before it erases.
+   * time, since a push cannot be taken back and not every owner waits out this process's memory of
+   * a trace. A failed lookup admits the data, or throws for a caller that can retry.
    */
   async currentErasedTraceIds({
     tenantId,
     traceIds,
+    throwOnFailure = false,
   }: {
     tenantId: string;
     traceIds: readonly string[];
+    throwOnFailure?: boolean | undefined;
   }): Promise<ReadonlySet<string>> {
     try {
       if (traceIds.length === 0 || !(await this.#hasErasures(tenantId))) return NONE;
       return await this.confirmedErasedTraceIds({ tenantId, traceIds });
     } catch (error) {
+      if (throwOnFailure) throw error;
       this.#logger.warn({ error, tenantId }, "Erased-trace lookup failed; admitting the data");
       return NONE;
     }

@@ -230,6 +230,7 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       AnchorKind: { source: "anchorKind" },
       AnchorId: { source: "anchorId" },
       AnchorPath: { source: "anchorPath", content: "output" },
+      correction: "omit", // exposing it changes the view and needs a reprovision step
     },
   }),
   anomaly_alerts: defineTableCatalogue({
@@ -712,6 +713,9 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       Name: { source: "name" },
       Description: { source: "description", content: "output" },
       EvaluatorId: { source: "evaluatorId" },
+      evaluatorLabel: "omit", // exposing it changes the view and needs a reprovision step
+      variables: "omit", // exposing it changes the view and needs a reprovision step
+      usesMonitor: "omit", // which of two ways the guardrail runs; internal until monitors go
       Direction: { source: "direction" },
       FailureMode: { source: "failureMode" },
       ArchivedAt: { source: "archivedAt" },
@@ -1162,6 +1166,8 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       systemCreated: "omit", // a billing mark, not something a reader filters on (ADR-266)
       batchStartsAt: "omit", // the batch clock's first window, internal to it (ADR-266)
       evaluatorSince: "omit", // read by a backtest alone, to leave out older verdicts (ADR-244)
+      piiEnabledAt: "omit", // read by the upgrade's move alone (ADR-274)
+      piiPriceConfirmedAt: "omit", // no longer read or written (ADR-274)
       preconditionsAfterQuery: "omit", // whether a match answers to the preconditions (ADR-274)
     },
   }),

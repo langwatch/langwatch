@@ -128,13 +128,16 @@ func TestResponsesStream_NumbersPartsWithinTheirItemAndKeepsTheOutput(t *testing
 	assert.Equal(t, "look", final.Output[1].Name)
 }
 
+// guardrailEnd is a whole answer a Bedrock guardrail stopped before any token.
+const guardrailEnd = `{"type":"response.completed","response":{"id":"r1","stop_reason":"guardrail_intervened","usage":{"input_tokens":0,"output_tokens":0,"total_tokens":0}}}`
+
 // madeUpEnd is the final event bifrost writes itself when Bedrock's stream
 // closes halfway: a stop reason nothing gave, and no usage.
 const madeUpEnd = `{"type":"response.completed","response":{"id":"r1","stop_reason":"stop","usage":{"input_tokens":0,"output_tokens":0,"total_tokens":0}}}`
 
 // @scenario "An answer that is cut off does not read as whole"
 func TestResponsesStream_BedrockClosingHalfwayEndsWithAnError(t *testing.T) {
-	for end, whole := range map[string]bool{madeUpEnd: false, completedEvent: true} {
+	for end, whole := range map[string]bool{madeUpEnd: false, completedEvent: true, guardrailEnd: true} {
 		ch := make(chan *bfschemas.BifrostStreamChunk, 2)
 		for _, raw := range []string{`{"type":"response.output_text.delta","delta":"Once"}`, end} {
 			event := &bfschemas.BifrostResponsesStreamResponse{}
@@ -149,7 +152,7 @@ func TestResponsesStream_BedrockClosingHalfwayEndsWithAnError(t *testing.T) {
 			last = string(it.Chunk())
 		}
 		assert.Equal(t, whole, it.Err() == nil)
-		assert.Equal(t, whole, strings.Contains(last, "response.completed"), last)
+		assert.Equal(t, whole, strings.Contains(last, "response.completed") || strings.Contains(last, "response.incomplete"), last)
 	}
 }
 

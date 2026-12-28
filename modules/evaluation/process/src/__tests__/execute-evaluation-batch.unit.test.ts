@@ -138,7 +138,7 @@ describe("a batch item of an online evaluation", () => {
     expect(event.data.batchPeriodEnd).toBe(WINDOW.periodEndMs);
     const { status, reason = null } = event.data;
     expect(
-      batchCountsOfRuns([{ traceId: "trace-skipped", status, reason, updatedAt: 1 }]),
+      batchCountsOfRuns([{ item: "trace-skipped", status, reason, updatedAt: 1 }]),
     ).toMatchObject({ judged: 0, capped: 0, skipped: 1, failed: 0 });
   });
 

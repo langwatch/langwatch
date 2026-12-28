@@ -318,7 +318,7 @@
       "pricing": {
         "inputCostPerToken": 2.5e-6,
         "outputCostPerToken": 1e-5,
-        "audioCostPerToken": 2.5e-6
+        "audioCostPerToken": 6e-6
       },
       "contextLength": 0,
       "maxCompletionTokens": null,
@@ -326,7 +326,7 @@
       "defaultParameters": null,
       "modality": "audio->text",
       "mode": "audio",
-      "description": "OpenAI speech-to-text on the GPT-4o engine. Billed per token, $2.50 per million audio input tokens and $10.00 per million output tokens (https://developers.openai.com/api/docs/models/gpt-4o-transcribe, verified 2026-08-15). The $0.006-per-minute figure OpenAI publishes next to it is an estimate derived from those token rates, not a second billing basis, so this entry carries no per-second rate: the response reports tokens and no duration, and pricing both would charge the same audio twice. The audio rate matches the text input rate today; it is stated so the audio split prices correctly if OpenAI ever separates them. gpt-4o-transcribe-diarize prefix-matches this entry and carries the same published rates.",
+      "description": "OpenAI speech-to-text on the GPT-4o engine. Billed per token: $6.00 per million audio input tokens, $2.50 per million text input tokens (the prompt) and $10.00 per million output tokens (https://developers.openai.com/api/docs/pricing, verified 2026-12-27). The $0.006-per-minute figure OpenAI publishes next to it is an estimate derived from those token rates, not a second billing basis, so this entry carries no per-second rate: the response reports tokens and no duration, and pricing both would charge the same audio twice. gpt-4o-transcribe-diarize prefix-matches this entry and carries the same published rates.",
       "supportsImageInput": false,
       "supportsAudioInput": true,
       "supportsImageOutput": false,
@@ -339,7 +339,7 @@
       "pricing": {
         "inputCostPerToken": 1.25e-6,
         "outputCostPerToken": 5e-6,
-        "audioCostPerToken": 1.25e-6
+        "audioCostPerToken": 3e-6
       },
       "contextLength": 0,
       "maxCompletionTokens": null,
@@ -347,11 +347,32 @@
       "defaultParameters": null,
       "modality": "audio->text",
       "mode": "audio",
-      "description": "OpenAI speech-to-text on the GPT-4o mini engine. Billed per token, $1.25 per million audio input tokens and $5.00 per million output tokens (https://developers.openai.com/api/docs/models/gpt-4o-mini-transcribe, verified 2026-08-15). Same reasoning as gpt-4o-transcribe: the published $0.003 per minute is an estimate, the response reports tokens, so there is no per-second rate here.",
+      "description": "OpenAI speech-to-text on the GPT-4o mini engine. Billed per token: $3.00 per million audio input tokens, $1.25 per million text input tokens (the prompt) and $5.00 per million output tokens (https://developers.openai.com/api/docs/pricing, verified 2026-12-27). Same reasoning as gpt-4o-transcribe: the published $0.003 per minute is an estimate, the response reports tokens, so there is no per-second rate here.",
       "supportsImageInput": false,
       "supportsAudioInput": true,
       "supportsImageOutput": false,
       "supportsAudioOutput": false
+    },
+    "gemini/gemini-live-duplex-1": {
+      "id": "gemini/gemini-live-duplex-1",
+      "name": "Google: Gemini Live Duplex 1",
+      "provider": "gemini",
+      "pricing": {
+        "inputCostPerToken": 0,
+        "outputCostPerToken": 0,
+        "inputCostPerSecond": 0.0015
+      },
+      "contextLength": 0,
+      "maxCompletionTokens": null,
+      "supportedParameters": [],
+      "defaultParameters": null,
+      "modality": "audio->audio",
+      "mode": "audio",
+      "description": "Google's full-duplex voice model, $0.09 per minute of open session (https://ai.google.dev/gemini-api/docs/pricing, checked 2026-12-27), which is $0.0015 per second. Video, standby and thinking tokens have prices of their own in gemini-live-prices.ts. Neither OpenRouter nor litellm carries it.",
+      "supportsImageInput": false,
+      "supportsAudioInput": true,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": true
     },
     "openai/gpt-transcribe": {
       "id": "openai/gpt-transcribe",
@@ -511,7 +532,8 @@
         "outputCostPerToken": 2.4e-6,
         "inputCacheReadPerToken": 6e-8,
         "audioCostPerToken": 1e-5,
-        "audioOutputCostPerToken": 2e-5
+        "audioOutputCostPerToken": 2e-5,
+        "audioCacheReadPerToken": 3e-7
       },
       "contextLength": 32000,
       "maxCompletionTokens": 4096,
@@ -519,7 +541,32 @@
       "defaultParameters": null,
       "modality": "audio+text->audio+text",
       "mode": "chat",
-      "description": "The smaller speech-to-speech realtime model. Its own entry because the prefix-anchored match would otherwise price it at the full gpt-realtime rate, roughly three times higher on audio. Rates from https://developers.openai.com/api/docs/pricing (verified 2026-08-14). The cached-token rate here is the text one ($0.06 per million); a cached audio token is $0.30 per million.",
+      "description": "The smaller speech-to-speech realtime model. Its own entry because the prefix-anchored match would otherwise price it at the full gpt-realtime rate, roughly three times higher on audio. Rates from https://developers.openai.com/api/docs/pricing (verified 2026-08-14). A cached text token is $0.06 per million and a cached audio token $0.30.",
+      "supportsImageInput": false,
+      "supportsAudioInput": true,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": true
+    },
+    "openai/gpt-realtime-2.1-mini": {
+      "id": "openai/gpt-realtime-2.1-mini",
+      "name": "gpt-realtime-2.1-mini",
+      "provider": "openai",
+      "pricing": {
+        "inputCostPerToken": 6e-7,
+        "outputCostPerToken": 0.0000024,
+        "audioCostPerToken": 0.00001,
+        "audioOutputCostPerToken": 0.00002,
+        "imageCostPerToken": 8e-7,
+        "inputCacheReadPerToken": 6e-8,
+        "audioCacheReadPerToken": 3e-7
+      },
+      "contextLength": 0,
+      "maxCompletionTokens": null,
+      "supportedParameters": [],
+      "defaultParameters": null,
+      "modality": "audio->audio",
+      "mode": "audio",
+      "description": "The smaller gpt-realtime-2.1. Audio $10.00 in, $0.30 cached and $20.00 out per million tokens; text $0.60, $0.06 and $2.40 (https://developers.openai.com/api/docs/pricing, verified 2026-12-27). This entry exists for the cached audio rate only, which the price registry the sync imports from does not carry; every other rate matches that registry.",
       "supportsImageInput": false,
       "supportsAudioInput": true,
       "supportsImageOutput": false,

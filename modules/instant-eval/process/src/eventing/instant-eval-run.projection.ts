@@ -11,7 +11,11 @@ import {
   INSTANT_EVAL_PROJECTION_VERSIONS,
   type InstantEvalProcessingEvent,
 } from "@langwatch/instant-eval-contract";
-import { NANO_USD_PER_USD, toNanoUsdPrecision } from "@langwatch/instant-eval-judge-contract";
+import {
+  INSTANT_EVAL_PRICING,
+  NANO_USD_PER_USD,
+  toNanoUsdPrecision,
+} from "@langwatch/instant-eval-judge-contract";
 
 import type { InstantEvalStoredStatus } from "../rules/instant-eval-run-status.rules.ts";
 
@@ -74,20 +78,16 @@ function routedCostUsdOf(data: { costNanoUsd?: number }): number {
 }
 
 /**
- * What held late pages billed before a finish that landed after their hold: the finish did not
- * count them, so it adds them rather than overwrite them. Before a finish only such a bill sets
- * a price, and the running cost is then the counted pages' routed cost plus those bills.
+ * What was billed on rows of its own before the finish landed, which the finish did not count.
+ * Only such a bill sets a price before a finish, so its cost is that price without the markup: the
+ * running cost also holds a late page that is still to be billed.
  */
-function billedBeforeFinish(
-  state: InstantEvalRunProjectionState,
-  finish: { costNanoUsd?: number },
-): { costUsd: number; priceUsd: number } {
-  if (state.finishedAtMs !== null || state.priceUsd === 0) return { costUsd: 0, priceUsd: 0 };
-
-  return {
-    costUsd: Math.max(0, toNanoUsdPrecision(state.costUsd - routedCostUsdOf(finish))),
-    priceUsd: state.priceUsd,
-  };
+function billedBeforeFinish(state: InstantEvalRunProjectionState): {
+  costUsd: number;
+  priceUsd: number;
+} {
+  if (state.finishedAtMs !== null) return { costUsd: 0, priceUsd: 0 };
+  return { costUsd: state.priceUsd / INSTANT_EVAL_PRICING.markup, priceUsd: state.priceUsd };
 }
 
 const OUTCOME_STATUS: Readonly<Record<string, InstantEvalStoredStatus>> = {
@@ -139,7 +139,7 @@ export function applyInstantEvalRunEvent(
       return state;
 
     case INSTANT_EVAL_EVENT_TYPES.FINISHED: {
-      const billedBefore = billedBeforeFinish(state, event.data);
+      const billedBefore = billedBeforeFinish(state);
 
       return {
         ...state,
@@ -163,6 +163,14 @@ export function applyInstantEvalRunEvent(
             event.data.costUsd -
             (state.finishedAtMs === null ? routedCostUsdOf(event.data) : 0),
         ),
+        priceUsd: toNanoUsdPrecision(state.priceUsd + event.data.priceUsd),
+      };
+
+    case INSTANT_EVAL_EVENT_TYPES.SPEND_BESIDE_BILLED:
+      // No page counted it, so its whole cost is added, whether or not the finish landed yet.
+      return {
+        ...state,
+        costUsd: toNanoUsdPrecision(state.costUsd + event.data.costUsd),
         priceUsd: toNanoUsdPrecision(state.priceUsd + event.data.priceUsd),
       };
 

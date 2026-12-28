@@ -71,6 +71,8 @@ export type LangevalsPost = Readonly<{
   staging: LangevalsPayloadStaging;
   headers?: Readonly<Record<string, string>> | undefined;
   signal?: AbortSignal | undefined;
+  /** Called right before the request leaves; a post refused or skipped here never calls it. */
+  onSend?: (() => void) | undefined;
 }>;
 
 export interface LangevalsChannel {

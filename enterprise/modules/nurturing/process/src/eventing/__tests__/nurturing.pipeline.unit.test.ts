@@ -1,4 +1,5 @@
 import { SESSION_RENEWED_EVENT_TYPE, SIGNED_UP_EVENT_TYPE } from "@langwatch/auth-contract";
+import { PII_CHECKS_MAXIMUM_NOTICED_EVENT_TYPE } from "@langwatch/data-privacy-contract/pii-redaction-spend";
 import type { NurturingSignal } from "@langwatch/enterprise-nurturing-contract";
 import {
   SAAS_USAGE_REPORT_AGGREGATE_TYPE,
@@ -135,6 +136,7 @@ function nurturingOverMemoryPostHog(users: UserApi = peopleWithEmails()) {
   });
   const pipeline = buildNurturingPipeline({
     organizationMembers: async () => ["user-1"],
+    organizationAdmins: async () => ["user-1"],
     projectOrganization: async (projectId) => (projectId === "project-1" ? "org-1" : null),
     deliver: (input) => delivery.deliver(input),
     guidedTurnFailed: (data) => delivery.deliverGuidedTurnFailed(data),
@@ -1045,6 +1047,73 @@ describe("nurturing's scenarioRunsThresholdReached peer subscriber", () => {
       expect(JSON.stringify(sent).match(/scenario_runs_threshold_reached/g)).toHaveLength(1);
       expect(JSON.stringify(sent)).toContain('"runs":80');
     });
+  });
+});
+
+describe("nurturing's piiChecksMaximumNoticed peer subscriber", () => {
+  /** Data privacy's fact for org-1, as its spend pipeline records it. */
+  const noticedFact = (alert: "warning" | "maximum") =>
+    ({
+      ...userFact(PII_CHECKS_MAXIMUM_NOTICED_EVENT_TYPE),
+      aggregateId: "org-1",
+      tenantId: createTenantId("org-1"),
+      data: {
+        tenantId: "org-1",
+        occurredAt: 1_000,
+        organizationId: "org-1",
+        alert,
+        month: "2026-12",
+        usedNanoUsd: alert === "warning" ? 80_500_000_000 : 100_000_000_000,
+        maximumNanoUsd: 100_000_000_000,
+        charged: true,
+        guardrails: true,
+        resumesAt: Date.UTC(2027, 0, 1),
+      },
+    }) as Event;
+
+  /** @scenario "Nurturing tells the organization's admins about their PII checks maximum" */
+  it("tracks the notice once for the admin in PostHog and Customer.io", async () => {
+    const { posthog, customerIoFetch, deliverFact } = nurturingOverMemoryPostHog(jane());
+
+    await deliverFact(noticedFact("warning"));
+    await deliverFact(noticedFact("warning"));
+    await settle();
+
+    const properties = {
+      organizationId: "org-1",
+      alert: "warning",
+      month: "2026-12",
+      usedUsd: 80.5,
+      maximumUsd: 100,
+      charged: true,
+      guardrails: true,
+      resumesAt: "2027-01-01T00:00:00Z",
+    };
+    expect(posthog.tracked).toEqual([
+      {
+        userId: "user-1",
+        event: "pii_checks_maximum_noticed",
+        properties: { ...properties, $groups: { organization: "org-1" } },
+        uuid: expect.any(String),
+        timestamp: expect.anything(),
+      },
+    ]);
+    const sent = customerIoFetch.mock.calls.map(([, init]) => init?.body);
+    expect(JSON.stringify(sent).match(/pii_checks_maximum_noticed/g)).toHaveLength(1);
+  });
+
+  /** @scenario "The warning and the maximum are told apart" */
+  it("tells the maximum after the warning of the same month", async () => {
+    const { posthog, deliverFact } = nurturingOverMemoryPostHog(jane());
+
+    await deliverFact(noticedFact("warning"));
+    await deliverFact(noticedFact("maximum"));
+    await settle();
+
+    expect(posthog.tracked.map(({ properties }) => properties?.alert)).toEqual([
+      "warning",
+      "maximum",
+    ]);
   });
 });
 

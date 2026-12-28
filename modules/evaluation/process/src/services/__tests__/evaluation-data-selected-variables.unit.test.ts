@@ -25,12 +25,9 @@ function dataFor(input: {
   evaluatorType: string;
   variables?: Record<string, unknown>;
   upstream?: Record<string, unknown>;
-  installEnvironment?: Record<string, string>;
 }) {
   return EvaluationDataService.create(
-    createApiFixture<EvaluationExecutionDeps>({
-      installEnvironment: input.installEnvironment ?? {},
-    }),
+    createApiFixture<EvaluationExecutionDeps>({}),
   ).buildDataForEvaluation({
     evaluatorType: input.evaluatorType,
     trace: TRACE,
@@ -56,19 +53,6 @@ describe("given a matched run carrying the statement's variables", () => {
         type: "default",
         data: { output: "answer", expected_output: "" },
       });
-    });
-  });
-
-  describe("when the evaluator is not installed on this server", () => {
-    /** @scenario "A matched run skips the in-memory match and reads the carried variables" */
-    it("refuses with how to install it", async () => {
-      await expect(
-        dataFor({
-          evaluatorType: "lingua/language_detection",
-          variables: { input: "Bonjour", output: "Hello" },
-          installEnvironment: { LANGWATCH_ENABLE_LINGUA: "false" },
-        }),
-      ).rejects.toThrow("Language detection is not installed on this server.");
     });
   });
 

@@ -85,6 +85,26 @@ Feature: Scenario runs keep no key text in their errors
     And the other run reads "[redacted]" in place of the key
 
   @integration
+  Scenario: The stored-error task rewrites a run kept before its retention was raised
+    Given a leaked scenario run the background step kept because it was past its retention
+    And its retention was raised before ClickHouse deleted it
+    When an operator runs the "scenario-redact-stored-errors" task for the project
+    Then without --apply it stays as it was, and with --apply it reads "[redacted]" in place of the key
+    And running the task again changes nothing
+
+  @integration
+  Scenario: The stored-error task deletes a run past its retention from ClickHouse
+    Given a leaked scenario run past its retention and one within it
+    When an operator runs the "scenario-redact-stored-errors" task with --delete-expired for the project
+    Then ClickHouse holds no version of the expired run, and the other run as it was
+
+  @integration
+  Scenario: Deleting an expired version of a run leaves its retained version
+    Given one scenario run with an expired version and one within its retention, stored in the same week
+    When the task's delete names both
+    Then only the expired version is gone
+
+  @integration
   Scenario: A run the stored-error cleanup kept still opens and lists
     Given a leaked scenario run past its retention that ClickHouse has not deleted yet
     When the background step "scenario:redact-stored-evaluator-errors" has finished and kept it

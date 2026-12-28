@@ -5,6 +5,11 @@
  * Spec: specs/model-providers/role-based-default-models.feature
  */
 
+import {
+  UiHostServicesContextProvider,
+  type UiHostServices,
+} from "@langwatch/browser-host/capabilities";
+import { createUiHostServicesFromHost } from "@langwatch/browser-host/testing";
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import type { ComponentProps } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -18,10 +23,16 @@ const mockGetDefaultModels = vi.fn();
 const mockInvalidate = vi.fn();
 const mockDelete = vi.fn();
 
-// The drawer asks the judge router flag; off unless a case turns it on.
+// The section asks the judge preview flag; off unless a case turns it on.
+const flagsOn = new Set<string>();
+let flagsLoading = false;
 vi.mock("@langwatch/feature-flag-client", () => ({
-  useFeatureFlag: () => ({ enabled: false, isLoading: false }),
+  useFeatureFlag: (flag: { name: string }) => ({
+    enabled: !flagsLoading && flagsOn.has(flag.name),
+    isLoading: flagsLoading,
+  }),
 }));
+const JUDGE_PREVIEW_FLAG = "release_langwatch_judge_preview";
 
 vi.mock("../../../behavior/model-provider-api.ts", () => ({
   modelProviderApi: {
@@ -122,21 +133,45 @@ function renderSection({
   customModels,
   host = new FakeModelProviderHost(),
   noProvidersConfigured = false,
+  enabledProviderKeys = null,
+  isSaaS = false,
+  hierarchy = HIERARCHY,
 }: {
+  isSaaS?: boolean;
+  hierarchy?: ComponentProps<typeof DefaultModelsSection>["hierarchy"];
+  enabledProviderKeys?: Set<string> | null;
   displayNames?: Record<string, string>;
   customModels?: ComponentProps<typeof DefaultModelsSection>["customModels"];
   host?: FakeModelProviderHost;
   noProvidersConfigured?: boolean;
 } = {}) {
+  const base = createUiHostServicesFromHost({
+    route: () => ({ params: {}, query: {} }),
+    navigate: () => void 0,
+  });
+  const services: UiHostServices = {
+    ...base,
+    deployment: {
+      isDevelopment: false,
+      isSaaS,
+      appBaseUrl: "",
+      hasNlpService: true,
+      hasLangevals: true,
+      hasEmailProvider: false,
+      hasCloudOps: false,
+    },
+  };
   return renderWithModelProviderHost(
-    <DefaultModelsSection
-      filter={{ kind: "all" }}
-      enabledProviderKeys={null}
-      noProvidersConfigured={noProvidersConfigured}
-      hierarchy={HIERARCHY}
-      displayNames={displayNames}
-      {...(customModels ? { customModels } : {})}
-    />,
+    <UiHostServicesContextProvider value={services}>
+      <DefaultModelsSection
+        filter={{ kind: "all" }}
+        enabledProviderKeys={enabledProviderKeys}
+        noProvidersConfigured={noProvidersConfigured}
+        hierarchy={hierarchy}
+        displayNames={displayNames}
+        {...(customModels ? { customModels } : {})}
+      />
+    </UiHostServicesContextProvider>,
     host,
   );
 }
@@ -150,6 +185,8 @@ describe("given the Default Models table", () => {
     });
     mockInvalidate.mockReset();
     mockDelete.mockReset();
+    flagsOn.clear();
+    flagsLoading = false;
   });
   afterEach(() => cleanup());
 
@@ -183,6 +220,121 @@ describe("given the Default Models table", () => {
       renderSection({ noProvidersConfigured: true });
 
       expect(screen.getByTestId("default-models-section")).toHaveStyle({ display: "none" });
+    });
+  });
+
+  describe("given a project with no model provider offered only LangWatch Judge (preview)", () => {
+    /** @scenario A project with no model provider still sees Default models where only LangWatch Judge (preview) is offered */
+    it("shows the table where the judge preview flag is on and Instant is not offered", () => {
+      mockGetDefaultModels.mockReturnValue({
+        data: { ...FAKE_PAYLOAD, configs: [] },
+        isLoading: false,
+      });
+      mockInstantEvalAccess.mockReturnValue({
+        data: { hostedReleased: false, offer: "contact_us" },
+        isLoading: false,
+      });
+      flagsOn.add(JUDGE_PREVIEW_FLAG);
+      renderSection({ noProvidersConfigured: true, isSaaS: true });
+
+      expect(screen.getByTestId("default-models-section")).not.toHaveStyle({ display: "none" });
+    });
+  });
+
+  describe("given a saved LangWatch Judge (preview) row", () => {
+    const JUDGE_ROW = {
+      data: {
+        ...FAKE_PAYLOAD,
+        configs: [
+          {
+            ...FAKE_PAYLOAD.configs[0]!,
+            config: { DEFAULT: "openai/gpt-5.5", JUDGE: "langwatch/judge-preview" },
+          },
+        ],
+      },
+      isLoading: false,
+    };
+    const judgeCell = () => screen.getByTestId("config-row-cfg_acme_org-cell-judge");
+
+    /** @scenario A saved LangWatch Judge (preview) is not marked Update needed in the Default models table */
+    it("shows no Update needed badge where it is offered, though no provider is named langwatch", () => {
+      mockGetDefaultModels.mockReturnValue(JUDGE_ROW);
+      flagsOn.add(JUDGE_PREVIEW_FLAG);
+      renderSection({ enabledProviderKeys: new Set(["openai"]), isSaaS: true });
+
+      expect(judgeCell()).toHaveTextContent("LangWatch Judge (preview)");
+      expect(judgeCell()).not.toHaveTextContent("Update needed");
+    });
+
+    /** @scenario A saved LangWatch Judge (preview) shows no badge while its flag is still loading */
+    it("shows no badge until the judge preview flag has answered", () => {
+      mockGetDefaultModels.mockReturnValue(JUDGE_ROW);
+      flagsLoading = true;
+      renderSection({ enabledProviderKeys: new Set(["openai"]), isSaaS: true });
+
+      expect(judgeCell()).not.toHaveTextContent("Update needed");
+    });
+
+    /** @scenario A saved LangWatch Instant (preview) is marked Update needed where Instant is not offered */
+    it("marks a saved LangWatch Instant (preview) only where Instant is not offered", () => {
+      const instantRow = {
+        data: {
+          ...FAKE_PAYLOAD,
+          configs: [
+            {
+              ...FAKE_PAYLOAD.configs[0]!,
+              config: { DEFAULT: "langwatch/instant-preview" },
+            },
+          ],
+        },
+        isLoading: false,
+      };
+      const defaultCell = () => screen.getByTestId("config-row-cfg_acme_org-cell-default");
+      mockGetDefaultModels.mockReturnValue(instantRow);
+      renderSection({ enabledProviderKeys: new Set(["openai"]) });
+      expect(defaultCell()).not.toHaveTextContent("Update needed");
+      cleanup();
+
+      mockInstantEvalAccess.mockReturnValue({
+        data: { hostedReleased: false, offer: "contact_us" },
+        isLoading: false,
+      });
+      renderSection({ enabledProviderKeys: new Set(["openai"]) });
+      expect(defaultCell()).toHaveTextContent("Update needed");
+    });
+
+    /** @scenario A saved LangWatch Judge (preview) is marked Update needed where its runs are refused */
+    it("keeps the badge where the judge preview flag is off", () => {
+      mockGetDefaultModels.mockReturnValue(JUDGE_ROW);
+      renderSection({ enabledProviderKeys: new Set(["openai"]), isSaaS: true });
+
+      expect(judgeCell()).toHaveTextContent("Update needed");
+    });
+
+    /** @scenario A saved LangWatch Judge (preview) is marked Update needed where its runs are refused */
+    it("keeps the badge on a self-hosted install, whatever the flag", () => {
+      mockGetDefaultModels.mockReturnValue(JUDGE_ROW);
+      flagsOn.add(JUDGE_PREVIEW_FLAG);
+      renderSection({ enabledProviderKeys: new Set(["openai"]), isSaaS: false });
+
+      expect(judgeCell()).toHaveTextContent("Update needed");
+    });
+
+    it("still marks a model of a provider that is not enabled", () => {
+      renderSection({ enabledProviderKeys: new Set(["anthropic"]) });
+
+      expect(screen.getByTestId("config-row-cfg_acme_org-cell-default")).toHaveTextContent(
+        "Update needed",
+      );
+    });
+  });
+
+  describe("given the organisation graph has not loaded", () => {
+    /** @scenario The Default models section renders before the organisation graph has loaded */
+    it("renders the table rather than throwing", () => {
+      renderSection({ hierarchy: { organization: null, teams: [], projects: [] } });
+
+      expect(screen.getByTestId("config-row-cfg_acme_org")).toBeInTheDocument();
     });
   });
 

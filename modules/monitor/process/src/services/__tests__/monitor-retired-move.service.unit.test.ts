@@ -1,0 +1,97 @@
+/**
+ * @vitest-environment node
+ * The step that moves language detection checks onto the judge they mean, their online
+ * evaluations' settings read with them.
+ * @see modules/evaluator/specs/evaluator-move-to-engines.feature
+ */
+import { LANGUAGE_DETECTION } from "@langwatch/evaluator-contract";
+import { describe, expect, it } from "vitest";
+
+import { harness, monitorRow, ORGANIZATION, PII, PROJECT } from "./monitor-move.fixture.ts";
+
+const FRENCH = { check_for: "output_matches_language", expected_language: "FR" };
+const retired = (settings: Record<string, unknown> = {}) => ({
+  evaluatorType: LANGUAGE_DETECTION,
+  settings,
+});
+
+/** Two language checks, one with its language on its online evaluation, and a PII check. */
+const install = (options: { isSaas?: boolean; editor?: boolean } = {}) =>
+  harness({
+    seed: [
+      monitorRow({ id: "own", evaluatorId: "own", checkType: LANGUAGE_DETECTION, parameters: {} }),
+      monitorRow({
+        id: "on-monitor",
+        evaluatorId: "on-monitor",
+        checkType: LANGUAGE_DETECTION,
+        parameters: FRENCH,
+      }),
+      monitorRow({ id: "pii", evaluatorId: "pii", checkType: PII.evaluatorType }),
+    ],
+    evaluators: { own: retired(FRENCH), "on-monitor": retired(), unused: retired(), pii: PII },
+    ...options,
+  });
+const step = ({ app }: Awaited<ReturnType<typeof install>>) =>
+  app.moveTenantRetiredEvaluators({ tenantId: ORGANIZATION });
+
+describe("the step that moves retired evaluators", () => {
+  describe("given an organization that finished the engine move before", () => {
+    /** @scenario "Language checks move in an organization that finished the engine move before" */
+    it("moves each language check with its language and names the judge on its monitors", async () => {
+      const installed = await install();
+
+      const outcome = await step(installed);
+
+      expect(outcome).toMatchObject({
+        status: "finalized",
+        report: {
+          held: [],
+          evaluators: ["on-monitor", "own", "unused"].map((evaluatorId) => ({
+            evaluatorId,
+            outcome: "moved",
+          })),
+        },
+      });
+      for (const id of ["own", "on-monitor"]) {
+        const evaluator = await installed.real.getById({ id, projectId: PROJECT });
+        expect(evaluator.config).toMatchObject({
+          evaluatorType: "langevals/llm_boolean",
+          settings: { prompt: expect.stringContaining("The right language is French.") },
+        });
+        expect(await installed.stored(id)).toMatchObject({
+          checkType: "langevals/llm_boolean",
+          query: null,
+        });
+      }
+      expect((await installed.stored("pii"))?.checkType).toBe(PII.evaluatorType);
+    });
+
+    /** @scenario "Language checks move in an organization that finished the engine move before" */
+    it("writes nothing on a second pass", async () => {
+      const installed = await install();
+      await step(installed);
+      const before = await installed.real.getById({ id: "own", projectId: PROJECT });
+
+      const second = await step(installed);
+
+      expect(second).toMatchObject({ status: "finalized", report: { evaluators: [] } });
+      expect(await installed.real.getById({ id: "own", projectId: PROJECT })).toEqual(before);
+    });
+  });
+
+  describe("given Cloud, with the editor flag of the project off", () => {
+    /** @scenario "Language checks move in an organization that finished the engine move before" */
+    it("holds the project and moves nothing", async () => {
+      const installed = await install({ isSaas: true, editor: false });
+
+      const outcome = await step(installed);
+
+      expect(outcome).toMatchObject({
+        status: "migrated",
+        heldReason: "person",
+        report: { held: [{ projectId: PROJECT, reason: "editor_flag_off" }], evaluators: [] },
+      });
+      expect((await installed.stored("own"))?.checkType).toBe(LANGUAGE_DETECTION);
+    });
+  });
+});

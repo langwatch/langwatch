@@ -4020,6 +4020,198 @@
       ]
     },
     {
+      "name": "ClickHouseServerMove",
+      "tableName": "ClickHouseServerMove",
+      "documentation": "An organization's move between ClickHouse servers, owned by process-stores: one row per\norganization that ever moved. Which server serves it is `Organization.privateClickHouseLabel`.\nSpec: specs/private-dataplane/clickhouse-live-switch.feature.",
+      "primaryKey": [
+        "organizationId"
+      ],
+      "fields": [
+        {
+          "name": "organizationId",
+          "columnName": "organizationId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "label",
+          "columnName": "label",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "The label of the staged route the organization moves to or back from."
+        },
+        {
+          "name": "number",
+          "columnName": "number",
+          "type": "Int",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "Grows with every change, so a process reports exactly the state it follows."
+        },
+        {
+          "name": "phase",
+          "columnName": "phase",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "open | held"
+        },
+        {
+          "name": "heldSince",
+          "columnName": "heldSince",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "When the hold began, and when any reader opens it again unless its driver renews it."
+        },
+        {
+          "name": "heldUntil",
+          "columnName": "heldUntil",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "writeDatabase",
+          "columnName": "writeDatabase",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The database of aliases its writes go through; null while no move is prepared."
+        },
+        {
+          "name": "writeRole",
+          "columnName": "writeRole",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "On a managed server, which has no alias tables: the role its writes name instead."
+        },
+        {
+          "name": "returnRole",
+          "columnName": "returnRole",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The role its writes name once a hold ran out, while the user's default role is closed."
+        },
+        {
+          "name": "direction",
+          "columnName": "direction",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "out | back: the way `copiedSince` was copied, kept when a move is undone; null once switched."
+        },
+        {
+          "name": "note",
+          "columnName": "note",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "Why the state last changed, for the operator who reads it."
+        },
+        {
+          "name": "copiedSince",
+          "columnName": "copiedSince",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "Every row written before this is on the other server; null until a full copy ended."
+        },
+        {
+          "name": "createdAt",
+          "columnName": "createdAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "updatedAt",
+          "columnName": "updatedAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        }
+      ]
+    },
+    {
+      "name": "ClickHouseServerMoveReport",
+      "tableName": "ClickHouseServerMoveReport",
+      "documentation": "What each serving process follows of a move, stamped by the database's clock. A process that\nserves (the upgrade ledger's roster) with no report here does not follow moves.",
+      "primaryKey": [
+        "organizationId",
+        "processId"
+      ],
+      "fields": [
+        {
+          "name": "organizationId",
+          "columnName": "organizationId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "processId",
+          "columnName": "processId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "The process id of the serving roster: `<host>:<pid>:<role>`."
+        },
+        {
+          "name": "number",
+          "columnName": "number",
+          "type": "Int",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "earlierWrites",
+          "columnName": "earlierWrites",
+          "type": "Int",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "Writes that started under an earlier number and still run."
+        },
+        {
+          "name": "reportedAt",
+          "columnName": "reportedAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        }
+      ]
+    },
+    {
       "name": "OrganizationAccessNotice",
       "tableName": "OrganizationAccessNotice",
       "documentation": "The mail log for seat requests and refused sign-ins: at most one row per organization,\nkind, address and UTC day, each mailed at once.",
@@ -5013,6 +5205,24 @@
           "isList": false,
           "isOptional": true,
           "documentation": "The admin who accepted it, so the record names a person."
+        },
+        {
+          "name": "piiChecksPriceAcceptedAt",
+          "columnName": "piiChecksPriceAcceptedAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "When an organization admin accepted the PII price for checks alone, or\nLangWatch staff set it: PII evaluators, guardrails and /v1/pii (ADR-201\ndecision 15). Traces keep waiting for the acceptance above. Billing\ncounts from the earlier one."
+        },
+        {
+          "name": "piiChecksPriceAcceptedByUserId",
+          "columnName": "piiChecksPriceAcceptedByUserId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The admin who accepted it. Null beside a date: LangWatch staff set the\ncharge, and can take it away until an admin accepts."
         },
         {
           "name": "connectLastSyncAt",
@@ -8678,6 +8888,24 @@
           "documentation": ""
         },
         {
+          "name": "piiEnabledAt",
+          "columnName": "piiEnabledAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "piiPriceConfirmedAt",
+          "columnName": "piiPriceConfirmedAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
           "name": "preconditionsAfterQuery",
           "columnName": "preconditionsAfterQuery",
           "type": "Boolean",
@@ -8803,6 +9031,433 @@
           "isList": false,
           "isOptional": true,
           "documentation": "When the batch clock recorded that the window's results settled (ADR-263)"
+        },
+        {
+          "name": "lateReadAt",
+          "columnName": "lateReadAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "Its late traces are judged up to this time (ADR-261); null on an older release's window"
+        },
+        {
+          "name": "lateItems",
+          "columnName": "lateItems",
+          "type": "String",
+          "kind": "scalar",
+          "isList": true,
+          "isOptional": false,
+          "documentation": "The late traces, or their conversations, that matched and sent already count (ADR-261)"
+        },
+        {
+          "name": "lateAfterTraceId",
+          "columnName": "lateAfterTraceId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The last trace a full read of its late traces reached, and when the read began (ADR-261)"
+        },
+        {
+          "name": "lateSinceAt",
+          "columnName": "lateSinceAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "byConversation",
+          "columnName": "byConversation",
+          "type": "Boolean",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "Whether its items are conversations; null on an older release's window: traces"
+        }
+      ]
+    },
+    {
+      "name": "EvaluationReviewBatch",
+      "tableName": "EvaluationReviewBatch",
+      "documentation": "One batch of an online evaluation's results that people reviewed, and what each of them said\n(ADR-283). It holds ids and the answers given, never trace text.",
+      "primaryKey": [
+        "id"
+      ],
+      "fields": [
+        {
+          "name": "id",
+          "columnName": "id",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "projectId",
+          "columnName": "projectId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "monitorId",
+          "columnName": "monitorId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "evaluatorVersion",
+          "columnName": "evaluatorVersion",
+          "type": "Int",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The evaluator version every result in the batch was judged with; null when it has none"
+        },
+        {
+          "name": "items",
+          "columnName": "items",
+          "type": "Json",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "[{ evaluationId, traceId, passed, score, label }]"
+        },
+        {
+          "name": "reviews",
+          "columnName": "reviews",
+          "type": "Json",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "By evaluation id: { outcome, userId, annotationId, at }"
+        },
+        {
+          "name": "createdById",
+          "columnName": "createdById",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "createdAt",
+          "columnName": "createdAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "closedAt",
+          "columnName": "closedAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "openMonitorId",
+          "columnName": "openMonitorId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The monitor's id while the batch is open and null after, so only one is open at a time"
+        }
+      ]
+    },
+    {
+      "name": "EvaluationReviewCheck",
+      "tableName": "EvaluationReviewCheck",
+      "documentation": "What one daily check of an online evaluation counted (ADR-283): never a trace id or text.",
+      "primaryKey": [
+        "id"
+      ],
+      "fields": [
+        {
+          "name": "id",
+          "columnName": "id",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "projectId",
+          "columnName": "projectId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "monitorId",
+          "columnName": "monitorId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "kind",
+          "columnName": "kind",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "thumbs | rejudge"
+        },
+        {
+          "name": "day",
+          "columnName": "day",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "The UTC day it ran, YYYY-MM-DD"
+        },
+        {
+          "name": "evaluatorVersion",
+          "columnName": "evaluatorVersion",
+          "type": "Int",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The evaluator version it checked; null when the evaluation has none"
+        },
+        {
+          "name": "compared",
+          "columnName": "compared",
+          "type": "Int",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "agreed",
+          "columnName": "agreed",
+          "type": "Int",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "note",
+          "columnName": "note",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "Why judging again ended early: budget | errors | no_model | no_results"
+        },
+        {
+          "name": "createdAt",
+          "columnName": "createdAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        }
+      ]
+    },
+    {
+      "name": "EvaluationAuditResult",
+      "tableName": "EvaluationAuditResult",
+      "documentation": "One result of an online evaluation judged again by a stronger model (ADR-283). It is never a row\nof evaluation_runs, so nothing a customer reads as a result changes. Erased with its trace.",
+      "primaryKey": [
+        "id"
+      ],
+      "fields": [
+        {
+          "name": "id",
+          "columnName": "id",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "projectId",
+          "columnName": "projectId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "monitorId",
+          "columnName": "monitorId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "evaluationId",
+          "columnName": "evaluationId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "The stored result that was judged again"
+        },
+        {
+          "name": "traceId",
+          "columnName": "traceId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "evaluatorVersion",
+          "columnName": "evaluatorVersion",
+          "type": "Int",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "model",
+          "columnName": "model",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "day",
+          "columnName": "day",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "The UTC day it was judged again, YYYY-MM-DD"
+        },
+        {
+          "name": "agreement",
+          "columnName": "agreement",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "agrees | differs | not_compared"
+        },
+        {
+          "name": "passed",
+          "columnName": "passed",
+          "type": "Boolean",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "label",
+          "columnName": "label",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "error",
+          "columnName": "error",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "costUsd",
+          "columnName": "costUsd",
+          "type": "Float",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "createdAt",
+          "columnName": "createdAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        }
+      ]
+    },
+    {
+      "name": "EvaluationAuditSwitch",
+      "tableName": "EvaluationAuditSwitch",
+      "documentation": "The online evaluations a member lets a stronger model judge again; no row means off (ADR-283).",
+      "primaryKey": [
+        "monitorId"
+      ],
+      "fields": [
+        {
+          "name": "monitorId",
+          "columnName": "monitorId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "projectId",
+          "columnName": "projectId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "enabledById",
+          "columnName": "enabledById",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "enabledAt",
+          "columnName": "enabledAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
         }
       ]
     },
@@ -13940,6 +14595,15 @@
           "name": "anchorPath",
           "columnName": "anchorPath",
           "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "correction",
+          "columnName": "correction",
+          "type": "Json",
           "kind": "scalar",
           "isList": false,
           "isOptional": true,
@@ -25517,6 +26181,33 @@
           }
         },
         {
+          "name": "evaluatorLabel",
+          "columnName": "evaluatorLabel",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The deploy label the evaluator runs at; null runs its latest version (ADR-285)."
+        },
+        {
+          "name": "variables",
+          "columnName": "variables",
+          "type": "Json",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "Which part of the call each evaluator variable reads: { name: \"input\" | \"output\" }."
+        },
+        {
+          "name": "usesMonitor",
+          "columnName": "usesMonitor",
+          "type": "Boolean",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "Whether the evaluator's AS_GUARDRAIL monitor says what runs, as for every row before ADR-285."
+        },
+        {
           "name": "direction",
           "columnName": "direction",
           "type": "GatewayGuardrailDirection",
@@ -35657,7 +36348,7 @@
     {
       "name": "PiiRedactionDailyUsage",
       "tableName": "PiiRedactionDailyUsage",
-      "documentation": "PII redaction model usage per UTC day, organization, use (\"trace_masking\", \"evaluator\") and\noutcome, owned by data-privacy: batches, texts, characters, model calls and held repeats.",
+      "documentation": "PII redaction model usage per UTC day, organization, use (\"trace_masking\", \"evaluator\") and\noutcome, owned by data-privacy: batches, texts, characters, model calls and held repeats.\nThe free columns sum its unpriced calls: billable characters, and what they cost LangWatch.",
       "primaryKey": [
         "day",
         "organizationId",
@@ -35762,6 +36453,133 @@
           "kind": "scalar",
           "isList": false,
           "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "freeCharacters",
+          "columnName": "freeCharacters",
+          "type": "BigInt",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "freeCostNanoUsd",
+          "columnName": "freeCostNanoUsd",
+          "type": "BigInt",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "updatedAt",
+          "columnName": "updatedAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        }
+      ]
+    },
+    {
+      "name": "PiiModelFinancing",
+      "tableName": "PiiModelFinancing",
+      "documentation": "An organization whose PII redaction model LangWatch pays for, owned by data-privacy: when one\nof its admins accepted paying instead, whether staff keep it free whatever its admins change,\nand the last month operators heard its cap was reached.",
+      "primaryKey": [
+        "organizationId"
+      ],
+      "fields": [
+        {
+          "name": "organizationId",
+          "columnName": "organizationId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "endedAt",
+          "columnName": "endedAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "endedByUserId",
+          "columnName": "endedByUserId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "keptFree",
+          "columnName": "keptFree",
+          "type": "Boolean",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "capNoticedMonth",
+          "columnName": "capNoticedMonth",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "checksFreeMonthlyNanoUsd",
+          "columnName": "checksFreeMonthlyNanoUsd",
+          "type": "BigInt",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "Staff keep PII checks free up to this much a month at list price; null when not."
+        },
+        {
+          "name": "checksMaximumNanoUsd",
+          "columnName": "checksMaximumNanoUsd",
+          "type": "BigInt",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The monthly maximum staff set on PII checks; null for the default."
+        },
+        {
+          "name": "checksNoticedMonth",
+          "columnName": "checksNoticedMonth",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The last maximum notice sent for checks, kept as capNoticedMonth is."
+        },
+        {
+          "name": "checksNoticedMaximumNanoUsd",
+          "columnName": "checksNoticedMaximumNanoUsd",
+          "type": "BigInt",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The maximum that notice named, and whether the checks were paid for; another has its own."
+        },
+        {
+          "name": "checksNoticedCharged",
+          "columnName": "checksNoticedCharged",
+          "type": "Boolean",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
           "documentation": ""
         },
         {

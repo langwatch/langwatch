@@ -58,7 +58,7 @@ describe("given the Data Privacy page", () => {
       expect(cards.getByText("Standard detection")).toBeInTheDocument();
       expect(cards.getByText("LangWatch PII Redaction Model")).toBeInTheDocument();
       expect(screen.getByTestId("pii-redaction-model-price").textContent).toContain(
-        "$0.50per 1M characters excl. VAT, pay as you go",
+        "$0.50per 1M characters, pay as you go",
       );
     });
 

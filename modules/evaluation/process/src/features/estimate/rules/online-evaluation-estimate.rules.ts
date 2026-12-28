@@ -6,6 +6,7 @@
 import { createHash } from "node:crypto";
 
 import type { LangWatchQLProtections } from "@langwatch/analytics-contract";
+import type { OnlineEvaluationReader } from "@langwatch/evaluation-contract";
 import { readsConversationsView } from "@langwatch/monitor-contract";
 import type { Instant } from "@langwatch/time";
 import {
@@ -303,6 +304,20 @@ export function protectionsFingerprint(protections: LangWatchQLProtections): str
   ]);
 }
 
+/** The person who asked, or the key where no person owns it; none for a key with no id. */
+export function estimateAskersOf(by: OnlineEvaluationReader): string[] {
+  if ("id" in by) return [by.id];
+  const { credential } = by;
+  switch (credential.kind) {
+    case "apiKey":
+      return [credential.userId ?? credential.apiKeyId];
+    case "cliAccessToken":
+      return [credential.userId];
+    case "legacyProjectKey":
+      return [];
+  }
+}
+
 /** One cache key from its parts, hashed so a long WHERE never becomes a long key. */
 export function estimateCacheKey(parts: readonly unknown[]): string {
   return createHash("sha256").update(JSON.stringify(parts)).digest("hex");
@@ -320,6 +335,27 @@ export function dailyOf({
 }): Readonly<{ perDay: number; isAtLeast: boolean }> {
   const isAtLeast = count > limit;
   return { perDay: Math.min(count, limit) / days, isAtLeast };
+}
+
+/**
+ * A daily figure cut to the share of checked matches that met the draft's kept conditions. It is a
+ * minimum when the count it scales is one, or when none met and matches were left unchecked. None
+ * met with every match checked is zero, however many there are.
+ */
+export function meetingConditions({
+  matched,
+  count,
+  met,
+  checked,
+}: {
+  matched: Readonly<{ perDay: number; isAtLeast: boolean }>;
+  count: number;
+  met: number;
+  checked: number;
+}): Readonly<{ perDay: number; isAtLeast: boolean }> {
+  if (checked === 0) return matched;
+  if (met === 0) return { perDay: 0, isAtLeast: checked < count };
+  return { ...matched, perDay: matched.perDay * (met / checked) };
 }
 
 /** Read beside the variables, never sent as text. */

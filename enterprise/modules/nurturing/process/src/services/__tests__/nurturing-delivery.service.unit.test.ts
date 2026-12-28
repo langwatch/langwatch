@@ -16,6 +16,7 @@ import { MemoryNurturingOrganizationMemberRepository } from "../../repositories/
 import { MemoryNurturingClaimRepository } from "../../repositories/memory/memory.nurturing.repositories.ts";
 import type { NurturingErasedUserRepository } from "../../repositories/nurturing-erased-user.repository.ts";
 import { resetCache } from "../../rules/nurturing-activity-tracking-service.rules.ts";
+import { piiChecksMaximumSignal } from "../../rules/nurturing-pii-checks-maximum.rules.ts";
 import { NurturingDeliveryService } from "../nurturing-delivery.service.ts";
 import { NurturingService } from "../nurturing.service.ts";
 import { memberCopyOf, unplacedMemberFacts } from "./nurturing-member-facts.test-helpers.ts";
@@ -234,6 +235,37 @@ describe("NurturingDeliveryService", () => {
 
       expect(cio.sent).toEqual([]);
       expect([...posthog.tracked, ...posthog.identified]).toEqual([]);
+    });
+  });
+
+  describe("when an admin was erased before their organization's notice is delivered", () => {
+    /** @scenario "An admin erased before the notice is delivered is not told" */
+    it("tells the other admins alone", async () => {
+      const erasedUsers = MemoryNurturingErasedUserRepository.create();
+      await erasedUsers.markErased({ userId: "admin-1" });
+      const { posthog, cio, delivery } = deliveryOverBothSinks(undefined, erasedUsers);
+      const signal = piiChecksMaximumSignal({
+        data: {
+          tenantId: "org-1",
+          occurredAt: 1_000,
+          organizationId: "org-1",
+          alert: "maximum",
+          month: "2026-12",
+          usedNanoUsd: 100_000_000_000,
+          maximumNanoUsd: 100_000_000_000,
+          charged: true,
+          guardrails: true,
+          resumesAt: Date.UTC(2027, 0, 1),
+        },
+        adminUserIds: ["admin-1", "admin-2"],
+      });
+
+      await delivery.deliver({ key: "pii_checks_maximum_noticed:org-1", signal });
+      await settle();
+
+      expect(posthog.tracked.map(({ userId }) => userId)).toEqual(["admin-2"]);
+      expect(cio.sent.length).toBeGreaterThan(0);
+      expect(JSON.stringify(cio.sent)).not.toContain("admin-1");
     });
   });
 

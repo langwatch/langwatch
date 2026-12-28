@@ -222,7 +222,7 @@ export class UsageWarningService {
           {
             organizationId,
             recipientsFailureCount,
-            failedRecipients,
+            failedUserIds: failedRecipients.map(({ userId }) => userId),
             usagePercentage: usagePercentage.toFixed(2),
             threshold: crossedThreshold,
           },
@@ -251,7 +251,9 @@ export class UsageWarningService {
           recipientsCount: deliverableAdmins.length,
           recipientsSuccessCount,
           recipientsFailureCount,
-          ...(recipientsFailureCount > 0 && { failedRecipients }),
+          ...(recipientsFailureCount > 0 && {
+            failedUserIds: failedRecipients.map(({ userId }) => userId),
+          }),
           usagePercentage: usagePercentage.toFixed(2),
           threshold: crossedThreshold,
         },

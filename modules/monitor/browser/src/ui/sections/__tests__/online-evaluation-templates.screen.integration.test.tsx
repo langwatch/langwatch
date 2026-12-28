@@ -124,6 +124,24 @@ const TEMPLATES: EvaluatorTemplate[] = [
     },
   },
   {
+    id: "right-language",
+    version: 1,
+    name: "Replies in the right language",
+    question: "Did the agent reply in the language of the person's last message?",
+    level: "trace",
+    useCases: ["support"],
+    security: false,
+    searchWords: ["language detection", "translation"],
+    query: "SELECT TraceId, CapturedInput AS input, CapturedOutput AS output FROM traces",
+    span: null,
+    judge: {
+      engine: "decision",
+      resultType: "pass_fail",
+      prompt: "Read {{input}} and {{output}}. Answer true if the languages differ.",
+      failOn: ["true"],
+    },
+  },
+  {
     id: "tool-loop",
     version: 1,
     name: "Tool loop",
@@ -209,6 +227,9 @@ const store = vi.hoisted(() => ({
   monitorCreateFailures: 0,
   provider: "openai",
   allowanceReads: [] as unknown[],
+  allowance: undefined as unknown,
+  decisionModels: [] as unknown[],
+  hostedReleased: true,
 }));
 
 function wrote(procedure: string): Record<string, unknown>[] {
@@ -268,7 +289,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
           },
         },
         evaluators: {
-          listVersions: invalidate,
+          listVersions: { ...invalidate, fetch: async () => undefined },
           getCreationAllowance: {
             invalidate: async (input: unknown) => {
               store.allowanceReads.push(input);
@@ -278,6 +299,8 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
       }),
       monitors: {
         getAllForProject: { useQuery: () => answered(store.monitors) },
+        getPiiCheckTerms: { useQuery: () => ({ data: undefined, isError: false }) },
+        rewriteQuery: { useMutation: () => ({ isPending: false, isError: false }) },
         describeQuery: {
           useQuery: (input: { query: string }, options: { enabled: boolean }) =>
             answered(options.enabled ? describeStatement(input.query) : undefined),
@@ -339,11 +362,13 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
           },
         },
         create: mutation("evaluators.create", () => ({ id: "evaluator_1" })),
+        checkUpdate: mutation("evaluators.checkUpdate", () => undefined),
         update: mutation("evaluators.update", () => ({ id: "evaluator_1", version: 2 })),
         assignLabel: mutation("evaluators.assignLabel", () => ({})),
-        getCreationAllowance: { useQuery: () => answered(undefined) },
+        getCreationAllowance: { useQuery: () => answered(store.allowance) },
         listVersions: { useQuery: () => answered(undefined) },
       },
+      evaluationReviews: { getCorrections: { useQuery: () => answered(undefined) } },
       evaluations: {
         listOnlineEvaluationSummaries: { useQuery: () => answered(undefined) },
         estimateOnlineEvaluationCost: { useQuery: () => answered(undefined) },
@@ -352,13 +377,15 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         availableEvaluators: { useQuery: () => answered(undefined) },
       },
       modelProvider: {
-        listDecisionModelsForProject: { useQuery: () => answered([]) },
+        listDecisionModelsForProject: { useQuery: () => answered(store.decisionModels) },
         getResolvedDefault: { useQuery: () => answered(null) },
         listAllForProjectForFrontend: {
           useQuery: () => answered([{ provider: store.provider, enabled: true }]),
         },
       },
-      instantEval: { access: { useQuery: () => answered({ hostedReleased: true }) } },
+      instantEval: {
+        access: { useQuery: () => answered({ hostedReleased: store.hostedReleased }) },
+      },
       traces: { getFieldNames: { useQuery: () => answered(undefined) } },
     },
   };
@@ -413,6 +440,9 @@ beforeEach(() => {
   store.heldProposals = undefined;
   store.monitorCreateFailures = 0;
   store.allowanceReads = [];
+  store.allowance = undefined;
+  store.decisionModels = [];
+  store.hostedReleased = true;
 });
 
 const user = () => userEvent.setup({ pointerEventsCheck: 0 });
@@ -562,6 +592,75 @@ describe("given a project with the online evaluation editor on", () => {
 
       await search("angry user");
       expect(shownCards()).toEqual(["caller-frustration"]);
+    });
+
+    /** @scenario "Searching for a language check finds the template on LangWatch Instant" */
+    it("lists only the language template, and saves it on the hosted decision model", async () => {
+      const gallery = renderGallery();
+      await search("language detection");
+      expect(shownCards()).toEqual(["right-language"]);
+      gallery.unmount();
+
+      renderWithMonitorHost(
+        <NewOnlineEvaluationScreen />,
+        new FakeMonitorHost({
+          editorEnabled: true,
+          query: { template: "right-language" },
+          grants: new Set(["evaluations:view", "evaluations:manage", "analytics:view"]),
+        }),
+      );
+      await screen.findByTestId("template-origin");
+      await user().click(screen.getByTestId("save-evaluation"));
+
+      await waitFor(() => expect(wrote("evaluators.create")).toHaveLength(1));
+      expect(wrote("evaluators.create")[0]).toMatchObject({
+        template: { id: "right-language", version: 1 },
+        failOn: ["true"],
+        config: {
+          evaluatorType: "langevals/llm_boolean",
+          settings: { model: LANGWATCH_WRITTEN_MODEL_ID },
+        },
+      });
+    });
+
+    describe("given a self-hosted install whose OpenAI has an address of its own", () => {
+      const PICK_ONLY = {
+        value: "openai/decisions:gpt-6-luna",
+        label: "OpenAI Decisions",
+        onlyIfPicked: true,
+      };
+
+      async function saveLanguageTemplate(decisionModels: unknown[]) {
+        store.hostedReleased = false;
+        store.decisionModels = decisionModels;
+        renderWithMonitorHost(
+          <NewOnlineEvaluationScreen />,
+          new FakeMonitorHost({
+            editorEnabled: true,
+            query: { template: "right-language" },
+            grants: new Set(["evaluations:view", "evaluations:manage", "analytics:view"]),
+          }),
+        );
+        await screen.findByTestId("template-origin");
+        await user().click(screen.getByTestId("save-evaluation"));
+      }
+
+      /** @scenario "A template starts on no decision model that is only for a pick" */
+      it("starts with no model picked, and Save asks for one", async () => {
+        await saveLanguageTemplate([PICK_ONLY]);
+
+        expect(await screen.findByText("Pick a decision model.")).toBeInTheDocument();
+        expect(wrote("evaluators.create")).toEqual([]);
+      });
+
+      /** @scenario "A template starts on no decision model that is only for a pick" */
+      it("starts on the next provider's model, which is fully set up", async () => {
+        const model = "azure/decisions:gpt-6-luna";
+        await saveLanguageTemplate([PICK_ONLY, { value: model, label: "Azure Decisions" }]);
+
+        await waitFor(() => expect(wrote("evaluators.create")).toHaveLength(1));
+        expect(wrote("evaluators.create")[0]).toMatchObject({ config: { settings: { model } } });
+      });
     });
 
     /** @scenario "A search no template matches offers to build your own" */
@@ -716,7 +815,6 @@ describe("given a member who does not find the evaluation in the templates", () 
     ).toBeTruthy();
 
     await search("refund");
-    expect(screen.getByTestId("explain-use-case")).toHaveTextContent("starting from “refund”");
     await user().click(screen.getByTestId("explain-describe"));
 
     expect(screen.getByTestId("describe-it")).toBeInTheDocument();
@@ -993,6 +1091,20 @@ describe("given a project with a saved evaluator", () => {
     );
     await screen.findByTestId("template-origin");
   }
+
+  /** @scenario "Starting from a saved evaluator says nothing about the evaluators left" */
+  it("says how many evaluators are left only once the reused judge is changed", async () => {
+    store.allowance = { capped: true, used: 2, max: 3 };
+    await openReused();
+    expect(screen.queryByTestId("evaluators-left")).toBeNull();
+
+    fireEvent.change(await screen.findByTestId("judge-prompt"), {
+      target: { value: "Read {{output}}. Is it rude?" },
+    });
+    expect(await screen.findByTestId("evaluators-left")).toHaveTextContent(
+      "1 of 3 evaluators left",
+    );
+  });
 
   /** @scenario "A saved evaluator is reused with the prompt it holds, whatever its age" */
   it("reuses an evaluator that still holds an earlier default prompt, and shows that prompt", async () => {

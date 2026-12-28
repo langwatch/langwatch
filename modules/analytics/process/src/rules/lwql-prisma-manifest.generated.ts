@@ -383,6 +383,29 @@ export interface LwqlPrismaRows {
     readonly expiresAt: "DateTime";
     readonly createdAt: "DateTime";
   };
+  readonly ClickHouseServerMove: {
+    readonly organizationId: "String";
+    readonly label: "String";
+    readonly number: "Int";
+    readonly phase: "String";
+    readonly heldSince: "DateTime?";
+    readonly heldUntil: "DateTime?";
+    readonly writeDatabase: "String?";
+    readonly writeRole: "String?";
+    readonly returnRole: "String?";
+    readonly direction: "String?";
+    readonly note: "String?";
+    readonly copiedSince: "DateTime?";
+    readonly createdAt: "DateTime";
+    readonly updatedAt: "DateTime";
+  };
+  readonly ClickHouseServerMoveReport: {
+    readonly organizationId: "String";
+    readonly processId: "String";
+    readonly number: "Int";
+    readonly earlierWrites: "Int";
+    readonly reportedAt: "DateTime";
+  };
   readonly OrganizationAccessNotice: {
     readonly id: "String";
     readonly organizationId: "String";
@@ -465,6 +488,8 @@ export interface LwqlPrismaRows {
     readonly instantEvalsEnabledByUserId: "String?";
     readonly piiRedactionModelAcceptedAt: "DateTime?";
     readonly piiRedactionModelAcceptedByUserId: "String?";
+    readonly piiChecksPriceAcceptedAt: "DateTime?";
+    readonly piiChecksPriceAcceptedByUserId: "String?";
     readonly connectLastSyncAt: "DateTime?";
     readonly connectLastSyncError: "String?";
   };
@@ -795,6 +820,8 @@ export interface LwqlPrismaRows {
     readonly systemCreated: "Boolean";
     readonly batchStartsAt: "DateTime?";
     readonly evaluatorSince: "DateTime?";
+    readonly piiEnabledAt: "DateTime?";
+    readonly piiPriceConfirmedAt: "DateTime?";
     readonly preconditionsAfterQuery: "Boolean";
   };
   readonly OnlineEvaluationBatchWindow: {
@@ -810,6 +837,57 @@ export interface LwqlPrismaRows {
     readonly startedAt: "DateTime";
     readonly finishedAt: "DateTime?";
     readonly reportedAt: "DateTime?";
+    readonly lateReadAt: "DateTime?";
+    readonly lateItems: "String[]";
+    readonly lateAfterTraceId: "String?";
+    readonly lateSinceAt: "DateTime?";
+    readonly byConversation: "Boolean?";
+  };
+  readonly EvaluationReviewBatch: {
+    readonly id: "String";
+    readonly projectId: "String";
+    readonly monitorId: "String";
+    readonly evaluatorVersion: "Int?";
+    readonly items: "Json";
+    readonly reviews: "Json";
+    readonly createdById: "String";
+    readonly createdAt: "DateTime";
+    readonly closedAt: "DateTime?";
+    readonly openMonitorId: "String?";
+  };
+  readonly EvaluationReviewCheck: {
+    readonly id: "String";
+    readonly projectId: "String";
+    readonly monitorId: "String";
+    readonly kind: "String";
+    readonly day: "String";
+    readonly evaluatorVersion: "Int?";
+    readonly compared: "Int";
+    readonly agreed: "Int";
+    readonly note: "String?";
+    readonly createdAt: "DateTime";
+  };
+  readonly EvaluationAuditResult: {
+    readonly id: "String";
+    readonly projectId: "String";
+    readonly monitorId: "String";
+    readonly evaluationId: "String";
+    readonly traceId: "String";
+    readonly evaluatorVersion: "Int?";
+    readonly model: "String";
+    readonly day: "String";
+    readonly agreement: "String";
+    readonly passed: "Boolean?";
+    readonly label: "String?";
+    readonly error: "String?";
+    readonly costUsd: "Float?";
+    readonly createdAt: "DateTime";
+  };
+  readonly EvaluationAuditSwitch: {
+    readonly monitorId: "String";
+    readonly projectId: "String";
+    readonly enabledById: "String";
+    readonly enabledAt: "DateTime";
   };
   readonly OnlineEvaluationBackfill: {
     readonly id: "String";
@@ -1342,6 +1420,7 @@ export interface LwqlPrismaRows {
     readonly anchorKind: "String?";
     readonly anchorId: "String?";
     readonly anchorPath: "String?";
+    readonly correction: "Json?";
   };
   readonly ModelProvider: {
     readonly id: "String";
@@ -2476,6 +2555,9 @@ export interface LwqlPrismaRows {
     readonly name: "String";
     readonly description: "String?";
     readonly evaluatorId: "String";
+    readonly evaluatorLabel: "String?";
+    readonly variables: "Json?";
+    readonly usesMonitor: "Boolean";
     readonly direction: "GatewayGuardrailDirection";
     readonly failureMode: "GatewayGuardrailFailureMode";
     readonly archivedAt: "DateTime?";
@@ -3637,6 +3719,21 @@ export interface LwqlPrismaRows {
     readonly heldTexts: "BigInt";
     readonly heldCalls: "BigInt";
     readonly oversizedBatches: "Int";
+    readonly freeCharacters: "BigInt";
+    readonly freeCostNanoUsd: "BigInt";
+    readonly updatedAt: "DateTime";
+  };
+  readonly PiiModelFinancing: {
+    readonly organizationId: "String";
+    readonly endedAt: "DateTime?";
+    readonly endedByUserId: "String?";
+    readonly keptFree: "Boolean";
+    readonly capNoticedMonth: "DateTime?";
+    readonly checksFreeMonthlyNanoUsd: "BigInt?";
+    readonly checksMaximumNanoUsd: "BigInt?";
+    readonly checksNoticedMonth: "DateTime?";
+    readonly checksNoticedMaximumNanoUsd: "BigInt?";
+    readonly checksNoticedCharged: "Boolean?";
     readonly updatedAt: "DateTime";
   };
 }

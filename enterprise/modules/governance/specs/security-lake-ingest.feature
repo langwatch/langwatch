@@ -20,6 +20,13 @@ Feature: AWS Security Lake ingest of AI activity
       When the configuration is read
       Then it reads the CLOUD_TRAIL_MGMT, S3_DATA and LAMBDA_EXECUTION sources
 
+    @integration
+    Scenario: Clicking one CloudTrail source on the settings form ticks only that source
+      Given the Security Lake settings form with every CloudTrail source ticked
+      When an admin clicks the label of one source
+      Then only that source is unticked
+      And each source has its own checkbox id, so a click never reaches another source
+
     @unit
     Scenario: A Security Lake source with a malformed role ARN or Region is refused by field
       Given an admin saves a Security Lake source with the role ARN "not-an-arn" and the Region "Europe"

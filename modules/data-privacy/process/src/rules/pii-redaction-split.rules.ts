@@ -2,6 +2,7 @@ import { PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS } from "@langwatch/data-privac
 
 import {
   clearingOfAnswer,
+  isPronounName,
   codepointToCodeUnitConverter,
   codeUnitToCodepointConverter,
   mergeOverlapping,
@@ -416,17 +417,97 @@ export function clearWholeText({
   answer: PieceAnswer;
   spared: boolean;
 }): ClearedText {
+  const repaired = unfoldedWithoutPronouns({ text, answer });
+  if (repaired.repaired && repaired.findings.length === 0) return { text: null, findings: 0 };
   const clearing = clearingOfAnswer({
     input: text,
-    rawResponse: { results: answer.findings, anonymized: answer.anonymized },
+    rawResponse: repaired.repaired
+      ? { results: repaired.findings, anonymized: repaired.anonymized }
+      : { results: answer.findings, anonymized: answer.anonymized },
     spareNamesAndPlaces: spared,
   });
-  const parsed = presidioFindingsSchema.safeParse(answer.findings);
+  const parsed = presidioFindingsSchema.safeParse(
+    repaired.repaired ? repaired.findings : answer.findings,
+  );
   const found = parsed.success ? parsed.data : [];
   return {
     text: clearing.kind === "redacted" ? clearing.text : null,
     findings: mergeOverlapping(spared ? withoutNamesAndPlaces(found) : found).length,
   };
+}
+
+/** The model unfolds only `\n`, `\t` and `\r` (ADR-207), and folds them back in its masked text. */
+const UNFOLDED: Readonly<Record<string, string>> = { n: "\n", t: "\t", r: "\r" };
+
+/** `text` unfolded, and for each of its UTF-16 offsets the offset it came from in `text`. */
+function unfoldedWithOffsets(text: string): { unfolded: string; origin: number[] } {
+  const origin: number[] = [];
+  let unfolded = "";
+  for (let at = 0; at < text.length; at++) {
+    const char = text[at] ?? "";
+    const next = at + 1 < text.length ? UNFOLDED[text[at + 1] ?? ""] : undefined;
+    origin.push(at);
+    if (char === "\\" && next !== undefined) {
+      unfolded += next;
+      at++;
+    } else unfolded += char;
+  }
+  origin.push(text.length);
+  return { unfolded, origin };
+}
+
+type UnfoldedAnswer =
+  | Readonly<{ repaired: false }>
+  | Readonly<{ repaired: true; findings: PresidioFinding[]; anonymized: string }>;
+
+/**
+ * For a text with escapes the model unfolds, its findings less any pronoun, placed back on the
+ * text, and the masked text built from them. Not repaired when they do not rebuild the model's
+ * mask of the unfolded text.
+ */
+function unfoldedWithoutPronouns({
+  text,
+  answer,
+}: {
+  text: string;
+  answer: Readonly<{ findings: unknown; anonymized: unknown }>;
+}): UnfoldedAnswer {
+  const parsed = presidioFindingsSchema.safeParse(answer.findings);
+  if (!text.includes("\\") || typeof answer.anonymized !== "string" || !parsed.success) {
+    return { repaired: false };
+  }
+  const { unfolded, origin } = unfoldedWithOffsets(text);
+  const modelMask = unfoldedWithOffsets(answer.anonymized).unfolded;
+  const leading = unfolded.length - unfolded.trimStart().length;
+  for (const [candidate, shift] of [
+    [unfolded, 0],
+    [unfolded.trim(), leading],
+  ] as const) {
+    const rebuilt = rebuiltModelMask({ text: candidate, findings: parsed.data });
+    if (rebuilt.kind !== "rebuilt" || rebuilt.masked !== modelMask) continue;
+    const kept = rebuilt.findings.filter(
+      (finding) =>
+        finding.entity_type !== "PERSON" ||
+        !isPronounName(candidate.slice(finding.start, finding.end)),
+    );
+    if (kept.length === rebuilt.findings.length) return { repaired: false };
+    const onText = kept.map((finding) => ({
+      ...finding,
+      start: origin[finding.start + shift] ?? text.length,
+      end: origin[finding.end + shift] ?? text.length,
+    }));
+    const toCodePoint = codeUnitToCodepointConverter(text);
+    return {
+      repaired: true,
+      findings: onText.map((finding) => ({
+        ...finding,
+        start: toCodePoint(finding.start),
+        end: toCodePoint(finding.end),
+      })),
+      anonymized: masked({ text, findings: onText, marker: (entity) => `<${entity}>` }),
+    };
+  }
+  return { repaired: false };
 }
 
 export function withoutNamesAndPlaces(findings: readonly PresidioFinding[]): PresidioFinding[] {
@@ -489,19 +570,31 @@ export function singleEvaluationOf({
   text: string;
   answer: Readonly<{ findings: unknown; anonymized: unknown }>;
 }): EvaluationAnswer {
+  const repaired = unfoldedWithoutPronouns({ text, answer });
+  if (repaired.repaired) {
+    const whole = repaired.findings.map((finding) => ({ ...finding, start: 0, end: text.length }));
+    return { findings: inCodePoints({ text, findings: whole }), anonymized: repaired.anonymized };
+  }
   const piece = { text: 0, start: 0, end: text.length, whole: true };
   const found = evaluationFindingsOf({ text, answer: { ...answer, piece } });
   const placed = withWholeSurnames({ text, findings: found.placed });
   const isAdded = placed.length > found.placed.length;
+  const parsedCount = presidioFindingsSchema.safeParse(answer.findings);
+  // A pronoun placed away leaves fewer findings than the model's mask has markers.
+  const isFiltered =
+    parsedCount.success &&
+    found.unplaced.length === 0 &&
+    found.placed.length < parsedCount.data.length;
   const modelMasked = typeof answer.anonymized === "string" ? answer.anonymized : undefined;
   return {
     findings: inCodePoints({
       text,
       findings: [...(isAdded ? mergedPerEntity(placed) : placed), ...found.unplaced],
     }),
-    anonymized: isAdded
-      ? masked({ text, findings: placed, marker: (entity) => `<${entity}>` })
-      : modelMasked,
+    anonymized:
+      isAdded || isFiltered
+        ? masked({ text, findings: placed, marker: (entity) => `<${entity}>` })
+        : modelMasked,
   };
 }
 
@@ -555,11 +648,17 @@ export function placedFindings({
   if (rebuilt.kind === "outside") return { unplaceable: "offsets" };
   const { findings } = rebuilt;
   if (rebuilt.masked !== answer.anonymized) return { unplaceable: "rebuild" };
-  return findings.map((finding) => ({
-    ...finding,
-    start: finding.start + answer.piece.start,
-    end: finding.end + answer.piece.start,
-  }));
+  return findings
+    .filter(
+      (finding) =>
+        finding.entity_type !== "PERSON" ||
+        !isPronounName(pieceText.slice(finding.start, finding.end)),
+    )
+    .map((finding) => ({
+      ...finding,
+      start: finding.start + answer.piece.start,
+      end: finding.end + answer.piece.start,
+    }));
 }
 
 /** A rebuilt mask, or `outside` when a finding falls outside the text. */

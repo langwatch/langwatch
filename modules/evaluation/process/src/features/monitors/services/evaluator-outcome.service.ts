@@ -13,6 +13,7 @@ import {
   type EvaluatorTypeUsage,
   type EvaluatorTypeUsageQuery,
   type EvaluatorVersionCoverageCount,
+  type ProjectLastEvaluation,
 } from "@langwatch/evaluation-contract";
 
 import {
@@ -61,6 +62,25 @@ export class EvaluatorOutcomeService {
       }
     }
     return counts;
+  }
+
+  /** The newest run of each project; the projects are one organization's, 50 to a statement. */
+  async findLastEvaluations(input: EvaluatorOutcomeCountQuery): Promise<ProjectLastEvaluation[]> {
+    const { projectIds, since, until } = evaluatorOutcomeCountQuerySchema.parse(input);
+    if (until <= since) return [];
+    const asked = [...new Set(projectIds)];
+    const found: ProjectLastEvaluation[] = [];
+    for (let start = 0; start < asked.length; start += OUTCOME_PROJECTS_PER_STATEMENT) {
+      const tenantIds = asked.slice(start, start + OUTCOME_PROJECTS_PER_STATEMENT);
+      const rows = await this.repository.findLastRunRows({ tenantIds, since, until });
+      found.push(
+        ...rows.map(({ tenantId, lastRunAt }) => ({
+          projectId: tenantId,
+          lastEvaluationAt: lastRunAt,
+        })),
+      );
+    }
+    return found;
   }
 
   /** A set stopped at its limit is read again as two halves, in turn, down to one project

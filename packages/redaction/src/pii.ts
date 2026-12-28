@@ -12,6 +12,7 @@ export {
   subtractProtectedRanges,
 } from "./essentialPii.ts";
 export { allReadings, applyEdits, mergeRanges, sourceRange, type TextEdit } from "./jsonEscapes.ts";
+export { findStrictOnlyIds } from "./strictOnlyIds.ts";
 export { aadhaarValid, cpfValid } from "./nationalIds.ts";
 export { NATIONAL_ID_VALIDATORS } from "./nationalIdFormats.ts";
 export {
@@ -29,7 +30,9 @@ export {
   isIdentifierAttributeName,
   nativePiiEntitiesForPolicy,
   needsStrictAnalysis,
+  redactAttributeInTurns,
   redactAttributeNative,
   type RedactionPolicy,
+  redactStringInTurns,
   redactStringNative,
 } from "./contentRedaction.ts";

@@ -61,7 +61,7 @@ export class EvaluationMicrobatchUpstreamService {
       return new Set(dependents.filter((trace) => !isReadable(trace)).map((trace) => trace.slot));
     } catch (error) {
       logger.warn(
-        { ...key, error: error instanceof Error ? error.message : error },
+        { ...key, error },
         "Could not read which upstream results are readable; the dependent runs count one tick",
       );
       return new Set();
