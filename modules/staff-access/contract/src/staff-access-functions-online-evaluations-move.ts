@@ -48,7 +48,7 @@ const onlineEvaluationRow = z
     queryOutcome: z.string(),
     queryReason: z.string().nullable(),
     /** What a moved conversation-level evaluation judges differently, such as a late end. */
-    queryNotes: z.array(z.string()),
+    queryDifferences: z.array(z.string()),
   })
   .strict();
 

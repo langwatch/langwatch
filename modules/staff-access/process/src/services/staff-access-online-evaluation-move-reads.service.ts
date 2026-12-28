@@ -76,6 +76,6 @@ function rowOf(item: MonitorMoveItem): Row {
     runsVersion: item.runsVersion,
     queryOutcome: item.query.outcome,
     queryReason: item.query.reason,
-    queryNotes: [...item.query.notes],
+    queryDifferences: [...item.query.notes],
   };
 }

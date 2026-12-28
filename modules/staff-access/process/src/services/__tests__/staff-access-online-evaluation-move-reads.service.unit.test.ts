@@ -121,7 +121,7 @@ describe("org.online_evaluations_move", () => {
         },
         runsVersion: 2,
         queryOutcome: "mapped",
-        queryNotes: [],
+        queryDifferences: [],
         level: "trace",
         executionMode: "ON_MESSAGE",
         enabled: true,
@@ -147,7 +147,7 @@ describe("org.online_evaluations_move", () => {
         level: "thread",
         queryOutcome: "mapped",
         queryReason: null,
-        queryNotes: ["conversation_late_end", "conversation_end_by_time"],
+        queryDifferences: ["conversation_late_end", "conversation_end_by_time"],
       }),
     ]);
   });
