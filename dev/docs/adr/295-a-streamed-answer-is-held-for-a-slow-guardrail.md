@@ -36,6 +36,7 @@
 - Keys that have such a guardrail lose streaming on the deploy that ships this.
 - Each held answer is kept in the gateway's memory. A pod's memory limit has to leave room for `LW_GATEWAY_GUARDRAIL_HOLD_MAX_TOTAL_BYTES`.
 - The control plane decides which chunk guardrails are held when it writes a key's configuration. When a label moves from an exact check to a model, a gateway keeps the old mark until it reads the configuration again, and the chunks go through unjudged until then.
+- A save, a label or a publish that gives a chunk guardrail a slower evaluator is not refused: the guardrail still checks, on the whole answer, and its keys lose streaming.
 - During a rollout an old gateway ignores the mark and behaves as before. A new gateway with an old control plane sees no mark and holds only for guardrails after the model call.
 
 ## Open: exact checks on chunks

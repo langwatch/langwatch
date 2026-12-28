@@ -2047,25 +2047,13 @@ func setEarlyHeaders(ctx context.Context, hw *heartbeatWriter, contentType strin
 	// of the header block of a response that commits early. A
 	// fast response keeps the content type its writer sets.
 	hw.Header().Set("Content-Type", contentType)
-	// Once a heartbeat fires, status 200 is committed even if
-	// dispatch later errors — there is no way to change it
-	// after bytes are on the wire. This header is the only way
-	// a client can distinguish "this 200 is real" from "this
-	// 200 is a committed-early status masking a later error,
-	// check the body for an error key." Tied to the first
-	// actual heartbeat tick, not just to heartbeating being
-	// enabled — every request has interval > 0 by default, so
-	// setting this any earlier would put it on every response
-	// regardless of whether a heartbeat ever fired, making it
-	// useless as a signal.
+	// The first beat commits a 200 even if dispatch later errors. This header
+	// is how a client tells such a 200 from a real one: it then checks the
+	// body for an error key. Only a response that did beat carries it.
 	hw.Header().Set("X-LangWatch-Heartbeat-Active", "true")
-	// Last chance to send response metadata: the write below
-	// commits the header block, so anything the handler adds
-	// after dispatch returns is silently dropped. Everything the
-	// interceptor chain decides before the provider call —
-	// budget warnings, cache mode, request id — is already
-	// accumulated, and a long enough call to heartbeat is
-	// exactly when a customer needs to see it.
+	// Last chance to send response metadata: the write after this commits the
+	// header block. What the interceptor chain decided before the provider call
+	// (budget warnings, cache mode, request id) is already here.
 	if meta := app.DispatchMetaFrom(ctx); meta != nil {
 		setMetaHeaders(hw, meta.Snapshot())
 	}

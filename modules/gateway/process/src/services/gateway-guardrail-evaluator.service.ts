@@ -287,7 +287,10 @@ export class GatewayGuardrailEvaluatorService {
     }
   }
 
-  /** Whether a guardrail can run a version; one whose workflow is gone runs nowhere. */
+  /**
+   * Whether a guardrail can run a version; one whose workflow is gone runs nowhere. One on streamed
+   * chunks also runs what is too slow for a chunk, on the whole answer (ADR-295).
+   */
   private async canRun(input: {
     guardrail: StoppableGuardrail;
     evaluator: Evaluator;
@@ -311,7 +314,8 @@ export class GatewayGuardrailEvaluatorService {
       const described = await this.deps.evaluators.describeFields({ evaluator });
       return monitorGuardrailRuns({ evaluator: described, mappings: monitor.mappings });
     }
-    const { kind } = await this.readVersion({ evaluator, direction, variables });
+    const checked = direction === "STREAM_CHUNK" ? "POST" : direction;
+    const { kind } = await this.readVersion({ evaluator, direction: checked, variables });
     return kind === "runs";
   }
 

@@ -740,6 +740,31 @@ describe("GatewayGuardrailService", () => {
       },
     );
 
+    /** @scenario "A slow evaluator does not stop a chunk guardrail, as it checks the whole answer" */
+    it.each([
+      { name: "a decision model", today: textCheck, after: decisionJudge, isStopped: false },
+      { name: "an LLM judge", today: textCheck, after: llmJudge, isStopped: false },
+      { name: "a query", today: textCheck, after: builtIn("langwatch/query"), isStopped: true },
+      {
+        name: "code over another name",
+        today: decisionJudge,
+        after: codeTaking("question"),
+        isStopped: true,
+      },
+    ])(
+      "answers $name with $isStopped for one on streamed chunks",
+      async ({ today, after, isStopped }) => {
+        const check: SeededEvaluator = { versions: [textCheck] };
+        const catalogue = catalogueWith({ seeds: { check } });
+        const { id } = await catalogue.create({ evaluatorId: "check", direction: "STREAM_CHUNK" });
+        check.versions = [today];
+
+        await expect(askAbout({ ...catalogue, after })).resolves.toEqual(
+          isStopped ? [{ id, name: "Guardrail" }] : [],
+        );
+      },
+    );
+
     /** A guardrail made on a monitor of "check", as they were before the editor flag was on. */
     const onMonitor = async ({
       check,

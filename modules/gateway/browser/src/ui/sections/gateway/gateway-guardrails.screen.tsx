@@ -621,7 +621,7 @@ function MonitorGuardrailDrawer({
               </NativeSelect.Field>
             </NativeSelect.Root>
             <Field.HelperText>
-              A stream chunk guardrail always lets the answer through when its check fails.
+              A stream chunk guardrail always lets the answer through when its check gives no verdict.
             </Field.HelperText>
           </Field.Root>
         </VStack>

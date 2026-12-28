@@ -390,6 +390,19 @@ Feature: A gateway guardrail runs an evaluator at a label
         | the same model with other words and no names | empty         |
 
     @unit
+    Scenario Outline: A slow evaluator does not stop a chunk guardrail, as it checks the whole answer
+      Given a saved guardrail on each streamed chunk that runs <today>
+      When evaluator asks about the evaluator as "<after>"
+      Then the answer is <named> (ADR-295)
+
+      Examples:
+        | today            | after                                     | named         |
+        | a text check     | a decision model                          | empty         |
+        | a text check     | an LLM judge                              | empty         |
+        | a text check     | a query                                   | the guardrail |
+        | a decision model | code that reads a name it does not map    | the guardrail |
+
+    @unit
     Scenario Outline: A guardrail made on a monitor is named when the monitor cannot give what is read
       Given a guardrail made on a monitor that runs the latest version of a text check
       And the monitor maps "question" from the input
