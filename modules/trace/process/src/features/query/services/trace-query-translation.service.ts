@@ -27,6 +27,7 @@ export class TraceQueryTranslationService {
     searchContent = true,
     isHiddenAttribute,
     isHiddenEventAttribute,
+    isHiddenField,
   }: {
     queryText: string;
     timeRange: { from: number; to: number };
@@ -34,6 +35,7 @@ export class TraceQueryTranslationService {
     searchContent?: boolean;
     isHiddenAttribute?: (key: string) => boolean;
     isHiddenEventAttribute?: (key: string) => boolean;
+    isHiddenField?: (field: string) => boolean;
   }): { sql: string; params: Record<string, unknown> } | null {
     const ctx: TranslationContext = {
       paramCounter: 0,
@@ -58,6 +60,7 @@ export class TraceQueryTranslationService {
           searchContent,
           ...(isHiddenAttribute ? { isHiddenAttribute } : {}),
           ...(isHiddenEventAttribute ? { isHiddenEventAttribute } : {}),
+          ...(isHiddenField ? { isHiddenField } : {}),
         }),
       translateScope: (scope, scopeCtx, negated) =>
         translateEvaluationScope({ scope, ctx: scopeCtx, fields: this.#fields, negated }),

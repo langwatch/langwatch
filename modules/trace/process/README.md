@@ -444,7 +444,7 @@ readThreadTraces(input: { projectId: string; threadId: string; protections: unkn
 The named threads' newest traces. `maxTraces` is the ceiling across all of them together; `maxBytesPerThread` cuts each thread to its newest traces whose stored spans fit, weighed before any span is read, always keeping the newest.
 
 ```typescript
-readThreadsTraces(input: { projectId: string; threadIds: string[]; protections: unknown; withEditOverlay?: boolean; maxTraces?: number; maxBytesPerThread?: number; }): Promise<Trace[]>;
+readThreadsTraces(input: { projectId: string; threadIds: string[]; protections: unknown; withEditOverlay?: boolean; /** A person asked by conversation: refused where a rule hides conversations from them. */ isViewerRead?: boolean; maxTraces?: number; maxBytesPerThread?: number; }): Promise<Trace[]>;
 ```
 
 #### `readThreadsTraceIds`
@@ -871,14 +871,16 @@ readEvaluations(input: | { projectId: string; traceIds: string[]; protections: u
 
 #### `readTopicCounts`
 
+Both refuse a filter on an attribute a rule hides from whoever holds the proof.
+
 ```typescript
-readTopicCounts(input: TraceLegacyListInput): Promise<unknown>;
+readTopicCounts(input: TraceLegacyListInput & { authorization: Authorization }): Promise<unknown>;
 ```
 
 #### `readCustomersAndLabels`
 
 ```typescript
-readCustomersAndLabels(input: TraceLegacyListInput): Promise<unknown>;
+readCustomersAndLabels(input: TraceLegacyListInput & { authorization: Authorization }): Promise<unknown>;
 ```
 
 #### `translateTraceFilter`
@@ -956,7 +958,7 @@ extractTraceFreeTextTerms(query: string): string[];
 #### `readFieldNames`
 
 ```typescript
-readFieldNames(input: { projectId: string; startDate: number; endDate: number; }): Promise<unknown>;
+readFieldNames(input: { projectId: string; startDate: number; endDate: number; authorization: Authorization; }): Promise<unknown>;
 ```
 
 #### `findPromptStudioSpan`

@@ -1,5 +1,6 @@
 import {
   AggregateUnattendedReadError,
+  AnalyticsRestrictedAttributeError,
   analyticsServerConfig,
   type AnalyticsServerConfig,
   AnalyticsApi as AnalyticsApiToken,
@@ -93,6 +94,7 @@ import {
   TraceApi,
   type ThreadTraceIds,
   type Trace,
+  type FilterAttributeRead,
   TRACE_FILTER_EXAMPLES,
 } from "@langwatch/trace-contract";
 
@@ -142,6 +144,11 @@ import {
 } from "../rules/analytics-filter-catalogue.rules.ts";
 import { readLegacyTimeseriesBody } from "../rules/analytics-legacy-body.rules.ts";
 import { savedWorkbenchChartPlatformUrl as savedWorkbenchChartPlatformUrl_ } from "../rules/analytics-platform-url.rules.ts";
+import {
+  chartAttributeReads,
+  findRestrictedFields,
+  visibleFeedbackEvent,
+} from "../rules/chart-attributes.rules.ts";
 import {
   isPickerHidden,
   readsAttributes,
@@ -1053,31 +1060,54 @@ export class AnalyticsModule
         throw new AggregateUnattendedReadError();
       }
     }
+    // A report or an alert reads for no one, and hides restricted values where it sends them.
+    if (options?.authorization || options?.isShownToPeople) {
+      await this.#refuseRestricted({
+        projectId: input.projectId,
+        reads: chartAttributeReads(input),
+        authorization: options.authorization,
+      });
+    }
     return this.#dependencies.analytics.getTimeseries(input, options);
   }
 
   /** The retrieval documents a project's traces cite most. */
-  getTopUsedDocuments(
+  async getTopUsedDocuments(
     input: AnalyticsReadInput,
     options: CostReadOptions,
   ): Promise<AnalyticsTopDocumentsResult> {
+    await this.#refuseRestrictedFilters({ ...input, ...options });
     return this.#dependencies.analytics.getTopUsedDocuments(input, options);
   }
 
   /** The thumbs and comments left on the project's messages. */
-  getFeedbacks(
+  async getFeedbacks(
     input: AnalyticsReadInput,
     options: CostReadOptions,
   ): Promise<AnalyticsFeedbacksResult> {
-    return this.#dependencies.analytics.getFeedbacks(input, options);
+    await this.#refuseRestrictedFilters({ ...input, ...options });
+    const [hiddenAttributes, feedbacks] = await Promise.all([
+      this.#hiddenAttributesFor({ projectId: input.projectId, ...options }),
+      this.#dependencies.analytics.getFeedbacks(input, options),
+    ]);
+    const events = feedbacks.events.map((event) =>
+      visibleFeedbackEvent({ event, hiddenAttributes }),
+    );
+    return { ...feedbacks, events };
   }
 
   /** The same feedbacks, newest first, one bounded page at a time. */
-  getFeedbacksPage(
+  async getFeedbacksPage(
     input: AnalyticsReadInput & AnalyticsFeedbacksPageParams,
     options: CostReadOptions,
   ): Promise<AnalyticsFeedbacksPageResult> {
-    return this.#dependencies.analytics.getFeedbacksPage(input, options);
+    await this.#refuseRestrictedFilters({ ...input, ...options });
+    const [hiddenAttributes, page] = await Promise.all([
+      this.#hiddenAttributesFor({ projectId: input.projectId, ...options }),
+      this.#dependencies.analytics.getFeedbacksPage(input, options),
+    ]);
+    const events = page.events.map((event) => visibleFeedbackEvent({ event, hiddenAttributes }));
+    return { ...page, events };
   }
 
   /**
@@ -1102,6 +1132,11 @@ export class AnalyticsModule
     const scopeFilters = Object.fromEntries(
       Object.entries(request.filters ?? {}).filter(([name]) => name !== request.field),
     );
+    await this.#refuseRestrictedFilters({
+      projectId: request.projectId,
+      filters: scopeFilters,
+      authorization,
+    });
     const floorField = await this.#spanAnalyticsFloor.floorFieldFor(
       request.field === "spans.type" || filtersReadSpanType(scopeFilters),
     );
@@ -1128,20 +1163,52 @@ export class AnalyticsModule
     return visibleOptions({ request, options, hiddenAttributes });
   }
 
-  /** The attributes the data-privacy rules restrict from this reader. */
+  /** The attributes the data-privacy rules restrict from this reader, or from the project. */
   async #hiddenAttributesFor({
     projectId,
     authorization,
   }: {
     projectId: string;
-    authorization: Authorization;
+    authorization: Authorization | undefined;
   }): Promise<readonly string[]> {
-    const { principal } = authorization;
+    const principal = authorization?.principal;
     const { hiddenAttributes = [] } =
-      principal.type === "user"
+      authorization && principal?.type === "user"
         ? await this.resolveProtections({ userId: principal.id, projectId, authorization })
-        : await this.resolveProjectProtections({ projectId });
+        : await this.#protections.resolveProjectProtections({
+            projectId,
+            ...(principal?.type === "apiKey" ? { apiKeyId: principal.id } : {}),
+          });
     return hiddenAttributes;
+  }
+
+  /** Refuses a read by an attribute restricted from its reader, whose rules are read only then. */
+  async #refuseRestricted({
+    projectId,
+    reads,
+    authorization,
+  }: {
+    projectId: string;
+    reads: readonly FilterAttributeRead[];
+    authorization: Authorization | undefined;
+  }): Promise<void> {
+    if (reads.length === 0) return;
+    const hiddenAttributes = await this.#hiddenAttributesFor({ projectId, authorization });
+    const fields = findRestrictedFields({ reads, hiddenAttributes });
+    if (fields.length > 0) throw new AnalyticsRestrictedAttributeError({ fields });
+  }
+
+  #refuseRestrictedFilters({
+    projectId,
+    filters,
+    authorization,
+  }: {
+    projectId: string;
+    filters?: Readonly<Record<string, unknown>> | undefined;
+    authorization: Authorization;
+  }): Promise<void> {
+    const reads = chartAttributeReads({ filters });
+    return this.#refuseRestricted({ projectId, reads, authorization });
   }
 
   /**

@@ -27,6 +27,7 @@ export type TestSharedWindow = { projectId: string; from: number; until?: number
 export function analyticsProof({
   projectId,
   userId,
+  apiKeyId,
   shared = [],
   permission = "analytics:view",
   expiresAt = nowInstant().epochMilliseconds + TEST_PROOF_LIFETIME_MS,
@@ -34,6 +35,8 @@ export function analyticsProof({
   projectId: string;
   /** The member the read is for; a platform read when left out. */
   userId?: string;
+  /** The API key the read is for, in place of a member. */
+  apiKeyId?: string;
   shared?: readonly TestSharedWindow[];
   permission?: ProofBearingPermission;
   expiresAt?: number;
@@ -51,12 +54,11 @@ export function analyticsProof({
     kind: "shared",
     condition: { type: "trace", from: window.from, until: window.until ?? null },
   }));
+  const platform = { type: "internal", codePath: "analytics.test" } as const;
+  const member = userId === undefined ? platform : ({ type: "user", id: userId } as const);
   return sealAuthorization({
     actor: internalActor("analytics.test"),
-    principal:
-      userId === undefined
-        ? { type: "internal", codePath: "analytics.test" }
-        : { type: "user", id: userId },
+    principal: apiKeyId === undefined ? member : { type: "apiKey", id: apiKeyId },
     scope: { organizationId: TEST_ORGANIZATION_ID },
     grants: [own, ...members],
     expiresAt,

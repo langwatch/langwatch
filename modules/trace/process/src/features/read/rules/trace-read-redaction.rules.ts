@@ -30,6 +30,11 @@ import {
   isKnownSafeAttribute,
   redactedPlaceholder,
 } from "../../../rules/trace-attribute-redaction.rules.ts";
+import {
+  redactRestrictedEvent,
+  redactRestrictedMetadata,
+  redactRestrictedSpanFields,
+} from "../../../rules/trace-legacy-fields.rules.ts";
 import { MAX_SPANS_PER_TRACE } from "../../../rules/trace-span-read-limits.rules.ts";
 import { declaresToolStep, keepToolMark } from "../../../rules/trace-tool-step.rules.ts";
 import { openMixedTurns } from "../../claude-code/rules/claude-code-mixed-turn.rules.ts";
@@ -618,7 +623,7 @@ export const applySpanProtections = ({
   })(redactObject(span.params as Record<string, unknown> | null | undefined, redactions));
 
   const transformed = {
-    ...span,
+    ...redactRestrictedSpanFields({ span, protections }),
     ...(toolsAudience.hidden && "contexts" in span
       ? {
           contexts: span.contexts.map((chunk) =>
@@ -673,16 +678,24 @@ function feedbackVotesOf<V>({
   );
 }
 
-/**
- * Applies redaction protections to an event, preserving event_type and timestamps. Redacts
- * event_details when input is not visible; a hidden tools category leaves only a feedback vote
- * of the metrics, which have no text to hold a placeholder.
- */
+/** One event as this viewer may read it, the viewer's custom rules on top. */
 export function applyEventProtections(
   event: Event,
   protections: Protections,
   redactions: Set<string>,
 ): Event {
+  return redactRestrictedEvent({
+    event: protectEvent(event, protections, redactions),
+    protections,
+  });
+}
+
+/**
+ * Applies redaction protections to an event, preserving event_type and timestamps. Redacts
+ * event_details when input is not visible; a hidden tools category leaves only a feedback vote
+ * of the metrics, which have no text to hold a placeholder.
+ */
+function protectEvent(event: Event, protections: Protections, redactions: Set<string>): Event {
   const toolsAudience = hiddenCategoryAudience({ protections, category: "tools" });
   const metrics = toolsAudience.hidden
     ? feedbackVotesOf({ eventName: event.event_type, values: event.metrics })
@@ -1094,11 +1107,18 @@ function protectedMetadata(
   const metadata = metadataWithShownMediaRefs(refs);
   const redact = createAttributeRedactor({ hidden: hiddenAttributeRules(protections) });
   const tools = hiddenCategoryAudience({ protections, category: "tools" });
-  if (!tools.hidden) return redact(metadata);
+  const shown = redactRestrictedMetadata({ metadata: redact(metadata), protections });
+  // A list field stays a list to every reader, whichever rule replaced its value.
+  for (const [key, value] of Object.entries(metadata)) {
+    const isDocumentedList = DOCUMENTED_METADATA_KEYS.has(key) && Array.isArray(value);
+    if (isDocumentedList && typeof shown[key] === "string") shown[key] = [shown[key]];
+  }
+  if (!tools.hidden) return shown;
 
-  return redact(
-    hideCustomMetadata({ metadata, placeholder: redactedPlaceholder(tools.visibleTo) }),
-  );
+  return hideCustomMetadata({
+    metadata: shown,
+    placeholder: redactedPlaceholder(tools.visibleTo),
+  });
 }
 
 /**

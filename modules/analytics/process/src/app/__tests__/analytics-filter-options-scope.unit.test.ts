@@ -5,13 +5,14 @@ import {
   EMPTY_AUDIENCE,
   PLATFORM_DEFAULT_DATA_PRIVACY,
   type DataPrivacyApi,
+  type ResolvedAudience,
   type ResolvedDataPrivacy,
 } from "@langwatch/data-privacy-contract";
 import type { DataRetentionApi } from "@langwatch/data-retention-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { InstantEvalApi } from "@langwatch/instant-eval-contract";
-import type { ProjectApi } from "@langwatch/project-contract";
+import type { Project, ProjectApi } from "@langwatch/project-contract";
 /**
  * @vitest-environment node
  * A filter picker's other selections narrow its options through Trace's grammar.
@@ -28,13 +29,16 @@ import { authzGranting } from "../../services/__tests__/lwql-catalogue-access.fi
 import { AnalyticsModule } from "../analytics.app.ts";
 import { analyticsTestSecrets } from "./analytics-secrets.fixture.ts";
 
-const restricting = (pattern: string): ResolvedDataPrivacy => ({
+const restricting = (
+  pattern: string,
+  audience: Partial<ResolvedAudience> = { groupIds: ["group-people"] },
+): ResolvedDataPrivacy => ({
   ...PLATFORM_DEFAULT_DATA_PRIVACY,
   customAttributes: [
     {
       pattern,
       disposition: "restrict",
-      audience: { ...EMPTY_AUDIENCE, groupIds: ["group-people"] },
+      audience: { ...EMPTY_AUDIENCE, ...audience },
     },
   ],
 });
@@ -57,16 +61,26 @@ async function appOver({
   });
   const app = await AnalyticsModule.create({
     dependencies: {
-      featureFlags: createApiFixture<FeatureFlagApi>(),
-      authz: authzGranting({ grants: () => true }).authz,
+      featureFlags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => false }),
+      authz: authzGranting({
+        grants: () => true,
+        overrides: {
+          authorizeInternal: async ({ projectId }) => analyticsProof({ projectId }),
+        },
+      }).authz,
       dataPrivacy: createApiFixture<DataPrivacyApi>({
         getResolvedForProject: async () => policy,
         getResolvedForProjects: async () => policy,
       }),
-      projects: createApiFixture<ProjectApi>(),
+      projects: createApiFixture<ProjectApi>({
+        findById: async (id) => ({ id, kind: "application" }) as Project,
+      }),
       plans: createApiFixture<EntitlementApi>(),
-      traces: createApiFixture<TraceApi>({ translateLegacyFilters }),
-      retention: createApiFixture<DataRetentionApi>(),
+      traces: createApiFixture<TraceApi>({
+        translateLegacyFilters,
+        findProjectsHoldingRemovedTraces: async () => [],
+      }),
+      retention: createApiFixture<DataRetentionApi>({ getPlatformDefaultRetentionDays: () => 30 }),
     },
     channels: { judge: createApiFixture<InstantEvalApi>() },
     repositories: {
@@ -208,6 +222,73 @@ describe("AnalyticsModule.filterOptions", () => {
 
       expect(statements.at(0)?.sql).toContain("ts.ContainsErrorStatus = true");
       expect(statements.at(0)?.params).toMatchObject({ scope_f0_values: ["otlp2"] });
+    });
+  });
+});
+
+describe("AnalyticsModule.getTimeseries", () => {
+  describe("given a user attribute restricted to a group, or to one API key", () => {
+    const byUser = {
+      projectId: "project-1",
+      startDate: 1,
+      endDate: 2,
+      filters: {},
+      series: [{ metric: "metadata.trace_id", aggregation: "cardinality" as const }],
+      groupBy: "metadata.user_id",
+      timeZone: "UTC",
+    };
+    const REFUSED = { code: "analytics_attribute_restricted" };
+    const keyProof = (apiKeyId: string) => analyticsProof({ projectId: "project-1", apiKeyId });
+
+    /** @scenario "A chart grouped by a restricted attribute is refused" */
+    it("refuses the member a chart grouped by it, and answers the count", async () => {
+      const { app } = await appOver({ policy: restricting("langwatch.user_id") });
+      const authorization = analyticsProof({ projectId: "project-1", userId: "user-1" });
+
+      await expect(app.getTimeseries(byUser, { authorization })).rejects.toMatchObject(REFUSED);
+      await expect(
+        app.getTimeseries({ ...byUser, groupBy: undefined }, { authorization }),
+      ).resolves.toEqual({ previousPeriod: [], currentPeriod: [] });
+    });
+
+    /** @scenario "A chart read with an API key follows the rule's audience" */
+    it("answers the key the rule names, and refuses another", async () => {
+      const { app } = await appOver({
+        policy: restricting("langwatch.user_id", { admins: true, apiKeyIds: ["key-named"] }),
+      });
+
+      await expect(
+        app.getTimeseries(byUser, { authorization: keyProof("key-other") }),
+      ).rejects.toMatchObject(REFUSED);
+      await expect(
+        app.getTimeseries(byUser, { authorization: keyProof("key-named") }),
+      ).resolves.toBeDefined();
+    });
+
+    /** @scenario "A scheduled read is refused only when its groups are shown to people" */
+    it("answers a read for no one, unless its groups are shown to people", async () => {
+      const { app } = await appOver({ policy: restricting("langwatch.user_id") });
+
+      await expect(app.getTimeseries(byUser)).resolves.toBeDefined();
+      await expect(app.getTimeseries(byUser, { isShownToPeople: true })).rejects.toMatchObject(
+        REFUSED,
+      );
+    });
+
+    /** @scenario "A chart filtered by a restricted attribute is refused" */
+    it("refuses documents, feedback and a picker filtered by it", async () => {
+      const { app } = await appOver({ policy: restricting("langwatch.user_id") });
+      const authorization = analyticsProof({ projectId: "project-1", userId: "user-1" });
+      const filters = { "metadata.user_id": ["u-1"] };
+      const input = { projectId: "project-1", startDate: 1, endDate: 2, filters };
+
+      await expect(app.getTopUsedDocuments(input, { authorization })).rejects.toMatchObject(
+        REFUSED,
+      );
+      await expect(app.getFeedbacks(input, { authorization })).rejects.toMatchObject(REFUSED);
+      await expect(
+        app.filterOptions({ ...input, field: "traces.origin" }, { authorization }),
+      ).rejects.toMatchObject(REFUSED);
     });
   });
 });

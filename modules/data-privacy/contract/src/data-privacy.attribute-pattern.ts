@@ -25,6 +25,18 @@ export function compileAttributePatterns(patterns: string[]): CompiledAttributeM
   }));
 }
 
+/** Whether any pattern matches an attribute, or a record the attribute is nested in. */
+export function createAttributeNameMatcher(patterns: readonly string[]): (name: string) => boolean {
+  const matchers = compileAttributePatterns([...patterns]);
+  if (matchers.length === 0) return () => false;
+  return (name) => {
+    const parts = name.split(".");
+    return parts.some((_, index) =>
+      matchesAnyAttributePattern(parts.slice(0, index + 1).join("."), matchers),
+    );
+  };
+}
+
 export function matchesAnyAttributePattern(
   key: string,
   matchers: CompiledAttributeMatcher[],

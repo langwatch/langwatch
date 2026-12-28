@@ -40,7 +40,7 @@ import {
   gateEvaluations,
   gateHeaderCost,
   gateResources,
-  gateTreeCost,
+  gateTreeNodes,
   withoutIngestKey,
 } from "../../../rules/trace-view-gates.rules.ts";
 import type { TraceViewerProtectionService } from "../../../services/trace-viewer-protection.service.ts";
@@ -232,7 +232,7 @@ export class TraceSharedReadService {
     return {
       // `langwatch.user_id` is end-user PII the share page never renders (ADR-057).
       header: { ...header, userId: null },
-      spanTree: gateTreeCost({
+      spanTree: gateTreeNodes({
         nodes: summaryRows.map(mapLegacySpanSummaryToTreeNode),
         protections,
       }),

@@ -1,5 +1,6 @@
 import {
   canReadEvaluationContent,
+  canReadEvaluationInputs,
   type Evaluation,
   type Protections,
 } from "@langwatch/trace-contract";
@@ -15,8 +16,8 @@ type EvaluationContent = {
 
 /**
  * Inputs, details and error text (a retry's last error too) quote captured content, tool calls
- * included, so they survive only for a viewer who may read all of it; score, verdict and label
- * always survive. On an aggregate the protections are the strictest member's (ADR-177 decision 9).
+ * included, so only a viewer who may read all of it gets them, and inputs only with no attribute
+ * hidden. An aggregate is read under its strictest member's protections (ADR-177 decision 9).
  */
 export function gateEvaluationContent<T extends EvaluationContent>({
   evaluation,
@@ -25,10 +26,14 @@ export function gateEvaluationContent<T extends EvaluationContent>({
   evaluation: T;
   protections: Protections;
 }): T {
-  if (canReadEvaluationContent(protections)) return evaluation;
-  return {
+  if (canReadEvaluationInputs(protections)) return evaluation;
+  const withoutInputs = {
     ...evaluation,
     ...(evaluation.inputs != null && { inputs: null }),
+  };
+  if (canReadEvaluationContent(protections)) return withoutInputs;
+  return {
+    ...withoutInputs,
     details: null,
     error: evaluation.error === null ? null : "",
     ...(evaluation.errorDetails != null && { errorDetails: null }),
@@ -44,10 +49,14 @@ export function gateLegacyEvaluationContent({
   evaluation: Evaluation;
   protections: Protections;
 }): Evaluation {
-  if (canReadEvaluationContent(protections)) return evaluation;
-  return {
+  if (canReadEvaluationInputs(protections)) return evaluation;
+  const withoutInputs = {
     ...evaluation,
     ...(evaluation.inputs != null && { inputs: null }),
+  };
+  if (canReadEvaluationContent(protections)) return withoutInputs;
+  return {
+    ...withoutInputs,
     details: null,
     ...(evaluation.last_attempt_error != null && { last_attempt_error: null }),
     error: evaluation.error

@@ -10,7 +10,7 @@ import type {
 
 import { protectByOwner } from "../features/braid/rules/braided-span-owner.rules.ts";
 import { gateLegacyEvaluationContent } from "./evaluation-content-gate.rules.ts";
-import { protectAttributes } from "./trace-read-mappers.rules.ts";
+import { protectAttributes, withoutRestrictedCopies } from "./trace-read-mappers.rules.ts";
 
 /**
  * Gates for v2 trace read DTOs: enforces same Protections on both transports
@@ -29,20 +29,23 @@ export function gateHeaderCost({
   return { ...header, totalCost: null, nonBilledCost: 0 };
 }
 
-/** Strip per-span spend from waterfall nodes for a viewer without cost:view. */
-export function gateTreeCost({
+/** Waterfall nodes without spend for a viewer without cost:view, or a restricted model or type. */
+export function gateTreeNodes({
   nodes,
   protections,
 }: {
   nodes: SpanTreeNode[];
   protections: Protections;
 }): SpanTreeNode[] {
-  if (protections.canSeeCosts === true) return nodes;
-  return nodes.map((node) => (node.cost == null ? node : { ...node, cost: null }));
+  const visible = protections.hiddenAttributes?.length
+    ? nodes.map((row) => withoutRestrictedCopies({ row, protections }))
+    : nodes;
+  if (protections.canSeeCosts === true) return visible;
+  return visible.map((node) => (node.cost == null ? node : { ...node, cost: null }));
 }
 
-/** Each span's spend gated by its owner's cost:view, the reader's by theirs (ADR-201 §5). */
-export function gateTreeCostByOwner({
+/** Each span gated by its owner's protections, the reader's by theirs (ADR-201 §5). */
+export function gateTreeNodesByOwner({
   nodes,
   reader,
   owners,
@@ -55,7 +58,7 @@ export function gateTreeCostByOwner({
     items: nodes,
     reader,
     owners,
-    protect: (group, protections) => gateTreeCost({ nodes: group, protections }),
+    protect: (group, protections) => gateTreeNodes({ nodes: group, protections }),
   });
 }
 

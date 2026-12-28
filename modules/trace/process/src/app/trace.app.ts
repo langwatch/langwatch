@@ -515,6 +515,13 @@ import { gateEvaluationContent } from "../rules/evaluation-content-gate.rules.ts
 import { hiddenCategoryAudience } from "../rules/trace-attribute-redaction.rules.ts";
 import { mapTraceEvaluationsToLegacyEvaluations } from "../rules/trace-evaluation-mapping.rules.ts";
 import {
+  refuseRestrictedConversation,
+  refuseRestrictedFilters,
+  restrictedFieldMatcher,
+  visibleCustomersAndLabels,
+  visibleFieldNames,
+} from "../rules/trace-field-attributes.rules.ts";
+import {
   andFilterConditions,
   explorerOriginExclusion,
   findHiddenOriginConditions,
@@ -680,6 +687,8 @@ type TraceSuggestionsParams = {
   limit?: number;
 };
 
+type TraceViewerSuggestionsParams = TraceSuggestionsParams & { protections: Protections };
+
 type TraceDiscoverReadParams = {
   authorization: Authorization;
   timeRange: { from: number; to: number; live?: boolean };
@@ -692,6 +701,12 @@ type TraceFacetValuesReadParams = {
   prefix?: string;
   limit: number;
   offset: number;
+};
+
+/** A legacy filter, and whose read it narrows. */
+type TraceViewerFilterInput = TraceLegacyFilterInput & {
+  filters?: unknown;
+  authorization: Authorization;
 };
 
 /** A facet read on behalf of a viewer, whose protections decide whether values are listed. */
@@ -2279,6 +2294,7 @@ export class TraceModule implements TraceApi, CollectorApp {
   }
 
   async listTraces(input: TraceListTracesInput): Promise<TracesForProjectResult> {
+    refuseRestrictedFilters({ query: input.query, protections: input.protections });
     const pageSize = await this.#boundedPageSize({
       projectId: input.query.projectId,
       pageSize: input.query.pageSize,
@@ -2393,6 +2409,7 @@ export class TraceModule implements TraceApi, CollectorApp {
       userId: input.viewerUserId,
       authorization,
     });
+    refuseRestrictedConversation(protections);
     // Window: conversation membership is timeless; cap at 1y to keep
     // partition pruning effective.
     const now = nowInstant().epochMilliseconds;
@@ -2901,6 +2918,7 @@ export class TraceModule implements TraceApi, CollectorApp {
     });
   }
   async readThreadTraces(input: TraceReadThreadTracesInput): Promise<Trace[]> {
+    refuseRestrictedConversation(input.protections);
     return this.#contentReader.readThreadTraces({
       ...input,
       authorization: await this.#authorizeContentRead({
@@ -2909,7 +2927,11 @@ export class TraceModule implements TraceApi, CollectorApp {
       }),
     });
   }
-  async readThreadsTraces(input: TraceReadThreadsTracesInput): Promise<Trace[]> {
+  async readThreadsTraces({
+    isViewerRead = false,
+    ...input
+  }: TraceReadThreadsTracesInput): Promise<Trace[]> {
+    if (isViewerRead) refuseRestrictedConversation(input.protections);
     await this.#readBounds.assertIdsWithinBound(input.projectId, input.threadIds);
 
     return this.#contentReader.readThreadsTraces({
@@ -2932,6 +2954,7 @@ export class TraceModule implements TraceApi, CollectorApp {
     });
   }
   async readSampleTraces(input: TraceReadSampleTracesInput): Promise<Trace[]> {
+    refuseRestrictedFilters({ query: input.query, protections: input.protections });
     const pageSize = await this.#readBounds.clampPageSize(input.query.projectId, input.pageSize);
 
     return this.#contentReader.readSampleTraces({
@@ -3428,26 +3451,54 @@ export class TraceModule implements TraceApi, CollectorApp {
   }
 
   /** Topic and subtopic counts for the filtered window. */
-  readTopicCounts(input: TraceLegacyFilterInput): Promise<TopicCountsResult> {
+  async readTopicCounts({
+    authorization,
+    ...input
+  }: TraceViewerFilterInput): Promise<TopicCountsResult> {
+    await this.#viewerRulesOfFilter({ query: input, authorization });
     return this.#dependencies.traces.read.getTopicCounts(input);
   }
 
-  /** The distinct customer ids and labels in the filtered window. */
-  readCustomersAndLabels(input: TraceLegacyFilterInput): Promise<CustomersAndLabelsResult> {
-    return this.#dependencies.traces.read.getCustomersAndLabels(input);
+  /** The distinct customer ids and labels in the filtered window, as this reader may see them. */
+  async readCustomersAndLabels({
+    authorization,
+    ...input
+  }: TraceViewerFilterInput): Promise<CustomersAndLabelsResult> {
+    const protections = await this.#viewerRulesOfFilter({ query: input, authorization });
+    const result = await this.#dependencies.traces.read.getCustomersAndLabels(input);
+    return visibleCustomersAndLabels({ result, protections });
+  }
+
+  /** The reader's protections, once their filter is known to name nothing a rule hides. */
+  async #viewerRulesOfFilter({
+    query,
+    authorization,
+  }: {
+    query: TraceLegacyFilterInput & { filters?: unknown };
+    authorization: Authorization;
+  }): Promise<Protections> {
+    const { projectId } = query;
+    const protections = (await this.#protectionsOfProof({ projectId, authorization })) ?? {};
+    refuseRestrictedFilters({ query, protections });
+    return protections;
   }
 
   /** Span names, metadata keys and evaluator names the project has produced. */
-  readFieldNames(input: {
+  async readFieldNames(input: {
     projectId: string;
     startDate: number;
     endDate: number;
+    authorization: Authorization;
   }): Promise<DistinctFieldNamesResult> {
-    return this.#dependencies.traces.read.getDistinctFieldNames(
-      input.projectId,
-      input.startDate,
-      input.endDate,
-    );
+    const [protections = {}, result] = await Promise.all([
+      this.#protectionsOfProof(input),
+      this.#dependencies.traces.read.getDistinctFieldNames(
+        input.projectId,
+        input.startDate,
+        input.endDate,
+      ),
+    ]);
+    return visibleFieldNames({ result, protections });
   }
 
   /** The trace query language's free-text filter, compiled to a ClickHouse WHERE fragment. */
@@ -3477,6 +3528,7 @@ export class TraceModule implements TraceApi, CollectorApp {
               ...attributes,
               isEventAttribute: true,
             }),
+            isHiddenField: restrictedFieldMatcher(attributes.protections),
           }
         : {}),
     });
@@ -3641,6 +3693,7 @@ export class TraceModule implements TraceApi, CollectorApp {
     input: TraceSessionGroupsInput & { protections: Protections; authorization: Authorization },
   ): Promise<TracesSessionsPage> {
     const { protections } = input;
+    refuseRestrictedConversation(protections);
     const filterWhere = await this.compileExplorerTraceFilter({
       query: input.query ?? "",
       tenantId: input.projectId,
@@ -3739,8 +3792,9 @@ export class TraceModule implements TraceApi, CollectorApp {
     return this.#dependencies.traces.list.getNewCount(params);
   }
 
-  /** The typeahead's values for one field. */
-  readSuggestions(params: TraceSuggestionsParams): Promise<string[]> {
+  /** The typeahead's values for one field; none for a field a rule hides from the viewer. */
+  readSuggestions({ protections, ...params }: TraceViewerSuggestionsParams): Promise<string[]> {
+    if (restrictedFieldMatcher(protections)(params.field)) return Promise.resolve([]);
     return this.#dependencies.traces.list.getSuggestions(params);
   }
 

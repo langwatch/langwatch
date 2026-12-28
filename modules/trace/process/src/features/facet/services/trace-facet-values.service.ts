@@ -11,6 +11,7 @@ import { nowInstant } from "@langwatch/time";
 import type {
   CategoricalFacetDescriptor,
   CategoricalFacetResult,
+  DynamicKeysFacetDescriptor,
   FacetValuesResult,
   Protections,
   SpanAnalyticsFloor,
@@ -21,6 +22,10 @@ import { TraceAttributeValuesWithheldError } from "@langwatch/trace-contract";
 import type { FacetCatalog, FacetTable } from "#features/facet/rules/trace-facet-registry.rules";
 
 import { hiddenCategoryAudience } from "../../../rules/trace-attribute-redaction.rules.ts";
+import {
+  restrictedAttributeMatcher,
+  restrictedFieldMatcher,
+} from "../../../rules/trace-field-attributes.rules.ts";
 import {
   facetValuesCacheKey,
   type FacetValuesParams,
@@ -74,6 +79,23 @@ function mayReadAttributeValues({
 }
 
 type FacetTopValues = CategoricalFacetDescriptor["topValues"];
+type FacetTopKeys = DynamicKeysFacetDescriptor["topKeys"];
+
+/** A facet of attribute names, without the names a rule hides, nor any count of them. */
+function withoutRestrictedNames<F extends { topKeys?: FacetTopKeys; totalDistinct?: number }>({
+  facet,
+  protections,
+}: {
+  facet: F;
+  protections: Protections;
+}): F {
+  const names = facet.topKeys ?? [];
+  const isRestricted = restrictedAttributeMatcher(protections);
+  const topKeys = names.filter(({ value }) => !isRestricted(value));
+  const hidden = names.length - topKeys.length;
+  if (hidden === 0) return facet;
+  return { ...facet, topKeys, totalDistinct: (facet.totalDistinct ?? names.length) - hidden };
+}
 
 /**
  * A facet's top values with the event metrics the trace timeline hides from this viewer left out:
@@ -205,8 +227,9 @@ export class TraceFacetValuesService {
   }
 
   /**
-   * Whether this viewer may not list a facet's values: an attribute the redactor hides, or a
-   * registry facet of captured text (the trace error, copied from a span that may be a tool call).
+   * Whether this viewer may not list a facet's values: an attribute the redactor hides, a field
+   * read from one, or a registry facet of captured text (the trace error, copied from a span that
+   * may be a tool call).
    */
   static withholdsFacetValues({
     facetKey,
@@ -219,27 +242,32 @@ export class TraceFacetValuesService {
     if (prefix !== undefined) {
       return !mayReadAttributeValues({ key: facetKey.slice(prefix.length), prefix, protections });
     }
+    if (restrictedFieldMatcher(protections)(facetKey)) return true;
     const toolsHidden = hiddenCategoryAudience({ protections, category: "tools" }).hidden;
 
     return toolsHidden && TOOL_TEXT_FACET_KEYS.has(facetKey);
   }
 
-  /** A sidebar payload without the top values and event metrics this viewer may not list. */
+  /** A sidebar payload without the top values, names and event metrics this viewer may not list. */
   static withholdFacetTopValues<
-    R extends { facets: readonly { key: string; topValues?: FacetTopValues }[] },
+    R extends {
+      facets: readonly { key: string; topValues?: FacetTopValues; topKeys?: FacetTopKeys }[];
+    },
   >({ result, protections }: { result: R; protections: Protections }): R {
     const withheld = result.facets.filter((facet) =>
       TraceFacetValuesService.withholdsFacetValues({ facetKey: facet.key, protections }),
     );
     const toolsHidden = hiddenCategoryAudience({ protections, category: "tools" }).hidden;
-    if (withheld.length === 0 && !toolsHidden) return result;
+    const hasRules = Boolean(protections.hiddenAttributes?.length);
+    if (withheld.length === 0 && !toolsHidden && !hasRules) return result;
 
     return {
       ...result,
       facets: result.facets.map((facet) => {
+        if (facet.topKeys) return withoutRestrictedNames({ facet, protections });
         if (!facet.topValues) return facet;
         if (withheld.includes(facet)) return { ...facet, topValues: [], totalDistinct: 0 };
-        if (!toolsHidden) return facet;
+        if (!toolsHidden && !hasRules) return facet;
         const topValues = withoutHiddenEventMetrics({ topValues: facet.topValues, protections });
         return { ...facet, topValues };
       }),

@@ -243,12 +243,16 @@ export class WorkbenchProtectionsService {
    * What the PROJECT itself may read, with nobody asking: content as a no-session
    * caller sees it, and the whole catalogue, because the job IS the project.
    */
-  async resolveProjectProtections(input: { projectId: string }): Promise<LangWatchQLProtections> {
+  async resolveProjectProtections(input: {
+    projectId: string;
+    /** The key a chart is read with: a rule's audience may name it. */
+    apiKeyId?: string;
+  }): Promise<LangWatchQLProtections> {
     const catalogue = await this.catalogueFor({
       principal: { type: "project" },
       scope: await this.projectScope(input.projectId),
     });
-    return this.publicProtections({ projectId: input.projectId, catalogue });
+    return this.publicProtections({ ...input, catalogue });
   }
 
   /**

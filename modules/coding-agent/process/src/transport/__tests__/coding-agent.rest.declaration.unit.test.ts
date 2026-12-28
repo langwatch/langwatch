@@ -5,7 +5,11 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { codingAgentRest, codingAgentRollupRest } from "../coding-agent.rest.ts";
+import {
+  codingAgentRest,
+  codingAgentRestCaller,
+  codingAgentRollupRest,
+} from "../coding-agent.rest.ts";
 
 const sessions = codingAgentRest.router();
 const rollup = codingAgentRollupRest.router();
@@ -38,7 +42,7 @@ describe("the coding-agent REST families", () => {
     });
 
     it("reads the project off the door rather than asking the caller to name one", () => {
-      expect(sessions.routes[0]?.middleware).toBeUndefined();
+      expect(sessions.routes[0]?.middleware).toEqual([codingAgentRestCaller]);
     });
   });
 

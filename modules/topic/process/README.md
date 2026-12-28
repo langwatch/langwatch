@@ -88,7 +88,7 @@ None: this module declares no REST family.
 
 ### `topics`
 
-Contract `../contract/src/topic.trpc.ts:27`, router `src/transport/topic.trpc.ts:33`.
+Contract `../contract/src/topic.trpc.ts:27`, router `src/transport/topic.trpc.ts:37`.
 
 | Procedure                            | Kind     | Gate                        | Input                                      | Output                                |
 | ------------------------------------ | -------- | --------------------------- | ------------------------------------------ | ------------------------------------- |

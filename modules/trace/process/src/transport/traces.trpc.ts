@@ -95,8 +95,10 @@ export const tracesTrpcTransport: TrpcRouterDeclaration<TraceApi, typeof tracesT
 
     .procedure("getCustomersAndLabels")
     .withPermission("traces:view")
-    .handle(async ({ app, input }) =>
-      customersAndLabelsResultSchema.parse(await app.readCustomersAndLabels(input)),
+    .handle(async ({ app, input, authorization }) =>
+      customersAndLabelsResultSchema.parse(
+        await app.readCustomersAndLabels({ ...input, authorization }),
+      ),
     )
 
     .procedure("getTracesByThreadId")
@@ -185,6 +187,7 @@ export const tracesTrpcTransport: TrpcRouterDeclaration<TraceApi, typeof tracesT
         projectId,
         threadIds,
         protections,
+        isViewerRead: true,
         withEditOverlay: input.withEditOverlay,
       });
     })
@@ -220,12 +223,13 @@ export const tracesTrpcTransport: TrpcRouterDeclaration<TraceApi, typeof tracesT
 
     .procedure("getFieldNames")
     .withPermission("traces:view")
-    .handle(async ({ app, input }) =>
+    .handle(async ({ app, input, authorization }) =>
       distinctFieldNamesResultSchema.parse(
         await app.readFieldNames({
           projectId: input.projectId,
           startDate: input.startDate,
           endDate: input.endDate,
+          authorization,
         }),
       ),
     )
@@ -372,9 +376,14 @@ export const tracesTrpcTransport: TrpcRouterDeclaration<TraceApi, typeof tracesT
 
     .procedure("suggest")
     .withPermission("traces:view")
-    .handle(async ({ app, input, authorization }) => {
+    .handle(async ({ app, input, actor, authorization }) => {
       const values = await app.readSuggestions({
         authorization,
+        protections: await app.resolveViewerProtections({
+          projectId: input.projectId,
+          userId: actor.id,
+          authorization,
+        }),
         field: input.field,
         prefix: input.prefix,
         limit: input.limit,

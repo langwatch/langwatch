@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { restrictedFieldMatcher } from "../../../../rules/trace-field-attributes.rules.ts";
 import {
   traceDerivedAttrPrefixes,
   traceReadMapperPorts,
@@ -8,6 +9,7 @@ import {
   canSearchCapturedContent,
   hiddenAttributeKeyMatcher,
 } from "../../../../rules/trace-read-mappers.rules.ts";
+import { traceQueryFields } from "../../../../services/__tests__/fixtures/trace-query-services.fixtures.ts";
 import { translateFilterAst, translateTraceTag } from "../trace-query.rules.ts";
 
 const timeRange = { from: 0, to: 1 };
@@ -193,5 +195,36 @@ describe("attribute filters and a viewer's access to tool calls", () => {
     it("leaves the media references readable", () => {
       expect(MEDIA_REF_KEYS.map(matcherFor(true))).toEqual([false, false]);
     });
+  });
+});
+
+describe("field filters and the viewer's attribute rules", () => {
+  const fieldSql = (queryText: string, ...patterns: string[]): string | null =>
+    translateFilterAst({
+      queryText,
+      ctx: { paramCounter: 0, nodeCount: 0, params: {}, timeRange },
+      translateTag: (tag, negated, ctx) =>
+        translateTraceTag({
+          tag,
+          negated,
+          ctx,
+          fieldDefs: traceQueryFields.fieldDefByName,
+          isHiddenField: restrictedFieldMatcher({
+            hiddenAttributes: patterns.map((pattern) => ({ pattern, visibleTo: "Admins" })),
+          }),
+        }),
+    });
+
+  /** @scenario "A filter on a field read from a restricted attribute matches nothing" */
+  it("matches nothing by a restricted user, conversation or model, asked for or probed", () => {
+    expect(fieldSql("user:user-1", "langwatch.user_id")).toBe("0 = 1");
+    expect(fieldSql("has:user", "langwatch.user_id")).toBe("0 = 1");
+    expect(fieldSql("conversation:thread-1", "gen_ai.conversation.id")).toBe("0 = 1");
+    expect(fieldSql("model:model-1", "metadata.model")).toBe("0 = 1");
+  });
+
+  /** @scenario "A filter on a field read from a restricted attribute matches nothing" */
+  it("still filters by a field no rule hides", () => {
+    expect(fieldSql("user:user-1", "langwatch.customer_id")).toContain("user");
   });
 });

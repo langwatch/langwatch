@@ -35,12 +35,16 @@ export const codingAgentTrpcTransport: TrpcRouterDeclaration<
 
   .procedure("recentSessions")
   .withPermission(CODING_AGENT_PERMISSION)
-  .handle(({ app, input }) =>
-    app.listRecent({
-      projectId: input.projectId,
-      ...windowOf(input),
-      limit: input.limit ?? 50,
-    }),
+  .handle(({ app, input, actor, authorization }) =>
+    app.listRecentForViewer(
+      {
+        projectId: input.projectId,
+        ...windowOf(input),
+        limit: input.limit ?? 50,
+        authorization,
+      },
+      actor,
+    ),
   )
 
   .procedure("sessionsList")
@@ -73,8 +77,11 @@ export const codingAgentTrpcTransport: TrpcRouterDeclaration<
 
   .procedure("lastTurn")
   .withPermission(CODING_AGENT_PERMISSION)
-  .handle(({ app, input }) =>
-    app.findLastTurnOfSession({ projectId: input.projectId, sessionId: input.sessionId }),
+  .handle(({ app, input, actor, authorization }) =>
+    app.findLastTurnForViewer(
+      { projectId: input.projectId, sessionId: input.sessionId, authorization },
+      actor,
+    ),
   )
 
   .procedure("transcript")

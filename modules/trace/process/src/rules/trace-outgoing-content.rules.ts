@@ -43,7 +43,7 @@ const DOCUMENTED_METADATA_KEYS: ReadonlySet<string> = new Set(
 );
 
 /** Every attribute a metadata field may have come from: a privacy rule names the attribute. */
-function attributeNamesOf(metadataKey: string): string[] {
+export function attributeNamesOf(metadataKey: string): string[] {
   const attributes = [
     metadataKey,
     `metadata.${metadataKey}`,
@@ -56,7 +56,7 @@ function attributeNamesOf(metadataKey: string): string[] {
 const MODEL_ATTRIBUTE_NAMES = ["model", "models"].flatMap(attributeNamesOf);
 
 /** A dotted name with every object it sits in: a rule on `event.details` covers all below it. */
-function pathsTo(name: string): string[] {
+export function pathsTo(name: string): string[] {
   const parts = name.split(".");
   return parts.map((_, index) => parts.slice(0, index + 1).join("."));
 }

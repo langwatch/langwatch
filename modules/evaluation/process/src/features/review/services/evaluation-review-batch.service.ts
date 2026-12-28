@@ -31,7 +31,7 @@ import {
 import type { MonitorApi } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
 import { type Instant, nowInstant } from "@langwatch/time";
-import { canReadEvaluationContent, type TraceApi } from "@langwatch/trace-contract";
+import { canReadEvaluationInputs, type TraceApi } from "@langwatch/trace-contract";
 import type { UserApi } from "@langwatch/user-contract";
 
 import type { EvaluationBatchWindowRepository } from "../../../repositories/evaluation-batch-window.repository.ts";
@@ -104,10 +104,10 @@ export class EvaluationReviewBatchService {
       open ? this.goneWhereReadable({ projectId, batch: open }) : NONE_GONE,
     ]);
     const examples = judge.kind === "judge" ? judgeExamplesOf(judge.engine) : [];
-    const readsContent = canReadEvaluationContent(protections);
+    const readsInputs = canReadEvaluationInputs(protections);
     return {
       learns: judge.kind === "judge",
-      examples: readsContent ? examples : examples.map((it) => ({ ...it, variables: {} })),
+      examples: readsInputs ? examples : examples.map((it) => ({ ...it, variables: {} })),
       examplesVersion,
       runningVersion,
       heldOnLabel: runningVersion === examplesVersion ? null : (monitor.evaluatorLabel ?? null),

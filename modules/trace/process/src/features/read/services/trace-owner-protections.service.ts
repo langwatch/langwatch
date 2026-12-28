@@ -11,7 +11,7 @@ import {
   protectSpans,
   type TraceReadMapperMembers,
 } from "../../../rules/trace-read-mappers.rules.ts";
-import { gateTreeCostByOwner } from "../../../rules/trace-view-gates.rules.ts";
+import { gateTreeNodesByOwner } from "../../../rules/trace-view-gates.rules.ts";
 import { ownerAudienceNamed, protectByOwner } from "../../braid/rules/braided-span-owner.rules.ts";
 import type { TraceBraidDetailService } from "./trace-braid-detail.service.ts";
 
@@ -98,7 +98,7 @@ export class TraceOwnerProtectionsService {
     });
   }
 
-  async gateTreeCost({
+  async gateTreeNodes({
     viewerUserId,
     nodes,
     reader,
@@ -111,7 +111,7 @@ export class TraceOwnerProtectionsService {
       viewerUserId,
       ownerProjectIds: nodes.map((node) => node.ownerProjectId),
     });
-    return gateTreeCostByOwner({ nodes, reader, owners });
+    return gateTreeNodesByOwner({ nodes, reader, owners });
   }
 
   async #ownerProtectionsOf({

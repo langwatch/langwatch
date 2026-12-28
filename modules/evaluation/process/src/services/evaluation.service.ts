@@ -37,7 +37,7 @@ import {
   OFFLOADED_INPUTS_MARKER_KEY,
   readStoredEvaluationInputs,
 } from "@langwatch/evaluation-contract";
-import { canReadEvaluationContent, type TraceApi } from "@langwatch/trace-contract";
+import { canReadEvaluationInputs, type TraceApi } from "@langwatch/trace-contract";
 import type { WorkflowApi } from "@langwatch/workflow-contract";
 
 import type { StoredInputsResolution } from "../features/batch/services/evaluation-batch-item-inputs.service.ts";
@@ -257,7 +257,7 @@ export class EvaluationService {
       userId: input.userId,
       authorization,
     });
-    if (!canReadEvaluationContent(protections)) return null;
+    if (!canReadEvaluationInputs(protections)) return null;
 
     const read = await this.options.repository.findInputs({
       authorization,

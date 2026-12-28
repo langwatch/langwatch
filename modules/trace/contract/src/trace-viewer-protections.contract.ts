@@ -132,3 +132,10 @@ export const canReadCapturedContent = (protections: Protections): boolean =>
  */
 export const canReadEvaluationContent = (protections: Protections): boolean =>
   canReadCapturedContent(protections) && protections.contentCategories?.tools?.canSee !== false;
+
+/**
+ * Whether this viewer may read what an evaluator was given. It can be any attribute of the trace,
+ * under a name of the evaluator's own, so one attribute hidden from the viewer hides it all.
+ */
+export const canReadEvaluationInputs = (protections: Protections): boolean =>
+  canReadEvaluationContent(protections) && !protections.hiddenAttributes?.length;

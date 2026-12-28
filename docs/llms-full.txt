@@ -75303,7 +75303,7 @@ Add a row per span attribute key pattern, with `*` as a wildcard, for example `g
 
 A **Restricted** row also covers a key inside an attribute whose value is a JSON object: `profile.age` covers `age` in the JSON that `profile` holds. A row on one name of a metadata key, user, thread, customer or label covers its other names, so `metadata.team` covers `langwatch.metadata.team`. A **Dropped** row covers only the keys its pattern matches, not a path inside a JSON value.
 
-A **Restricted** attribute reads the same everywhere for someone outside the audience. The trace view shows a placeholder for its value. [LangWatchQL](/features/langwatchql/common-questions#the-field-is-not-available-to-you) leaves the key out of attribute maps, and refuses a column copied from it. A dashboard filter does not offer its values.
+A **Restricted** attribute reads the same everywhere for someone outside the audience. The trace view shows a placeholder for its value. [LangWatchQL](/features/langwatchql/common-questions#the-field-is-not-available-to-you) leaves the key out of attribute maps, and refuses a column copied from it. A dashboard filter does not offer its values. A chart, a search or a list of conversations that needs the attribute is refused.
 
 ## PII redaction
 

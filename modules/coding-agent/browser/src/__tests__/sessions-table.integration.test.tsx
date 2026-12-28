@@ -612,6 +612,22 @@ describe("the personal Sessions table", () => {
     });
   });
 
+  describe("given a sessions list refused by a rule on the conversation id", () => {
+    /** @scenario "The sessions list says why it was refused" */
+    it("says a rule restricts it and who to ask", () => {
+      const error = { code: "trace_attribute_values_withheld", httpStatus: 403, fault: "customer" };
+      queryImpls["codingAgents.sessionsList"] = () => ({
+        data: undefined,
+        isLoading: false,
+        isError: true,
+        error: { data: { error } },
+      });
+      renderTable();
+
+      expect(screen.getByText(/ask a project admin for access/)).toBeInTheDocument();
+    });
+  });
+
   describe("given a period the server finds no session active in", () => {
     /** @scenario "A picked period with no sessions keeps the toolbar to change it back" */
     it("says no session matches and offers to clear the period, keeping the picker", async () => {

@@ -26,9 +26,8 @@ const NOT_FROM_AN_ATTRIBUTE: ReadonlySet<string> = new Set(
     SpanId ParentSpanId SpanName ScopeName EvaluationId EvaluatorId EvaluatorType
     EvaluatorName Status Label Details Engine JudgedOn Reason ScenarioRunId ScenarioId
     BatchRunId ScenarioSetId Name Verdict MetCriteria UnmetCriteria InconclusiveCriteria
-    TraceIds MessageContents MessageRoles Reasoning SessionKeySource Agent GitBranch
-    GitBranches GitWorktree Title TitleSource FilesTouched SlashCommands RefusalCategories
-    PermissionMode LanguagesEdited RecordId EventKind RateLimitCarrier Branch OutputText RunId
+    TraceIds MessageContents MessageRoles Reasoning SessionKeySource Agent TitleSource
+    RecordId EventKind RateLimitCarrier OutputText RunId
     QuestionId Kind Probabilities OrganizationId EventId EventType DeduplicationKey Id
     ExperimentId StepIndex WorkflowVersionId OptimizerName OptimizerParameters Predictors
     Examples LlmCalls ProjectionId TargetId ResultType DatasetEntry Predicted TargetError
@@ -134,6 +133,7 @@ describe("isNestedValueHidden", () => {
     expect(isHidden('{"note":"\\"age\\":1"}', "profile.age")).toBe(false);
     expect(isHidden('{"age":42}', "account.age")).toBe(false);
     expect(isHidden("age: 42", "profile.age")).toBe(false);
+    expect(isHidden('\n\t{"age":42}', "profile.age")).toBe(true);
   });
 
   it("follows a wildcard, and counts a key written with an escape as a match", () => {

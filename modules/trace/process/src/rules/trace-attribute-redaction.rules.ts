@@ -76,6 +76,37 @@ function redactMatched({
   );
 }
 
+/** Whether a pattern can match a key nested under `path`. */
+function reachesInside({ pattern, path }: { pattern: string; path: string }): boolean {
+  const [head = ""] = pattern.split("*");
+  const record = `${path}.`;
+  return head.startsWith(record) || (pattern.includes("*") && record.startsWith(head));
+}
+
+/** A JSON object held as text, without the keys a rule hides in it; any other value as it is. */
+function redactJsonText({
+  marker,
+  matchers,
+  value,
+  path,
+}: {
+  marker?: string;
+  matchers: readonly HiddenMatcher[];
+  value: unknown;
+  path: string;
+}): unknown {
+  if (typeof value !== "string" || !value.trimStart().startsWith("{")) return value;
+  if (!matchers.some(({ pattern }) => reachesInside({ pattern, path }))) return value;
+  try {
+    const node: unknown = JSON.parse(value);
+    if (!isPlainObject(node)) return value;
+    const inside = redactNode({ marker, matchers, node, prefix: path });
+    return inside.changed ? JSON.stringify(inside.value) : value;
+  } catch {
+    return value;
+  }
+}
+
 function redactNode({
   marker,
   matchers,
@@ -105,7 +136,8 @@ function redactNode({
       continue;
     }
 
-    next[key] = value;
+    next[key] = redactJsonText({ marker, matchers, value, path });
+    changed = changed || next[key] !== value;
   }
 
   return changed ? { value: next, changed } : { value: node, changed };

@@ -208,6 +208,24 @@ function translateAndChain({
   return others.reduce((acc, part) => `(${acc} ${op} ${part})`, first);
 }
 
+/** Whether a trace holds a value: `has:user`, `none:attribute.<k>`. */
+const EXISTENCE_FIELDS: ReadonlySet<string> = new Set(["has", "none"]);
+
+/** Whether an existence check asks about a field or a trace attribute hidden from the viewer. */
+function probesHidden({
+  tag,
+  isHiddenAttribute,
+  isHiddenField,
+}: {
+  tag: TagToken;
+  isHiddenAttribute: (key: string) => boolean;
+  isHiddenField: (field: string) => boolean;
+}): boolean {
+  const value = extractStringValue(tag);
+  const target = fieldTargetOf(value);
+  return target.kind === "attribute" ? isHiddenAttribute(target.key) : isHiddenField(value);
+}
+
 /** One tag of the `trace_summaries` dialect, its plain fields looked up in `fieldDefs`. */
 export function translateTraceTag({
   tag,
@@ -217,6 +235,7 @@ export function translateTraceTag({
   searchContent = true,
   isHiddenAttribute = () => false,
   isHiddenEventAttribute = isHiddenAttribute,
+  isHiddenField = () => false,
 }: {
   tag: TagToken;
   negated: boolean;
@@ -227,12 +246,19 @@ export function translateTraceTag({
   /** Attribute keys whose values the viewer may not read, on a trace or span and on an event. */
   isHiddenAttribute?: (key: string) => boolean;
   isHiddenEventAttribute?: (key: string) => boolean;
+  /** Named fields whose one attribute is restricted from the viewer. */
+  isHiddenField?: (field: string) => boolean;
 }): string {
   if (tag.field.type === "ImplicitField") {
     return translateFreeText({ tag, negated, ctx, searchContent });
   }
 
   const fieldName = tag.field.name;
+
+  const isHiddenByName = EXISTENCE_FIELDS.has(fieldName)
+    ? probesHidden({ tag, isHiddenAttribute, isHiddenField })
+    : isHiddenField(fieldName);
+  if (isHiddenByName) return negated ? "1 = 1" : "0 = 1";
 
   const attribute = fieldTargetOf(fieldName);
   if (attribute.kind === "attribute") {

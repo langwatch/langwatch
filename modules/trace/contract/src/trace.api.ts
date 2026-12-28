@@ -536,6 +536,8 @@ export interface TraceApi
     threadIds: string[];
     protections: unknown;
     withEditOverlay?: boolean;
+    /** A person asked by conversation: refused where a rule hides conversations from them. */
+    isViewerRead?: boolean;
     maxTraces?: number;
     maxBytesPerThread?: number;
   }): Promise<Trace[]>;
@@ -906,8 +908,11 @@ export interface TraceApi
           viewerUserId: string;
         },
   ): Promise<Record<string, unknown[]>>;
-  readTopicCounts(input: TraceLegacyListInput): Promise<unknown>;
-  readCustomersAndLabels(input: TraceLegacyListInput): Promise<unknown>;
+  /** Both refuse a filter on an attribute a rule hides from whoever holds the proof. */
+  readTopicCounts(input: TraceLegacyListInput & { authorization: Authorization }): Promise<unknown>;
+  readCustomersAndLabels(
+    input: TraceLegacyListInput & { authorization: Authorization },
+  ): Promise<unknown>;
   /**
    * The trace query language's free-text filter, compiled to a parameterized
    * ClickHouse WHERE fragment. Null for an empty query; throws `FilterParseError`
@@ -986,6 +991,7 @@ export interface TraceApi
     projectId: string;
     startDate: number;
     endDate: number;
+    authorization: Authorization;
   }): Promise<unknown>;
   findPromptStudioSpan(input: {
     projectId: string;

@@ -30,7 +30,11 @@ import {
   MonitorNotFoundError,
   type MonitorWithEvaluator,
 } from "@langwatch/monitor-contract";
-import { canReadEvaluationContent, type TraceApi } from "@langwatch/trace-contract";
+import {
+  canReadEvaluationContent,
+  canReadEvaluationInputs,
+  type TraceApi,
+} from "@langwatch/trace-contract";
 import type { UserApi } from "@langwatch/user-contract";
 
 import {
@@ -216,7 +220,7 @@ export class EvaluationCorrectionService {
       projectId,
       userId: by.id,
     });
-    const inputs = canReadEvaluationContent(protections)
+    const inputs = canReadEvaluationInputs(protections)
       ? await this.deps.runs.resolveRunInputs({ tenantId: projectId, evaluationId })
       : {};
     const variables = exampleVariablesOf(inputs);

@@ -81,7 +81,7 @@ trade is deliberate: the parser fails closed, so schema drift surfaces as a
 broken share page rather than an unreviewed disclosure, and the blast radius is
 the anonymous share surface only.
 
-Its **values** come from the share gates (`gateHeaderCost`, `gateTreeCost`,
+Its **values** come from the share gates (`gateHeaderCost`, `gateTreeNodes`,
 `gateResources`, `gateEvaluations`, `applyDerivedTraceEventProtections`), which
 redact per viewer. Both halves are unit-tested as a leak-prevention contract
 (`sharedTrace.shareSafe` for values, `sharedTrace.outputSchema` for shape), and

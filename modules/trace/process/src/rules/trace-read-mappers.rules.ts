@@ -72,6 +72,11 @@ import {
   isKnownSafeAttribute,
   redactedPlaceholder,
 } from "./trace-attribute-redaction.rules.ts";
+import {
+  CONVERSATION_ATTRIBUTE,
+  PROMPT_ATTRIBUTES,
+  restrictedAttributeMatcher,
+} from "./trace-field-attributes.rules.ts";
 
 // ---------------------------------------------------------------------------
 // Ports
@@ -742,35 +747,51 @@ function redactHiddenAttributes<T extends RedactableV2Dto>({
   );
 }
 
-/** The fields copied out of one attribute, and what each reads as when a rule hides it. */
-const COPIED_FIELDS = [
-  { field: "conversationId", attribute: "gen_ai.conversation.id", hidden: null },
-  { field: "userId", attribute: "langwatch.user_id", hidden: null },
-  { field: "serviceName", attribute: "service.name", hidden: "" },
-  { field: "models", attribute: "metadata.model", hidden: [] },
-  { field: "model", attribute: "metadata.model", hidden: null },
-] as const;
+/** The fields copied out of an attribute, and what each reads as when a rule hides it. */
+const COPIED_FIELDS: readonly { field: string; attributes: readonly string[]; hidden: unknown }[] =
+  [
+    { field: "conversationId", attributes: [CONVERSATION_ATTRIBUTE], hidden: null },
+    { field: "userId", attributes: ["langwatch.user_id"], hidden: null },
+    { field: "serviceName", attributes: ["service.name"], hidden: "" },
+    { field: "origin", attributes: ["langwatch.origin"], hidden: "application" },
+    { field: "scenarioRunId", attributes: ["scenario.run_id"], hidden: null },
+    { field: "models", attributes: ["metadata.model"], hidden: [] },
+    { field: "model", attributes: ["metadata.model"], hidden: null },
+    { field: "primaryModel", attributes: ["metadata.model"], hidden: "" },
+    { field: "type", attributes: ["langwatch.span.type"], hidden: "span" },
+    { field: "rootSpanType", attributes: ["langwatch.span.type"], hidden: null },
+    { field: "selectedPromptId", attributes: PROMPT_ATTRIBUTES, hidden: null },
+    { field: "lastUsedPromptId", attributes: PROMPT_ATTRIBUTES, hidden: null },
+    { field: "lastUsedPromptVersionId", attributes: PROMPT_ATTRIBUTES, hidden: null },
+    { field: "lastUsedPromptVersionNumber", attributes: PROMPT_ATTRIBUTES, hidden: null },
+  ];
 
-/**
- * A copied field is left out rather than replaced, as the app links by its value. A session row,
- * which has no trace id, keeps the conversation it is grouped by.
- */
+/** A copied field is left out rather than replaced, as the app links by its value. */
 function hideCopiedFields({
   redacted,
   protections,
 }: {
   redacted: Record<string, unknown>;
-  protections: V2Protections;
+  protections: Pick<V2Protections, "hiddenAttributes">;
 }): void {
-  const matchers = compileAttributePatterns(
-    (protections.hiddenAttributes ?? []).map((rule) => rule.pattern),
-  );
-  if (matchers.length === 0) return;
-  for (const { field, attribute, hidden } of COPIED_FIELDS) {
-    if (field === "conversationId" && redacted.traceId === undefined) continue;
-    const isHidden = matchesAnyAttributePattern(attribute, matchers);
-    if (isHidden && redacted[field] !== undefined) redacted[field] = hidden;
+  if (!protections.hiddenAttributes?.length) return;
+  const isRestricted = restrictedAttributeMatcher(protections);
+  for (const { field, attributes, hidden } of COPIED_FIELDS) {
+    if (redacted[field] !== undefined && attributes.some(isRestricted)) redacted[field] = hidden;
   }
+}
+
+/** A row that carries no captured text, without the fields copied from a restricted attribute. */
+export function withoutRestrictedCopies<T extends object>({
+  row,
+  protections,
+}: {
+  row: T;
+  protections: Pick<V2Protections, "hiddenAttributes">;
+}): T {
+  const shown = { ...row };
+  hideCopiedFields({ redacted: shown as Record<string, unknown>, protections });
+  return shown;
 }
 
 /**
@@ -1026,25 +1047,32 @@ export function toConversationContextTurn({
   totalTokens: number;
   totalCost: number | null;
 } {
-  const { input, output, inputRedacted, outputRedacted, inputVisibleTo, outputVisibleTo } =
-    redactV2Content(
-      {
-        traceId: t.traceId,
-        timestamp: t.timestamp,
-        name: t.traceName || t.name,
-        rootSpanType: t.rootSpanType ?? null,
-        status: t.status,
-        input: t.input ?? null,
-        output: t.output ?? null,
-      },
-      protections,
-      contentPrivacy,
-    );
+  const {
+    input,
+    output,
+    rootSpanType,
+    inputRedacted,
+    outputRedacted,
+    inputVisibleTo,
+    outputVisibleTo,
+  } = redactV2Content(
+    {
+      traceId: t.traceId,
+      timestamp: t.timestamp,
+      name: t.traceName || t.name,
+      rootSpanType: t.rootSpanType ?? null,
+      status: t.status,
+      input: t.input ?? null,
+      output: t.output ?? null,
+    },
+    protections,
+    contentPrivacy,
+  );
   return {
     traceId: t.traceId,
     timestamp: t.timestamp,
     name: t.traceName || t.name,
-    rootSpanType: t.rootSpanType ?? null,
+    rootSpanType,
     status: t.status,
     input,
     output,

@@ -1,0 +1,129 @@
+/**
+ * The searches, lists and filter values of the real `TraceModule`, read by a viewer some
+ * attributes are restricted from.
+ * @see modules/trace/specs/trace-viewer-protection.feature
+ */
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import type { Protections } from "@langwatch/trace-contract";
+import { describe, expect, it } from "vitest";
+
+import { ownProof } from "../../__tests__/support/authorization-proofs.fixture.ts";
+import type { TraceViewerProtectionService } from "../../services/trace-viewer-protection.service.ts";
+import type { TraceAppDependencies, TracesListReader } from "../trace.app.ts";
+import { createTraceAppHarness } from "./support/trace-app.harness.ts";
+
+const PROJECT_ID = "project-1";
+const authorization = ownProof({ projectId: PROJECT_ID });
+const WINDOW = { projectId: PROJECT_ID, startDate: 1_000, endDate: 2_000 };
+const WITHHELD = { code: "trace_attribute_values_withheld", httpStatus: 403 };
+
+const hiding = (...patterns: string[]): Protections => ({
+  canSeeCapturedInput: true,
+  canSeeCapturedOutput: true,
+  hiddenAttributes: patterns.map((pattern) => ({ pattern, visibleTo: "Admins" })),
+});
+
+/** A reader a refused call never reaches throws by name; these are the ones an answer needs. */
+function appFor(protections: Protections) {
+  return createTraceAppHarness({
+    protections: createApiFixture<TraceViewerProtectionService>({
+      resolve: async () => protections,
+    }),
+    traces: {
+      read: createApiFixture<TraceAppDependencies["traces"]["read"]>(
+        {
+          getTopicCounts: async () => ({ topicCounts: [], subtopicCounts: [] }),
+          getCustomersAndLabels: async () => ({ customers: ["acme"], labels: ["beta"] }),
+          getDistinctFieldNames: async () => ({
+            spanNames: [],
+            metadataKeys: [
+              { key: "acme.plan", label: "acme.plan" },
+              { key: "region", label: "region" },
+            ],
+            evaluationNames: [],
+          }),
+        },
+        "read",
+      ),
+      list: createApiFixture<TracesListReader>({ getSuggestions: async () => ["user-1"] }, "list"),
+    },
+  });
+}
+
+describe("given a rule on the user id", () => {
+  const protections = hiding("langwatch.user_id");
+  const filters = { "metadata.user_id": ["user-1"] };
+
+  /** @scenario "A search narrowed by a restricted attribute is refused" */
+  it("refuses a search, its topic counts and its customers when narrowed by the user", async () => {
+    const app = appFor(protections);
+    const query = { ...WINDOW, filters };
+
+    await expect(app.listTraces({ query, protections })).rejects.toMatchObject(WITHHELD);
+    await expect(app.readTopicCounts({ ...query, authorization })).rejects.toMatchObject(WITHHELD);
+    await expect(app.readCustomersAndLabels({ ...query, authorization })).rejects.toMatchObject(
+      WITHHELD,
+    );
+  });
+
+  /** @scenario "A search narrowed by a restricted attribute is refused" */
+  it("answers the counts of a search that does not name it", async () => {
+    await expect(
+      appFor(protections).readTopicCounts({ ...WINDOW, filters: {}, authorization }),
+    ).resolves.toEqual({ topicCounts: [], subtopicCounts: [] });
+  });
+
+  /** @scenario "The filters offer no value or name of a restricted attribute" */
+  it("suggests no user, and still suggests by another field", async () => {
+    const suggest = (field: string) =>
+      appFor(protections).readSuggestions({ authorization, protections, field, prefix: "u" });
+
+    await expect(suggest("user")).resolves.toEqual([]);
+    await expect(suggest("customer")).resolves.toEqual(["user-1"]);
+  });
+});
+
+describe("given a rule on the conversation id", () => {
+  const protections = hiding("gen_ai.conversation.id");
+
+  /** @scenario "Conversations are not listed when their id is restricted" */
+  it("refuses the list of conversations and the traces of one", async () => {
+    const app = appFor(protections);
+
+    await expect(
+      app.readThreadTraces({ projectId: PROJECT_ID, threadId: "thread-1", protections }),
+    ).rejects.toMatchObject(WITHHELD);
+    await expect(
+      app.readThreadsTraces({
+        projectId: PROJECT_ID,
+        threadIds: ["thread-1"],
+        protections,
+        isViewerRead: true,
+      }),
+    ).rejects.toMatchObject(WITHHELD);
+    await expect(
+      app.readSessionGroups({
+        projectId: PROJECT_ID,
+        timeRange: { from: 1_000, to: 2_000 },
+        sort: { columnId: "time", direction: "desc" },
+        pageSize: 10,
+        protections,
+        authorization,
+      }),
+    ).rejects.toMatchObject(WITHHELD);
+  });
+});
+
+describe("given a rule on the customer id and a metadata key", () => {
+  const app = appFor(hiding("langwatch.customer_id", "acme.*"));
+
+  /** @scenario "The filters offer no value or name of a restricted attribute" */
+  it("offers the labels and the other keys only", async () => {
+    await expect(
+      app.readCustomersAndLabels({ ...WINDOW, filters: {}, authorization }),
+    ).resolves.toEqual({ customers: [], labels: ["beta"] });
+    await expect(app.readFieldNames({ ...WINDOW, authorization })).resolves.toMatchObject({
+      metadataKeys: [{ key: "region", label: "region" }],
+    });
+  });
+});

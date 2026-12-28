@@ -10,7 +10,12 @@ import {
 } from "@langwatch/data-privacy-contract";
 import { describe, expect, it } from "vitest";
 
-import { redactV2Content, type TraceContentPrivacy } from "../trace-read-mappers.rules.ts";
+import {
+  redactV2Content,
+  type TraceContentPrivacy,
+  withoutRestrictedCopies,
+} from "../trace-read-mappers.rules.ts";
+import { gateTreeNodes } from "../trace-view-gates.rules.ts";
 
 const contentPrivacy: TraceContentPrivacy = {
   contentKeyCatalog: CONTENT_KEY_CATALOG,
@@ -61,5 +66,62 @@ describe("given a rule on the attribute a trace's own field is copied from", () 
   /** @scenario "A trace leaves out a field copied from a restricted attribute" */
   it("shows every field to a viewer with nothing hidden", () => {
     expect(readHiding()).toMatchObject(header);
+  });
+});
+
+describe("given a rule on the attribute a row, a step or a nested value is copied from", () => {
+  const hiding = (...patterns: string[]) => ({
+    canSeeCosts: true,
+    hiddenAttributes: patterns.map((pattern) => ({ pattern, visibleTo: "Admins" })),
+  });
+
+  /** @scenario "A trace leaves out a field copied from a restricted attribute" */
+  it("leaves out a row's origin, prompt and models", () => {
+    const row = {
+      origin: "simulation",
+      selectedPromptId: "prompt-1",
+      primaryModel: "model-1",
+      scenarioRunId: "run-1",
+    };
+
+    expect(
+      withoutRestrictedCopies({
+        row,
+        protections: hiding("langwatch.origin", "langwatch.prompt.*", "metadata.model"),
+      }),
+    ).toEqual({
+      origin: "application",
+      selectedPromptId: null,
+      primaryModel: "",
+      scenarioRunId: "run-1",
+    });
+  });
+
+  /** @scenario "A trace leaves out a field copied from a restricted attribute" */
+  it("leaves out the model and type of each step of the tree", () => {
+    const nodes = [{ spanId: "span-1", model: "model-1", type: "llm", cost: 1 }] as Parameters<
+      typeof gateTreeNodes
+    >[0]["nodes"];
+
+    expect(
+      gateTreeNodes({ nodes, protections: hiding("metadata.model", "langwatch.span.type") }),
+    ).toEqual([{ spanId: "span-1", model: null, type: "span", cost: 1 }]);
+    expect(gateTreeNodes({ nodes, protections: hiding() })).toEqual(nodes);
+  });
+
+  /** @scenario "A key inside a JSON attribute is hidden by a rule on that key" */
+  it("hides a key inside an attribute whose text is JSON", () => {
+    const text = '\n\t{"age":42,"city":"Utrecht"}';
+    const read = redactV2Content(
+      { attributes: { profile: text, note: "age 42" } },
+      { canSeeCapturedInput: true, canSeeCapturedOutput: true, ...hiding("profile.age") },
+      contentPrivacy,
+    );
+
+    expect(JSON.parse(String(read.attributes.profile))).toEqual({
+      age: "[REDACTED] (visible to Admins)",
+      city: "Utrecht",
+    });
+    expect(read.attributes.note).toBe("age 42");
   });
 });

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   compileAttributePattern,
   compileAttributePatterns,
+  createAttributeNameMatcher,
   matchesAnyAttributePattern,
 } from "../data-privacy.attribute-pattern.ts";
 
@@ -55,5 +56,18 @@ describe("matchesAnyAttributePattern", () => {
     expect(matchesAnyAttributePattern("a.b", matchers)).toBe(true);
     expect(matchesAnyAttributePattern("c.d.e", matchers)).toBe(true);
     expect(matchesAnyAttributePattern("z", matchers)).toBe(false);
+  });
+});
+
+describe("createAttributeNameMatcher", () => {
+  it("matches an attribute by its own name, a wildcard or the record it is nested in", () => {
+    const matches = createAttributeNameMatcher(["acme.plan", "profile.*"]);
+
+    expect(["acme.plan", "acme.plan.tier", "profile.age"].filter(matches)).toHaveLength(3);
+    expect(["acme", "acme.planned", "profile"].filter(matches)).toEqual([]);
+  });
+
+  it("matches nothing without patterns", () => {
+    expect(createAttributeNameMatcher([])("acme.plan")).toBe(false);
   });
 });

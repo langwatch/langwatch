@@ -30,8 +30,7 @@ import type {
   TopicWindowSignal,
 } from "@langwatch/topic-contract";
 import { TopicApi as TopicApiToken } from "@langwatch/topic-contract";
-import { TraceApi, type traceFilterInputSchema } from "@langwatch/trace-contract";
-import type { z } from "zod";
+import { TraceApi } from "@langwatch/trace-contract";
 
 import {
   createTopicClusteringProcessingPipeline,
@@ -55,7 +54,7 @@ import { OtelTopicClusteringMetricsService } from "../services/topic-clustering-
 import { ModelProviderTopicClusteringModelsService } from "../services/topic-clustering-models.service.ts";
 import { EventingTopicClusteringScheduleService } from "../services/topic-clustering-schedule.service.ts";
 import { TopicClusteringTriggerService } from "../services/topic-clustering-trigger.service.ts";
-import { TopicCountsService } from "../services/topic-counts.service.ts";
+import { type TopicCountsInput, TopicCountsService } from "../services/topic-counts.service.ts";
 import { TopicEvaluationAssignmentService } from "../services/topic-evaluation-assignment.service.ts";
 import { TopicHealthService } from "../services/topic-health.service.ts";
 import { TopicMoveBackfillService } from "../services/topic-move-backfill.service.ts";
@@ -271,7 +270,7 @@ export class TopicModule implements TopicApi, TopicBrowserApi {
     return this.#trigger.trigger(input);
   }
 
-  getTopicCounts(input: z.infer<typeof traceFilterInputSchema>): Promise<NamedTopicCounts> {
+  getTopicCounts(input: TopicCountsInput): Promise<NamedTopicCounts> {
     return this.#counts.getTopicCounts(input);
   }
 

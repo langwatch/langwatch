@@ -1119,3 +1119,57 @@ Scenario: A custom attribute restricted to a group is hidden from a member outsi
     And a text whose source its caller cannot name
     When that text is prepared for a message whose reader is unknown
     Then it reads as the caller's marker
+
+  @unit
+  Scenario: A search narrowed by a restricted attribute is refused
+    Given a rule restricts an attribute from the viewer
+    When the viewer filters or groups a search by a field read from that attribute
+    Then the search is refused as withheld attribute values
+    And a search that names no restricted attribute is answered
+
+  @unit
+  Scenario: Conversations are not listed when their id is restricted
+    Given a rule restricts the conversation id from the viewer
+    When the viewer lists conversations or opens the traces of one
+    Then the read is refused as withheld attribute values
+
+  @unit
+  Scenario: The filters offer no value or name of a restricted attribute
+    Given a rule restricts an attribute from the viewer
+    When the viewer reads the values, the names or the suggestions the filters offer
+    Then none of them comes from that attribute
+    And those of other attributes are offered
+
+  @unit
+  Scenario: A filter on a field read from a restricted attribute matches nothing
+    Given a rule restricts the user, the conversation or the model from the viewer
+    When the viewer searches by that field
+    Then the filter matches nothing
+    And a filter on another field still applies
+
+  @unit
+  Scenario: A trace's metadata hides a restricted attribute under its short name
+    Given a rule restricts an attribute that trace metadata holds under a short name
+    When the viewer reads the trace
+    Then that metadata field is redacted and the others are unchanged
+
+  @unit
+  Scenario: A span and an event leave out what is copied from a restricted attribute
+    Given a rule restricts the model, the span type or an event's detail or metric
+    When the viewer reads the trace's spans and events
+    Then the copies are left out or redacted and the other fields are unchanged
+
+  @unit
+  Scenario: A key inside a JSON attribute is hidden by a rule on that key
+    Given an attribute that holds JSON text, with or without white space before it
+    And a rule on one key inside it
+    When the viewer reads the attribute
+    Then that key is redacted and the others are unchanged
+
+  @unit
+  Scenario: An evaluation's inputs are withheld from a viewer an attribute is restricted from
+    Given an evaluation whose inputs may quote any attribute of the trace
+    And a rule restricts an attribute from the viewer
+    When the viewer reads the trace's evaluations
+    Then the inputs are left out
+    And the score, the verdict and the details are shown

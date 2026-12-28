@@ -5,7 +5,11 @@
  * is in flight, however full the store.
  * @see enterprise/modules/digest/specs/digest.feature
  */
-import type { AnalyticsApi } from "@langwatch/analytics-contract";
+import {
+  type AnalyticsApi,
+  AnalyticsRestrictedAttributeError,
+  buildSeriesName,
+} from "@langwatch/analytics-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -77,5 +81,37 @@ describe("the trace read's memory", () => {
     release();
     await Promise.all([first, second]);
     expect(reads.filter((id) => id === PENDING_PROJECT)).toHaveLength(1);
+  });
+});
+
+describe("the week's models", () => {
+  const TRACES = buildSeriesName({ metric: "metadata.trace_id", aggregation: "cardinality" }, 0);
+  const weekOver = (readModels: () => Answer) => {
+    const analytics = createApiFixture<Pick<AnalyticsApi, "getTimeseries">>({
+      getTimeseries: async ({ groupBy }, options) =>
+        groupBy && options?.isShownToPeople
+          ? readModels()
+          : { previousPeriod: [], currentPeriod: [{ date: "full", [TRACES]: 3 }] },
+    });
+    const service = DigestTraceReadService.create({ analytics, now: () => 0 });
+    return service.getProjectWeek({
+      organizationId: ORGANIZATION,
+      projectId: "p1",
+      isoWeek: ISO_WEEK,
+    });
+  };
+
+  /** @scenario "The traces email names no model the project restricts" */
+  it("are left out when the project restricts the model, and the counts stay", async () => {
+    const shown = await weekOver(() => ({
+      previousPeriod: [],
+      currentPeriod: [{ date: "full", "metadata.model": { "model-a": { [TRACES]: 3 } } }],
+    }));
+    const restricted = await weekOver(() => {
+      throw new AnalyticsRestrictedAttributeError({ fields: ["metadata.model"] });
+    });
+
+    expect(shown).toMatchObject({ traces: 3, models: { "model-a": 3 } });
+    expect(restricted).toMatchObject({ traces: 3, models: {} });
   });
 });

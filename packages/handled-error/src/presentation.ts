@@ -568,7 +568,7 @@ const presentations = {
   trace_attribute_values_withheld: {
     title: "Attribute values withheld",
     describe: () =>
-      "This project hides captured input or output from you, or an attribute policy restricts this key to an audience you are not in. Facet a named field instead, such as model, status or evaluator, or call the facets endpoint with no field to see what this project has.",
+      "This project hides captured input or output from you, or restricts this attribute to an audience you are not in. Search, filter or group by another field, or ask a project admin for access.",
   },
   trace_edit_hidden_value_unclear: {
     title: "Some values are hidden",
@@ -4543,6 +4543,11 @@ const presentations = {
     title: "Reports and alerts aren't available on a group project yet",
     describe: () =>
       "Open the chart on the group project to see it, or set the report or alert up on a member project.",
+  },
+  analytics_attribute_restricted: {
+    title: "This chart uses a restricted attribute",
+    describe: () =>
+      "A data privacy rule restricts an attribute this chart groups or filters by to people outside your groups. Choose another field, or ask an organization admin for access.",
   },
   analytics_filter_key_required: {
     title: "This filter needs a key",

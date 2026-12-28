@@ -183,3 +183,24 @@ describe("given a REST facet read that names one field", () => {
     });
   });
 });
+
+describe("given a REST facet read that names a field copied from an attribute", () => {
+  const readUnderRule = (field: string) =>
+    appFor({
+      ...protectionsFor(visible),
+      hiddenAttributes: [{ pattern: "langwatch.user_id", visibleTo: "Admins" }],
+    }).readTraceFacetsForApiKey({
+      projectId: PROJECT_ID,
+      authorization: PROOF,
+      principal: null,
+      query: traceFacetsQuerySchema.parse({ field }),
+    });
+
+  /** @scenario "The filters offer no value or name of a restricted attribute" */
+  it("refuses the field a rule hides and lists another", async () => {
+    await expect(readUnderRule("user")).rejects.toMatchObject({
+      code: "trace_attribute_values_withheld",
+    });
+    await expect(readUnderRule("customer")).resolves.toMatchObject({ total: 1 });
+  });
+});

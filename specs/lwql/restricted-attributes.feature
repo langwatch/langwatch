@@ -140,3 +140,38 @@ Feature: LangWatchQL reads a restricted custom attribute only for who may see it
       When a member outside the rule's audience opens the metadata key picker, or the values of a key that holds JSON
       Then the names of restricted keys are not offered
       And neither are the JSON values that hold a restricted key
+
+  Rule: A chart is not grouped, filtered or measured by a restricted attribute
+
+    @unit
+    Scenario: A chart grouped by a restricted attribute is refused
+      When a member outside the rule's audience opens a chart grouped by the user, thread, customer, label, model or span type the rule restricts
+      Then the chart is refused, saying it uses a restricted attribute
+      And a chart without that grouping is answered
+
+    @unit
+    Scenario: A chart filtered by a restricted attribute is refused
+      When a member outside the rule's audience opens a chart, a list of documents or feedback, or a filter picker narrowed by a restricted attribute
+      Then it is refused, saying it uses a restricted attribute
+
+    @unit
+    Scenario: A chart that names no value of a restricted attribute is answered
+      When a member outside the rule's audience counts the users, or leaves the filter on a restricted attribute empty
+      Then the chart is answered
+      And an average of a restricted event score is refused
+
+    @unit
+    Scenario: A chart read with an API key follows the rule's audience
+      When a chart is read with the API key the rule names, and with another
+      Then only the named key is answered
+
+    @unit
+    Scenario: A scheduled read is refused only when its groups are shown to people
+      When a report, a graph alert or a weekly email reads a chart for no one member
+      Then the weekly email leaves out the groups of a restricted attribute
+      And a report hides them where it is sent
+
+    @unit
+    Scenario: Feedback is listed without its restricted details
+      When a member outside the rule's audience lists the feedback left on messages
+      Then the restricted details and scores are left out

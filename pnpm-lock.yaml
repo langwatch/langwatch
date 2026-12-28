@@ -7563,6 +7563,9 @@ importers:
       '@langwatch/design-system':
         specifier: workspace:*
         version: link:../../../packages/design-system
+      '@langwatch/handled-error':
+        specifier: workspace:*
+        version: link:../../../packages/handled-error
       '@langwatch/time':
         specifier: workspace:*
         version: link:../../../packages/time
@@ -7698,6 +7701,9 @@ importers:
       '@langwatch/coding-agent-contract':
         specifier: workspace:*
         version: link:../contract
+      '@langwatch/data-privacy-contract':
+        specifier: workspace:*
+        version: link:../../data-privacy/contract
       '@langwatch/data-retention-contract':
         specifier: workspace:*
         version: link:../../data-retention/contract
@@ -7774,9 +7780,6 @@ importers:
       '@langwatch/clickhouse-migrations':
         specifier: workspace:*
         version: link:../../../packages/clickhouse-migrations
-      '@langwatch/data-privacy-contract':
-        specifier: workspace:*
-        version: link:../../data-privacy/contract
       '@langwatch/metric-process':
         specifier: workspace:*
         version: link:../../metric/process
