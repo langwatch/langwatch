@@ -30,34 +30,38 @@ describe("checkMarking", () => {
 });
 
 describe("isShortfallGone", () => {
-  const window = { fromOccurredAt: 1, toOccurredAt: 9, traceCount: 40 };
+  const window = { fromOccurredAt: 1, toOccurredAt: 9 };
+  const shortfall = { filed: 5, marked: 2, window, markedForPerson: 1 };
 
-  it("is gone when the window, less the traces this request marked, lost every filed trace", () => {
-    expect(
-      isShortfallGone({ shortfall: { filed: 5, marked: 2, window }, tracesInWindow: 35 }),
-    ).toBe(true);
+  it("is gone when no trace of anyone is left in the window, as retention leaves it", () => {
+    expect(isShortfallGone({ shortfall, tracesInWindow: 0, markedForPersonNow: 1 })).toBe(true);
   });
 
-  it("is not gone while the window still holds them, or when filing measured no window", () => {
+  it("is gone when requests for the same person marked the rest since filing", () => {
+    expect(isShortfallGone({ shortfall, tracesInWindow: 40, markedForPersonNow: 4 })).toBe(true);
+  });
+
+  it("is not gone while traces remain and the person's requests marked fewer, or without a window", () => {
+    expect(isShortfallGone({ shortfall, tracesInWindow: 40, markedForPersonNow: 3 })).toBe(false);
     expect(
-      isShortfallGone({ shortfall: { filed: 5, marked: 2, window }, tracesInWindow: 36 }),
+      isShortfallGone({
+        shortfall: { filed: 5, marked: 0 },
+        tracesInWindow: 0,
+        markedForPersonNow: 9,
+      }),
     ).toBe(false);
-    expect(isShortfallGone({ shortfall: { filed: 5, marked: 0 }, tracesInWindow: 0 })).toBe(false);
   });
 });
 
 describe("samePersonRequestIds", () => {
-  it("keeps the requests for this person's user ID, and this request", () => {
+  it("keeps the other requests for this person's user ID", () => {
     const requests = [
       { requestId: "r1", subjectKind: "user_id", subjectUserId: "ana" },
       { requestId: "r2", subjectKind: "user_id", subjectUserId: "ben" },
       { requestId: "r3", subjectKind: "traces", subjectUserId: null },
+      { requestId: "r4", subjectKind: "user_id", subjectUserId: "ana" },
     ];
-    expect(samePersonRequestIds({ requests, userId: "ana" })).toEqual(["r1"]);
-    expect(samePersonRequestIds({ requests, userId: "ana", requestId: "r9" })).toEqual([
-      "r1",
-      "r9",
-    ]);
-    expect(samePersonRequestIds({ requests, userId: "ana", requestId: "r1" })).toEqual(["r1"]);
+    expect(samePersonRequestIds({ requests, userId: "ana" })).toEqual(["r1", "r4"]);
+    expect(samePersonRequestIds({ requests, userId: "ana", requestId: "r4" })).toEqual(["r1"]);
   });
 });

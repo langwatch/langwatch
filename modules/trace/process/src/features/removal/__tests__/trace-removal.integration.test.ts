@@ -954,20 +954,12 @@ describe.skipIf(!DB_URL || !testClickHouseConfigured()).each(["postgres", "memor
         if (fromOccurredAt === null || toOccurredAt === null) {
           throw new Error("the seeded traces are not readable");
         }
-        const between = { fromOccurredAt, toOccurredAt };
-        const window = {
-          ...between,
-          traceCount: await removals.countTracesBetween({
-            tenantId: SUPPORT,
-            ...between,
-            skipMarkedBy: [],
-          }),
-        };
+        const window = { fromOccurredAt, toOccurredAt };
         const filing = {
           userId,
           projectIds: [SUPPORT],
           traceCount: 5,
-          filed: [{ projectId: SUPPORT, traceCount: 5, window }],
+          filed: [{ projectId: SUPPORT, traceCount: 5, window, markedForPerson: 0 }],
         };
         return { filing, traceIds };
       }
@@ -1106,13 +1098,11 @@ describe.skipIf(!DB_URL || !testClickHouseConfigured()).each(["postgres", "memor
           userId: otherUserId,
           occurredAt: project.window.fromOccurredAt,
         });
-        const window = { ...project.window, traceCount: project.window.traceCount + 5 };
-        const measured = { ...filing, filed: [{ ...project, window }] };
         await deletePerson({ userId: otherUserId, projectIds: [SUPPORT], traceCount: 5 });
         await settle();
         expect(await summariesLeft(others)).toBe(0);
 
-        const requestId = await deletePerson(measured);
+        const requestId = await deletePerson(filing);
         await setUserId({ traceIds, userId: "" });
         await settle();
 
@@ -1147,13 +1137,8 @@ describe.skipIf(!DB_URL || !testClickHouseConfigured()).each(["postgres", "memor
         if (!held || fromOccurredAt === null || toOccurredAt === null) {
           throw new Error(`the seeded traces in ${projectId} are not readable`);
         }
-        const between = { fromOccurredAt, toOccurredAt };
-        const traceCount = await removals.countTracesBetween({
-          tenantId: projectId,
-          ...between,
-          skipMarkedBy: [],
-        });
-        return { projectId, traceCount: held.count, window: { ...between, traceCount } };
+        const window = { fromOccurredAt, toOccurredAt };
+        return { projectId, traceCount: held.count, window, markedForPerson: 0 };
       }
       async function fileBoth({ inSupport, inTriage }: { inSupport: number; inTriage: number }) {
         const userId = `Cust_${nanoid(6)}`;

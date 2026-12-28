@@ -145,30 +145,29 @@ export class MemoryTraceRemovalRepository extends TraceRemovalRepository {
     tenantId,
     fromOccurredAt,
     toOccurredAt,
-    skipMarkedBy,
   }: {
     tenantId: string;
     fromOccurredAt: number;
     toOccurredAt: number;
-    skipMarkedBy: readonly string[];
   }): Promise<number> {
-    const skipped = new Set(
-      skipMarkedBy.flatMap((requestId) => [...this.markedBy({ tenantId, requestId })]),
+    const within = this.traces.filter(
+      (trace) =>
+        trace.tenantId === tenantId &&
+        trace.occurredAt >= fromOccurredAt &&
+        trace.occurredAt <= toOccurredAt,
     );
-    const inWindow = (entry: { tenantId: string; occurredAt: number }) =>
-      entry.tenantId === tenantId &&
-      entry.occurredAt >= fromOccurredAt &&
-      entry.occurredAt <= toOccurredAt;
-    const ids = [
-      ...this.traces.filter(inWindow).map((trace) => trace.traceId),
-      ...this.rows
-        .filter(
-          (row) =>
-            row.tenantId === tenantId && row.state === "deleted" && row.removedAt >= fromOccurredAt,
-        )
-        .map((row) => row.traceId),
-    ];
-    return new Set(ids.filter((traceId) => !skipped.has(traceId))).size;
+    return new Set(within.map((trace) => trace.traceId)).size;
+  }
+
+  async countMarkedBy({
+    tenantId,
+    requestIds,
+  }: {
+    tenantId: string;
+    requestIds: readonly string[];
+  }): Promise<number> {
+    const marked = requestIds.flatMap((requestId) => [...this.markedBy({ tenantId, requestId })]);
+    return new Set(marked).size;
   }
 
   async findTraceIdsByUserId({

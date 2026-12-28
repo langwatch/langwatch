@@ -50,12 +50,9 @@ const erasureProjectProgressSchema = z.object({
     .object({
       traceCount: z.number().int().nonnegative(),
       window: z
-        .object({
-          fromOccurredAt: z.number().int(),
-          toOccurredAt: z.number().int(),
-          traceCount: z.number().int().nonnegative(),
-        })
+        .object({ fromOccurredAt: z.number().int(), toOccurredAt: z.number().int() })
         .optional(),
+      markedForPerson: z.number().int().nonnegative().optional(),
     })
     .optional(),
   /** Where marking stopped after its retries, so a retry goes on from there. */
@@ -168,9 +165,12 @@ function withFiled({
   filed: readonly FiledProject[];
 }): ErasureProgress {
   return filed.reduce(
-    (next, { projectId, traceCount, window }) => ({
+    (next, { projectId, traceCount, window, markedForPerson }) => ({
       ...next,
-      [projectId]: { ...projectProgress(next, projectId), filed: { traceCount, window } },
+      [projectId]: {
+        ...projectProgress(next, projectId),
+        filed: { traceCount, window, markedForPerson },
+      },
     }),
     progress,
   );

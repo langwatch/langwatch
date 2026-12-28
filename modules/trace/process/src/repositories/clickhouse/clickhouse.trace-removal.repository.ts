@@ -268,41 +268,48 @@ export class ClickHouseTraceRemovalRepository extends TraceRemovalRepository {
     tenantId,
     fromOccurredAt,
     toOccurredAt,
-    skipMarkedBy,
   }: {
     tenantId: string;
     fromOccurredAt: number;
     toOccurredAt: number;
-    skipMarkedBy: readonly string[];
   }): Promise<number> {
     const result = await this.#clickhouse.query<{ total: string | number }>({
       tenantId,
       table: SUMMARIES,
       sql: `
         SELECT toString(uniqExact(TraceId)) AS total
-        FROM (
-          SELECT TraceId FROM ${SUMMARIES}
-          WHERE TenantId = {tenantId:String}
-            AND OccurredAt BETWEEN {fromOccurredAt:DateTime64(3)} AND {toOccurredAt:DateTime64(3)}
-          UNION ALL
-          SELECT TraceId FROM ${TABLE}
-          WHERE TenantId = {tenantId:String}
-            AND State = 'deleted'
-            AND RemovedAt >= {fromOccurredAt:DateTime64(3)}
-        )
-        WHERE TraceId NOT IN (
-          SELECT TraceId FROM ${TABLE}
-          WHERE TenantId = {tenantId:String}
-            AND State = 'deleted'
-            AND RequestId IN {skipMarkedBy:Array(String)}
-        )
+        FROM ${SUMMARIES}
+        WHERE TenantId = {tenantId:String}
+          AND OccurredAt BETWEEN {fromOccurredAt:DateTime64(3)} AND {toOccurredAt:DateTime64(3)}
       `,
       params: {
         tenantId,
         fromOccurredAt: chDateTime(fromOccurredAt),
         toOccurredAt: chDateTime(toOccurredAt),
-        skipMarkedBy: [...skipMarkedBy],
       },
+    });
+    return Number(result.rows[0]?.total ?? 0);
+  }
+
+  async countMarkedBy({
+    tenantId,
+    requestIds,
+  }: {
+    tenantId: string;
+    requestIds: readonly string[];
+  }): Promise<number> {
+    if (requestIds.length === 0) return 0;
+    const result = await this.#clickhouse.query<{ total: string | number }>({
+      tenantId,
+      table: TABLE,
+      sql: `
+        SELECT toString(uniqExact(TraceId)) AS total
+        FROM ${TABLE}
+        WHERE TenantId = {tenantId:String}
+          AND State = 'deleted'
+          AND RequestId IN {requestIds:Array(String)}
+      `,
+      params: { tenantId, requestIds: [...requestIds] },
     });
     return Number(result.rows[0]?.total ?? 0);
   }

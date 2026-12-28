@@ -179,9 +179,9 @@ export class TraceErasureService {
       organizationId,
       limit: SAME_PERSON_REQUEST_LIMIT,
     });
-    const skipMarkedBy = samePersonRequestIds({ requests: earlier, userId });
+    const samePerson = samePersonRequestIds({ requests: earlier, userId });
     const filed = await Promise.all(
-      held.map((entry) => this.filedProject({ held: entry, skipMarkedBy })),
+      held.map((entry) => this.filedProject({ held: entry, samePerson })),
     );
     return this.file({
       organizationId,
@@ -302,29 +302,22 @@ export class TraceErasureService {
   }
 
   /** One command, so the request and its selected traces' marks are recorded together. */
-  /** What filing counted in one project, and the window that tells later if traces left it. */
+  /** What filing counted in one project, and what tells later whether missing traces left. */
   private async filedProject({
     held,
-    skipMarkedBy,
+    samePerson,
   }: {
     held: TraceUserCount;
-    skipMarkedBy: readonly string[];
+    samePerson: readonly string[];
   }): Promise<FiledProject> {
+    const { tenantId: projectId, count: traceCount } = held;
     const { firstOccurredAt: fromOccurredAt, lastOccurredAt: toOccurredAt } = held;
-    if (fromOccurredAt === null || toOccurredAt === null) {
-      return { projectId: held.tenantId, traceCount: held.count };
-    }
-    const window = { fromOccurredAt, toOccurredAt };
-    const traceCount = await this.deps.removals.countTracesBetween({
-      tenantId: held.tenantId,
-      ...window,
-      skipMarkedBy,
+    if (fromOccurredAt === null || toOccurredAt === null) return { projectId, traceCount };
+    const markedForPerson = await this.deps.removals.countMarkedBy({
+      tenantId: projectId,
+      requestIds: samePerson,
     });
-    return {
-      projectId: held.tenantId,
-      traceCount: held.count,
-      window: { ...window, traceCount },
-    };
+    return { projectId, traceCount, window: { fromOccurredAt, toOccurredAt }, markedForPerson };
   }
 
   private async file(filing: ErasureFiling): Promise<TraceErasureFiled> {

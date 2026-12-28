@@ -61,15 +61,17 @@ export abstract class TraceRemovalRepository {
     userId: string;
   }): Promise<TraceUserCount[]>;
 
-  /**
-   * The project's traces, anyone's, stored and started between two times (epoch ms), with every
-   * trace marked for erasure since the first, less those any of `skipMarkedBy` marked.
-   */
+  /** The project's stored traces, anyone's, that started between two times (epoch ms). */
   abstract countTracesBetween(params: {
     tenantId: string;
     fromOccurredAt: number;
     toOccurredAt: number;
-    skipMarkedBy: readonly string[];
+  }): Promise<number>;
+
+  /** The project's traces any of these erasure requests marked. */
+  abstract countMarkedBy(params: {
+    tenantId: string;
+    requestIds: readonly string[];
   }): Promise<number>;
 
   /**

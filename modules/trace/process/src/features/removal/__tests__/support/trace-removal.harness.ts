@@ -128,6 +128,7 @@ export function traceRemovalHarness({ removals, requests, storage }: TraceRemova
         return page;
       },
       countTracesBetween: (query) => removals.countTracesBetween(query),
+      countMarkedBy: (query) => removals.countMarkedBy(query),
     },
     requests,
     commands,

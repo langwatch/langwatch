@@ -32,7 +32,7 @@ const logger = createLogger("langwatch:trace:erasure-marking");
 type TraceErasureMarkingServiceDeps = {
   removals: Pick<
     TraceRemovalRepository,
-    "findTraceIdsByUserId" | "findFirstSeen" | "countTracesBetween"
+    "findTraceIdsByUserId" | "findFirstSeen" | "countTracesBetween" | "countMarkedBy"
   >;
   requests: TraceErasureRequestReader;
   commands: TraceRemovalCommandsService;
@@ -210,15 +210,20 @@ export class TraceErasureMarkingService {
       const { shortfall } = check;
       const error = new Error(markingShortfallReason(shortfall));
       if (isErasureRetried({ error, ...delivery })) throw error;
-      const tracesInWindow = shortfall.window
-        ? await this.deps.removals.countTracesBetween({
-            tenantId: projectId,
-            fromOccurredAt: shortfall.window.fromOccurredAt,
-            toOccurredAt: shortfall.window.toOccurredAt,
-            skipMarkedBy: await this.samePersonRequests({ subject }),
+      const gone = shortfall.window
+        ? isShortfallGone({
+            shortfall,
+            tracesInWindow: await this.deps.removals.countTracesBetween({
+              tenantId: projectId,
+              ...shortfall.window,
+            }),
+            markedForPersonNow: await this.deps.removals.countMarkedBy({
+              tenantId: projectId,
+              requestIds: await this.samePersonRequests({ subject }),
+            }),
           })
-        : 0;
-      if (!isShortfallGone({ shortfall, tracesInWindow })) {
+        : false;
+      if (!gone) {
         await this.recordFailed({
           subject,
           cursor: { ...cursor, afterTraceId: "" },
