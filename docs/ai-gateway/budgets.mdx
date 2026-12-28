@@ -145,7 +145,9 @@ Two settings keep a client-metered session small: a short credential lifetime on
 
 ### The limit of unreported sessions
 
-When a client connects a voice session directly to the vendor, the budget sees only the usage the client [reports](/ai-gateway/api/realtime#reporting-openai-usage). A key with a blocking budget may have at most 25 sessions without a usage report in the budget's current period. Open and closed sessions both count. A budget with no rolling period, or one longer than 31 days, counts the last 31 days. A key without a blocking budget has no such limit. When the only blocking budget is per end user, the 25 are counted for each end user. If the budgets cannot be read when a session is created, it is created without the check.
+When a client connects a voice session directly to the vendor, the budget sees only the usage the client [reports](/ai-gateway/api/realtime#reporting-openai-usage). A key with a blocking budget may have at most 25 sessions without a usage report in the budget's current period. A key without a blocking budget has no such limit.
+
+Open and closed sessions both count. A budget with no rolling period, or one longer than 31 days, counts the last 31 days. When the only blocking budget is per end user, the 25 are counted for each end user. If the budgets cannot be read when a session is created, it is created without the check.
 
 From the 20th session on, the mint still succeeds and carries a warning:
 
