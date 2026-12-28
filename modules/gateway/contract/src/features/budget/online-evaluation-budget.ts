@@ -58,4 +58,9 @@ export type OnlineEvaluationBudgetStop = Readonly<{
 export type OnlineEvaluationBudgetCheck =
   | Readonly<{ decision: "allow" }>
   | Readonly<{ decision: "unreadable" }>
-  | Readonly<{ decision: "stop"; stop: OnlineEvaluationBudgetStop }>;
+  | Readonly<{
+      decision: "stop";
+      stop: OnlineEvaluationBudgetStop;
+      /** Set when a limit could not be read, which may stop the evaluation for longer. */
+      isPartial?: true;
+    }>;

@@ -26,7 +26,11 @@ import {
   isTopicClusteringEngine,
   TOPIC_MODEL_FEATURES,
 } from "../../../rules/evaluation-topic-clustering.rules.ts";
-import { checkCallsNoModel, judgeModelOf } from "../../../rules/online-evaluation-budget.rules.ts";
+import {
+  checkCallsNoModel,
+  judgeModelOf,
+  stopEndOf,
+} from "../../../rules/online-evaluation-budget.rules.ts";
 import type { EvaluationCostService } from "./evaluation-cost.service.ts";
 import type { EvaluationDraftExamplesService } from "./evaluation-draft-examples.service.ts";
 import { beforeDeadline } from "./evaluation-draft-test-deadline.service.ts";
@@ -132,7 +136,7 @@ export class EvaluationDraftTestService {
     }
   }
 
-  /** The first spent budget among those of the models an online run of the draft calls. */
+  /** Of the budgets an online run of the draft falls under, the spent one that lasts longest. */
   private async spentBudgetOf({ projectId, draft }: { projectId: string; draft: Draft }) {
     const checks = await Promise.all(
       (await this.modelsOf({ projectId, draft })).map((model) =>
@@ -144,10 +148,13 @@ export class EvaluationDraftTestService {
         }),
       ),
     );
-    return checks.flatMap((check) => {
-      if (check.decision !== "stop" || check.stop.budget.kind !== "budget") return [];
-      return [{ name: check.stop.budget.name, resumesAt: check.stop.resumesAt }];
-    })[0];
+    const [longest] = checks
+      .flatMap((check) => {
+        if (check.decision !== "stop" || check.stop.budget.kind !== "budget") return [];
+        return [{ name: check.stop.budget.name, resumesAt: check.stop.resumesAt }];
+      })
+      .toSorted((left, right) => stopEndOf(right) - stopEndOf(left));
+    return longest;
   }
 
   /** The draft's judge model, or both models of a grouping; undefined for one not known. */

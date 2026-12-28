@@ -256,6 +256,7 @@ Feature: Test an unsaved online evaluation on the project's own traces
     Then its traces are still judged
     And the answer names the budget and when it resets, or that it never does by itself
     And a topic clustering draft is checked with both models its grouping calls
+    And of two spent budgets it names the one that lasts longest
 
   @unit
   Scenario: A test answers without the budgets when they cannot be read or do not matter

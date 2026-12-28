@@ -94,7 +94,10 @@ export function useWidenedTest({
     listing,
     what,
     isListEmpty: listing.parses && !isSkipped && isEmpty,
-    canReadOlder: !isLongestRange(picks.range) && typeof preview?.cutToDays !== "number",
+    // A preset that was cut already reads all the project keeps; two picked dates may not.
+    canReadOlder:
+      picks.range.kind === "custom" ||
+      (!isLongestRange(picks.range) && typeof preview?.cutToDays !== "number"),
   });
   if (!widening) return undefined;
   return {

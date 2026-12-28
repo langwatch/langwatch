@@ -149,7 +149,12 @@ export class EvaluationExecutionOutcomeService {
     const asksNoBudget = !!data.backfill || !callsModel;
     const budget = asksNoBudget
       ? undefined
-      : await this.deps.budgets?.check({ data, monitor: prepared.monitor, ...judge });
+      : await this.deps.budgets?.check({
+          data,
+          monitor: prepared.monitor,
+          ...judge,
+          ...(prepared.isHistorical ? { isHistorical: true } : {}),
+        });
     if (budget?.kind === "stopped") {
       return this.reportStopped({ data, prepared, skip: budgetStopSkipOf(budget.stop) });
     }

@@ -45,3 +45,23 @@ it("drops an earlier answer's spent budget once a later one finds room", async (
   await act(() => result.current.startOne(input, { traceId: "trace-b" }));
   expect(result.current.budgetStopOf(input.draft)).toBeUndefined();
 });
+
+/** @scenario "Test it says when a spent budget skips the live runs" */
+it("keeps a later request's answer when an earlier one arrives after it", async () => {
+  const answer = { traces: [], hasMore: false, totalCostUsd: 0, hasLateCosts: false };
+  let answerFirst = (_result: unknown): void => {};
+  answers.mutateAsync
+    .mockReturnValueOnce(new Promise((resolve) => (answerFirst = resolve)))
+    .mockResolvedValueOnce({ ...answer, budgetStop: COMPANY_BUDGET });
+  const { result } = renderHook(() => useOnlineEvaluationTest({ projectId: "project_1" }));
+
+  let first = Promise.resolve();
+  act(() => void (first = result.current.startOne(input, { traceId: "trace-a" })));
+  await act(() => result.current.startOne(input, { traceId: "trace-b" }));
+  await act(async () => {
+    answerFirst(answer);
+    await first;
+  });
+
+  expect(result.current.budgetStopOf(input.draft)).toEqual(COMPANY_BUDGET);
+});

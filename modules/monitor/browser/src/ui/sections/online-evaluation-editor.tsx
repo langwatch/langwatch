@@ -81,7 +81,6 @@ import {
   versionBlockedReason,
 } from "../../model/online-evaluation-test-gate.ts";
 import {
-  LONGEST_WINDOW,
   testCheckedWordsOf,
   testCutNoteOf,
   type TestEstimate,
@@ -297,8 +296,7 @@ function useEditorTest({
   const preview = useOnlineEvaluationPreview(listing);
   const hasNoConversationIds = useMissingConversationIds({
     projectId,
-    // The longest range, as conversations older than the picked one are offered instead.
-    window: LONGEST_WINDOW,
+    picks,
     isListEmpty: level === "conversation" && preview.data?.traces.length === 0,
   });
   const noun = level === "conversation" ? "conversations" : "traces";

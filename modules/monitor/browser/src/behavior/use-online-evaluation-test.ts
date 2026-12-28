@@ -278,13 +278,23 @@ export function useOnlineEvaluationTest({ projectId }: { projectId: string }) {
   const [ranFor, setRanFor] = useState<string | undefined>(undefined);
   const latest = useRef(0);
   const test = monitorApi.evaluations.testOnlineEvaluation.useMutation();
-  // Where the budgets stood on each draft's latest answer, whichever rows it was for.
-  const [stops, setStops] = useState<Readonly<Record<string, BudgetStop>>>({});
+  const asked = useRef(0);
+  // Where the budgets stood on each draft's latest answered request, whichever rows it was for.
+  const [stops, setStops] = useState<
+    Readonly<Record<string, Readonly<{ request: number; stop: BudgetStop }>>>
+  >({});
   const call = async ({ draft, reads }: RunInput, selection?: TestSelection) => {
+    const request = ++asked.current;
     const result = await test.mutateAsync(
       testInputOf({ projectId, input: draft, reads, ...(selection ? { selection } : {}) }),
     );
-    setStops((current) => ({ ...current, [draftKeyOf(draft)]: result.budgetStop }));
+    const key = draftKeyOf(draft);
+    setStops((current) =>
+      // An answer that arrives after a later request's says where the budgets stood before it.
+      (current[key]?.request ?? 0) > request
+        ? current
+        : { ...current, [key]: { request, stop: result.budgetStop } },
+    );
     return result;
   };
   const rows = useRowRuns({ call });
@@ -315,7 +325,7 @@ export function useOnlineEvaluationTest({ projectId }: { projectId: string }) {
   };
 
   /** The spent budget the draft's latest answer named; none once an answer names none. */
-  const budgetStopOf = (draft: Draft): BudgetStop => stops[draftKeyOf(draft)];
+  const budgetStopOf = (draft: Draft): BudgetStop => stops[draftKeyOf(draft)]?.stop;
 
   return { runFor, rowsOf: rows.rowsOf, budgetStopOf, start, startOne: rows.startOne, startAll };
 }

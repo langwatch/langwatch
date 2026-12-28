@@ -155,10 +155,31 @@ Feature: Online evaluations spend within the gateway's budgets
     But when the reading taken now still names next month, neither is recorded
 
   @unit
+  Scenario: A stop whose end was not recorded is not replaced by a shorter one
+    Given an evaluation marked stopped until next month by a budget that was then raised
+    When its own daily cap stops a trace and the end of the longer stop fails to be recorded
+    Then no stop until 00:00 UTC is recorded, and the evaluation still reads as marked
+    But the next stopped trace records both
+
+  @unit
+  Scenario: A budget that could not be read ends no longer stop
+    Given an evaluation marked stopped until next month
+    When its daily cap is spent and another of its limits cannot be read
+    Then the trace is skipped
+    And neither a resume nor a stop until 00:00 UTC is recorded
+
+  @unit
+  Scenario: A run of an earlier version leaves the stop as it is
+    Given an evaluation whose daily cap is spent
+    When a run of an earlier version of its evaluator is asked for
+    Then the run is skipped
+    And no resume and no stop is recorded, as the current version may stand otherwise
+
+  @unit
   Scenario: Of two models' spent budgets the one that lasts longest is the stop
     Given an evaluation whose work calls two models, each with a spent budget
     When its budgets are asked
-    Then the stop is the one that resets last
+    Then the stop is the one that resets last, and one that never resets lasts longest
 
   @unit
   Scenario: An evaluation no limit can stop does not stay marked as stopped

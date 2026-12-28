@@ -75,6 +75,11 @@ export function judgeModelOf(settings: Record<string, unknown> | null | undefine
   return typeof model === "string" && model.includes("/") ? { model } : {};
 }
 
+/** When a stop ends by itself, for comparing stops: one that never does lasts longest. */
+export function stopEndOf({ resumesAt }: Pick<OnlineEvaluationBudgetStop, "resumesAt">): number {
+  return resumesAt ?? Number.MAX_SAFE_INTEGER;
+}
+
 /** Why a stopped run was not judged, as the skipped run records it. */
 export function budgetStopSkipOf(stop: OnlineEvaluationBudgetStop): {
   reason: string;

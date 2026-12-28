@@ -140,6 +140,7 @@ Feature: Online evaluation results in the list and the Results tab
       And its own daily cap is spent
       When the viewer opens the online evaluations list
       Then it reads as stopped until tomorrow
+      But it still reads as stopped until next month while that budget cannot be read
 
     @unit
     Scenario: A slow budget does not hold the list back

@@ -37,6 +37,8 @@ export const store = {
   listedFor: undefined as
     | ((input: Record<string, unknown>) => readonly Readonly<Record<string, unknown>>[])
     | undefined,
+  /** The days the project keeps, when a listing's range starts before them. */
+  cutToDays: undefined as number | undefined,
   /** What Edit with Langy answers, at once unless `held` is a list. */
   answer: undefined as unknown,
   held: undefined as (() => void)[] | undefined,
@@ -66,6 +68,7 @@ export function resetStore(): void {
   store.releaseWrites = () => {};
   store.listed = [LISTED];
   store.listedFor = undefined;
+  store.cutToDays = undefined;
   store.estimate = undefined;
   store.answer = undefined;
   store.held = undefined;
@@ -224,6 +227,7 @@ export function monitorApiModule() {
                         window: WINDOW,
                         traces: store.listedFor?.(input) ?? store.listed,
                         hasMore: false,
+                        cutToDays: store.cutToDays,
                       }
                     : undefined,
                 );

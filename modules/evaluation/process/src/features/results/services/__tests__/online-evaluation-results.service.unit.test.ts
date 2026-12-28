@@ -531,6 +531,31 @@ describe("OnlineEvaluationResultsService", () => {
       },
     );
 
+    /** @scenario "A stopped evaluation shows the date of the budget that stops it now" */
+    it("keeps the later date while the budget that set it cannot be read", async () => {
+      const cappedUntil = new Date("2027-01-01T00:00:00Z");
+      const { service } = await serviceOver({
+        monitors: [
+          monitor({ id: "judge", cappedUntil, parameters: { model: "openai/gpt-5-mini" } }),
+        ],
+        runs: [],
+        budget: {
+          decision: "stop",
+          isPartial: true,
+          stop: {
+            budget: { kind: "daily_cap" },
+            limitUsd: 1,
+            spentUsd: 1.1,
+            resumesAt: Date.parse("2026-12-14T00:00:00Z"),
+          },
+        },
+      });
+
+      const [summary] = (await service.listSummaries({ projectId: PROJECT })).evaluations;
+
+      expect(summary?.cappedUntil).toBe(cappedUntil.getTime());
+    });
+
     /** @scenario "A slow budget does not hold the list back" */
     it("keeps the mark of a budget that does not answer, and drops the other", async () => {
       const cappedUntil = new Date("2027-01-01T00:00:00Z");

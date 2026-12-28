@@ -182,6 +182,30 @@ describe("given a project whose budget is spent", () => {
     ]);
   });
 
+  /** @scenario "A test says which spent budget skips the online runs" */
+  it.each([
+    [Date.UTC(2026, 11, 14), Date.UTC(2027, 0, 1), "2027-01-01T00:00:00Z"],
+    [Date.UTC(2027, 0, 1), Date.UTC(2026, 11, 14), "2027-01-01T00:00:00Z"],
+    [Date.UTC(2027, 0, 1), null, null],
+    [null, Date.UTC(2027, 0, 1), null],
+  ])(
+    "given a grouping's budgets that reset at %s and %s, names %s",
+    async (embeddings, naming, answered) => {
+      const { service } = harness({
+        budgetCheck: ({ model }) => stopped(model === "openai/naming" ? naming : embeddings)(),
+        topicModels: {
+          "analytics.topic_clustering_embeddings": "openai/embeddings",
+          "analytics.topic_clustering_llm": "openai/naming",
+        },
+      });
+      const evaluatorType = "langwatch/topic_clustering";
+      const engine = { kind: "specialised" as const, evaluatorType };
+      const input = inputOf({ level: "batch", evaluatorType, settings: {}, engine });
+      const result = await service.test({ input, by: USER });
+      expect(result.budgetStop).toEqual({ name: "Company AI", resumesAt: answered });
+    },
+  );
+
   /** @scenario "A test answers without the budgets when they cannot be read or do not matter" */
   it.each([
     ["cannot be read", () => Promise.reject(new Error("the ledger is down"))],

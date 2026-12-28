@@ -8,7 +8,7 @@ import { createLogger, type Logger } from "@langwatch/observability";
 import { nowEpochMs } from "@langwatch/time";
 
 import type { EvaluationProviderSpend } from "../../../channels/evaluation.channels.ts";
-import { spendDayOf } from "../../../rules/online-evaluation-budget.rules.ts";
+import { spendDayOf, stopEndOf } from "../../../rules/online-evaluation-budget.rules.ts";
 import type { EvaluationLifecycleService } from "../../../services/evaluation-lifecycle.service.ts";
 import type { EvaluationEditorFlagService } from "./evaluation-editor-flag.service.ts";
 
@@ -64,6 +64,7 @@ export class OnlineEvaluationBudgetService {
     otherModels = [],
     asksEveryBudget = true,
     callsModel = true,
+    isHistorical = false,
   }: {
     data: Pick<ExecuteEvaluationCommandData, "tenantId" | "isGuardrail">;
     monitor: BudgetedMonitor;
@@ -75,26 +76,28 @@ export class OnlineEvaluationBudgetService {
     asksEveryBudget?: boolean;
     /** False for a check that costs nothing, which no limit stops. */
     callsModel?: boolean;
+    /** A run of an earlier evaluator version: it can be stopped, and leaves the mark as it is. */
+    isHistorical?: boolean;
   }): Promise<OnlineEvaluationBudgetAnswer> {
     const projectId = data.tenantId;
     // A guardrail call to an evaluation that also judges arriving traces says nothing of its stop.
     if (data.isGuardrail && monitor.executionMode !== "AS_GUARDRAIL") return MAY_RUN;
     if (data.isGuardrail || !callsModel || !(await this.deps.editorFlag.isOn(projectId))) {
-      if (isMarked(monitor)) await this.endStop({ projectId, monitor });
+      if (isMarked(monitor) && !isHistorical) await this.endStop({ projectId, monitor });
       return MAY_RUN;
     }
     const models = [...new Set([...otherModels, model])];
     let answer = await this.askForEach({ projectId, monitor, models });
-    if (asksEveryBudget && endsBeforeMark({ answer, monitor })) {
+    if (asksEveryBudget && !isHistorical && endsBeforeMark({ answer, monitor })) {
       // The reading may be older than the mark, so only one taken now ends or shortens it.
       answer = await this.askForEach({ projectId, monitor, models, isFresh: true });
-      if (endsBeforeMark({ answer, monitor })) {
-        await this.endStop({ projectId, monitor });
+      // A mark whose end was not recorded is still there, so a shorter stop waits for a later run.
+      if (endsBeforeMark({ answer, monitor }) && (await this.endStop({ projectId, monitor }))) {
         monitor = { ...monitor, cappedUntil: null };
       }
     }
     if (answer.decision !== "stop") return MAY_RUN;
-    await this.recordStop({ projectId, monitor, stop: answer.stop });
+    if (!isHistorical) await this.recordStop({ projectId, monitor, stop: answer.stop });
     return { kind: "stopped", stop: answer.stop };
   }
 
@@ -108,17 +111,17 @@ export class OnlineEvaluationBudgetService {
     models: readonly (string | undefined)[];
     isFresh?: boolean;
   }): Promise<OnlineEvaluationBudgetCheck> {
-    let answer: OnlineEvaluationBudgetCheck = { decision: "allow" };
+    let stop: OnlineEvaluationBudgetStop | undefined;
+    let isPartial = false;
     for (const model of models) {
       const next = await this.ask({ ...asked, model });
-      if (answer.decision === "stop") {
-        if (next.decision === "stop" && markEndOf(next.stop) > markEndOf(answer.stop))
-          answer = next;
-      } else if (next.decision !== "allow") {
-        answer = next;
-      }
+      if (next.decision === "unreadable") isPartial = true;
+      if (next.decision !== "stop") continue;
+      if (next.isPartial) isPartial = true;
+      if (!stop || stopEndOf(next.stop) > stopEndOf(stop)) stop = next.stop;
     }
-    return answer;
+    if (stop) return { decision: "stop", stop, ...(isPartial ? { isPartial: true } : {}) };
+    return { decision: isPartial ? "unreadable" : "allow" };
   }
 
   private async ask({
@@ -199,14 +202,14 @@ export class OnlineEvaluationBudgetService {
     }
   }
 
-  /** Raising a budget changes no monitor, so the mark it left is ended here. Never throws. */
+  /** Raising a budget changes no monitor, so its mark is ended here. False when not recorded. */
   private async endStop({
     projectId,
     monitor,
   }: {
     projectId: string;
     monitor: BudgetedMonitor;
-  }): Promise<void> {
+  }): Promise<boolean> {
     const cappedUntil = monitor.cappedUntil?.getTime() ?? 0;
     const monitorRevision = monitor.updatedAt.getTime();
     try {
@@ -217,11 +220,13 @@ export class OnlineEvaluationBudgetService {
         monitorRevision,
         cappedUntil,
       });
+      return true;
     } catch (error) {
       this.logger.warn(
         { projectId, monitorId: monitor.id, error },
         "The end of the online evaluation's stop was not recorded; a later run records it",
       );
+      return false;
     }
   }
 
@@ -253,5 +258,6 @@ function endsBeforeMark({
 }): boolean {
   if (!isMarked(monitor) || answer.decision === "unreadable") return false;
   if (answer.decision === "allow") return true;
+  if (answer.isPartial) return false;
   return markEndOf(answer.stop) < (monitor.cappedUntil?.getTime() ?? 0);
 }

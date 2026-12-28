@@ -174,7 +174,7 @@ export function useQueryRows({
   });
   const hasNoConversationIds = useMissingConversationIds({
     projectId,
-    window: picks.reads.window,
+    picks,
     isListEmpty: isShown && level === "conversation" && preview.data?.traces.length === 0,
   });
   const projectFields = useProjectFields({ projectId: isShown ? projectId : undefined });

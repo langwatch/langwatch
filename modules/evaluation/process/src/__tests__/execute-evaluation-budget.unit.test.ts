@@ -439,6 +439,48 @@ describe("an online evaluation under a blocking budget that is spent", () => {
       expect(run.stops).toEqual([]);
     });
 
+    /** @scenario "A stop whose end was not recorded is not replaced by a shorter one" */
+    it("records the shorter stop only once the end of the longer one is recorded", async () => {
+      const run = harness({ answer: dailyCapSpent(), failedResumes: 1 });
+      run.deps.monitors.getById.mockResolvedValue(marked());
+
+      const events = await run.evaluate();
+
+      expect(events).toEqual(skippedAs("daily_cap_reached", expect.any(String)));
+      expect(run.stops).toEqual([]);
+
+      await run.evaluate();
+
+      expect(run.resumed).toEqual(ended);
+      expect(run.stops).toEqual([expect.objectContaining({ resumesAt: today.endsAt })]);
+    });
+
+    /** @scenario "A budget that could not be read ends no longer stop" */
+    it.each([
+      ["one model's budgets", dailyCapSpent(), { decision: "unreadable" as const }],
+      ["a part of them", { ...dailyCapSpent(), isPartial: true as const }, dailyCapSpent()],
+    ])("keeps the date when %s cannot be read", async (_what, judge, other) => {
+      const kept = budgetHarness();
+      const budgets = OnlineEvaluationBudgetService.create({
+        ...kept.budgetDeps,
+        budgets: {
+          checkOnlineEvaluationBudget: async ({ model }) =>
+            model === "openai/judge" ? judge : other,
+        },
+      });
+
+      const answer = await budgets.check({
+        data: { tenantId: PROJECT },
+        monitor: marked(),
+        model: "openai/judge",
+        otherModels: ["openai/other"],
+      });
+
+      expect(answer).toMatchObject({ kind: "stopped", stop: { budget: { kind: "daily_cap" } } });
+      expect(kept.resumed).toEqual([]);
+      expect(kept.stops).toEqual([]);
+    });
+
     const queried = (evaluator: Parameters<typeof queryMonitor>[0]["evaluator"]) => ({
       ...queryMonitor({ plan: planOf([TEXT_SEARCH]), evaluator }),
       cappedUntil,
@@ -510,6 +552,31 @@ describe("an online evaluation under a blocking budget that is spent", () => {
       expect(resumed).toEqual([]);
     });
 
+    /** @scenario "A run of an earlier version leaves the stop as it is" */
+    it.each([
+      ["marked until next month", cappedUntil],
+      ["not marked", null],
+    ])("is stopped and records nothing for an evaluation %s", async (_words, mark) => {
+      const { budgets, resumed, stops } = budgetHarness({ answer: dailyCapSpent() });
+      const current = versionOf(2, "langevals/llm_boolean");
+
+      const { deps, events } = await prepare({
+        monitor: { ...queried(current), cappedUntil: mark },
+        harness: matchHarness({ withMicrobatch: true }),
+        attempt: 1,
+        overrides: {
+          microbatch: { variables: { input: "a" }, evaluator: { id: current.id, version: 1 } },
+        },
+        evaluatorVersions: [versionOf(1, "langevals/llm_boolean")],
+        budgets,
+      });
+
+      expect(events).toEqual(skippedAs("daily_cap_reached", expect.any(String)));
+      expect(deps.evaluations.executeForTrace).not.toHaveBeenCalled();
+      expect(resumed).toEqual([]);
+      expect(stops).toEqual([]);
+    });
+
     /** @scenario "An evaluation no limit can stop does not stay marked as stopped" */
     it("keeps the mark of an evaluation called as a guardrail that also judges traces", async () => {
       const run = harness({ answer: budgetSpent() });
@@ -543,6 +610,30 @@ describe("an online evaluation under a blocking budget that is spent", () => {
     });
 
     expect(answer).toMatchObject({ kind: "stopped", stop: { resumesAt: endsAt + 9 } });
+  });
+
+  /** @scenario "Of two models' spent budgets the one that lasts longest is the stop" */
+  it.each([
+    ["the judge's", "openai/embeds"],
+    ["the other", "anthropic/names"],
+  ])("is stopped by the budget of %s model when it never resets", async (_which, lasting) => {
+    const nextMonth = spendDayOf(nowEpochMs()).endsAt + 20 * 86_400_000;
+    const budgets = OnlineEvaluationBudgetService.create({
+      ...budgetHarness().budgetDeps,
+      budgets: {
+        checkOnlineEvaluationBudget: async ({ model }) =>
+          budgetSpent({ resumesAt: model === lasting ? null : nextMonth }),
+      },
+    });
+
+    const answer = await budgets.check({
+      data: { tenantId: PROJECT },
+      monitor: cappedMonitor(),
+      model: "openai/embeds",
+      otherModels: ["anthropic/names"],
+    });
+
+    expect(answer).toMatchObject({ kind: "stopped", stop: { resumesAt: null } });
   });
 
   /** @scenario "A check that calls no model is never stopped" */

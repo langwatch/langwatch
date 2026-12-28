@@ -1,36 +1,49 @@
 /**
- * Whether an empty conversation list is empty because no trace carries a conversation id: the
- * same range holds traces and not one conversation. Reads nothing until the list came back empty.
- * A preview refuses a statement with no variable, hence `id`.
+ * Whether an empty conversation list is empty because no trace carries a conversation id: the last
+ * 90 days hold traces, and neither they nor the range picked hold a conversation. Reads nothing
+ * until the list came back empty. A preview refuses a statement with no variable, hence `id`.
  */
-import type { OnlineEvaluationTestWindow } from "@langwatch/evaluation-contract";
-
+import { LONGEST_WINDOW } from "../model/online-evaluation-test-range.ts";
 import { useOnlineEvaluationPreview } from "./use-online-evaluation-preview.ts";
+import type { useTestReads } from "./use-test-reads.ts";
+
+const CONVERSATIONS = {
+  statement: "SELECT TraceId, ConversationId, TraceId AS id FROM conversations",
+  level: "conversation",
+  limit: 1,
+} as const;
 
 export function useMissingConversationIds({
   projectId,
-  window,
+  picks: { range, reads },
   isListEmpty,
 }: {
   projectId: string;
-  window?: OnlineEvaluationTestWindow | undefined;
+  picks: Pick<ReturnType<typeof useTestReads>, "range" | "reads">;
   /** Whether the evaluation reads conversations and its list came back with none. */
   isListEmpty: boolean;
 }): boolean {
-  const range = window ? { window } : {};
-  const conversations = useOnlineEvaluationPreview({
+  // Two picked dates may lie before the last 90 days, which every other range is within.
+  const pickedDates = range.kind === "custom" ? reads.window : undefined;
+  const recent = useOnlineEvaluationPreview({
+    ...CONVERSATIONS,
     projectId,
-    statement: "SELECT TraceId, ConversationId, TraceId AS id FROM conversations",
-    level: "conversation",
-    ...range,
-    limit: 1,
+    window: LONGEST_WINDOW,
     parses: isListEmpty,
   });
-  const hasNoConversation = isListEmpty && conversations.data?.traces.length === 0;
+  const hasNoRecent = isListEmpty && recent.data?.traces.length === 0;
+  const picked = useOnlineEvaluationPreview({
+    ...CONVERSATIONS,
+    projectId,
+    window: pickedDates,
+    parses: hasNoRecent && pickedDates !== undefined,
+  });
+  const hasNoConversation =
+    hasNoRecent && (pickedDates === undefined || picked.data?.traces.length === 0);
   const traces = useOnlineEvaluationPreview({
     projectId,
     statement: "SELECT TraceId, TraceId AS id FROM traces",
-    ...range,
+    window: LONGEST_WINDOW,
     limit: 1,
     parses: hasNoConversation,
   });

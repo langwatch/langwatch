@@ -12,7 +12,7 @@ import {
   batchCallsAModel,
   batchRunsTopicClustering,
 } from "../../../rules/evaluation-batch.rules.ts";
-import { judgeModelOf } from "../../../rules/online-evaluation-budget.rules.ts";
+import { judgeModelOf, stopEndOf } from "../../../rules/online-evaluation-budget.rules.ts";
 import type { EvaluationSettingsRecoverySwitchService } from "../../execution/services/evaluation-settings-recovery-switch.service.ts";
 
 /** A results page waits this long for the budgets, then leaves the marks as they are. */
@@ -100,6 +100,9 @@ export class OnlineEvaluationOpenStopsService {
       if (check.decision === "allow") return model === undefined ? undefined : { kind: "ended" };
       if (check.decision !== "stop") return undefined;
       const { resumesAt } = check.stop;
+      // The limit that could not be read may be the one that set the later mark.
+      const isSooner = stopEndOf(check.stop) < (monitor.cappedUntil?.getTime() ?? 0);
+      if (check.isPartial && isSooner) return undefined;
       return resumesAt === null
         ? { kind: "waits_for_raise" }
         : { kind: "waits_for_reset", resumesAt };
