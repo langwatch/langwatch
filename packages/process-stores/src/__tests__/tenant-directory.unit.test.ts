@@ -168,6 +168,23 @@ describe("the private tenant listing", () => {
     });
   });
 
+  describe("given a process that routes an organization and a placement", () => {
+    /** @scenario "A placement is not listed as a tenant to replay" */
+    it("lists the organization and its projects, and never the placement", async () => {
+      const { rows } = projectRowsOver({
+        "project-a": "org-private",
+        "project-b": "org-on-placement",
+      });
+      const listing = privateTenantListing({
+        prisma: rows,
+        canBePrivate: true,
+        organizationIds: () => ["org-private", "placement_free1"],
+      });
+
+      expect(await listed(listing)).toEqual(["org-private", "project-a"]);
+    });
+  });
+
   describe("given a process with no private route", () => {
     /** @scenario "A process with no private route lists only the shared log's tenants" */
     it("offers no listing and never asks Postgres", () => {
@@ -196,6 +213,29 @@ describe("given an organization created after the process looked it up", () => {
   });
 });
 
+describe("given an organization whose record was asked for before its row existed", () => {
+  /** @scenario "An organization looked up before its row exists is looked up again" */
+  it("finds the placement it was then created on", async () => {
+    const organizations: string[] = [];
+    const { directory } = directoryOver({
+      organizations,
+      recorded: { org_new: { clickhouse: "placement_free1" } },
+    });
+    const cached = cachedTenantDirectory(directory);
+
+    await expect(cached.recordedPrivateDataplaneOf?.("org_new")).resolves.toEqual({
+      clickhouseLabel: null,
+      s3Label: null,
+    });
+    organizations.push("org_new");
+
+    await expect(cached.recordedPrivateDataplaneOf?.("org_new")).resolves.toEqual({
+      clickhouseLabel: "placement_free1",
+      s3Label: null,
+    });
+  });
+});
+
 describe("given an organization the organization module recorded as private", () => {
   describe("when the stores ask for its record", () => {
     /** @scenario "A recorded private organization whose route is missing is refused, naming the variable" */
@@ -213,6 +253,72 @@ describe("given an organization the organization module recorded as private", ()
       await cached.recordedPrivateDataplaneOf?.("org_1");
 
       expect(asked).toEqual(["organization:org_1"]);
+    });
+  });
+
+  describe("when Postgres stops answering", () => {
+    const placed = { clickhouseLabel: "placement_free1", s3Label: null };
+
+    /** A process that knows both organizations, its clock, and whether Postgres answers. */
+    async function knownBefore() {
+      const postgres = { isUp: true, asked: 0 };
+      const clock = { now: 0 };
+      const { directory } = directoryOver({
+        organizations: ["org_shared", "org_placed", "org_new"],
+        recorded: { org_placed: { clickhouse: "placement_free1" } },
+      });
+      const cached = cachedTenantDirectory(
+        {
+          ...directory,
+          recordedPrivateDataplaneOf: async (organizationId) => {
+            postgres.asked += 1;
+            const answer = await directory.recordedPrivateDataplaneOf?.(organizationId);
+            if (!postgres.isUp || answer === undefined) throw new Error("Postgres is away");
+            return answer;
+          },
+        },
+        100,
+        { now: () => clock.now },
+      );
+      const recordOf = (organizationId: string) =>
+        cached.recordedPrivateDataplaneOf?.(organizationId);
+      await recordOf("org_shared");
+      await recordOf("org_placed");
+      postgres.isUp = false;
+      return { postgres, clock, recordOf };
+    }
+
+    /** @scenario "A short Postgres outage stops no organization a process knows" */
+    it("answers what it knew for 5 minutes, and one on the shared server for as long as it runs", async () => {
+      const { postgres, clock, recordOf } = await knownBefore();
+
+      clock.now = 299_000;
+      await expect(recordOf("org_placed")).resolves.toEqual(placed);
+      await expect(recordOf("org_placed")).resolves.toEqual(placed);
+      expect(postgres.asked, "one try, not one for each statement").toBe(3);
+
+      clock.now = 300_000;
+      await expect(recordOf("org_placed")).rejects.toThrow("Postgres is away");
+      clock.now = 86_400_000;
+      await expect(recordOf("org_shared")).resolves.toEqual({
+        clickhouseLabel: null,
+        s3Label: null,
+      });
+    });
+
+    /** @scenario "A short Postgres outage stops no organization a process knows" */
+    it("refuses an organization it never read, and reads each again once Postgres answers", async () => {
+      const { postgres, clock, recordOf } = await knownBefore();
+
+      await expect(recordOf("org_new")).rejects.toThrow("Postgres is away");
+      clock.now = 100_000;
+      await expect(recordOf("org_placed")).resolves.toEqual(placed);
+      postgres.isUp = true;
+      clock.now = 106_000;
+      await expect(recordOf("org_placed")).resolves.toEqual(placed);
+      await expect(recordOf("org_new")).resolves.toEqual({ clickhouseLabel: null, s3Label: null });
+
+      expect(postgres.asked).toBe(6);
     });
   });
 

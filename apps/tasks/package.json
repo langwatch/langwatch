@@ -33,6 +33,7 @@
     "@langwatch/authz-contract": "workspace:*",
     "@langwatch/authz-process": "workspace:*",
     "@langwatch/automation-process": "workspace:*",
+    "@langwatch/clickhouse-client": "workspace:*",
     "@langwatch/clickhouse-migrations": "workspace:*",
     "@langwatch/coding-agent-process": "workspace:*",
     "@langwatch/config": "workspace:*",

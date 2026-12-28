@@ -27,7 +27,7 @@ function countOver(rows: unknown[]) {
     },
   });
   const connection = createApiFixture<ClickHouseConnection<RoutableStatementClient>>({
-    resolveOrganization: (organizationId) => {
+    resolveNamedOrganization: async (organizationId) => {
       organizationsResolved.push(organizationId);
       return vendor;
     },

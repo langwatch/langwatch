@@ -1,7 +1,7 @@
 import type { SimulationRunState } from "../../eventing/simulation-run-state.projection.ts";
 import {
   StalledSimulationRunRepository,
-  type StalledHistoricalRun,
+  type StalledRunsFound,
 } from "../stalled-simulation-run.repository.ts";
 import type { MemorySimulationRunStateRepository } from "./memory.simulation-run-state.repository.ts";
 
@@ -36,7 +36,7 @@ export class MemoryStalledSimulationRunRepository extends StalledSimulationRunRe
   }: {
     now: number;
     thresholdMs: number;
-  }): Promise<StalledHistoricalRun[]> {
+  }): Promise<StalledRunsFound> {
     const staleBeforeMs = now - thresholdMs;
     const stalled = this.runs
       .findAll()
@@ -53,7 +53,7 @@ export class MemoryStalledSimulationRunRepository extends StalledSimulationRunRe
         `Stalled-run sweep hit the ${MAX_ROWS}-row sanity cap; refusing to mass-error what is probably a live population.`,
       );
     }
-    return stalled.map((projection) => ({
+    const runs = stalled.map((projection) => ({
       tenantId: String(projection.tenantId),
       scenarioRunId: projection.aggregateId || projection.data.ScenarioRunId,
       scenarioId: projection.data.ScenarioId,
@@ -61,5 +61,6 @@ export class MemoryStalledSimulationRunRepository extends StalledSimulationRunRe
       scenarioSetId: projection.data.ScenarioSetId,
       status: projection.data.Status,
     }));
+    return { runs, everyServerRead: true };
   }
 }

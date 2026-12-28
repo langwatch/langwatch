@@ -43,8 +43,7 @@ import { OrganizationMemberRoleService } from "./organization-member-role.servic
 import { OrganizationMemberSeatService } from "./organization-member-seat.service.ts";
 import {
   OrganizationProvisioningService,
-  type OrganizationCompanyNameCheck,
-  type OrganizationCreationNotice,
+  type OrganizationProvisioningDependencies,
 } from "./organization-provisioning.service.ts";
 import type {
   OrganizationSeatLicense,
@@ -61,9 +60,11 @@ export interface OrganizationTestArrivals {
   standingFor(args: { userId: string }): Promise<SsoTestArrivalStanding>;
 }
 
-type OrganizationMembershipDependencies = {
+type OrganizationMembershipDependencies = Pick<
+  OrganizationProvisioningDependencies,
+  "creations" | "companyNames" | "placement"
+> & {
   repository: OrganizationMembershipRepository;
-  creations: OrganizationCreationNotice;
   seats: OrganizationSeatLicense;
   seatNotices: OrganizationSeatRevocationNotice;
   grantCache: OrganizationGrantCache;
@@ -77,7 +78,6 @@ type OrganizationMembershipDependencies = {
   seatHolds: SeatHoldService;
   /** Seat requests, closed once the person holds a full seat or leaves (seat-requests.feature). */
   seatRequests: Pick<SeatRequestRepository, "findForUser" | "resolve" | "settleSeat">;
-  companyNames?: OrganizationCompanyNameCheck;
 };
 
 /** The membership, provisioning and audit operations, over one repository and four ports. */

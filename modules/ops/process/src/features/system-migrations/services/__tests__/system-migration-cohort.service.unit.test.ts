@@ -16,7 +16,7 @@ class FakeDataplane implements OrganizationDataplaneResolver {
   dataplaneFor(organizationId: string): OrganizationDataplane {
     this.asked.push(organizationId);
     const endpoint = this.endpoints[organizationId];
-    return endpoint === undefined ? { kind: "shared" } : { kind: "private", endpoint };
+    return endpoint === undefined ? { kind: "no-own-route" } : { kind: "private", endpoint };
   }
 }
 
@@ -66,13 +66,13 @@ describe("given a cloud installation computing an organization cohort", () => {
       expect(dataplane.asked).toEqual(["org_isolated_inc"]);
     });
 
-    it("admits an organization on the shared instance the same way", () => {
+    it("admits an organization without a route of its own, and never says it is on the shared server", () => {
       const admission = cohortOf({
         automatic: true,
         dataplane: new FakeDataplane({}),
       }).admits({ organizationId: "org_acme", migrationName: "identity-backfill" });
 
-      expect(admission).toEqual({ admitted: true, dataplane: { kind: "shared" } });
+      expect(admission).toEqual({ admitted: true, dataplane: { kind: "no-own-route" } });
     });
   });
 

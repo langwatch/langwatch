@@ -725,7 +725,10 @@ describe("MemoryStalledSimulationRunRepository", () => {
       runState({ ScenarioRunId: "gone", Status: "QUEUED", FinishedAt: null, ArchivedAt: 1 }),
     ]);
 
-    const stalled = await stalledRuns.findStalledRuns({ now: 10_000, thresholdMs: 1_000 });
+    const { runs: stalled } = await stalledRuns.findStalledRuns({
+      now: 10_000,
+      thresholdMs: 1_000,
+    });
 
     expect(stalled).toEqual([
       {

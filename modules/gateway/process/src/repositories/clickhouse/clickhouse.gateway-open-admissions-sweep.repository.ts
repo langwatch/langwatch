@@ -1,6 +1,9 @@
 import { createLogger } from "@langwatch/observability";
 
-import type { ServedOrganizations } from "../../rules/gateway-served-organizations.rules.ts";
+import {
+  servedAmong,
+  type ServedOrganizations,
+} from "../../rules/gateway-served-organizations.rules.ts";
 import { MAX_OPEN_ADMISSIONS_PER_SWEEP } from "../../rules/gateway-spend-settlement.rules.ts";
 import {
   GatewayOpenAdmissionsRepository,
@@ -15,8 +18,16 @@ const logger = createLogger("langwatch:gateway-spend:settlement");
 /** One entry per configured ClickHouse instance: the shared one and every private org. */
 export interface GatewayClickHouseInstance {
   target: string;
+  /** A private server's; the shared one has none. */
+  url?: string | undefined;
   client: GatewayClickHouseClient;
+  /** What the routes alone say of the organizations this server serves. */
   served: ServedOrganizations;
+  /**
+   * Which of these organizations another server serves. Present only where the process reaches a
+   * placement: the route of one names none of the organizations on it.
+   */
+  elsewhere?: ((organizationIds: readonly string[]) => Promise<readonly string[]>) | undefined;
 }
 
 export type GatewayClickHouseInstanceResolver = () => Promise<GatewayClickHouseInstance[]>;
@@ -40,9 +51,17 @@ export class ClickHouseGatewayOpenAdmissionsSweepRepository extends GatewayOpenA
   async findOpenAdmissions(params: OpenAdmissionQuery): Promise<OpenAdmission[]> {
     const instances = await this.resolveInstances();
     const results = await Promise.allSettled(
-      instances.map(({ client, served }) =>
-        ClickHouseGatewayOpenAdmissionsRepository.create(client, served).findOpenAdmissions(params),
-      ),
+      instances.map(async (instance) => {
+        const all = ClickHouseGatewayOpenAdmissionsRepository.create(instance.client);
+        const served = await servedAmong({
+          ...instance,
+          organizationIds: () => all.findAdmittingOrganizations(params),
+        });
+        return ClickHouseGatewayOpenAdmissionsRepository.create(
+          instance.client,
+          served,
+        ).findOpenAdmissions(params);
+      }),
     );
 
     const open: OpenAdmission[] = [];

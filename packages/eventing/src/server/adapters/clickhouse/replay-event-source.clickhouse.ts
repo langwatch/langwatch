@@ -10,8 +10,10 @@ import {
 } from "../../../replay/replayEventSource.ts";
 import { applyAggregatePages, isWithinCutoff } from "../../../replay/replayPages.ts";
 import { isAnyMemoryLimitExceeded } from "../../../services/errorHandling.ts";
+import { compareOrdinal } from "../../../utils/compareOrdinal.ts";
 import type { EventingClickHouseReplayClient } from "../../clickhouse-client-resolver.ts";
 import { type EventLogIdIndex, eventLogOccurredRange } from "../../tables/event-log-id-index.ts";
+import { rowsOfEveryServer } from "./every-server.clickhouse.ts";
 
 /** ClickHouse event_log row shape. */
 export interface ClickHouseEventRow {
@@ -72,7 +74,7 @@ export function rowToEvent(row: ClickHouseEventRow, lean: ReplayEventLean): Repl
 
 /**
  * Discover aggregates with events of the given types since a timestamp.
- * When tenantId is omitted, discovers across ALL tenants.
+ * When tenantId is omitted, discovers across ALL tenants, on every server that holds some.
  */
 export async function discoverAffectedAggregates({
   client,
@@ -92,7 +94,7 @@ export async function discoverAffectedAggregates({
   };
   if (tenantId) params.tenantId = tenantId;
 
-  const { rows } = await client.query<DiscoveredAggregateWithEventTypes>({
+  const request = {
     tenantId: tenantId ?? REPLAY_ALL_TENANTS,
     sql: `
       SELECT
@@ -114,15 +116,15 @@ export async function discoverAffectedAggregates({
     // The window is on EventTimestamp (recording time), which the EventOccurredAt partition key
     // does not carry: a late event can have occurred any number of weeks before it was recorded.
     SKIP_COLD_SCAN_CHECK: true,
-  });
-
-  return rows;
+  } as const;
+  if (tenantId) return (await client.query<DiscoveredAggregateWithEventTypes>(request)).rows;
+  const found = await rowsOfEveryServer<DiscoveredAggregateWithEventTypes>({ client, request });
+  return found.toSorted((a, b) => compareOrdinal(a.tenantId, b.tenantId));
 }
 
 /**
  * The tenants holding any of the event types since a timestamp, one row each, so a replay lists
- * them before it discovers any aggregate. Read on the shared server: a private dataplane's tenants
- * are not listed here (plan pr-7536 F-5, MIG-REPLAY-SCALE risk R1).
+ * them before it discovers any aggregate. Read on the shared server and on each private one.
  */
 export async function discoverTenants({
   client,
@@ -133,7 +135,7 @@ export async function discoverTenants({
   eventTypes: readonly string[];
   sinceMs: number;
 }): Promise<string[]> {
-  const { rows } = await client.query<{ tenantId: string }>({
+  const request = {
     tenantId: REPLAY_ALL_TENANTS,
     sql: `
       SELECT DISTINCT TenantId AS tenantId
@@ -149,12 +151,14 @@ export async function discoverTenants({
     // The window is on EventTimestamp (recording time), which the EventOccurredAt partition key
     // does not carry: a late event can have occurred any number of weeks before it was recorded.
     SKIP_COLD_SCAN_CHECK: true,
-  });
-  return rows.map((row) => row.tenantId);
+  } as const;
+  const found = await rowsOfEveryServer<{ tenantId: string }>({ client, request });
+  return [...new Set(found.map((row) => row.tenantId))].toSorted(compareOrdinal);
 }
 
 /**
- * Count total events for discovered aggregates (ALL history, not just since window).
+ * Count total events for discovered aggregates (ALL history, not just since window). Over every
+ * tenant, each one's events count on the server that serves it, which has its whole history.
  */
 export async function countEventsForAggregates({
   client,
@@ -173,10 +177,10 @@ export async function countEventsForAggregates({
   };
   if (tenantId) params.tenantId = tenantId;
 
-  const { rows } = await client.query<{ totalEvents: string }>({
+  const request = {
     tenantId: tenantId ?? REPLAY_ALL_TENANTS,
     sql: `
-      SELECT count() as totalEvents
+      SELECT count() as totalEvents, TenantId AS tenantId
       FROM event_log
       WHERE ${tenantId ? "TenantId = {tenantId:String} AND" : ""} EventType IN ({eventTypes:Array(String)})
         AND (AggregateType, AggregateId) IN (
@@ -185,6 +189,7 @@ export async function countEventsForAggregates({
           WHERE ${tenantId ? "TenantId = {tenantId:String} AND" : ""} EventType IN ({eventTypes:Array(String)})
             AND EventTimestamp >= {sinceMs:UInt64}
         )
+      GROUP BY TenantId
     `,
     params,
     // Replay discovery: a replay is asked for one tenant or for every tenant, and the tenant
@@ -192,9 +197,12 @@ export async function countEventsForAggregates({
     SKIP_TENANT_CHECK: true,
     // Counts every event of the discovered aggregates across all history, as replay applies them.
     SKIP_COLD_SCAN_CHECK: true,
-  });
-
-  return parseInt(rows[0]?.totalEvents ?? "0", 10);
+  } as const;
+  type TenantCount = { tenantId: string; totalEvents: string };
+  const counts = tenantId
+    ? (await client.query<TenantCount>(request)).rows
+    : await rowsOfEveryServer<TenantCount>({ client, request });
+  return counts.reduce((sum, { totalEvents }) => sum + parseInt(totalEvents, 10), 0);
 }
 
 /**

@@ -40,6 +40,8 @@ export interface CreateAndAssignInput {
   /** ADR-038 signup intent; undefined/null persists NULL (legacy default). */
   primaryIntent?: OrganizationIntent | null;
   pricingModel: PricingModel;
+  /** The placement it starts on, stored as its ClickHouse label; absent is the shared server. */
+  privateClickHouseLabel?: string;
 }
 
 /**

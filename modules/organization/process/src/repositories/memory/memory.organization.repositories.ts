@@ -18,6 +18,7 @@ import { MemoryOrganizationRepository } from "./memory.organization.repository.t
 import { MemoryOverseerAccessRequestRepository } from "./memory.overseer-access-request.repository.ts";
 import { MemoryPendingSeatRoleChangeRepository } from "./memory.pending-seat-role-change.repository.ts";
 import { MemoryPersonalTeamScopeRepository } from "./memory.personal-team-scope.repository.ts";
+import { MemoryPlacementRepository } from "./memory.placement.repository.ts";
 import { MemoryPlusAddressDecisionClaimRepository } from "./memory.plus-address-decision-claim.repository.ts";
 import { MemoryPlusAddressDomainRepository } from "./memory.plus-address-domain.repository.ts";
 import { MemoryScopeGraphRepository } from "./memory.scope-graph.repository.ts";
@@ -71,6 +72,7 @@ export function memoryOrganizationRepositories({
     userDirectory: MemoryOrganizationUserDirectoryRepository.create({ memory }),
     privateClickHouseRoutes: new MemoryPrivateClickHouseRoutesRepository(),
     privateS3Accounts: new MemoryPrivateS3AccountsRepository(),
+    placements: MemoryPlacementRepository.create(),
     seatHolds: MemorySeatHoldRepository.create({ memory }),
     seatRequests: MemorySeatRequestRepository.create(),
     overseerAccessRequests: MemoryOverseerAccessRequestRepository.create(),

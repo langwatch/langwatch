@@ -5,12 +5,10 @@ import type { RedisConnection } from "@langwatch/redis-client";
 
 import { GatewayBudgetClickHouseRepository } from "../clickhouse/clickhouse.gateway-budget.repository.ts";
 import { ClickHouseGatewayLangWatchModelsSpendRepository } from "../clickhouse/clickhouse.gateway-langwatch-models-spend.repository.ts";
-import {
-  ClickHouseGatewayOpenAdmissionsSweepRepository,
-  type GatewayClickHouseInstance,
-} from "../clickhouse/clickhouse.gateway-open-admissions-sweep.repository.ts";
+import { ClickHouseGatewayOpenAdmissionsSweepRepository } from "../clickhouse/clickhouse.gateway-open-admissions-sweep.repository.ts";
 import { ClickHouseGatewayPiiRedactionLedgerRepository } from "../clickhouse/clickhouse.gateway-pii-redaction-ledger.repository.ts";
 import { ClickHouseGatewayPrincipalSpendRepository } from "../clickhouse/clickhouse.gateway-principal-spend.repository.ts";
+import { ClickHouseGatewayServers } from "../clickhouse/clickhouse.gateway-servers.store.ts";
 import {
   ClickHouseGatewaySession,
   type GatewayClickHouseResolver,
@@ -23,39 +21,6 @@ import { RedisGatewayBudgetChangeDedupeRepository } from "../redis/redis.gateway
 import { RedisGatewayInternalNonceRepository } from "../redis/redis.gateway-internal-nonce.repository.ts";
 import { RedisGatewayModelsOrgLimitRepository } from "../redis/redis.gateway-models-org-limit.repository.ts";
 import { RedisGatewaySpendFoldCacheRepository } from "../redis/redis.gateway-spend-fold-cache.repository.ts";
-
-/**
- * The shared server, then one routed organization per distinct private server,
- * as main's `getAllClickHouseInstances` listed them: two organizations on one
- * private server are swept once. Read per sweep, never at boot.
- */
-function everyClickHouseServer(clickhouse: ClickHouseQueryClient): GatewayClickHouseInstance[] {
-  // Copied: the client changes its routes in place while an organization moves.
-  const routes = new Map(clickhouse.privateRoutes());
-  const organizationsByServer = new Map<string, [string, ...string[]]>();
-  for (const [organizationId, url] of routes) {
-    const known = organizationsByServer.get(url);
-    if (known) known.push(organizationId);
-    else organizationsByServer.set(url, [organizationId]);
-  }
-  return [
-    {
-      target: "shared",
-      client: ClickHouseGatewaySession.create({ clickhouse, tenantId: "" }),
-      served: { kind: "all_except" as const, organizationIds: [...routes.keys()] },
-    },
-    ...[...organizationsByServer].map(([serverUrl, organizationIds]) => ({
-      target: organizationIds[0],
-      client: ClickHouseGatewaySession.create({
-        clickhouse,
-        tenantId: "",
-        organizationId: organizationIds[0],
-        serverUrl,
-      }),
-      served: { kind: "only" as const, organizationIds },
-    })),
-  ];
-}
 
 /**
  * The gateway's live stores: rows in Postgres, spend in ClickHouse, warm state in Redis. The
@@ -89,6 +54,7 @@ export class LiveGatewayRepositories {
     // `Promise.resolve`: there is nothing to open, the routing client already exists.
     const resolveClickHouse: GatewayClickHouseResolver = (tenantId) =>
       Promise.resolve(ClickHouseGatewaySession.create({ clickhouse, tenantId }));
+    const servers = ClickHouseGatewayServers.create(clickhouse);
     const budgetSpend = GatewayBudgetClickHouseRepository.create(resolveClickHouse);
 
     return {
@@ -97,10 +63,11 @@ export class LiveGatewayRepositories {
       principalSpend: ClickHouseGatewayPrincipalSpendRepository.create(resolveClickHouse),
       spendEvents: ClickHouseGatewaySpendEventsRepository.create(resolveClickHouse, clickhouse),
       openAdmissions: ClickHouseGatewayOpenAdmissionsSweepRepository.create(() =>
-        Promise.resolve(everyClickHouseServer(clickhouse)),
+        Promise.resolve(servers.all()),
       ),
-      piiRedactionLedger: ClickHouseGatewayPiiRedactionLedgerRepository.create(() =>
-        Promise.resolve(everyClickHouseServer(clickhouse)),
+      piiRedactionLedger: ClickHouseGatewayPiiRedactionLedgerRepository.create(
+        () => Promise.resolve(servers.all()),
+        (organizationIds) => servers.servingServersOf(organizationIds),
       ),
       langwatchModelsSpend:
         ClickHouseGatewayLangWatchModelsSpendRepository.create(resolveClickHouse),
