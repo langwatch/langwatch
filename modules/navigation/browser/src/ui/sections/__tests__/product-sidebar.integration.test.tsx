@@ -306,7 +306,7 @@ describe("the product sidebar", () => {
       const hrefs = screen
         .getAllByRole("link")
         .map((link) => link.getAttribute("href"))
-        .filter((href) => href !== null && /models|api-keys|docs\.langwatch/.test(href));
+        .filter((href) => href !== null && /models|api-keys|langwatch\.ai\/docs/.test(href));
       expect(hrefs).toEqual([
         "/gateway/models",
         "/gateway/models/playground",
@@ -324,7 +324,7 @@ describe("the product sidebar", () => {
       const hrefs = screen
         .getAllByRole("link")
         .map((link) => link.getAttribute("href"))
-        .filter((href) => href !== null && /models|api-keys|docs\.langwatch/.test(href));
+        .filter((href) => href !== null && /models|api-keys|langwatch\.ai\/docs/.test(href));
       expect(hrefs).toEqual([
         "/gateway/models",
         "https://langwatch.ai/docs/ai-gateway/api/decisions",
