@@ -4,150 +4,22 @@
  * LangWatch Cloud a new rule needs the accepted price.
  * Spec: modules/data-privacy/specs/pii-names-need-price.feature
  */
-import type { AuthzApi } from "@langwatch/authz-contract";
-import {
-  type DataPrivacyConfig,
-  type DataPrivacyScope,
-  PRIVACY_PII_INCOMPLETE_MARKER_ATTR,
-} from "@langwatch/data-privacy-contract";
-import {
-  type BillingApi,
-  type CreditPayer,
-  STRICT_CREDITS_FLAG,
-} from "@langwatch/enterprise-billing-contract";
-import type { EntitlementApi } from "@langwatch/entitlement-contract";
-import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
-import type { OrganizationApi } from "@langwatch/organization-contract";
-import type { OtlpSpan } from "@langwatch/otlp/trace-request";
-import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import type { DataPrivacyConfig } from "@langwatch/data-privacy-contract";
 import { describe, expect, it } from "vitest";
 
 import { dataPrivacyOverMemory } from "../../__tests__/testing.ts";
-import { MemoryDataPrivacyDirectoryRepository } from "../../repositories/memory/memory.data-privacy-directory.repository.ts";
 import {
-  PII_REDACTION_MODEL_FLAG,
-  PII_REDACTION_MODEL_FREE_FLAG,
-} from "../../rules/pii-redaction-model.rules.ts";
+  projectId,
+  ORGANIZATION,
+  PROJECT,
+  STRICT,
+  ESSENTIAL,
+  REFUSED,
+  TEXT,
+  custom,
+  organization,
+} from "./data-privacy-pii-names-price.fixture.ts";
 import { createDataPrivacyTestApp, dataPrivacyTestGraph } from "./data-privacy.fixture.ts";
-
-const { organizationId, projectId } = dataPrivacyTestGraph;
-const ORGANIZATION: DataPrivacyScope = { scopeType: "ORGANIZATION", scopeId: organizationId };
-const PROJECT: DataPrivacyScope = { scopeType: "PROJECT", scopeId: projectId };
-const STRICT: DataPrivacyConfig = { pii: { level: "strict" } };
-const ESSENTIAL: DataPrivacyConfig = { pii: { level: "essential" } };
-const REFUSED = { code: "pii_names_price_not_accepted", httpStatus: 409 };
-const UNPAID = { code: "pii_names_payment_required", httpStatus: 409 };
-const TEXT = "My name is Julia Brandt from Berlin, passport number X1234567, julia@example.com";
-
-const custom = (...entities: string[]): DataPrivacyConfig => ({
-  pii: { level: "custom", entities },
-});
-
-/** An organization on Cloud; `before` holds the rules it had before any price existed. */
-async function organization({
-  accepted = false,
-  modelOffered = true,
-  keptFree = false,
-  selfHosted = false,
-  payer,
-  plan = "unread",
-  before = [],
-}: {
-  accepted?: boolean;
-  modelOffered?: boolean;
-  keptFree?: boolean;
-  selfHosted?: boolean;
-  /** Who billing says pays; named, prepaid credits are released. */
-  payer?: CreditPayer;
-  plan?: "free" | "paid" | "unread";
-  before?: { scope: DataPrivacyScope; config: DataPrivacyConfig }[];
-} = {}) {
-  const app = await createDataPrivacyTestApp({
-    directory: MemoryDataPrivacyDirectoryRepository.create({ scopeOrganizationId: organizationId }),
-    dependencies: {
-      permissions: createApiFixture<AuthzApi>({
-        checkScopeLineage: async () => ({ kind: "consistent" }),
-        hasPermission: async ({ permission }) => permission !== "organization:manage",
-      }),
-      featureFlags: createApiFixture<FeatureFlagApi>({
-        isEnabled: async (key) =>
-          (modelOffered && key === PII_REDACTION_MODEL_FLAG) ||
-          (payer !== undefined && key === STRICT_CREDITS_FLAG) ||
-          (keptFree && key === PII_REDACTION_MODEL_FREE_FLAG),
-      }),
-      billing: createApiFixture<BillingApi>(
-        payer ? { getCreditPayer: async () => ({ payer, balanceNanoUsd: null }) } : {},
-      ),
-      entitlements: createApiFixture<EntitlementApi>(
-        plan === "unread"
-          ? {}
-          : { getActivePlan: async () => ({ free: plan === "free" }) as never },
-      ),
-      organizations: createApiFixture<OrganizationApi>({
-        isPiiRedactionModelAccepted: async () => accepted,
-        getPiiPriceAcceptances: async () => ({
-          organizationAcceptedAt: accepted ? 1_000 : null,
-          checksAcceptedAt: null,
-          checksSetByStaff: false,
-        }),
-      }),
-    },
-    settings: { isSaas: !selfHosted },
-  });
-  if (keptFree) await app.setPiiModelKeptFree({ organizationId, keptFree: true });
-  for (const { scope, config } of before) {
-    await app.setForScope({ organizationId, scope, personalOnly: false, config });
-  }
-  return {
-    app,
-    save: ({
-      config,
-      scope = PROJECT,
-      userId = "user-member",
-    }: {
-      config: DataPrivacyConfig;
-      scope?: DataPrivacyScope;
-      /** Null for an organization key. */
-      userId?: string | null;
-    }) =>
-      app.setOrganizationScopeRule({ organizationId, scope, personalOnly: false, config, userId }),
-    storedPii: async (scope: DataPrivacyScope = PROJECT) =>
-      (await app.listOrganizationRules({ organizationId })).find(
-        (rule) => rule.scopeId === scope.scopeId,
-      )?.config.pii,
-    storeSpan: async (text: string) => {
-      const span = spanWith(text);
-      await app.redactSpan({
-        span,
-        resource: null,
-        piiRedactionLevel: "ESSENTIAL",
-        tenantId: projectId,
-      });
-      return {
-        text: span.attributes[0]?.value.stringValue,
-        isMarked: span.attributes.some(({ key }) => key === PRIVACY_PII_INCOMPLETE_MARKER_ATTR),
-      };
-    },
-  };
-}
-
-function spanWith(value: string): OtlpSpan {
-  return {
-    traceId: "trace-1",
-    spanId: "span-1",
-    name: "llm",
-    kind: 1,
-    startTimeUnixNano: "1",
-    endTimeUnixNano: "2",
-    attributes: [{ key: "langwatch.input", value: { stringValue: value } }],
-    events: [],
-    links: [],
-    status: {},
-    droppedAttributesCount: 0,
-    droppedEventsCount: 0,
-    droppedLinksCount: 0,
-  };
-}
 
 describe("given an organization on Essential", () => {
   describe.each([
@@ -321,97 +193,6 @@ describe("given no price could be accepted", () => {
     { who: "an organization staff keep free", setup: { keptFree: true } },
   ] as const)("stores a new Strict rule of $who", async ({ setup }) => {
     const { save, storedPii } = await organization(setup);
-
-    await save({ config: STRICT });
-
-    await expect(storedPii()).resolves.toEqual(STRICT.pii);
-  });
-});
-
-describe("given prepaid credits are released to an organization", () => {
-  describe("when its admin accepted the price and it cannot pay", () => {
-    /** @scenario "The accepted price is not enough without credits or a monthly bill" */
-    it.each([STRICT, custom("PERSON")])(
-      "refuses a new rule that hides names: %j",
-      async (config) => {
-        const { save, storedPii } = await organization({ accepted: true, payer: "none" });
-
-        await expect(save({ config })).rejects.toMatchObject({
-          ...UNPAID,
-          meta: { reason: "no_credits" },
-        });
-
-        await expect(storedPii()).resolves.toBeUndefined();
-      },
-    );
-
-    /** @scenario "A rule that already hides names keeps saving and working without a way to pay" */
-    it("stores a change to its Strict rule and hides names in the next trace", async () => {
-      const { save, storedPii, storeSpan } = await organization({
-        payer: "none",
-        before: [{ scope: PROJECT, config: STRICT }],
-      });
-      const exceptions: DataPrivacyConfig = {
-        pii: { level: "strict", exceptPatterns: ["ORDER-\\d+"] },
-      };
-
-      await save({ config: exceptions });
-
-      await expect(storedPii()).resolves.toEqual(exceptions.pii);
-      expect((await storeSpan(TEXT)).text).not.toMatch(/Julia|Berlin|X1234567/);
-    });
-  });
-
-  describe("when it can pay", () => {
-    /** @scenario "Credits or a monthly bill let the accepted price hide names" */
-    it.each(["credits", "monthly_bill"] as const)(
-      "stores a new Strict rule on %s",
-      async (payer) => {
-        const { save, storedPii } = await organization({ accepted: true, payer });
-
-        await save({ config: STRICT });
-
-        await expect(storedPii()).resolves.toEqual(STRICT.pii);
-      },
-    );
-
-    /** @scenario "A way to pay does not replace the accepted price" */
-    it("still asks for the accepted price", async () => {
-      const { save } = await organization({ payer: "credits" });
-
-      await expect(save({ config: STRICT })).rejects.toMatchObject(REFUSED);
-    });
-  });
-
-  describe("when billing cannot say who pays", () => {
-    /** @scenario "A balance that cannot be read asks for another try" */
-    it("refuses as temporarily unavailable and stores nothing", async () => {
-      const { save, storedPii } = await organization({ accepted: true, payer: "unknown" });
-
-      await expect(save({ config: STRICT })).rejects.toMatchObject({
-        code: "hosted_service_unavailable",
-        httpStatus: 503,
-      });
-
-      await expect(storedPii()).resolves.toBeUndefined();
-    });
-  });
-});
-
-describe("given an organization the model is not offered to", () => {
-  /** @scenario "A free organization the model is not offered to cannot start hiding names" */
-  it("refuses a new Strict rule on a free plan", async () => {
-    const { save } = await organization({ modelOffered: false, plan: "free" });
-
-    await expect(save({ config: STRICT })).rejects.toMatchObject({
-      ...UNPAID,
-      meta: { reason: "free_plan" },
-    });
-  });
-
-  /** @scenario "A free organization the model is not offered to cannot start hiding names" */
-  it.each(["paid", "unread"] as const)("stores it on a plan that is %s", async (plan) => {
-    const { save, storedPii } = await organization({ modelOffered: false, plan });
 
     await save({ config: STRICT });
 

@@ -13,7 +13,7 @@ import type { PiiClearing } from "../../rules/pii-analysis.rules.ts";
 import type { DataPrivacyResolutionService } from "../data-privacy-resolution.service.ts";
 import { OtlpSpanPiiRedactionService } from "../otlp-span-pii-redaction.service.ts";
 import { type PiiAnalysisService, PresidioNotUsedError } from "../pii-analysis.service.ts";
-import { PiiLocalCheckService } from "../pii-local-check.service.ts";
+import type { PiiLocalCheckService } from "../pii-local-check.service.ts";
 
 /**
  * Spec: modules/data-privacy/specs/span-pii-redaction.feature
@@ -121,6 +121,7 @@ function serviceWith(options: {
   nativePolicyEnforced?: boolean;
   maxAttributeLength?: number;
   isSwitchedOff?: boolean;
+  localCheck?: Pick<PiiLocalCheckService, "clear">;
 }): OtlpSpanPiiRedactionService {
   return OtlpSpanPiiRedactionService.create({
     transport: options.transport,
@@ -129,6 +130,7 @@ function serviceWith(options: {
     piiRedactionMaxAttributeLength: options.maxAttributeLength ?? 250_000,
     dataPrivacy: dataPrivacyReturning(options.policy ?? resolvedPolicy()),
     featureFlags: flagsSaying(options.isSwitchedOff ?? false),
+    ...(options.localCheck && { localCheck: options.localCheck }),
   });
 }
 
@@ -438,7 +440,11 @@ describe("given the strict analysis service cannot run", () => {
 
   /** @scenario "Production refuses a span it could not fully scrub" */
   it("re-throws in production when the check in the process fails", async () => {
-    vi.spyOn(PiiLocalCheckService.prototype, "clear").mockRejectedValue(new Error("check failed"));
+    const localCheck = {
+      clear: async () => {
+        throw new Error("check failed");
+      },
+    };
     const span = spanWith([{ key: "langwatch.input", value: { stringValue: "Ana Silva" } }]);
 
     await expect(
@@ -446,6 +452,7 @@ describe("given the strict analysis service cannot run", () => {
         transport: new FakePiiAnalysis({ presidioThrows: new PresidioNotUsedError("not used") }),
         isProduction: true,
         policy: resolvedPolicy({ pii: { level: "strict", entities: [], exceptPatterns: [] } }),
+        localCheck,
       }).redactSpan({
         span,
         resource: null,

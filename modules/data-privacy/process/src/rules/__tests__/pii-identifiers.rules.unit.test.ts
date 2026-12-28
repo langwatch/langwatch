@@ -69,14 +69,19 @@ describe("given the identifiers a trace holds", () => {
     ["SMITH-JOHN-19850412", "SMITH-JOHN"],
     ["He lives at Albert-Schweitzer-Str.12", "Albert-Schweitzer"],
     ["C:\\Users\\Julia Brandt\\cv.pdf", "Julia Brandt"],
+    ["/home/Julia Brandt/file.txt", "Julia Brandt"],
+    ["Please open Julia Brandt.pdf today", "Julia Brandt"],
   ])("finds the full name in %s", (text, name) => {
     expect(foundIn(text)).toEqual([name]);
   });
 
   /** @scenario "A full name inside a file name, a path or an address is found" */
-  it.each(["reports/julia_brandt.pdf", "@julia-b"])("can keep the name in %s", (text) => {
-    expect(foundIn(text)).toEqual([]);
-  });
+  it.each(["reports/julia_brandt.pdf", "@julia-b", "src/Grant/index.ts"])(
+    "can keep the name in %s",
+    (text) => {
+      expect(foundIn(text)).toEqual([]);
+    },
+  );
 
   /** @scenario "A name before a full stop with no space after it is found" */
   it("finds the names around a full stop with no space, not a dotted name in code", () => {

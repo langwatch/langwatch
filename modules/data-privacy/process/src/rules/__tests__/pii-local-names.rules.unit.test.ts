@@ -170,6 +170,8 @@ describe("given a text checked for names and places in this process", () => {
   it("finds a Chinese name by the words around it", () => {
     expect(hidden("我叫王小明，我想退货。")).toBe("我叫[PERSON]，我想退货。");
     expect(hidden("李伟先生明天来。")).toBe("[PERSON]先生明天来。");
+    expect(hidden("王小明先生明天来。")).toBe("[PERSON]先生明天来。");
+    expect(hidden("王明天来。")).toBe("王明天来。");
     expect(hidden("我昨天见到了王小明。")).toBe("我昨天见到了王小明。");
   });
 

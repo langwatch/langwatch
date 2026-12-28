@@ -22,6 +22,13 @@ async function turnsDuring(work: () => Promise<unknown>): Promise<number> {
   return turns;
 }
 
+/** Past its first check, which prepares the lists in turns of its own. */
+async function preparedService(): Promise<PiiLocalCheckService> {
+  const service = PiiLocalCheckService.create();
+  await service.clear({ items: [itemOf("Julia Brandt")], options });
+  return service;
+}
+
 describe("given the check of a batch in this process", () => {
   /** @scenario "A batch of many texts leaves the event loop its turns" */
   it("gives the event loop a turn every 50,000 characters of short texts", async () => {
@@ -30,7 +37,9 @@ describe("given the check of a batch in this process", () => {
       itemOf(line),
     );
 
-    const turns = await turnsDuring(() => PiiLocalCheckService.create().clear({ items, options }));
+    const service = await preparedService();
+
+    const turns = await turnsDuring(() => service.clear({ items, options }));
 
     expect(turns).toBeGreaterThanOrEqual(3);
   });
@@ -39,7 +48,9 @@ describe("given the check of a batch in this process", () => {
   it("gives a turn between two texts just under 50,000 characters", async () => {
     const items = [1, 2].map(() => itemOf("a ".repeat(NAME_SLICE / 2 - 1)));
 
-    const turns = await turnsDuring(() => PiiLocalCheckService.create().clear({ items, options }));
+    const service = await preparedService();
+
+    const turns = await turnsDuring(() => service.clear({ items, options }));
 
     expect(turns).toBeGreaterThanOrEqual(1);
   });

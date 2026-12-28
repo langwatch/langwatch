@@ -112,6 +112,7 @@ describe("given an evaluator text checked in the process", () => {
   /** @scenario "Names in a script the lists do not hold are named as not looked for" */
   it.each([
     ["Hebrew", "שמי דוד כהן ואני גר בחיפה", ["PERSON", "LOCATION"]],
+    ["escaped Hebrew", "\\u05d3\\u05d5\\u05d3 \\u05db\\u05d4\\u05df", ["PERSON", "LOCATION"]],
     ["Japanese", "私の名前は田中太郎です。", ["PERSON", "LOCATION"]],
     ["Korean", "제 이름은 김민수입니다.", ["PERSON", "LOCATION"]],
     ["Thai", "ผมชื่อสมชาย ใจดี", ["PERSON", "LOCATION"]],
@@ -159,6 +160,8 @@ describe("given an evaluator text checked in the process", () => {
   it("finds the name in every line of a long text and lets other work run", async () => {
     const org = await dataPrivacyOverMemory();
     const text = "Ticket from Julia Brandt about her order.\n".repeat(3_000);
+    // The first check of a process prepares the lists, in turns of its own.
+    await org.app.evaluatePiiLocally(CHECK);
     let turns = 0;
     const timer = setInterval(() => turns++, 0);
 

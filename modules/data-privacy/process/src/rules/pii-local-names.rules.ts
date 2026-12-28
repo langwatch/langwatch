@@ -1,3 +1,4 @@
+import { isNamePair } from "./pii-name-code.rules.ts";
 /**
  * The names and places of a whole text, found in this process with word lists and a table of
  * weights, no model and no service.
@@ -8,12 +9,8 @@ import {
   JOINING_WORDS,
   STREET_ENDINGS,
 } from "./pii-name-cue-words.rules.ts";
-import {
-  isNamePair,
-  jsonKeysOf,
-  nameEvidenceIn,
-  type WordEvidence,
-} from "./pii-name-evidence.rules.ts";
+import { nameEvidenceIn, type WordEvidence } from "./pii-name-evidence.rules.ts";
+import { jsonKeysOf } from "./pii-name-json-keys.rules.ts";
 import type { TextRange } from "./pii-name-rule.rules.ts";
 import { isSentenceEnd } from "./pii-name-tokens.rules.ts";
 import { NAME_WEIGHTS } from "./pii-name-weights.generated.ts";

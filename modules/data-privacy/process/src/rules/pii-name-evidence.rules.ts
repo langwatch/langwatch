@@ -1,9 +1,10 @@
-import { isIdentifierKey, isInIdentifier, isWholeValue } from "./pii-identifiers.rules.ts";
 /**
  * What speaks for and against each word of a text being a name or a place: the word, the words
  * beside it and where it stands. Each piece of evidence is a key of the weight table.
  * Spec: modules/data-privacy/specs/pii-local-names.feature
  */
+import { isInIdentifier, isWholeValue } from "./pii-identifiers.rules.ts";
+import { EVERYDAY, isFullName, isInCode } from "./pii-name-code.rules.ts";
 import {
   BE_WORDS,
   CONTRACTED_WORDS,
@@ -12,13 +13,13 @@ import {
   PLACE_KEY_WORDS,
   SELF_WORDS,
 } from "./pii-name-cue-words.rules.ts";
+import { jsonKeysOf } from "./pii-name-json-keys.rules.ts";
 import { isSentenceEnd, type NameToken, nameTokensOf } from "./pii-name-tokens.rules.ts";
 import { isPlacePhrase, startsPlacePhrase } from "./pii-name-words.rules.ts";
 
 /** A word and its evidence; none for a word that cannot be a name where it stands. */
 export type WordEvidence = Readonly<{ token: NameToken; evidence: readonly string[] }>;
 
-const JSON_KEY = /(?<!\\)\\*"([\p{L}\p{M}\p{N}_ .-]{1,80}?)\\*"\s{0,3}:/gu;
 const PERSON_KEY = new RegExp(`(?:^|["_. -])(?:${PERSON_KEY_WORDS.join("|")})s?\\\\*"`);
 const PLACE_KEY = new RegExp(PLACE_KEY_WORDS.join("|"));
 
@@ -36,9 +37,6 @@ const REGION_CODES: ReadonlySet<string> = new Set(
     " ",
   ),
 );
-
-/** The most ordinary a word can be: "she", "was", "late". */
-const EVERYDAY = 3;
 
 /** Capitalised words in a row: its length, its ordinary words, any listed name. */
 type Run = Readonly<{
@@ -125,88 +123,6 @@ function isKnownOtherwise({
 
 function isDateOrProduct({ cue }: NameToken): boolean {
   return cue === "calendar" || cue === "term";
-}
-
-/** Part of an identifier, an address on the web, a path or a call: "John_id", "a.Brown", "Map(". */
-function isInCode({
-  text,
-  tokens,
-  at,
-}: {
-  text: string;
-  tokens: readonly NameToken[];
-  at: number;
-}): boolean {
-  const token = tokens[at];
-  if (!token) return true;
-  const after = text[token.end] ?? "";
-  const before = text[token.start - 1] ?? "";
-  if (/[_@/$\d]/.test(after) || /[_@/$\d]/.test(before)) return true;
-  if (after === "\\" && !isFullName({ tokens, at })) return true;
-  if (after === "(") return true;
-  if (after === "." && /[\p{L}\d]/u.test(text[token.end + 1] ?? ""))
-    return token.shape !== "initial" && !startsSentence({ text, tokens, at: at + 1 });
-  const isAfterDot = before === "." && /[\p{L}\d]/u.test(text[token.start - 2] ?? "");
-  if (!isAfterDot || tokens[at - 1]?.shape === "initial") return false;
-  return token.facts.ordinary === EVERYDAY || !startsSentence({ text, tokens, at });
-}
-
-/** "late.She was": a sentence with no space before it, not the "Client" of "User.Client". */
-function startsSentence({
-  text,
-  tokens,
-  at,
-}: {
-  text: string;
-  tokens: readonly NameToken[];
-  at: number;
-}): boolean {
-  const [last, first, second] = [tokens[at - 1], tokens[at], tokens[at + 1]];
-  if (!last || !first || first.shape !== "capitalised" || text[first.end] !== " ") return false;
-  if (isFullName({ tokens, at: at - 1 })) return true;
-  if (second?.shape !== "small") return false;
-  return [last, first].some(({ facts, shape }) => facts.ordinary === EVERYDAY && shape !== "camel");
-}
-
-/** Whether a word is the first name or the surname of a full name. */
-function isFullName({ tokens, at }: { tokens: readonly NameToken[]; at: number }): boolean {
-  const [left, token, right] = [tokens[at - 1], tokens[at], tokens[at + 1]];
-  if (!token) return false;
-  if (left && isNamePair({ left, right: token })) return true;
-  return !!right && isNamePair({ left: token, right });
-}
-
-/** A common first name and a common surname beside each other, in either order. */
-export function isNamePair({ left, right }: { left: NameToken; right: NameToken }): boolean {
-  if (!/^[ -]$/.test(right.gap)) return false;
-  if (![left, right].every(({ shape }) => shape.startsWith("capital"))) return false;
-  const [a, b] = [left.facts, right.facts];
-  // A product may be a first name beside a surname, "Claude Moreau", and is no surname itself.
-  const isGivenFirst = a.given >= 2 && b.surname >= 2 && right.cue !== "term";
-  return isGivenFirst || (a.surname >= 2 && b.given >= 2 && left.cue !== "term");
-}
-
-/** The JSON key before each place of a text, asked in order, and whether it is inside a key. */
-export function jsonKeysOf(
-  text: string,
-): (at: number) => { isKey: boolean; key: string; isIdentifier: boolean } {
-  const keys = Array.from(text.matchAll(JSON_KEY), (match) => ({
-    start: match.index,
-    end: match.index + match[0].length,
-    key: match[0].toLowerCase(),
-  }));
-  let next = 0;
-  let key = "";
-  let isIdentifier = false;
-  return (at) => {
-    for (let found = keys[next]; found && found.end <= at; found = keys[next]) {
-      key = found.key;
-      const before = text.slice(Math.max(0, found.start - 32), found.start);
-      isIdentifier = isIdentifierKey({ key, before });
-      next += 1;
-    }
-    return { isKey: (keys[next]?.start ?? Number.POSITIVE_INFINITY) <= at, key, isIdentifier };
-  };
 }
 
 function runsOf(tokens: readonly NameToken[]): Run[] {

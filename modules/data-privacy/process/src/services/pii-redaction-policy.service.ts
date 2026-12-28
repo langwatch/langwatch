@@ -107,6 +107,8 @@ export interface OtlpSpanPiiRedactionServiceDependencies {
   featureFlags?: FeatureFlagApi;
   /** Reads around a rule's patterns; without it a batch under such a rule is refused. */
   readAround?: Pick<PiiReadAroundRedactionService, "clear" | "count">;
+  /** The check inside this process; its own by default. */
+  localCheck?: Pick<PiiLocalCheckService, "clear">;
 }
 
 /**
@@ -267,9 +269,11 @@ export class PiiRedactionPolicyService {
 
   private readonly logger = createLogger("langwatch:trace-processing:span-pii-redaction-service");
 
-  private readonly localCheck = PiiLocalCheckService.create();
+  private readonly localCheck: Pick<PiiLocalCheckService, "clear">;
 
-  private constructor(private readonly deps: OtlpSpanPiiRedactionServiceDependencies) {}
+  private constructor(private readonly deps: OtlpSpanPiiRedactionServiceDependencies) {
+    this.localCheck = deps.localCheck ?? PiiLocalCheckService.create();
+  }
 
   /**
    * One batch: by the PII redaction model where the organization is routed to it, or by Presidio

@@ -54,7 +54,7 @@ export async function locallyEvaluated({
     ...(await namesOutside({ text, asked, patterns, segmenter })),
   ].toSorted((a, b) => a.start - b.start);
   const toCodePoint = codeUnitToCodepointConverter(text);
-  const hasUnreadScript = UNREAD_SCRIPT.test(text);
+  const hasUnreadScript = UNREAD_SCRIPT.test(read.text);
   return {
     kind: "answered",
     findings: found.map((finding) => ({

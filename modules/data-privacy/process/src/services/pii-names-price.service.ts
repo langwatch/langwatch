@@ -12,7 +12,6 @@ import {
 } from "@langwatch/data-privacy-contract";
 import { type BillingApi, STRICT_CREDITS_FLAG } from "@langwatch/enterprise-billing-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
-import { createLogger } from "@langwatch/observability";
 
 import { PII_REDACTION_MODEL_FLAG } from "../rules/pii-redaction-model.rules.ts";
 import { isPayingForStrict } from "../rules/pii-redaction-payer.rules.ts";
@@ -23,8 +22,6 @@ import type {
   RuleTarget,
 } from "./pii-model-financing.service.ts";
 import type { PiiRedactionModelAcceptanceService } from "./pii-redaction-model-acceptance.service.ts";
-
-const logger = createLogger("langwatch:data-privacy:pii-names-price");
 
 type NamesPriceDependencies = {
   rules: Pick<DataPrivacyService, "listOrganizationRules" | "getResolvedForProject">;
@@ -97,12 +94,7 @@ export class PiiNamesPriceService {
 
   /** Read afresh, so a save right after buying credits goes through. */
   async #assertPayer({ organizationId }: { organizationId: string }): Promise<void> {
-    const { payer } = await this.deps.billing
-      .getCreditPayer({ organizationId })
-      .catch((error: unknown) => {
-        logger.warn({ organizationId, error }, "could not read who pays for a new names rule");
-        return { payer: "unknown" as const };
-      });
+    const { payer } = await this.deps.billing.getCreditPayer({ organizationId });
     if (payer === "unknown") {
       throw new PiiModelUnansweredError(
         "Whether your organization can pay could not be confirmed; nothing was changed, try again.",

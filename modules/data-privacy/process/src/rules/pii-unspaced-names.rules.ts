@@ -55,14 +55,21 @@ function namesInRun({ run, segmenter }: { run: string; segmenter: Intl.Segmenter
     next += 1;
     let end = start + part.length;
     if (SURNAMES.has(part)) {
-      const given = givenNameOf(parts.slice(next, next + LONGEST_GIVEN_NAME));
+      const single = givenNameOf(parts.slice(next, next + LONGEST_GIVEN_NAME));
+      const given = single || givenNameBeforeTitle({ part: parts[next], after: run.slice(end) });
       end += given.length;
-      next += given.length;
+      next += single.length || (given ? 1 : 0);
       if (given.length > 0 || TITLE.test(run.slice(end))) names.push({ start, end });
     }
     start = end;
   }
   return names;
+}
+
+/** "小明" in "王小明先生": two characters the splitter kept as one word, with a title after them. */
+function givenNameBeforeTitle({ part = "", after }: { part?: string; after: string }): string {
+  const isGiven = part.length === LONGEST_GIVEN_NAME && !TITLE.test(part);
+  return isGiven && TITLE.test(after.slice(part.length)) ? part : "";
 }
 
 function givenNameOf(parts: readonly string[]): string {
