@@ -209,6 +209,9 @@ func (it *anthropicTranslatedStreamIterator) consume(resp *bfschemas.BifrostResp
 			it.usage.TotalTokens = it.usage.PromptTokens + it.usage.CompletionTokens
 		}
 		it.framer.setUsage(bfanthropic.ConvertBifrostUsageToAnthropicUsage(resp.Response.Usage))
+	} else if resp.Response != nil {
+		// A final response with no usage block still lists its searches.
+		it.usage.WebSearchRequests = max(it.usage.WebSearchRequests, countWebSearchCalls(resp.Response.Output))
 	}
 	it.searches.readEvent(resp.ExtraFields.RawResponse)
 	it.usage = it.searches.settle(it.usage)

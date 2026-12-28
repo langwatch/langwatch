@@ -2788,6 +2788,9 @@ func (it *bifrostStreamIterator) show(chunk *bfschemas.BifrostStreamChunk) bool 
 		//nolint:staticcheck // explicit embedded-field reference matches the parallel branches above for readability.
 		if resp := chunk.BifrostResponsesStreamResponse.Response; resp != nil && resp.Usage != nil {
 			it.usage = extractResponsesUsage(resp)
+		} else if resp != nil {
+			// A final response with no usage block still lists its searches.
+			it.usage.WebSearchRequests = max(it.usage.WebSearchRequests, countWebSearchCalls(resp.Output))
 		}
 		it.searches.readEvent(chunk.BifrostResponsesStreamResponse.ExtraFields.RawResponse)
 		it.usage = it.searches.settle(it.usage)

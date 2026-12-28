@@ -327,6 +327,28 @@ func TestGemini_StreamedChatKeepsTheGroundingCount(t *testing.T) {
 	assert.Equal(t, 12, it.Usage().CompletionTokens)
 }
 
+// @scenario "A Responses answer counts each search once"
+func TestResponsesStream_FinalResponseWithoutUsageCountsItsSearches(t *testing.T) {
+	search := bfschemas.ResponsesMessageTypeWebSearchCall
+	final := &bfschemas.BifrostResponsesResponse{Output: []bfschemas.ResponsesMessage{{Type: &search}, {Type: &search}}}
+	whole := extractResponsesUsage(final).WebSearchRequests
+
+	ch := make(chan *bfschemas.BifrostStreamChunk, 1)
+	ch <- &bfschemas.BifrostStreamChunk{BifrostResponsesStreamResponse: &bfschemas.BifrostResponsesStreamResponse{Response: final}}
+	close(ch)
+	it := &bifrostStreamIterator{ch: ch}
+	for it.Next(context.Background()) {
+		_ = it.Chunk()
+	}
+
+	assert.Equal(t, 2, whole)
+	assert.Equal(t, whole, it.Usage().WebSearchRequests, "streamed")
+
+	translated := &anthropicTranslatedStreamIterator{framer: newAnthropicStreamFramer("", "m")}
+	translated.consume(&bfschemas.BifrostResponsesStreamResponse{Response: final})
+	assert.Equal(t, whole, translated.Usage().WebSearchRequests, "translated Messages stream")
+}
+
 // @scenario "A translated streamed Messages answer keeps its web search count"
 func TestTranslatedStream_KeepsTheWebSearchCount(t *testing.T) {
 	billed := 2
