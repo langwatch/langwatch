@@ -472,6 +472,13 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     When that lasts for more estimates than may compare the servers again
     Then the move goes on until an estimate counts them all
 
+  # What changed since the last comparison grows with each estimate, and so does the hold.
+  @integration
+  Scenario: A long estimate after several deletes compares both servers again
+    Given three estimates that a delete made invalid
+    When the fourth one says that the hold takes too long
+    Then both servers are compared again, and the move goes on
+
   # The operator decides by these numbers whether a table comes near the most keys the hold leaves out.
   @integration
   Scenario: A dry run says how many rows were written lately

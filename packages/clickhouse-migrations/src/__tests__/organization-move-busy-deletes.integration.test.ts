@@ -99,9 +99,9 @@ describe.skipIf(!HAS_CLICKHOUSE)("given organizations that delete rows all the t
     expect(await harness.tracesOn(own)).toEqual(await harness.tracesOn(shared));
   }, 180_000);
 
-  /** @scenario "Deletes in one table after the other are each counted" */
-  it("goes on until an estimate counts the deletes of every table", async () => {
-    const { shared, own } = harness;
+  /** Tables with rows of another organization, and its delete from one of them. */
+  const tablesOfAnother = async () => {
+    const { shared } = harness;
     const compared = await rowsOf<{ name: string }>({
       client: shared,
       query: `SELECT name FROM system.tables WHERE database = currentDatabase()
@@ -115,18 +115,41 @@ describe.skipIf(!HAS_CLICKHOUSE)("given organizations that delete rows all the t
     for (const table of tables) {
       await shared.command(harness.madeUpInsertOf({ table })({ into: table.name, tenant: OTHER }));
     }
-    const driver = await harness.driver({
-      direction: "out",
-      ...afterEachTrial(async (trial) => {
-        const table = tables[trial - 1];
-        if (table === undefined) return;
-        await shared.command({
-          query: `ALTER TABLE ${table.name} DELETE WHERE TenantId = '${OTHER}'`,
-          clickhouse_settings: { mutations_sync: "2" },
-        });
-      }),
+    const removeFrom = (table: string) =>
+      shared.command({
+        query: `ALTER TABLE ${table} DELETE WHERE TenantId = '${OTHER}'`,
+        clickhouse_settings: { mutations_sync: "2" },
+      });
+    return { tables, removeFrom };
+  };
+
+  /** @scenario "A long estimate after several deletes compares both servers again" */
+  it("compares both servers again when the fourth estimate is too long", async () => {
+    const { shared, own } = harness;
+    const { tables, removeFrom } = await tablesOfAnother();
+    const hooks = afterEachTrial(async (trial) => {
+      // What the trial takes is what the hold is expected to take.
+      if (trial === 4) await setTimeout(12_000);
+      for (const { name } of tables.slice(trial - 1, Math.min(trial, 3))) {
+        await removeFrom(name);
+      }
     });
-    await driver.run();
+    await (await harness.driver({ direction: "out", ...hooks })).run();
+
+    expect(harness.said).toContainEqual(
+      expect.stringMatching(/after a delete: both servers are compared again$/),
+    );
+    expect(await harness.tracesOn(own)).toEqual(await harness.tracesOn(shared));
+  }, 180_000);
+
+  /** @scenario "Deletes in one table after the other are each counted" */
+  it("goes on until an estimate counts the deletes of every table", async () => {
+    const { shared, own } = harness;
+    const { tables, removeFrom } = await tablesOfAnother();
+    const hooks = afterEachTrial(async (trial) => {
+      for (const { name } of tables.slice(trial - 1, trial)) await removeFrom(name);
+    });
+    await (await harness.driver({ direction: "out", ...hooks })).run();
 
     expect(tables).toHaveLength(6);
     expect(estimates()).toHaveLength(7);

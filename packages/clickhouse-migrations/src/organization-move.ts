@@ -180,8 +180,8 @@ const CLOSE_MARGIN = 1.5;
 /** The way that is made only to time its close; no opening of a move has this number. */
 const TRIED_NUMBER = 0;
 const MOST_HOLDS = 3;
-/** Estimates that may lead to another comparison of both servers, which takes long. */
-const MOST_COMPARED_AGAIN = 4;
+/** How often one try compares both servers again after an estimate: that takes long. */
+const MOST_COMPARED_AGAIN = 3;
 /** Estimates before one hold: a delete in a table that the last one did not count makes another. */
 const MOST_ESTIMATES = 12;
 /** A row may bear a time from before the look at the parts that it came after. */
@@ -783,17 +783,20 @@ export class OrganizationMove {
    */
   private async catchUpWithin({ replaced }: { replaced: ReplacedRows }): Promise<CaughtUp> {
     let caughtUp = await this.catchUp({ replaced });
+    let comparedAgain = 0;
     for (let round = 1; ; round += 1) {
       const estimate = await this.rehearse(caughtUp);
       const isTooLong = estimate.expectedHoldMs > estimate.allowedHoldMs;
-      const isLast = round >= MOST_COMPARED_AGAIN;
-      if (estimate.differing.size > 0 && !isLast) {
+      const mayCompare = comparedAgain < MOST_COMPARED_AGAIN;
+      if (estimate.differing.size > 0 && mayCompare) {
+        comparedAgain += 1;
         const names = describeNamed(estimate.differing);
         this.say(`Older rows still differ after the trial, copied again before the hold: ${names}`);
         caughtUp = await this.catchUp({ replaced: estimate.differing });
         continue;
       }
-      if (isTooLong && estimate.isAfterDelete && !isLast) {
+      if (isTooLong && estimate.isAfterDelete && mayCompare) {
+        comparedAgain += 1;
         this.say(`${describeEstimate(estimate)}, after a delete: both servers are compared again`);
         caughtUp = await this.catchUp({ replaced: new Map() });
         continue;
