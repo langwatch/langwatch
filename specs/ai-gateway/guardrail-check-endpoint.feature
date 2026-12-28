@@ -64,6 +64,20 @@ Feature: The control plane evaluates guardrails for the gateway
       And the reason is "PII detected: email"
       And policies_triggered names the guardrail
 
+    @unit
+    Scenario: a refused answer is not quoted in its refusal
+      Given a guardrail on the answer or on a streamed chunk
+      And its evaluator fails the answer, skips it, errors or gives no verdict, with a text that quotes the answer
+      When the gateway posts the check
+      Then the reason names the guardrail and says that it blocked the answer, or gave no verdict
+      And no part of the evaluator's own text is in the verdict
+
+    @unit
+    Scenario: a refused request keeps the evaluator's reason
+      Given a guardrail on the request whose evaluator fails it with a reason
+      When the gateway posts the check
+      Then the reason is the evaluator's own text
+
     @integration
     Scenario: an evaluator that passes allows the request
       Given the bound evaluator returns passed=true

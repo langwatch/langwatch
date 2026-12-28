@@ -669,6 +669,8 @@ Response:
 }
 ```
 
+`reason` reaches the caller on a block. In the `response` and `stream_chunk` directions it only names the guardrail, since an evaluator's own text can quote the answer that is withheld.
+
 `failed_open` names each guardrail that let the call through without a verdict, on an allow only. The gateway records them on the span. A gateway that does not know the field ignores it.
 
 Gateway applies modifications **before** dispatch (request direction) or **before** returning to client (response/stream_chunk).

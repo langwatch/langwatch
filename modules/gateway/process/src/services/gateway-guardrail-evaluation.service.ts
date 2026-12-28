@@ -349,6 +349,7 @@ export class GatewayGuardrailEvaluationService {
     return this.verdictFor({
       guardrail,
       checkType: plan.run.checkType,
+      direction,
       result: outcome.result,
     });
   }
@@ -374,10 +375,12 @@ export class GatewayGuardrailEvaluationService {
   private verdictFor({
     guardrail,
     checkType,
+    direction,
     result,
   }: {
     guardrail: GatewayGuardrailCheckRow;
     checkType: string;
+    direction: GuardrailWireDirection;
     result: SingleEvaluationResult;
   }): GuardrailCheckVerdict {
     if (result.status === "error") {
@@ -385,7 +388,7 @@ export class GatewayGuardrailEvaluationService {
       logger.warn({ guardrailId: guardrail.id, kind }, "guardrail evaluator could not run");
     }
 
-    return guardrailVerdictOf({ guardrail, checkType, result });
+    return guardrailVerdictOf({ guardrail, checkType, direction, result });
   }
 }
 
