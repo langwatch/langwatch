@@ -448,6 +448,13 @@ Feature: Moving groups of organizations to a placement while the platform runs
     And the placement is not recorded as prepared
 
   @integration
+  Scenario: A lease lost while a table is made again stops the next change
+    Given a placement with an empty table of another shape
+    When the task that makes it again loses the upgrade lease between two of its changes
+    Then the next change is not made
+    And a table that it left beside the live one is dropped by the next run
+
+  @integration
   Scenario: Preparing a placement stops where a table that differs holds rows
     Given a placement with a row in a table of another shape
     When an operator prepares it
@@ -459,4 +466,5 @@ Feature: Moving groups of organizations to a placement while the platform runs
     Given a placement that was not prepared, and whose empty tables have another shape
     When a group moves to it
     Then the tables have the shape of the shared server's, and the group is on the placement
+
 

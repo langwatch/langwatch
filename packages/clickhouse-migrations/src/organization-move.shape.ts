@@ -62,7 +62,7 @@ export class MoveShapeError extends Error {
 /**
  * Makes each differing table of `target` again with the source's partitions and columns. It must be
  * empty on every replica; one with rows, or with another engine or sorting key, stops the move.
- * An aborted `signal` stops it between two tables, so none is left half made.
+ * An aborted `signal` stops it before its next change; what it leaves beside, the next run drops.
  */
 export async function alignShapes({
   source,
@@ -74,11 +74,10 @@ export async function alignShapes({
   signal?: AbortSignal | undefined;
 }): Promise<void> {
   signal?.throwIfAborted();
-  await dropLeftovers({ target });
+  await dropLeftovers({ target, signal });
   const differences = await shapeDifferences({ source, target });
   for (const difference of differences) {
-    signal?.throwIfAborted();
-    await makeAgain({ target, difference });
+    await makeAgain({ target, difference, signal });
     say(`Made again on the new server, as the old one has it: ${described(difference)}`);
   }
   if (differences.length > 0) await assertSameShapes({ source, target });
@@ -303,9 +302,11 @@ function withoutReplicaArguments(statement: string): string {
 async function makeAgain({
   target,
   difference,
+  signal,
 }: {
   target: OrganizationMoveServer;
   difference: ShapeDifference;
+  signal: AbortSignal | undefined;
 }): Promise<void> {
   const { table } = difference;
   const beside = `${MADE_AGAIN}${table}`;
@@ -319,13 +320,15 @@ async function makeAgain({
   });
   const definition = redefined({ statement: live?.statement ?? "", difference });
   const exchange = `EXCHANGE TABLES ${target.named(table)} AND ${target.named(beside)}${onCluster}`;
+  signal?.throwIfAborted();
   await changeTables({
     target,
     query: `CREATE TABLE ${target.named(beside)}${onCluster} ${definition}`,
   });
   await untilEveryReplicaServes({ server: target, table: beside, withinMs: SERVES_WITHIN_MS });
+  signal?.throwIfAborted();
   await changeTables({ target, query: exchange });
-  // A row that came in the meantime is in the table that was swapped out.
+  // A row that came in the meantime is in the table that was swapped out. Nothing stops this check.
   await target.flushInserts();
   try {
     await assertEmpty({ target, table: beside });
@@ -333,6 +336,7 @@ async function makeAgain({
     await changeTables({ target, query: exchange });
     throw error;
   }
+  signal?.throwIfAborted();
   await changeTables({ target, query: `DROP TABLE ${target.named(beside)}${onCluster} SYNC` });
 }
 
@@ -367,7 +371,13 @@ function redefined({
 }
 
 /** What an earlier run left between making a table and dropping the one that it replaced. */
-async function dropLeftovers({ target }: { target: OrganizationMoveServer }): Promise<void> {
+async function dropLeftovers({
+  target,
+  signal,
+}: {
+  target: OrganizationMoveServer;
+  signal: AbortSignal | undefined;
+}): Promise<void> {
   const left = await rowsOfReplicas<{ name: string }>({
     client: target.client,
     query: `SELECT DISTINCT name FROM ${target.everywhere("system.tables")}
@@ -377,6 +387,7 @@ async function dropLeftovers({ target }: { target: OrganizationMoveServer }): Pr
   const onCluster = await target.onClusterIn({ database: target.database });
   for (const { name } of left) {
     await assertEmpty({ target, table: name });
+    signal?.throwIfAborted();
     await changeTables({ target, query: `DROP TABLE ${target.named(name)}${onCluster} SYNC` });
   }
 }
