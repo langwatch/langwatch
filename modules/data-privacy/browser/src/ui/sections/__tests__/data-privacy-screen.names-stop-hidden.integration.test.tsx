@@ -157,6 +157,41 @@ describe("given an admin adding a rule to a project", () => {
   });
 });
 
+describe("given a project whose team hides names under an Essential organization", () => {
+  const SECRETS_ONLY: DataPrivacyConfig = { secrets: { enabled: true, customPatterns: [] } };
+  const withTeamOnStrict = (rules: Parameters<typeof projectRuleWith>[0][]) => ({
+    ...snapshotWith({ rules: rules.map(projectRuleWith), accepted: false }),
+    effectiveTeam: snapshotWith({ level: "strict" }).effectiveTeam,
+  });
+
+  /** @scenario "A rule edited so that it stops hiding names warns first" */
+  it.each([
+    { rule: "a new rule", rules: [], query: { rule: "new" } },
+    { rule: "a rule without PII settings", rules: [SECRETS_ONLY], query: RULE_OPEN },
+  ])("warns before $rule sets the project to Essential", async ({ rules, query }) => {
+    api.snapshot = withTeamOnStrict(rules);
+    page({ query });
+
+    await pickInDrawer(/^Essential/);
+    await saveDrawer();
+
+    expect(await warning()).toHaveTextContent(NAMES_BACK_NEEDS_PRICE);
+    expect(api.setForScope).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "Under a rule that hides names already no price is asked" */
+  it("saves Strict unasked in a rule without PII settings", async () => {
+    api.snapshot = withTeamOnStrict([SECRETS_ONLY]);
+    page({ query: RULE_OPEN });
+
+    await pickInDrawer(/^Strict/);
+    await saveDrawer();
+
+    await waitFor(() => expect(api.setForScope).toHaveBeenCalledTimes(1));
+    expect(api.acceptPiiRedactionModel).not.toHaveBeenCalled();
+  });
+});
+
 describe("given a project rule that hides names under an Essential organization", () => {
   const under = (config: Parameters<typeof projectRuleWith>[0], accepted: boolean) =>
     snapshotWith({ rules: [projectRuleWith(config)], accepted, canWriteOrganization: accepted });

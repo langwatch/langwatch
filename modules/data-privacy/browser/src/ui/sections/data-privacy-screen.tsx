@@ -166,9 +166,9 @@ function DataPrivacyPage({ host, anchor }: { host: DataPrivacyHostApi; anchor: P
     acceptance: modelAcceptance,
     credits: host.strictCredits(),
   });
-  /** What hiding names again would need, once `rule` has these PII settings, or null. */
-  const leavingNoteFor = (rule: DataPrivacyRule, after: DataPrivacyConfig["pii"]) =>
-    snapshot && stopsHidingNames({ rule, after, snapshot }) ? backNote : null;
+  /** What hiding names again would need, once the scope's rule has these PII settings, or null. */
+  const leavingNoteFor = (scope: PrivacyScopeEntry, after: DataPrivacyConfig["pii"]) =>
+    snapshot && stopsHidingNames({ scope, after, snapshot }) ? backNote : null;
 
   const openAdd = () => setRuleAddress(PRIVACY_RULE_NEW_VALUE);
   const openEdit = (rule: DataPrivacyRule) => setRuleAddress(privacyRuleAddress(rule));
@@ -480,7 +480,7 @@ function PrivacyRuleDrawerMount({
   onSaved: () => void;
   piiRedactionModelOffer: PiiRedactionModelOffer;
   acceptance: ModelAcceptance;
-  leavingNoteFor: (rule: DataPrivacyRule, after: DataPrivacyConfig["pii"]) => string | null;
+  leavingNoteFor: (scope: PrivacyScopeEntry, after: DataPrivacyConfig["pii"]) => string | null;
   onAccept: AcceptPiiRedactionModel;
   /** The page's acceptance in flight, shared with the organization picker. */
   accepting: InFlight;
@@ -501,7 +501,7 @@ function PrivacyRuleDrawerMount({
       offer: piiRedactionModelOffer,
       acceptance,
       credits: host.strictCredits(),
-      leavingNote: stored ? leavingNoteFor(stored, config.pii) : null,
+      leavingNote: leavingNoteFor(scope, config.pii),
       before: stored?.config,
       wider: widerPiiOf({ scope, stored, snapshot }),
       after: config,

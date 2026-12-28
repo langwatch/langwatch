@@ -45,21 +45,23 @@ type Baselines = Pick<
 >;
 
 /**
- * Whether `rule` hides names now and would not once its PII settings are `after`; undefined is a
- * deleted rule, or one that inherits. Under an organization that hides names the way back is open.
+ * Whether names are hidden at a scope now, by its rule or an inherited one, and would not be once
+ * the rule's PII settings are `after`; undefined is a deleted rule, or one that inherits. Under an
+ * organization that hides names the way back is open.
  */
 export function stopsHidingNames({
-  rule,
+  scope,
   after,
   snapshot,
 }: {
-  rule: DataPrivacyRule;
+  scope: RuleScope;
   after: DataPrivacyConfig["pii"];
-  snapshot: Baselines;
+  snapshot: Baselines & Pick<DataPrivacySnapshot, "rules">;
 }): boolean {
-  if (!hidesNames(rule.config.pii) || hidesNames(after)) return false;
-  if (after === undefined) return !hidesNames(inheritedPii({ rule, snapshot }));
-  const isOrganizationRule = rule.scopeType === "ORGANIZATION" && !rule.personalOnly;
+  const inherited = inheritedPii({ rule: scope, snapshot });
+  const before = ruleAtScope({ scope, rules: snapshot.rules })?.config.pii ?? inherited;
+  if (!hidesNames(before) || hidesNames(after ?? inherited)) return false;
+  const isOrganizationRule = scope.scopeType === "ORGANIZATION" && !scope.personalOnly;
   return isOrganizationRule || !hidesNames(snapshot.effectiveOrganization?.pii);
 }
 
@@ -87,7 +89,7 @@ export function ruleAtScope({
 
 /**
  * The PII settings that already apply around a scope and let it hide names without the price: the
- * organization's own, or what a project with no rule of its own inherits.
+ * organization's own, or what a project whose rule has no PII settings inherits.
  */
 export function widerPiiOf({
   scope,
@@ -99,7 +101,8 @@ export function widerPiiOf({
   snapshot: Baselines;
 }): DataPrivacyConfig["pii"] {
   if (scope.scopeType === "ORGANIZATION" && !scope.personalOnly) return undefined;
-  if (stored || scope.scopeType !== "PROJECT") return snapshot.effectiveOrganization?.pii;
+  if (stored?.config.pii || scope.scopeType !== "PROJECT")
+    return snapshot.effectiveOrganization?.pii;
   return inheritedPii({ rule: scope, snapshot });
 }
 
