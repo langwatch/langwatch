@@ -31,3 +31,9 @@ Feature: A refused Customer.io or PostHog call reaches our own alerts
     Given PostHog does not accept nurturing's key
     When nurturing's PostHog events are flushed
     Then the refused flush is counted under PostHog's batch path and the status 401
+
+  @unit
+  Scenario: Each path's refused-key series is reported at zero before its first refusal
+    Given the live channels are built
+    Then every Customer.io path and PostHog's batch path report 401 and 403 at zero
+    And an alert on the counter's increase sees the first refusal

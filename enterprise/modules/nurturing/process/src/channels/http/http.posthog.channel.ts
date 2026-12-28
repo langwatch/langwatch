@@ -20,12 +20,12 @@ const logger = createLogger("langwatch:nurturing:posthog");
 
 interface HttpPostHogChannelOptions {
   readonly targets: () => ProductAnalyticsTarget[];
-  /** Told of a flush PostHog did not take: posthog-node sends later, so `track` cannot throw. */
+  /** Told of a flush posthog-node gave up on (after its own retries): `track` cannot throw. */
   readonly errorReporter?: SinkErrorReporter;
 }
 
 /** PostHog's batch path, as posthog-node posts every queued event to it. */
-const POSTHOG_BATCH_PATH = "/batch/";
+export const POSTHOG_BATCH_PATH = "/batch/";
 
 export class HttpPostHogChannel extends PostHogChannel {
   #clients: PostHog[] | undefined;

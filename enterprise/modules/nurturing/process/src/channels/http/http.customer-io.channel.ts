@@ -14,7 +14,15 @@ import {
 
 const defaultLogger = createLogger("ee:customer-io-channel");
 const EXTERNAL_SERVICE_TIMEOUT_MS = 10_000;
-type CustomerIoPath = "/identify" | "/track" | "/group" | "/batch" | "/api/v1/customers";
+/** Every path the channel calls, so a failure counter can report each at 0 before its first. */
+export const CUSTOMER_IO_PATHS = [
+  "/identify",
+  "/track",
+  "/group",
+  "/batch",
+  "/api/v1/customers",
+] as const;
+type CustomerIoPath = (typeof CUSTOMER_IO_PATHS)[number];
 const REGIONAL_ENDPOINTS: Readonly<{ us: string; eu: string }> = {
   us: "https://cdp.customer.io/v1",
   eu: "https://cdp-eu.customer.io/v1",

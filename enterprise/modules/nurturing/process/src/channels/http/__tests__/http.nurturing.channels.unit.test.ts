@@ -58,7 +58,9 @@ describe("the live nurturing channels", () => {
       expect(
         metrics.valueOf(FAILURES, { sink: "customer_io", path: "/identify", status: "401" }),
       ).toBe(1);
-      const labels = metrics.recorded.filter((write) => write.instrument === FAILURES);
+      const labels = metrics.recorded.filter(
+        (write) => write.instrument === FAILURES && write.value > 0,
+      );
       expect(labels.map((write) => write.attributes)).toEqual([
         { sink: "customer_io", path: "/identify", status: "401" },
       ]);
@@ -81,11 +83,28 @@ describe("the live nurturing channels", () => {
 
       const series = new Set(
         metrics.recorded
-          .filter((write) => write.instrument === FAILURES)
+          .filter((write) => write.instrument === FAILURES && write.value > 0)
           .map((write) => JSON.stringify(write.attributes)),
       );
       expect(series.size).toBe(1);
       expect(metrics.valueOf(FAILURES, { sink: "customer_io", path: "/track" })).toBe(50);
+    });
+  });
+
+  describe("given the live channels are built", () => {
+    /** @scenario "Each path's refused-key series is reported at zero before its first refusal" */
+    it("reports every path's 401 and 403 at zero, so an increase() alert sees the first", async () => {
+      await liveChannels({ customerIoBaseUrl: "http://127.0.0.1:9/v1" });
+
+      const zeros = metrics.recorded.filter((write) => write.instrument === FAILURES);
+      expect(zeros.every((write) => write.value === 0)).toBe(true);
+      expect(zeros.map((write) => write.attributes)).toEqual(
+        expect.arrayContaining([
+          { sink: "customer_io", path: "/batch", status: "401" },
+          { sink: "customer_io", path: "/api/v1/customers", status: "403" },
+          { sink: "posthog", path: "/batch/", status: "401" },
+        ]),
+      );
     });
   });
 
@@ -111,7 +130,7 @@ describe("the live nurturing channels", () => {
       await posthog?.close();
 
       const labels = metrics.recorded
-        .filter((write) => write.instrument === FAILURES)
+        .filter((write) => write.instrument === FAILURES && write.value > 0)
         .map((write) => write.attributes);
       expect(labels.length).toBeGreaterThan(0);
       expect(new Set(labels.map((attributes) => JSON.stringify(attributes)))).toEqual(
