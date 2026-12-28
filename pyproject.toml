@@ -27,7 +27,7 @@ environments = ["python_full_version >= '3.11.5' and sys_platform != 'emscripten
 constraint-dependencies = [
   "jupyter-server>=2.21.3", # security: CVE-2026-44727 (GHSA-fcw5-x6j4-ccmp), then GHSA-p6gg-pvcp-hw66 covering <2.21.3
   "vcrpy>=8.2.1", # security: vcrpy advisory (#1531)
-  "langsmith>=0.8.18", # security: langsmith advisory (#1532)
+  "langsmith>=0.16.12", # security: langsmith advisory (#1532); 0.16.11 dropped orjson, which has no release fixing CVE-2026-120506
   "python-engineio>=4.13.2", # security: python-engineio advisory (#1545, #1546)
   "python-socketio>=5.16.2", # security: python-socketio advisory (#1547)
   "bleach>=6.4.0", # security: bleach advisory (#1494)
@@ -41,7 +41,8 @@ constraint-dependencies = [
   "pyjwt>=2.15.0", # security: PyJWT advisories covering <=2.14.0 (#2788-#2798, #2802, #2806, #2819)
   "urllib3>=2.8.1", # security: urllib3 advisories covering <2.8.1 (GHSA-3964-798m-7ccq, GHSA-8qhf-47q9-4g2j, GHSA-rhw4-jf8v-p749, GHSA-c576-wqhc-7pm8); earlier <2.8.0 (#2799-#2801)
   "fsspec>=2026.6.0", # security: fsspec advisory covering <2026.6.0 (#2751)
-  "langgraph-sdk>=0.4.6", # security: langgraph-sdk advisories covering <=0.4.3 (#2750) and 0.4.0-0.4.5 (#3305)
+  "langgraph-sdk>=0.4.17", # security: langgraph-sdk advisories covering <=0.4.3 (#2750) and 0.4.0-0.4.5 (#3305); 0.4.16 dropped orjson, which has no release fixing CVE-2026-120506
+  "dspy>=3.5.1", # security: 3.5.1 dropped orjson, which has no release fixing CVE-2026-120506, CVE-2026-111186, CVE-2026-111182 and CVE-2026-111189
   "langgraph>=1.2.14", # security: LangGraph SDK v3 streaming identifiers advisory covering 1.2.3-1.2.13 (#3306)
   "langgraph-checkpoint>=4.4.1", # security: GHSA-p437-qqcj-92cc covering 4.0.1-4.4.0
   "notebook>=7.6.6", # security: notebook advisory covering 7.5.0-7.6.2 (#2815), then CVE-2026-156093 to CVE-2026-156107 and 16 more covering <7.6.6
