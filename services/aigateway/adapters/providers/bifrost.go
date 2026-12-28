@@ -2653,6 +2653,7 @@ func (it *bifrostStreamIterator) receive(ctx context.Context) (*bfschemas.Bifros
 	case <-ctx.Done():
 		it.err = ctx.Err()
 		it.done = true
+		it.readHeld()
 		return nil, false
 	case chunk, ok := <-it.ch:
 		return chunk, ok
@@ -2666,17 +2667,24 @@ func (it *bifrostStreamIterator) closed(ctx context.Context) bool {
 		return true
 	}
 	it.done = true
-	held := it.usageTail
-	it.usageTail = nil
-	if len(held) > 0 {
-		it.readPassthroughFrames(held)
-	}
+	held := it.readHeld()
 	it.err = endedEarly(ctx, it.finished)
 	if it.err != nil || !it.judgeRaw || len(held) == 0 {
 		return false
 	}
 	it.current = held
 	return true
+}
+
+// readHeld reads usage off the bytes a passthrough stream still holds without
+// their blank line, once, whichever way the stream ends, and hands them back.
+func (it *bifrostStreamIterator) readHeld() []byte {
+	held := it.usageTail
+	it.usageTail = nil
+	if len(held) > 0 {
+		it.readPassthroughFrames(held)
+	}
+	return held
 }
 
 // showHeld gives the words an asked schema tool still held when the stream ends
@@ -2698,6 +2706,7 @@ func (it *bifrostStreamIterator) take(chunk *bfschemas.BifrostStreamChunk) bool 
 	if chunk.BifrostError != nil {
 		it.err = upstreamStreamError(chunk.BifrostError)
 		it.done = true
+		it.readHeld()
 		return false
 	}
 	it.finished = it.finished || chunkEnds(chunk)

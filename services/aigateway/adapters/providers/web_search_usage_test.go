@@ -560,3 +560,35 @@ func TestUsageFromRawJSON_AnthropicBodyKeepsItsCacheCounts(t *testing.T) {
 	assert.Equal(t, 2, u.WebSearchRequests)
 	assert.Equal(t, 1247, u.TotalTokens)
 }
+
+// @scenario "A Gemini answer counts the search queries it lists"
+func TestGemini_HeldFrameCountsWhenAnErrorOrACancelEndsTheStream(t *testing.T) {
+	held := []byte(`data: {"modelVersion":"gemini-3-flash","candidates":[{"groundingMetadata":{"webSearchQueries":["a","b"]}}],` +
+		`"usageMetadata":{"promptTokenCount":30,"candidatesTokenCount":12}}`)
+	passthrough := &bfschemas.BifrostStreamChunk{BifrostPassthroughResponse: &bfschemas.BifrostPassthroughResponse{Body: held}}
+
+	ch := make(chan *bfschemas.BifrostStreamChunk, 2)
+	ch <- passthrough
+	ch <- &bfschemas.BifrostStreamChunk{BifrostError: &bfschemas.BifrostError{Error: &bfschemas.ErrorField{Message: "throttled"}}}
+	failed := &bifrostStreamIterator{ch: ch, parseUsage: parseGeminiPassthroughUsage}
+	var sent []byte
+	for failed.Next(context.Background()) {
+		sent = append(sent, failed.current...)
+	}
+	require.Error(t, failed.Err())
+	assert.Contains(t, failed.Err().Error(), "throttled", "the provider's error is kept")
+	assert.Equal(t, held, sent, "nothing beyond the provider's bytes is forwarded")
+	assert.Equal(t, 2, failed.Usage().WebSearchRequests, "provider error")
+	assert.Equal(t, 30, failed.Usage().PromptTokens, "provider error")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	open := make(chan *bfschemas.BifrostStreamChunk, 1)
+	open <- passthrough
+	cancelled := &bifrostStreamIterator{ch: open, parseUsage: parseGeminiPassthroughUsage}
+	require.True(t, cancelled.Next(ctx))
+	cancel()
+	assert.False(t, cancelled.Next(ctx))
+	require.ErrorIs(t, cancelled.Err(), context.Canceled, "the cancel is kept")
+	assert.Equal(t, 2, cancelled.Usage().WebSearchRequests, "cancel")
+	assert.Equal(t, 12, cancelled.Usage().CompletionTokens, "cancel")
+}
