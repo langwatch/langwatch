@@ -278,17 +278,31 @@ export async function runMove({
   driver,
   areKeysLate,
 }: {
-  driver: OrganizationMove;
+  driver: Pick<OrganizationMove, "run">;
   /** Whether the keys LangWatchQL reads were not written after the last step that writes them. */
   areKeysLate: () => boolean;
 }): Promise<void> {
-  const { late, unchecked, isLateWatched } = await driver.run();
+  const { late, missing, unchecked, isLateWatched } = await driver.run();
   if (areKeysLate()) say("LangWatchQL still waits for the app to write the keys of new projects");
+  if (missing.length > 0) throw new MissingRowsError(missing);
   if (late.length > 0) throw new LateRowsError(late);
   if (!isLateWatched)
     say("The organization is switched, and late rows were not looked for: its record has no time");
   else if (unchecked.length === 0) say("The move has ended");
   else say(`The move has ended; late changes are not known for ${unchecked.join(", ")}`);
+}
+
+/** The switch is done, and the new server lacks rows that the old one has. */
+export class MissingRowsError extends Error {
+  readonly code = "rows_missing_on_the_new_server";
+
+  constructor(missing: readonly { readonly table: string; readonly rows: number }[]) {
+    const tables = missing.map(({ table, rows }) => `${table} ${rows}`).join(", ");
+    super(
+      `The switch is done, but the new server lacks rows that the old one still has: ${tables}. The same move, run again, brings them over`,
+    );
+    this.name = "MissingRowsError";
+  }
 }
 
 /** The switch is done, and the old server changed in a way that no added row brings over. */

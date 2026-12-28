@@ -134,6 +134,7 @@ describe.skipIf(!HAS_CLICKHOUSE)("given an organization that leaves the shared s
             if (request.kind === "late") await harness.remove({ from: own, trace: "late 1" });
             return copy.addLacking(input);
           },
+          countLacking: (input) => copy.countLacking(input),
           dropReturned: (input) => copy.dropReturned(input),
           dropHelperTables: () => copy.dropHelperTables(),
         }),

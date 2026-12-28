@@ -7,7 +7,12 @@ import { type Instant, Temporal } from "@langwatch/time";
 
 import { CopyBeginning } from "./organization-copy.began.ts";
 import { CopyCutShortError, OrganizationCopyRefusedError } from "./organization-copy.errors.ts";
-import type { AddedRows, LackingRows, ReturnedRows } from "./organization-copy.lacking.ts";
+import type {
+  AddedRows,
+  LackingRows,
+  MissingRows,
+  ReturnedRows,
+} from "./organization-copy.lacking.ts";
 import type { LaterRows } from "./organization-copy.later.ts";
 import type { ServerMemoryGate } from "./organization-copy.memory.ts";
 import type { ReplacedRows } from "./organization-copy.plan.ts";
@@ -34,7 +39,7 @@ import {
   type SourceContents,
 } from "./organization-move.contents.ts";
 import type { MoveFence, MoveWay } from "./organization-move.fence.ts";
-import { bringLateRows, type LateRows } from "./organization-move.late.ts";
+import { bringLateRows, type LateRows, missingRowsOf } from "./organization-move.late.ts";
 import { type MoveMutation, type OrganizationMoveServer } from "./organization-move.server.ts";
 import {
   laterInsertsOf,
@@ -111,6 +116,7 @@ export interface MoveCopy {
   /** `beforeRows` runs once what the copy replaces is deleted, before the first row is copied. */
   copy(hooks?: { beforeRows?: () => Promise<void> }): Promise<OrganizationCopyReport>;
   addLacking(input: { wanted: readonly LackingRows[] }): Promise<readonly AddedRows[]>;
+  countLacking(input: { wanted: readonly LackingRows[] }): Promise<readonly MissingRows[]>;
   dropReturned(input: { returned: readonly ReturnedRows[] }): Promise<void>;
   dropHelperTables(): Promise<void>;
 }
@@ -236,7 +242,13 @@ export interface LateChanges {
   readonly isLateWatched: boolean;
 }
 
-export interface MoveOutcome extends LateChanges {
+/** What is known of the rows at the end of a move. */
+export interface FinishedChanges extends LateChanges {
+  /** Rows of the old server that the new one lacks after every step, by table. */
+  readonly missing: readonly MissingRows[];
+}
+
+export interface MoveOutcome extends FinishedChanges {
   readonly heldForMs: number;
 }
 
@@ -1287,10 +1299,13 @@ export class OrganizationMove {
     switchedAt: Instant | null;
     /** Whether this run switched, and knows what the old server held then. */
     isWatched: boolean;
-  }): Promise<LateChanges> {
+  }): Promise<FinishedChanges> {
     const { fences, copyOf } = this.options;
     await this.readTenants();
     const changes = await this.lateChanges(switched);
+    const { switchedAt } = switched;
+    const { missing, unsure } =
+      switchedAt === null ? { missing: [], unsure: [] } : await this.missingRows({ switchedAt });
     await endsWithin({
       what: "the servers to drop what the move made",
       withinMs: this.timing.leftoversWithinMs,
@@ -1302,7 +1317,35 @@ export class OrganizationMove {
     }).catch((left: unknown) => {
       this.say(`Leftovers of the move may stay until it runs again: ${messageOf(left)}`);
     });
-    return changes;
+    const unchecked = [...new Set([...changes.unchecked, ...unsure])];
+    return { ...changes, unchecked, missing };
+  }
+
+  /** The last look at both servers: the rows the old one has and the new one lacks. */
+  private async missingRows({ switchedAt }: { switchedAt: Instant }) {
+    const { contents, target, copyOf } = this.options;
+    const tenantIds = [...this.tenants];
+    this.say("Both servers are compared a last time, for rows the new one lacks");
+    const { missing, deleted, unsure } = await this.whileLeased(async (signal) =>
+      missingRowsOf({
+        target,
+        tables: contents.tables,
+        partitions: await this.differingNow(),
+        tenantIds,
+        since: await this.switchedByTheTargetsClock({ switchedAt }),
+        countLacking: async (wanted) => {
+          if (wanted.length === 0) return [];
+          const only = wanted.map(({ table }) => table);
+          const copy = copyOf({ kind: "late", tenantIds, window: {}, only, signal });
+          return copy.countLacking({ wanted });
+        },
+      }),
+    );
+    if (deleted.length > 0) {
+      this.say(`Deleted on the new server since the switch: ${describeRows(deleted)}`);
+    }
+    if (missing.length > 0) this.say(`Missing on the new server: ${describeRows(missing)}`);
+    return { missing, unsure };
   }
 
   private async lateChanges({
@@ -1334,18 +1377,22 @@ export class OrganizationMove {
    * most of what differs is newer there, and looking it up adds nothing.
    */
   private async unprovenAnew(): Promise<PartitionsByTable> {
-    const { contents } = this.options;
     this.say("Both servers are compared again: only the run that switched knows what is left");
-    const { differences } = await this.whileLeased(() =>
-      contents.differences({ tenantIds: [...this.tenants], withLimits: true }),
-    );
+    const unproven = await this.whileLeased(() => this.differingNow());
+    if (unproven.size > 0) this.say(`Every row is looked up again in ${describeNamed(unproven)}`);
+    return unproven;
+  }
+
+  /** Every partition that differs now, of the tables whose rows can be told apart. */
+  private async differingNow(): Promise<PartitionsByTable> {
+    const { contents } = this.options;
+    const tenantIds = [...this.tenants];
+    const { differences } = await contents.differences({ tenantIds, withLimits: true });
     // A table without a version was compared as a whole in the hold, and takes no row in use.
     const told = new Set(
       contents.tables.filter(({ version }) => version !== null).map(({ table }) => table),
     );
-    const unproven = namedIn(differences.filter(({ table }) => told.has(table)));
-    if (unproven.size > 0) this.say(`Every row is looked up again in ${describeNamed(unproven)}`);
-    return unproven;
+    return namedIn(differences.filter(({ table }) => told.has(table)));
   }
 
   /** Waits, then stores what the old server still buffers, so that a look finds it. */
@@ -1524,6 +1571,10 @@ function describeRecent({
 
 function describeNamed(partitions: PartitionsByTable): string {
   return [...partitions].map(([table, each]) => `${table} ${each.join(" and ")}`).join(", ");
+}
+
+function describeRows(found: readonly MissingRows[]): string {
+  return found.map(({ table, rows }) => `${table} ${rows}`).join(", ");
 }
 
 function notFollowed(processes: readonly Follower[]): OrganizationMoveStoppedError {

@@ -944,6 +944,26 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     When "org_1" moves back at once and a late row of the same table comes over
     Then the shared server has both rows
 
+  # The last step of every move, so no move depends on its other steps to be right.
+  @integration
+  Scenario: A move that lost rows names them and fails
+    Given a step of the move that deletes a row of "org_1" on the staged server after the switch
+    When the move ends
+    Then it says how many rows of which table the staged server lacks
+    And the same move, run again, brings the row over
+
+  @integration
+  Scenario: A row the app deleted on the new server is not missing
+    Given "org_1" was switched to "acme"
+    When the app deletes a row of "org_1" on the staged server
+    Then the move ends, and says how many rows of which table were deleted there
+
+  @unit
+  Scenario: Missing rows fail the task
+    Given a move that ends with rows the new server lacks
+    When the task reports its end
+    Then it fails, and names the tables, the number of rows and what to do
+
   @integration
   Scenario: A deleted row that came back is deleted again after a failure
     Given "org_1" was switched to "acme" and two of its rows reached the shared server after that

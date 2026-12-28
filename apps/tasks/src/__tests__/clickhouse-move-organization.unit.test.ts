@@ -8,7 +8,7 @@ import {
 import { describe, expect, it, vi } from "vitest";
 
 import { parseMoveOrganizationArguments } from "../clickhouse-move-organization.arguments.ts";
-import { clickhouseMoveOrganization } from "../clickhouse-move-organization.ts";
+import { clickhouseMoveOrganization, runMove } from "../clickhouse-move-organization.ts";
 
 /** Nothing answers there: a task that reads Postgres fails by another name. */
 const { client } = PrismaConnectionService.create({
@@ -105,5 +105,20 @@ describe("given an upgrade that runs", () => {
 
     await expect(move()).rejects.toThrow(/CLICKHOUSE_/);
     expect(hold).not.toHaveBeenCalled();
+  });
+});
+
+describe("given a move that switched", () => {
+  /** @scenario "Missing rows fail the task" */
+  it("fails with the tables and the number of rows the new server lacks", async () => {
+    const missing = [{ table: "trace_summaries", rows: 21 }];
+    const driver = {
+      run: () =>
+        Promise.resolve({ heldForMs: 1, late: [], unchecked: [], isLateWatched: true, missing }),
+    };
+
+    await expect(runMove({ driver, areKeysLate: () => false })).rejects.toThrow(
+      /lacks rows that the old one still has: trace_summaries 21\. The same move, run again/,
+    );
   });
 });

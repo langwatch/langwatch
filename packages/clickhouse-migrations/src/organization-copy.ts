@@ -44,6 +44,7 @@ import {
   hashOf,
   lackingFrom,
   type LackingRows,
+  type MissingRows,
   returnedQueryOf,
   type ReturnedRows,
   rowNameOf,
@@ -1160,6 +1161,27 @@ export class ClickHouseOrganizationCopy {
     return added.flat();
   }
 
+  /** How many rows a live target lacks of the tables named. It writes nothing. */
+  async countLacking({ wanted }: { wanted: readonly LackingRows[] }): Promise<MissingRows[]> {
+    const planned = await this.planWith({ migrated: true, isCounted: false });
+    const plans = new Map(planned.tables.map(({ plan }) => [plan.table, plan]));
+    const found = await this.eachTable({
+      items: wanted,
+      run: async (lacking): Promise<MissingRows[]> => {
+        const plan = plans.get(lacking.table);
+        if (plan?.action !== "copy") return [];
+        await this.untilRoom();
+        try {
+          const { parts, count } = await this.readsOfLacking({ plan, lacking });
+          return [{ table: plan.table, rows: await countedIn({ parts, count }) }];
+        } catch (error) {
+          throw this.redacted({ error, table: plan.table });
+        }
+      },
+    });
+    return found.flat();
+  }
+
   /** Deletes again what the live target deleted and a move added after that. */
   async dropReturned({ returned }: { returned: readonly ReturnedRows[] }): Promise<void> {
     const planned = await this.planWith({ migrated: true, isCounted: false });
@@ -1225,18 +1247,19 @@ export class ClickHouseOrganizationCopy {
     };
   }
 
-  /** Adds one part of the keys after another: the join holds every key it reads in memory. */
-  private async addLackingOf({
-    plan,
+  /**
+   * How the rows a live target lacks are read: one part of the keys after another, as the join
+   * holds every key it reads in memory. No part where the source has none that can be late.
+   */
+  private async readsOfLacking({
+    plan: { table, columns: names, tenantColumn },
     lacking,
   }: {
     plan: Extract<TableCopyPlan, { action: "copy" }>;
     lacking: LackingRows;
-  }): Promise<AddedRows> {
-    const { table } = plan;
+  }) {
     const transport = this.transportOf({ table });
-    const columns = plan.columns.map((identifier) => quoted({ identifier })).join(", ");
-    const { tenantColumn } = plan;
+    const columns = names.map((identifier) => quoted({ identifier })).join(", ");
     const read = this.besideTheAppOf({ transport, partitions: lacking.partitions });
     const { among } = lacking;
     const where = withinOf(tenantColumn);
@@ -1245,11 +1268,9 @@ export class ClickHouseOrganizationCopy {
       // Of a few late rows, only the live ones with their keys are read.
       among === null ? countStored({ ...read, from: transport.liveRead, where }) : 0,
     ]);
-    if (late === 0) return { table, added: 0, left: 0 };
-    const parts = keyPartsOf({
-      parts: this.partsFor(Math.max(late, live)),
-      hash: hashOf(lacking.key),
-    });
+    const hash = hashOf(lacking.key);
+    const parts =
+      late === 0 ? [] : keyPartsOf({ parts: this.partsFor(Math.max(late, live)), hash });
     const fromOf = (keys: string) =>
       lackingFrom({ lacking, columns, tenantColumn, transport, keys });
     const count = async (keys: string) => {
@@ -1257,6 +1278,19 @@ export class ClickHouseOrganizationCopy {
       const [row] = await rowsOf<{ rows: number }>({ ...read, query });
       return row?.rows ?? 0;
     };
+    return { transport, columns, read, parts, fromOf, count };
+  }
+
+  private async addLackingOf({
+    plan,
+    lacking,
+  }: {
+    plan: Extract<TableCopyPlan, { action: "copy" }>;
+    lacking: LackingRows;
+  }): Promise<AddedRows> {
+    const { table } = plan;
+    const reads = await this.readsOfLacking({ plan, lacking });
+    const { transport, columns, read, parts, fromOf, count } = reads;
     let added = 0;
     for (const keys of parts) {
       const rows = await count(keys);
@@ -1276,9 +1310,7 @@ export class ClickHouseOrganizationCopy {
       const work = untilEveryReplicaHas({ server, tables: [table], withinMs: ADDED_WITHIN_MS });
       await unlessAborted({ signal: this.options.signal, work });
     }
-    let left = 0;
-    for (const keys of parts) left += await count(keys);
-    return { table, added, left };
+    return { table, added, left: await countedIn({ parts, count }) };
   }
 
   /** Runs one table's statements in order; the catch-up's insert runs under its pending id. */
@@ -1557,4 +1589,17 @@ export class ClickHouseOrganizationCopy {
     const isFinal = final && countsWithFinal({ engine: plan.engine });
     return isFinal ? countFinal(read) : countStored(read);
   }
+}
+
+/** The rows of every part, one part after another. */
+async function countedIn({
+  parts,
+  count,
+}: {
+  parts: readonly string[];
+  count: (keys: string) => Promise<number>;
+}): Promise<number> {
+  let rows = 0;
+  for (const keys of parts) rows += await count(keys);
+  return rows;
 }

@@ -36,6 +36,12 @@ export interface AddedRows {
   readonly left: number;
 }
 
+/** How many keys of a table lack their newest row. */
+export interface MissingRows {
+  readonly table: string;
+  readonly rows: number;
+}
+
 /**
  * From FROM on: the source's rows the target lacks, `late_key` naming each one's key. A row whose
  * key the target has as new or newer is not lacking: a merge there may have dropped this version.
