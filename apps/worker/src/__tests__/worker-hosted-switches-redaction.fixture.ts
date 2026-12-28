@@ -7,7 +7,7 @@ import type { AddressInfo } from "node:net";
 
 import { z } from "zod";
 
-/** Made up. Only a PII service finds the name; the email and the card are found in process. */
+/** Made up. The check inside LangWatch and both PII services find the name. */
 export const NAME = "Zorblatt Quimby";
 export const EMAIL = "zorblatt.quimby@example.com";
 export const CARD = "4242 4242 4242 4242";
