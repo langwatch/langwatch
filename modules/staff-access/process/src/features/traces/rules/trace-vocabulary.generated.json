@@ -5069,6 +5069,7 @@
     "EventingClickHouseEventStore.eraseAggregates",
     "EventingClickHouseEventStore.findAggregateIdsOfTraces",
     "EventingClickHouseEventStore.findEventsOfAggregates",
+    "EventingClickHouseEventStore.findFirstKeyHolders",
     "EventingClickHouseEventStore.getEvent",
     "EventingClickHouseEventStore.getEvents",
     "EventingClickHouseEventStore.getEventsOccurredSince",
