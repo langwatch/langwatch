@@ -161,11 +161,17 @@ export function logContentDrop({
   const known = all.filter(({ isKnown, drop }) => isKnown && drop.holdsAiContent);
   const drops = (known.length > 0 ? known : all).map(({ drop }) => drop);
 
+  const isAgent = all.some(({ drop }) => drop.isAgent);
+  const dropsFreeText = isAgent && isAnyDropped(LOG_CONTENT_GATES.all, dropped);
+
   return {
     holdsAiContent: drops.some((drop) => drop.holdsAiContent),
-    isAgent: drops.some((drop) => drop.isAgent),
+    isAgent,
     rawBodies: drops.flatMap((drop) => drop.rawBodies),
-    keys: new Set(drops.flatMap((drop) => [...drop.keys])),
+    keys: new Set([
+      ...drops.flatMap((drop) => [...drop.keys]),
+      ...(dropsFreeText ? AGENT_EVENT_FREE_TEXT_KEYS : []),
+    ]),
     dropsBody: drops.some((drop) => drop.dropsBody),
     dropsBodyToolCalls: drops.some((drop) => drop.dropsBodyToolCalls),
   };

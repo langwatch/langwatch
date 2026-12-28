@@ -28,6 +28,11 @@ function digestOf(text: string): string {
   return createHash("sha256").update(text).digest("base64");
 }
 
+/** A field left out and an empty one are stored alike. */
+function textOf(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
 /** The same for two owners whose attributes are the same, in whichever order. */
 export function attributesDigest(owner: unknown): string {
   const attributes =
@@ -55,13 +60,20 @@ export function ownerDigest({
   return digestOf(
     JSON.stringify([
       resource,
-      resourceSchemaUrl,
-      schemaUrl,
-      name,
-      version,
+      textOf(resourceSchemaUrl),
+      textOf(schemaUrl),
+      textOf(name),
+      textOf(version),
       attributesDigest(scope),
     ]),
   );
+}
+
+/** OTLP JSON may send the number or the name; anything else is stored as unspecified. */
+function temporalityOf(value: unknown): "delta" | "cumulative" | "unspecified" {
+  if (value === 1 || String(value).endsWith("DELTA")) return "delta";
+
+  return value === 2 || String(value).endsWith("CUMULATIVE") ? "cumulative" : "unspecified";
 }
 
 /** What makes two metrics of one name different series: unit, kind, temporality, monotonicity. */
@@ -69,7 +81,13 @@ export function descriptorText({ metric, kind }: { metric: UnknownRecord; kind: 
   const data = metric[kind];
   const { aggregationTemporality, isMonotonic } = isUnknownRecord(data) ? data : {};
 
-  return JSON.stringify([metric.name, metric.unit, kind, aggregationTemporality, isMonotonic]);
+  return JSON.stringify([
+    textOf(metric.name),
+    textOf(metric.unit),
+    kind,
+    temporalityOf(aggregationTemporality),
+    Boolean(isMonotonic),
+  ]);
 }
 
 /** What each point says before anything is removed; `keepSeriesApart` compares against it. */
@@ -80,7 +98,7 @@ export function pointIdentities(points: readonly Point[]): string[] {
 /**
  * Points with the same attributes are one series, so two series told apart only by dropped text
  * would become one and their counters would mix. The later ones get a number instead, the same
- * for the whole request. `owner` is the resource and scope, which tell series apart as well.
+ * for the whole request, and one the sender wrote itself is replaced.
  */
 export function keepSeriesApart({
   owner,
@@ -96,6 +114,10 @@ export function keepSeriesApart({
   numbers: SeriesNumbers;
 }): void {
   for (const [index, point] of points.entries()) {
+    const attributes = (Array.isArray(point.attributes) ? point.attributes : []).filter(
+      (attribute: unknown) => !isUnknownRecord(attribute) || attribute.key !== PRIVACY_POINT_ATTR,
+    );
+    if (point.attributes !== undefined) point.attributes = attributes;
     const series = digestOf(JSON.stringify([owner.kept, descriptor, attributesDigest(point)]));
     const originals = numbers.get(series) ?? new Map<string, number>();
     numbers.set(series, originals);
@@ -103,7 +125,6 @@ export function keepSeriesApart({
     const number = originals.get(identity) ?? originals.size + 1;
     originals.set(identity, number);
     if (number === 1) continue;
-    const attributes = Array.isArray(point.attributes) ? point.attributes : [];
     point.attributes = [
       ...attributes,
       { key: PRIVACY_POINT_ATTR, value: { stringValue: String(number) } },
