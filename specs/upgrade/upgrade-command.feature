@@ -408,6 +408,17 @@ Feature: The upgrade command
     And a shared server still busy after a minute fails the read with code 202
     And a private target is asked again for five seconds at most
 
+  # The old release still queries ClickHouse while the upgrade runs, so a full server is normal.
+  @unit
+  Scenario: The upgrade's ClickHouse statements wait out a server with every query slot taken
+    Given the previous release still queries ClickHouse
+    And ClickHouse refuses a statement with code 202 because every query slot is taken
+    When the upgrade sets the table TTLs, a managed server's app user or the LangWatchQL objects
+    Then it sends the same statement again after a growing pause until ClickHouse takes it
+    And a shared server still busy after a minute fails that statement with code 202
+    And a private target is asked again for five seconds at most
+    And a statement refused for any other reason is sent once
+
   @integration
   Scenario: A run that loses its lease while a busy ClickHouse is waited for seeds nothing
     Given ClickHouse is too busy to answer the shared read of goose's history

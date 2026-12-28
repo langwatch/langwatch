@@ -47,7 +47,7 @@ export function filterFieldAttributes({
   const record = NAME_FIELD_RECORDS.get(field);
   if (record !== undefined) return names.map((name) => `${record}${attributeKeyOf(name)}`);
   if (field === "metadata.value") return key ? [attributeKeyOf(key)] : [];
-  if (field === "events.metrics.value") return [`event.metrics.${subkey ?? ""}`];
+  if (field === "events.metrics.value") return [`event.metrics.${attributeKeyOf(subkey ?? "")}`];
   return FIELD_ATTRIBUTES.get(field) ?? [];
 }
 

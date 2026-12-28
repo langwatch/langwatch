@@ -122,9 +122,9 @@ describe("AnalyticsModule.filterOptions", () => {
       rows?: Record<string, unknown>[];
     } = {}) => {
       const { app, statements } = await appOver({ policy: restricting(pattern), rows });
-      const ask = (field: FilterField, key?: string) =>
+      const ask = (field: FilterField, key?: string, subkey?: string) =>
         app.filterOptions(
-          { projectId: "project-1", field, key, startDate: 1, endDate: 2 },
+          { projectId: "project-1", field, key, subkey, startDate: 1, endDate: 2 },
           { authorization },
         );
       return { ask, statements };
@@ -138,6 +138,17 @@ describe("AnalyticsModule.filterOptions", () => {
       expect(statements).toEqual([]);
 
       await ask("metadata.value", "channel");
+      expect(statements).toHaveLength(1);
+    });
+
+    /** @scenario "The metadata value picker is empty for a restricted key" */
+    it("offers no range of a restricted event metric whose name holds a dot", async () => {
+      const { ask, statements } = await picker({ pattern: "event.metrics.pay.amount" });
+
+      expect(await ask("events.metrics.value", "feedback", "pay·amount")).toEqual([]);
+      expect(statements).toEqual([]);
+
+      await ask("events.metrics.value", "feedback", "score");
       expect(statements).toHaveLength(1);
     });
 

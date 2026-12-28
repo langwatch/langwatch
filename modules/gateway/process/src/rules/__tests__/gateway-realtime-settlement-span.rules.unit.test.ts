@@ -2,6 +2,7 @@ import type { GatewayRealtimeSessionRecord } from "@langwatch/gateway-contract";
 import { describe, expect, it } from "vitest";
 
 import {
+  lateReportSpanId,
   settlementSpanAttributes,
   settlementSpanId,
 } from "../gateway-realtime-settlement-span.rules.ts";
@@ -12,6 +13,15 @@ describe("settlementSpanId", () => {
     expect(settlementSpanId("session-1")).toBe(settlementSpanId("session-1"));
     expect(settlementSpanId("session-1")).not.toBe(settlementSpanId("session-2"));
     expect(settlementSpanId("session-1")).toMatchInlineSnapshot(`"9682e5ee966982f5"`);
+  });
+
+  it("gives each late report of a session an id of its own", () => {
+    const first = lateReportSpanId({ sessionId: "session-1", reportKey: "resp_1" });
+
+    expect(first).toMatch(/^[0-9a-f]{16}$/);
+    expect(first).toBe(lateReportSpanId({ sessionId: "session-1", reportKey: "resp_1" }));
+    expect(first).not.toBe(lateReportSpanId({ sessionId: "session-1", reportKey: "resp_2" }));
+    expect(first).not.toBe(settlementSpanId("session-1"));
   });
 });
 
@@ -75,6 +85,18 @@ describe("settlementSpanAttributes", () => {
           },
         },
         {
+          "key": "langwatch.virtual_key_id",
+          "value": {
+            "stringValue": "vk-1",
+          },
+        },
+        {
+          "key": "langwatch.gateway_request_id",
+          "value": {
+            "stringValue": "session-1",
+          },
+        },
+        {
           "key": "langwatch.span.cost",
           "value": {
             "doubleValue": 1.5,
@@ -114,18 +136,6 @@ describe("settlementSpanAttributes", () => {
           "key": "gen_ai.usage.audio_seconds",
           "value": {
             "doubleValue": 2.5,
-          },
-        },
-        {
-          "key": "langwatch.virtual_key_id",
-          "value": {
-            "stringValue": "vk-1",
-          },
-        },
-        {
-          "key": "langwatch.gateway_request_id",
-          "value": {
-            "stringValue": "session-1",
           },
         },
       ]

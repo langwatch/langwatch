@@ -35,6 +35,31 @@ describe("attributePatternsCovered", () => {
     expect(covered("tag.tags")).toContain("langwatch.labels");
   });
 
+  /** @scenario "A rule on one spelling of an attribute covers the others" */
+  it("covers a metadata key by a wildcard that reaches into one of its records", () => {
+    const covers = (pattern: string, name: string) =>
+      covered(pattern).some((other) => new RegExp(`^${other.replaceAll("*", ".*")}$`).test(name));
+
+    for (const pattern of ["langwatch.*", "langwatch.meta*", "ai.*.metadata.team", "metadata.*"]) {
+      expect(covers(pattern, "metadata.team")).toBe(true);
+      expect(covers(pattern, "langwatch.metadata.team")).toBe(true);
+    }
+    expect(covers("langwatch.*.team", "metadata.team")).toBe(true);
+    expect(covers("langwatch.*.team", "metadata.channel")).toBe(false);
+    expect(covers("langwatch.labels*", "metadata.channel")).toBe(false);
+  });
+
+  /** @scenario "A rule on one spelling of an attribute covers the others" */
+  it("spells the other names of a trace's user under each metadata record", () => {
+    expect(covered("user.id")).toEqual(
+      expect.arrayContaining([
+        "metadata.user_id",
+        "langwatch.metadata.user_id",
+        "ai.telemetry.metadata.user_id",
+      ]),
+    );
+  });
+
   it("covers a copy of the attribute, and not what the attribute is copied from", () => {
     expect(covered("gen_ai.request.model")).toContain("metadata.model");
     expect(covered("metadata.model")).not.toContain("gen_ai.request.model");

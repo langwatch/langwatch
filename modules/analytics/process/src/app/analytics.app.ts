@@ -127,6 +127,7 @@ import type {
 } from "../repositories/analytics.repositories.ts";
 import { ClickHouseLangWatchQLExecutorRepository } from "../repositories/clickhouse/clickhouse.langwatch-ql-executor.repository.ts";
 import { LwqlKeyMapClickHouseRepository } from "../repositories/clickhouse/clickhouse.langwatch-ql-key-map.repository.ts";
+import { LwqlLocalKeyMapClickHouseRepository } from "../repositories/clickhouse/clickhouse.langwatch-ql-local-key-map.repository.ts";
 import { ClickHouseLangWatchQLProvisioningRepository } from "../repositories/clickhouse/clickhouse.langwatch-ql-provisioning.repository.ts";
 import { LwqlPushedKeyMapClickHouseRepository } from "../repositories/clickhouse/clickhouse.langwatch-ql-pushed-key-map.repository.ts";
 import { RoutedLangWatchQLExecutorRepository } from "../repositories/clickhouse/clickhouse.langwatch-ql-routed-executor.repository.ts";
@@ -204,6 +205,7 @@ import {
   LwqlKeyMapPushService,
 } from "../services/langwatch-ql-key-map-push.service.ts";
 import { LwqlKeyMapService } from "../services/langwatch-ql-key-map.service.ts";
+import { LwqlLocalKeyMapService } from "../services/langwatch-ql-local-key-map.service.ts";
 import {
   type LangWatchQLPlacementTarget,
   LangWatchQLPlacementGateService,
@@ -369,8 +371,8 @@ const NO_DRIFT: LwqlAppOwnedDrift = { clickHouse: [], postgres: [], isKeyMapMiss
 
 const lwqlLogger = createLogger("langwatch:analytics:lwql:provisioning");
 
-/** Bounds each request of a push, so one unresponsive customer server cannot hold the worker. */
-const PUSH_REQUEST_TIMEOUT_MS = 15_000;
+/** Bounds each request that writes key rows, so one unresponsive server cannot hold the process. */
+const KEY_ROWS_REQUEST_TIMEOUT_MS = 15_000;
 
 const LWQL_UNAVAILABLE: LwqlProvisioningOperations = {
   probeOwner: () => Promise.resolve("none"),
@@ -825,6 +827,19 @@ export class AnalyticsModule
           keyMapModeOf: keyMapModeOfOrganisation,
           serverKindOf: ({ organizationId }) =>
             serverKindOf({ organizationId, parsed: serverKinds }),
+          localKeyMap: LwqlLocalKeyMapService.create({
+            openRepository: ({ url }) => {
+              const { statements, close } =
+                ClickHouseLangWatchQLProvisioningRepository.openStatements({
+                  url,
+                  requestTimeoutMs: KEY_ROWS_REQUEST_TIMEOUT_MS,
+                });
+              return {
+                repository: LwqlLocalKeyMapClickHouseRepository.create({ statements }),
+                close,
+              };
+            },
+          }),
         })
       : null;
     const lwqlPlacement = LangWatchQLPlacementGateService.create({
@@ -899,7 +914,7 @@ export class AnalyticsModule
               const { statements, close } =
                 ClickHouseLangWatchQLProvisioningRepository.openStatements({
                   url,
-                  requestTimeoutMs: PUSH_REQUEST_TIMEOUT_MS,
+                  requestTimeoutMs: KEY_ROWS_REQUEST_TIMEOUT_MS,
                 });
               return {
                 repository: LwqlPushedKeyMapClickHouseRepository.create({ statements }),

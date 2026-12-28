@@ -208,6 +208,7 @@ export type GatewayBudgetList = z.infer<typeof gatewayBudgetListSchema>;
 /** One budget in full, with its recent ledger entries. */
 const gatewayBudgetDetailSchemaDefinition = gatewayBudgetEnrichedSchema
   .safeExtend({
+    unreportedVoiceSessions: z.object({ count: z.number(), since: z.string() }).strict().nullable(),
     recentLedger: z.array(
       z
         .object({

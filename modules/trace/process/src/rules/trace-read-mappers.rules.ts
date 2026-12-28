@@ -1,4 +1,5 @@
 import {
+  LOG_CONTENT_GATES,
   type LogContentCategory,
   logContentKeys,
   normalizeEventName,
@@ -1206,19 +1207,6 @@ function canSeeToolCalls(protections: LogVisibility): boolean {
   return protections.contentCategories?.tools?.canSee ?? true;
 }
 
-/**
- * The gates each content category needs open. A tool call's arguments need input and its result
- * output, each with tool calls, as on a tool-call span.
- */
-const CATEGORY_GATES: Readonly<Record<LogContentCategory, readonly ContentCategory[]>> = {
-  input: ["input"],
-  output: ["output"],
-  tool_input: ["input", "tools"],
-  tool_output: ["output", "tools"],
-  both: ["input", "output"],
-  all: ["input", "output", "tools"],
-};
-
 /** Whether one content gate is open for this viewer. */
 function isGateOpen(gate: ContentCategory, protections: LogVisibility): boolean {
   if (gate === "input") return protections.canSeeCapturedInput === true;
@@ -1228,7 +1216,7 @@ function isGateOpen(gate: ContentCategory, protections: LogVisibility): boolean 
 
 /** Whether one content category is visible: every gate it needs is open. */
 function canSeeCategory(category: LogContentCategory, protections: LogVisibility): boolean {
-  return CATEGORY_GATES[category].every((gate) => isGateOpen(gate, protections));
+  return LOG_CONTENT_GATES[category].every((gate) => isGateOpen(gate, protections));
 }
 
 /**
@@ -1285,7 +1273,7 @@ function findClosedGates(
   category: LogContentCategory,
   protections: LogVisibility,
 ): ContentCategory[] {
-  return CATEGORY_GATES[category].filter((gate) => !isGateOpen(gate, protections));
+  return LOG_CONTENT_GATES[category].filter((gate) => !isGateOpen(gate, protections));
 }
 
 /**
