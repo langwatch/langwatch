@@ -92,6 +92,57 @@ Feature: The evaluate and guardrail doors fail cleanly
     And a verdict the pipeline refuses at first is published again, without calling the judge again
     And so is one whose publication started before the 504 and failed after it
 
+  # Released SDKs resend a 504 with no key, so the call's own content names it (issue 10938).
+  @integration
+  Scenario: A plain JSON call sent again after its 504 gets the first judge's answer
+    Given a plain JSON evaluate call that answered 504 because its judge was slow
+    When the same call is sent again, to the same evaluator with the same body
+    Then no second judge starts and no second cost is recorded
+    And it answers the first judge's verdict once that judge finishes, or straight away when it already has
+    And it answers the same 504 when the first judge is still working at the end of its own wait
+
+  @integration
+  Scenario: Different evaluate calls at the same time each get their own judge
+    Given a plain JSON evaluate call whose judge is still working
+    When a call with a different body arrives
+    Then it starts its own judge, as does a call to another project, evaluator or guardrail flag
+    And a call answered in time that is sent again on purpose is judged again
+    And so is the same call sent more than 2 minutes after the late verdict
+
+  @integration
+  Scenario: A guardrail resend gets a stored answer only from a judge that judged
+    Given a plain JSON guardrail call that answered 504 because its judge was slow
+    When the late judge skips or fails, and the same call is sent again
+    Then the resend is judged again, so a pass from a judge that did not judge is never handed over
+    And a late verdict the judge did reach is handed over without judging again
+    And a resend whose own wait runs out answers the same 504 as the first call
+
+  @unit
+  Scenario: A late judge that fails lets the next resend judge again
+    Given a plain JSON evaluate call whose late judge failed, reached no verdict, or whose pod stopped
+    When the same call is sent again
+    Then it is judged again
+
+  @unit
+  Scenario: The marks of late calls failing never stop an evaluation
+    Given the store of late evaluate calls cannot be read or written
+    When an evaluate call arrives
+    Then it is judged as before
+    And a late judge's mark lost while it runs is written again once the store is back
+
+  @unit
+  Scenario: A body too large or too deep to tell apart is judged as before
+    Given an evaluate call with no declared size, over 1 MB, or nested more than 100 levels deep
+    When the same call is sent again while the first judge is late
+    Then it is judged as before, and its marks are never read
+
+  @unit
+  Scenario: The Python SDK does not send again an answer marked not retryable
+    Given an evaluate answer with a retryable status whose body says retryable false
+    When the Python SDK reads it
+    Then it does not send the call again
+    And a 502, 503, 504 or 524 without that flag is still sent again, up to three calls
+
   @integration
   Scenario: An event stream caller still waits for a judge slower than the plain JSON limit
     Given an evaluate call that sends Accept text/event-stream

@@ -24,6 +24,7 @@
   "dependencies": {
     "@langwatch/enterprise-billing-contract": "workspace:*",
     "@langwatch/eventing": "workspace:*",
+    "@langwatch/feature-flag-contract": "workspace:*",
     "@langwatch/gateway-contract": "workspace:*",
     "@langwatch/group-queue": "workspace:*",
     "@langwatch/instant-eval-judge-contract": "workspace:*",

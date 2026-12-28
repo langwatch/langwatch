@@ -50,6 +50,9 @@ func (a *App) dispatchRealtimeSession(ctx context.Context, call *pipeline.Call) 
 			"fault":   "gateway",
 		})
 	}
+	if err := refuseUnmeteredGeminiModel(ctx, call.Request); err != nil {
+		return nil, err
+	}
 	session.SessionID = call.Meta.GatewayRequestID()
 
 	slot, err := a.admitBrokeredCall(ctx, call, session)
@@ -131,6 +134,9 @@ func (a *App) realtimeCredential(ctx context.Context, call *pipeline.Call) (doma
 	if err != nil {
 		return domain.Credential{}, err
 	}
+	if session := call.Request.RealtimeSession; session != nil && session.Vendor == domain.RealtimeVendorGemini {
+		creds = geminiAPICredentials(creds)
+	}
 	if len(creds) == 0 {
 		return domain.Credential{}, herr.New(ctx, domain.ErrProviderNotBound, herr.M{
 			"message": "no provider credential on this key can mint a realtime voice session for the vendor this endpoint names",
@@ -163,6 +169,31 @@ func realtimeBilledModel(cred domain.Credential, model string) string {
 		return model
 	}
 	return domain.RealtimeCatalogModel(cred, model)
+}
+
+// geminiAPICredentials keeps the keys of Google's Gemini API. A key that names
+// a Google Cloud project and region is refused there, and Google Cloud does
+// not serve Live Interactions.
+func geminiAPICredentials(creds []domain.Credential) []domain.Credential {
+	kept := creds[:0:0]
+	for i := range creds {
+		if creds[i].Extra["project_id"] == "" || creds[i].Extra["region"] == "" {
+			kept = append(kept, creds[i])
+		}
+	}
+	return kept
+}
+
+// refuseUnmeteredGeminiModel refuses a Live Interactions session on a model
+// Google does not bill by the second, which this relay could not price.
+func refuseUnmeteredGeminiModel(ctx context.Context, req *domain.Request) error {
+	if req.RealtimeSession.Vendor != domain.RealtimeVendorGemini || domain.IsGeminiLiveDuplexModel(resolvedModelID(req)) {
+		return nil
+	}
+	return herr.New(ctx, domain.ErrBadRequest, herr.M{
+		"message": "this route serves Google's gemini-live-duplex-1 only, and the request resolved to " + resolvedModelID(req),
+		"fault":   "customer",
+	})
 }
 
 // refuseUncorrelatedMint discards a credential the vendor issued but nothing

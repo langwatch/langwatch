@@ -6,6 +6,7 @@ import {
   McpSessionIdRequiredError,
   McpSessionLimitReachedError,
   McpSessionNotFoundError,
+  McpSessionProjectMismatchError,
   McpStoreUnavailableError,
 } from "@langwatch/hosted-mcp-contract";
 import { generate } from "@langwatch/ksuid";
@@ -13,7 +14,7 @@ import { createLogger } from "@langwatch/observability";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
 
-import { extractSessionIdHeader } from "../rules/mcp-routes.rules.ts";
+import { extractSessionIdHeader, requestedProjectIdOf } from "../rules/mcp-routes.rules.ts";
 import type { McpCallerAuthService, McpCallerLookup } from "./mcp-caller-auth.service.ts";
 import type { McpHttpService } from "./mcp-http.service.ts";
 import {
@@ -129,6 +130,7 @@ export class McpStreamableTransportService {
       await this.#answerMissing({ req, res, caller: resolution.caller });
       return;
     }
+    if (!(await this.#keyStillLive({ req, res, session }))) return;
 
     http.noteLogFields(res, { projectId: session.projectId });
     sessions.streamable.delete(sessionId);
@@ -209,6 +211,7 @@ export class McpStreamableTransportService {
       await this.#answerMissing({ req: input.req, res: input.res, caller });
       return;
     }
+    if (!(await this.#keyStillLive({ req: input.req, res: input.res, session }))) return;
 
     http.noteLogFields(input.res, { projectId: session.projectId });
     sessions.markActive(session);
@@ -218,6 +221,30 @@ export class McpStreamableTransportService {
     await sessions.runAs(session, () =>
       session.transport.handleRequest(input.req, input.res, input.body),
     );
+  }
+
+  /**
+   * An API key is looked up again for every session request; a dead one is answered here, and so
+   * is one naming a project other than the session's, which keeps the project it opened with.
+   */
+  async #keyStillLive(input: {
+    req: IncomingMessage;
+    res: ServerResponse;
+    session: McpStreamableSession;
+  }): Promise<boolean> {
+    const { auth, http } = this.#collaborators;
+    const named = requestedProjectIdOf(input.req.headers["x-project-id"]);
+    const isApiKey = auth.credentialTypeOf(input.session.apiKey) === "api_key";
+    if (isApiKey && named && named !== input.session.projectId) {
+      await http.sendHandled(input.res, new McpSessionProjectMismatchError());
+      return false;
+    }
+    const live = await auth.apiKeyStillLive(input.session);
+    if (live === true) return true;
+    await (live === "unavailable"
+      ? http.sendHandled(input.res, new McpStoreUnavailableError())
+      : auth.refuseApiKey(input.req, input.res));
+    return false;
   }
 
   /** A new session: an initialize request, from an authenticated caller under the session limit. */
@@ -312,10 +339,17 @@ export class McpStreamableTransportService {
       userId,
       expiresAt: record.expiresAt,
     });
-    sessions.streamable.set(sessionId, session);
     transport.onclose = () => this.#forgetLocalCopy(transport);
 
-    await sessions.connectServer({ transport, apiKey: record.apiKey, projectId, userId });
+    // Held only once connected: until then a parallel request waits on this rebuild, and a
+    // failed one leaves nothing behind, so the next request rebuilds.
+    try {
+      await sessions.connectServer({ transport, apiKey: record.apiKey, projectId, userId });
+    } catch (error) {
+      await transport.close();
+      throw error;
+    }
+    sessions.streamable.set(sessionId, session);
     return { kind: "found", session };
   }
 

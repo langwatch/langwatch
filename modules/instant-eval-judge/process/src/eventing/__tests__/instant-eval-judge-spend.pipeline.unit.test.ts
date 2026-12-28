@@ -14,6 +14,7 @@ import { describe, expect, it, vi } from "vitest";
 import { publicInstantEvalJudgeRouter } from "../../__tests__/support/instant-eval-judge-router.test-fakes.ts";
 import { MemoryInstantEvalRateLimiter } from "../../__tests__/support/instant-eval-rate-limiter.test-fakes.ts";
 import { MemoryInstantEvalDecisionModelChannel } from "../../channels/memory/memory.instant-eval-decision-model.channel.ts";
+import { MemoryInstantEvalHostedSwitchesChannel } from "../../channels/memory/memory.instant-eval-hosted-switches.channel.ts";
 import {
   MemoryInstantEvalJudgeProjectRepository,
   MemoryInstantEvalJudgeRepositories,
@@ -68,6 +69,7 @@ describe("given the judge's spend pipeline", () => {
       };
       const limiter = MemoryInstantEvalRateLimiter.create();
       const judge = InstantEvalJudgeService.create({
+        flags: MemoryInstantEvalHostedSwitchesChannel.create(),
         decisionModels: MemoryInstantEvalDecisionModelChannel.create(),
         repositories,
         limiter,
