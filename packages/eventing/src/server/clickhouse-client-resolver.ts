@@ -36,6 +36,8 @@ export type EventingClickHouseClientResolver = (
  */
 export interface EventingClickHouseReplayStatement {
   tenantId: string;
+  /** Sends a statement that names no tenant to the server this organization or placement is on. */
+  organizationId?: string;
   sql: string;
   params?: Record<string, unknown> | undefined;
   /** ClickHouse settings for this statement alone. */
@@ -55,4 +57,6 @@ export interface EventingClickHouseReplayClient {
   query<Row>(request: EventingClickHouseReplayStatement): Promise<{ rows: Row[] }>;
   stream<Row>(request: EventingClickHouseReplayStatement): AsyncIterable<Row[]>;
   command(request: EventingClickHouseReplayStatement): Promise<void>;
+  /** Each routed organization or placement and its server's URL; absent, there is none. */
+  privateRoutes?(): ReadonlyMap<string, string>;
 }

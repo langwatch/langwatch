@@ -23,8 +23,8 @@ function makeRun(overrides: Partial<SimulationStalledRun> = {}): SimulationStall
   };
 }
 
-function makeFinder(runs: SimulationStalledRun[]) {
-  return { findStalledRuns: vi.fn().mockResolvedValue(runs) };
+function makeFinder(runs: SimulationStalledRun[], { everyServerRead = true } = {}) {
+  return { findStalledRuns: vi.fn().mockResolvedValue({ runs, everyServerRead }) };
 }
 
 class TestScenarioExecutionService extends ScenarioExecutionService {
@@ -105,6 +105,21 @@ describe("StalledRunsBackfillService", () => {
         }),
       ).rejects.toThrow("1 stalled runs failed to close");
       expect(execution.finishUnsuccessfulRun).toHaveBeenCalledTimes(3);
+    });
+  });
+
+  describe("when a ClickHouse server could not be read", () => {
+    /** @scenario "A ClickHouse server that does not answer fails the step after the others' runs are closed" */
+    it("closes the runs of the other servers, then throws so the step retries", async () => {
+      const execution = new TestScenarioExecutionService();
+
+      await expect(
+        StalledRunsBackfillService.create({
+          finder: makeFinder([makeRun()], { everyServerRead: false }),
+          execution,
+        }).backfill({ dryRun: false }),
+      ).rejects.toThrow("A ClickHouse server could not be read for stalled runs (1 closed)");
+      expect(execution.finishUnsuccessfulRun).toHaveBeenCalledTimes(1);
     });
   });
 

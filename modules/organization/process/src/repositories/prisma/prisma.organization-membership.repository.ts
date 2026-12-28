@@ -1323,6 +1323,7 @@ export class PrismaOrganizationMembershipRepository implements OrganizationMembe
             signupData: input.signUpData as Prisma.InputJsonValue | undefined,
             primaryIntent: input.primaryIntent ?? null,
             pricingModel: input.pricingModel,
+            privateClickHouseLabel: input.privateClickHouseLabel,
           },
         });
         const membership = await tx.organizationUser.create({

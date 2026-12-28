@@ -144,7 +144,7 @@ Feature: Projection replay
   # The event source reads through the routed ClickHouse member itself (Alex, 2026-09-28): each
   # statement names its tenant and the member places it on that tenant's server, with no adapter
   # between them. A read spanning every tenant names none, which the member reads on the shared
-  # server, where main's "default" fallback read.
+  # server; it is then asked of each private server too, by an organization or placement on it.
   @unit
   Scenario: A replay batch reads its events streamed rather than held whole
     Given a batch whose events the server sends in several parts
@@ -158,6 +158,37 @@ Feature: Projection replay
     When it discovers the affected aggregates
     Then the discovery names no tenant and states why
     And a replay asked for one tenant names that tenant
+
+  @integration
+  Scenario: A replay across every tenant finds the tenants of a placement's database
+    Given a tenant with events on the shared server and another with events on a placement's database
+    When a replay lists its tenants, discovers its aggregates and counts their events
+    Then both tenants are listed, with the aggregates and the events of both servers
+    And an aggregate with events on both servers is one aggregate with the event types of both
+
+  @unit
+  Scenario: A replay across every tenant asks each server once
+    Given two private routes to one server
+    When a replay lists its tenants
+    Then the shared server is asked once and the private server once
+
+  @unit
+  Scenario: A process with no private route sends each replay listing once
+    Given a process with no private route
+    When a replay lists its tenants, discovers its aggregates and counts their events
+    Then each is one statement that names no organization
+
+  @unit
+  Scenario: A server that does not answer fails the replay's listing
+    Given a private server that does not answer
+    When a replay lists its tenants
+    Then the listing fails, so the replay is not recorded as complete
+
+  @unit
+  Scenario: An install with only private servers lists its replay's tenants
+    Given an install with no shared server and one private server
+    When a replay lists its tenants
+    Then the private server's tenants are listed
 
   @unit
   Scenario: A rebuilt table is optimized on each touched tenant's own server

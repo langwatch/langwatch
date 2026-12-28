@@ -508,6 +508,16 @@ export const FEATURE_FLAGS = [
     description:
       "Offers Sign in with Claude where it is mounted (ADR-268): on the sign-in and sign-up rail, in the settings Connect menu, and through its start and link routes. Off = Claude is offered nowhere and a direct start is refused with CLAUDE_SIGN_IN_UNAVAILABLE; accounts already linked keep their row. Off on LangWatch Cloud until Anthropic approves its OAuth app; on for self-hosted installs, which register their own. Turn it on for the whole deployment: every surface asks the server with no person in view, so a rule naming people or organizations never matches, and a rule matching everyone turns it on everywhere.",
   },
+  // SYSTEM: it is read before the organization exists, so no targeting rule can name one.
+  {
+    key: "release_new_organizations_on_placement",
+    scope: "SYSTEM",
+    defaultValue: false,
+    whenUnreadable: "off",
+    family: "ClickHouse",
+    description:
+      "Starts each new sign-up's organization on this deployment's placement: one database on a managed ClickHouse server that many organizations share (ADR-293). Off by default. It is read once, when the organization is created at sign-up, so it moves no existing organization. On, the organization is recorded on the placement and its data goes there from the first write; a deployment with no placement, or with more than one, keeps using the shared server. Off, only organizations created later start on the shared server; those already on the placement stay there. Turn it on for the whole deployment: a rule naming people, projects or organizations never matches.",
+  },
   {
     key: "ops_agent_access_enabled",
     scope: "SYSTEM",

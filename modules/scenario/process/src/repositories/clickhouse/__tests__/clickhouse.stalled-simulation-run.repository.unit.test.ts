@@ -1,0 +1,83 @@
+/** Spec: modules/scenario/specs/close-stalled-runs-step.feature */
+import { ClickHouseNotConfiguredError, type QueryRequest } from "@langwatch/clickhouse-client";
+import { clickHouseQueryClientDouble } from "@langwatch/test-harness/client-doubles/clickhouse";
+import { describe, expect, it, vi } from "vitest";
+
+import { ClickHouseStalledSimulationRunRepository } from "../clickhouse.stalled-simulation-run.repository.ts";
+
+const SWEEP = { now: 1_800_000_000_000, thresholdMs: 1_000 };
+const MANAGED_URL = "http://managed.test/free1";
+
+/** A sweep whose servers answer `answer`, by the organization or placement each read names. */
+function sweepOver({
+  privateRoutes = {},
+  answer = () => [],
+}: {
+  privateRoutes?: Record<string, string>;
+  answer?: (organizationId: string | undefined) => unknown[];
+}) {
+  const query = vi.fn(async (request: QueryRequest) => ({ rows: answer(request.organizationId) }));
+  const repository = ClickHouseStalledSimulationRunRepository.create(
+    clickHouseQueryClientDouble({
+      query,
+      privateRoutes: () => new Map(Object.entries(privateRoutes)),
+    }),
+  );
+  return { repository, requests: () => query.mock.calls.map(([request]) => request) };
+}
+
+describe("ClickHouseStalledSimulationRunRepository", () => {
+  describe("given two private routes to one server", () => {
+    /** @scenario "Two routes to one ClickHouse server are swept once" */
+    it("asks the shared server and the private server once each", async () => {
+      const { repository, requests } = sweepOver({
+        privateRoutes: { placement_free1: MANAGED_URL, organization_same: MANAGED_URL },
+      });
+
+      await repository.findStalledRuns(SWEEP);
+
+      expect(requests().map(({ organizationId }) => organizationId)).toEqual([
+        undefined,
+        "placement_free1",
+      ]);
+    });
+  });
+
+  describe("given a process with no private route", () => {
+    /** @scenario "A process with no private route sweeps stalled runs with one statement" */
+    it("sends one statement that names no organization", async () => {
+      const { repository, requests } = sweepOver({});
+
+      expect(await repository.findStalledRuns(SWEEP)).toEqual({ runs: [], everyServerRead: true });
+      expect(requests()).toHaveLength(1);
+      expect(requests()[0]).toHaveProperty("tenantId", "");
+      expect(requests()[0]).not.toHaveProperty("organizationId");
+    });
+
+    it("fails where the shared server does not answer", async () => {
+      const { repository } = sweepOver({
+        answer: () => {
+          throw new Error("the shared server did not answer");
+        },
+      });
+
+      await expect(repository.findStalledRuns(SWEEP)).rejects.toThrow(
+        "the shared server did not answer",
+      );
+    });
+  });
+
+  describe("given an install with no shared server", () => {
+    it("counts the private servers as every server", async () => {
+      const { repository } = sweepOver({
+        privateRoutes: { placement_free1: MANAGED_URL },
+        answer: (organizationId) => {
+          if (organizationId === undefined) throw new ClickHouseNotConfiguredError();
+          return [];
+        },
+      });
+
+      expect(await repository.findStalledRuns(SWEEP)).toEqual({ runs: [], everyServerRead: true });
+    });
+  });
+});

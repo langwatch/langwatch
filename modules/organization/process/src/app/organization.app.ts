@@ -280,6 +280,7 @@ import type { OrganizationGrantCache } from "../services/organization-member-rol
 import { OrganizationMembershipService } from "../services/organization-membership.service.ts";
 import { OrganizationOperatorDirectoryService } from "../services/organization-operator-directory.service.ts";
 import { OrganizationPiiPriceService } from "../services/organization-pii-price.service.ts";
+import { OrganizationPlacementService } from "../services/organization-placement.service.ts";
 import { OrganizationScopeGraphService } from "../services/organization-scope-graph.service.ts";
 import { OrganizationSeatLeaseService } from "../services/organization-seat-lease.service.ts";
 import { OrganizationSeatLicenseService } from "../services/organization-seat-license.service.ts";
@@ -500,6 +501,11 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
           await application.#signUpScreening?.screenCompany(input);
         },
       },
+      placement: OrganizationPlacementService.create({
+        placements: setup.repositories.placements,
+        flags: setup.channels.flags,
+        logger,
+      }),
     });
     const groups = OrganizationGroupScopeService.create({ organizations });
     const application = new OrganizationModule({

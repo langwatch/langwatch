@@ -3,9 +3,11 @@
  * The organization module records each privately routed organization the first time it is seen.
  */
 import type { PrivateRouteVariable } from "@langwatch/clickhouse-client";
+import { clickHouseQueryClientDouble } from "@langwatch/test-harness/client-doubles/clickhouse";
 import { nowInstant } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
+import { ClickHousePrivateClickHouseRoutesRepository } from "../../repositories/clickhouse/clickhouse.private-clickhouse-routes.repository.ts";
 import { MemoryOrganizationDatabase } from "../../repositories/memory/memory.organization.database.ts";
 import { MemoryOrganizationRepository } from "../../repositories/memory/memory.organization.repository.ts";
 import { PrivateClickHouseRoutesRepository } from "../../repositories/private-clickhouse-routes.repository.ts";
@@ -85,6 +87,26 @@ describe("PrivateDataplaneRecordService", () => {
         privateS3Label: "acme",
       });
       expect(database.organizations.get("org456")?.privateClickHouseLabel).toBeUndefined();
+    });
+
+    /** @scenario "The record of private routes passes over placements" */
+    it("passes over a placement, which is no organization", async () => {
+      const database = seeded("org123", "placement_free1");
+      const service = PrivateDataplaneRecordService.create({
+        routes: ClickHousePrivateClickHouseRoutesRepository.create({
+          clickhouse: clickHouseQueryClientDouble({
+            privateRouteVariables: () => [
+              present("CLICKHOUSE_URL__", "acme", "org123"),
+              present("CLICKHOUSE_URL__", "free1", "placement_free1"),
+            ],
+          }),
+        }),
+        accounts: new FixedAccounts([]),
+        organizations: MemoryOrganizationRepository.create({ memory: database }),
+      });
+
+      await expect(service.recordSeen()).resolves.toEqual({ organizations: 1 });
+      expect(database.organizations.get("placement_free1")?.privateClickHouseLabel).toBeUndefined();
     });
 
     it("records nothing for a variable that did not parse", async () => {

@@ -71,7 +71,12 @@ import { byStatementRoute, type StatementRouteKey } from "./routingDriver.ts";
 import type { StatementOperation, StatementReporter } from "./statementReporting.ts";
 import { ID_BOUND_PARAM_PREFIX, StatementScopeError } from "./statementScopeError.ts";
 import { extractQueryType, extractTableName } from "./statementShape.ts";
-import type { ClickHouseTenantPlacement, PrivateRouteVariable, TenantRoute } from "./tenancy.ts";
+import {
+  type ClickHouseTenantPlacement,
+  placementIdsOf,
+  type PrivateRouteVariable,
+  type TenantRoute,
+} from "./tenancy.ts";
 import type { TenantGuard } from "./tenantGuard.ts";
 import type { QueryTracer, StatementPlace } from "./tracing.ts";
 import { TrackedMutations } from "./trackedMutations.ts";
@@ -112,6 +117,8 @@ export interface ClickHouseQueryClientOptions {
   serverAddresses?: ReadonlyMap<string, string> | undefined;
   /** The organisation a tenant belongs to, from the router's cache; needed once a route exists. */
   organizationOf?: ((tenantId: string) => Promise<string>) | undefined;
+  /** The target an organisation's statements land on: its own route's or shared where absent. */
+  targetOfOrganization?: ((organizationId: string) => Promise<string>) | undefined;
   /** Where a declared tenant set is answered, refusing as the connection does; shared if absent. */
   routeTenantSet?: TenantSetRouting | undefined;
   /** The router's recorded placement and resolved server per tenant; none without a connection. */
@@ -273,6 +280,7 @@ export class ClickHouseQueryClient {
   private readonly routeVariables: readonly PrivateRouteVariable[];
   private readonly serverAddresses: ReadonlyMap<string, string>;
   private readonly organizationOf: ((tenantId: string) => Promise<string>) | undefined;
+  private readonly targetOfOrganization: (organizationId: string) => Promise<string>;
   private readonly routeTenantSet: TenantSetRouting | undefined;
   private readonly placement:
     | ((tenantId: string) => Promise<ClickHouseTenantPlacement>)
@@ -306,6 +314,7 @@ export class ClickHouseQueryClient {
     shadowSampler,
     serverAddresses,
     organizationOf,
+    targetOfOrganization,
     routeTenantSet,
     placementOf,
     insertCoalesceMaxRows,
@@ -334,6 +343,10 @@ export class ClickHouseQueryClient {
     this.shadow = shadowSampler;
     this.serverAddresses = serverAddresses ?? new Map();
     this.organizationOf = organizationOf;
+    this.targetOfOrganization =
+      targetOfOrganization ??
+      (async (organizationId) =>
+        this.routes.has(organizationId) ? organizationId : SHARED_CLICKHOUSE_TARGET);
     this.routeTenantSet = routeTenantSet;
     this.placement = placementOf;
     this.moves = moves;
@@ -416,20 +429,13 @@ export class ClickHouseQueryClient {
       // Only the bound is chosen here, from the system's routes: the identity that sends the
       // statement refuses a route it lacks by its own table, so another's gap refuses nothing.
       tenantSet: ({ tenantIds, organizationId }) => {
-        if (organizationId !== undefined) {
-          return Promise.resolve(
-            this.routes.has(organizationId) ? organizationId : SHARED_CLICKHOUSE_TARGET,
-          );
-        }
+        if (organizationId !== undefined) return this.organizationTarget(organizationId);
         const [first] = tenantIds;
         return first === undefined
           ? Promise.resolve(SHARED_CLICKHOUSE_TARGET)
           : this.targetOf({ tenantId: first });
       },
-      organization: (organizationId) =>
-        Promise.resolve(
-          this.routes.has(organizationId) ? organizationId : SHARED_CLICKHOUSE_TARGET,
-        ),
+      organization: (organizationId) => this.organizationTarget(organizationId),
       shared: () => Promise.resolve(SHARED_CLICKHOUSE_TARGET),
       tenant: (tenantId) => this.targetOf({ tenantId }),
     });
@@ -457,8 +463,13 @@ export class ClickHouseQueryClient {
     if (this.organizationOf === undefined) {
       throw new Error("A client with private routes cannot name a tenant's target without them.");
     }
-    const organizationId = await this.organizationOf(tenantId);
-    return this.routes.has(organizationId) ? organizationId : SHARED_CLICKHOUSE_TARGET;
+    return this.targetOfOrganization(await this.organizationOf(tenantId));
+  }
+
+  /** With no private route there is nothing to look up. */
+  private async organizationTarget(organizationId: string): Promise<string> {
+    if (this.routes.size === 0) return SHARED_CLICKHOUSE_TARGET;
+    return this.targetOfOrganization(organizationId);
   }
 
   /** The router's whole decision for a tenant, for a gate that refuses where its parts disagree. */
@@ -521,11 +532,16 @@ export class ClickHouseQueryClient {
   }
 
   /**
-   * The organizations this client routes to a private endpoint, parsed once at boot. A
+   * The organizations and placements this client routes to a private endpoint. A
    * deployment fact a peer reads (cohort exclusion) without declaring the env family again.
    */
   privateRoutes(): ReadonlyMap<string, string> {
     return this.routes;
+  }
+
+  /** The placements this client can reach: databases that many organizations share (ADR-293). */
+  placements(): readonly string[] {
+    return placementIdsOf({ routes: this.routes });
   }
 
   /** Each private route variable by name and label, and whether it parsed; never its value. */

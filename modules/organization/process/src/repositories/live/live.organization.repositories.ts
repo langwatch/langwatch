@@ -2,6 +2,7 @@ import type { ClickHouseQueryClient } from "@langwatch/clickhouse-client";
 import type { EventReadSeat } from "@langwatch/eventing";
 import type { RedisConnection } from "@langwatch/redis-client";
 
+import { ClickHousePlacementRepository } from "../clickhouse/clickhouse.placement.repository.ts";
 import { ClickHousePrivateClickHouseRoutesRepository } from "../clickhouse/clickhouse.private-clickhouse-routes.repository.ts";
 import { EventingOrganizationDeparturesRepository } from "../eventing/eventing.organization-departures.repository.ts";
 import { ObjectStoragePrivateS3AccountsRepository } from "../object-storage/object-storage.private-s3-accounts.repository.ts";
@@ -14,7 +15,8 @@ import { RedisSeatApprovalPaymentRepository } from "../redis/redis.seat-approval
 
 /**
  * Organization's live stores: Postgres rows sealed by the cipher; the invite counter in Redis; the
- * private route variables ClickHouse and object storage were configured with; its own event log.
+ * placements and private route variables ClickHouse and object storage were configured with; its
+ * own event log.
  */
 export class LiveOrganizationRepositories {
   static readonly requires = [
@@ -51,6 +53,7 @@ export class LiveOrganizationRepositories {
       plusAddressDecisionClaims: RedisPlusAddressDecisionClaimRepository.create(redis),
       privateClickHouseRoutes: ClickHousePrivateClickHouseRoutesRepository.create({ clickhouse }),
       privateS3Accounts: ObjectStoragePrivateS3AccountsRepository.create({ objectStorage }),
+      placements: ClickHousePlacementRepository.create({ clickhouse }),
       departures: EventingOrganizationDeparturesRepository.create({ eventReadSeat }),
     };
   }

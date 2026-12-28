@@ -40,6 +40,7 @@ export const PostgresOrganizationRepositories = {
     | "plusAddressDecisionClaims"
     | "privateClickHouseRoutes"
     | "privateS3Accounts"
+    | "placements"
     | "departures"
   > => ({
     organization: PrismaOrganizationRepository.create({ database: prisma, cipher: encryption }),

@@ -70,8 +70,7 @@ function serverFor<Client extends RoutableStatementClient>(
   return byStatementRoute<Promise<Client>>({
     request,
     tenantSet: (tenantSet) => connection.resolveTenantSet(tenantSet),
-    organization: (organizationId) =>
-      Promise.resolve(connection.resolveOrganization(organizationId)),
+    organization: (organizationId) => connection.resolveNamedOrganization(organizationId),
     shared: () => Promise.resolve(connection.shared()),
     tenant: (tenantId) => connection.resolve(tenantId),
   });
