@@ -76,6 +76,7 @@ export class PiiLocalCheckService {
         item: { ...item, attributeName: item.attributeName ?? item.field },
         scope,
         hasNativeFloor,
+        isPolicyUnread: options.levelUnresolved,
         segmenter: this.segmenter,
       });
       texts.push(masked === item.text ? null : masked);

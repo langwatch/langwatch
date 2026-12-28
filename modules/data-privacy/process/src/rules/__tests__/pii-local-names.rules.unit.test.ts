@@ -155,10 +155,19 @@ describe("given a text checked for names and places in this process", () => {
     '{"Prénom Julia": 1, "Julia Brandt": 2}',
     '{"The full name of the person who placed the order Julia Brandt": 1}',
     '{"Julia Brandt"          : 2}',
+    '{\n    "Julia O\'Brien": 2,\n    "Julia Brandt/Berlin": 3}',
+    String.raw`{"answer": "{\"Julia Brandt\": 2}"}`,
     '{"दिल्ली": 1}',
     '{"我叫王小明": 1}',
   ])("keeps the keys of %s", (text) => {
     expect(hidden(text)).toBe(text);
+  });
+
+  /** @scenario "The values of a JSON object are checked and its keys are kept" */
+  it("finds a quoted name inside a value, though a colon follows it", () => {
+    const text = String.raw`{"content":"Contact \"Julia Brandt\"    : urgent"}`;
+
+    expect(hidden(text)).toBe(String.raw`{"content":"Contact \"[PERSON]\"    : urgent"}`);
   });
 
   /** @scenario "The values of a JSON object are checked and its keys are kept" */

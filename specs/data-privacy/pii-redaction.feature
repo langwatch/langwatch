@@ -217,6 +217,13 @@ Feature: Redacting personal data from traces
     Then each is masked as [IN_AADHAAR] and [BR_CPF] before the analysis service sees the text
 
   @unit
+  Scenario: Secrets are masked when the project's policy cannot be read and LangWatch checks the text itself
+    Given the privacy policy for "web-app" cannot be read
+    And no analysis service is used
+    When a span, a log record or a metric point holds a password under its own name and a bearer token
+    Then both are masked, as the platform does by default
+
+  @unit
   Scenario: Other countries' national IDs are masked when the project's policy cannot be read
     Given the privacy policy for "web-app" cannot be read
     When a span holds a valid UK National Insurance number, Canadian SIN and Dutch BSN

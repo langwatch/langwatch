@@ -11,6 +11,7 @@ import {
   findStrictOnlyIds,
   inTurns,
   matchesPiiException,
+  redactAttributeInTurns,
   redactStringInTurns,
   type RedactionPolicy,
   type ScanSteps,
@@ -68,22 +69,38 @@ export function asksForNames({ level, entities }: LocalCheckScope): boolean {
   return presidioEntitiesFor(level, entities).some((entity) => NAME_AND_PLACE_ENTITIES.has(entity));
 }
 
+async function withFloor({
+  item: { text, attributeName },
+  isPolicyUnread,
+}: {
+  item: CheckedText;
+  isPolicyUnread: boolean;
+}): Promise<string> {
+  if (!isPolicyUnread) return (await redactStringInTurns({ text, policy: NATIVE_FLOOR })).text;
+  const policy = PLATFORM_DEFAULT_DATA_PRIVACY;
+  const redacted = attributeName
+    ? await redactAttributeInTurns({ key: attributeName, value: text, policy })
+    : await redactStringInTurns({ text, policy });
+  return redacted.text;
+}
+
 /** The text with all this process can find masked; the same text where it found nothing. */
 export async function locallyMaskedText({
   item,
   scope,
   hasNativeFloor,
+  isPolicyUnread = false,
   segmenter,
 }: {
   item: CheckedText;
   scope: LocalCheckScope;
   /** Whether the essential identifiers were already masked in this text. */
   hasNativeFloor: boolean;
+  /** Then nothing masked secrets before, so the platform's default does it here. */
+  isPolicyUnread?: boolean | undefined;
   segmenter: Intl.Segmenter;
 }): Promise<string> {
-  const { text } = hasNativeFloor
-    ? item
-    : await redactStringInTurns({ text: item.text, policy: NATIVE_FLOOR });
+  const text = hasNativeFloor ? item.text : await withFloor({ item, isPolicyUnread });
   const cleared = maskedText({
     item: { ...item, text },
     findings: await likelyFindingsIn({ text, scope, segmenter }),
