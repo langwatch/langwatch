@@ -16,7 +16,7 @@ const TOOL_BLOCK = /(?:^|_)tool_(?:use|result)$/;
 const TOOL_RESULT_BLOCK = /(?:^|_)tool_result$/;
 
 /** What the agent itself puts inside a person's turn; the rest of the turn is theirs. */
-const SYSTEM_REMINDER = /<system-reminder(?:\s[^>]*)?>[\s\S]*?(?:<\/system-reminder>|$)/g;
+const SYSTEM_REMINDER = /<system-reminder(?:\s[^<>]*)?>[\s\S]*?(?:<\/system-reminder>|$)/g;
 
 type ParsedBody = { kind: "read"; body: Record<string, unknown> } | { kind: "unreadable" };
 

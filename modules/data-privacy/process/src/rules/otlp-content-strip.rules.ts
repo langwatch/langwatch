@@ -67,25 +67,36 @@ function findEntries(value: unknown): unknown[] {
   return isUnknownRecord(value) && Array.isArray(value.values) ? value.values : [];
 }
 
-/** Every entry below a value with its dotted path, whichever mix of lists and objects holds it. */
-function entriesBelow(value: unknown, path: string): { key: string; value: unknown }[] {
-  if (!isUnknownRecord(value)) return [];
-  const fields = findEntries(value.kvlistValue)
-    .filter(isUnknownRecord)
-    .map((entry) => ({ key: pathOf({ path, key: entry.key }), value: entry.value }))
-    .filter(({ key }) => key !== "");
-  const items = findEntries(value.arrayValue).map((item, index) => ({
-    key: pathOf({ path, key: String(index) }),
-    value: item,
-  }));
+type TextEntry = { key: string; value: UnknownRecord };
 
-  return [...fields, ...items].flatMap((entry) => [entry, ...entriesBelow(entry.value, entry.key)]);
+/** Adds every text below a value with its dotted path, whichever lists and objects hold it. */
+function collectTexts({
+  value,
+  path,
+  into,
+}: {
+  value: unknown;
+  path: string;
+  into: TextEntry[];
+}): void {
+  if (!isUnknownRecord(value)) return;
+  if (typeof value.stringValue === "string") into.push({ key: path, value });
+  for (const field of findEntries(value.kvlistValue)) {
+    const key = isUnknownRecord(field) ? pathOf({ path, key: field.key }) : "";
+    if (isUnknownRecord(field) && key !== "") collectTexts({ value: field.value, path: key, into });
+  }
+  for (const [index, item] of findEntries(value.arrayValue).entries()) {
+    collectTexts({ value: item, path: pathOf({ path, key: String(index) }), into });
+  }
 }
 
 /** The numbered turns to remove, with every role below the value read before anything goes. */
 function droppedTurnsIn(value: unknown, rules: ContentStripRules): (path: string) => boolean {
+  const attributes: TextEntry[] = [];
+  if (rules.roles.size > 0) collectTexts({ value, path: "", into: attributes });
+
   return indexedTurnMatcher({
-    attributes: rules.roles.size > 0 ? entriesBelow(value, "") : [],
+    attributes,
     roles: rules.roles,
     stripToolCalls: rules.stripToolCalls,
     isChatArrayKey: rules.isChatArrayKey,

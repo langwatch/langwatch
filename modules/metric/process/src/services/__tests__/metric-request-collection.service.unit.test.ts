@@ -168,6 +168,26 @@ describe("MetricRequestCollectionService", () => {
     expect(JSON.stringify(stored)).not.toContain("made-up note");
   });
 
+  /** @scenario "The drop rules see every resource of a metric request together" */
+  it("hands both hosts of a request to the drop rules in one call", async () => {
+    const dropMetricContent = vi.fn(async () => undefined);
+    const { service, recordDataPoints } = makeService(undefined, {
+      ...disabledRedaction,
+      dropMetricContent,
+    });
+    const [first, second] = [gaugeRequest({ value: 1 }), gaugeRequest({ value: 2 })];
+    const resourceMetrics = [...first.resourceMetrics, ...second.resourceMetrics];
+
+    await service.handleOtlpMetricRequest({
+      ...requestContext,
+      metricRequest: { resourceMetrics },
+    });
+
+    expect(dropMetricContent).toHaveBeenCalledOnce();
+    expect(dropMetricContent).toHaveBeenCalledWith(expect.objectContaining({ resourceMetrics }));
+    expect(recordDataPoints.mock.calls[0]![0]).toHaveLength(2);
+  });
+
   it("enqueues all accepted points in one batch", async () => {
     const { service, recordDataPoints } = makeService();
 

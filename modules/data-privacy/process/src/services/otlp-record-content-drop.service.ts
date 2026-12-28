@@ -18,10 +18,11 @@ import {
   logContentDrop,
 } from "../rules/log-content-keys.rules.ts";
 import {
+  attributesDigest,
   descriptorText,
   keepSeriesApart,
   type MetricOwner,
-  ownerIdentity,
+  ownerDigest,
   pointIdentities,
   type SeriesNumbers,
 } from "../rules/metric-point-identity.rules.ts";
@@ -47,6 +48,8 @@ type DropPlan = Readonly<{
   rules: ContentStripRules;
   /** For records that hold no AI content, where a plain `input` or `output` is not a prompt. */
   applicationRules: ContentStripRules;
+  /** For a coding agent's records, where a plain `output` is a command's text. */
+  agentRules: ContentStripRules;
   dropped: ReadonlySet<ContentCategory>;
 }>;
 
@@ -129,14 +132,17 @@ export class OtlpRecordContentDropService {
     const { rules } = plan;
     const numbers: SeriesNumbers = new Map();
     for (const resourceMetric of resourceMetrics.filter(isUnknownRecord)) {
-      const scopes = recordsOf(resourceMetric, "scopeMetrics").map((scopeMetric) => ({
-        scopeMetric,
-        original: ownerIdentity({ resourceMetric, scopeMetric }),
-      }));
+      const resourceSchemaUrl = resourceMetric.schemaUrl;
+      const sent = attributesDigest(resourceMetric.resource);
       stripAttributesOf({ owner: resourceMetric.resource, rules, tally: emptyTally() });
-      for (const { scopeMetric, original } of scopes) {
+      const left = attributesDigest(resourceMetric.resource);
+      for (const scopeMetric of recordsOf(resourceMetric, "scopeMetrics")) {
+        const original = ownerDigest({ resource: sent, resourceSchemaUrl, scopeMetric });
         stripAttributesOf({ owner: scopeMetric.scope, rules, tally: emptyTally() });
-        const owner = { original, kept: ownerIdentity({ resourceMetric, scopeMetric }) };
+        const owner = {
+          original,
+          kept: ownerDigest({ resource: left, resourceSchemaUrl, scopeMetric }),
+        };
         for (const metric of recordsOf(scopeMetric, "metrics")) {
           this.stripMetric({ metric, scopeName: scopeNameOf(scopeMetric), plan, owner, numbers });
         }
@@ -164,16 +170,15 @@ export class OtlpRecordContentDropService {
           ? (json) => this.policies.deriveRoleStrippedChatArrayJson(json, roles, stripToolCalls)
           : undefined,
     };
+    // A plain field that merely looks like JSON would lose all of its text as a cut conversation.
+    const isChatArrayKey = (key: string) => key.includes(".") && rules.isChatArrayKey(key);
     const namespacedKeys = [...rules.droppedKeys].filter((key) => key.includes("."));
 
     return {
       dropped: new Set(this.policies.droppedCategories(policy)),
       rules,
-      applicationRules: {
-        ...rules,
-        droppedKeys: new Set(namespacedKeys),
-        isChatArrayKey: (key) => key.includes(".") && rules.isChatArrayKey(key),
-      },
+      applicationRules: { ...rules, droppedKeys: new Set(namespacedKeys), isChatArrayKey },
+      agentRules: { ...rules, isChatArrayKey },
     };
   }
 
@@ -189,7 +194,8 @@ export class OtlpRecordContentDropService {
     const tally = emptyTally();
     const eventNames = eventNamesOf(log);
     const content = logContentDrop({ scopeName, eventNames, dropped: plan.dropped });
-    const rules = content.holdsAiContent ? plan.rules : plan.applicationRules;
+    const aiRules = content.isAgent ? plan.agentRules : plan.rules;
+    const rules = content.holdsAiContent ? aiRules : plan.applicationRules;
     for (const kind of content.rawBodies) {
       this.stripRawBody({ log, kind, eventNames, plan, tally });
     }
@@ -267,7 +273,7 @@ export class OtlpRecordContentDropService {
     const isAgentMetric = isCodingAgentRecord({ scopeName, recordName: name });
     const holdsText = (["input", "output", "tools"] as const).some((c) => plan.dropped.has(c));
     const rules = isAgentMetric
-      ? withKeys(plan.rules, holdsText ? AGENT_METRIC_TEXT_KEYS : [])
+      ? withKeys(plan.agentRules, holdsText ? AGENT_METRIC_TEXT_KEYS : [])
       : plan.applicationRules;
     const tally = emptyTally();
     stripAttributesOf({ owner: metric, rules, tally, field: "metadata" });

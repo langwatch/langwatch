@@ -87,15 +87,19 @@ export class MetricRedactionService {
     return new MetricRedactionService(options.redaction);
   }
 
-  /** Removes dropped content from one resource's metrics, before any text is redacted. */
-  dropContent({
-    resourceMetric,
+  /**
+   * Removes dropped content from a whole request, before any text is redacted. All its resources
+   * go together, as series that a dropped resource attribute told apart have to be compared.
+   */
+  async dropContent({
+    resourceMetrics,
     projectId,
   }: {
-    resourceMetric: UnknownRecord;
+    resourceMetrics: readonly UnknownRecord[];
     projectId: string;
   }): Promise<void> {
-    return this.redaction.dropMetricContent({ resourceMetrics: [resourceMetric], projectId });
+    if (resourceMetrics.length === 0) return;
+    await this.redaction.dropMetricContent({ resourceMetrics, projectId });
   }
 
   /** Redacts every nested AnyValue string without flattening its stored type. */

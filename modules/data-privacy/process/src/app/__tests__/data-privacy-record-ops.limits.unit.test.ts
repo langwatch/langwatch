@@ -132,6 +132,18 @@ describe("given an application's plain fields that look like a conversation", ()
 });
 
 describe("given a coding agent's record", () => {
+  /** @scenario "A tool's output is not read as a conversation" */
+  it("keeps a tool's output of one JSON object per line when only system is dropped", async () => {
+    const output = '{"a":1}\n{"b":2}';
+    const [record] = await afterDrop({
+      config: dropping(["system"]),
+      scopeName: "codex_otel.log_only",
+      records: [{ attributes: attributesOf({ "event.name": "codex.tool_result", output }) }],
+    });
+
+    expect(valueOf(record, "output")).toBe(output);
+  });
+
   /** @scenario "A name that says nothing about content does not widen the drop" */
   it("keeps Codex's prompt when only output is dropped", async () => {
     const [record] = await afterDrop({
@@ -401,6 +413,21 @@ describe("given a conversation in an unusual shape", () => {
     expect(record?.attributes.map(({ key }) => key)).toEqual([
       "gen_ai.prompt.1.role",
       "gen_ai.prompt.1.content",
+      PRIVACY_DROPPED_MARKER_ATTR,
+    ]);
+  });
+
+  /** @scenario "Numbered turns are dropped by their role" */
+  it("reads past a very long key that holds a line break", async () => {
+    const key = `${"a.".repeat(100_000)}\n`;
+    const [record] = await afterDrop({
+      config: dropping(["system"]),
+      scopeName: "made-up.scope",
+      records: [{ attributes: attributesOf({ [key]: "x", "gen_ai.prompt.0.role": "system" }) }],
+    });
+
+    expect(record?.attributes.map((attribute) => attribute.key)).toEqual([
+      key,
       PRIVACY_DROPPED_MARKER_ATTR,
     ]);
   });

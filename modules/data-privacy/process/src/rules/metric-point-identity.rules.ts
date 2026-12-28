@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { isUnknownRecord } from "./otlp-content-strip.rules.ts";
 
 /** Numbers the series that a dropped attribute alone told apart, from the second one on. */
@@ -9,7 +11,7 @@ type Point = UnknownRecord;
 /** The original attributes seen for each series that is left, with the number each one got. */
 export type SeriesNumbers = Map<string, Map<string, number>>;
 
-/** `ownerIdentity` of a metric's resource and scope as sent, and as they are kept. */
+/** `ownerDigest` of a metric's resource and scope as sent, and as they are kept. */
 export type MetricOwner = Readonly<{ original: string; kept: string }>;
 
 /** One text per value, whichever order a sender wrote the fields of an object in. */
@@ -21,28 +23,45 @@ function canonicalTextOf(value: unknown): string {
   );
 }
 
-function attributesTextOf(point: Point): string {
-  const attributes = Array.isArray(point.attributes) ? point.attributes : [];
-
-  return canonicalTextOf(attributes.map(canonicalTextOf).toSorted());
+/** A short stand-in for a text of any length: a map slows down a lot on many long keys. */
+function digestOf(text: string): string {
+  return createHash("sha256").update(text).digest("base64");
 }
 
-/** The resource and the scope of a series as one text, which are part of what tells it apart. */
-export function ownerIdentity({
-  resourceMetric,
+/** The same for two owners whose attributes are the same, in whichever order. */
+export function attributesDigest(owner: unknown): string {
+  const attributes =
+    isUnknownRecord(owner) && Array.isArray(owner.attributes) ? owner.attributes : [];
+
+  return digestOf(JSON.stringify(attributes.map(canonicalTextOf).toSorted()));
+}
+
+/**
+ * The resource and the scope of a series, which are part of what tells it apart. `resource` is
+ * the `attributesDigest` of the resource, taken once for all of its scopes.
+ */
+export function ownerDigest({
+  resource,
+  resourceSchemaUrl,
   scopeMetric,
 }: {
-  resourceMetric: UnknownRecord;
+  resource: string;
+  resourceSchemaUrl: unknown;
   scopeMetric: UnknownRecord;
 }): string {
-  const { resource, schemaUrl } = resourceMetric;
-  const { name, version, ...rest } = isUnknownRecord(scopeMetric.scope) ? scopeMetric.scope : {};
+  const { scope, schemaUrl } = scopeMetric;
+  const { name, version } = isUnknownRecord(scope) ? scope : {};
 
-  return JSON.stringify([
-    attributesTextOf(isUnknownRecord(resource) ? resource : {}),
-    JSON.stringify([schemaUrl, scopeMetric.schemaUrl, name, version]),
-    attributesTextOf(rest),
-  ]);
+  return digestOf(
+    JSON.stringify([
+      resource,
+      resourceSchemaUrl,
+      schemaUrl,
+      name,
+      version,
+      attributesDigest(scope),
+    ]),
+  );
 }
 
 /** What makes two metrics of one name different series: unit, kind, temporality, monotonicity. */
@@ -55,7 +74,7 @@ export function descriptorText({ metric, kind }: { metric: UnknownRecord; kind: 
 
 /** What each point says before anything is removed; `keepSeriesApart` compares against it. */
 export function pointIdentities(points: readonly Point[]): string[] {
-  return points.map(attributesTextOf);
+  return points.map(attributesDigest);
 }
 
 /**
@@ -77,7 +96,7 @@ export function keepSeriesApart({
   numbers: SeriesNumbers;
 }): void {
   for (const [index, point] of points.entries()) {
-    const series = JSON.stringify([owner.kept, descriptor, attributesTextOf(point)]);
+    const series = digestOf(JSON.stringify([owner.kept, descriptor, attributesDigest(point)]));
     const originals = numbers.get(series) ?? new Map<string, number>();
     numbers.set(series, originals);
     const identity = JSON.stringify([owner.original, identities[index]]);

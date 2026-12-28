@@ -151,6 +151,18 @@ Feature: Dropping content from log records and metrics
     And the same point sent twice still counts once
 
   @unit
+  Scenario: Long attributes do not make the numbering of series slow
+    Given a resource with a very long attribute and thousands of points
+    When their series are told apart
+    Then each point is compared by a key whose length does not depend on the attributes
+
+  @unit
+  Scenario: A tool's output is not read as a conversation
+    Given a project that drops only system prompts
+    When Codex sends a tool result with one JSON object per line
+    Then its output is kept as it was sent
+
+  @unit
   Scenario: Metrics lose dropped attributes and keep their values
     Given a project that drops every content category and an attribute pattern
     When a coding agent's metric carries an error text and a matching attribute

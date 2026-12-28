@@ -73,6 +73,12 @@ Feature: Canonical OTLP metric processing
     Then the prepared point and its series have no copy of it
 
   @unit
+  Scenario: The drop rules see every resource of a metric request together
+    Given a request with the metrics of two hosts
+    When the Metric service prepares it
+    Then the drop rules are applied once, to both resources
+
+  @unit
   Scenario: A metric request whose drop rules cannot be read is refused whole
     Given a project whose privacy policy cannot be read
     When a metric request arrives

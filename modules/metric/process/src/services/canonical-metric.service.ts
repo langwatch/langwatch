@@ -132,26 +132,30 @@ async function prepareMetric({
   }
 }
 
+/** The request's well-formed resources, copied so the caller's own request stays as it was. */
+function copyResourceMetrics(resourceMetrics: readonly unknown[]): UnknownRecord[] {
+  return resourceMetrics.flatMap((raw) => {
+    const parsed = unknownRecordSchema.safeParse(raw);
+
+    return isRecord(raw) && parsed.success ? [structuredClone(parsed.data)] : [];
+  });
+}
+
 async function prepareResourceMetric({
-  resourceMetricRaw,
+  resourceMetric,
   args,
   redaction,
   acceptedAt,
   accepted,
   rejections,
 }: {
-  resourceMetricRaw: unknown;
+  resourceMetric: UnknownRecord;
   args: PrepareMetricDataPointsArgs;
   redaction: MetricRedactionService;
   acceptedAt: number;
   accepted: MetricDataPointPreparation["accepted"];
   rejections: RejectionLog;
 }): Promise<void> {
-  if (!isRecord(resourceMetricRaw)) return;
-  const resourceMetricParsed = unknownRecordSchema.safeParse(resourceMetricRaw);
-  if (!resourceMetricParsed.success) return;
-  const resourceMetric = structuredClone(resourceMetricParsed.data);
-  await redaction.dropContent({ resourceMetric, projectId: args.tenantId });
   const scopeMetrics = containerArray({
     value: resourceMetric.scopeMetrics,
     label: "scopeMetrics",
@@ -236,14 +240,17 @@ async function prepareMetricDataPoints(
   const acceptedAt = args.acceptedAt ?? nowInstant().epochMilliseconds;
 
   const request = exportMetricsRequestSchema.safeParse(args.request);
-  const resourceMetrics = containerArray({
-    value: request.success ? request.data.resourceMetrics : undefined,
-    label: "resourceMetrics",
-    rejections,
-  });
-  for (const resourceMetricRaw of resourceMetrics) {
+  const resourceMetrics = copyResourceMetrics(
+    containerArray({
+      value: request.success ? request.data.resourceMetrics : undefined,
+      label: "resourceMetrics",
+      rejections,
+    }),
+  );
+  await redaction.dropContent({ resourceMetrics, projectId: args.tenantId });
+  for (const resourceMetric of resourceMetrics) {
     await prepareResourceMetric({
-      resourceMetricRaw,
+      resourceMetric,
       args,
       redaction,
       acceptedAt,

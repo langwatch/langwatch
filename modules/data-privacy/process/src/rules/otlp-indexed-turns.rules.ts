@@ -1,7 +1,7 @@
 import { CHAT_ARRAY_KEYS } from "@langwatch/data-privacy-contract";
 
 /** One part of a conversation spelled out an attribute at a time: `<list>.<n>.<field>`. */
-const TURN_FIELD = /^(.*?)\.(\d+)\.(.+)$/;
+const TURN_FIELD = /^(.*?)\.(\d+)\.(.+)$/s;
 const ROLE_FIELD = /^(?:message\.)?role$/;
 const TOOL_CALL_FIELD =
   /^(?:message\.)?(?:tool_calls|function_call(?:_name|_arguments_json)?)(?:\.|$)/;

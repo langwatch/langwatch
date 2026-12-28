@@ -18,6 +18,8 @@ type RawBodyKind = "request" | "response";
 type LogContentDrop = Readonly<{
   /** False for an application's own log, whose plain `input` or `output` is not a prompt. */
   holdsAiContent: boolean;
+  /** Whether it is a coding agent's own event. */
+  isAgent: boolean;
   /** Raw model payloads the record may carry, read part by part rather than judged by a key. */
   rawBodies: readonly RawBodyKind[];
   keys: ReadonlySet<string>;
@@ -28,6 +30,7 @@ type LogContentDrop = Readonly<{
 
 const NOTHING: LogContentDrop = {
   holdsAiContent: false,
+  isAgent: false,
   rawBodies: [],
   keys: new Set(),
   dropsBody: false,
@@ -90,6 +93,7 @@ function agentLogDrop(eventName: string, dropped: DroppedCategories): LogContent
   return {
     ...NOTHING,
     holdsAiContent: true,
+    isAgent: true,
     rawBodies: rawBody ? [rawBody] : [],
     keys,
     dropsBody: keys.has("body"),
@@ -159,6 +163,7 @@ export function logContentDrop({
 
   return {
     holdsAiContent: drops.some((drop) => drop.holdsAiContent),
+    isAgent: drops.some((drop) => drop.isAgent),
     rawBodies: drops.flatMap((drop) => drop.rawBodies),
     keys: new Set(drops.flatMap((drop) => [...drop.keys])),
     dropsBody: drops.some((drop) => drop.dropsBody),
