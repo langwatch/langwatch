@@ -36,9 +36,9 @@ export interface FeatureFlagDefinition {
    */
   envOverridable?: false;
   /**
-   * What the flag resolves to while its operator row can't be read. Unset, the registry default
-   * answers; `"off"` makes a kill switch fail closed, so an operator's off is never undone by an
-   * outage. The env override and FEATURE_FLAG_FORCE_ENABLE still win first.
+   * What the flag resolves to while its operator row can't be read. Unset, the row the server
+   * last read answers for up to five minutes, then the registry default; `"off"` makes a kill
+   * switch fail closed and never answers from a last read row. Env overrides still win first.
    */
   whenUnreadable?: "off";
   /**
@@ -269,14 +269,14 @@ export const FEATURE_FLAGS = [
     scope: "PRODUCT",
     defaultValue: false,
     description:
-      "Switches LangWatch's hosted models (Instant, Evals and Judge) off for an organization, whatever its plan. Off by default; turn it on for one organization with a targeting rule { organizationId }. On, the organization is never released onto the hosted model: not by release_instant_evals, its own Instant Evals switch, or a license. It is offered no switch, Default models does not list LangWatch Instant (preview), and no run, judged query, search-bar route or LLM-judge evaluation calls a hosted model. The judge module refuses every other call too, naming the reason: guardrails, scenario judgements, the LangWatch models API and calls through a license (spec: modules/instant-eval-judge/specs/instant-eval-judge-hosted-switches.feature). It refuses while this cannot be read. A server keeps this for up to 5 seconds. Its own decision models, picked in the Instant Evals column of Default models, keep running. LangWatch PII Redaction is not covered: it is LangWatch's own model on LangWatch's own servers, with no outside provider, and has its own settings.",
+      "Switches LangWatch's hosted models (Instant, Evals and Judge) off for an organization, whatever its plan. Off by default; turn it on for one organization with a targeting rule { organizationId }. On, the organization is never released onto the hosted model: not by release_instant_evals, its own Instant Evals switch, or a license. It is offered no switch, Default models does not list LangWatch Instant (preview), and no run, judged query, search-bar route or LLM-judge evaluation calls a hosted model. The judge module refuses every other call too, naming the reason: guardrails, scenario judgements, the LangWatch models API and calls through a license (spec: modules/instant-eval-judge/specs/instant-eval-judge-hosted-switches.feature). It refuses while this cannot be read. A server keeps this for up to 5 seconds, and answers its last read of it for up to 5 minutes while the flag store cannot be read. Its own decision models, picked in the Instant Evals column of Default models, keep running. LangWatch PII Redaction is not covered: it is LangWatch's own model on LangWatch's own servers, with no outside provider, and has its own settings.",
   },
   {
     key: "instant_evals_hosted_classifier_only",
     scope: "PRODUCT",
     defaultValue: false,
     description:
-      "Keeps an organization on LangWatch's single hosted classifier, for one that may have its text read by one provider only (spec: modules/instant-eval-judge/specs/instant-eval-judge-hosted-switches.feature). Off by default, and off changes nothing; turn it on for one organization with a targeting rule { organizationId }. On, no call of the organization is routed, whatever release_instant_evals_judge_router, release_instant_evals_search_router and the release_instant_evals_routed flags say: the hosted classifier answers Instant and Evals questions at its flat price, and what only an LLM answers (LangWatch Judge, scenario judgements, a JSON schema an LLM writes) is refused with the reason. A deployment whose route table has no hosted classifier refuses every call of the organization. The judge module refuses while this cannot be read. Own decision models are not affected. LangWatch PII Redaction is not covered: it is LangWatch's own model on LangWatch's own servers, with no outside provider, and has its own settings. instant_evals_hosted_disabled wins over this one, so both can be on. To move an organization from instant_evals_hosted_disabled to this one, turn this on, wait a minute (a server keeps each flag for up to 5 seconds), then turn the other off.",
+      "Keeps an organization on LangWatch's single hosted classifier, for one that may have its text read by one provider only (spec: modules/instant-eval-judge/specs/instant-eval-judge-hosted-switches.feature). Off by default, and off changes nothing; turn it on for one organization with a targeting rule { organizationId }. On, no call of the organization is routed, whatever release_instant_evals_judge_router, release_instant_evals_search_router and the release_instant_evals_routed flags say: the hosted classifier answers Instant and Evals questions at its flat price, and what only an LLM answers (LangWatch Judge, scenario judgements, a JSON schema an LLM writes) is refused with the reason. A deployment whose route table has no hosted classifier refuses every call of the organization. The judge module refuses while this cannot be read. Own decision models are not affected. LangWatch PII Redaction is not covered: it is LangWatch's own model on LangWatch's own servers, with no outside provider, and has its own settings. instant_evals_hosted_disabled wins over this one, so both can be on. To move an organization from instant_evals_hosted_disabled to this one, turn this on, wait six minutes (a server keeps each flag for up to 5 seconds, and answers its last read of it for up to 5 minutes while the flag store cannot be read), then turn the other off.",
   },
   {
     key: "release_instant_evals_judge_router",

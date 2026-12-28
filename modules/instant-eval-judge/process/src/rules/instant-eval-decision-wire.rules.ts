@@ -291,6 +291,19 @@ export function decisionFailureOf({
   return { kind: "final", reason: "classifier_failed" };
 }
 
+/**
+ * Gemini answers a key it does not know with a 400, not a 401. Only the machine reason
+ * (`API_KEY_INVALID`) is read, never the message, so no key text can reach a result or a log.
+ */
+export function isProviderKeyInvalidBody(body: unknown): boolean {
+  if (!isRecord(body) || !isRecord(body.error)) return false;
+  const { details } = body.error;
+  return (
+    Array.isArray(details) &&
+    details.some((detail) => isRecord(detail) && detail.reason === "API_KEY_INVALID")
+  );
+}
+
 /** What an operator reads when the gateway refuses LangWatch's own key, by who has to fix what. */
 export function operatorKeyRefusalLogOf({
   isBudgetExceeded,

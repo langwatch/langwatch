@@ -65,7 +65,7 @@ import { isMoveFenceRefusal } from "./organizationMoveFence.ts";
 import type { OrganizationMoves } from "./organizationMoves.ts";
 import { ClickHouseColumns } from "./present-columns.ts";
 import type { InsertRequest, QueryDriver, QueryRequest, QueryResult } from "./query.ts";
-import { isDriverTimeout, TRANSIENT_NETWORK_CODES } from "./resilience.ts";
+import { isDriverTimeout, isServerOverload, TRANSIENT_NETWORK_CODES } from "./resilience.ts";
 import type { RetryPolicy } from "./retry.ts";
 import { byStatementRoute, type StatementRouteKey } from "./routingDriver.ts";
 import type { StatementOperation, StatementReporter } from "./statementReporting.ts";
@@ -173,22 +173,15 @@ function isConnectionFailure(error: unknown): error is Error {
   return typeof code === "string" && TRANSIENT_NETWORK_CODES.has(code);
 }
 
-/** ClickHouse's own overload refusal: TOO_MANY_SIMULTANEOUS_QUERIES (202). */
-const SERVER_OVERLOAD_CODES: ReadonlySet<string> = new Set(["202"]);
-
-function isServerOverload(error: unknown): error is Error {
-  const code = (error as { code?: unknown } | null)?.code;
-  return error instanceof Error && typeof code === "string" && SERVER_OVERLOAD_CODES.has(code);
-}
-
 const now = (): number => globalThis.performance.now();
 
 /**
- * A refused connection is the one insert failure that provably sent nothing: no socket opened,
- * so no row can have landed. Anything later (a reset, a hang up, a cancelled query, a timeout)
- * may have written the batch, and with no insert dedup token a retry in place would write it twice.
+ * The two insert failures that wrote no row: a refused connection opened no socket, and a server
+ * with no room (202) refuses a statement before it runs. Anything else (a reset, a cancelled
+ * query, a timeout) may have written the batch, and a retry in place would write it twice.
  */
-function wasRefusedBeforeSending(error: unknown): boolean {
+function wasRefusedBeforeWriting(error: unknown): boolean {
+  if (isServerOverload(error)) return true;
   return (error as { code?: unknown } | null)?.code === "ECONNREFUSED";
 }
 
@@ -1086,7 +1079,7 @@ export class ClickHouseQueryClient {
       try {
         await runOnce();
       } catch (error) {
-        if (wasRefusedBeforeSending(error)) throw error;
+        if (wasRefusedBeforeWriting(error)) throw error;
         throw new InsertNotRetriedInPlace(error);
       }
     };

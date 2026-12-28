@@ -265,7 +265,9 @@ export {
   MANAGED_SERVER_STARTING_STATEMENTS,
   managedStatementShare,
   QUERY_LIMIT_QUERY,
-  queryLimitOf,
+  type ManagedStatementShare,
+  type StatementLimits,
+  statementLimitsOf,
   SERVER_QUERY_LIMIT_QUERY,
 } from "./queryLimit.ts";
 export { THREAD_CAP_QUERY, threadCapOf } from "./threadCap.ts";
