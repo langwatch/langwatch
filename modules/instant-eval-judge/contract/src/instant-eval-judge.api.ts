@@ -544,12 +544,9 @@ export interface InstantEvalJudgement {
   readonly outputTokens?: number;
   readonly isTextTruncated: boolean;
   /**
-   * What shortening the text cost, in estimated tokens; present only when `isTextTruncated`. The
-   * caller is told, since a fact in the cut middle is not seen (the verdict and its confidence
-   * are unchanged by it). The two can differ on a routed judgement: `isTextTruncated` is set when
-   * any leg cut the text, as on main, while this is taken only from the legs whose verdicts are
-   * returned. A cut leg whose question was escalated to one that read the text whole is truncated
-   * with no `textFitting`, since the returned verdict saw everything.
+   * What shortening the text cost, in estimated tokens, from the legs whose verdicts are returned
+   * only; `isTextTruncated` counts every leg. So a cut leg escalated to one that read the text
+   * whole leaves `isTextTruncated` set with no `textFitting`: the returned verdict saw it all.
    */
   readonly textFitting?: InstantEvalTextFitting;
   /**

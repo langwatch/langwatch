@@ -78,8 +78,8 @@ type InstantEvalJudgeRequest =
       readonly questions: readonly InstantEvalQuestion[];
       readonly text: string;
       /**
-       * Set when a section was cut to fit the questions' room: the judged text's size before and
-       * after, in the judge's estimated tokens. The judge sees only the cut text, so it cannot tell.
+       * Set when a section was cut to fit the questions' room: the text's size before and after,
+       * in the judge's estimated tokens. The judge sees only the cut text, so it cannot tell.
        */
       readonly fitting?: InstantEvalTextFitting;
     }
