@@ -96,6 +96,7 @@ import {
 } from "../rules/evaluation-guardrail.rules.ts";
 import { buildEvaluatorCatalogue } from "../rules/evaluator-catalogue.rules.ts";
 import {
+  callSettingsOver,
   parseDispatchSettings,
   withSavedPiiSwitchesRead,
 } from "../rules/evaluator-settings.rules.ts";
@@ -1222,20 +1223,23 @@ async function mergeEvaluatorSettings({
     // NB: `select_best_compare`'s settings schema is non-strict, so a legacy
     // `swap_and_confirm` key with no equivalent field is silently dropped by
     // the parse below rather than translated.
-    const mergedSettings = {
-      // Custom evaluator definitions have no `settings` to derive defaults
-      // from — getEvaluatorDefaultSettings returns {} for that arm instead of
-      // crashing. (Workflow evaluators never reach it: this branch.)
-      ...(!saved.workflowDefinition
-        ? getEvaluatorDefaultSettings(
-            evaluatorDefinition,
-            await resolveEvaluatorSettingsDefaults(app, projectId),
-            { defaultModel: DEFAULT_MODEL, embeddingsModel: DEFAULT_EMBEDDINGS_MODEL },
-          )
-        : {}),
-      ...(stored as Record<string, unknown>),
-      ...(params.settings ? params.settings : {}),
-    };
+    const mergedSettings = callSettingsOver({
+      checkType,
+      saved: {
+        // Custom evaluator definitions have no `settings` to derive defaults
+        // from — getEvaluatorDefaultSettings returns {} for that arm instead of
+        // crashing. (Workflow evaluators never reach it: this branch.)
+        ...(!saved.workflowDefinition
+          ? getEvaluatorDefaultSettings(
+              evaluatorDefinition,
+              await resolveEvaluatorSettingsDefaults(app, projectId),
+              { defaultModel: DEFAULT_MODEL, embeddingsModel: DEFAULT_EMBEDDINGS_MODEL },
+            )
+          : {}),
+        ...(stored as Record<string, unknown>),
+      },
+      call: params.settings ?? undefined,
+    });
 
     // Stripped AFTER the full merge — including `params.settings` — so a prompt
     // arriving via the request body can't bypass the strip the way stripping
@@ -1255,6 +1259,7 @@ async function mergeEvaluatorSettings({
     // generation parameters are put back after the parse, as a scenario run forwards them.
     return {
       settings: parseDispatchSettings({
+        checkType,
         schema: settingsSchema.found ? settingsSchema.schema : undefined,
         settings: withSavedPiiSwitchesRead({ checkType, settings: finalSettings }),
       }),
