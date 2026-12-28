@@ -7282,7 +7282,7 @@ Every error the LangWatch AI Gateway writes itself uses one JSON envelope:
       "Contact your LangWatch admin to raise the project spending limit",
       "Switch to a cheaper model or reduce request volume to stay within the limit"
     ],
-    "docs_url": "https://docs.langwatch.ai/ai-gateway/budgets",
+    "docs_url": "https://langwatch.ai/docs/ai-gateway/budgets",
     "fault": "customer"
   }
 }
@@ -8228,6 +8228,7 @@ curl https://gateway.langwatch.ai/v1/messages \
 | `stream`        | Read to choose the streaming path.                                                                                                                                                                                                                                                   |
 | `cache_control` | Governed by the key's cache rules: `disable` strips every marker, `force` adds an ephemeral marker. When no rule matches and the provider needs an explicit marker, the gateway adds one and reports `X-LangWatch-Cache-Mode: auto`. See [Cache control](/ai-gateway/cache-control). |
 | `max_tokens`    | Forwarded unchanged. Anthropic requires it and answers `400` without it; that answer is forwarded.                                                                                                                                                                                   |
+| `document` with `source.type: "content"` | On a translated provider, the text and image blocks of the document are sent in its place, also inside a tool result. An empty document, a text block without text, an image without data or a URL, a block other than text or image, or an image in a document in a tool result (Bedrock and Mistral excepted) answers `400` with the path of the part, such as `messages.0.content.1`. The title and context are not sent. |
 
 The `X-LangWatch-End-User-Id`, `X-LangWatch-Metadata` and `Traceparent` request headers work as on [Chat Completions](/ai-gateway/api/chat-completions#request-headers-the-gateway-reads).
 
@@ -9000,7 +9001,7 @@ A mint over the cap answers `429 realtime_session_limit`, and the refusal is rec
 
 - **It does not proxy the voice socket of a minted or WebRTC session.** Only the [WebSocket relay](#websocket-relay) carries frames, and it records usage, not content. There is no frame-level tracing. A session minted as a client secret, signed URL or single-use token cannot be ended in progress; a call created on `/v1/live/sessions` or `/v1/realtime/calls` can.
 - **It does not enforce the session's tools.** A hosted agent's tools live at the vendor, and an OpenAI session declares its own.
-- **Guardrails do not run on a mint.** The body is a session declaration, not a prompt, and the conversation never reaches the gateway. The response says so on `X-LangWatch-Guardrails-Not-Applied: realtime_session` instead of reporting a check that could not mean anything.
+- **Guardrails do not run on a voice session.** On a key with guardrails, every voice route says so on `X-LangWatch-Guardrails-Not-Applied: realtime_session` (a socket, on its `101`) and on the span. [Guardrails](/ai-gateway/guardrails#requests-that-skip-guardrails) lists the routes and why.
 
 Turn-level transcripts and latency reach LangWatch through the SDK in your own application.
 
@@ -11414,7 +11415,7 @@ When a cap is reached, the gateway rejects the request with `402` and names the 
       "Contact your LangWatch admin to raise the end user spending limit",
       "Switch to a cheaper model or reduce request volume to stay within the limit"
     ],
-    "docs_url": "https://docs.langwatch.ai/ai-gateway/budgets",
+    "docs_url": "https://langwatch.ai/docs/ai-gateway/budgets",
     "trace_id": "..."
   }
 }
@@ -12994,7 +12995,25 @@ The message is the evaluator's own reason when it returns one, otherwise `<guard
 
 ## Requests that skip guardrails
 
-A realtime session mint (`POST /v1/realtime/client_secrets`, `GET /v1/convai/conversation/get-signed-url`) carries a session declaration, not a prompt, and the conversation itself never passes through the gateway. The gateway skips every guardrail on it and sets `X-LangWatch-Guardrails-Not-Applied: realtime_session` on the response, so a skipped guardrail is visible instead of silent.
+Guardrails do not run on a voice session. A mint or a WebRTC call setup carries a session declaration, not a prompt, and its conversation goes from the client to the vendor. On a socket the gateway relays, the conversation is audio and live events that no guardrail can judge. When the key has guardrails, the gateway skips them on every voice route below and says so, so a skipped guardrail is visible instead of silent:
+
+- the response carries `X-LangWatch-Guardrails-Not-Applied: realtime_session`. On a socket it is on the `101 Switching Protocols` answer, before the first event.
+- the session's span carries `langwatch.guardrail.not_applied: realtime_session`, so the skip is on the trace for anyone reviewing sessions in Trace Explorer. A browser's WebSocket cannot read the upgrade answer's headers; a page that must know whether its own session was checked has to learn it from your server, which can read the header.
+
+A key without guardrails gets neither.
+
+| Route | Kind |
+| --- | --- |
+| `POST /v1/realtime/client_secrets` | Mint (OpenAI) |
+| `GET /v1/convai/conversation/get-signed-url` | Mint (ElevenLabs) |
+| `POST /v1/single-use-token/{token_type}` | Mint (ElevenLabs) |
+| `POST /v1/live/sessions`, `POST /v1/realtime/calls` | WebRTC call setup (OpenAI) |
+| `GET /v1/realtime` | Relayed socket (OpenAI Realtime) |
+| `GET /v1/live/sessions` | Relayed socket (OpenAI Live) |
+| `GET /v1beta/interactions/live` | Relayed socket (Gemini Live Interactions) |
+| `GET /v1/text-to-speech/{voice_id}/stream-input`, `.../multi-stream-input`, `/v1/text-to-dialogue/stream-input`, `/v1/speech-to-text/realtime` | Relayed socket (ElevenLabs) |
+
+`POST /v1/realtime/sessions/{session_id}/usage` and `/close` report a session's usage and end it, and run no guardrail. A usage report can be a whole vendor event, such as a transcription event with its `transcript`: the gateway reads only the ids and usage counts, and any conversation content in these bodies is not evaluated.
 
 ## Set up a guardrail
 
@@ -13567,6 +13586,7 @@ The table lists every attribute the gateway sets. An attribute whose value the g
 | `langwatch.labels`                            | The virtual key's tags. Trace Explorer filters on them as **Label**                                                                                                |
 | `langwatch.end_user_id`                       | End-user id from `X-LangWatch-End-User-Id`, its LiteLLM alias, or the `user` body field                                                                            |
 | `langwatch.reserved.request_metadata`         | The `X-LangWatch-Metadata` JSON object, echoed back verbatim                                                                                                       |
+| `langwatch.guardrail.not_applied`             | Why the key's guardrails did not run, for example `realtime_session` on a voice session. Same value as `X-LangWatch-Guardrails-Not-Applied`                        |
 | `http.response.status_code`                   | Upstream status, set when the provider answered 400 or above                                                                                                       |
 | `error.type`                                  | Error class on a failed request: `rate_limited`, `provider_timeout`, `provider_error`, `not_found`, `bad_request`, or the gateway error code that refused the call |
 
@@ -19044,7 +19064,7 @@ LangWatch already has top-level CLI commands for trace ingestion (`langwatch ing
 
 - **Discoverability**: `langwatch governance --help` lists every governance resource as a sub-command, so an agent (or a human) can enumerate the surface without prior knowledge.
 - **No collision**: top-level resource names like `members`, `invites`, `sessions` would overlap with non-governance concepts in a flat layout. Namespacing keeps them unambiguous.
-- **One mental model**: every governance verb sits under one prefix; once you know `langwatch governance anomaly-rules list`, you know the shape of every command in the namespace.
+- **One mental model**: every governance verb sits under one prefix; once you know `langwatch governance ingestion-templates admin-list`, you know the shape of every command in the namespace.
 
 ## Availability
 
@@ -19058,18 +19078,15 @@ langwatch governance --help
 
 ```bash
 langwatch governance --help
-# Manage governance resources (ingestion templates, ingestion keys)
-# from the CLI. Mirrors the public REST surface at /api/v1/governance/*, every
-# mutating call lands an audit row with metadata.surface='cli'.
+# Manage governance resources (ingestion templates). Every change is recorded
+# in the organization's audit log.
 #
 # Commands:
-#   status               Show the org's governance setup-state OR-of-flags.
+#   status               Show how far your organization's governance setup has progressed.
 #   ingestion-templates  CRUD on IngestionTemplate rows.
-#   ingestion-keys       Manage ingestion keys (project-scoped ingest-only ApiKeys).
 
 langwatch governance ingestion-templates --help
 # Verbs:
-#   list                Read enabled templates visible to the caller's org.
 #   admin-list          Read includes ottl_rules and disabled rows (admin shape).
 #   get <id>            Get one template by id.
 #   create              Create a new org-authored template.
@@ -19078,47 +19095,45 @@ langwatch governance ingestion-templates --help
 #   clone-from-platform Clone a platform template into the caller's org.
 ```
 
-The actual help-text strings + command tree land in `sdks/typescript/src/cli/commands/governance/` and `sdks/typescript/src/cli/index.ts` (Lane-B at `ed51b0ea1`).
+The actual help-text strings + command tree land in `sdks/typescript/src/cli/commands/governance/` and `sdks/typescript/src/cli/program.ts` (Lane-B at `ed51b0ea1`).
 
 ## Authentication
 
-The CLI uses the same `apiKey` resolution as `langwatch projects list`, once you've signed in via `langwatch login` your session lives at `~/.langwatch/sessions/<endpoint>.json`, and every governance command authenticates with that session's apiKey automatically.
+Governance commands use the device login: sign in once with `langwatch login --device` and the CLI keeps the credentials in `~/.langwatch/config.json` (or the file `LANGWATCH_CLI_CONFIG` names). Every governance command authenticates with them. Without a device login, a governance command exits with "Not logged in. Run `langwatch login --device` first." Plain `langwatch login` without a terminal, as in CI or a coding agent, is a project login and does not sign you in here.
 
 ```bash
-langwatch login
-# Browser opens, you sign in, session persisted at ~/.langwatch/sessions/<endpoint>.json
+langwatch login --device
+# Browser opens, you approve the device, credentials persisted at ~/.langwatch/config.json
 
-langwatch governance virtual-keys list
-# Authenticates with the session apiKey; per-record filter applied at the
-# service layer based on the apiKey's RBAC scopes.
+langwatch governance ingestion-templates admin-list
+# Authenticates with the device login; the service layer checks its RBAC scopes.
 ```
 
-If your apiKey is scoped narrowly (e.g. `governance:read` only), `list` succeeds but `create`, `update`, `delete` exits non-zero with a `FORBIDDEN` error message naming the missing scope.
+Every `ingestion-templates` verb needs `aiTools:manage`. Without it, `admin-list`, `get` and every write exit non-zero with a `FORBIDDEN` error message naming the missing permission.
 
 ## Output formats
 
 ```bash
-langwatch governance ingestion-templates list
+langwatch governance ingestion-templates admin-list
 # Default: human-readable table
 
-langwatch governance ingestion-templates list --json
-# One JSON object per record on stdout, suitable for piping through jq:
-langwatch governance ingestion-templates list --json | jq '.[] | select(.source_type=="claude_code")'
+langwatch governance ingestion-templates admin-list --json
+# One JSON array of records on stdout, suitable for piping through jq:
+langwatch governance ingestion-templates admin-list --json | jq '.[] | select(.source_type=="claude_code")'
 ```
 
 Use `--json` in scripts and CI; the human table is for interactive exploration.
 
 ## Resource × verb matrix (v1 preview)
 
-The first preview ships with the two governance resources wired through Hono REST + service-layer + repository (Ask B-1 through B-7). Additional resources fold into the same `langwatch governance <resource> <verb>` namespace as the umbrella spec's coverage extends.
+The first preview ships with the governance resources below wired through Hono REST + service-layer + repository (Ask B-1 through B-7). Additional resources fold into the same `langwatch governance <resource> <verb>` namespace as the umbrella spec's coverage extends.
 
 | Resource              | Verbs (shipped in preview)                                                                                 | RBAC                                              |
 | --------------------- | ------------------------------------------------------------------------------------------------------------ | -------------------------------------------------- |
 | `status`              | `status` (top-level, no verb tree, prints setup-state OR-of-flags)                                         | `aiTools:view`                                    |
-| `ingestion-templates` | `list` `admin-list` `get` `create` `update-ottl-rules` `archive` `clone-from-platform`                      | `aiTools:view` (reads), `aiTools:manage` (writes) |
-| `ingestion-keys`      | `list` `mint` `rotate` `revoke` (project-scoped ingest-only ApiKeys, `ik-lw-` token returned once at mint) | `organization:view`                               |
+| `ingestion-templates` | `admin-list` `get` `create` `update-ottl-rules` `archive` `clone-from-platform`                      | `aiTools:manage` (reads and writes)               |
 
-Resources expected to fold into the same namespace as their REST surfaces ship: `anomaly-rules`, `audit-log`, `gateway-budgets`, `ingestion-sources`, `members`, `invites`, `role-bindings`, `ai-tool-entries`, `sessions`, `virtual-keys`. The CLI is built so adding a new resource is a `commands/governance/<resource>.ts` file plus a `governanceCmd.command(...)` wiring in `sdks/typescript/src/cli/index.ts`.
+Resources expected to fold into the same namespace as their REST surfaces ship: `ingestion-keys`, `anomaly-rules`, `audit-log`, `gateway-budgets`, `ingestion-sources`, `members`, `invites`, `role-bindings`, `ai-tool-entries`, `sessions`, `virtual-keys`. The CLI is built so adding a new resource is a `commands/governance/<resource>.ts` file plus a `governanceCmd.command(...)` wiring in `sdks/typescript/src/cli/program.ts`.
 
 ## Audit emission
 
@@ -19128,33 +19143,29 @@ The Hono backend's `resolveSurfaceFromRequest` helper reads the header, validate
 
 The header-validating Hono helper + the 7 mutation call-sites switching from hardcoded `'hono'` to `resolveSurfaceFromRequest(req)` ship in Lane-B's CLI scaffold at `ed51b0ea1`. The `X-LangWatch-Surface: cli` constant lives at `sdks/typescript/src/cli/utils/governance/surface.ts`.
 
-```bash
-langwatch governance audit-log query --filter 'surface=cli' --since '24h ago'
-```
+To find the changes made from the CLI, query the audit rows whose `metadata->>'surface'` is `'cli'`, as in [Audit emission](/ai-governance/api#audit-emission).
 
 ## Setup-from-scratch via agent (v1 preview)
 
-The end state is that an agent can fully configure governance for a fresh org by chaining CLI commands. The v1 preview ships the IngestionTemplate authoring + ingestion-key mint slice; budgets, anomaly-rules, audit-log fold in as their CLI surfaces ship.
+The end state is that an agent can fully configure governance for a fresh org by chaining CLI commands. The v1 preview ships the IngestionTemplate authoring slice; ingestion keys, budgets, anomaly rules and the audit log fold in as their CLI surfaces ship.
 
 ```bash
 # 1. List existing platform templates (admin shape, includes ottl_rules)
 langwatch governance ingestion-templates admin-list --json
 
 # 2. Clone the claude_code template into the org for customisation
-#    (POST /api/v1/governance/ingestion-templates/clone, auto-derives org from the apiKey's project)
-langwatch governance ingestion-templates clone-from-platform \
-    --source-template-id <platform-claude-code-id> \
-    --json
+#    (POST /api/v1/governance/ingestion-templates/clone, the organization comes from the device login)
+langwatch governance ingestion-templates clone-from-platform <platform-claude-code-id> --json
 
 # 3. Refine the cloned template's OTTL rules (admin only)
 langwatch governance ingestion-templates update-ottl-rules <new-template-id> \
-    --rules-file ./acme-claude-code.ottl --json
+    --ottl-rules "$(cat ./acme-claude-code.ottl)" --json
 
 # 4. Verify the org-authored row is now live
-langwatch governance ingestion-templates list --json | jq '.[] | select(.organization_id != null)'
+langwatch governance ingestion-templates admin-list --json | jq '.[] | select(.organization_id != null)'
 ```
 
-The same script runs against SaaS or self-hosted deployments, the CLI's `~/.langwatch/sessions/<endpoint>.json` per-endpoint session resolution handles both transparently.
+The same script runs against SaaS or self-hosted deployments: the device login records the address it signed in to, and every governance command calls that address.
 
 ## Cross-references
 
@@ -19765,7 +19776,7 @@ The current branch (PR #3524) implements Tier 1 end-to-end:
 
 - ✅ **CLI** (`langwatch login --device`, `langwatch claude/codex/
 cursor/gemini`, `langwatch instrument <tool>`, `langwatch whoami`,
-  `langwatch me`, `langwatch logout`).
+  `langwatch logout`).
 - ✅ **Personal Workspace** (Team + Project with `isPersonal` flag).
 - ✅ **Personal Virtual Keys** (issued on the first gateway call, not at
   device approval).
@@ -34135,7 +34146,7 @@ The CLI reads the same analytics your pages read:
 
 ```bash
 langwatch analytics query -m total-cost --group-by metadata.model   # spend per model
-langwatch trace search --period 7d                                   # recent traces
+langwatch trace search --since 7d                                    # recent traces
 langwatch trace export -f jsonl                                      # bulk export for your own analysis
 ```
 
@@ -44399,6 +44410,10 @@ description: Create, check, price and change an online evaluation from the LangW
 
 An online evaluation has a query that chooses what to judge, a level that says what one judged item is, and a saved evaluator. The CLI and the MCP server set all three, so a coding agent can do it without the screen.
 
+<Note>
+  **Versions:** `monitor templates`, `monitor apply-template`, `monitor results`, `monitor batches`, `monitor topics`, `evaluator restore`, `--only-when`, `monitor create --disabled`, `monitor list --results` and `evaluator update --decision-asks` need `langwatch` 3.6.0 or later. `platform_get_monitor_results`, and `results` on `platform_list_monitors`, need a local `@langwatch/mcp-server` 3.6.0 or later; the hosted MCP server has both already.
+</Note>
+
 | Step | CLI | MCP tool |
 |------|-----|----------|
 | Turn on a ready-made one | `langwatch monitor templates`, `langwatch monitor apply-template` | `platform_list_monitor_templates`, `platform_apply_monitor_template` |
@@ -50155,7 +50170,7 @@ You'll see two questions:
 1. **Where do you want to log in?**: LangWatch Cloud (`app.langwatch.ai`) or a self-hosted instance (custom URL).
 2. **How do you want to use it?**: three options:
    - **AI tools, agentic flows**: `claude`, `codex`, `copilot`, `code`, `cursor`, `gemini`, `opencode`. Mints an OAuth-style device session in `~/.langwatch/config.json` (user-scoped) so `langwatch claude` etc. wrap any tool through your gateway.
-   - **Project, SDK API key**: for `langwatch sync`, `langwatch eval`, and SDK auto-instrumentation. Writes the API key of the project you pick into `$CWD/.env` (project-scoped).
+   - **Project, SDK API key**: for `langwatch prompt sync`, `langwatch experiment run`, and SDK auto-instrumentation. Writes the API key of the project you pick into `$CWD/.env` (project-scoped).
    - **Both**: runs both flows in sequence.
 
 The browser shows an "Approve" or "Send API key" button (depending on the chosen mode); after you click, the credential is delivered back to the CLI over the same RFC 8628 device-code poll. **You never copy-paste a key.**
@@ -50181,7 +50196,7 @@ Data commands keep targeting your personal workspace by default. Pass `--project
 
 | Scope       | Path                                     | What lives there                                                                                                                                                                                                 |
 | ----------- | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Project     | `$CWD/.env`                              | `LANGWATCH_API_KEY`, used by SDK consumers + `langwatch sync`, `eval`, `prompt`                                                                                                                                  |
+| Project     | `$CWD/.env`                              | `LANGWATCH_API_KEY`, used by SDK consumers + `langwatch prompt sync`, `experiment run`, `prompt`                                                                                                                                 |
 | User-global | `~/.langwatch/config.json` (mode `0600`) | Device session (`access_token` + `refresh_token`), control-plane URL, gateway URL, default org, used by `langwatch claude/codex/copilot/code/cursor/gemini/opencode`, `langwatch instrument`, `langwatch whoami` |
 
 The two stores serve different audiences and never leak into each other. Logging out of one (`langwatch logout` clears `~/.langwatch/config.json`) doesn't touch the other, the project API key in `.env` stays put.
@@ -50237,7 +50252,7 @@ When you're driving the CLI from automation and already have a credential, skip 
 
 The interactive `langwatch login` always shows these flags in a banner above the prompts, so a fake-TTY agent (`Claude Code`, certain Gemini CLI sandboxes) can detect the prompt and re-invoke with the right flag instead of getting stuck.
 
-When stdin is not a TTY (genuine CI or an agent's piped stdin), `langwatch login` with no flags defaults to **project login** (the same as `--project`): it mints a project key into `$CWD/.env`, which is what the SDK, `langwatch eval`, and `langwatch prompt` expect. AI-tools login stays explicit behind `--device`.
+When stdin is not a TTY (genuine CI or an agent's piped stdin), `langwatch login` with no flags defaults to **project login** (the same as `--project`): it mints a project key into `$CWD/.env`, which is what the SDK, `langwatch experiment run`, and `langwatch prompt` expect. AI-tools login stays explicit behind `--device`.
 
 ### Letting an agent do it
 
@@ -50700,6 +50715,10 @@ Run `langwatch <resource> --help` on any of these for subcommand-level options, 
 
 ### Online evaluations
 
+<Note>
+  `monitor list --results`, `monitor results`, `batches` and `topics` need `langwatch` 3.6.0 or later.
+</Note>
+
 ```bash
 langwatch monitor check-query --level conversation --query-file conversations.sql --evaluator-id <id>
 langwatch monitor create "Request solved" --level conversation --query-file conversations.sql --evaluator-id <id>
@@ -51045,7 +51064,7 @@ The checks live on the install, behind `GET /api/checkup` and `POST /api/checkup
 Experiments batch-run an agent or prompt against a dataset and produce an evaluation report:
 
 ```bash
-langwatch evaluation --help
+langwatch experiment --help
 ```
 
 Typically you script this in CI: check out the branch, run the experiment, fail the build if the pass rate drops below your threshold. The CLI emits machine-readable results so this plumbing is straightforward.
@@ -51316,7 +51335,7 @@ langwatch daemon stop            # stop and remove the socket
 Opt out:
 
 ```bash
-LANGWATCH_NO_DAEMON=1 langwatch trace list   # per-invocation
+LANGWATCH_NO_DAEMON=1 langwatch trace search # per-invocation
 langwatch config set daemon off              # persistent, user-global (~/.langwatch/config.json)
 ```
 
@@ -52255,7 +52274,7 @@ If you're still having issues:
 
 - Check the [API reference](/integration/go/reference) for detailed function documentation
 - Review the [OpenTelemetry Go documentation](https://opentelemetry.io/docs/languages/go/)
-- Join our [community support](https://docs.langwatch.ai/support) for additional help
+- Join our [community support](https://langwatch.ai/docs/support) for additional help
 
 ## Next Steps
 
@@ -54025,8 +54044,8 @@ func setupLangWatch(ctx context.Context, apiKey string) func() {
 For additional help:
 
 - [GitHub Issues](https://github.com/langwatch/langwatch/issues)
-- [Documentation](https://docs.langwatch.ai)
-- [Community Support](https://docs.langwatch.ai/support)
+- [Documentation](https://langwatch.ai/docs)
+- [Community Support](https://langwatch.ai/docs/support)
 
 <Tip>
 For common setup issues and troubleshooting tips, see the [Troubleshooting section](/integration/go/guide#troubleshooting) in the integration guide.
@@ -55152,6 +55171,8 @@ The MCP server provides tools organized into categories. Your AI assistant autom
 | `platform_update_prompt` | Update a prompt or create a new version |
 
 ### Evaluations (requires API key)
+
+`platform_get_monitor_results`, and `results` on `platform_list_monitors`, need a local `@langwatch/mcp-server` 3.6.0 or later. The hosted server has both already.
 
 | Tool | Description |
 |------|-------------|
@@ -64138,7 +64159,7 @@ from langchain.schema.runnable.config import RunnableConfig
 # langwatch.setup()
 
 # 2. Prepare your retriever
-loader = WebBaseLoader("https://docs.langwatch.ai/introduction") # Example source
+loader = WebBaseLoader("https://langwatch.ai/docs/introduction") # Example source
 docs = loader.load()
 documents = RecursiveCharacterTextSplitter(
     chunk_size=1000, chunk_overlap=200
@@ -66643,7 +66664,7 @@ export const supportAgent = connectAgent(
 );
 ```
 
-The entry point is Node only, and `zod` declares the run parameters, so a project installs `langwatch zod`. `connectAgent` returns the handler, so `supportAgent({ messages })` calls it directly and a unit test needs no connection. The returned function also exposes `.disconnect()`, which closes the connection and drops the agent from the presence list.
+The entry point is Node only, and `zod` declares the run parameters, so a project installs `langwatch` and `zod`. `connectAgent` returns the handler, so `supportAgent({ messages })` calls it directly and a unit test needs no connection. The returned function also exposes `.disconnect()`, which closes the connection and drops the agent from the presence list.
 
 The process connects only with an API key. The SDK reads `LANGWATCH_API_KEY` from the environment, logs one line when it is absent, and lets the process run.
 
@@ -67290,7 +67311,7 @@ const handle = setupObservability({
 
 ### Getting Help
 
-- **Documentation**: [docs.langwatch.ai](https://docs.langwatch.ai)
+- **Documentation**: [langwatch.ai/docs](https://langwatch.ai/docs)
 - **GitHub**: [github.com/langwatch/langwatch](https://github.com/langwatch/langwatch)
 - **Discord**: [discord.gg/langwatch](https://discord.gg/langwatch)
 
@@ -75346,7 +75367,13 @@ PII redaction masks personal data in stored content and replaces each value with
 
 Card numbers and Brazilian CPF are checksum-validated before redaction. Strict checks the first 1,000,000 characters of each span, log record or metric point. The value that crosses that limit keeps its start followed by `[TRUNCATED]`, and each value after it is stored as `[TRUNCATED]`. When the Strict check does not run, values keep their full length, and only the Essential and secrets redaction applies.
 
-When deep detection does not run, LangWatch applies the Essential level and marks the span with `langwatch.privacy.pii_incomplete`.
+When deep detection does not run, LangWatch applies the Essential level and marks the span with `langwatch.privacy.pii_incomplete`. Log records and metric points carry no mark.
+
+Where the LangWatch PII Redaction Model does not run, Strict finds names and places with a rule-based check inside LangWatch. A self-hosted operator can send that text to [Presidio](/self-hosting/security#pii-redaction) instead. It does not hide names in every script, for example Hebrew, Japanese, Korean or Thai, and the model finds more. A name inside a file name, a path, a handle or an id can stay.
+
+Under Strict this check also hides a passport, driving licence, identity card, medical record, customer, employee, policy, claim or licence plate number and a SWIFT code, each only straight after the words or the attribute name that name it, as `[PERSONAL_ID_NUMBER]`. The same check hides an IBAN written in groups, and a Dutch citizen service number near a word such as "BSN". [What the rule-based check covers](/self-hosting/security#pii-redaction).
+
+The `customer_id` of a trace, in its metadata or as an attribute of its own, stays readable, since traces are grouped by it.
 
 Every value of one kind gets the same marker, and the original is not kept. When name detection runs (Strict, or Custom with names ticked) and finds both names in "Alice told Bob to call Alice back", both become `[PERSON]`, so a stored trace cannot tell two people apart.
 
@@ -75361,7 +75388,7 @@ On LangWatch Cloud, an organization that has the model turned on sees an **Essen
 - **Repeated text:** a long text sent again within a few minutes, such as a system prompt, is answered from the model's earlier result. It is still billed with its span, as if sent again.
 - **No free amount and no minimum:** billing starts at the first character of the month, and a short span costs only its characters: 50 characters cost \$0.000025.
 - **Long spans:** where long-span splitting is on for your organization, a span over 8,000 characters is sent to the model in several overlapping parts, however long it is. It is billed once, on its own characters; the overlap between parts is free.
-- **Fallbacks are free:** where splitting is not on, a span with over 8,000 characters left after Essential detection; one with a cut piece that holds a backslash and would read as JSON on its own (it cannot be split safely); or one the model does not answer in time goes to the rule-based detector (Presidio) and can then go to Google Cloud DLP. It is not charged.
+- **Fallbacks are free:** where splitting is not on, a span with over 8,000 characters left after Essential detection; one with a cut piece that holds a backslash and would read as JSON on its own (it cannot be split safely); or one the model does not answer in time goes to the rule-based detector. It is not charged.
 - **How it is billed:** monthly, as its own line on a Growth plan, in the plan's currency. An organization can also pay from [prepaid credits](#prepaid-credits-for-strict) first. Each answered record is one `pii_redaction` row on the [billing events](/ai-gateway/billing-events) ledger. A [gateway budget](/ai-gateway/budgets) does not cap it, so a spent budget never turns redaction off.
 - **Choosing it:** the model is not billed until an organization admin accepts the price. The page asks an admin to confirm it before it turns Strict on; cancel and the organization keeps its current level. Essential never calls the model and is never charged.
 - **Where Strict is included:** the page shows "Included for your organization", with no price. That covers traces up to a monthly limit.
@@ -75370,8 +75397,13 @@ On LangWatch Cloud, an organization that has the model turned on sees an **Essen
 - **PII checks where Strict is included:** included Strict covers traces, not PII evaluators and guardrails. To switch one on, an organization admin accepts the price of PII checks, in the dialog that asks for it or on this page, or contacts us where the page shows **Contact us**. The [PII API](/ai-gateway/api/pii) always needs an accepted price.
 - **Monthly maximum for PII checks:** on LangWatch Cloud, PII evaluators, PII guardrails and PII API calls of an organization use at most about \$100 a month together by default. Traces do not count. At the maximum these checks pause, uncharged, until the 1st of the next month (UTC): evaluators are skipped, the API answers `402 pii_checks_not_paid`, and a guardrail lets the text pass, marked as not checked.
 - **What the maximum does not promise:** it is not a hard cap. Checks keep running while usage is added up or cannot be read, and paid ones are billed. To raise the maximum, write to support@langwatch.ai.
-- **Already on Strict:** where Strict is not included, an organization on it without a recorded acceptance, including one that confirmed the price before this change, keeps rule-based detection (Presidio) at no charge until an organization admin accepts again. This holds however Strict was set: on the organization, a team or a project, through the API or by a member who is not an organization admin.
-- **Switching to the model:** the page shows Strict as "Currently on rule-based (Presidio), no charge", also when only a team or project rule sets it. An organization admin can press **Switch to the PII Redaction Model** and accept the price; billing starts from that moment.
+- **Already on Strict:** where Strict is not included, an organization on it without a recorded acceptance, including one that confirmed the price before this change, keeps rule-based detection at no charge until an organization admin accepts again. This holds however Strict was set: on the organization, a team or a project, through the API or by a member who is not an organization admin.
+- **New rules that hide names:** where Strict is priced, a rule that starts hiding names, at Strict or at Custom with names or locations ticked, is saved only after an organization admin accepted the price. Until then the save is refused, in the app and with `409 pii_names_price_not_accepted` in the API. An API key cannot accept the price.
+- **Credits for new rules that hide names:** where prepaid credits are on, the organization also needs credits or a monthly plan; without either the save is refused with `409 pii_names_payment_required`, as it is on a free plan where the model is not offered. A Custom rule never uses the model and is not billed.
+- **Existing rules that hide names:** a rule that already hides names can still be edited, but once it is set to Essential or removed, hiding names again needs the accepted price and the credits or plan. The page warns first when any of these is missing.
+- **Rules under a wider one:** for a team or project rule there is no such condition and no warning while the organization's own rule hides names. Removing a project rule brings no warning either while the team rule it then inherits hides names; setting that project rule to Essential does.
+- **After removing a project rule:** a new project rule that hides names needs no accepted price, credits or plan either while the project inherits a team rule that hides names.
+- **Switching to the model:** the page shows Strict as "Currently on rule-based, no charge", also when only a team or project rule sets it. An organization admin can press **Switch to the PII Redaction Model** and accept the price; billing starts from that moment.
 
 On a self-hosted deployment the model is part of the Enterprise license and is not priced; see [PII redaction model](/self-hosting/configuration/sizing-and-scaling#pii-redaction-model).
 
@@ -75384,7 +75416,7 @@ Any organization on LangWatch Cloud can buy prepaid credits and use them for Str
 - **Buying:** an organization admin or Billing member buys from $10 to $5,000 a time. On a plan paid in euros you pay the same number in euros: €10 buys $10 of credits, before tax. Where VAT applies it is added on top and shown on your receipt.
 - **Expiry:** each purchase lasts 12 months.
 - **Order:** Strict checks are paid from credits first. A check is paid by credits or by the bill, never both.
-- **When credits run out:** an organization on a monthly plan carries on and pays as it goes on its monthly bill, with no gap. Any other organization goes back to the free basic check (Presidio) and gets one email.
+- **When credits run out:** an organization on a monthly plan carries on and pays as it goes on its monthly bill, with no gap. Any other organization goes back to the free rule-based check and gets one email.
 - **One balance:** the same credits also pay for API calls to LangWatch models. They do not pay for Instant Evals run inside LangWatch.
 
 Self-hosted deployments are unchanged.
@@ -81487,7 +81519,7 @@ deployment plan.
 | Single unified trace store + append-only event_log | ✅ | ✅ |
 | Per-project tenancy + RBAC catalog (5 default roles) | ✅ | ✅ |
 | Custom roles via `CustomRolePermissions` | ❌ | ✅ |
-| PII redaction at trace ingest (Presidio) | ✅ | ✅ |
+| PII redaction at trace ingest | ✅ | ✅ |
 | Personal IDE keys + CLI device-flow login | ✅ | ✅ |
 | AI Tools Portal at `/coding-agents` (3-tile types, admin catalog) | ✅ | ✅ |
 | Routing policies for the AI Gateway | ✅ | ✅ |
@@ -81544,7 +81576,7 @@ require Enterprise.
 
 | Article | Mechanism | Tier |
 |---|---|---|
-| Art. 32(1)(a), pseudonymisation | PII redaction at trace ingest (Presidio) | Apache 2.0 |
+| Art. 32(1)(a), pseudonymisation | PII redaction at trace ingest | Apache 2.0 |
 | Art. 32(1)(b), confidentiality | Per-org tenancy + Layer-1 cross-org guards | Apache 2.0 |
 | Art. 32(1)(d), restoration | Backups (env-configured), trace store replay | Apache 2.0 |
 | Art. 30, record of processing | event_log @ 49d retention | Apache 2.0 |
@@ -81605,7 +81637,7 @@ provider/deployer record-keeping (Art. 18) map onto:
 - **Art. 12(1) automatic recording of events**: Apache 2.0 unified trace store + 49d retention
 - **Art. 12(2)(a) period of operation**: Apache 2.0 (trace timestamps in event_log)
 - **Art. 12(2)(b) reference DB used**: Apache 2.0 (`gen_ai.system` + `gen_ai.request.model` attrs on each span)
-- **Art. 12(2)(c) input data check**: Apache 2.0 (prompt + tool-call payloads on traces, redacted via Presidio)
+- **Art. 12(2)(c) input data check**: Apache 2.0 (prompt + tool-call payloads on traces, redacted at ingest)
 - **Art. 12(2)(d) human oversight**: **Enterprise** anomaly-rule webhook dispatch (it delivers the flagged event to a URL you control; the human review of what arrives there is your receiving process, not something LangWatch performs or records today), with OCSF/SIEM forwarding of governance events alongside it. The two are separate paths: anomaly alerts arrive over the webhook, never as a record in the OCSF export
 - **Art. 18(1) record-keeping ≥10y**: Enterprise extended retention policies, with windows set in years to match the record-keeping clause your assessment requires.
 
@@ -82790,6 +82822,7 @@ If your outbound calls leave through a proxy, have the proxy refuse private, loo
 | `LANGWATCH_NLP_SERVICE`         | URL of the NLP service. Required                                                                                                                                                                                                                | - (Docker Compose: `http://langwatch_nlp:5561`, Helm: `http://<release>-langwatch-nlp:5561`) |
 | `LANGWATCH_NLP_INTERNAL_SECRET` | Shared credential for the app to NLP service hop. The app sends it on every NLP request and the NLP service refuses requests that do not carry it, so set the same value on both. Unset on the NLP service, it accepts unauthenticated requests | -                                                                                            |
 | `LANGEVALS_ENDPOINT`            | URL of the LangEvals service                                                                                                                                                                                                                    | - (Docker Compose: `http://langevals:5562`, Helm: `http://<release>-langevals:5562`)         |
+| `LANGWATCH_ENABLE_PRESIDIO` | Set `false`, `0`, `no` or `off` on the app and the workers when your LangEvals runs without Presidio. [Strict PII redaction](/self-hosting/security#pii-redaction) calls Presidio only when an operator turns on the `ops_pii_presidio_fallback_enabled` flag, and never with this set. `npx @langwatch/server` sets it for you | - (Presidio may be called when that flag is on) |
 | `LANGWATCH_EVALUATOR_RETRY_WINDOW_MINUTES` | How long an evaluation keeps retrying while LangEvals is unreachable or starting before it is recorded as an error, in minutes (at most 120) | `120` |
 | `OTLP_TRACES_MAX_BODY_BYTES` | Largest OTLP trace export accepted at `/api/otel/v1/traces`, in bytes, checked on the wire and again after decompression. The default fits about an hour of compressed call audio sent inline. Each request is held in memory while it is read, so size the app's memory for a few of these at once. A proxy in front of the app needs a body limit at least this large; the Helm chart sets 64m on an nginx Ingress | `67108864` (64 MiB) |
 
@@ -83560,7 +83593,7 @@ Both production overlays turn off the local-filesystem volume for stored objects
 
 ### PII redaction model
 
-The PII redaction model does the Strict PII level's analysis instead of Presidio, and runs the [PII Detection evaluator and guardrail](/evaluations/evaluators/built-in-evaluators#pii-detection). Both need an Enterprise license: without one, the model is deployed but not used, and the evaluator picker marks PII Detection as needing a license.
+The PII redaction model does the Strict PII level's analysis instead of the rule-based check inside LangWatch, and runs the [PII Detection evaluator and guardrail](/evaluations/evaluators/built-in-evaluators#pii-detection). Both need an Enterprise license: without one, the model is deployed but not used, and the evaluator picker marks PII Detection as needing a license.
 
 It is off by default in every profile; `size-prod` and `size-ha` run 2 replicas when you turn it on with `--set piiRedactionModel.enabled=true`. Each replica has a 7Gi memory request and limit and requests 2 CPU, so it needs a node with that much free.
 
@@ -83573,13 +83606,14 @@ It is off by default in every profile; `size-prod` and `size-ha` run 2 replicas 
 | Peak memory, one request at a time (measured) | 4.4 to 4.9 GB; 5.3 GB on a 100,000-character text |
 | Throughput (measured on AWS Lambda at about 4 vCPU, not on a pod) | about 250 to 300 characters per second |
 
-- Each replica analyzes one batch at a time. Another batch waits for it; the model gives each batch 45 s, waiting included, and fails one it cannot finish in that time; that batch falls back to Presidio without pausing the model for other batches.
+- With the [Presidio fallback](/self-hosting/security#pii-redaction) on, text that these points send to the rule-based check inside LangWatch goes to Presidio instead.
+- Each replica analyzes one batch at a time. Another batch waits for it; the model gives each batch 45 s, waiting included, and fails one it cannot finish in that time; that batch falls back to the rule-based check inside LangWatch without pausing the model for other batches.
 - At that rate a 1,000-character span takes 3 to 4 seconds, so one replica handles roughly 15 such spans a minute. Add replicas for more Strict traffic.
-- A batch over 8,000 characters, or one the model does not answer within 50 s, goes to Presidio instead.
-- After three timeouts in a row, the batch of the third tries the model once more. If the model answers, Strict batches go to it again at once. Otherwise, for 1 minute, that process sends every Strict batch of up to 8,000 characters with lines still to send to Presidio. A batch whose lines all have kept answers is cleared from them, with no call.
-- The model needs an Enterprise license: an organization without one stays on Presidio, whatever the chart sets. It is not priced per character here; the price on LangWatch Cloud does not apply to a self-hosted deployment.
-- With neither `piiRedactionModel.enabled` nor `piiRedactionModel.externalEndpoint` set, Strict stays on Presidio. An `externalEndpoint` sends a licensed organization's Strict analysis to that model even when `enabled` is `false`.
-- If the model is down, Strict falls back to Presidio, so turning it off or losing a pod never stops redaction.
+- A batch over 8,000 characters, or one the model does not answer within 50 s, goes to the rule-based check inside LangWatch instead.
+- After three timeouts in a row, the batch of the third tries the model once more. If the model answers, Strict batches go to it again at once. Otherwise, for 1 minute, that process sends every Strict batch of up to 8,000 characters with lines still to send to the rule-based check inside LangWatch. A batch whose lines all have kept answers is cleared from them, with no call.
+- The model needs an Enterprise license: an organization without one stays on the rule-based check inside LangWatch, whatever the chart sets. It is not priced per character here; the price on LangWatch Cloud does not apply to a self-hosted deployment.
+- With neither `piiRedactionModel.enabled` nor `piiRedactionModel.externalEndpoint` set, Strict stays on the rule-based check inside LangWatch. An `externalEndpoint` sends a licensed organization's Strict analysis to that model even when `enabled` is `false`.
+- If the model is down, Strict falls back to the rule-based check inside LangWatch, so turning it off or losing a pod does not stop redaction.
 
 ## Throughput by size
 
@@ -84580,7 +84614,7 @@ With a license that names hosted services, the install also runs the daily licen
 | Property | Details |
 | --- | --- |
 | Component | App, Workers |
-| When | Strict PII redaction, only when the in-cluster Presidio call fails and Google credentials are set (`app.evaluators.google.enabled`) |
+| When | Strict PII redaction, only when an operator turned on the `ops_pii_presidio_fallback_enabled` flag, the in-cluster Presidio call fails and Google credentials are set (`app.evaluators.google.enabled`) |
 | What it carries | Content: span text to redact |
 | How to stop it | `LANGWATCH_DISABLE_GOOGLE_DLP=true` |
 
@@ -84621,7 +84655,7 @@ With a license that names hosted services, the install also runs the daily licen
 | How to stop it | Do not configure them |
 
 
-Presidio runs inside LangEvals, in the cluster. Strict PII redaction stays in the cluster unless the Google DLP fallback above is set up.
+Strict PII redaction runs inside the app and the workers, or on the PII redaction model in the cluster. It stays in the cluster unless `piiRedactionModel.externalEndpoint` names a model outside it, or an operator turned on the Presidio fallback, and either LangEvals runs outside the cluster or the Google DLP fallback above is set up.
 
 ### Third-party calls that are off by default
 
@@ -89201,7 +89235,13 @@ In-cluster datastores satisfy read-only-root policies, but managed databases (th
 LangWatch includes a built-in PII redaction pipeline step that automatically detects and masks personally identifiable information in traces before storage.
 
 - **On by default** at the essential level (secrets and common identifiers), configurable per project
-- The strict level adds a pass through the Presidio analysis service in LangEvals
+- The strict level adds names and places. The [PII redaction model](/self-hosting/configuration/sizing-and-scaling#pii-redaction-model) finds them where it is set up and licensed. Everywhere else, and when the model does not answer, a rule-based check inside the LangWatch process does, from word lists and the words around each name. It needs no other service, and the text it checks stays in the process, unless an operator turns on the Presidio fallback below:
+  - It hides names in languages written in Latin or Cyrillic script, such as English, German, French, Spanish, Italian, Dutch, Portuguese and Russian, and in Greek, Arabic, Hindi and Telugu
+  - It finds few names in Chinese, and does not hide names in any other script, such as Hebrew, Japanese, Korean or Thai. The PII redaction model finds more
+  - It misses many names written in small letters, and can hide words that are not names
+  - It does not hide a name used as a JSON key, such as `{"Julia Brandt": 4}`
+  - A name inside a file name, a path, a handle or an id can stay, such as `reports/julia_brandt.pdf` or `@julia-b`
+- Presidio fallback: the `ops_pii_presidio_fallback_enabled` flag, off by default, sends that text to Presidio in your LangEvals over HTTP instead, where Presidio is set up. If Presidio fails and Google credentials are set, the text goes to Google DLP. Without them, or with `LANGWATCH_DISABLE_GOOGLE_DLP=true`, the batch fails; it does not go back to the rule-based check
 - `app.features.disableStrictPiiRedaction: true` skips only that strict pass. Secrets and essential PII redaction still run (not recommended)
 - Runs as part of the event sourcing pipeline in workers
 
@@ -90294,6 +90334,16 @@ The bundled ClickHouse also hides the value of the LangWatchQL capability settin
 ### Shorter write wait on chart-managed ClickHouse
 
 The bundled ClickHouse now holds a small write for at most 200 ms before it starts to store it, instead of 1 second, so workers finish jobs sooner. It stores more, smaller parts in return. To keep the earlier wait, set `clickhouse.asyncInsertBusyTimeoutMs: 1000`. See [How long a write waits](/self-hosting/configuration/sizing-and-scaling#how-long-a-write-waits).
+
+### Fewer rewrites of large parts on the ClickHouse image
+
+The ClickHouse image now sets `merge_selector_enable_heuristic_to_remove_small_parts_at_right` to `0`, so small new parts are merged together before a large part is rewritten with them. This saves CPU on tables with many small inserts. To go back to ClickHouse's own default, set `clickhouse.env.MERGE_SELECTOR_ENABLE_HEURISTIC_TO_REMOVE_SMALL_PARTS_AT_RIGHT` to `"1"`. It takes effect with the first ClickHouse image after 0.7.0; upgrading LangWatch alone does not change it. If you run your own ClickHouse, this merge setting does not change there.
+
+### Reads with FINAL on your own ClickHouse 26.3 or later
+
+From ClickHouse 26.3, a read with `FINAL` that is limited to a period opens every partition of the table by default. LangWatch now asks the server for its default and turns this off for its own reads, with `defer_partition_pruning_after_final = 0`. You don't have to do anything for these reads, and the ClickHouse image already had the setting.
+
+The LangWatchQL reader takes the setting from its settings profile. With `LWQL_ACCESS_MODEL_MODE=sql`, LangWatch adds it within a few minutes once every server of the cluster runs 26.3 or later. In rendered mode the profile comes from your own config files: on 26.3 or later, add `defer_partition_pruning_after_final: 0` to the server's `default` profile.
 
 ### Database privileges
 
@@ -91822,6 +91872,8 @@ Use the `langwatch` CLI for everything: documentation (`langwatch docs ...`, `la
 
 # Set Up Online Evaluations and Guardrails
 
+**Versions:** `monitor templates`, `monitor apply-template`, `monitor results`, `monitor batches`, `monitor topics`, `evaluator restore`, `monitor list --results`, `--decision-asks`, `--only-when` and `monitor create --disabled` are in `langwatch` 3.6.0 or later, and in any CLI built from current source; `platform_get_monitor_results` needs `@langwatch/mcp-server` 3.6.0 or later when the server runs locally. Test for the command, not the version: run `langwatch monitor --help` (and `langwatch monitor create --help` for `--only-when` and `--disabled`, `langwatch evaluator update --help` for `--decision-asks`) and use what it lists. If a command or option you need is refused as unknown and the MCP tools are connected, use `platform_list_monitor_templates`, `platform_apply_monitor_template`, `platform_restore_evaluator_version`, `decisionAsks` on `platform_create_evaluator` and `platform_update_evaluator`, and `preconditions` and `enabled: false` on `platform_create_monitor` and `platform_update_monitor`. The results, batches and topics have no older command: tell the user to read them on the online evaluation's page in LangWatch, or to upgrade with `npm install -g langwatch@latest` once 3.6.0 is out.
+
 Online evaluations apply reusable evaluators to production traffic:
 
 - An online evaluation measures live traces or threads asynchronously.
@@ -93034,7 +93086,7 @@ A run plan's configuration is the scope (all scenarios, the scenarios of one or 
 
 Running a test suite, and running a single scenario, are shorter forms of running a plan: the plan is named after the test suite or the scenario and the target. Running is the only write; there is no separate save.
 
-The UI calls the two surfaces **Agent Testing > Scenarios** (the test suites and their scenarios) and **Agent Testing > Results** (the run plans, their runs, and the results of a run). There is no `langwatch simulation` command; results live under `langwatch simulation-run`.
+The UI calls the two surfaces **Agent Testing > Scenarios** (the test suites and their scenarios) and **Agent Testing > Results** (the run plans, their runs, and the results of a run). There is no `simulation` command; results live under `langwatch simulation-run`.
 
 ### The flow
 
@@ -95748,6 +95800,8 @@ Do NOT ask permission before Phase 1 and 2. Deliver value first. Do NOT ask gene
 
 # Set Up Online Evaluations and Guardrails
 
+**Versions:** `monitor templates`, `monitor apply-template`, `monitor results`, `monitor batches`, `monitor topics`, `evaluator restore`, `monitor list --results`, `--decision-asks`, `--only-when` and `monitor create --disabled` are in `langwatch` 3.6.0 or later, and in any CLI built from current source; `platform_get_monitor_results` needs `@langwatch/mcp-server` 3.6.0 or later when the server runs locally. Test for the command, not the version: run `langwatch monitor --help` (and `langwatch monitor create --help` for `--only-when` and `--disabled`, `langwatch evaluator update --help` for `--decision-asks`) and use what it lists. If a command or option you need is refused as unknown and the MCP tools are connected, use `platform_list_monitor_templates`, `platform_apply_monitor_template`, `platform_restore_evaluator_version`, `decisionAsks` on `platform_create_evaluator` and `platform_update_evaluator`, and `preconditions` and `enabled: false` on `platform_create_monitor` and `platform_update_monitor`. The results, batches and topics have no older command: tell the user to read them on the online evaluation's page in LangWatch, or to upgrade with `npm install -g langwatch@latest` once 3.6.0 is out.
+
 Online evaluations apply reusable evaluators to production traffic:
 
 - An online evaluation measures live traces or threads asynchronously.
@@ -96713,7 +96767,7 @@ A run plan's configuration is the scope (all scenarios, the scenarios of one or 
 
 Running a test suite, and running a single scenario, are shorter forms of running a plan: the plan is named after the test suite or the scenario and the target. Running is the only write; there is no separate save.
 
-The UI calls the two surfaces **Agent Testing > Scenarios** (the test suites and their scenarios) and **Agent Testing > Results** (the run plans, their runs, and the results of a run). There is no `langwatch simulation` command; results live under `langwatch simulation-run`.
+The UI calls the two surfaces **Agent Testing > Scenarios** (the test suites and their scenarios) and **Agent Testing > Results** (the run plans, their runs, and the results of a run). There is no `simulation` command; results live under `langwatch simulation-run`.
 
 ### The flow
 
@@ -97961,6 +98015,8 @@ IMPORTANT: You will need a LangWatch API key. Check whether LANGWATCH_API_KEY is
 Use the `langwatch` CLI for everything: documentation (`langwatch docs ...`, `langwatch scenario-docs ...`) and platform operations (prompts, scenarios, evaluators, datasets, monitors, traces, analytics). Install it once with `npm install -g langwatch`, then run the `langwatch` binary directly; an unpinned `npx langwatch` re-resolves the package from the registry on every run.
 
 # Triage Failing Experiments and Evaluations
+
+**Versions:** this workflow needs `--target`, `--index` and `--exclude-index` on `langwatch experiment results`, and the `datasetRow` field its JSON answer carries. They are in `langwatch` 3.6.0 or later, and in any CLI built from current source. Before the first read, run `langwatch experiment results --help`. If it does not list `--exclude-index`, say so, name the version `langwatch --version` reports, tell the user to upgrade with `npm install -g langwatch@latest` once 3.6.0 is out, and stop. Do not read results without these flags: holdout rows must stay unread.
 
 From "the run failed" to the specific rows, evaluators, and inputs responsible, then to a root cause. Work the steps in order.
 
@@ -99339,7 +99395,7 @@ If anything fails or confuses you while following this skill (broken commands, d
 
 LangWatchQL analytics is switched per project. If any command answers with error code `lwql_not_enabled`, the feature is off for this project — tell the user, do not retry.
 
-The `langwatch dashboard` commands use the project of your API key. Only `langwatch dashboard widget schema` also reads `LANGWATCH_PROJECT_ID` and accepts `--project <slug-or-id>`; pass `--project` there only when you need a *different* project than the one in scope. Do not invent a `langwatch project ...` command to look the project up (there isn't one; `langwatch projects list` is the read command, plural).
+The `langwatch dashboard` commands use the project of your API key. Only `langwatch dashboard widget schema` also reads `LANGWATCH_PROJECT_ID` and accepts `--project <slug-or-id>`; pass `--project` there only when you need a *different* project than the one in scope. Do not invent a singular `project` command to look the project up (there isn't one; `langwatch projects list` is the read command, plural).
 
 ## Step 1: Discover the schema before writing any SQL
 
@@ -100842,7 +100898,7 @@ A run plan's configuration is the scope (all scenarios, the scenarios of one or 
 
 Running a test suite, and running a single scenario, are shorter forms of running a plan: the plan is named after the test suite or the scenario and the target. Running is the only write; there is no separate save.
 
-The UI calls the two surfaces **Agent Testing > Scenarios** (the test suites and their scenarios) and **Agent Testing > Results** (the run plans, their runs, and the results of a run). There is no `langwatch simulation` command; results live under `langwatch simulation-run`.
+The UI calls the two surfaces **Agent Testing > Scenarios** (the test suites and their scenarios) and **Agent Testing > Results** (the run plans, their runs, and the results of a run). There is no `simulation` command; results live under `langwatch simulation-run`.
 
 ### The flow
 

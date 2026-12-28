@@ -393,6 +393,28 @@ Feature: Brokered realtime voice sessions on the AI Gateway
       # never passes through the gateway. Running them would report protection
       # that cannot exist.
 
+    @unit
+    Scenario: A live socket's upgrade answer says guardrails were not applied
+      Given the virtual key has a request guardrail that blocks
+      When the client opens GET /v1/live/sessions or GET /v1beta/interactions/live
+      Then the guardrail does not run and the socket opens
+      And the 101 answer carries X-LangWatch-Guardrails-Not-Applied: realtime_session
+      # These sockets take the model in their first frame, so the session is
+      # booked after the upgrade. Whether the key has guardrails is known before.
+
+    @unit
+    Scenario: A live socket on a key without guardrails carries no skip header
+      Given the virtual key has no guardrails
+      When the client opens GET /v1/live/sessions or GET /v1beta/interactions/live
+      Then the 101 answer carries no X-LangWatch-Guardrails-Not-Applied header
+
+    @unit
+    Scenario: The session's span records that guardrails were not applied
+      Given the virtual key has guardrails attached
+      When a voice session is minted or a voice socket is opened
+      Then the session's span carries langwatch.guardrail.not_applied: realtime_session
+      And a span of a key without guardrails carries no such attribute
+
   # ============================================================
   Rule: The vendor's webhook is received on the gateway and verified on the control plane
 

@@ -171,6 +171,10 @@ type Params struct {
 	// has no usage report for, on a mint that warns about them.
 	UnreportedSessions int
 
+	// GuardrailsNotApplied names why the key's guardrails did not run on this
+	// request, when it has guardrails and they did not ("realtime_session").
+	GuardrailsNotApplied string
+
 	// UpstreamStatusCode is the provider's terminal HTTP status when the
 	// request failed upstream (0 on success). Stamped on the customer span so
 	// the trace surfaces the failure instead of being silently dropped.

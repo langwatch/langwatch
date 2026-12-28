@@ -1,0 +1,280 @@
+/** Spec: modules/data-privacy/specs/pii-local-names.feature */
+import { describe, expect, it } from "vitest";
+
+import { localNamesIn } from "../pii-local-names.rules.ts";
+
+const segmenter = new Intl.Segmenter("zh", { granularity: "word" });
+
+/** The text with each finding replaced by its marker. */
+function hidden(text: string): string {
+  let out = "";
+  let at = 0;
+  for (const { entity, start, end } of localNamesIn({ text, segmenter })) {
+    out += `${text.slice(at, start)}[${entity}]`;
+    at = end;
+  }
+  return out + text.slice(at);
+}
+
+/** Milliseconds to read 50,000 characters of one piece repeated, the best of three. */
+function quickestReadOf(piece: string): number {
+  const text = piece.repeat(Math.ceil(50_000 / piece.length)).slice(0, 50_000);
+  const times = [1, 2, 3].map(() => {
+    const start = performance.now();
+    localNamesIn({ text, segmenter });
+    return performance.now() - start;
+  });
+  return Math.min(...times);
+}
+
+describe("given a text checked for names and places in this process", () => {
+  /** @scenario "Names and places in a sentence are hidden" */
+  it.each([
+    [
+      "Hi, my name is Julia Brandt and I live in Rotterdam.",
+      "Hi, my name is [PERSON] and I live in [LOCATION].",
+    ],
+    ["I am Pedro Garcia", "I am [PERSON]"],
+    ["Ich heiße Jonas Weber und wohne in Hamburg.", "Ich heiße [PERSON] und wohne in [LOCATION]."],
+    [
+      "Bonjour, je m'appelle Camille Laurent, j'habite à Lyon.",
+      "Bonjour, je m'appelle [PERSON], j'habite à [LOCATION].",
+    ],
+    ["Меня зовут Ирина Соколова, я живу в Казани.", "Меня зовут [PERSON], я живу в [LOCATION]."],
+    ["मेरा नाम अमित शर्मा है और मैं दिल्ली में रहता हूँ।", "मेरा नाम [PERSON] है और मैं [LOCATION] में रहता हूँ।"],
+  ])("hides the name and the place in %s", (text, expected) => {
+    expect(hidden(text)).toBe(expected);
+  });
+
+  /** @scenario "A name in small letters is found after words that announce it" */
+  it("finds a name in small letters whose words are rarely anything else", () => {
+    expect(hidden("my name is priya nair, can you change my delivery address?")).toBe(
+      "my name is [PERSON], can you change my delivery address?",
+    );
+    expect(hidden("my name is john smith")).toBe("my name is [PERSON]");
+  });
+
+  /** @scenario "A name ends where its sentence ends" */
+  it.each([
+    ["My name is Julia Brandt. The order was late", "My name is [PERSON]. The order was late"],
+    ["My name is Julia Brandt! The order was late", "My name is [PERSON]! The order was late"],
+    ["Did you ask Julia Brandt? The order was late", "Did you ask [PERSON]? The order was late"],
+    ["My name is Julia Brandt.\nThe order was late", "My name is [PERSON].\nThe order was late"],
+    ["My name is Julia Brandt!\nThe order was late", "My name is [PERSON]!\nThe order was late"],
+    ["Did you ask Julia Brandt?\nThe order was late", "Did you ask [PERSON]?\nThe order was late"],
+    ["My name is Julia Brandt.The order was late", "My name is [PERSON].The order was late"],
+    ["My name is Julia Brandt!The order was late", "My name is [PERSON]!The order was late"],
+    ["Did you ask Julia Brandt?The order was late", "Did you ask [PERSON]?The order was late"],
+    ["Ich heiße Julia Brandt.Die Bestellung fehlt", "Ich heiße [PERSON].Die Bestellung fehlt"],
+    ["Me llamo Ana Ruiz.El pedido llegó tarde", "Me llamo [PERSON].El pedido llegó tarde"],
+    ["Ich heiße Julia Brandt. Die Bestellung fehlt", "Ich heiße [PERSON]. Die Bestellung fehlt"],
+    ["Me llamo Ana Ruiz. El pedido llegó tarde", "Me llamo [PERSON]. El pedido llegó tarde"],
+    ["Je m'appelle Marie Dupont. La commande manque", "Je m'appelle [PERSON]. La commande manque"],
+    ["Il mio nome è Marco Rossi. Il pacco manca", "Il mio nome è [PERSON]. Il pacco manca"],
+    ["He lives in Rotterdam. The order was late", "He lives in [LOCATION]. The order was late"],
+  ])("ends the name with its sentence in %s", (text, expected) => {
+    expect(hidden(text)).toBe(expected);
+  });
+
+  /** @scenario "A name ends where its sentence ends" */
+  it.each([
+    ["I am Julia Brandt. Peter called", "I am [PERSON]. [PERSON] called"],
+    ["I am Julia Brandt.Peter called", "I am [PERSON].[PERSON] called"],
+    ["I am Julia Brandt. Peter Smith called", "I am [PERSON]. [PERSON] called"],
+    ["John Doe.Julia came home", "[PERSON].[PERSON] came home"],
+    ["John Doe. Julia came home", "[PERSON]. [PERSON] came home"],
+    ["She moved to New York. Julia stayed", "She moved to [LOCATION]. [PERSON] stayed"],
+  ])("finds two names in %s", (text, expected) => {
+    expect(hidden(text)).toBe(expected);
+  });
+
+  /** @scenario "A name ends where its sentence ends" */
+  it.each([
+    ["My name is J. Brandt", "My name is [PERSON]"],
+    ["My name is J.Brandt", "My name is [PERSON]"],
+    ["My name is J.M. Brandt", "My name is [PERSON]"],
+    ["My name is J. M. Brandt", "My name is [PERSON]"],
+    ["My name is Julia M. Brandt", "My name is [PERSON]"],
+    ["My name is Julia M. Brandt. The order was late", "My name is [PERSON]. The order was late"],
+    ["I spoke to Dr. Brandt", "I spoke to [PERSON]"],
+    ["My name is Maria J. Silva", "My name is [PERSON]"],
+    ["My name is Wm. Smith", "My name is [PERSON]"],
+    ["He is from St. Louis", "He is from [LOCATION]"],
+  ])("keeps the name whole in %s", (text, expected) => {
+    expect(hidden(text)).toBe(expected);
+  });
+
+  /** @scenario "A name ends where its sentence ends" */
+  it.each([
+    "Write to julia.brandt@example.com today",
+    "Visit acme.com today",
+    "Visit Acme.com today",
+  ])("takes no name or place from the dots of %s", (text) => {
+    expect(hidden(text)).toBe(text);
+  });
+
+  /** @scenario "Ordinary words with a capital stay readable" */
+  it.each([
+    "What is the refund policy for orders placed on Monday?",
+    "You are a helpful assistant. Answer in English. Use Python and React when needed.",
+    "Summarise the API response and return JSON with the fields UserName and OrderId.",
+    "Error: TypeError at UserService.getName (src/services/User.ts:42) Cannot read properties",
+    "# System Prompt\n## Tone and Style\nBe concise. Never Reveal Internal Notes.",
+  ])("finds nothing in %s", (text) => {
+    expect(hidden(text)).toBe(text);
+  });
+
+  /** @scenario "A product with the name of a person stays readable" */
+  it.each([
+    "Ask Claude to review it.",
+    "You are Claude, a helpful assistant.",
+    "Written in Ruby.",
+    "Is it on Siri, Alexa or both?",
+    "It speaks French, German and Dutch.",
+    "The next release is on Jan 5.",
+  ])("finds nothing in %s", (text) => {
+    expect(hidden(text)).toBe(text);
+  });
+
+  /** @scenario "A product with the name of a person stays readable" */
+  it.each([
+    ["Did you ask Claude Brandt?", "Did you ask [PERSON]?"],
+    ["My name is Claude.", "My name is [PERSON]."],
+    ['{"content":"I am Julia Brandt"}', '{"content":"I am [PERSON]"}'],
+  ])("hides the person in %s", (text, expected) => {
+    expect(hidden(text)).toBe(expected);
+  });
+
+  /** @scenario "The values of a JSON object are checked and its keys are kept" */
+  it("finds the name and the city of a JSON object and no key", () => {
+    const text = '{"UserName": "Julia Brandt", "City": "Rotterdam", "Status": "Active"}';
+
+    expect(hidden(text)).toBe('{"UserName": "[PERSON]", "City": "[LOCATION]", "Status": "Active"}');
+  });
+
+  /** @scenario "The values of a JSON object are checked and its keys are kept" */
+  it.each([
+    '{"Prénom Julia": 1, "Julia Brandt": 2}',
+    '{"The full name of the person who placed the order Julia Brandt": 1}',
+    '{"Julia Brandt"          : 2}',
+    `{${" ".repeat(300)}"Julia Brandt": 2}`,
+    '{\n    "Julia O\'Brien": 2,\n    "Julia Brandt/Berlin": 3}',
+    String.raw`{"answer": "{\"Julia Brandt\": 2}"}`,
+    '{"दिल्ली": 1}',
+    '{"我叫王小明": 1}',
+  ])("keeps the keys of %s", (text) => {
+    expect(hidden(text)).toBe(text);
+  });
+
+  /** @scenario "The values of a JSON object are checked and its keys are kept" */
+  it("finds a quoted name inside a value, though a colon follows it", () => {
+    const text = String.raw`{"content":"Contact \"Julia Brandt\"    : urgent"}`;
+
+    expect(hidden(text)).toBe(String.raw`{"content":"Contact \"[PERSON]\"    : urgent"}`);
+  });
+
+  /** @scenario "The values of a JSON object are checked and its keys are kept" */
+  it("finds names without capitals in the values of a JSON object", () => {
+    expect(hidden('{"दिल्ली": "दिल्ली"}')).toBe('{"दिल्ली": "[LOCATION]"}');
+    expect(hidden('{"我叫王小明": "我叫王小明"}')).toBe('{"我叫王小明": "我叫[PERSON]"}');
+  });
+
+  /** @scenario "A Chinese name is found after words that announce it or before a title" */
+  it("finds a Chinese name by the words around it", () => {
+    expect(hidden("我叫王小明，我想退货。")).toBe("我叫[PERSON]，我想退货。");
+    expect(hidden("李伟先生明天来。")).toBe("[PERSON]先生明天来。");
+    expect(hidden("王小明先生明天来。")).toBe("[PERSON]先生明天来。");
+    expect(hidden("刘德华先生明天来。")).toBe("[PERSON]先生明天来。");
+    expect(hidden("高级经理明天来。")).toBe("高级经理明天来。");
+    expect(hidden("王明天来。")).toBe("王明天来。");
+    expect(hidden("我昨天见到了王小明。")).toBe("我昨天见到了王小明。");
+  });
+
+  /** @scenario "A Chinese name is found after words that announce it or before a title" */
+  it("finds the name before a title where the word before it is a surname too", () => {
+    expect(hidden("向王小明先生问好")).toBe("向[PERSON]先生问好");
+    expect(hidden("高级经理")).toBe("高级经理");
+  });
+
+  /** @scenario "A Chinese name is found after words that announce it or before a title" */
+  it.each(["Patient: 高血压", "Patient: 高血糖", "name: 白色", '{"name":"黄金"}', "Name: 金项链"])(
+    "leaves the ordinary word after the label in %s",
+    (text) => {
+      expect(hidden(text)).toBe(text);
+    },
+  );
+
+  /** @scenario "A Chinese name is found after words that announce it or before a title" */
+  it.each(["Full name: 刘德华", "Patient name: 刘德华", "customer_name: 刘德华", "姓名：刘德华"])(
+    "finds a name that is also a word of the splitter after the label in %s",
+    (text) => {
+      expect(hidden(text)).toMatch(/[:：]\s?\[PERSON\]$/);
+    },
+  );
+
+  /** @scenario "A person and a place beside each other are two findings" */
+  it.each([
+    ["Jan van der Berg in Rotterdam", "[PERSON] in [LOCATION]"],
+    ["I met Jan van der Berg in Rotterdam.", "I met [PERSON] in [LOCATION]."],
+    ["Ze belt uit Rotterdam en Julia Brandt komt", "Ze belt uit [LOCATION] en [PERSON] komt"],
+  ])("keeps the place apart from a surname that is a place too in %s", (text, expected) => {
+    expect(hidden(text)).toBe(expected);
+  });
+
+  /** @scenario "Names and places in a sentence are hidden" */
+  it.each(["Name: राहुल शर्मा", "NAME: రాహుల్ శర్మ", "Customer: 王小明"])(
+    "finds the name after a label with a capital in %s",
+    (text) => {
+      expect(hidden(text)).toMatch(/^\w+: \[PERSON\]$/);
+    },
+  );
+
+  /** @scenario "Names in Japanese, Korean and Thai are not looked for" */
+  it.each(["私の名前は田中太郎です。", "제 이름은 김민수입니다.", "ผมชื่อสมชาย ใจดี"])(
+    "finds nothing in %s",
+    (text) => {
+      expect(localNamesIn({ text, segmenter })).toEqual([]);
+    },
+  );
+
+  /** @scenario "One mark or word repeated for a whole text is read as fast as any text" */
+  it.each([
+    ["backslashes", "\\"],
+    ["quotes", '"'],
+    ["escaped quotes", '\\"'],
+    ["spaces", " "],
+    ["digits", "7"],
+    ["one capital letter", "A"],
+    ["commas", ","],
+    ["a month", "May "],
+    ["a place of several words", "New York "],
+    ["words that join names", "Maria de la "],
+    ["house numbers", "12 1st "],
+    ["Chinese characters", "李"],
+    ["names joined by hyphens", "Julia-"],
+    ["small words joined by dots", "julia."],
+    ["JSON keys", '{"name":'],
+  ])("reads a text of nothing but %s without starting over", (_, piece) => {
+    const plain = quickestReadOf("Julia Brandt from Rotterdam called about her order. ");
+
+    expect(quickestReadOf(piece)).toBeLessThan(12 * plain);
+  });
+
+  /** @scenario "Every finding covers the text it was read from" */
+  it("finds the same name at each of its places in a long text", () => {
+    const text = "Julia Brandt from Rotterdam called about her order.\n".repeat(500);
+
+    const found = localNamesIn({ text, segmenter });
+
+    expect(found).toHaveLength(1_000);
+    expect(found.every(({ start }, i) => start >= (found[i - 1]?.end ?? 0))).toBe(true);
+    expect(new Set(found.map(({ start, end }) => text.slice(start, end)))).toEqual(
+      new Set(["Julia Brandt", "Rotterdam"]),
+    );
+  });
+
+  /** @scenario "Every finding covers the text it was read from" */
+  it("finds two streets with one house number between them once", () => {
+    expect(hidden('{"city":"Kerkstraat 12 Hoofdstraat"}')).toBe('{"city":"[LOCATION]"}');
+  });
+});

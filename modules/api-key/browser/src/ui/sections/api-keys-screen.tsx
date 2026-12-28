@@ -109,7 +109,7 @@ const KEY_COLUMN_WIDTHS = [320, 120, 228, 176, 104, 110, 56] as const;
 const KEY_COLUMNS = KEY_COLUMN_WIDTHS.length;
 const KEY_TABLE_MIN_WIDTH = `${KEY_COLUMN_WIDTHS.reduce((sum, width) => sum + width, 0)}px`;
 
-const API_KEYS_DOCS_HREF = "https://docs.langwatch.ai/platform/api-keys";
+const API_KEYS_DOCS_HREF = "https://langwatch.ai/docs/platform/api-keys";
 
 function NoMatchingKeysRow({ onClearFilters }: { onClearFilters: () => void }) {
   return (

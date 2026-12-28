@@ -143,6 +143,7 @@ export async function createDataPrivacyTestApp({
     nodeEnvironment: undefined,
     isSaas: true,
     langevalsEndpoint: undefined,
+    enablePresidio: undefined,
     piiRedactionModelEndpoint: undefined,
     modelDataResidency: "any" as const,
     ...settings,

@@ -130,6 +130,15 @@ func (s voiceSocket) begin() (*domain.Bundle, bool) {
 	return bundle, true
 }
 
+// acceptEarly puts on the upgrade answer what is known before a socket that
+// books after its first frame is accepted: that the key's guardrails will not
+// run on the session. A key without guardrails gets no header.
+func (s voiceSocket) acceptEarly(bundle *domain.Bundle) {
+	setMetaHeaders(s.w, app.DispatchMeta{
+		GuardrailsNotApplied: bundle.Config.Guardrails.NotAppliedTo(domain.RequestTypeRealtimeSession),
+	})
+}
+
 // refuse answers an upgrade request that was not upgraded.
 func (s voiceSocket) refuse(err error) {
 	if herr.IsCode(err, domain.ErrVoiceBrokerUnavailable) {
@@ -207,6 +216,7 @@ func openAILiveSocketHandler(deps RouterDeps) http.HandlerFunc {
 		if !ok {
 			return
 		}
+		socket.acceptEarly(bundle)
 		// The key authenticates the socket, so any origin may open one. A
 		// browser offering a key subprotocol needs one answered, and the
 		// vendor takes none, so realtime is answered to the client only.

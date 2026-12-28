@@ -121,8 +121,8 @@ jobs:
               - '.github/actions/apt-ubuntu-sources/**'
               - 'cmd/docsdeploy/**'
               - 'tools/docsdeploy/**'
-      # The cheap verify job checks each push on its own: a change it covers
-      # leaves the published commit where it is, so it must not repeat.
+      # The cheap verify job checks each push's own diff, and runs again with
+      # every build, so a change it alone covers leaves the published commit.
       - uses: ./.github/actions/detect-changes
         id: detect
         with:
@@ -159,9 +159,11 @@ jobs:
               - '.github/actions/nx-cache/**'
               - '.github/actions/detect-changes/**'
 
+  # Also whenever the site builds: a docs change whose own run was cancelled
+  # ships with a later push, and must pass verify on that push first.
   verify:
     needs: changes
-    if: needs.changes.outputs.relevant == 'true'
+    if: needs.changes.outputs.relevant == 'true' || needs.changes.outputs.docs-site == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -396,8 +398,15 @@ jobs:
   # are set, the job is skipped. Spec: specs/ci/docs-deploy.feature
   deploy:
     needs: [changes, verify, build, check]
+    # Named results, not the implied success(), which a skipped verify turns
+    # false; a failed or cancelled need still stops the deploy.
     if: >-
-      github.ref == 'refs/heads/main'
+      !cancelled()
+      && needs.changes.result == 'success'
+      && (needs.verify.result == 'success' || needs.verify.result == 'skipped')
+      && needs.build.result == 'success'
+      && needs.check.result == 'success'
+      && github.ref == 'refs/heads/main'
       && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
       && needs.changes.outputs.docs-site == 'true'
       && vars.DOCS_SITE_BUCKET != ''

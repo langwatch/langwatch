@@ -28,6 +28,6 @@ describe("a project's own key refused beyond sending data", () => {
     expect(supplementalTips({ tips, description })).toEqual([
       "On a personal project, only a personal key made by the project's owner works; a service key is refused there",
     ]);
-    expect(docsUrl).toBe("https://docs.langwatch.ai/platform/api-keys");
+    expect(docsUrl).toBe("https://langwatch.ai/docs/platform/api-keys");
   });
 });

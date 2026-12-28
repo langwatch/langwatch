@@ -4,9 +4,18 @@
  * tenant check. Statements naming neither route to the shared instance.
  */
 import { type AbortSignalLike, AcquireAbortedError } from "@langwatch/limiter";
-import { nowInstant } from "@langwatch/time";
+import { nowEpochMs, nowInstant } from "@langwatch/time";
 
 import type { ClickHouseCloseableClient, ClickHouseConnection } from "./connection.ts";
+import {
+  FINAL_PRUNING_ASK_AGAIN_MS,
+  FINAL_PRUNING_QUERY,
+  FINAL_PRUNING_SETTING,
+  FINAL_PRUNING_SETTINGS,
+  isUnknownSettingRefusal,
+  opensEveryPartition,
+  readsFinal,
+} from "./finalPruning.ts";
 import type { InsertRequest, QueryDriver, QueryRequest, QueryResult } from "./query.ts";
 import { namesAutoQuorum, REPLICA_COUNT_QUERY, withinQuorum } from "./quorum.ts";
 import { inbandExceptionOf } from "./statementShape.ts";
@@ -282,6 +291,47 @@ class OwnServerSettings<Client extends RoutableStatementClient> {
   }
 }
 
+/**
+ * Keeps this client's FINAL reads inside their time bound on every server, the shared one included.
+ * LangWatchQL reads with a client of its own, whose settings profile does the same.
+ */
+class FinalReadSettings<Client extends RoutableStatementClient> {
+  /** Read once per server; asked again after `until` where the server did not know the setting. */
+  private readonly opening = new WeakMap<Client, { answer: Promise<boolean>; until: number }>();
+
+  async fitted<Request extends InsertRequest | QueryRequest>(
+    vendor: Client,
+    request: Request,
+  ): Promise<Request> {
+    if (!("sql" in request) || !readsFinal(request.sql)) return request;
+    const { settings, signal } = request;
+    if (settings !== undefined && FINAL_PRUNING_SETTING in settings) return request;
+    const isOpening = await unlessAborted({ answer: this.opensEveryPartition(vendor), signal });
+    if (!isOpening) return request;
+    return { ...request, settings: { ...settings, ...FINAL_PRUNING_SETTINGS } };
+  }
+
+  /** Forgets a server's answer once it refuses the setting, so the next FINAL read asks again. */
+  forget(vendor: Client): void {
+    this.opening.delete(vendor);
+  }
+
+  private opensEveryPartition(vendor: Client): Promise<boolean> {
+    const known = this.opening.get(vendor);
+    if (known !== undefined && nowEpochMs() < known.until) return known.answer;
+    const read = {
+      until: Infinity,
+      answer: rowsOf(vendor, FINAL_PRUNING_QUERY).then((rows) => {
+        if (rows === undefined) this.opening.delete(vendor);
+        if (rows?.length === 0) read.until = nowEpochMs() + FINAL_PRUNING_ASK_AGAIN_MS;
+        return opensEveryPartition(rows ?? []);
+      }),
+    };
+    this.opening.set(vendor, read);
+    return read.answer;
+  }
+}
+
 /** A system read's rows; undefined where the server did not answer it. */
 async function rowsOf(
   vendor: RoutableStatementClient,
@@ -299,9 +349,29 @@ export function routingDriver<Client extends RoutableStatementClient>(
   connection: ClickHouseConnection<Client>,
 ): QueryDriver {
   const own = new OwnServerSettings(connection);
+  const final = new FinalReadSettings<Client>();
   const failed = (vendor: Client, error: unknown): unknown => {
     own.learnFrom(vendor, error);
     return targetTagged(connection, vendor, error);
+  };
+  /**
+   * Runs a statement with its server's settings. Behind one address an older server may refuse the
+   * FINAL setting this driver added: it reads right without it, so the statement is sent once more.
+   */
+  const fittedRun = async <Request extends InsertRequest | QueryRequest, Result>(
+    vendor: Client,
+    asked: Request,
+    run: (request: Request) => Promise<Result>,
+  ): Promise<Result> => {
+    const plain = await own.fitted(vendor, asked);
+    const request = await final.fitted(vendor, plain);
+    try {
+      return await run(request);
+    } catch (error) {
+      if (request === plain || !isUnknownSettingRefusal(error)) throw error;
+      final.forget(vendor);
+      return run(plain);
+    }
   };
   /** Runs one statement on its server, naming its private target on a schema-behind failure. */
   const sent = async <Request extends InsertRequest | QueryRequest, Result>(
@@ -313,9 +383,8 @@ export function routingDriver<Client extends RoutableStatementClient>(
       asked.writeDatabase === undefined
         ? server
         : connection.inDatabase({ client: server, database: asked.writeDatabase });
-    const request = await own.fitted(vendor, asked);
     try {
-      return await run(vendor, request);
+      return await fittedRun(vendor, asked, (request) => run(vendor, request));
     } catch (error) {
       throw failed(vendor, error);
     }
@@ -341,9 +410,8 @@ export function routingDriver<Client extends RoutableStatementClient>(
 
     async *stream<Row>(asked: QueryRequest): AsyncGenerator<Row[]> {
       const vendor = await serverFor(connection, asked);
-      const request = await own.fitted(vendor, asked);
       try {
-        const resultSet = await sendRead(vendor, request);
+        const resultSet = await fittedRun(vendor, asked, (request) => sendRead(vendor, request));
         for await (const batch of resultSet.stream<Row>()) {
           const rows = batch.map((row) => row.json());
           refuseInbandException(rows);

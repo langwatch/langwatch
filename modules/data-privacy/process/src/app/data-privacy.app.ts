@@ -31,6 +31,8 @@ import {
   type PiiEvaluationOnModel,
   type PiiEvaluationAccess,
   type PiiEvaluationOnModelInput,
+  type PiiLocalEvaluation,
+  type PiiLocalEvaluationInput,
   type PrivacyPolicyRequestMemo,
   type ResolvedDataPrivacy,
   type SpanContentDropResult,
@@ -81,7 +83,9 @@ import { PiiCheckPayerService } from "../services/pii-check-payer.service.ts";
 import { PiiCheckTermsService } from "../services/pii-check-terms.service.ts";
 import { PiiDailySpendService } from "../services/pii-daily-spend.service.ts";
 import { PiiGatewayCallService } from "../services/pii-gateway-call.service.ts";
+import { PiiLocalCheckService } from "../services/pii-local-check.service.ts";
 import { PiiModelFinancingService } from "../services/pii-model-financing.service.ts";
+import { PiiNamesPriceService } from "../services/pii-names-price.service.ts";
 import { PiiPatternCacheService } from "../services/pii-pattern-cache.service.ts";
 import { PiiPieceAnswersService } from "../services/pii-piece-answers.service.ts";
 import { PiiReadAroundCountService } from "../services/pii-read-around-count.service.ts";
@@ -211,6 +215,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
   #checkTerms: PiiCheckTermsService;
   #gatewayCalls: PiiGatewayCallService;
   #piiModel: PiiRedactionModelService;
+  readonly #piiLocalCheck = PiiLocalCheckService.create();
   #googleCredentials: GoogleCredentialsUse;
   readonly #spend: PiiRedactionSpendService;
   readonly #spendBinding: SpendBinding;
@@ -403,6 +408,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
       presidio,
       model: piiModel,
       metrics,
+      featureFlags: dependencies.featureFlags,
       dlp: GoogleDlpRedactionService.create({
         dlp: channels.dlp,
         disabled: isGoogleDlpDisabled({ config }),
@@ -429,7 +435,6 @@ export class DataPrivacyModule implements DataPrivacyApi {
       privacy,
       redaction: OtlpSpanPiiRedactionService.create({
         transport: analysis,
-        isLangevalsConfigured: () => analysis.isPresidioConfigured(),
         isProduction: config.nodeEnvironment === "production",
         piiRedactionMaxAttributeLength: DEFAULT_PII_REDACTION_MAX_ATTRIBUTE_LENGTH,
         nativePolicyEnforced: config.enforcement !== "off",
@@ -456,6 +461,14 @@ export class DataPrivacyModule implements DataPrivacyApi {
         permissions,
         scopes: projectScopes,
         financing,
+        namesPrice: PiiNamesPriceService.create({
+          rules: privacy,
+          acceptance,
+          financing,
+          billing: dependencies.billing,
+          featureFlags: dependencies.featureFlags,
+          selfHosted: !config.isSaas,
+        }),
         isReadAroundStaffOnly: config.isSaas,
       }),
       contentDrop: ContentDropPolicyService.create(),
@@ -755,6 +768,10 @@ export class DataPrivacyModule implements DataPrivacyApi {
 
   evaluatePiiOnModel(input: PiiEvaluationOnModelInput): Promise<PiiEvaluationOnModel> {
     return this.#piiModel.evaluate(input);
+  }
+
+  evaluatePiiLocally(input: PiiLocalEvaluationInput): Promise<PiiLocalEvaluation> {
+    return this.#piiLocalCheck.evaluate(input);
   }
 
   getPiiEvaluationAccess(input: { projectId: string }): Promise<PiiEvaluationAccess> {

@@ -10,13 +10,13 @@ import type {
 } from "@langwatch/data-privacy-contract";
 import type { TenantId } from "@langwatch/eventing";
 import {
-  isHeldOutIdentifierAttribute,
   redactAttributeInTurns,
   redactStringInTurns,
   reservesModelOrToolName,
 } from "@langwatch/redaction/pii";
 import type { PIIRedactionLevel } from "@langwatch/trace-contract";
 
+import { isHeldOut } from "../rules/pii-held-out.rules.ts";
 import {
   type PiiModelScope,
   piiModelScopeOf,
@@ -241,8 +241,14 @@ export class OtlpRecordPiiRedactionService {
       });
     }
 
-    this.collectRecordEntries(batch, log.attributes, log.attributeNames);
-    this.collectRecordEntries(batch, log.resourceAttributes);
+    const isPolicyUnread = lambda?.levelUnresolved === true;
+    this.collectRecordEntries({
+      batch,
+      record: log.attributes,
+      attributeNames: log.attributeNames,
+      isPolicyUnread,
+    });
+    this.collectRecordEntries({ batch, record: log.resourceAttributes, isPolicyUnread });
 
     await this.applyRedactionBatch(batch, options, log.recordKey);
   }
@@ -345,8 +351,14 @@ export class OtlpRecordPiiRedactionService {
     const { options } = redaction;
 
     const batch = this.createRedactionBatch(lambda?.scope ?? UNSCOPED_PII_MODEL);
-    this.collectRecordEntries(batch, metric.attributes, metric.attributeNames);
-    this.collectRecordEntries(batch, metric.resourceAttributes);
+    const isPolicyUnread = lambda?.levelUnresolved === true;
+    this.collectRecordEntries({
+      batch,
+      record: metric.attributes,
+      attributeNames: metric.attributeNames,
+      isPolicyUnread,
+    });
+    this.collectRecordEntries({ batch, record: metric.resourceAttributes, isPolicyUnread });
 
     await this.applyRedactionBatch(batch, options, metric.recordKey);
   }
@@ -368,7 +380,12 @@ export class OtlpRecordPiiRedactionService {
           const budgeted = budgetedTextOf({ text, used: used.characters, budget });
           used.characters = budgetUsedAfter({ budgeted, used: used.characters, budget });
           const field = scoped.fields[index];
-          const item = analysisItemOf({ budgeted, isNameExempt: exempt, field });
+          const item = analysisItemOf({
+            budgeted,
+            isNameExempt: exempt,
+            field,
+            attributeName: scoped.attributeName,
+          });
           return { budgeted, item, stored: storedTextOf({ budgeted, cleared: null }) };
         });
         const store = () => {
@@ -396,16 +413,22 @@ export class OtlpRecordPiiRedactionService {
    * `attributeNames` restores the real name for a path-keyed record —
    * `attributes` only, never `resourceAttributes`, which is keyed by its own names already.
    */
-  private collectRecordEntries(
-    batch: RedactionBatch,
-    record: Record<string, string>,
-    attributeNames?: Record<string, string>,
-  ): void {
+  private collectRecordEntries({
+    batch,
+    record,
+    attributeNames,
+    isPolicyUnread,
+  }: {
+    batch: RedactionBatch;
+    record: Record<string, string>;
+    attributeNames?: Record<string, string> | undefined;
+    isPolicyUnread: boolean;
+  }): void {
     for (const key of Object.keys(record)) {
       const value = record[key];
       if (!value) continue;
       const name = attributeNames?.[key] ?? key;
-      if (isHeldOutIdentifierAttribute({ key: name, value })) continue;
+      if (isHeldOut({ key: name, value, isPolicyUnread })) continue;
       batch.tryPush({
         name,
         value,
@@ -431,12 +454,13 @@ export class OtlpRecordPiiRedactionService {
     }
 
     this.policy.countAroundPatterns(batch.items, options);
-    let results: (string | null)[];
+    let results: readonly (string | null)[];
     try {
-      results = await this.policy.clearBatch(
+      const cleared = await this.policy.clearBatch(
         batch.items,
         recordKey === undefined ? options : { ...options, recordKey },
       );
+      results = cleared.texts;
     } catch (error) {
       // Stopped on purpose: the record is stored with the native floor.
       if (error instanceof PiiCheckStoppedError) return;

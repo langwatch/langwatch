@@ -73,7 +73,7 @@ The docs lane builds `apps/docs` with `--base-path /docs --app-origin self` (ski
 finds the last build current) and serves it natively from Go. With the lane on,
 `app.<slug>` routes to that mount, which hands every other path (websockets and streams too)
 to the app unchanged; `docs.<slug>` serves the same build and sends its root to `/docs/`.
-Production stays at the root of docs.langwatch.ai; hot reload while writing is
+Production stays at the root of langwatch.ai/docs; hot reload while writing is
 `pnpm --filter @langwatch/docs-site dev`. `--app-origin self` points the playground's
 "Use my LangWatch account" at the app on the same origin (ADR-185).
 

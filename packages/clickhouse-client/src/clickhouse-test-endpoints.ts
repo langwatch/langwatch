@@ -146,6 +146,8 @@ export interface TestClickHouseEndpoint {
   url: string;
   /** The database this endpoint owns, for statements that qualify a table. */
   database: string;
+  /** The image's profile pins, for a client on a native server; a container mounts them itself. */
+  settings?: Record<string, string | number>;
 }
 
 /**
@@ -390,14 +392,11 @@ async function startNativeEndpoints({
   names: string[];
   baseUrl: string;
 }): Promise<TestClickHouseEndpoint[]> {
+  const settings = profilePinSettings();
   const endpoints: TestClickHouseEndpoint[] = [];
   for (const name of names) {
-    endpoints.push(
-      await ensureEndpoint({
-        baseUrl,
-        database: databaseName({ suite, name }),
-      }),
-    );
+    const endpoint = await ensureEndpoint({ baseUrl, database: databaseName({ suite, name }) });
+    endpoints.push({ ...endpoint, settings });
   }
   return endpoints;
 }

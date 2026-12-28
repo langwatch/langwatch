@@ -7,11 +7,11 @@
 import { createModuleApi, type ContractApiMap, type ModuleApi } from "@langwatch/api/web";
 import type { dataPrivacyTrpc } from "@langwatch/data-privacy-contract";
 
-/** Borrowed from entitlement: the plan type saying the organization holds an Enterprise licence. */
+/** Borrowed from entitlement: the plan's type, which names an Enterprise licence, and its price. */
 type BorrowedProcedures = {
   plan: {
     getActivePlan: {
-      query: { input: { organizationId: string }; output: { type: string } };
+      query: { input: { organizationId: string }; output: { type: string; free: boolean } };
     };
   };
 };
