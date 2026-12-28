@@ -178,19 +178,18 @@ func (o *Orchestrator) runSeedIngest(ctx context.Context, p UpParams, pre seedPr
 // with: the managed servers are ensured (recreating this slug's freshly
 // dropped databases empty), then the registered stack's overlay supplies
 // everything else a seeder might dial, its database URLs replaced by the
-// ones just ensured. Unlike `up`'s warn-and-continue
-// ensures, an unavailable managed server is a hard error here: there is no
-// .env fallback that could make "reset the managed database" mean anything.
+// ones just ensured. An unavailable managed ClickHouse is a hard error here,
+// unlike in `up`: no .env fallback could make "reset the managed database"
+// mean anything.
 func (o *Orchestrator) managedStackEnv(ctx context.Context, slug string) ([]string, error) {
 	st := domain.Stack{Slug: slug, RedisDB: o.redisDBFor(slug), LocalAPIKey: o.cfg.LocalAPIKey}
 	o.ensureClickHouse(ctx, &st)
-	o.ensurePostgres(ctx, &st)
+	if err := o.ensurePostgres(ctx, &st); err != nil {
+		return nil, err
+	}
 	o.ensureRedis(ctx, &st)
 	if o.cfg.ShouldManageClickHouse && st.ClickHouseDatabase == "" {
 		return nil, fmt.Errorf("managed clickhouse is unavailable — cannot rebuild database %q", domain.DatabaseForSlug(slug))
-	}
-	if o.cfg.ShouldManagePostgres && st.PostgresDatabase == "" {
-		return nil, fmt.Errorf("managed postgres is unavailable — cannot rebuild database %q", domain.DatabaseForSlug(slug))
 	}
 	if reg, ok := o.stackBySlug(slug); ok {
 		// The registered overlay keeps the ports the running stack bound, but its

@@ -344,10 +344,15 @@ func (o *Orchestrator) provision(ctx context.Context, p UpParams, opts PlanOptio
 			routes = append(routes, o.registerRoute(domain.APIService, slug, apiSvc.Port))
 		}
 	}
+	// Before any route or record exists, so a refusal leaves nothing behind.
+	if shouldManageDBs {
+		if err := o.ensurePostgres(ctx, &st); err != nil {
+			return domain.Stack{}, nil, err
+		}
+	}
 	inParallel(routes)
 	if shouldManageDBs {
 		o.ensureClickHouse(ctx, &st)
-		o.ensurePostgres(ctx, &st)
 		o.ensureRedis(ctx, &st)
 	}
 	o.linkObservability(ctx, &st)
@@ -1147,21 +1152,22 @@ func (o *Orchestrator) ensureClickHouse(ctx context.Context, st *domain.Stack) {
 // ensurePostgres starts (or reuses) the shared brew-managed Postgres, creates
 // this stack's isolated database, registers the always-resolving postgres.<slug>
 // route, and records the endpoint on the stack so OverlayEnv emits DATABASE_URL.
-// Failures are non-fatal: haven warns and leaves the app to fall back to
-// whatever DATABASE_URL is pinned in .env.
-func (o *Orchestrator) ensurePostgres(ctx context.Context, st *domain.Stack) {
+// A failure is an error, never a fall back to the DATABASE_URL in .env: other
+// stacks can be using that database, and this one would migrate it.
+func (o *Orchestrator) ensurePostgres(ctx context.Context, st *domain.Stack) error {
 	if o.pg == nil || !o.cfg.ShouldManagePostgres {
-		return
+		return nil
+	}
+	db := domain.DatabaseForSlug(st.Slug)
+	if !o.pg.Running() {
+		fmt.Println("  postgres is not ready, waiting for it…")
 	}
 	port, err := o.pg.Ensure(ctx)
 	if err != nil {
-		o.log.Warn("postgres unavailable — falling back to .env DATABASE_URL", zap.Error(err))
-		return
+		return ownPostgresError(db, err)
 	}
-	db := domain.DatabaseForSlug(st.Slug)
 	if err := o.pg.EnsureDatabase(ctx, db); err != nil {
-		o.log.Warn("could not create postgres database", zap.String("db", db), zap.Error(err))
-		return
+		return ownPostgresError(db, err)
 	}
 	st.PostgresPort = port
 	st.PostgresDatabase = db
@@ -1176,6 +1182,15 @@ func (o *Orchestrator) ensurePostgres(ctx context.Context, st *domain.Stack) {
 		Hostname: o.cfg.Naming.Hostname(domain.PostgresService, st.Slug),
 		URL:      fmt.Sprintf("%s:%d", o.cfg.Naming.Hostname(domain.PostgresService, st.Slug), port),
 	})
+	return nil
+}
+
+// ownPostgresError refuses to go on without the stack's own database.
+func ownPostgresError(db string, cause error) error {
+	return fmt.Errorf("this stack's own Postgres database %q is not available: %w\n"+
+		"  Haven does not use the DATABASE_URL in .env instead, because other stacks may use that database.\n"+
+		"  Run the command again once Postgres accepts connections (`pg_isready -h 127.0.0.1`).\n"+
+		"  To use the DATABASE_URL in .env on purpose, set LANGWATCH_HAVEN_PG=0", db, cause)
 }
 
 // ensureRedis starts (or reuses) the shared brew-managed Redis and records its

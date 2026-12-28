@@ -351,7 +351,9 @@ container (data kept), and content-addressed langy images — rebuilt only when
 the Dockerfile or a COPY source actually changed, pulled from CI when
 `HAVEN_LANGY_IMAGE_REGISTRY` is set, `--rebuild` to force. A failed migration
 stops the up and names the one recovery command (`haven db reset`); nothing is
-ever dropped silently.
+ever dropped silently. When Postgres does not accept connections, `up` waits up
+to 30 seconds and then refuses to start. It never runs the stack on the
+`DATABASE_URL` in `.env` instead; `LANGWATCH_HAVEN_PG=0` asks for that.
 
 **Project viewer.** The fixed tabs are session, logs, jobs, errors, traces,
 metrics, profiles, stores, mail and idp. Use `1`–`9` and `0`, arrows, Tab or

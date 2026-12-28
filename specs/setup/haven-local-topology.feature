@@ -231,6 +231,31 @@ Feature: The local development topology
     Then it reuses that server and connects as "postgres"
     And later database listing and drops in the same process connect as "postgres" too
 
+  # Bound by tools/thuishaven/adapters/postgresbrew/server_test.go.
+  @unit
+  Scenario: haven waits for a Postgres that is still recovering
+    Given a Postgres that refuses connections while it recovers
+    When haven ensures the shared Postgres
+    Then it waits for the server, without starting another one
+    And it uses the server once it accepts connections
+    And when the wait runs out it says the server is still starting up or recovering
+
+  # Bound by tools/thuishaven/app/postgres_required_test.go. The DATABASE_URL in
+  # .env can be a database other stacks use, so it is never a silent stand-in.
+  @unit
+  Scenario: haven refuses to start a stack without its own Postgres database
+    Given haven manages Postgres
+    And the server cannot be used, or this stack's database cannot be created
+    When the developer runs "haven up"
+    Then the up is refused with the reason, the database it needed and what to do next
+    And no stack is registered, no route is added and nothing runs on the DATABASE_URL in .env
+
+  @unit
+  Scenario: LANGWATCH_HAVEN_PG=0 still runs a stack on the DATABASE_URL in .env
+    Given the developer turned haven's Postgres off with LANGWATCH_HAVEN_PG=0
+    When a stack is provisioned
+    Then haven asks nothing of Postgres and leaves DATABASE_URL to .env
+
   @unit
   Scenario: Services sharing one Go process keep their own telemetry identity
     Given the gateway and the NLP engine each set up telemetry in one process
