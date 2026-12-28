@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Callable data-privacy operations shared by process peers after composition.
 
-Peers call these through the token, declared at `../contract/src/data-privacy.api.ts:94`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/data-privacy.api.ts:101`; nothing else in this package is public.
 
 #### `getResolvedForProject`
 
@@ -220,6 +220,38 @@ True when this project's resolved policy drops any span content at all — the i
 
 ```typescript
 dropsAnyContent(input: { projectId: string }): Promise<boolean>;
+```
+
+#### `findOrganizationsDroppingContent`
+
+Which of the named organizations hold a rule that drops content, at any scope (ADR-202).
+
+```typescript
+findOrganizationsDroppingContent(input: { organizationIds: readonly string[]; }): Promise<string[]>;
+```
+
+#### `findProjectContentDrops`
+
+What each named project of one organization drops, with the rules behind it (ADR-202): a project that drops nothing is absent. Counts custom patterns and never answers one.
+
+```typescript
+findProjectContentDrops(input: { organizationId: string; projectIds: readonly string[]; }): Promise<ProjectContentDrop[]>;
+```
+
+#### `getDroppedFieldFilter`
+
+The field names under which stored logs and metrics can hold the named categories.
+
+```typescript
+getDroppedFieldFilter(input: { categories: readonly ContentCategory[]; }): Promise<DroppedFieldFilter>;
+```
+
+#### `judgeStoredFields`
+
+Whether each group holds a field the drop at ingest removes, in the order asked.
+
+```typescript
+judgeStoredFields(input: { categories: readonly ContentCategory[]; groups: readonly StoredFieldGroup[]; }): Promise<StoredFieldVerdict[]>;
 ```
 
 #### `countPiiRedactionOutcomes`
@@ -502,10 +534,10 @@ Declared at `src/eventing/pii-redaction-spend.pipeline.ts:67`. Events: `piiRedac
 
 | Kind   | Leaf                           | Environment variable                 | Declared at                                 |
 | ------ | ------------------------------ | ------------------------------------ | ------------------------------------------- |
-| secret | `googleApplicationCredentials` | `GOOGLE_APPLICATION_CREDENTIALS`     | `src/app/data-privacy.app.ts:201`           |
-| secret | `requestIdKey`                 | `API_KEY_PEPPER`                     | `src/app/data-privacy.app.ts:203`           |
-| secret | `requestIdKeyFallback`         | `CREDENTIALS_SECRET`                 | `src/app/data-privacy.app.ts:204`           |
-| secret | `requestIdKeyLastFallback`     | `NEXTAUTH_SECRET`                    | `src/app/data-privacy.app.ts:205`           |
+| secret | `googleApplicationCredentials` | `GOOGLE_APPLICATION_CREDENTIALS`     | `src/app/data-privacy.app.ts:202`           |
+| secret | `requestIdKey`                 | `API_KEY_PEPPER`                     | `src/app/data-privacy.app.ts:204`           |
+| secret | `requestIdKeyFallback`         | `CREDENTIALS_SECRET`                 | `src/app/data-privacy.app.ts:205`           |
+| secret | `requestIdKeyLastFallback`     | `NEXTAUTH_SECRET`                    | `src/app/data-privacy.app.ts:206`           |
 | config | `googleDlpDisabled`            | `LANGWATCH_DISABLE_GOOGLE_DLP`       | `../contract/src/data-privacy.config.ts:17` |
 | config | `enforcement`                  | `LANGWATCH_DATA_PRIVACY_ENFORCEMENT` | `../contract/src/data-privacy.config.ts:22` |
 | config | `nodeEnvironment`              | `NODE_ENV`                           | `../contract/src/data-privacy.config.ts:24` |

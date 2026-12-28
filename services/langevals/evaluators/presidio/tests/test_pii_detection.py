@@ -76,3 +76,15 @@ def test_cpf_without_a_presidio_recognizer_does_not_fail_the_check():
 
     assert result.status == "processed"
     assert result.passed is False
+
+
+def test_a_first_person_pronoun_stays_beside_a_redacted_name():
+    entry = PresidioPIIDetectionEntry(input="I'm sorry, Ivan Petrov.")
+    settings = PresidioPIIDetectionSettings()
+    settings.entities = settings.entities.model_copy(update={"person": True})
+    evaluator = PresidioPIIDetectionEvaluator(settings=settings)
+    result = evaluator.evaluate(entry)
+
+    assert result.status == "processed"
+    assert result.raw_response["anonymized"].startswith("I'm sorry, ")  # type: ignore
+    assert "Petrov" not in result.raw_response["anonymized"]  # type: ignore
