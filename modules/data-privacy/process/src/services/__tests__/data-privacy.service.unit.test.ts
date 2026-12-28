@@ -205,6 +205,7 @@ describe("DataPrivacyService", () => {
             return rows;
           },
           findAllInOrganization: (input) => memory.findAllInOrganization(input),
+          findAllInOrganizations: (input) => memory.findAllInOrganizations(input),
           upsertForScope: (input) => memory.upsertForScope(input),
           mergeConfigForScope: (input) => memory.mergeConfigForScope(input),
           deleteForScope: (input) => memory.deleteForScope(input),

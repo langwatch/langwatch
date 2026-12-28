@@ -86,7 +86,12 @@ import type {
   FacetValuesResult,
   TraceListPage,
 } from "./features/list/trace-list-view.ts";
-import type { TraceIngestionCount, TracePresence } from "./features/ops/trace-ops.schemas.ts";
+import type {
+  StoredSpanContentCount,
+  StoredSpanContentQuery,
+  TraceIngestionCount,
+  TracePresence,
+} from "./features/ops/trace-ops.schemas.ts";
 import type { AiActionResult, AiQueryResult } from "./features/query/trace-ai-query.ts";
 import type {
   LangWatchQLTraceConditions,
@@ -1268,6 +1273,11 @@ export interface TraceApi
     since: number;
     until: number;
   }): Promise<TraceIngestionCount[]>;
+  /**
+   * One project's stored Claude Code spans that hold a field of a dropped category under a name
+   * of Claude Code's own, for staff (ADR-202). Reads attribute names, never a value.
+   */
+  countStoredSpanContent(input: StoredSpanContentQuery): Promise<StoredSpanContentCount>;
   /** Whether a trace id is stored in the project, with counts and arrival times only (ADR-202). */
   findTracePresence(input: { projectId: string; traceId: string }): Promise<TracePresence[]>;
   /**
