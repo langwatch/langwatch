@@ -7,6 +7,8 @@ export function keepsLonger({ days, thanDays }: { days: number; thanDays: number
   return days === INDEFINITE_RETENTION_DAYS || days > thanDays;
 }
 
-export function longerRetentionDays(first: number, second: number): number {
-  return keepsLonger({ days: first, thanDays: second }) ? first : second;
+/** The longer of the two; the first alone when there is no second. */
+export function longerRetentionDays(first: number, second: number | undefined): number {
+  if (second === undefined || keepsLonger({ days: first, thanDays: second })) return first;
+  return second;
 }

@@ -323,13 +323,9 @@ export class DataRetentionService {
     askedRetentionDays?: number;
   }): Promise<{ tables: string[]; retentionDays: number }> {
     const inForce = await this.getRetentionDays({ projectId, category });
-    const retentionDays =
-      askedRetentionDays === undefined ? inForce : longerRetentionDays(inForce, askedRetentionDays);
-    const { tables } = await this.options.retroactive.triggerUpdate({
-      projectId,
-      category,
-      newRetentionDays: retentionDays,
-    });
+    const retentionDays = longerRetentionDays(inForce, askedRetentionDays);
+    const rewrite = { projectId, category, newRetentionDays: retentionDays };
+    const { tables } = await this.options.retroactive.triggerUpdate(rewrite);
     return { tables, retentionDays };
   }
 
