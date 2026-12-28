@@ -320,6 +320,28 @@ Feature: Keeping one organization's ClickHouse data on a managed ClickHouse serv
     And the limit was read once
     And the lowest of the limits on the user, on all users and on the whole server counts
 
+  # The service picks the node of each connection, so this bounds the average node. One that is full
+  # by chance refuses with Code 202, which is retried: specs/analytics/clickhouse-concurrency-resilience.feature
+  @unit @integration
+  Scenario: A managed server of several nodes is sent the share of all of them
+    Given the name of the managed server resolves to one address per node
+    When the process reads the limit
+    Then its share is 70% of the limit times the addresses, divided by CLICKHOUSE_CLIENT_REPLICAS
+    And a name that cannot be looked up counts as one node
+
+  @unit @integration
+  Scenario: A limit on one kind of statement bounds only that kind
+    Given a managed server with a limit on all statements and a lower one on reads
+    When more reads than that are sent at once
+    Then the process sends its share of the limit on reads
+    And its inserts are held to the limit on all statements only
+
+  @integration
+  Scenario: Organizations on one managed server share one bound
+    Given "org_1" and "org_2" are routed to the same managed server
+    When both send more statements than the process's share at once
+    Then together they send the share, and the limit is read once
+
   @integration
   Scenario: A managed server whose limit cannot be read is sent few statements at once
     Given the managed server of "org_1" does not answer its limit
