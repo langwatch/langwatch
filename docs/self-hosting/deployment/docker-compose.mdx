@@ -40,7 +40,7 @@ Docker Compose starts the following services:
 | `app`           | `langwatch/langwatch:latest`            | 5560      | Main application            |
 | `workers`       | `langwatch/langwatch:latest`            | -         | Background job processing   |
 | `langwatch_nlp` | `langwatch/langwatch_nlp:latest`        | -         | NLP processing, workflows   |
-| `langevals`     | `langwatch/langevals:latest`            | -         | Evaluators, guardrails      |
+| `langevals`     | `langwatch/langevals:latest`            | -         | Trace redaction on Presidio |
 | `postgres`      | `postgres:16`                           | 127.0.0.1:5432 | Control plane database |
 | `redis`         | `redis:alpine`                          | -         | Job queue, caching          |
 | `clickhouse`    | `langwatch/clickhouse-serverless:0.4.0` | 127.0.0.1:8123 | Trace and analytics storage |
@@ -183,7 +183,7 @@ services:
   #   ...
 ```
 
-Remove `LANGWATCH_NLP_SERVICE` or `LANGEVALS_ENDPOINT` from the app and worker environments too. LLM judges need the NLP service: without it they answer with an error. A guardrail that runs one then blocks while the online evaluations editor is on, as it is by default. With the editor off, it can answer `passed: true`.
+Remove `LANGWATCH_NLP_SERVICE` or `LANGEVALS_ENDPOINT` from the app and worker environments too. LLM judges need the NLP service: without it they answer with an error, and a guardrail that runs one blocks, with the online evaluations editor on or off. [If you run without the NLP service](/self-hosting/upgrade#if-you-run-without-the-nlp-service) lists the other evaluators that need it.
 
 A judge on a Codex model does not run, with or without the NLP service. Choose another model for it.
 

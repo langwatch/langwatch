@@ -49,7 +49,7 @@ every row the move writes, and so does this release with the editor flag turned 
    | `langevals/llm_boolean`, `llm_score`, `llm_category` | moved                                                                                  | same config; stored engine from `deriveEvaluatorEngine` (`llm_judge`, or `decision` when `settings.model` is a decision model) |
    | `presidio/pii_detection`                             | moved when PII model access is `available`, else left `pii_model_unavailable`          | same config and entity selection; stored engine `specialised` naming the type                                                  |
    | `ragas/*` that ask a model                           | not candidates: they keep their type, and every run is answered by the LangWatch judge |                                                                                                                                |
-   | `azure/*`, `openai/moderation`                       | left `billing_would_change`                                                            |                                                                                                                                |
+   | `azure/*`, `openai/moderation`                       | moved to a judge where the check had its keys, else left `never_judged` ([ADR-288](./288-the-remaining-langevals-checks-become-judges.md)) |                                                                                                                                |
    | `langevals/exact_match`, `basic`, `valid_format`     | left `no_exact_engine`                                                                 |                                                                                                                                |
    | `ragas/bleu_score`, `ragas/rouge_score`              | moved like language detection, below                                                   | `langevals/llm_boolean` that asks whether the output says the same as the expected output                                      |
    | any other langevals type                             | left `no_move_defined`                                                                 |                                                                                                                                |
@@ -186,8 +186,9 @@ every row the move writes, and so does this release with the editor flag turned 
      here, it judges a conversation end on the thread path without claiming it, so the micro-batch
      judges that end again. And an edit of the level or idle timeout made on it leaves the moved
      query in place (decision 7), which no later pass repairs once the organization is finalized.
-   - The evaluator step does not wait: an older process runs a moved evaluator on its legacy
-     fields, and a version it saves afterwards runs the same way here (decision 4).
+   - The evaluator step waits in the same way. An older process runs a moved judge on its legacy
+     fields (decision 4), but it leaves out the expected output of a BLEU or ROUGE check that
+     became a judge, and it can save a retired id again after the pass.
    - Moved means enabled. The plan proposed saving moved evaluations disabled with one click to
      enable. That disables a working evaluation, which breaks the first rule in the context, so
      Cloud projects with the flag turned off are held instead: no evaluator moves and no query is
@@ -275,8 +276,8 @@ never touched.
 
 ## Consequences
 
-- After the move on Cloud, langevals still serves `azure/*`, `openai/moderation`,
-  the exact string checks and unknown types. Each evaluator and monitor left is listed with its reason,
+- After the move, no evaluator runs on langevals
+  ([ADR-292](./292-no-evaluator-falls-back-to-langevals.md)). Each evaluator and monitor left is listed with its reason,
   so the remaining work before row 9.3 is a list, not a search.
 - Preconditions stay a second filter behind every moved query. The editor's "Only when" block shows
   them; removing them is a later decision.

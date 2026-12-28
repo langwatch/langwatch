@@ -116,6 +116,7 @@ describe("evaluator installation", () => {
             runsAutomaticallyOnSelfHosted: true,
             enrolledAutomatically: true,
             requiresOperatorConfirmation: false,
+            needsOldWritersGone: true,
           }),
         );
       } finally {

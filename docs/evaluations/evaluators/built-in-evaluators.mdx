@@ -43,7 +43,7 @@ The RAGAS checks that ask a model run on the LangWatch judge, with the model you
 - **Max tokens:** the size of the content is estimated, at four bytes a token. Content near the limit can be skipped where it was not before, and more so in scripts such as Japanese or Arabic.
 - **Missing fields:** a run without a field the check requires is an error. No model is asked and there is no cost. An online evaluation skips a trace where a mapped field is empty.
 
-`ragas/bleu_score` and `ragas/rouge_score` are no longer evaluators. They counted shared words, which does not tell whether an answer is right. Saved ones become a yes or no question at the upgrade: does the output say the same as the expected output? The `score` is 1 or 0. For new checks use `langevals/llm_answer_match`, or an LLM judge with your own question.
+`ragas/bleu_score` and `ragas/rouge_score` are no longer evaluators. They counted shared words, which does not tell whether an answer is right. Saved ones become a yes or no question at the upgrade: does the output say the same as the expected output? The `score` is 1 or 0. For new checks use an LLM judge with your own question, or `ragas/factual_correctness` for a score.
 
 A call that still names one of the two runs the same question on a [decision model](/features/instant-evals/overview). The API refuses a call without an expected output, and an online evaluation skips a trace without one.
 

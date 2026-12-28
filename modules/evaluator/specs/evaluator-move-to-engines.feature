@@ -162,6 +162,7 @@ Feature: The upgrade moves langevals-run evaluators onto LangWatch engines
     When the worker collects the installed migration steps
     Then evaluator:move-to-engines is a background tenant step on the organization axis
     And it runs automatically for every organization, on self-hosted and on Cloud
+    And it waits until no process of an older release is running
 
   @unit
   Scenario: Cloud holds a project until its editor flag is on

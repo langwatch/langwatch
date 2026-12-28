@@ -39108,7 +39108,7 @@ The RAGAS checks that ask a model run on the LangWatch judge, with the model you
 - **Max tokens:** the size of the content is estimated, at four bytes a token. Content near the limit can be skipped where it was not before, and more so in scripts such as Japanese or Arabic.
 - **Missing fields:** a run without a field the check requires is an error. No model is asked and there is no cost. An online evaluation skips a trace where a mapped field is empty.
 
-`ragas/bleu_score` and `ragas/rouge_score` are no longer evaluators. They counted shared words, which does not tell whether an answer is right. Saved ones become a yes or no question at the upgrade: does the output say the same as the expected output? The `score` is 1 or 0. For new checks use `langevals/llm_answer_match`, or an LLM judge with your own question.
+`ragas/bleu_score` and `ragas/rouge_score` are no longer evaluators. They counted shared words, which does not tell whether an answer is right. Saved ones become a yes or no question at the upgrade: does the output say the same as the expected output? The `score` is 1 or 0. For new checks use an LLM judge with your own question, or `ragas/factual_correctness` for a score.
 
 A call that still names one of the two runs the same question on a [decision model](/features/instant-evals/overview). The API refuses a call without an expected output, and an online evaluation skips a trace without one.
 
@@ -43588,10 +43588,13 @@ Address a saved evaluator as `evaluators/<slug>`. Add a label to pin a version: 
 <Note>
   This section describes the new online evaluations editor. If your project does not have it yet, or
   LangWatch fails to look up the feature flag that turns it on, a guardrail that could not run
-  answers `passed: true`. Four answer `passed: false`: a `presidio/pii_detection` check that failed,
-  any evaluator that ran out of time, a code or workflow evaluator that found too many code
-  runs in progress, and an evaluator the server cannot run, such as an LLM judge on a self-hosted
-  server without the NLP service.
+  answers `passed: true`. These answer `passed: false`:
+
+  - a `presidio/pii_detection` check that failed
+  - a [check that became an LLM judge](/evaluations/evaluators/built-in-evaluators#evaluators-that-now-run-as-an-llm-judge) whose judge failed
+  - any evaluator that ran out of time
+  - a code or workflow evaluator that found too many code runs in progress
+  - an evaluator the server cannot run, such as an LLM judge on a self-hosted server without the NLP service
 </Note>
 
 ### Variables
@@ -82683,7 +82686,7 @@ If your outbound calls leave through a proxy, have the proxy refuse private, loo
 | `LANGWATCH_NLP_SERVICE`         | URL of the NLP service. Required                                                                                                                                                                                                                | - (Docker Compose: `http://langwatch_nlp:5561`, Helm: `http://<release>-langwatch-nlp:5561`) |
 | `LANGWATCH_NLP_INTERNAL_SECRET` | Shared credential for the app to NLP service hop. The app sends it on every NLP request and the NLP service refuses requests that do not carry it, so set the same value on both. Unset on the NLP service, it accepts unauthenticated requests | -                                                                                            |
 | `LANGEVALS_ENDPOINT`            | URL of the LangEvals service                                                                                                                                                                                                                    | - (Docker Compose: `http://langevals:5562`, Helm: `http://<release>-langevals:5562`)         |
-| `LANGWATCH_EVALUATOR_RETRY_WINDOW_MINUTES` | How long an evaluation keeps retrying while LangEvals is unreachable or starting before it is recorded as an error, in minutes (at most 120) | `120` |
+| `LANGWATCH_EVALUATOR_RETRY_WINDOW_MINUTES` | How long an evaluation keeps retrying while the service it needs is unreachable or starting before it is recorded as an error, in minutes (at most 120) | `120` |
 | `OTLP_TRACES_MAX_BODY_BYTES` | Largest OTLP trace export accepted at `/api/otel/v1/traces`, in bytes, checked on the wire and again after decompression. The default fits about an hour of compressed call audio sent inline. Each request is held in memory while it is read, so size the app's memory for a few of these at once. A proxy in front of the app needs a body limit at least this large; the Helm chart sets 64m on an nginx Ingress | `67108864` (64 MiB) |
 
 `LANGWATCH_NLP_INTERNAL_SECRET` is optional, and how you provide it depends on the deployment:
@@ -83398,7 +83401,7 @@ The smallest configuration the platform still boots in. Trims the app, NLP, Post
 - Redis: 25m/100m CPU, 32Mi/512Mi memory, 1Gi storage
 - Total: ~2.6 CPU, ~5.2 Gi RAM requests
 
-LangEvals is the one thing this overlay does not shrink much. A single worker holding every local model needs roughly 2.6 Gi resident, so its limit stays at 4Gi. The limit is a ceiling rather than a reservation, so the node only spends that memory once an evaluator loads a model.
+LangEvals is the one thing this overlay does not shrink much. A single worker holding every local model needs roughly 2.6 Gi resident, so its limit stays at 4Gi. The limit is a ceiling rather than a reservation, so the node only spends that memory once a model is loaded.
 
 ### Production (`size-prod.yaml`)
 
@@ -83607,9 +83610,9 @@ Workers can slow their background work down while PostgreSQL is busy. By default
 | Background work lags while PostgreSQL CPU is high   | PostgreSQL         | Give PostgreSQL more CPU; see [Background work and a busy PostgreSQL](/self-hosting/configuration/background-work) |
 | ClickHouse queries are slow, trace summaries lag    | ClickHouse         | Increase `clickhouse.cpu` and `clickhouse.memory`                    |
 | Traces wait while the workers' CPU is low           | ClickHouse         | Check `clickhouse.asyncInsertBusyTimeoutMs`; see [How long a write waits](#how-long-a-write-waits) |
-| Evaluations are slow                                | LangEvals          | Increase `langevals.replicaCount`                                    |
+| Evaluations are slow                                | LangWatch Workers  | Increase `workers.replicaCount`, and `langwatch_nlp.replicaCount` for LLM judges |
 | Code, regex rule, format or context (precision, recall, F1) evaluations are slow, or the NLP service restarts with `OOMKilled` | LangWatch NLP | Increase `langwatch_nlp.replicaCount`. Each of these runs starts a Python process of about 14 MB; see [Code runs at once](#code-runs-at-once) |
-| Topic clustering is slow                            | LangEvals          | Increase `langevals.replicaCount`                                    |
+| Daily topic clustering is slow in projects without an active **Topics** evaluation | LangEvals | Increase `langevals.replicaCount` |
 | `pii_redaction_model_fallbacks` grows with `reason="timeout"` or `"breaker_open"` | PII redaction model | Increase `piiRedactionModel.replicaCount` (7Gi each; about 250 to 300 characters per second each, measured on Lambda) |
 
 ### Code runs at once
@@ -84947,7 +84950,7 @@ Docker Compose starts the following services:
 | `app`           | `langwatch/langwatch:latest`            | 5560      | Main application            |
 | `workers`       | `langwatch/langwatch:latest`            | -         | Background job processing   |
 | `langwatch_nlp` | `langwatch/langwatch_nlp:latest`        | -         | NLP processing, workflows   |
-| `langevals`     | `langwatch/langevals:latest`            | -         | Evaluators, guardrails      |
+| `langevals`     | `langwatch/langevals:latest`            | -         | Trace redaction on Presidio |
 | `postgres`      | `postgres:16`                           | 127.0.0.1:5432 | Control plane database |
 | `redis`         | `redis:alpine`                          | -         | Job queue, caching          |
 | `clickhouse`    | `langwatch/clickhouse-serverless:0.4.0` | 127.0.0.1:8123 | Trace and analytics storage |
@@ -85090,7 +85093,7 @@ services:
   #   ...
 ```
 
-Remove `LANGWATCH_NLP_SERVICE` or `LANGEVALS_ENDPOINT` from the app and worker environments too. LLM judges need the NLP service: without it they answer with an error. A guardrail that runs one then blocks while the online evaluations editor is on, as it is by default. With the editor off, it can answer `passed: true`.
+Remove `LANGWATCH_NLP_SERVICE` or `LANGEVALS_ENDPOINT` from the app and worker environments too. LLM judges need the NLP service: without it they answer with an error, and a guardrail that runs one blocks, with the online evaluations editor on or off. [If you run without the NLP service](/self-hosting/upgrade#if-you-run-without-the-nlp-service) lists the other evaluators that need it.
 
 A judge on a Codex model does not run, with or without the NLP service. Choose another model for it.
 
@@ -85194,7 +85197,7 @@ Go service (`nlpgo`) that runs workflows. The image keeps a Python interpreter o
 
 ### langwatch/langevals
 
-Python service providing the built-in evaluator library.
+Python service for trace redaction on Presidio and the older daily topic clustering. The evaluators run in the app and the workers.
 
 |            |                                                                                   |
 | ---------- | --------------------------------------------------------------------------------- |
@@ -85204,14 +85207,12 @@ Python service providing the built-in evaluator library.
 
 **What it does:**
 
-- LLM-as-a-Judge evaluators (boolean, category, score)
-- RAG evaluators (faithfulness, context precision, context recall, answer relevancy)
-- Custom evaluators (exact match, format validation)
+- Redacts traces with Presidio, for the strict level where it runs on Presidio
+- Clusters the topics of projects without an active **Topics** evaluation
 
 <Note>
-  LangEvals calls external LLM providers (OpenAI, Azure OpenAI, Google) to run model-based
-  evaluations. Ensure your evaluator pods have network access to these providers, or configure your
-  own provider credentials via the Helm chart.
+  LangEvals calls external LLM providers (OpenAI, Azure OpenAI, Google) to name and embed topics.
+  Where the daily topic clustering runs, make sure its pods have network access to these providers.
 </Note>
 
 ### Additional Images
@@ -85233,8 +85234,8 @@ graph LR
     Workers["Workers"] -->|consume jobs| Redis
     Workers -->|write events| CH["ClickHouse<br/>:8123"]
     Workers -->|SSE broadcast| App
-    Workers -->|evaluation requests| Evals["LangEvals<br/>:5562"]
-    Workers -->|NLP tasks| NLP["NLP<br/>:5561"]
+    Workers -->|Presidio redaction| Evals["LangEvals<br/>:5562"]
+    Workers -->|workflows, LLM judges| NLP["NLP<br/>:5561"]
     Evals -->|LLM calls| LLMs["External LLMs"]
     NLP -->|LLM calls| LLMs
     App -->|queries| CH
@@ -86038,7 +86039,7 @@ This builds four images:
 
 - `langwatch/langwatch:local`, App
 - `langwatch/langwatch_nlp:local`, NLP service
-- `langwatch/langevals:local`, Evaluators
+- `langwatch/langevals:local`, Presidio redaction
 - `langwatch/clickhouse-serverless:next`, ClickHouse
 
 ### 3. Install the Helm Chart
@@ -86360,7 +86361,7 @@ Event sourcing pipeline via BullMQ, span ingestion, trace summarisation, cost en
 <Card title="Services" icon="flask">
 **LangWatch NLP** (:5561) and **LangEvals** (:5562)
 
-Workflow execution and built-in evaluators, guardrails. Call external LLMs for model-based operations.
+Workflow execution, model calls of LLM judges, and Presidio redaction. Call external LLMs for model-based operations.
 </Card>
 <Card title="AI Gateway" icon="route">
 **AI Gateway** (:5563)
@@ -86430,12 +86431,12 @@ Topic clustering runs in the Workers as a daily online evaluation, which makes i
 
 ### LangEvals (port 5562)
 
-Built-in evaluator library (Python):
+Python service for:
 
-- Quality (faithfulness, relevancy, correctness, summarization)
-- RAG (context relevancy)
+- Presidio redaction of traces, for the strict level where it runs on Presidio
+- The daily topic clustering of projects without an active **Topics** evaluation
 
-This service does not run LLM judges, exact match, basic rules, the competitor blocklist, or the format, context precision, context recall and context F1 checks. The App and the Workers run them, with the NLP service for each LLM judge's model call and for the checks that run as code.
+This service runs no evaluators. The App and the Workers run them, with the NLP service for each LLM judge's model call and for the checks that run as code.
 
 Both NLP and LangEvals make outbound calls to external LLM providers for model-based operations.
 
@@ -86578,7 +86579,7 @@ The pipeline produces three types of output:
 2. The App enqueues a span ingestion job in Redis (BullMQ).
 3. A Worker picks up the job.
 4. The Worker runs the pipeline steps (enrichment, PII redaction) and writes events and projections to ClickHouse.
-5. When evaluators are configured, the Worker runs the evaluation, through the NLP service for an LLM judge or LangEvals for a built-in evaluator, and writes the scores to ClickHouse.
+5. When evaluators are configured, the Worker runs the evaluation, through the NLP service for an LLM judge or a check that runs as code, and writes the scores to ClickHouse.
 6. The Worker broadcasts the change. The App reads ClickHouse and pushes the update to connected browsers over SSE.
 7. After the hot-storage TTL, ClickHouse moves data to object storage.
 
@@ -86625,7 +86626,7 @@ Without Redis, a mismatch fails in one of two ways. If `app.replicaCount` is abo
 |-------|------|---------|
 | `langwatch/langwatch` | 5560 | App + Workers (same image, different entrypoint) |
 | `langwatch/langwatch_nlp` | 5561 | NLP engine (Go): workflows, playground proxy |
-| `langwatch/langevals` | 5562 | Evaluators, guardrails |
+| `langwatch/langevals` | 5562 | Presidio redaction, older topic clustering |
 | `langwatch/ai-gateway` | 5563 | AI Gateway |
 | `langwatch/langyagent` | 8080 | Langy assistant agent |
 
@@ -89510,7 +89511,7 @@ See [Kubernetes (Helm)](/self-hosting/deployment/kubernetes-helm#production-depl
 
 ### Can I run without LangEvals or NLP?
 
-Yes. These services are optional. If you don't need built-in evaluators or NLP features, you can leave them out. Comparison and LLM judge evaluators call their model through the NLP service, so keep `langwatch_nlp` on if you use them. They do not run on Codex models, with or without it. `enabled: false` removes the Deployment, Service and PodDisruptionBudget:
+Yes. These services are optional. LangEvals only redacts traces with Presidio and runs the daily topic clustering of projects without an active **Topics** evaluation. Leave it out if you use neither. Comparison and LLM judge evaluators call their model through the NLP service, so keep `langwatch_nlp` on if you use them. They do not run on Codex models, with or without it. `enabled: false` removes the Deployment, Service and PodDisruptionBudget:
 
 ```yaml
 langwatch_nlp:
@@ -90198,7 +90199,7 @@ The upgrade keeps its ledger in its own Postgres schema, `<schema>_upgrade_ledge
 
 ### The online evaluations editor is on by default
 
-After this upgrade, every project gets the online evaluations editor. Your saved online evaluations keep running on the traces they ran on before. Seven things change:
+After this upgrade, every project gets the online evaluations editor. Your saved online evaluations keep running on the traces they ran on before. Ten things change:
 
 - **Online evaluations get a query.** The new editor chooses traces with a query, so the upgrade gives one to every online evaluation it can move. Your "Only when" conditions still apply. Read [Before you roll back](#before-you-roll-back-turn-off-the-online-evaluations-editor) before you return to an older version.
 - **LLM judges run in LangWatch itself.** Their model calls go through the NLP service (`langwatch_nlp`), with the model and provider you already configured.
@@ -90207,10 +90208,19 @@ After this upgrade, every project gets the online evaluations editor. Your saved
 - **Code evaluators get stricter when you save them again.** A missing variable, a returned field of the wrong type or a run over 30 seconds then fails with an error. Code evaluators you do not save again run as before.
 - **A guardrail that could not judge blocks.** A guardrail call over the API or an SDK whose evaluator fails, times out or misses a variable now answers `passed: false`, within 30 seconds. Most evaluators answered `passed: true` before. If your application blocks on `passed: false`, it refuses every message while the model provider is down. Read `status` to tell a failure from a verdict. See [Guardrails on Your Own Evaluators](/evaluations/guardrails/code-integration#guardrails-on-your-own-evaluators).
 - **A spent budget stops online evaluations.** An organization, team or project [budget](/ai-gateway/budgets#online-evaluations) that blocks now stops them at its limit. Each trace is then recorded as skipped with the reason `budget_exceeded` until the budget resets. Guardrails keep running. While the editor's flag is off, budgets and daily caps do not stop online evaluations.
+- **Older checks become a judge and cost one question.** Saved BLEU, ROUGE, Azure and OpenAI Moderation checks become a judge you can read and edit. Each run costs what [one question](/features/instant-evals/limits-and-cost) costs, and its score is 1 or 0. Check the charts and automations that read the old scores. [Evaluators that now run as an LLM judge](/evaluations/evaluators/built-in-evaluators#evaluators-that-now-run-as-an-llm-judge) lists every check that moves and its result.
+- **RAGAS scores can change.** The RAGAS checks keep their name and settings, and the LangWatch judge answers them. A faithfulness score can go up, and a summarization verdict near its threshold can change. See [Checks on RAGAS](/evaluations/evaluators/built-in-evaluators#checks-on-ragas) before you compare results from before and after the upgrade.
+- **Conditions in judge prompts are read.** A saved judge prompt that holds `{% if name %}...{% endif %}` was sent as written. Now the text inside is sent only when the run has a value for that name.
 
 #### If you run without the NLP service
 
-LLM judges need the NLP service. Without it, each one answers with an error that says so, and a guardrail that runs one blocks while the editor is on. With the editor off, that guardrail can answer `passed: true`. Add `langwatch_nlp` before you upgrade if you use LLM judges.
+These evaluators need the NLP service. Without it, each one answers with an error that says so:
+
+- LLM judges and comparisons
+- Regex rules, format checks, and context checks on long texts
+- Code evaluators and workflows
+
+A guardrail that runs one of them blocks, with the editor on or off. Add `langwatch_nlp` before you upgrade if you use any of them.
 
 A judge on a Codex model does not run, with or without the NLP service. Choose another model for it.
 
@@ -90637,7 +90647,9 @@ For evaluations saved with their own query before this upgrade, the `monitor:mov
 
 An evaluation from before this upgrade with both its own query and "Only when" conditions is left as it is. With the flag off it runs on those conditions alone and ignores its query. Disable it before you roll back if it must not run that way.
 
-Evaluators the upgrade moves onto LangWatch engines keep their type and settings, so the older version runs them as before. Their deploy labels stay on the moved version.
+LLM judges and PII detection evaluators that the upgrade moves onto LangWatch engines keep their type and settings, so the older version runs them as before. Their deploy labels stay on the moved version.
+
+A check that became a judge, such as language detection, BLEU, ROUGE or an Azure check, stays a judge on the older version. BLEU, ROUGE, answer match and query resolution checks then give wrong results: the older version leaves out the expected output or the conversation. Restore the evaluator version from before the upgrade, or switch those checks off.
 
 ### Helm
 

@@ -84,7 +84,7 @@ The smallest configuration the platform still boots in. Trims the app, NLP, Post
 - Redis: 25m/100m CPU, 32Mi/512Mi memory, 1Gi storage
 - Total: ~2.6 CPU, ~5.2 Gi RAM requests
 
-LangEvals is the one thing this overlay does not shrink much. A single worker holding every local model needs roughly 2.6 Gi resident, so its limit stays at 4Gi. The limit is a ceiling rather than a reservation, so the node only spends that memory once an evaluator loads a model.
+LangEvals is the one thing this overlay does not shrink much. A single worker holding every local model needs roughly 2.6 Gi resident, so its limit stays at 4Gi. The limit is a ceiling rather than a reservation, so the node only spends that memory once a model is loaded.
 
 ### Production (`size-prod.yaml`)
 
@@ -293,9 +293,9 @@ Workers can slow their background work down while PostgreSQL is busy. By default
 | Background work lags while PostgreSQL CPU is high   | PostgreSQL         | Give PostgreSQL more CPU; see [Background work and a busy PostgreSQL](/self-hosting/configuration/background-work) |
 | ClickHouse queries are slow, trace summaries lag    | ClickHouse         | Increase `clickhouse.cpu` and `clickhouse.memory`                    |
 | Traces wait while the workers' CPU is low           | ClickHouse         | Check `clickhouse.asyncInsertBusyTimeoutMs`; see [How long a write waits](#how-long-a-write-waits) |
-| Evaluations are slow                                | LangEvals          | Increase `langevals.replicaCount`                                    |
+| Evaluations are slow                                | LangWatch Workers  | Increase `workers.replicaCount`, and `langwatch_nlp.replicaCount` for LLM judges |
 | Code, regex rule, format or context (precision, recall, F1) evaluations are slow, or the NLP service restarts with `OOMKilled` | LangWatch NLP | Increase `langwatch_nlp.replicaCount`. Each of these runs starts a Python process of about 14 MB; see [Code runs at once](#code-runs-at-once) |
-| Topic clustering is slow                            | LangEvals          | Increase `langevals.replicaCount`                                    |
+| Daily topic clustering is slow in projects without an active **Topics** evaluation | LangEvals | Increase `langevals.replicaCount` |
 | `pii_redaction_model_fallbacks` grows with `reason="timeout"` or `"breaker_open"` | PII redaction model | Increase `piiRedactionModel.replicaCount` (7Gi each; about 250 to 300 characters per second each, measured on Lambda) |
 
 ### Code runs at once

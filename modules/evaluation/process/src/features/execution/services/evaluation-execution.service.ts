@@ -111,7 +111,7 @@ export interface EvaluationExecutionDeps {
   projects: Pick<ProjectApi, "findOrganizationId">;
   /** Absent on a process that composes no metrics registry. */
   telemetry?: Pick<EvaluationExecutionMetricsService, "record">;
-  /** Runs a monitor's LLM judge engine in TypeScript where the project has it on (ADR-238). */
+  /** Runs every LLM judge in TypeScript, whatever the editor flag says (ADR-292). */
   llmJudge?: Pick<EvaluationLlmJudgeService, "judgeHere" | "judge" | "assertModelEnabled" | "isOn">;
   /** Picks the best of several candidate answers (ADR-291). */
   comparisons: Pick<EvaluationComparisonService, "run">;

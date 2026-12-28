@@ -346,7 +346,7 @@ See [Kubernetes (Helm)](/self-hosting/deployment/kubernetes-helm#production-depl
 
 ### Can I run without LangEvals or NLP?
 
-Yes. These services are optional. If you don't need built-in evaluators or NLP features, you can leave them out. Comparison and LLM judge evaluators call their model through the NLP service, so keep `langwatch_nlp` on if you use them. They do not run on Codex models, with or without it. `enabled: false` removes the Deployment, Service and PodDisruptionBudget:
+Yes. These services are optional. LangEvals only redacts traces with Presidio and runs the daily topic clustering of projects without an active **Topics** evaluation. Leave it out if you use neither. Comparison and LLM judge evaluators call their model through the NLP service, so keep `langwatch_nlp` on if you use them. They do not run on Codex models, with or without it. `enabled: false` removes the Deployment, Service and PodDisruptionBudget:
 
 ```yaml
 langwatch_nlp:
