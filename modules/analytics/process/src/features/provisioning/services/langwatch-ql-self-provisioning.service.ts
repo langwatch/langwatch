@@ -151,7 +151,7 @@ function assertOwnDatabase({
   );
 }
 
-/** A private ClickHouse without the `lwql_postgres` named collection: provisioning stops there. */
+/** A self-run private server without the `lwql_postgres` collection: provisioning stops there. */
 export class LwqlPrivateCollectionAbsentError extends Error {
   constructor({ collection, cause }: { collection: string; cause?: unknown }) {
     super(`named collection absent: ${collection}`, cause === undefined ? undefined : { cause });

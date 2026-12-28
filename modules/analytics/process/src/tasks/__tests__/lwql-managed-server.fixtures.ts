@@ -3,6 +3,8 @@ import {
   type LangWatchQLClickHouseHarness,
   selectRows,
 } from "../../langwatch-ql/__tests__/lwql-clickhouse-harness.ts";
+import type { LwqlPostgresCredentials } from "../../repositories/langwatch-ql-provisioning.repository.ts";
+import type { LwqlKeyMapMode } from "../../rules/lwql-private-key-map-mode.rules.ts";
 import type { LwqlPrivateReader } from "../../rules/lwql-private-reader.rules.ts";
 import { readPrivateRoute } from "../../rules/lwql-private-route.rules.ts";
 import { LWQL_CONNECTION_DEFAULTS } from "../../services/langwatch-ql-connection.service.ts";
@@ -42,15 +44,20 @@ function sharedPlan(): LwqlConvergencePlan {
   };
 }
 
-/** Runs the set-up for one organisation whose route names the harness's fact database. */
+/** The set-up for one organisation or placement whose route names the harness's fact database. */
 export async function convergeManaged({
   harness,
   organizationId,
   reader,
+  keyMapMode = "pushed",
+  postgresLogin,
 }: {
   harness: LangWatchQLClickHouseHarness;
   organizationId: string;
   reader: LwqlPrivateReader;
+  keyMapMode?: LwqlKeyMapMode;
+  /** The login its variable names; absent leaves the server with what it holds. */
+  postgresLogin?: LwqlPostgresCredentials;
 }): Promise<void> {
   const url = new URL(harness.connectionUrl);
   url.pathname = `/${harness.factDatabase}`;
@@ -61,7 +68,8 @@ export async function convergeManaged({
     endpoint: { organizationId, url: url.toString(), serverKind: "managed" },
     address: read.route,
     reader,
-    keyMapMode: "pushed",
+    keyMapMode,
+    postgresLogin,
   });
   const repository = plan.openRepository();
   try {
