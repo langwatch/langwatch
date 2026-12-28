@@ -37,6 +37,21 @@ Feature: Every ClickHouse database has the retention rule
     When TTL reconciliation runs
     Then the table has the retention DELETE clause and the operator's clause
 
+  # ClickHouse refuses a second DELETE clause without WHERE on one table.
+  @integration
+  Scenario: A table with an operator's own DELETE clause without WHERE is left as it is
+    Given a table without the retention rule and with a DELETE clause of the operator that has no WHERE
+    And another table without the retention rule
+    When TTL reconciliation runs
+    Then it ends well and leaves the TTL of the first table as it was
+    And the other table receives the retention DELETE clause
+
+  @unit
+  Scenario: A tiered table with an operator's own DELETE clause without WHERE is left as it is
+    Given a tiered table without the retention rule and with a DELETE clause of the operator that has no WHERE
+    When TTL reconciliation runs
+    Then the TTL of that table is not changed
+
   @unit
   Scenario: Every table with a retention has the rule, and no other table
     Given the tables that the data-retention module names

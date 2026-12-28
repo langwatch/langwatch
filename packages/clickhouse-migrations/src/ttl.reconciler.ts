@@ -464,6 +464,12 @@ function isGroupByTTLElement(element: string): boolean {
   return /\bGROUP\s+BY\b/i.test(withoutStringLiterals(element));
 }
 
+/** A rule that deletes every row in time: it has no WHERE, and it does not move or recompress. */
+function deletesEveryRow(element: string): boolean {
+  if (isMoveTTLElement(element)) return false;
+  return !/\b(WHERE|GROUP\s+BY|RECOMPRESS)\b/i.test(withoutStringLiterals(element));
+}
+
 /** The DELETE clauses a table must keep through every MODIFY TTL, and whether one is missing. */
 function deleteClauses({
   tableConfig,
@@ -531,15 +537,31 @@ function isReconcilerOwnedElement({
   );
 }
 
-/** A GROUP BY rule holds commas the element split cannot read, so its table is never rewritten. */
-function groupByPlan({ table }: { table: string }): TableTTLPlan {
-  return {
-    kind: "skip",
-    ttl: "",
-    level: "warn",
-    message: "Table TTL has a GROUP BY rule, leaving its TTL for an operator",
-    context: { table },
-  };
+/**
+ * Why a table's TTL stays as it is, or null. A GROUP BY rule holds commas the element split cannot
+ * read. ClickHouse takes one DELETE rule without WHERE per table, so an operator's own one stays.
+ */
+function reasonToLeaveTTL({
+  elements,
+  tableConfig,
+  deletes,
+}: {
+  elements: readonly string[];
+  tableConfig: TableTTLEntry;
+  deletes: { missing: boolean };
+}): string | null {
+  if (elements.some(isGroupByTTLElement)) {
+    return "Table TTL has a GROUP BY rule, leaving its TTL for an operator";
+  }
+  const hasOwnDelete = elements.some(
+    (element) => deletesEveryRow(element) && !isReconcilerOwnedElement({ element, tableConfig }),
+  );
+  if (!deletes.missing || !hasOwnDelete) return null;
+  return "Table TTL has its own DELETE rule without WHERE, so LangWatch's rule is not added: rows are deleted by that rule only";
+}
+
+function leaveTTLPlan({ table, reason }: { table: string; reason: string }): TableTTLPlan {
+  return { kind: "skip", ttl: "", level: "warn", message: reason, context: { table } };
 }
 
 /** The TTL elements to write: stored ones minus moves, with owned clauses rebuilt when missing. */
@@ -585,7 +607,8 @@ function planRetentionOnlyTTL({
       context: { table, policy: tableInfo.storage_policy },
     };
   }
-  if (elements.some(isGroupByTTLElement)) return groupByPlan({ table });
+  const reason = reasonToLeaveTTL({ elements, tableConfig, deletes });
+  if (reason !== null) return leaveTTLPlan({ table, reason });
 
   const ttl = retentionOnlyElements({ elements, tableConfig, deletes });
   return {
@@ -627,7 +650,8 @@ function planTieredTTL({
       context: { table, days: currentDays },
     };
   }
-  if (elements.some(isGroupByTTLElement)) return groupByPlan({ table });
+  const reason = reasonToLeaveTTL({ elements, tableConfig, deletes });
+  if (reason !== null) return leaveTTLPlan({ table, reason });
 
   const coldTTLExpr = buildDesiredTTLExpression({ config: tableConfig, days: desiredDays });
   const custom = elements.filter(

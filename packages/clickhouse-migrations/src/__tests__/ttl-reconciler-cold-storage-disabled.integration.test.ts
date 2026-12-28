@@ -13,6 +13,7 @@ import { reconcileTTL } from "../ttl.reconciler.ts";
 
 const RETENTION =
   "if(_retention_days > 0, toDateTime(StartTime) + toIntervalDay(_retention_days), toDateTime('2106-01-01'))";
+const OWN_DELETE = "toDateTime(StartedAt) + toIntervalDay(90)";
 const RUN = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
 describe("reconcileTTL() with cold storage disabled", () => {
@@ -61,6 +62,13 @@ describe("reconcileTTL() with cold storage disabled", () => {
       ENGINE = MergeTree ORDER BY (TenantId)
       TTL toDateTime(CreatedAt) + INTERVAL 49 DAY TO DISK 'default'`,
     });
+    await client.command({
+      query: `CREATE TABLE suite_runs (
+        TenantId String, StartedAt DateTime64(3), _retention_days UInt16
+      )
+      ENGINE = MergeTree ORDER BY (TenantId)
+      TTL ${OWN_DELETE}`,
+    });
     await client.command({ query: "INSERT INTO stored_spans VALUES ('t', now(), now(), 49)" });
     await client.command({ query: "INSERT INTO dspy_steps VALUES ('t', now(), 49)" });
 
@@ -99,6 +107,23 @@ describe("reconcileTTL() with cold storage disabled", () => {
       const stored = await engineFull("dspy_steps");
       expect(stored).not.toMatch(/\bTO (VOLUME|DISK)\b/);
       expect(stored).toContain("toDateTime(CreatedAt) + toIntervalDay(_retention_days)");
+    });
+  });
+
+  describe("when a table has the operator's own DELETE clause without WHERE", () => {
+    /** @scenario "A table with an operator's own DELETE clause without WHERE is left as it is" */
+    it("leaves that table and still writes the rule on the others", async () => {
+      const own = await engineFull("suite_runs");
+      expect(own).toContain(`TTL ${OWN_DELETE}`);
+      expect(own).not.toContain("_retention_days");
+      expect(await engineFull("dspy_steps")).toContain("_retention_days");
+    });
+
+    it("is what ClickHouse needs: it refuses the retention rule beside that clause", async () => {
+      const both = client.command({
+        query: `ALTER TABLE suite_runs MODIFY TTL ${OWN_DELETE}, ${RETENTION.replaceAll("StartTime", "StartedAt")} DELETE`,
+      });
+      await expect(both).rejects.toThrow("More than one DELETE TTL expression without WHERE");
     });
   });
 

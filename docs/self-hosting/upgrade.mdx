@@ -440,6 +440,52 @@ When you upgrade again, set the variable to `1`, or remove it to go back to the 
 
 ## Breaking Changes
 
+### ClickHouse starts to delete rows past their retention, where the rule was missing
+
+This applies to an installation whose ClickHouse database was first set up by a release from 3.21 on. Its main tables have no deletion rule, so rows stay after their [retention period](/platform/data-retention) ends. The upgrade adds the rule. **ClickHouse then deletes the rows that are past their period, and they can't be restored.** The period is 49 days, unless you set another one.
+
+Check before you upgrade. Run this in the LangWatch database of your ClickHouse. It lists the tables without a rule:
+
+```sql
+SELECT name
+FROM system.tables
+WHERE database = currentDatabase()
+  AND name IN (
+    'dspy_steps', 'evaluation_runs', 'event_log', 'experiment_run_items', 'experiment_runs',
+    'simulation_runs', 'stored_log_records', 'stored_spans', 'suite_runs', 'trace_summaries'
+  )
+  AND position(engine_full, '_retention_days') = 0
+ORDER BY name;
+```
+
+If it returns no row, your tables have the rule already, and you can skip the rest of this section.
+
+If tables are listed, this counts the traces that go:
+
+```sql
+SELECT count() AS traces
+FROM trace_summaries
+WHERE _retention_days > 0
+  AND toDateTime(OccurredAt) + toIntervalDay(_retention_days) < now();
+```
+
+To keep them, do this before the upgrade:
+
+1. Back up ClickHouse. See [Backups](/self-hosting/configuration/backups).
+2. Set a longer period in **Settings > Data Retention**. This needs a license. Without one the period stays at 49 days, and a backup or an export is the way to keep older rows.
+3. Wait until the settings page shows **Applied on** for the policy. This means that ClickHouse has received the change for the stored rows, not that it has finished.
+4. Wait until this query returns no row:
+
+```sql
+SELECT table, mutation_id, parts_to_do, latest_fail_reason
+FROM system.mutations
+WHERE database = currentDatabase() AND NOT is_done;
+```
+
+5. Run the count above again. It must return the number of traces that you accept to lose.
+
+If you gave a table your own `TTL` that deletes rows and has no `WHERE`, the upgrade leaves that table as it is, because ClickHouse takes one such rule per table. The upgrade logs a warning that names the table. Rows there are deleted by your rule only.
+
 ### ClickHouse cold storage keeps new data on the local disk (Helm)
 
 This applies only with `clickhouse.cold.enabled: true`, which is off by default. New data used to go straight to S3. It now stays on the local disk until it is older than `clickhouse.cold.defaultTtlDays` (49 days by default), and then moves to S3. Data already on S3 stays there.
