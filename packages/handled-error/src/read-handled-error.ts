@@ -329,14 +329,22 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 const LEGACY_DOCS_URL = "https://docs.langwatch.ai";
 
 /**
- * The origins a docs link may resolve to — computed per call, not pinned as
+ * The bases a docs link may sit under — computed per call, not pinned as
  * a module constant, because the local origin is attacker-reachable through
  * `docsUrl` and must not leak `localhost:3000` into a production allowlist.
  */
-function docsOrigins(): Set<string> {
-  return new Set(
-    [canonicalDocsBaseUrl(), docsBaseUrl(), LEGACY_DOCS_URL].map((base) => new URL(base).origin),
-  );
+function docsBases(): URL[] {
+  return [canonicalDocsBaseUrl(), docsBaseUrl(), LEGACY_DOCS_URL].map((base) => new URL(base));
+}
+
+/** Same origin as a docs base and, when the base has a path (`langwatch.ai/docs`), inside
+ * it: the rest of `langwatch.ai` is our site but not our docs. */
+function isUnderDocsBase(url: URL): boolean {
+  return docsBases().some((base) => {
+    if (url.origin !== base.origin) return false;
+    const basePath = base.pathname.replace(/\/+$/, "");
+    return basePath === "" || url.pathname === basePath || url.pathname.startsWith(`${basePath}/`);
+  });
 }
 
 /**
@@ -350,7 +358,7 @@ function safeDocsUrl(value: unknown): string | undefined {
   try {
     // Absolute-only, deliberately: a relative link would resolve against
     // whatever page the error happened on and go somewhere arbitrary.
-    return docsOrigins().has(new URL(value).origin) ? value : undefined;
+    return isUnderDocsBase(new URL(value)) ? value : undefined;
   } catch {
     return undefined;
   }

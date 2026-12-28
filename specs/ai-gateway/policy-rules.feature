@@ -85,7 +85,7 @@ Feature: Policy rules — regex policy on tools, MCP servers, URLs, and models
     And reaches the upstream provider
 
   Scenario: URL allow-list — only whitelisted hosts pass
-    Given VK config policy_rules.urls.allow = ["docs\\.langwatch\\.ai", "api\\.openai\\.com"]
+    Given VK config policy_rules.urls.allow = ["langwatch\\.ai", "api\\.openai\\.com"]
     And no deny list is set
     When a request carries messages containing "https://other.example/data"
     Then the response status is 403 url_not_allowed

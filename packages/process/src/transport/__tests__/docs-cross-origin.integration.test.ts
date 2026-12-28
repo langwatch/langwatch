@@ -40,7 +40,7 @@ describe("given a registered docs origin and an unregistered origin", () => {
     for (const origin of [
       "https://evil.example",
       "https://langwatch.ai.evil.example",
-      "https://langwatch.ai/docs",
+      "https://docs.langwatch.ai",
       "http://langwatch.ai",
     ]) {
       const answer = await preflight({ origin });
