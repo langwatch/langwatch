@@ -8,6 +8,7 @@ import type { CollectorEvaluationReceivedEventData } from "@langwatch/trace-cont
 import { describe, expect, it, vi } from "vitest";
 
 import { MemoryTraceImportClaimRepository } from "../../../../repositories/memory/memory.trace-import-claim.repository.ts";
+import { MemoryTraceRecordedSpanRepository } from "../../../../repositories/memory/memory.trace-recorded-span.repository.ts";
 import { RedisTraceImportClaimRepository } from "../../../../repositories/redis/redis.trace-import-claim.repository.ts";
 import type { TraceImportClaimRepository } from "../../../../repositories/trace-import-claim.repository.ts";
 import type { HistoryTrace } from "../trace-history-hand-off.service.ts";
@@ -65,6 +66,7 @@ function door({
   planFailure?: Error | undefined;
   ingest?: (input: NormalizedSpanInput) => SpanIngestionResult;
 } = {}) {
+  const recorded = MemoryTraceRecordedSpanRepository.create();
   const spans: NormalizedSpanInput[] = [];
   const evaluations: CollectorEvaluationReceivedEventData[] = [];
   const history: HistoryTrace[] = [];
@@ -100,6 +102,7 @@ function door({
       recording.now -= 1;
       evaluations.push(evaluation);
     },
+    recorded,
     assertWithinAllowance,
     retention: {
       getResolvedForProject: async () => ({
@@ -116,6 +119,7 @@ function door({
   return {
     service,
     send,
+    recorded,
     spans,
     history,
     evaluations,
@@ -411,6 +415,26 @@ describe("given an install with the import switched on", () => {
       expect(spans.map(({ span }) => span.traceId).toSorted()).toEqual(["old", "recent"]);
       expect(together.map((batch) => batch.map(({ traceId }) => traceId))).toEqual([["old"]]);
       expect(evaluations.map(({ traceId }) => traceId).toSorted()).toEqual(["old", "recent"]);
+    });
+
+    /** @scenario "An evaluation of a recent trace imported twice is reported once" */
+    it("records only the evaluation of a recent trace that is not there yet", async () => {
+      const { send, recorded, evaluations } = door();
+      const recent = (...ids: string[]) =>
+        traceOf({
+          id: "recent",
+          startedAt: at("2026-12-10T12:00:00Z"),
+          evaluations: ids.map((id) => ({ evaluation_id: id, name: "Tone", passed: true })),
+        });
+      await send(recent("known"));
+      for (const { traceId, evaluationId, occurredAt } of evaluations) {
+        recorded.seedEvaluation({ traceId: traceId ?? "", evaluationId, occurredAt });
+      }
+
+      const results = await send(recent("known", "new"));
+
+      expect(results.map(({ status }) => status)).toEqual(["imported"]);
+      expect(evaluations.map(({ evaluationId }) => evaluationId)).toEqual(["known", "new"]);
     });
 
     /** @scenario "The first trace of an empty project goes the normal way" */

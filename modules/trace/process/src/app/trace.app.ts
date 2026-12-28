@@ -1291,6 +1291,7 @@ export class TraceModule implements TraceApi, CollectorApp {
       ingestHistory: (traces) => history.ingest(traces),
       claims: TraceImportClaimService.create(setup.repositories.importClaims),
       recordEvaluation: (evaluation) => collectorEvaluations.record(evaluation),
+      recorded: setup.repositories.recordedSpans,
       importEvaluations: (input) => setup.channels.evaluations.importEvaluations(input),
       hasTraces: async ({ projectId }) =>
         (await setup.dependencies.projects.findById(projectId))?.firstMessage ?? false,

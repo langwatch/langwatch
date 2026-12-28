@@ -1,12 +1,15 @@
 import {
+  type RecordedEvaluationRef,
+  recordedEvaluationKey,
   type RecordedSpanRef,
   recordedSpanKey,
   TraceRecordedSpanRepository,
 } from "../../features/ingestion/repositories/trace-recorded-span.repository.ts";
 
-/** Holds the spans a test says are recorded. */
+/** Holds the spans and evaluations a test says are recorded. */
 export class MemoryTraceRecordedSpanRepository extends TraceRecordedSpanRepository {
   readonly #recorded = new Map<string, number[]>();
+  readonly #evaluations = new Set<string>();
 
   static create(): MemoryTraceRecordedSpanRepository {
     return new MemoryTraceRecordedSpanRepository();
@@ -15,6 +18,21 @@ export class MemoryTraceRecordedSpanRepository extends TraceRecordedSpanReposito
   seed({ recordedAt, ...span }: RecordedSpanRef & { tenantId: string; recordedAt: number }): void {
     const key = recordedSpanKey(span);
     this.#recorded.set(key, [...(this.#recorded.get(key) ?? []), recordedAt]);
+  }
+
+  seedEvaluation(evaluation: RecordedEvaluationRef): void {
+    this.#evaluations.add(recordedEvaluationKey(evaluation));
+  }
+
+  async findRecordedEvaluations({
+    evaluations,
+  }: {
+    tenantId: string;
+    evaluations: readonly RecordedEvaluationRef[];
+  }): Promise<ReadonlySet<string>> {
+    return new Set(
+      evaluations.map(recordedEvaluationKey).filter((key) => this.#evaluations.has(key)),
+    );
   }
 
   async findRecordedAts({

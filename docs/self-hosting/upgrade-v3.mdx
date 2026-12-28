@@ -252,7 +252,7 @@ A user and password for Elasticsearch go in its URL: `https://user:password@host
 
 The import runs one project at a time, that of the API key. Repeat it with the key of each project.
 
-It keeps its place in `esimport-<project>.json`. Stop it with `Ctrl+C` and run the same command again: it goes on where it stopped. A trace that is sent a second time does not add spans, tokens or cost. Traces that could not be imported are listed with the reason in `esimport-<project>.json.rejected.jsonl`.
+It keeps its place in `esimport-<project>.json`. Stop it with `Ctrl+C` and run the same command again: it goes on where it stopped. A trace that is sent a second time does not add spans, tokens, cost or evaluations. Traces that could not be imported are listed with the reason in `esimport-<project>.json.rejected.jsonl`.
 
 | Flag             | What it does                                                                     | Default             |
 | ---------------- | -------------------------------------------------------------------------------- | ------------------- |

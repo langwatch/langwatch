@@ -262,6 +262,7 @@ function importer({
       ingestHistory: (each) => history.ingest(each),
       recordEvaluation: async (evaluation) => void single.push(evaluation),
       importEvaluations: async ({ evaluations }) => void together.push(...evaluations),
+      recorded: ClickHouseTraceRecordedSpanRepository.create(traceQueryClientFor(client)),
       // New claims on every request: the worker has to find each repeat by itself.
       claims: TraceImportClaimService.create(MemoryTraceImportClaimRepository.create()),
       hasTraces: async () => true,

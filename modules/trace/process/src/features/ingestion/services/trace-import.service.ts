@@ -22,6 +22,10 @@ import {
 } from "@langwatch/trace-contract/trace-import";
 
 import { buildTrackedEventSpan } from "../../../rules/tracked-event-span.rules.ts";
+import {
+  recordedEvaluationKey,
+  type TraceRecordedSpanRepository,
+} from "../repositories/trace-recorded-span.repository.ts";
 import { admit, type Admission, type ReadyTrace } from "../rules/trace-import-admission.rules.ts";
 import { historyOutcomes, isHistory } from "../rules/trace-import-history.rules.ts";
 import { TraceCollectorSpanService } from "./trace-collector-span.service.ts";
@@ -44,6 +48,7 @@ type TraceImportDependencies = Readonly<{
   ingestHistory: (traces: readonly HistoryTrace[]) => Promise<SpanIngestionResult[]>;
   claims: TraceImportClaimService;
   recordEvaluation: (evaluation: CollectorEvaluationReceivedEventData) => Promise<void>;
+  recorded: Pick<TraceRecordedSpanRepository, "findRecordedEvaluations">;
   /** Stores finished evaluations of old traces, many to a command: nothing reacts to them. */
   importEvaluations: (input: {
     projectId: string;
@@ -169,7 +174,13 @@ export class TraceImportService {
         !failed.has(trace.trace_id) && !notTaken.has(trace.trace_id);
       const taken = [...history.filter(isTaken), ...unevaluated];
       const unrecorded = new Set([
-        ...(await this.recordEach({ projectId, evaluations: evaluationsIn(live.filter(isTaken)) })),
+        ...(await this.recordEach({
+          projectId,
+          evaluations: await this.unrecorded({
+            projectId,
+            evaluations: evaluationsIn(live.filter(isTaken)),
+          }),
+        })),
         ...(await this.recordTogether({ projectId, evaluations: evaluationsIn(taken) })),
       ]);
       await this.deps.claims.noteProgress({ projectId, history, taken, unrecorded });
@@ -229,6 +240,22 @@ export class TraceImportService {
     const isFirst =
       history.length > 0 && live.length === 0 && !(await this.deps.hasTraces({ projectId }));
     return isFirst ? { history: history.slice(1), live: history.slice(0, 1) } : { history, live };
+  }
+
+  /** Leaves out what an earlier import recorded: the hourly rollups would count it again. */
+  private async unrecorded({
+    projectId,
+    evaluations,
+  }: {
+    projectId: string;
+    evaluations: readonly CollectorEvaluationReceivedEventData[];
+  }): Promise<CollectorEvaluationReceivedEventData[]> {
+    if (evaluations.length === 0) return [];
+    const recorded = await this.deps.recorded.findRecordedEvaluations({
+      tenantId: projectId,
+      evaluations,
+    });
+    return evaluations.filter((each) => !recorded.has(recordedEvaluationKey(each)));
   }
 
   /** Each evaluation on its own, a bounded number at a time; answers the traces of those lost. */

@@ -288,6 +288,12 @@ Feature: Old traces of a self-hosted install come in through an import door
     And a retry of the request that recorded it still reaches the projections
     And a span of a normal door is recorded as before
 
+  @unit
+  Scenario: An evaluation of a recent trace imported twice is reported once
+    Given a trace of the current month whose first evaluation an earlier request recorded
+    When the trace is imported again with that evaluation and a new one
+    Then only the new evaluation is recorded, so the hourly counts hold each once
+
   # The mark
 
   @unit

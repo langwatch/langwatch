@@ -2,6 +2,8 @@ import type { ClickHouseQueryClient } from "@langwatch/clickhouse-client";
 import { EventLogKeys } from "@langwatch/eventing/server";
 
 import {
+  type RecordedEvaluationRef,
+  recordedEvaluationKey,
   type RecordedSpanRef,
   recordedSpanKey,
   TraceRecordedSpanRepository,
@@ -33,5 +35,21 @@ export class ClickHouseTraceRecordedSpanRepository extends TraceRecordedSpanRepo
       aggregateIds: [...new Set(spans.map(({ traceId }) => traceId))],
       idempotencyKeys: spans.map((span) => recordedSpanKey({ tenantId, ...span })),
     });
+  }
+
+  async findRecordedEvaluations({
+    tenantId,
+    evaluations,
+  }: {
+    tenantId: string;
+    evaluations: readonly RecordedEvaluationRef[];
+  }): Promise<ReadonlySet<string>> {
+    const found = await this.#keys.findOccurredAts({
+      tenantId,
+      aggregateType: "trace_collector_evaluation",
+      aggregateIds: evaluations.map(({ traceId }) => traceId),
+      idempotencyKeys: evaluations.map(recordedEvaluationKey),
+    });
+    return new Set(found.keys());
   }
 }
