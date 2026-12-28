@@ -18,6 +18,14 @@ Feature: Dropping the text of GenAI message events and Spring AI content logs
     Then no event keeps its text in any field the Strands or Logfire reading takes it from
 
   @unit
+  Scenario: Every place the Strands SDK adds a message event loses its text by category
+    Given each place the Strands tracer adds a message event, with every attribute it writes there
+    When a project drops one content category at a time
+    Then each attribute holding text or a tool value goes under its own categories
+    And a tool's result goes when Output or Tool calls is dropped
+    And the role, id and finish reason stay
+
+  @unit
   Scenario: A message span event follows the category of its log version
     Given a project that drops one content category
     When a span arrives with one event of each GenAI message name

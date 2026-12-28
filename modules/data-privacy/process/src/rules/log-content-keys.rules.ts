@@ -8,12 +8,9 @@ import {
   stripAgentPrefix,
 } from "@langwatch/coding-agent-contract";
 import type { ContentCategory } from "@langwatch/data-privacy-contract";
-import {
-  GEN_AI_MESSAGE_TEXT_FIELDS,
-  SPRING_AI_CONTENT_LOGGERS,
-} from "@langwatch/span-normalisation";
+import { SPRING_AI_CONTENT_LOGGERS } from "@langwatch/span-normalisation";
 
-import { GEN_AI_EVENT_GATES } from "./gen-ai-message-events.rules.ts";
+import { GEN_AI_EVENT_GATES, genAiEventTextFields } from "./gen-ai-message-events.rules.ts";
 
 type DroppedCategories = ReadonlySet<ContentCategory>;
 
@@ -112,7 +109,7 @@ function eventContentDrop({
     return {
       ...NOTHING,
       holdsAiContent: true,
-      keys: new Set(dropsText ? GEN_AI_MESSAGE_TEXT_FIELDS : []),
+      keys: new Set(dropsText ? genAiEventTextFields(eventName) : []),
       dropsBody: dropsText,
       dropsBodyToolCalls: dropped.has("tools"),
     };
@@ -151,7 +148,7 @@ export function logContentPlaces(dropped: DroppedCategories): {
         ? [
             ...logContentKeys("").map(({ key }) => key),
             ...extras,
-            ...(bodyEvents.length > 0 ? GEN_AI_MESSAGE_TEXT_FIELDS : []),
+            ...bodyEvents.flatMap(genAiEventTextFields),
           ]
         : [],
     bodyEvents,

@@ -9,6 +9,7 @@ import {
   EVERY_CATEGORY,
   type LogRecord,
   PROMPT,
+  RESULT,
   afterDrop,
   attributesOf,
   dropping,
@@ -73,6 +74,7 @@ describe("given a project that drops every content category", () => {
   it.each([
     ["gen_ai.user.message", "content", PROMPT],
     ["gen_ai.choice", "message", ANSWER],
+    ["gen_ai.choice", "tool.result", RESULT],
   ])("removes the %s text held in its %s attribute", async (eventName, key, text) => {
     const [record] = await afterDrop({
       config: dropping(EVERY_CATEGORY),
