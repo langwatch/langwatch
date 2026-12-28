@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 The complete callable Evaluation capability shared by process peers.
 
-Peers call these through the token, declared at `../contract/src/evaluation.api.ts:111`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/evaluation.api.ts:110`; nothing else in this package is public.
 
 #### `listEvaluators`
 
@@ -318,14 +318,6 @@ Runs one guardrail's evaluator until its deadline or the caller's abort; records
 checkGuardrail(input: GuardrailCheckInput): Promise<GuardrailCheckOutcome>;
 ```
 
-#### `guardrailCallsFailClosed`
-
-Whether the project's REST and SDK guardrails pass only what their evaluator judged (ADR-282, `release_online_evaluations_editor`). Two exceptions: a disabled monitor passes, and the Python SDK passes a call that got no answer, except for PII detection.
-
-```typescript
-guardrailCallsFailClosed(input: Readonly<{ projectId: string }>): Promise<boolean>;
-```
-
 #### `readGuardrailConversation`
 
 The stored conversation a guardrail call names by `thread_id`, as its key may read it.
@@ -422,21 +414,13 @@ The evaluation half of a trigger's legacy filters against a trace's runs.
 matchesEvaluationFilters(input: { filters: Readonly<Record<string, unknown>>; evaluations: EvaluationRunData[]; }): boolean;
 ```
 
-#### `requestTopicClustering`
-
-One topic-clustering call to langevals, staging an oversized body; aborts with the signal.
-
-```typescript
-requestTopicClustering(input: TopicClusteringRequest): Promise<TopicClusteringOutcome>;
-```
-
 ## REST transport
 
 ### `evaluationsLegacyRest`
 
 |             |                                                |
 | ----------- | ---------------------------------------------- |
-| Declared at | `src/transport/evaluations-legacy.rest.ts:250` |
+| Declared at | `src/transport/evaluations-legacy.rest.ts:244` |
 | Base URL    | none: each route's path is its address         |
 | Addressing  | literal                                        |
 | Credential  | project                                        |
@@ -445,12 +429,12 @@ requestTopicClustering(input: TopicClusteringRequest): Promise<TopicClusteringOu
 
 List the built-in evaluators
 
-Public: static evaluator catalogue; the same list for every caller, no project data. Declared at `src/transport/evaluations-legacy.rest.ts:258`.
+Public: static evaluator catalogue; the same list for every caller, no project data. Declared at `src/transport/evaluations-legacy.rest.ts:252`.
 
 Answers at `/api/evaluations/list`, `/api/v1/evaluations/list`.
 
 ```typescript
-// Response: inline, src/transport/evaluations-legacy.rest.ts:265
+// Response: inline, src/transport/evaluations-legacy.rest.ts:259
 type Response = unknown;
 ```
 
@@ -458,7 +442,7 @@ type Response = unknown;
 
 Run an evaluator
 
-Permission `evaluations:create`, and `traces:view` when `thread_id` is sent. Declared at `src/transport/evaluations-legacy.rest.ts:286`.
+Permission `evaluations:create`, and `traces:view` when `thread_id` is sent. Declared at `src/transport/evaluations-legacy.rest.ts:280`.
 
 Answers at `/api/evaluations/:evaluator/evaluate`, `/api/v1/evaluations/:evaluator/evaluate`.
 
@@ -472,7 +456,7 @@ interface Body {
   thread_id?: unknown;
   [key: string]: unknown;
 }
-// Response: inline, src/transport/evaluations-legacy.rest.ts:303
+// Response: inline, src/transport/evaluations-legacy.rest.ts:297
 type Response = unknown;
 ```
 
@@ -480,7 +464,7 @@ type Response = unknown;
 
 Run a namespaced evaluator
 
-Permission `evaluations:create`, and `traces:view` when `thread_id` is sent. Declared at `src/transport/evaluations-legacy.rest.ts:350`.
+Permission `evaluations:create`, and `traces:view` when `thread_id` is sent. Declared at `src/transport/evaluations-legacy.rest.ts:343`.
 
 Answers at `/api/evaluations/:evaluator/:subpath/evaluate`, `/api/v1/evaluations/:evaluator/:subpath/evaluate`.
 
@@ -491,7 +475,7 @@ interface Params {
   subpath: string;
 }
 type Body = z.infer<typeof evaluateBodySchema>; // ../contract/src/evaluation-guardrail-call.ts:10
-// Response: inline, src/transport/evaluations-legacy.rest.ts:370
+// Response: inline, src/transport/evaluations-legacy.rest.ts:363
 type Response = unknown;
 ```
 
@@ -499,14 +483,14 @@ type Response = unknown;
 
 Run an evaluator as a guardrail
 
-Permission `evaluations:create`, and `traces:view` when `thread_id` is sent. Declared at `src/transport/evaluations-legacy.rest.ts:417`.
+Permission `evaluations:create`, and `traces:view` when `thread_id` is sent. Declared at `src/transport/evaluations-legacy.rest.ts:409`.
 
 Answers at `/api/guardrails/:evaluator/evaluate`, `/api/v1/guardrails/:evaluator/evaluate`.
 
 ```typescript
 type Params = z.infer<typeof evaluatorParamsSchema>; // ../contract/src/evaluation-legacy.schemas.ts:19
 type Body = z.infer<typeof evaluateBodySchema>; // ../contract/src/evaluation-guardrail-call.ts:10
-// Response: inline, src/transport/evaluations-legacy.rest.ts:431
+// Response: inline, src/transport/evaluations-legacy.rest.ts:423
 type Response = unknown;
 ```
 
@@ -514,14 +498,14 @@ type Response = unknown;
 
 Run a saved or namespaced evaluator as a guardrail
 
-Permission `evaluations:create`, and `traces:view` when `thread_id` is sent. Declared at `src/transport/evaluations-legacy.rest.ts:475`.
+Permission `evaluations:create`, and `traces:view` when `thread_id` is sent. Declared at `src/transport/evaluations-legacy.rest.ts:466`.
 
 Answers at `/api/guardrails/:evaluator/:subpath/evaluate`, `/api/v1/guardrails/:evaluator/:subpath/evaluate`.
 
 ```typescript
 type Params = z.infer<typeof namespacedEvaluatorParamsSchema>; // ../contract/src/evaluation-legacy.schemas.ts:29
 type Body = z.infer<typeof evaluateBodySchema>; // ../contract/src/evaluation-guardrail-call.ts:10
-// Response: inline, src/transport/evaluations-legacy.rest.ts:492
+// Response: inline, src/transport/evaluations-legacy.rest.ts:483
 type Response = unknown;
 ```
 
@@ -1084,23 +1068,19 @@ Run by the tasks process, before serve.
 
 ## Configuration
 
-| Kind   | Leaf                             | Environment variable                       | Declared at                               |
-| ------ | -------------------------------- | ------------------------------------------ | ----------------------------------------- |
-| secret | `openAi`                         | `OPENAI_API_KEY`                           | `src/app/evaluation.app.ts:454`           |
-| secret | `azureContentSafety`             | `AZURE_CONTENT_SAFETY_KEY`                 | `src/app/evaluation.app.ts:455`           |
-| config | `langevalsEndpoint`              | `LANGEVALS_ENDPOINT`                       | `../contract/src/evaluation.config.ts:46` |
-| config | `stagingThresholdBytes`          | `LANGEVALS_STAGING_THRESHOLD_BYTES`        | `../contract/src/evaluation.config.ts:47` |
-| config | `stagingTtlSeconds`              | `LANGEVALS_STAGING_TTL_SECONDS`            | `../contract/src/evaluation.config.ts:48` |
-| config | `evaluationMaxPayloadBytes`      | `EVAL_MAX_PAYLOAD_BYTES`                   | `../contract/src/evaluation.config.ts:49` |
-| config | `topicClusteringMaxPayloadBytes` | `TOPIC_CLUSTERING_MAX_PAYLOAD_BYTES`       | `../contract/src/evaluation.config.ts:50` |
-| config | `inputsInlineMaxBytes`           | `LANGWATCH_EVAL_INPUTS_INLINE_MAX_BYTES`   | `../contract/src/evaluation.config.ts:54` |
-| config | `inputsHardCeilingBytes`         | `LANGWATCH_EVAL_INPUTS_HARD_CEILING_BYTES` | `../contract/src/evaluation.config.ts:58` |
-| config | `azureContentSafetyEndpoint`     | `AZURE_CONTENT_SAFETY_ENDPOINT`            | `../contract/src/evaluation.config.ts:62` |
-| config | `enablePresidio`                 | `LANGWATCH_ENABLE_PRESIDIO`                | `../contract/src/evaluation.config.ts:63` |
-| config | `evaluatorRetryWindowMinutes`    | `LANGWATCH_EVALUATOR_RETRY_WINDOW_MINUTES` | `../contract/src/evaluation.config.ts:67` |
-| config | `foldCacheTtlSeconds`            | `LANGWATCH_FOLD_CACHE_TTL_SECONDS`         | `../contract/src/evaluation.config.ts:71` |
-| config | `blockLocalHttpCalls`            | `BLOCK_LOCAL_HTTP_CALLS`                   | `../contract/src/evaluation.config.ts:73` |
-| config | `allowedProxyHosts`              | `ALLOWED_PROXY_HOSTS`                      | `../contract/src/evaluation.config.ts:74` |
-| config | `isSaas`                         | `IS_SAAS`                                  | `../contract/src/evaluation.config.ts:76` |
+| Kind   | Leaf                          | Environment variable                       | Declared at                               |
+| ------ | ----------------------------- | ------------------------------------------ | ----------------------------------------- |
+| secret | `openAi`                      | `OPENAI_API_KEY`                           | `src/app/evaluation.app.ts:435`           |
+| secret | `azureContentSafety`          | `AZURE_CONTENT_SAFETY_KEY`                 | `src/app/evaluation.app.ts:436`           |
+| config | `langevalsEndpoint`           | `LANGEVALS_ENDPOINT`                       | `../contract/src/evaluation.config.ts:38` |
+| config | `inputsInlineMaxBytes`        | `LANGWATCH_EVAL_INPUTS_INLINE_MAX_BYTES`   | `../contract/src/evaluation.config.ts:39` |
+| config | `inputsHardCeilingBytes`      | `LANGWATCH_EVAL_INPUTS_HARD_CEILING_BYTES` | `../contract/src/evaluation.config.ts:43` |
+| config | `azureContentSafetyEndpoint`  | `AZURE_CONTENT_SAFETY_ENDPOINT`            | `../contract/src/evaluation.config.ts:47` |
+| config | `enablePresidio`              | `LANGWATCH_ENABLE_PRESIDIO`                | `../contract/src/evaluation.config.ts:48` |
+| config | `evaluatorRetryWindowMinutes` | `LANGWATCH_EVALUATOR_RETRY_WINDOW_MINUTES` | `../contract/src/evaluation.config.ts:52` |
+| config | `foldCacheTtlSeconds`         | `LANGWATCH_FOLD_CACHE_TTL_SECONDS`         | `../contract/src/evaluation.config.ts:56` |
+| config | `blockLocalHttpCalls`         | `BLOCK_LOCAL_HTTP_CALLS`                   | `../contract/src/evaluation.config.ts:58` |
+| config | `allowedProxyHosts`           | `ALLOWED_PROXY_HOSTS`                      | `../contract/src/evaluation.config.ts:59` |
+| config | `isSaas`                      | `IS_SAAS`                                  | `../contract/src/evaluation.config.ts:61` |
 
 <!-- readme:generated:end -->

@@ -205,10 +205,8 @@ hit. "Fix in" names who closes it.
     it sees classic graphs, not dashboard widgets. Fix in: **Langy**.
 14. **T1: Langy has no Topic Clustering tool** (missing Langy tool). Setup is
     Settings → Topic Clustering, models under Settings → Model Providers →
-    Default Models; a run starts only through the tRPC `topics.triggerTopicClustering`
-    (`modules/topic/process/src/transport/topic.trpc.ts:58-60`), and no public
-    route reads a run, so the facts see model defaults only. Fix in: **Langy**
-    (a tool), and the topic API (a REST trigger and status).
+    Default Models; topics come from a topic clustering online
+    evaluation, so the facts see model defaults only. Fix in: **Langy** (a tool).
 15. **C1: a coding-agent cost question may reach `langwatch whoami`**, which
     only reads the device-login file (`sdks/typescript/src/cli/commands/whoami.ts:84-91`)
     and in Langy's sandbox says "Not logged in. Run `langwatch login --device`";

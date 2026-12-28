@@ -317,12 +317,11 @@ organisation still has somebody standing, so its schedules run, as in decision 3
   slot and shows in no history. After a lift, work catches up only as it would after an outage: a
   pull reads on from its cursor, a batch evaluation judges at most 7 windows, the rest start afresh.
   An organisation the registry never reconciled is found by its next daily walk, as any new one is.
-- **An unreadable standing never runs the work.** Topic clustering, pulls and the GitHub sweep are
-  retried by the outbox, 3 attempts in all; a pull and a clustering run then record a failed run,
-  so the slot is free, and the sweep waits for its next wake. A batch evaluation is retried by its command
+- **An unreadable standing never runs the work.** Pulls and the GitHub sweep are
+  retried by the outbox, 3 attempts in all; a pull then records a failed run, so the slot is free, and the sweep waits for its next wake. A batch evaluation is retried by its command
   queue. A micro-batch keeps its queue, and spend spike rules and the registry pass over that
   organisation, each until the next tick.
-- **Asked by:** topic clustering, ingestion pulls, batch and micro-batch online evaluations, spend
+- **Asked by:** ingestion pulls, batch and micro-batch online evaluations, spend
   spike rules, the agent registry's traffic pass and daily walk, the GitHub branch sweep.
 - **Already stopped:** Lens insights (their own run gate), weekly digests (retired people are
   skipped), trigger reports, graph alerts and settlements (step 7; they stay off after a lift).

@@ -1,7 +1,6 @@
 import { createLogger } from "@langwatch/observability";
 
 import {
-  type LangevalsCallKind,
   type LangevalsChannel,
   type LangevalsPost,
   type LangevalsPostConfig,
@@ -22,16 +21,6 @@ function safeUrlHost(url: string): string {
   }
 }
 
-function maxBytesForKind(kind: LangevalsCallKind, config: LangevalsPostConfig): number {
-  switch (kind) {
-    case "evaluation":
-      return config.evaluationMaxPayloadBytes;
-    case "topic_clustering_batch":
-    case "topic_clustering_incremental":
-      return config.topicClusteringMaxPayloadBytes;
-  }
-}
-
 /** A port of main's `stagedLangevalsFetch` (`server/langevals/stagedFetch.ts`). */
 export class HttpLangevalsChannel implements LangevalsChannel {
   static create(input: { config: LangevalsPostConfig }): HttpLangevalsChannel {
@@ -44,7 +33,7 @@ export class HttpLangevalsChannel implements LangevalsChannel {
     const { url, body, projectId, kind, staging, headers = {}, signal, onSend } = input;
     const serialized = Buffer.from(JSON.stringify(body), "utf-8");
     const bytes = serialized.byteLength;
-    const limit = maxBytesForKind(kind, this.config);
+    const limit = this.config.evaluationMaxPayloadBytes;
     const threshold = this.config.stagingThresholdBytes;
 
     if (bytes > limit) {

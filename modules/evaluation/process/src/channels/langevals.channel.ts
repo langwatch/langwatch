@@ -10,11 +10,8 @@
  */
 export const STAGED_PAYLOAD_HEADER = "X-Payload-S3-URL";
 
-/** Which call this is: picks the hard cap and attributes the log line. */
-export type LangevalsCallKind =
-  | "evaluation"
-  | "topic_clustering_batch"
-  | "topic_clustering_incremental";
+/** Which call this is: names the staged object and attributes the log line. */
+export type LangevalsCallKind = "evaluation";
 
 export class PayloadTooLargeError extends Error {
   readonly bytes: number;
@@ -32,13 +29,12 @@ export class PayloadTooLargeError extends Error {
   }
 }
 
-/** The staging policy and hard caps, from this module's config. */
+/** The staging policy and hard cap, from this module's config. */
 export type LangevalsPostConfig = Readonly<{
   /** Unset disables staging entirely: every payload goes inline. */
   stagingThresholdBytes: number | undefined;
   stagingTtlSeconds: number;
   evaluationMaxPayloadBytes: number;
-  topicClusteringMaxPayloadBytes: number;
 }>;
 
 /** One parked payload, as the caller needs it back to reference and to discard. */

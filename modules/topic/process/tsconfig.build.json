@@ -36,9 +36,6 @@
       "path": "../../../packages/time/tsconfig.build.json"
     },
     {
-      "path": "../../../packages/task/tsconfig.build.json"
-    },
-    {
       "path": "../../../packages/system-migrations/tsconfig.build.json"
     },
     {

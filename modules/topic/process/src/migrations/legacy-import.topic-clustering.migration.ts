@@ -4,10 +4,8 @@ import { nowInstant } from "@langwatch/time";
 import type { TopicClusteringClaimRepository } from "../repositories/topic-clustering-claim.repository.ts";
 import type { TopicClusteringRepository } from "../repositories/topic-clustering.repository.ts";
 import type { EventingTopicClusteringCommandsService } from "../services/topic-clustering-commands.service.ts";
-import type { EventingTopicClusteringScheduleService } from "../services/topic-clustering-schedule.service.ts";
 
 const logger = createLogger("langwatch:topic-clustering:seed");
-const scheduleLogger = createLogger("langwatch:topic-clustering:schedule-seed");
 
 /** One claim per window across replicas; the seed is idempotent regardless. */
 const TOPICS_SEED_CLAIM_KEY = "topic-clustering:topics-seed:v1";
@@ -16,14 +14,6 @@ const SEED_CLAIM_TTL_SECONDS = 24 * 60 * 60;
 const TOPICS_SEED_DONE_KEY = "topic-clustering:topics-seed:v1:done";
 
 const TOPICS_SEED_PAGE_SIZE = 200;
-
-/** One claim per window across replicas; the walk is idempotent regardless. */
-const SCHEDULE_SEED_CLAIM_KEY = "topic-clustering:schedule-seed:v1";
-/** Permanent once a pass finds nothing left to seed: later wakes exit on one read. */
-const SCHEDULE_SEED_DONE_KEY = "topic-clustering:schedule-seed:v1:done";
-
-/** Projects fetched (and bootstrapped) per round-trip. */
-const SCHEDULE_SEED_PAGE_SIZE = 500;
 
 /** What a ledger seed step reads from its checkpoint and saves after each committed page. */
 export type TopicSeedStepInput = {
@@ -41,62 +31,35 @@ export type TopicSeedStepReport = {
   dryRun: boolean;
 };
 
-interface TopicClusteringBackfillSummary {
-  /** Bootstrap request accepted for a project that had no scheduled wake. */
-  succeeded: number;
-  /** Bootstrap request threw; the project was logged and left behind. */
-  failed: number;
-  /** Already had a `nextWakeAt`, so no request was issued at all. */
-  skipped: number;
-  /** succeeded + failed + skipped — every project the paging walk visited. */
-  scanned: number;
-}
-
 /**
- * The one-time legacy import for topic clustering (ADR-051): puts
- * pre-cutover state onto the event stream. Topic MODEL and clustering
- * SCHEDULE seeds run on the pipeline's scheduled wake, safe to re-run on their own idempotency.
+ * The one-time legacy import for topics (ADR-051): puts the topic model of before the event
+ * stream onto it. It runs on the pipeline's scheduled wake, safe to re-run on its own idempotency.
  */
 export class LegacyImportTopicClusteringMigration {
   private readonly repository: TopicClusteringRepository;
   private readonly claims: TopicClusteringClaimRepository;
-  private readonly commands: Pick<
-    EventingTopicClusteringCommandsService,
-    "recordTopics" | "requestClustering"
-  >;
-  private readonly schedule: Pick<EventingTopicClusteringScheduleService, "findNextWakeAt">;
-  private readonly schedulePageSize?: number;
+  private readonly commands: Pick<EventingTopicClusteringCommandsService, "recordTopics">;
 
   private constructor(deps: {
     repository: TopicClusteringRepository;
     claims: TopicClusteringClaimRepository;
-    commands: Pick<EventingTopicClusteringCommandsService, "recordTopics" | "requestClustering">;
-    schedule: Pick<EventingTopicClusteringScheduleService, "findNextWakeAt">;
-    schedulePageSize?: number;
+    commands: Pick<EventingTopicClusteringCommandsService, "recordTopics">;
   }) {
     this.repository = deps.repository;
     this.claims = deps.claims;
     this.commands = deps.commands;
-    this.schedule = deps.schedule;
-    this.schedulePageSize = deps.schedulePageSize;
   }
 
   static create(options: {
     repository: TopicClusteringRepository;
-    /** Coordination only — when it cannot answer, both seeds still run safely. */
+    /** Coordination only — when it cannot answer, the seed still runs safely. */
     claims: TopicClusteringClaimRepository;
-    commands: Pick<EventingTopicClusteringCommandsService, "recordTopics" | "requestClustering">;
-    /** Eventing's durable wake: a project with one is already scheduled and skipped. */
-    schedule: Pick<EventingTopicClusteringScheduleService, "findNextWakeAt">;
-    /** Test override for the schedule walk's page size. */
-    schedulePageSize?: number;
+    commands: Pick<EventingTopicClusteringCommandsService, "recordTopics">;
   }): LegacyImportTopicClusteringMigration {
     return new LegacyImportTopicClusteringMigration({
       repository: options.repository,
       claims: options.claims,
       commands: options.commands,
-      schedule: options.schedule,
-      schedulePageSize: options.schedulePageSize,
     });
   }
 
@@ -178,51 +141,6 @@ export class LegacyImportTopicClusteringMigration {
         return { seeded, skipped: page.length - seeded, failed: 0 };
       },
     });
-  }
-
-  /** The ledger step's schedule pass: bootstraps each eligible project with no scheduled wake. */
-  async seedClusteringSchedulesStep(input: TopicSeedStepInput): Promise<TopicSeedStepReport> {
-    return this.walkSeedStep({
-      input,
-      findPage: (afterId) =>
-        this.repository.findEligibleProjectsPage({
-          afterId,
-          take: this.schedulePageSize ?? SCHEDULE_SEED_PAGE_SIZE,
-        }),
-      seedPage: async (page) => {
-        const tally = { seeded: 0, skipped: 0, failed: 0 };
-        for (const project of page) {
-          const outcome = await this.seedProjectScheduleIsolated({
-            projectId: project.id,
-            dryRun: input.dryRun,
-          });
-          tally[outcome]++;
-        }
-        return tally;
-      },
-    });
-  }
-
-  private async seedProjectScheduleIsolated({
-    projectId,
-    dryRun,
-  }: {
-    projectId: string;
-    dryRun: boolean;
-  }): Promise<"seeded" | "skipped" | "failed"> {
-    if ((await this.schedule.findNextWakeAt({ projectId })) !== null) return "skipped";
-    if (dryRun) return "seeded";
-    try {
-      await this.commands.requestClustering({
-        tenantId: projectId,
-        occurredAt: nowInstant().epochMilliseconds,
-        trigger: "bootstrap",
-      });
-      return "seeded";
-    } catch (error) {
-      scheduleLogger.error({ error, projectId }, "Topic clustering bootstrap failed for project");
-      return "failed";
-    }
   }
 
   private async walkSeedStep({
@@ -338,91 +256,6 @@ export class LegacyImportTopicClusteringMigration {
       );
       return "failed";
     }
-  }
-
-  /**
-   * The schedule seed: every eligible pre-cutover project gets a clustering
-   * process row and a scheduled daily wake. Projects with a `nextWakeAt` are
-   * skipped — that check, not the event log, is what keeps re-runs idempotent.
-   */
-  async seedClusteringSchedules(): Promise<TopicClusteringBackfillSummary> {
-    if (await this.isSeedDone(SCHEDULE_SEED_DONE_KEY)) {
-      return { succeeded: 0, failed: 0, skipped: 0, scanned: 0 };
-    }
-    if (!(await this.claimSeed(SCHEDULE_SEED_CLAIM_KEY, scheduleLogger))) {
-      return { succeeded: 0, failed: 0, skipped: 0, scanned: 0 };
-    }
-
-    try {
-      const summary = await this.backfillTopicClusteringSchedules();
-      scheduleLogger.info(
-        summary,
-        `Topic clustering schedule seed: ${summary.succeeded} scheduled, ${summary.skipped} already scheduled, ${summary.failed} failed (of ${summary.scanned} projects)`,
-      );
-      // Nothing left to seed and nothing failed: every legacy project is
-      // scheduled (or there never were any). Mark the pass finished so
-      // signups after the cutover never pay for a scan again.
-      if (summary.succeeded === 0 && summary.failed === 0) {
-        await this.markSeedDone(SCHEDULE_SEED_DONE_KEY);
-      }
-      return summary;
-    } finally {
-      // Release the claim once the pass is over (finished or crashed): it
-      // only elects one replica per concurrent window, and must not
-      // hold a failed pass hostage until the TTL — "the next wake retries".
-      await this.releaseSeedClaim(SCHEDULE_SEED_CLAIM_KEY);
-    }
-  }
-
-  private async backfillTopicClusteringSchedules(): Promise<TopicClusteringBackfillSummary> {
-    const take = this.schedulePageSize ?? SCHEDULE_SEED_PAGE_SIZE;
-    const summary: TopicClusteringBackfillSummary = {
-      succeeded: 0,
-      failed: 0,
-      skipped: 0,
-      scanned: 0,
-    };
-
-    let afterId: string | null = null;
-    let hasMorePages = true;
-
-    while (hasMorePages) {
-      const page = await this.repository.findEligibleProjectsPage({ afterId, take });
-      if (page.length === 0) {
-        hasMorePages = false;
-        continue;
-      }
-
-      for (const project of page) {
-        summary.scanned++;
-
-        const wake = await this.schedule.findNextWakeAt({ projectId: project.id });
-        if (wake !== null) {
-          summary.skipped++;
-          continue;
-        }
-
-        try {
-          await this.commands.requestClustering({
-            tenantId: project.id,
-            occurredAt: nowInstant().epochMilliseconds,
-            trigger: "bootstrap",
-          });
-          summary.succeeded++;
-        } catch (error) {
-          summary.failed++;
-          scheduleLogger.error(
-            { error, projectId: project.id },
-            "failed to request topic clustering bootstrap for project; continuing with the rest",
-          );
-        }
-      }
-
-      afterId = page[page.length - 1]!.id;
-      if (page.length < take) break;
-    }
-
-    return summary;
   }
 
   private async claimSeed(claimKey: string, log: typeof logger): Promise<boolean> {

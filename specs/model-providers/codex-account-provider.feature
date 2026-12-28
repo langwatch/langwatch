@@ -356,18 +356,10 @@ Feature: Codex, the sign-in-with-OpenAI model provider
     And with nothing else set, it fails as "this model can't be used here", not as an unknown error
 
   @unit
-  Scenario: A refused Codex clustering model logs as a customer setup issue
-    Given topic clustering is refused because its model is a codex model
-    When the clustering run handles the refusal
-    Then it is classified as the customer's to fix
-    And it logs at warning level, not as an error that pages anyone
-
-  @unit
   Scenario: A clustering run refused for its Codex model is recorded as failed
-    Given topic clustering is refused because its model is a codex model
-    When the clustering run handles the refusal
-    Then the run is recorded as failed on its first attempt, without retries
-    And the run status carries a code the topic clustering settings page explains
+    Given a daily clustering run an earlier release refused because its model is a codex model
+    When a member reads the run history on the topic clustering settings page
+    Then the run reads as failed, with a code the page explains
 
   @unit
   Scenario: Saving model defaults still works over a stored Codex clustering model

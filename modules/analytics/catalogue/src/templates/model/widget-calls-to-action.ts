@@ -18,7 +18,8 @@ export type WidgetSource =
   | "evaluations"
   | "feedback"
   | "gateway"
-  | "codingAgents";
+  | "codingAgents"
+  | "topics";
 
 export interface CallToAction {
   readonly title: string;
@@ -130,5 +131,13 @@ export const CALLS_TO_ACTION: Readonly<Record<WidgetSource, CallToAction>> = {
     button: "Connect a coding agent",
     quiet: "No coding agent sessions in this period.",
     target: "codingSessions",
+  },
+  topics: {
+    title: "Group conversations into topics to see this",
+    line: "Add the topic clustering evaluation, which groups what your users ask about, and this card fills in.",
+    icon: CHAT_ICON,
+    button: "Add topic clustering",
+    quiet: "No topics in this period.",
+    target: "topicClusteringTemplate",
   },
 };

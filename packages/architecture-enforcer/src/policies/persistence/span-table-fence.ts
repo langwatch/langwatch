@@ -82,7 +82,7 @@ export const FENCE_BYPASSES: readonly FenceBypass[] = [
     table: "trace_summaries",
     file: `${TRACE_REPOSITORIES}/clickhouse.trace-clustering-sample.repository.ts`,
     reason:
-      "topic clustering's background sample of one project's own traces; a system read no route proof covers",
+      "topic assignments and label counts of one project's own traces, for the topic move and health; a system read no route proof covers",
   },
   {
     module: "trace",

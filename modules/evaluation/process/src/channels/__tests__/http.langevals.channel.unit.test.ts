@@ -53,7 +53,6 @@ const CONFIG: LangevalsPostConfig = {
   stagingThresholdBytes: 1_000,
   stagingTtlSeconds: 600,
   evaluationMaxPayloadBytes: 5_000,
-  topicClusteringMaxPayloadBytes: 50_000,
 };
 
 const fetchCalls: { url: string; init: RequestInit | undefined }[] = [];
@@ -101,21 +100,19 @@ describe("given a deployment that parks payloads over a threshold", () => {
   });
 
   describe("when the body is over the threshold but under the cap", () => {
-    /** @scenario "Large topic clustering payload stages via presigned URL" */
+    /** @scenario "Large evaluation payload stages via presigned URL" */
     it("parks the body and sends only the presigned URL", async () => {
       const staging = new RecordingStaging();
 
       await adapterWith(staging).post({
-        url: "https://langevals.test/topics/batch_clustering",
-        body: { traces: "x".repeat(2_000) },
+        url: "https://langevals.test/openai/factuality/evaluate",
+        body: { data: "x".repeat(2_000) },
         projectId: "project_unit_b",
-        kind: "topic_clustering_batch",
+        kind: "evaluation",
       });
 
       expect(staging.staged).toHaveLength(1);
-      expect(staging.staged[0]!.keyPrefix).toBe(
-        "langevals-staging/project_unit_b/topic_clustering_batch",
-      );
+      expect(staging.staged[0]!.keyPrefix).toBe("langevals-staging/project_unit_b/evaluation");
       expect(staging.staged[0]!.ttlSeconds).toBe(600);
 
       expect(fetchCalls).toHaveLength(1);
@@ -146,19 +143,19 @@ describe("given a deployment that parks payloads over a threshold", () => {
       const staging = new RecordingStaging();
 
       await adapterWith(staging).post({
-        url: "https://langevals.test/topics/batch_clustering",
-        body: { traces: "x".repeat(2_000) },
+        url: "https://langevals.test/openai/factuality/evaluate",
+        body: { data: "x".repeat(2_000) },
         projectId: "project_unit_cleanup",
-        kind: "topic_clustering_batch",
+        kind: "evaluation",
       });
 
       expect(staging.discarded).toEqual([
-        "langevals-staging/project_unit_cleanup/topic_clustering_batch/0.json",
+        "langevals-staging/project_unit_cleanup/evaluation/0.json",
       ]);
     });
   });
 
-  describe("when the body is over the kind's hard cap", () => {
+  describe("when the body is over the hard cap", () => {
     /** @scenario "Eval payload above the eval hard cap is rejected before any network call" */
     it("refuses before anything is parked or sent", async () => {
       const staging = new RecordingStaging();
@@ -175,22 +172,6 @@ describe("given a deployment that parks payloads over a threshold", () => {
       expect(staging.staged).toHaveLength(0);
       expect(fetchCalls).toHaveLength(0);
     });
-
-    /** @scenario "Topic clustering payload above the eval cap but below the clustering cap stages successfully" */
-    it("measures topic clustering against its own, higher cap", async () => {
-      const staging = new RecordingStaging();
-
-      await expect(
-        adapterWith(staging).post({
-          url: "https://langevals.test/topics/batch_clustering",
-          body: { traces: "x".repeat(6_000) },
-          projectId: "project_unit_d",
-          kind: "topic_clustering_batch",
-        }),
-      ).resolves.toBeInstanceOf(Response);
-
-      expect(staging.staged).toHaveLength(1);
-    });
   });
 });
 
@@ -204,16 +185,15 @@ describe("given a deployment that configured no staging threshold", () => {
           stagingThresholdBytes: undefined,
           stagingTtlSeconds: 600,
           evaluationMaxPayloadBytes: 50_000,
-          topicClusteringMaxPayloadBytes: 500_000,
         },
       });
 
       await adapter.post({
         staging,
-        url: "https://langevals.test/topics/batch_clustering",
-        body: { traces: "x".repeat(20_000) },
+        url: "https://langevals.test/openai/factuality/evaluate",
+        body: { data: "x".repeat(20_000) },
         projectId: "project_unit_e",
-        kind: "topic_clustering_batch",
+        kind: "evaluation",
       });
 
       expect(staging.staged).toHaveLength(0);

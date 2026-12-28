@@ -154,7 +154,7 @@ describe("a query under the same permission on an aggregate", () => {
 
 describe("a mutation under an exempt permission that declared refusedOnAggregate", () => {
   describe("when the project is an aggregate", () => {
-    /** @scenario "Pinning a trace or starting topic clustering is refused on the aggregate" */
+    /** @scenario "Pinning a trace is refused on the aggregate" */
     it("refuses FORBIDDEN aggregate_project_is_read_only before the handler runs", async () => {
       const ran: string[] = [];
 

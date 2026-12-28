@@ -62,7 +62,8 @@ export class PrismaTopicDefaultEvaluationRepository implements TopicDefaultEvalu
     // Postgres re-checks this WHERE on the locked row, so of two writes on one version one lands.
     const updated = await this.prisma.$executeRaw`
       UPDATE "TopicDefaultEvaluation"
-      SET "monitorId" = ${row.monitorId}, "monitorCreated" = ${row.monitorCreated},
+      SET "evaluatorId" = ${row.evaluatorId}, "monitorId" = ${row.monitorId},
+        "monitorCreated" = ${row.monitorCreated},
         "backfillAfter" = ${row.backfillAfter},
         "movedAt" = ${movedAt}, "version" = "version" + 1, "updatedAt" = NOW()
       WHERE "projectId" = ${row.projectId}

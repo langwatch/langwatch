@@ -1,6 +1,6 @@
 /**
- * Classifies clustering failures: user-actionable (ADR-051) vs internal faults.
- * Explicit codes at throw site, never string matching.
+ * Why a run of the retired daily clustering failed, as its history still says (ADR-051), and what
+ * the window clustering refuses.
  */
 
 export const CLUSTERING_ERROR_CODES = {
@@ -39,44 +39,6 @@ export const CLUSTERING_ERROR_CODES = {
 } as const;
 export type ClusteringErrorCode =
   (typeof CLUSTERING_ERROR_CODES)[keyof typeof CLUSTERING_ERROR_CODES];
-
-export interface ClassifiedClusteringError {
-  code: ClusteringErrorCode;
-  isUserActionable: boolean;
-}
-
-/**
- * The codes a customer can actually do something about. Kept as one list so
- * "is this the customer's to fix?" has a single answer rather than a boolean
- * repeated at every throw site, where it would eventually disagree with itself.
- */
-const USER_ACTIONABLE_CODES = new Set<ClusteringErrorCode>([
-  CLUSTERING_ERROR_CODES.MODEL_NOT_CONFIGURED,
-  CLUSTERING_ERROR_CODES.MODEL_PROVIDER_AUTH,
-  CLUSTERING_ERROR_CODES.MODEL_PROVIDER_KEY_MISSING,
-  CLUSTERING_ERROR_CODES.MODEL_PROVIDER_ENDPOINT_REFUSED,
-  CLUSTERING_ERROR_CODES.MODEL_PROVIDER_QUOTA,
-  CLUSTERING_ERROR_CODES.MODEL_RESTRICTED,
-]);
-
-/**
- * A clustering failure that knows what it is; throw wherever the cause is
- * established. `message` is for operators only (logs, projection) — the
- * client gets the code, never the message, and picks fixed copy from it.
- */
-export class ClusteringError extends Error {
-  readonly code: ClusteringErrorCode;
-
-  constructor(code: ClusteringErrorCode, message: string, options?: { cause?: unknown }) {
-    super(message, options);
-    this.name = "ClusteringError";
-    this.code = code;
-  }
-
-  get isUserActionable(): boolean {
-    return USER_ACTIONABLE_CODES.has(this.code);
-  }
-}
 
 /** Ward linkage needs two items at least, as scipy's linkage refuses fewer. */
 export class TooFewItemsToLinkError extends Error {

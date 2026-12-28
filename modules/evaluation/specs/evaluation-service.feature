@@ -562,38 +562,6 @@ Feature: Evaluation service boundary
     Then the filter does not match
 
   @unit
-  Scenario: Topic clustering sends nothing when the deployment names no langevals endpoint
-    Given a deployment with no langevals endpoint configured
-    When topic clustering asks evaluation for a batch clustering
-    Then the answer is not configured
-    And nothing is posted to langevals
-
-  @unit
-  Scenario: Topic clustering posts a batch to langevals and returns its checked answer
-    Given a deployment with a langevals endpoint
-    When topic clustering asks evaluation for a batch clustering
-    Then the params are posted to the batch clustering route as a topic clustering batch call
-    And the answer carries the topics langevals returned
-
-  @unit
-  Scenario: A langevals clustering failure is refused with its status and body
-    Given langevals answers a clustering call with a server error
-    When topic clustering asks evaluation for an incremental clustering
-    Then it is refused naming the incremental clustering, the status text and the body
-
-  @unit
-  Scenario: A langevals clustering refusal keeps its status and failure code
-    Given langevals refuses a clustering call with a failure code in its error detail
-    When topic clustering asks evaluation for a batch clustering
-    Then the refusal carries the HTTP status and that failure code
-
-  @unit
-  Scenario: A clustering call aborted by its caller does not reach langevals
-    Given topic clustering's deadline has already fired
-    When it asks evaluation for a batch clustering
-    Then the call rejects with the abort and nothing is posted
-
-  @unit
   Scenario: An evaluator result whose unset fields langevals sends as null is accepted as sent
     Given langevals answers an evaluation with a processed result whose label and cost are null
     When an evaluator is run over the data

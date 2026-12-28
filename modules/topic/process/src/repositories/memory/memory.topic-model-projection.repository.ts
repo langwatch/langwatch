@@ -39,20 +39,16 @@ export class MemoryTopicModelProjectionRepository implements StateProjectionStor
     this.#rows.set(projectId, projection);
     const rows = this.memory.clusteringProject(projectId);
     const topics = projection.state.Topics;
-    rows.topicIndex = topics.map((topic) => ({
-      id: topic.id,
-      parentId: topic.parentId,
-      createdAt: Temporal.Instant.fromEpochMilliseconds(topic.firstRecordedAt),
-    }));
-    const modelRows = topics.map((topic) => ({
+    rows.seedTopics = topics.map((topic) => ({
       id: topic.id,
       name: topic.name,
+      parentId: topic.parentId,
+      embeddingsModel: topic.embeddingsModel,
       centroid: topic.centroid,
       p95Distance: topic.p95Distance,
-      parentId: topic.parentId,
+      automaticallyGenerated: topic.automaticallyGenerated,
+      createdAt: Temporal.Instant.fromEpochMilliseconds(topic.firstRecordedAt),
     }));
-    rows.modelTopics = modelRows.filter((topic) => topic.parentId === null);
-    rows.modelSubtopics = modelRows.filter((topic) => topic.parentId !== null);
     rows.topicModelCursorId ??= generate("topicmodel").toString();
     rows.topicModelCursorOccurredAtMs = projection.occurredAt;
   }

@@ -1,4 +1,3 @@
-import { Temporal, type Instant } from "@langwatch/time";
 import type {
   TopicClusteringRunHistoryEntry,
   TopicClusteringStatus,
@@ -6,7 +5,6 @@ import type {
 import { TOPIC_CLUSTERING_STALE_RUN_MS } from "@langwatch/topic-contract";
 import { describe, expect, it } from "vitest";
 
-import type { TopicClusteringScheduleReader } from "../../app/topic.app.ts";
 import type {
   TopicClusteringStatusRecord,
   TopicRepository,
@@ -61,25 +59,15 @@ class FakeTopicRepository implements TopicRepository {
   }
 }
 
-class FakeSchedule implements TopicClusteringScheduleReader {
-  constructor(private readonly nextWakeAt: Instant | null = null) {}
-
-  findNextWakeAt() {
-    return Promise.resolve(this.nextWakeAt);
-  }
-}
-
 function service(
   options: {
     status?: TopicClusteringStatusRecord["projection"];
     history?: TopicClusteringRunHistoryEntry[];
-    nextWakeAt?: Instant | null;
     now?: number;
   } = {},
 ) {
   return TopicService.create({
     repository: new FakeTopicRepository(options.status, options.history),
-    schedule: new FakeSchedule(options.nextWakeAt),
     now: () => options.now ?? NOW,
   });
 }
@@ -104,10 +92,8 @@ function run(overrides: Partial<TopicClusteringRunHistoryEntry> = {}) {
 }
 
 describe("TopicService clustering status parity", () => {
-  it("returns the complete empty status and the next durable wake", async () => {
-    const status = await service({
-      nextWakeAt: Temporal.Instant.fromEpochMilliseconds(NOW + 60_000),
-    }).getClusteringStatus({ projectId: PROJECT_ID });
+  it("returns the complete empty status", async () => {
+    const status = await service().getClusteringStatus({ projectId: PROJECT_ID });
 
     expect(status).toEqual({
       lastRequestedAt: null,
@@ -122,8 +108,6 @@ describe("TopicService clustering status parity", () => {
       lastRunTopicsCount: 0,
       lastRunSubtopicsCount: 0,
       isInProgress: false,
-      isRunInFlight: false,
-      nextRunAt: NOW + 60_000,
       topicsEvaluationId: null,
     } satisfies TopicClusteringStatus);
   });
@@ -151,45 +135,6 @@ describe("TopicService clustering status parity", () => {
       lastRunTopicsCount: 8,
       lastRunSubtopicsCount: 30,
     });
-  });
-
-  it.each([
-    ["manual", true],
-    ["bootstrap", false],
-  ] as const)("only treats an unanswered %s request as in flight", async (trigger, expected) => {
-    const status = await service({
-      status: projection({
-        lastRequestedAt: NOW - 5_000,
-        lastRequestTrigger: trigger,
-      }),
-    }).getClusteringStatus({ projectId: PROJECT_ID });
-
-    expect(status.isRunInFlight).toBe(expected);
-    expect(status.isInProgress).toBe(false);
-  });
-
-  it("stops treating an unanswered request as in flight at the stale boundary", async () => {
-    const status = await service({
-      status: projection({
-        lastRequestedAt: NOW - TOPIC_CLUSTERING_STALE_RUN_MS,
-        lastRequestTrigger: "manual",
-      }),
-    }).getClusteringStatus({ projectId: PROJECT_ID });
-
-    expect(status.isRunInFlight).toBe(false);
-  });
-
-  it("treats an answered request as no longer in flight", async () => {
-    const status = await service({
-      status: projection({
-        lastRequestedAt: NOW - 5_000,
-        lastRequestTrigger: "manual",
-        lastRunAt: NOW - 1_000,
-        lastRunOutcome: "completed",
-      }),
-    }).getClusteringStatus({ projectId: PROJECT_ID });
-
-    expect(status.isRunInFlight).toBe(false);
   });
 
   it("bounds an in-progress run by its start, falling back to occurredAt", async () => {

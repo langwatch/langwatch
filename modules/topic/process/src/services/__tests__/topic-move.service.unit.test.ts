@@ -82,7 +82,7 @@ describe("TopicMoveService", () => {
       ]);
     });
 
-    /** @scenario "The daily clustering resumes when a member deletes or pauses the project's topic evaluation" */
+    /** @scenario "A deleted or paused topic evaluation leaves the project without new topics" */
     it("answers no active topic evaluation once a member deleted or disabled it", async () => {
       const deleted = harness();
       const paused = harness();

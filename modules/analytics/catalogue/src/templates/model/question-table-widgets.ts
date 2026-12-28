@@ -89,17 +89,10 @@ export const TOPICS_CODE = widgetCode({
   summary: "The ten topics with the most traces, their share, and the topic that grew most.",
   subtitle:
     "LangWatch groups similar requests into topics, so the top ones tell you what to improve next.",
+  source: "topics",
   parts: [NUMBERS, TABLE, HEADLINE, SHARE],
   queries: ["topics", "topicTraffic"],
-  body: `  if (topics.data.length === 0) {
-    return (
-      <Panel>
-        <Note>
-          No topics yet. LangWatch groups requests into topics once it has a few hundred of them.
-        </Note>
-      </Panel>
-    );
-  }
+  body: `  if (topics.data.length === 0) return <Panel><CallToAction /></Panel>;
   const total = num(topicTraffic.data[0]?.traces);
   const name = (row) => row.topic || "Unnamed topic";
   const grew = topics.data.reduce((top, row) => (num(row.growth) > num(top.growth) ? row : top));

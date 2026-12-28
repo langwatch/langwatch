@@ -213,26 +213,24 @@ describe("TraceApi operations the worker pipelines call", () => {
     });
   });
 
-  describe("readTopicClusteringCounts()", () => {
-    it("reads the counts from trace's own summaries", async () => {
+  describe("readTopicLabelCounts()", () => {
+    const asked = { projectId: "project-1", topicIds: [], subtopicIds: [] };
+
+    it("counts the labels of trace's own summaries", async () => {
       const app = createTraceApp({
         topicClustering: TraceTopicClusteringReadService.create({
           repository: MemoryTraceRepositories.create().clusteringSample,
         }),
       });
 
-      await expect(app.readTopicClusteringCounts({ projectId: "project-1" })).resolves.toEqual({
-        totalTracesCount: 0,
-        recentTracesCount: 0,
-        assignedTracesCount: 0,
-      });
+      const counts = await app.readTopicLabelCounts(asked);
+
+      expect(counts.weeks.every((week) => week.resolved + week.unlabelled === 0)).toBe(true);
     });
 
-    it("refuses where this process composed no clustering read", async () => {
+    it("refuses where this process composed no topic label read", async () => {
       await expect(
-        createTraceApp({ topicClustering: undefined }).readTopicClusteringCounts({
-          projectId: "project-1",
-        }),
+        createTraceApp({ topicClustering: undefined }).readTopicLabelCounts(asked),
       ).rejects.toBeInstanceOf(Error);
     });
   });

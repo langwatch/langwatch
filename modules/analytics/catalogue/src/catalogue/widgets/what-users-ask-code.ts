@@ -54,17 +54,10 @@ export const RISING_TOPICS_CODE = widgetCode({
   subtitle:
     "Topics that take a bigger share of requests than in the previous period. Check that your " +
     "agent can handle them.",
+  source: "topics",
   parts: [NUMBERS, TOPIC_NAME, SPARK],
   queries: ["shares", "daily"],
-  body: `  if (shares.data.length === 0) {
-    return (
-      <Panel>
-        <Note>
-          No topics yet. LangWatch groups requests into topics once it has a few hundred of them.
-        </Note>
-      </Panel>
-    );
-  }
+  body: `  if (shares.data.length === 0) return <Panel><CallToAction /></Panel>;
   const total = (key) => shares.data.reduce((sum, row) => sum + num(row[key]), 0);
   const now = total("in_period");
   const before = total("in_previous");
@@ -129,17 +122,10 @@ export const TOPIC_QUALITY_CODE = widgetCode({
   subtitle:
     "Went well counts resolved conversations (or checks passed, until outcomes are scored), and " +
     "red marks a topic clearly below your others. Click a topic to ask Langy about it.",
+  source: "topics",
   parts: [NUMBERS, TABLE, TOPIC_NAME],
   queries: ["topics"],
-  body: `  if (topics.data.length === 0) {
-    return (
-      <Panel>
-        <Note>
-          No topics yet. LangWatch groups requests into topics once it has a few hundred of them.
-        </Note>
-      </Panel>
-    );
-  }
+  body: `  if (topics.data.length === 0) return <Panel><CallToAction /></Panel>;
   // Judged outcomes read best; without an outcome judge, the checks' pass rate stands in.
   const byOutcome = topics.data.some((row) => num(row.closed) > 0);
   const went = (row) => {

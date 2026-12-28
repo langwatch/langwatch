@@ -166,11 +166,6 @@ function storeOf(setup: Setup): TopicMemoryStore {
     store.costs.push({
       projectId: setup.project ?? PROJECT,
       amount: cost.amount,
-      currency: "USD",
-      tracesCount: 1,
-      topicsCount: 1,
-      subtopicsCount: 0,
-      isIncremental: false,
       recordedAtMs: cost.atMs,
     });
   }
@@ -412,6 +407,8 @@ export function harness(setup: Setup = {}) {
     get liveMonitorIds(): string[] {
       return monitors.stored.filter((monitor) => !monitor.deleted).map((monitor) => monitor.id);
     },
+    /** The monitor module over them, as the move reads it. */
+    monitorsApi: monitors.api,
     addMonitor: monitors.add,
     deleteMonitor: monitors.remove,
     updateMonitor: monitors.update,

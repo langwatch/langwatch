@@ -13,14 +13,15 @@ Feature: Topic clustering owns the topic model
 
   @unit
   Scenario: A batch clustering run replaces the topic model through the stream
-    When a batch clustering run finishes with a new set of topics
-    Then the new model is recorded as an event on the project's stream
-    And the projected topics replace the previous ones
+    Given a batch clustering run an earlier release recorded with a new set of topics
+    When the stream is replayed
+    Then the projected topics replace the previous ones
     And the topic ids match the ids assigned to the project's traces
 
   @unit
   Scenario: An incremental clustering run extends the model
-    When an incremental clustering run finds new subtopics
+    Given an incremental clustering run an earlier release recorded with new subtopics
+    When the stream is replayed
     Then the recorded event merges them into the model
     And existing topics keep their ids and names
 
@@ -43,6 +44,18 @@ Feature: Topic clustering owns the topic model
     Then the project's existing topics are recorded as a seed event
     And their ids, names, and hierarchy are preserved exactly
     And re-running the seed changes nothing
+
+  @unit
+  Scenario: Existing topics are asked for once per scheduled wake
+    When the clustering pipeline's seed process wakes
+    Then the topic model seed is asked for once
+    And no clustering run is asked for
+
+  @unit
+  Scenario: The seed is recorded at the time of the project's newest topic
+    Given a project whose topics predate event-sourced ownership
+    When its topics are recorded as a seed event
+    Then the event carries the time of the newest of them
 
   @unit
   Scenario: Seeding reaches every project that predates ownership
@@ -92,13 +105,6 @@ Feature: Topic clustering owns the topic model
     When the step "topic:seed-topic-model-history" runs as a dry run
     Then it reports how many projects it would seed
     And it records no topics and saves no checkpoint
-
-  @unimplemented
-  Scenario: The clustering schedule seed runs as an upgrade ledger step
-    Given eligible projects that predate event-sourced scheduling and have no scheduled wake
-    When the worker runs the background step "topic:seed-clustering-schedules"
-    Then each of those projects is asked for a bootstrap clustering run
-    And projects that already have a scheduled wake are skipped
 
   @unit
   Scenario: A large topic model is stored without one long transaction
