@@ -44,7 +44,9 @@ After this upgrade, every project gets the online evaluations editor. Your saved
 
 #### If you run without the NLP service
 
-LLM judges need the NLP service. Without it, each one answers with an error that says so, and a guardrail that runs one blocks. Add `langwatch_nlp` before you upgrade if you use LLM judges.
+LLM judges need the NLP service. Without it, each one answers with an error that says so, and a guardrail that runs one blocks while the editor is on. With the editor off, that guardrail can answer `passed: true`. Add `langwatch_nlp` before you upgrade if you use LLM judges.
+
+A judge on a Codex model does not run, with or without the NLP service. Choose another model for it.
 
 Moving topics to an online evaluation needs the NLP service too. Without it, the daily topic clustering stays on LangEvals and keeps working.
 
@@ -431,10 +433,11 @@ Earlier versions counted a feedback event, such as a thumbs up, as a trace of it
 To correct them, rebuild the counts from the stored events. Stop new traces while you do it: a trace that arrives after the table is emptied and before the replay reaches it is counted twice.
 
 1. Stop sending traces to LangWatch, for example by blocking its trace endpoints at your proxy. Keep the app and the workers running.
-2. Wait until the queues in Ops are empty.
-3. Empty the ClickHouse table `trace_analytics_rollup`.
-4. Replay the projection `traceAnalyticsRollup` with **Rebuild from scratch**.
-5. When the replay has completed, let traces in again.
+2. Start no voice calls or scenario runs, and wait for the running ones to end. They can write traces without passing your proxy.
+3. Wait until the queues in Ops are empty.
+4. Empty the ClickHouse table `trace_analytics_rollup`.
+5. Replay the projection `traceAnalyticsRollup` with **Rebuild from scratch**.
+6. When the replay has completed, let traces in again.
 
 The replay brings back only the days that `event_log` still holds. If it stops in the middle of a batch, empty the table again and start over with **Rebuild from scratch**, because a replay that continues can count that batch twice.
 

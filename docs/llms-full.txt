@@ -24082,11 +24082,20 @@ The `{evaluator}` segment takes any of three things:
 
 The call answers within 30 seconds. An evaluator that skips, fails or runs out of time answers HTTP 200 with `passed: false` and a `code`, such as `evaluator_timeout`. This holds while the online evaluations editor is on, as it is by default.
 
-The editor is off on a server that sets `RELEASE_ONLINE_EVALUATIONS_EDITOR=0`, or for one project through a targeting rule. There, most evaluators that skip or fail answer `passed: true`. PII detection that failed and any evaluator that ran out of time still answer `passed: false`.
+The editor is off on a server that sets `RELEASE_ONLINE_EVALUATIONS_EDITOR=0`, or for one project through a targeting rule. A guardrail call also runs as if the editor were off when LangWatch cannot read the flag, or not within 2 seconds.
+
+With the editor off, most evaluators that skip or fail answer `passed: true`. These still answer `passed: false`:
+
+- PII detection that failed.
+- Any evaluator that ran out of time.
+- Code that got no free slot to run in (`evaluator_busy`).
+- A retired evaluator, also when it skips.
+
+With the editor off, a plain JSON request can also stay open longer than 30 seconds. After 95 seconds it answers HTTP 504 with `code: "evaluation_response_timeout"` and `passed: false`, and without a result `status`.
 
 PII detection that is not paid for or has no PII model on the server, or a guardrail that is switched off, answers `status: "skipped"` with `passed: true` and no `code`, and its text goes through unchecked.
 
-To tell an error from a verdict, read the result's `status`: an evaluator error can also answer HTTP 200 with `status: "error"`.
+To tell an error from a verdict, check the HTTP status first, then the result's `status`: an evaluator error can also answer HTTP 200 with `status: "error"`.
 
 ---
 
@@ -39181,7 +39190,9 @@ Create an evaluator from the **Replies in the right language** template. It is a
 - **When the model fails:** an error or a timeout returns a result with `status: "error"`, and is not billed. A gateway guardrail then follows its [failure mode](/ai-gateway/guardrails#failure-modes).
 - **Online evaluations without the plan or the license:** each trace is skipped with the reason, which does not count as an error and does not pause the evaluation.
 - **Without the model on a self-hosted server:** each check returns `status: "skipped"` with the reason, and is not an error. A guardrail lets the text through unchecked, also on fail closed, and its page says why.
-- **Guardrail calls to the evaluate API:** with `as_guardrail`, a PII check whose model failed returns `status: "error"` with `passed: false`. One without the paid plan, the license or the model returns `status: "skipped"` with `passed: true`, and its text goes through unchecked. Other evaluators that fail, time out or miss a variable also return `passed: false`, within 30 seconds, while the online evaluations editor is on, as it is by default. With `RELEASE_ONLINE_EVALUATIONS_EDITOR=0`, only those that time out do.
+- **Guardrail calls to the evaluate API:** with `as_guardrail`, a PII check whose model failed returns `status: "error"` with `passed: false`. One without the paid plan, the license or the model returns `status: "skipped"` with `passed: true`, and its text goes through unchecked.
+- **Guardrail calls to other evaluators:** those that fail, time out or miss a variable also return `passed: false`, within 30 seconds, while the online evaluations editor is on, as it is by default.
+- **Guardrail calls with the editor off:** with `RELEASE_ONLINE_EVALUATIONS_EDITOR=0`, or when the editor's flag cannot be read within 2 seconds, other evaluators return `passed: false` only when they time out, their code gets no free slot, or they are retired. See [Guardrails](/api-reference/evaluations/overview#guardrails).
 - **Guardrail requests that fail in an SDK:** the TypeScript SDK throws. The Python SDK returns `passed=False` on a timeout, also when its retry then fails with another error, and on any failure of `presidio/pii_detection`. On a network error or a server error of another slug, also a saved PII evaluator or monitor, it returns `passed=True`, so check `status` there.
 - **After an upgrade:** the upgrade that moves online evaluations to the new editor does not change whether your PII evaluations and guardrails are on or off.
 - **Switching PII detection on:** on LangWatch Cloud, the page shows the price first. Switching one on, or creating one that is on, needs the paid plan or the Enterprise license, and is refused with `pii_model_plan_required` without it. Until an organization admin has accepted the price, it is refused with `pii_checks_price_admin_only`, unless your organization has PII checks free. Once accepted, anyone who may edit evaluations can switch checks on, API keys included.
@@ -85119,7 +85130,9 @@ services:
   #   ...
 ```
 
-Remove `LANGWATCH_NLP_SERVICE` or `LANGEVALS_ENDPOINT` from the app and worker environments too. LLM judges need the NLP service: without it they answer with an error, and a guardrail that runs one blocks.
+Remove `LANGWATCH_NLP_SERVICE` or `LANGEVALS_ENDPOINT` from the app and worker environments too. LLM judges need the NLP service: without it they answer with an error. A guardrail that runs one then blocks while the online evaluations editor is on, as it is by default. With the editor off, it can answer `passed: true`.
+
+A judge on a Codex model does not run, with or without the NLP service. Choose another model for it.
 
 ### Connect to external databases
 
@@ -89540,7 +89553,7 @@ See [Kubernetes (Helm)](/self-hosting/deployment/kubernetes-helm#production-depl
 
 ### Can I run without LangEvals or NLP?
 
-Yes. These services are optional. If you don't need built-in evaluators or NLP features, you can leave them out. Comparison and LLM judge evaluators call their model through the NLP service, so keep `langwatch_nlp` on if you use them. `enabled: false` removes the Deployment, Service and PodDisruptionBudget:
+Yes. These services are optional. If you don't need built-in evaluators or NLP features, you can leave them out. Comparison and LLM judge evaluators call their model through the NLP service, so keep `langwatch_nlp` on if you use them. They do not run on Codex models, with or without it. `enabled: false` removes the Deployment, Service and PodDisruptionBudget:
 
 ```yaml
 langwatch_nlp:
@@ -90236,7 +90249,9 @@ After this upgrade, every project gets the online evaluations editor. Your saved
 
 #### If you run without the NLP service
 
-LLM judges need the NLP service. Without it, each one answers with an error that says so, and a guardrail that runs one blocks. Add `langwatch_nlp` before you upgrade if you use LLM judges.
+LLM judges need the NLP service. Without it, each one answers with an error that says so, and a guardrail that runs one blocks while the editor is on. With the editor off, that guardrail can answer `passed: true`. Add `langwatch_nlp` before you upgrade if you use LLM judges.
+
+A judge on a Codex model does not run, with or without the NLP service. Choose another model for it.
 
 Moving topics to an online evaluation needs the NLP service too. Without it, the daily topic clustering stays on LangEvals and keeps working.
 
@@ -90623,10 +90638,11 @@ Earlier versions counted a feedback event, such as a thumbs up, as a trace of it
 To correct them, rebuild the counts from the stored events. Stop new traces while you do it: a trace that arrives after the table is emptied and before the replay reaches it is counted twice.
 
 1. Stop sending traces to LangWatch, for example by blocking its trace endpoints at your proxy. Keep the app and the workers running.
-2. Wait until the queues in Ops are empty.
-3. Empty the ClickHouse table `trace_analytics_rollup`.
-4. Replay the projection `traceAnalyticsRollup` with **Rebuild from scratch**.
-5. When the replay has completed, let traces in again.
+2. Start no voice calls or scenario runs, and wait for the running ones to end. They can write traces without passing your proxy.
+3. Wait until the queues in Ops are empty.
+4. Empty the ClickHouse table `trace_analytics_rollup`.
+5. Replay the projection `traceAnalyticsRollup` with **Rebuild from scratch**.
+6. When the replay has completed, let traces in again.
 
 The replay brings back only the days that `event_log` still holds. If it stops in the middle of a batch, empty the table again and start over with **Rebuild from scratch**, because a replay that continues can count that batch twice.
 

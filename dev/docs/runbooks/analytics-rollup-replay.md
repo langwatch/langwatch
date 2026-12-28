@@ -43,12 +43,17 @@ back only once it has marked the trace.
 
 1. Stop new traces and evaluation results at the edge, for example by blocking the
    ingestion endpoints at the proxy. Keep the app and the workers running.
-2. Wait until the event-sourcing queue in Ops is empty.
-3. Empty both tables: `TRUNCATE TABLE trace_analytics_rollup` and
+2. Stop what writes from inside LangWatch, which the proxy does not see. Stop every
+   running backfill on its online evaluation's page and start no new one. Pause the
+   online evaluations that run on a schedule, such as Topics. Start no experiments,
+   scenario runs or voice calls, and wait for the running ones to end.
+3. Wait until the event-sourcing queue in Ops is empty.
+4. Empty both tables: `TRUNCATE TABLE trace_analytics_rollup` and
    `TRUNCATE TABLE evaluation_analytics_rollup`. The Replicated engine carries the
    truncate to every replica.
-4. Start the replay below, and wait until it has completed.
-5. Let traces and evaluation results in again.
+5. Start the replay below, and wait until it has completed.
+6. Let traces and evaluation results in again, switch the paused online evaluations
+   back on, and start the stopped backfills again.
 
 ## How to run
 
