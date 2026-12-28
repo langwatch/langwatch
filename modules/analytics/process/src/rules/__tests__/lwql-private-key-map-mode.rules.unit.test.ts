@@ -51,6 +51,16 @@ describe("parsePrivateKeyMapModes", () => {
     });
   });
 
+  /** @scenario "A placement of many organisations cannot have a pushed key map" */
+  it("refuses pushed for a placement, and takes postgres there", () => {
+    const variable = "LWQL_PRIVATE_KEY_MAP__free1__placement_free1";
+    const modeOf = (value: string) =>
+      keyMapModeOf({ organizationId: "placement_free1", parsed: parse({ [variable]: value }) });
+
+    expect(modeOf("pushed")).toEqual({ kind: "refused", variables: [variable] });
+    expect(modeOf("postgres")).toEqual({ kind: "mode", mode: "postgres" });
+  });
+
   /** @scenario "Two key map variables naming one organisation refuse it everywhere" */
   it("refuses two variables even when one reads postgres", () => {
     const parsed = parse({

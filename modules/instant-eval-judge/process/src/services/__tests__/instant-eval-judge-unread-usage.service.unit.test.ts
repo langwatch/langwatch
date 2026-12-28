@@ -9,6 +9,7 @@ import {
   type InstantEvalJudgement,
   type InstantEvalJudgeRoutePricing,
   InstantEvalJudgeStoppedError,
+  instantEvalSkipped,
 } from "@langwatch/instant-eval-judge-contract";
 import { describe, expect, it, vi } from "vitest";
 
@@ -22,6 +23,7 @@ import {
   ScriptedInstantEvalLlmJudgeChannel,
 } from "../../__tests__/support/instant-eval-judge-router.test-fakes.ts";
 import { MemoryInstantEvalRateLimiter } from "../../__tests__/support/instant-eval-rate-limiter.test-fakes.ts";
+import type { InstantEvalClassifierChannel } from "../../channels/instant-eval-classifier.channel.ts";
 import type { InstantEvalDecisionModelAnswer } from "../../channels/instant-eval-decision-model.channel.ts";
 import type { InstantEvalLlmJudgeAnswer } from "../../channels/instant-eval-llm-judge.channel.ts";
 import { InstantEvalJudgeRouterService } from "../instant-eval-judge-router.service.ts";
@@ -68,6 +70,29 @@ const decided = (probability: number): InstantEvalJudgement => ({
   inputTokens: 1_000,
   isTextTruncated: false,
 });
+
+/** A route answered by the hosted classifier, which reports how each send went. */
+function routedToClassifier(classify: InstantEvalClassifierChannel["classify"]) {
+  const ceiling = new OpenCeiling();
+  const router = InstantEvalJudgeRouterService.create({
+    table: syntheticRouteTable({ search: { instant: { primary: "decision-b" } } }),
+    pricing: PRICING,
+    classifier: { classify },
+    hostedDecisions: undefined,
+    llmJudge: ScriptedInstantEvalLlmJudgeChannel.create({ answer: () => hangUntilAborted() }),
+    limiter: MemoryInstantEvalRateLimiter.create(),
+    logger: { error: vi.fn(), warn: vi.fn() },
+  });
+  const judge = () =>
+    router.classify({
+      projectId: "project-1",
+      text: "user: late again",
+      questions: [Q],
+      route: { job: "search", mode: "instant", tokens: 500 },
+      costCeiling: ceiling,
+    });
+  return { judge, ceiling };
+}
 
 function routed({
   decide,
@@ -188,6 +213,38 @@ describe("given a Decisions send that runs out of its time", () => {
       logger.error.mock.calls.filter(([, message]) => message === NEVER_REPORTED),
     ).toHaveLength(times);
     expect(onLateSpend).not.toHaveBeenCalled();
+  });
+});
+
+describe("given a routed classifier send whose answer lost its usage", () => {
+  /** @scenario "A classifier answer whose usage was lost keeps its hold on the ceiling" */
+  it.each([
+    { name: "a later attempt answers", answer: decided(0.9) },
+    { name: "no attempt is readable", answer: instantEvalSkipped("classifier_failed") },
+    { name: "the channel throws", answer: undefined },
+  ])("keeps the whole hold when $name", async ({ answer }) => {
+    const { judge, ceiling } = routedToClassifier(async ({ onUsageUnread }) => {
+      onUsageUnread?.();
+      if (!answer) throw new Error("not the published shape");
+      return answer;
+    });
+
+    await judge().catch(() => undefined);
+
+    expect(ceiling.holds[0]).toBeGreaterThan(0);
+    expect(ceiling.settled).toEqual([
+      { heldNanoUsd: ceiling.holds[0], costNanoUsd: ceiling.holds[0] },
+    ]);
+  });
+
+  /** @scenario "A classifier answer whose usage was lost keeps its hold on the ceiling" */
+  it("settles at its cost when every answer was read", async () => {
+    const { judge, ceiling } = routedToClassifier(async () => decided(0.9));
+
+    await judge();
+
+    // 1,000 input tokens at decision-b's 0.05 per million.
+    expect(ceiling.settled[0]?.costNanoUsd).toBe(50_000);
   });
 });
 

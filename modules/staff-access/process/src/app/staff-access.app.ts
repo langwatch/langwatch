@@ -118,6 +118,7 @@ import {
 import { StaffAccessRequestService } from "../services/staff-access-request.service.ts";
 import { StaffAccessRequesterService } from "../services/staff-access-requester.service.ts";
 import { StaffAccessSessionService } from "../services/staff-access-session.service.ts";
+import { StaffAccessStoredErrorFunctionService } from "../services/staff-access-stored-error-function.service.ts";
 import { StaffAccessSuspendService } from "../services/staff-access-suspend.service.ts";
 import { StaffAccessTelemetryFunctionReadsService } from "../services/staff-access-telemetry-function-reads.service.ts";
 import { StaffAccessTopicFunctionReadsService } from "../services/staff-access-topic-function-reads.service.ts";
@@ -419,6 +420,11 @@ export class StaffAccessModule implements StaffAccessApiContract {
         privacy: StaffAccessPrivacyFunctionService.create({
           projects: dependencies.projects,
           dataPrivacy: dependencies.dataPrivacy,
+        }),
+        storedErrors: StaffAccessStoredErrorFunctionService.create({
+          evaluations: dependencies.evaluations,
+          experiments: dependencies.experiments,
+          scenarios: dependencies.scenarios,
         }),
       }),
       refusals,

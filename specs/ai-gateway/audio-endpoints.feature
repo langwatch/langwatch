@@ -171,6 +171,12 @@ Feature: Gateway audio endpoints, OpenAI-compatible TTS and STT for OpenAI and E
     And the span holds the input text and no audio bytes
 
   @unit
+  Scenario: Speech on an OpenAI credential goes to the address the credential names
+    Given an OpenAI credential with the address "https://eu.api.openai.com/v1"
+    When the client POSTs /v1/audio/speech
+    Then the speech request goes to that address with the credential's key
+
+  @unit
   Scenario: Speech events are relayed unchanged and the final event states the usage
     When the client sends stream_format "sse"
     Then stream_format reaches the provider with the rest of the body
