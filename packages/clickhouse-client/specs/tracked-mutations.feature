@@ -117,6 +117,12 @@ Feature: A long delete is sent once and waited for across retries
       When a delete is asked for while its organization's writes are held
       Then the call ends within 18 seconds
 
+    @unit
+    Scenario: Asking whether deletes are done has the same limit
+      Given an API process that asks whether the deletes of a request are done
+      When there is no time left to wait until another replica lists them
+      Then the call ends at once and says a delete may still run
+
   Rule: A request that stores rows again deletes the old ones once
 
     @integration

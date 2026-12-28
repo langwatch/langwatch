@@ -124,10 +124,9 @@ export async function runWithRetry<T>(
         maxDelayMs,
         ...(random === undefined ? {} : { random }),
       });
-      const endsTooLate = globalThis.performance.now() + delayMs > waitsUntil;
       // An aborted caller is not waiting for the answer any more, so spending
       // the rest of the budget only adds load.
-      if (!transient || isLastAttempt || endsTooLate || isAborted?.() === true) {
+      if (!transient || isLastAttempt || isGivenUp({ isAborted, waitsUntil, afterMs: delayMs })) {
         throw error;
       }
 
@@ -148,12 +147,25 @@ export async function runWithRetry<T>(
 
       // Checked again after the wait, not only before it. A backoff can be
       // tens of seconds, and a caller that gave up during it is not waiting for
-      // the answer any more, so another attempt is pure load.
-      if (isAborted?.() === true) throw error;
+      // the answer any more, so another attempt is pure load. The wait itself can end late too.
+      if (isGivenUp({ isAborted, waitsUntil, afterMs: 0 })) throw error;
     }
   }
 
   throw lastError;
+}
+
+/** Whether the caller will not wait for an answer that comes `afterMs` from now or later. */
+function isGivenUp({
+  isAborted,
+  waitsUntil,
+  afterMs,
+}: {
+  isAborted: (() => boolean) | undefined;
+  waitsUntil: number;
+  afterMs: number;
+}): boolean {
+  return isAborted?.() === true || globalThis.performance.now() + afterMs > waitsUntil;
 }
 
 /** Carries a failure past the retry loop: not an Error, so never classified transient. */

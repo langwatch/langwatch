@@ -362,9 +362,14 @@ export class ClickHouseStatementAdmission {
     const lane = this.laneFor(operation);
     const startedAt = performance.now();
     let admitted = false;
+    let isLate = false;
     const timeoutMs = Math.max(0, Math.min(this.timeoutMs, waitsUntil - startedAt));
     const wait = new StatementWait({ signal, timeoutMs });
     const onDriver = async (): Promise<T> => {
+      // The timer of a busy process fires late, so a slot can come first. One that had no time
+      // left when it was asked for did not wait, and runs.
+      isLate = startedAt <= waitsUntil && performance.now() > waitsUntil;
+      if (isLate) throw new Error("The time a ClickHouse statement may wait is over");
       admitted = true;
       lane.running += 1;
       wait.dispose();
@@ -385,7 +390,7 @@ export class ClickHouseStatementAdmission {
       if (admitted) throw error;
       throw this.refusal({
         error,
-        timedOut: wait.hasTimedOut(),
+        timedOut: isLate || wait.hasTimedOut(),
         timeoutMs,
         operation,
         startedAt,

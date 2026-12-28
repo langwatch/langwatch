@@ -97,10 +97,13 @@ function processOf({
   role,
   driver,
   statementWaitTimeoutMs,
+  wakesLateMs = 0,
 }: {
   role: "api" | "worker";
   driver: QueryDriver;
   statementWaitTimeoutMs?: number;
+  /** How much later than asked a wait between two tries ends, as in a busy process. */
+  wakesLateMs?: number;
 }) {
   const moves = OrganizationMoves.create({
     staged: [
@@ -121,7 +124,10 @@ function processOf({
       statementWaitTimeoutMs,
     }),
     // The longest waits the policy can draw: 1, 1.5, 2.5 and 4.5 seconds.
-    retries: new RetryPolicy({ random: () => 1 }),
+    retries: new RetryPolicy({
+      random: () => 1,
+      sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms + wakesLateMs)),
+    }),
     overloadErrorFactory: new OverloadFactory(),
     organizationOf: async (tenantId) => (tenantId === TENANT ? "org_acme" : "org_other"),
     moves,
@@ -251,6 +257,24 @@ describe("given an API process whose organization's writes are held", () => {
     });
   });
 
+  describe("when the process wakes up late from the wait before another try", () => {
+    /** @scenario "A write is not sent when its process wakes up after its limit" */
+    it("answers the server's refusal and does not send the insert again", async () => {
+      const { server, driver } = serverOf();
+      const { client } = processOf({ role: "api", driver, wakesLateMs: 2_000 });
+      server.hasRoom = false;
+
+      const waitsUntil = performance.now() + 2_000;
+      const insert = ending(client.insert(insertOf("a", { waitsUntil })));
+      await vi.advanceTimersByTimeAsync(500);
+      server.hasRoom = true;
+      await vi.advanceTimersByTimeAsync(60_000);
+
+      expect(await insert).toEqual({ outcome: expect.any(OverloadedError), afterMs: 3_000 });
+      expect([server.tries, server.stored]).toEqual([1, []]);
+    });
+  });
+
   describe("when the server takes long to store the rows", () => {
     /** @scenario "The limit of a write's waits never cuts off a statement the server runs" */
     it("waits for the insert that runs, however late it began", async () => {
@@ -283,6 +307,23 @@ describe("given an API process whose organization's writes are held", () => {
       expect(server.commands).toHaveLength(1);
     });
 
+    /** @scenario "Asking whether deletes are done has the same limit" */
+    it("says at once that a delete it cannot find in time may still run", async () => {
+      const { server, driver } = serverOf();
+      const { client } = processOf({ role: "api", driver, wakesLateMs: 1_900 });
+      // Refused as often, the look alone takes 17.1 seconds.
+      server.refusedReads = 4;
+      const asked = ending(
+        client.settleMutations({ mutations: [{ ...DELETE, requestId: "r-1" }] }),
+      );
+      await vi.advanceTimersByTimeAsync(60_000);
+
+      const { outcome, afterMs } = await asked;
+      expect(outcome).toBeInstanceOf(ClickHouseMutationRunningError);
+      expect(afterMs).toBeGreaterThan(API_LIMIT_MS - 1_000);
+      expect(afterMs).toBeLessThanOrEqual(API_LIMIT_MS);
+    });
+
     /** @scenario "Looking for an earlier delete takes from the same time" */
     it("counts the tries of the look before the delete that is held", async () => {
       const { server, driver } = serverOf();
@@ -299,6 +340,27 @@ describe("given an API process whose organization's writes are held", () => {
       });
       expect(server.commands).toEqual([]);
     });
+  });
+});
+
+describe("given an API process too busy to end a wait in time", () => {
+  /** @scenario "A write is not sent when its process wakes up after its limit" */
+  it("refuses the insert whose slot comes after its limit", async () => {
+    const { server, driver } = serverOf({ runsMs: 30 });
+    const { client } = processOf({ role: "api", driver });
+    const running = client.insert(insertOf("running", { table: "other_table" }));
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(server.tries).toBe(1);
+
+    const began = performance.now();
+    const late = ending(client.insert(insertOf("late", { waitsUntil: began + 60 })));
+    await new Promise((resolve) => setImmediate(resolve));
+    // Both timers are due when it ends, and the one of the slot fires first.
+    while (performance.now() < began + 100);
+    await running;
+
+    expect((await late).outcome).toBeInstanceOf(OverloadedError);
+    expect(server.stored).toEqual([["running"]]);
   });
 });
 
