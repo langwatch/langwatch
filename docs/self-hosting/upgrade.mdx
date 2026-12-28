@@ -574,18 +574,24 @@ Don't let the disk run full. Traces go to S3 again when 1 GB is left, but ClickH
 
 ### Evaluators and model servers on private addresses (Helm)
 
-LLM evaluators follow the same outbound policy as workflows. Leave `langevals.security.blockLocalHTTPCalls` unset and it takes the value of `langwatch_nlp.security.blockLocalHTTPCalls`, which is `false` by default, so an evaluator reaches an internal model server such as LiteLLM, Ollama or vLLM. Set `langwatch_nlp.security.blockLocalHTTPCalls: true` to refuse private addresses in both. A value under `langevals` decides for evaluators alone.
+Evaluators call their models through the NLP service now. They follow `langwatch_nlp.security`, the same outbound policy as workflows. `blockLocalHTTPCalls` is `false` by default, so an evaluator reaches an internal model server such as LiteLLM, Ollama or vLLM. Values under `langevals.security` no longer apply to evaluators, only to the topic clustering that still runs on LangEvals.
 
-Charts 3.35.0 to 3.37.0 turned the block on for evaluators only. On those versions, an evaluator whose model server sits on a private or loopback address gets a "private or local address" error instead of an answer. List each such host in `langevals.security.allowedProxyHosts`, host name only:
+**Before you upgrade**, copy what your values file sets under `langevals.security` to `langwatch_nlp.security`. Add the hosts to the ones already there:
 
 ```yaml
-langevals:
+langwatch_nlp:
   security:
+    blockLocalHTTPCalls: true
     allowedProxyHosts:
       - ollama.internal.example.com
 ```
 
-Or set `langevals.security.blockLocalHTTPCalls: false`. `helm upgrade` prints a note while evaluators refuse private addresses. If you upgrade with `--reuse-values`, the old default stays in your release: set the value yourself.
+- Without `blockLocalHTTPCalls: true` there, evaluators can reach private addresses that LangEvals refused. The same goes for an app that sets `BLOCK_LOCAL_HTTP_CALLS` in `app.extraEnvs`: evaluators no longer follow it.
+- While the NLP service blocks, a judge on a host that only `langevals.security.allowedProxyHosts` names is refused. So is a judge on any private address if only `langevals.security.blockLocalHTTPCalls: false` allowed it.
+
+Both values also apply to workflows and HTTP agents. `helm install` and `helm upgrade` print a warning when evaluators lose the block or a host this way. If you run your own NLP service, set `BLOCK_LOCAL_HTTP_CALLS` and `ALLOWED_PROXY_HOSTS` on it.
+
+Charts 3.35.0 to 3.37.0 turned the block on for evaluators by default. This chart does not. If you upgrade with `--reuse-values`, the old value stays under `langevals`, where evaluators do not read it, and the warning is printed.
 
 Whatever the setting, evaluators, workflow HTTP calls and gateway model calls now refuse link-local addresses (`169.254.0.0/16`, `fe80::/10`) and `0.0.0.0` or `::`, and reach loopback only through `127.0.0.1`, `localhost`, a `.localhost` name or a host in the allowlist. A public name that points at `127.0.0.1` is refused.
 

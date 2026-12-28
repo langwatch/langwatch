@@ -2616,18 +2616,34 @@ true
 {{- end -}}
 {{- end }}
 
-{{/* Whether langevals refuses private addresses. Its own setting wins; left
-     unset, it follows langwatch_nlp, whose extraEnvs entry beats its security
-     value, and an app that blocks them itself through app.extraEnvs. */}}
-{{- define "langwatch.langevals.blockLocalHTTPCalls" -}}
-{{- $own := .Values.langevals.security.blockLocalHTTPCalls -}}
+{{/* Whether the NLP service, where evaluators run, refuses private addresses:
+     its extraEnvs entry beats its security value. */}}
+{{- define "langwatch.nlp.blockLocalHTTPCalls" -}}
 {{- $block := toString .Values.langwatch_nlp.security.blockLocalHTTPCalls -}}
-{{- if not (kindIs "invalid" $own) -}}
-{{- $block = toString $own -}}
-{{- else -}}
 {{- range .Values.langwatch_nlp.extraEnvs -}}
 {{- if eq .name "BLOCK_LOCAL_HTTP_CALLS" -}}{{- $block = ternary "false" "true" (eq (lower (toString .value)) "false") -}}{{- end -}}
 {{- end -}}
+{{- ternary "false" "true" (has $block (list "false" "" "<nil>")) -}}
+{{- end }}
+
+{{/* Private hosts the NLP service may reach while it blocks the rest, comma separated. */}}
+{{- define "langwatch.nlp.allowedProxyHosts" -}}
+{{- $hosts := .Values.langwatch_nlp.security.allowedProxyHosts | default list -}}
+{{- range .Values.langwatch_nlp.extraEnvs -}}
+{{- if and (eq .name "ALLOWED_PROXY_HOSTS") .value -}}{{- $hosts = splitList "," (toString .value) -}}{{- end -}}
+{{- end -}}
+{{- join "," $hosts -}}
+{{- end }}
+
+{{/* Whether langevals refuses private addresses. Its own setting wins; left
+     unset, it follows langwatch_nlp, and an app that blocks them itself
+     through app.extraEnvs. */}}
+{{- define "langwatch.langevals.blockLocalHTTPCalls" -}}
+{{- $own := .Values.langevals.security.blockLocalHTTPCalls -}}
+{{- $block := include "langwatch.nlp.blockLocalHTTPCalls" . -}}
+{{- if not (kindIs "invalid" $own) -}}
+{{- $block = toString $own -}}
+{{- else -}}
 {{- range .Values.app.extraEnvs -}}
 {{- if and (eq .name "BLOCK_LOCAL_HTTP_CALLS") (ne (lower (toString .value)) "false") -}}{{- $block = "true" -}}{{- end -}}
 {{- end -}}
@@ -2638,11 +2654,24 @@ true
 {{/* Private hosts langevals may reach while it blocks the rest: its own list
      and langwatch_nlp's, or the entry in its extraEnvs, comma separated. */}}
 {{- define "langwatch.langevals.allowedProxyHosts" -}}
-{{- $nlp := .Values.langwatch_nlp.security.allowedProxyHosts | default list -}}
-{{- range .Values.langwatch_nlp.extraEnvs -}}
-{{- if and (eq .name "ALLOWED_PROXY_HOSTS") .value -}}{{- $nlp = splitList "," (toString .value) -}}{{- end -}}
-{{- end -}}
+{{- $nlp := include "langwatch.nlp.allowedProxyHosts" . | splitList "," | compact -}}
 {{- concat (.Values.langevals.security.allowedProxyHosts | default list) $nlp | uniq | join "," -}}
+{{- end }}
+
+{{/* Hosts langevals allows and the NLP service does not, comma separated: evaluators run on
+     the NLP service, so they lose these hosts while it blocks private addresses. */}}
+{{- define "langwatch.langevals.hostsMissingOnNlp" -}}
+{{- $own := .Values.langevals.security.allowedProxyHosts | default list -}}
+{{- range .Values.langevals.extraEnvs -}}
+{{- if and (eq .name "ALLOWED_PROXY_HOSTS") .value -}}{{- $own = splitList "," (toString .value) -}}{{- end -}}
+{{- end -}}
+{{- $nlp := include "langwatch.nlp.allowedProxyHosts" . | lower | nospace | splitList "," -}}
+{{- $missing := list -}}
+{{- range $own -}}
+{{- $host := trim (toString .) -}}
+{{- if and $host (not (has (lower $host) $nlp)) -}}{{- $missing = append $missing $host -}}{{- end -}}
+{{- end -}}
+{{- $missing | uniq | join ", " -}}
 {{- end }}
 
 {{/* The NLP service URL. The app calls it, and langevals derives the one engine
