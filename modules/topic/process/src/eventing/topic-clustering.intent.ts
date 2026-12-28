@@ -516,6 +516,41 @@ async function endedByStanding({
   return true;
 }
 
+/** Throws a failure on for the outbox to retry; one no retry can help is recorded instead. */
+async function settleFailedPage({
+  deps,
+  context,
+  lastAttempt,
+  at,
+  error,
+}: {
+  deps: TopicClusteringDispatchDeps;
+  context: PageContext;
+  lastAttempt: boolean;
+  at: number;
+  error: unknown;
+}): Promise<void> {
+  const { commands, metrics } = deps;
+  if (error instanceof ClusteringTopicsNotStoredError) {
+    // The outbox offers it again and spends no attempt, so a backlog cannot end the run.
+    logger.info({ ...context, error }, "Clustering page waits for its run's topics");
+    throw error;
+  }
+  const classified = deps.classifyError(error);
+  // Attempts below the cap rethrow so the outbox retries with backoff. A user-actionable failure
+  // (no model configured, rejected credentials) is recorded at once: only the customer can fix it.
+  if (!classified.isUserActionable && !lastAttempt) {
+    metrics.incrementPageTotal({ outcome: "failed_retryable" });
+    logger.warn({ ...context, error }, "Clustering page failed; outbox will retry");
+    throw error;
+  }
+  // failed_final is the alertable outcome (ADR-054); failed_retryable is expected provider noise.
+  metrics.incrementPageTotal({
+    outcome: classified.isUserActionable ? "failed_customer" : "failed_final",
+  });
+  await recordClusteringFailure({ commands, context, occurredAt: at, error, classified });
+}
+
 // The `run` intent executor (ADR-051 §4): one clustering page per dispatch.
 // At-least-once + idempotent; outcome commands carry deterministic idempotency keys.
 export function createTopicClusteringRunHandler(
@@ -561,43 +596,12 @@ export function createTopicClusteringRunHandler(
         clusteringPageOf({ payload, projectId: context.projectId }),
       );
     } catch (error) {
-      // A user-actionable failure (no model configured, rejected credentials)
-      // cannot be fixed by retrying — only the customer changing their
-      // configuration can. Record the durable, visible outcome immediately
-      // instead of burning the retry budget re-asking the same question.
-      const classified = deps.classifyError(error);
-      if (error instanceof ClusteringTopicsNotStoredError) {
-        // The outbox offers it again and spends no attempt, so a backlog cannot end the run.
-        logger.info({ ...context, error }, "Clustering page waits for its run's topics");
-        throw error;
-      }
-      if (classified.isUserActionable) {
-        deps.metrics.incrementPageTotal({ outcome: "failed_customer" });
-        await recordClusteringFailure({
-          commands,
-          context,
-          occurredAt: clock(),
-          error,
-          classified,
-        });
-        return;
-      }
-      // Attempts below the cap rethrow so the outbox retries with backoff;
-      // only the final attempt records the durable, visible failure.
-      if (intentContext.attempt < maxAttempts) {
-        deps.metrics.incrementPageTotal({ outcome: "failed_retryable" });
-        logger.warn({ ...context, error }, "Clustering page failed; outbox will retry");
-        throw error;
-      }
-      // The alertable outcome (ADR-054): retries exhausted, run_failed
-      // recorded. failed_retryable above is expected provider noise.
-      deps.metrics.incrementPageTotal({ outcome: "failed_final" });
-      await recordClusteringFailure({
-        commands,
+      await settleFailedPage({
+        deps,
         context,
-        occurredAt: clock(),
+        lastAttempt: context.attempt >= maxAttempts,
+        at: clock(),
         error,
-        classified,
       });
       return;
     }

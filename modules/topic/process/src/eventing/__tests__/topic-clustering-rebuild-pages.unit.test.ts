@@ -149,7 +149,11 @@ describe("a rebuild that walks several pages, over the real topic-model fold", (
   /** @scenario "A worker backlog that delays storing the run's topics does not end the run" */
   it.each([
     ["is offered again without an attempt within 12 hours", 0, true],
-    ["fails as any other failure once 12 hours passed", TOPIC_CLUSTERING_RUN_MODEL_PATIENCE_MS, false],
+    [
+      "fails as any other failure once 12 hours passed",
+      TOPIC_CLUSTERING_RUN_MODEL_PATIENCE_MS,
+      false,
+    ],
   ])("%s", async (_title, waitedMs, isWait) => {
     vi.useFakeTimers({ now: NOW_MS });
     const pipeline = topicPipelineOverMemory({ projectId: PROJECT_ID });
