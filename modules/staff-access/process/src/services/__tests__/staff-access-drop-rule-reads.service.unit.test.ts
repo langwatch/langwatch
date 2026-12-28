@@ -80,6 +80,28 @@ describe("given ten organizations with a project each that drops input", () => {
   });
 });
 
+describe("given two organizations whose projects hold metric points", () => {
+  /** @scenario "privacy.drop_rules_with_logs sums over projects and organizations" */
+  it("sums the counts per organization and in totals", async () => {
+    const { service } = readsOver({
+      acme: { project_a: 1, project_b: 5 },
+      globex: { project_c: 9 },
+    });
+
+    const page = await service.dropRulesWithLogs({ input: {} });
+
+    const oldestAt = "2026-10-01T08:00:00.000Z";
+    const sumOf = (records: number) => ({
+      stored: { metricPoints: { records, recordsSinceChange: records, oldestAt } },
+    });
+    expect(page.items).toMatchObject([
+      { organizationId: "acme", projectsDropping: 2, projectsWithRecords: 2, ...sumOf(6) },
+      { organizationId: "globex", projectsDropping: 1, projectsWithRecords: 1, ...sumOf(9) },
+    ]);
+    expect(page.totals).toMatchObject({ organizations: 2, projectsDropping: 3, ...sumOf(15) });
+  });
+});
+
 describe("given an organization with three projects that drop input", () => {
   /** @scenario "privacy.drop_rules_with_logs pages the projects of one organization" */
   it("answers one project per page beside the counts of all three", async () => {

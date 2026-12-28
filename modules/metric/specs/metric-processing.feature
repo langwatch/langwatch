@@ -92,6 +92,12 @@ Feature: Canonical OTLP metric processing
     And a point without such a field and one from before that day are not counted
 
   @unit
+  Scenario: Metric points in too many groups are not summed
+    Given a project whose metric points fall into more than 5,000 groups of scope, metric and fields
+    When its kept metric content is counted
+    Then the count is refused, as the sum of a cut list would be too low
+
+  @unit
   Scenario: Kept metric content counts only points that hold a dropped field
     Given metric points of which some hold a dropped field
     When a project's kept metric content is counted

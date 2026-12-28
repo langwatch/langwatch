@@ -552,6 +552,12 @@ Feature: Platform ops functions
     Then each project is counted once, and never more than four at a time
 
   @unit
+  Scenario: privacy.drop_rules_with_logs sums over projects and organizations
+    Given two organizations, one with two projects that drop input and hold metric points and one with one
+    When the function is read
+    Then each organization has the sum of its projects, and the totals the sum of both
+
+  @unit
   Scenario: privacy.drop_rules_with_logs pages the projects of one organization
     Given an organization with three projects that drop input, and another that drops input
     When the function is read for that organization with one project per page

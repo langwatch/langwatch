@@ -1,4 +1,4 @@
-import type { ClickHouseQueryClient } from "@langwatch/clickhouse-client";
+import { COUNT_SETTINGS, type ClickHouseQueryClient } from "@langwatch/clickhouse-client";
 import type { StoredSpanContentCount } from "@langwatch/trace-contract";
 
 import {
@@ -7,7 +7,7 @@ import {
 } from "../trace-stored-content.repository.ts";
 
 /** One read's bounds: it answers a person, beside the server's own work. */
-const READ_SETTINGS = { max_threads: 2, max_execution_time: 30 };
+const READ_SETTINGS = { ...COUNT_SETTINGS, max_threads: 2 };
 
 type CountRow = {
   Spans: number | string;
@@ -77,6 +77,7 @@ export class ClickHouseTraceStoredContentRepository extends TraceStoredContentRe
         ),
       },
       settings: READ_SETTINGS,
+      retryOnTimeout: false,
     });
     const records = Number(rows[0]?.Spans ?? 0);
     return {

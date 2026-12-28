@@ -36,9 +36,10 @@ export const STORED_CONTENT_NOT_COUNTED: readonly string[] = [
     "a conversation, or answers in a raw request",
   "text nested inside another attribute of a log or metric point",
   "a log record that only its second event name marks as content",
+  "log records the drop already ran on, for a category dropped since",
   "content on spans under names other than Claude Code's own, and on span links",
-  "attributes of the resource or the scope that sent a record",
-  "records stored before the first of the project's current drop rules",
+  "attributes of the resource or the scope that sent a record, a metric's metadata and its exemplars",
+  "records dated before the first of the project's current drop rules",
   "the older stored_log_records table",
   "copies in the event log",
 ];
@@ -738,7 +739,7 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
       "records of other apps, metric points, and Claude Code spans under Claude Code's own field " +
       "names. Each kind has its count and oldest date, per project, per organization and in " +
       "totals; totals cover this page, so add pages up. Records are found by the names of their " +
-      "fields and no text is read. Counted from the first of the project's drop rules on; a rule's " +
+      "fields and no text is read. Counted are those dated from the first of the project's drop rules on; a rule's " +
       "dates say when it was first written and last changed, for any setting it holds. So 0 does " +
       `not mean nothing is stored. Not counted yet: ${STORED_CONTENT_NOT_COUNTED.join("; ")}. ` +
       "Codex records can count too high when a rule drops only some categories, as they are " +

@@ -1,4 +1,4 @@
-import type { ClickHouseQueryClient } from "@langwatch/clickhouse-client";
+import { COUNT_SETTINGS, type ClickHouseQueryClient } from "@langwatch/clickhouse-client";
 import type { CountedFieldGroup } from "@langwatch/data-privacy-contract";
 
 import {
@@ -7,7 +7,7 @@ import {
 } from "../stored-metric-content.repository.ts";
 
 /** One read's bounds: it answers a person, beside the server's own work. */
-const READ_SETTINGS = { max_threads: 2, max_execution_time: 30 };
+const READ_SETTINGS = { ...COUNT_SETTINGS, max_threads: 2 };
 
 const GROUP_CAP = 5000;
 
@@ -73,6 +73,7 @@ export class ClickHouseStoredMetricContentRepository extends StoredMetricContent
         groupLimit: GROUP_CAP + 1,
       },
       settings: READ_SETTINGS,
+      retryOnTimeout: false,
     });
     if (rows.length > GROUP_CAP) {
       throw new Error(`More than ${GROUP_CAP} groups of metric points hold a field to count`);

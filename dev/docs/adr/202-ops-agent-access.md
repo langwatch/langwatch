@@ -583,8 +583,8 @@ it, without reading any of it.
   judges each scope, name and set of fields; log, metric and trace each count their own table.
 - **No text is read:** `AttributeKeys`, `PointAttributeKeys` and the key columns of the span maps hold
   field names alone. Where a log's body is itself the message, its type says whether there is one.
-- **Bounds:** a read covers one project, from the first of its drop rules on, so only those weekly
-  partitions are read; two threads and 30 seconds per read, without `FINAL`. At most four projects
+- **Bounds:** a read covers one project's records dated from its first drop rule on, so only those weekly
+  partitions are read; two threads and 25 seconds per read, without `FINAL`. At most four projects
   are counted at once over a whole call, and only for the organizations the page answers.
 - **An organization's projects stop at 200**, most records first. Naming the organization reads only
   that one, and `limit` and `cursor` then page its projects.
@@ -596,7 +596,8 @@ it, without reading any of it.
 - A rule keeps no history, so its dates do not say when it began to drop: a rule first written for
   another setting is older than that. `recordsSinceChange` counts from the last change of any of the
   project's drop rules, so those were stored while every listed rule stood as it is now.
-- Not counted: what custom patterns drop, text in a coding agent log's body, resource attributes,
+- Not counted: what custom patterns drop, text in a coding agent log's body, attributes of the
+  resource or scope, a metric's metadata and exemplars, records dated before the first drop rule,
   content under the general GenAI names on spans and on span links, the older `stored_log_records`
   table, and the copies in the event log. Nor what only the text or an attribute's value would show:
   part of a field that mostly holds another category (system turns or tool calls in a conversation,
@@ -606,7 +607,9 @@ it, without reading any of it.
 - Codex names a record after a place in its source code, and the name that says what it holds is an
   attribute, whose value is not read. Such a record counts for any content field it has, so the count
   can be too high when a rule drops only some categories.
-- A log record that carries `langwatch.privacy.dropped` is left out, as the drop already ran on it.
+- A log record that carries `langwatch.privacy.dropped` is left out, as the drop already ran on it: a
+  value it only shortened keeps its name and would count. One that holds a category dropped later is
+  left out as well, and the list says so.
 - A kind that cannot be read answers null and its project counts in `projectsUnread`. A project with
   more than 5,000 groups of logs or metrics is one of those, as a cut sum would be wrong.
 - Each dropping project costs three queries; a call checks 500 organizations.

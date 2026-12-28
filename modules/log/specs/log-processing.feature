@@ -96,7 +96,13 @@ Feature: Canonical OTLP log processing
     When the records holding a field looked for are counted from a day on
     Then each scope, event and set of fields has its count, its count since the change and its oldest date
     And an entry of a list spelled out by index counts under the list's name
-    And a record the drop already ran on, one from before that day and another project's are not counted
+    And a record the drop already ran on, whatever it still holds, one from before that day and another project's are not counted
+
+  @unit
+  Scenario: Log records in too many groups are not summed
+    Given a project whose log records fall into more than 5,000 groups of scope, event and fields
+    When its kept log content is counted
+    Then the count is refused, as the sum of a cut list would be too low
 
   @unit
   Scenario: Kept log content is told apart by who sent it
