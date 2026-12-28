@@ -101,6 +101,7 @@ export class TraceErasureService {
       source,
       projectIds: [projectId],
       traceCount: unique.length,
+      filed: [{ projectId, traceCount: unique.length }],
       selected: chunks.map((chunk, index) => ({
         projectId,
         traceIds: chunk,

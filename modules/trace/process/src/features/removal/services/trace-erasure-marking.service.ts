@@ -193,6 +193,8 @@ export class TraceErasureMarkingService {
   }): Promise<void> {
     const { requestId, organizationId } = subject;
     const { projectId, nextChunkIndex } = cursor;
+    const record = await this.deps.requests.findById({ organizationId, requestId });
+    if (typeof record?.progress[projectId]?.chunkCount === "number") return;
     const check = await this.checkOf({ subject, cursor });
     if (check.outcome === "short") {
       const { shortfall } = check;
