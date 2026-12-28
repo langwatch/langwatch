@@ -23,6 +23,7 @@ type evaluatorProduct struct {
 	stores     Stores
 	guardrails map[string]bool
 	saved      map[string]*savedCase
+	resent     int // online samples sent again because no result came
 	mu         sync.Mutex
 }
 
@@ -66,7 +67,7 @@ func (product *evaluatorProduct) rest(ctx context.Context, call restCall) error 
 	return nil
 }
 
-// provideModels gives the project a model provider and a safety provider that both answer from the stand-in.
+// provideModels gives the project a model provider, a safety provider and a default model, all answered by the stand-in.
 func (product *evaluatorProduct) provideModels(ctx context.Context, simURL string) error {
 	scopes := []any{map[string]string{"scopeType": "PROJECT", "scopeId": product.projectID()}}
 	for provider, keys := range map[string]map[string]string{
@@ -78,7 +79,9 @@ func (product *evaluatorProduct) provideModels(ctx context.Context, simURL strin
 			return err
 		}
 	}
-	return nil
+	// A retired check asks the project's default model where the project has no decision model.
+	return product.seeder.Call(ctx, true, "modelProvider.setRoleAssignmentForScope", map[string]any{"projectId": product.projectID(),
+		"scopeType": "PROJECT", "scopeId": product.projectID(), "role": "DEFAULT", "model": "openai/gpt-6-luna"}, nil)
 }
 
 // readGuardrails learns which types can be guardrails from the product's own catalogue.

@@ -80,7 +80,8 @@ Python evaluator service). Spec: `specs/upgrade/upgrade-old-evaluators.feature`.
 nlpgo and langevals; llmsim answers as every model, so no call is paid. Through the product's own doors the run
 saves one evaluator of every type, an online evaluation, a guardrail (where the type allows one) and an experiment
 that use it, plus an online evaluation and a guardrail that are then switched off. Both samples of each case are
-judged in each place. Then the old release and its services stop, a recorder that answers 503 takes langevals'
+judged in each place. An online sample is an OTLP trace that names its origin, as 3.35.0 can miss the
+online evaluation of a trace without one. An online sample without a result after three minutes is sent again, at most twice. Then the old release and its services stop, a recorder that answers 503 takes langevals'
 place, head upgrades the same stores, and the same samples are judged again.
 
 J1 compares the results per type, J2 the on/off switches, J3 the saved settings, and J4 lists who still called the
@@ -88,7 +89,8 @@ recorder. The run directory keeps `evaluators-before.json`, `evaluators-after.js
 
 `seed/evaluators.json` holds the cases. A type that is not moved yet has a `gap` with its reason and the work that
 closes it: it is reported and does not fail the run. The pull request that moves a type removes that line; a gap
-whose results are the same again fails the run until the line is gone. A sample steers llmsim with
+whose results are the same again fails the run until the line is gone. A case with `addsVerdict` is one whose old
+release gave a score and no verdict: the new release must pass one sample and fail the other. A sample steers llmsim with
 `/fields {json}`, which sets the named fields of the model's structured answer.
 
 Two runs with the same `-seed` use the same databases, as two cells do: give a run beside another one its own seed.

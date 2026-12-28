@@ -180,6 +180,7 @@ func TestEvaluatorCasesRefuseAnUnexplainedGap(t *testing.T) {
 		"a skip without a reason": `"skips":{"online":""}`,
 		"the API skipped":         `"skips":{"api":"why"}`,
 		"an unknown result field": `"same":["cost"]`,
+		"a new verdict compared":  `"addsVerdict":true,"same":["passed"]`,
 		"an unknown key":          `"gaps":[]`,
 	}
 	for name, extra := range refused {

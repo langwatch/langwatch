@@ -47,10 +47,12 @@ type EvaluatorCase struct {
 	Settings map[string]any    `json:"settings"`
 	Pass     map[string]any    `json:"pass"`
 	Fail     map[string]any    `json:"fail"`
-	Same     []string          `json:"same,omitempty"`     // the result fields that must stay; empty: all of ResultFields
-	Skips    map[string]string `json:"skips,omitempty"`    // place -> why the case does not run there
-	Unjudged string            `json:"unjudged,omitempty"` // why the old release gives this type no verdict on this install
-	Gap      *EvaluatorGap     `json:"gap,omitempty"`
+	Same     []string          `json:"same,omitempty"`  // the result fields that must stay; empty: all of ResultFields
+	Skips    map[string]string `json:"skips,omitempty"` // place -> why the case does not run there
+	// AddsVerdict: the old release answers a score and no verdict, the new one passes the pass sample and fails the other.
+	AddsVerdict bool          `json:"addsVerdict,omitempty"`
+	Unjudged    string        `json:"unjudged,omitempty"` // why the old release gives this type no verdict on this install
+	Gap         *EvaluatorGap `json:"gap,omitempty"`
 }
 
 // Sample is the case's input for SamplePass or SampleFail.
@@ -80,9 +82,12 @@ func (each *EvaluatorCase) Places(guardrail bool) []string {
 	})
 }
 
-// Compared are the result fields that must stay the same for this type.
+// Compared are the result fields that must stay the same for this type; none when the new release adds the verdict.
 func (each *EvaluatorCase) Compared() []string {
-	if len(each.Same) > 0 {
+	switch {
+	case each.AddsVerdict:
+		return nil
+	case len(each.Same) > 0:
 		return each.Same
 	}
 	return ResultFields
@@ -118,6 +123,8 @@ func (each *EvaluatorCase) check() error {
 	switch {
 	case each.Type == "" || len(each.Pass) == 0 || len(each.Fail) == 0:
 		return fmt.Errorf("needs a type and both samples")
+	case each.AddsVerdict && len(each.Same) > 0:
+		return fmt.Errorf("a case whose verdict is new has no result field that stays the same")
 	case each.Gap != nil && (blank(each.Gap.Reason) || blank(each.Gap.Closes)):
 		return fmt.Errorf("a known gap needs its reason and the work that closes it")
 	}

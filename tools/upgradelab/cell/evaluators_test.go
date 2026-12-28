@@ -51,6 +51,74 @@ func TestTraceHoldsWhatTheMappingReads(t *testing.T) {
 	}
 }
 
+// @scenario "An online sample is sent with an origin"
+func TestOnlineSampleNamesItsOrigin(t *testing.T) {
+	each := seed.EvaluatorCase{Type: "a/b_c", Pass: map[string]any{"input": "in", "contexts": []any{"one"}, "expected_output": "out"}}
+	sent, err := json.Marshal(otlpOf("0123456789abcdef0123456789abcdef", traceOf(&each, "t1", seed.SamplePass)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`{"key":"langwatch.origin","value":{"stringValue":"application"}}`,
+		`{"key":"langwatch.labels","value":{"stringValue":"[\"case-a-b-c-end\"]"}}`,
+		`{"key":"langwatch.metadata.expected_output","value":{"stringValue":"out"}}`,
+		`{"key":"langwatch.input","value":{"stringValue":"{\"type\":\"text\",\"value\":\"in\"}"}}`,
+		`"spanId":"0123456789abcdef"`,
+	} {
+		if !strings.Contains(string(sent), want) {
+			t.Errorf("%s is not in %s", want, sent)
+		}
+	}
+}
+
+// onlineWaitFor waits for one trace of each case's pass sample.
+func onlineWaitFor(cases ...seed.EvaluatorCase) *onlineWait {
+	wait := &onlineWait{waiting: map[onlineTrace]onlineSample{}, state: map[onlineTrace]string{}}
+	for index := range cases {
+		wait.waiting[onlineTrace{"first " + cases[index].Type, cases[index].Type}] = onlineSample{&cases[index], seed.SamplePass}
+	}
+	return wait
+}
+
+// @scenario "An online sample that got no result is sent again"
+func TestOnlineSampleIsSentAgain(t *testing.T) {
+	wait, outcomes := onlineWaitFor(seed.EvaluatorCase{Type: "a/b"}), map[EvaluatorKey]EvaluatorOutcome{}
+	key := EvaluatorKey{"a/b", seed.PlaceOnline, seed.SamplePass}
+	wait.take(map[onlineTrace]EvaluatorOutcome{{"first a/b", "a/b"}: {Status: "in_progress"}}, outcomes)
+	product, asked := answering(t, "{}")
+	product.saved = map[string]*savedCase{"a/b": {monitorID: "a/b"}}
+	if err := product.sendAgain(t.Context(), wait); err != nil || *asked != 1 || wait.resent != 1 || len(wait.waiting) != 2 {
+		t.Fatalf("%v: %d calls, %+v", err, *asked, wait)
+	}
+	wait.take(map[onlineTrace]EvaluatorOutcome{{"first a/b", "a/b"}: {Status: statusProcessed}}, outcomes)
+	if len(wait.waiting) != 0 || outcomes[key].Status != statusProcessed || !wait.done(0) {
+		t.Errorf("one judged trace did not end the wait for its sample: %+v %+v", wait, outcomes)
+	}
+}
+
+// @scenario "The wait for online results ends early when only unjudged types are left"
+func TestOnlineWaitEndsWithoutUnjudgedTypes(t *testing.T) {
+	unjudged := seed.EvaluatorCase{Type: "a/never", Unjudged: "no licence"}
+	if wait := onlineWaitFor(unjudged); wait.done(unjudgedWithin/2) || !wait.done(2*unjudgedWithin) || len(wait.late()) != 0 {
+		t.Error("a type the old release never judges is waited for as long as any other")
+	}
+	if wait := onlineWaitFor(unjudged, seed.EvaluatorCase{Type: "a/b"}); wait.done(2 * unjudgedWithin) {
+		t.Error("the wait ended before a type that is judged had its result")
+	}
+}
+
+// @scenario "A missing online result says what became of its run"
+func TestMissingOnlineResultSaysWhy(t *testing.T) {
+	wait, outcomes := onlineWaitFor(seed.EvaluatorCase{Type: "a/queued"}, seed.EvaluatorCase{Type: "a/lost"}), map[EvaluatorKey]EvaluatorOutcome{}
+	wait.take(map[onlineTrace]EvaluatorOutcome{{"first a/queued", "a/queued"}: {Status: "scheduled"}}, outcomes)
+	wait.missing(outcomes)
+	for name, want := range map[string]string{"a/queued": "is still scheduled", "a/lost": "has no online evaluation run"} {
+		if got := outcomes[EvaluatorKey{name, seed.PlaceOnline, seed.SamplePass}]; got.Status != "missing" || !strings.Contains(got.Detail, want) {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
+}
+
 func TestPickCases(t *testing.T) {
 	picked, err := pickCases("ragas/faithfulness,langevals/llm_boolean")
 	if err != nil || len(picked) != 2 {
@@ -87,6 +155,7 @@ func answering(t *testing.T, bodies ...string) (product *evaluatorProduct, asked
 // @scenario "A dropped connection is asked again, any other error is not"
 func TestDroppedConnectionIsAskedAgain(t *testing.T) {
 	const dropped, processed = `{"status":"error","details":"Evaluator cannot be reached"}`, `{"status":"processed","passed":true}`
+	const busy = `main thread did not answer`
 	for name, test := range map[string]struct {
 		bodies []string
 		asked  int
@@ -94,6 +163,7 @@ func TestDroppedConnectionIsAskedAgain(t *testing.T) {
 	}{
 		"dropped twice":  {[]string{dropped, dropped, processed}, 3, "processed passed=true"},
 		"always dropped": {[]string{dropped}, 3, "error (Evaluator cannot be reached)"},
+		"too busy once":  {[]string{busy, processed}, 2, "processed passed=true"},
 		"another error":  {[]string{`{"status":"error","details":"no key"}`, processed}, 1, "error (no key)"},
 		"judged":         {[]string{processed}, 1, "processed passed=true"},
 	} {
