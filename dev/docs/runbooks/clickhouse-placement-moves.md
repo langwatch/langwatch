@@ -37,17 +37,26 @@ During the move it prints `Processes that follow the move: api 4, worker 6`. The
    pnpm task clickhouse-move-group --placement placement_<name> --check
    ```
 
-The check looks at the group that moved last. Name others with `--orgs <id,id>`. After a way back, add `--to=shared`.
+The check looks at every organization that switched in the last run, also when its group was split or when the run had several groups. The run prints this command with their names at its end. Name others with `--orgs <id,id>`. It finds by itself which way they moved. After a way back it looks for new rows on the placement.
 
 - `No row is on the server they left that the new one lacks`: the group is done.
-- `rows_missing_on_the_new_server`: a process wrote to the server that was left after the move had ended. The message has each table and its number of rows. Find the process that wrote them and restart it. Then run the move again with `--orgs` and the same organizations: it brings the rows over.
+- `The check is not complete`: a delete changed the tables it names on the server that was left, or that server no longer knows its deletes. Compare those tables by hand.
+- `rows_missing_on_the_new_server`: a process wrote to the server that was left after the move had ended. The message has each table and its number of rows. Find the process that wrote them and restart it. Then run the move again the same way (`--to=shared` for a way back) with `--orgs` and the same organizations: it brings the rows over. Without `--orgs` it would move the next group. A row that the app deleted while the check ran can be counted too: a second check does not find it.
 
 Tables that only hold sums are not in the check, because their rows have no key to compare by.
 
 ## Move back
 
-Wait 15 minutes after a switch. Then run the move with `--to=shared`. Only what changed since the switch is copied.
+Wait 15 minutes after a switch. Then run the move with `--to=shared`. Only what changed since the switch is copied. The checks before and after a group are the same.
+
+The placement takes the writes of the others again right after the switch. So a way back waits up to 20 minutes for a process that was not heard of, as a way out does.
 
 ## A move that stopped
 
-Run it again: it goes on with the copy it has. To open the writes and leave the organizations where they are, run it with `--undo`.
+Run it again: it goes on with the copy it has. When a group is split after a failure, the copy of the whole serves the first part, and each later part is copied in full.
+
+An organization that fails again and again stays on the shared server. The task names it and goes on with the next group. Put it on the list of those that stay until the reason is known.
+
+When a group switched and ended with rows missing, the run begins no other group. Do what is said above for `rows_missing_on_the_new_server` first.
+
+To open the writes and leave the organizations where they are, run it with `--undo`.

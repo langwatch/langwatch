@@ -41,6 +41,7 @@ describe("given the flags of an operator", () => {
     ["an undo that is dry", () => parse("--undo", "--dry-run=true"), /--undo has no dry run/],
     ["a preparation that is dry", () => parse("--prepare", "--dry-run=true"), /no dry run/],
     ["a check that is dry", () => parse("--check", "--dry-run=true"), /--check has no dry run/],
+    ["a check of one way", () => parse("--check", "--to=shared"), /--check knows which way/],
     ["two runs in one", () => parse("--prepare", "--undo"), /are two runs/],
     ["an unknown answer", () => parse("--dry-run=no"), /--dry-run takes true or false/],
   ])("refuses %s", (_case, read, reason) => {

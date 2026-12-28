@@ -172,6 +172,15 @@ describe.skipIf(!DB_URL)("given a group of organizations that moves to a placeme
     expect(part.direction).toBe("out");
     expect(mixed).toMatchObject({ copiedSince: null, direction: null });
     expect(await whole.copiedMembers()).toEqual(members);
+
+    await switchOf({ members: members.slice(0, 1), direction: "out" });
+    const rest = await ledgerOf(members.slice(1)).read();
+
+    expect(rest, "the next part begins with a copy of its own").toMatchObject({
+      copiedSince: null,
+      direction: null,
+      switchedAt: null,
+    });
   });
 
   /** @scenario "A group moves to a placement and the old server keeps its rows" */

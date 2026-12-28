@@ -62,8 +62,9 @@ export class LiveGatewayRepositories {
       budgetSpend,
       principalSpend: ClickHouseGatewayPrincipalSpendRepository.create(resolveClickHouse),
       spendEvents: ClickHouseGatewaySpendEventsRepository.create(resolveClickHouse, clickhouse),
-      openAdmissions: ClickHouseGatewayOpenAdmissionsSweepRepository.create(() =>
-        Promise.resolve(servers.all()),
+      openAdmissions: ClickHouseGatewayOpenAdmissionsSweepRepository.create(
+        () => Promise.resolve(servers.all()),
+        () => clickhouse.moveMark(),
       ),
       piiRedactionLedger: ClickHouseGatewayPiiRedactionLedgerRepository.create(
         () => Promise.resolve(servers.all()),

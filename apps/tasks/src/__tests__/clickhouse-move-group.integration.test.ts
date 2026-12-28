@@ -112,11 +112,29 @@ describe.skipIf(!DB_URL || !CH_URL)("given organizations on the shared server", 
   const prepare = () =>
     clickhouseMoveGroup({ input: input(), args: ["--placement", PLACEMENT, "--prepare"] });
 
-  const check = () =>
+  const check = (...args: string[]) =>
     clickhouseMoveGroup({
       input: input(),
-      args: ["--placement", PLACEMENT, "--check", "--max-server-memory-percent=0"],
+      args: ["--placement", PLACEMENT, "--check", "--max-server-memory-percent=0", ...args],
     });
+
+  /** What the app does when a trace is deleted. */
+  const deleteTrace = async ({
+    server,
+    tenantId,
+    trace,
+  }: {
+    server: ClickHouseClient;
+    tenantId: string;
+    trace: string;
+  }) => {
+    await server.command({
+      query: `ALTER TABLE trace_summaries DELETE
+        WHERE TenantId = {tenantId:String} AND TraceId = {trace:String}`,
+      query_params: { tenantId, trace },
+      clickhouse_settings: { mutations_sync: "2" },
+    });
+  };
 
   /** The column whose week cuts a server's evaluations. */
   const cutOf = async (server: ClickHouseClient): Promise<string> => {
@@ -380,6 +398,59 @@ describe.skipIf(!DB_URL || !CH_URL)("given organizations on the shared server", 
       const ofTheMoved = before.filter((row) => /^p?[ac]_/.test(row));
       expect(await tracesOn(placement)).toEqual(expect.arrayContaining(ofTheMoved));
       expect(said.join("")).toContain("Moved 2 organizations");
+      const moved = `${org("a")},${org("c")}`;
+      expect(said.join("")).toContain(`--placement ${PLACEMENT} --check --orgs=${moved}\n`);
+
+      await write({ server: shared, tenantId: org("a"), trace: "stray" });
+      await expect(check(), "a moved in another part than the last").rejects.toMatchObject({
+        code: "rows_missing_on_the_new_server",
+        message: expect.stringContaining("trace_summaries 1."),
+      });
+      await expect(check(`--orgs=${moved}`)).rejects.toMatchObject({
+        code: "rows_missing_on_the_new_server",
+      });
+      await check(`--orgs=${org("c")}`);
+    },
+    TIMEOUT_MS,
+  );
+
+  /** @scenario "No other group moves after one that ended with work left" */
+  it(
+    "begins no second group once the first one switched and then failed",
+    async () => {
+      await addOrganizations("ab");
+
+      const moving = move({
+        args: ["--group-size=1", "--groups=2"],
+        afterStep: async ({ step }) => {
+          if (step === "switched") throw new Error("rows are missing");
+        },
+      });
+
+      await expect(moving).rejects.toMatchObject({
+        code: "placement_move_incomplete",
+        message: expect.stringMatching(
+          new RegExp(`^${org("a")} moved, and needs another run .*: rows are missing$`),
+        ),
+      });
+      expect(await postgres.labels()).toEqual({ [org("a")]: PLACEMENT, [org("b")]: null });
+    },
+    TIMEOUT_MS,
+  );
+
+  /** @scenario "One that stays after its copy does not keep the next group from moving" */
+  it(
+    "goes on with the next group when the one an earlier run copied stays again",
+    async () => {
+      await addOrganizations("ab");
+      const again = { args: ["--group-size=1"], afterStep: failingFor("a") };
+      await expect(move(again)).rejects.toThrow(`${org("a")} stayed where it was`);
+
+      await expect(move(again)).rejects.toMatchObject({
+        message: `${org("a")} stayed where it was: its move failed`,
+      });
+
+      expect(await postgres.labels()).toEqual({ [org("a")]: null, [org("b")]: PLACEMENT });
     },
     TIMEOUT_MS,
   );
@@ -522,7 +593,7 @@ describe.skipIf(!DB_URL || !CH_URL)("given organizations on the shared server", 
 
     await expect(moving).rejects.toMatchObject({
       code: "placement_group_changed",
-      message: `these organizations are where they were to go, and no switch of theirs is recorded: ${org("b")}`,
+      message: `no switch of these organizations is recorded: ${org("b")}`,
     });
   }, 60_000);
 
@@ -556,6 +627,53 @@ describe.skipIf(!DB_URL || !CH_URL)("given organizations on the shared server", 
       expect(await databases.json()).toEqual([]);
       expect(await recordOf()).toMatchObject({ phase: "open", writeDatabase: null });
       expect(await postgres.labels()).toEqual({ [org("a")]: null });
+    },
+    TIMEOUT_MS,
+  );
+
+  /** @scenario "Late rows are brought over by the switch of each organization itself" */
+  it(
+    "keeps a trace that was deleted in an earlier stay and stored again since",
+    async () => {
+      await addOrganizations("ab");
+      const [a, both] = [org("a"), `--orgs=${org("a")},${org("b")}`];
+      await move();
+      await deleteTrace({ server: placement, tenantId: a, trace: "1" });
+      await move({ args: ["--to=shared", `--orgs=${a}`] });
+      const wasDeleted = await tracesOn(shared);
+      await write({ server: shared, tenantId: a, trace: "1" });
+      await move({ args: [`--orgs=${a}`] });
+      await write({ server: shared, tenantId: a, trace: "late" });
+      await write({ server: shared, tenantId: org("b"), trace: "late" });
+
+      await expect(check(both)).rejects.toMatchObject({
+        message: expect.stringContaining("trace_summaries 2."),
+      });
+      await move({ args: [both] });
+
+      expect(wasDeleted).not.toContain(`${a} 1`);
+      expect(await tracesOn(placement)).toEqual(
+        expect.arrayContaining([`${a} 1`, `${a} late`, `${org("b")} 1`, `${org("b")} late`]),
+      );
+      await check(both);
+    },
+    TIMEOUT_MS,
+  );
+
+  /** @scenario "A check names the tables it cannot judge" */
+  it(
+    "does not say that no row is left where a delete changed the server that was left",
+    async () => {
+      await addOrganizations("a");
+      await move();
+      await deleteTrace({ server: shared, tenantId: org("a"), trace: "1" });
+      said.length = 0;
+
+      await check();
+
+      expect(said.join("")).toMatch(/Could not tell .*trace_summaries/);
+      expect(said.join("")).toContain("The check is not complete");
+      expect(said.join("")).not.toContain("No row is on the server they left");
     },
     TIMEOUT_MS,
   );

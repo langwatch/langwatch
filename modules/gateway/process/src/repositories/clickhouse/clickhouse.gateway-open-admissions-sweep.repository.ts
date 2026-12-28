@@ -1,3 +1,4 @@
+import { readBetweenMoves } from "@langwatch/clickhouse-client";
 import { createLogger } from "@langwatch/observability";
 
 import {
@@ -40,15 +41,32 @@ export type GatewayClickHouseInstanceResolver = () => Promise<GatewayClickHouseI
 export class ClickHouseGatewayOpenAdmissionsSweepRepository extends GatewayOpenAdmissionsRepository {
   static create(
     resolveInstances: GatewayClickHouseInstanceResolver,
+    /** The same before and after a read that no switch fell into; see `readBetweenMoves`. */
+    moveMark: () => string | null = () => "",
   ): ClickHouseGatewayOpenAdmissionsSweepRepository {
-    return new ClickHouseGatewayOpenAdmissionsSweepRepository(resolveInstances);
+    return new ClickHouseGatewayOpenAdmissionsSweepRepository(resolveInstances, moveMark);
   }
 
-  private constructor(private readonly resolveInstances: GatewayClickHouseInstanceResolver) {
+  private constructor(
+    private readonly resolveInstances: GatewayClickHouseInstanceResolver,
+    private readonly moveMark: () => string | null,
+  ) {
     super();
   }
 
   async findOpenAdmissions(params: OpenAdmissionQuery): Promise<OpenAdmission[]> {
+    const read = await readBetweenMoves({
+      client: { moveMark: this.moveMark },
+      read: () => this.readEveryServer(params),
+    });
+    if (read !== undefined) return read.answer;
+    logger.warn(
+      "organizations moved between ClickHouse servers for as long as the settlement sweep waited; open admissions wait for the next sweep",
+    );
+    return [];
+  }
+
+  private async readEveryServer(params: OpenAdmissionQuery): Promise<OpenAdmission[]> {
     const instances = await this.resolveInstances();
     const results = await Promise.allSettled(
       instances.map(async (instance) => {

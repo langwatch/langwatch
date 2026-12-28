@@ -87,8 +87,9 @@ export interface MissingFound {
 }
 
 /**
- * The rows of the old server that the new one lacks. Rows are counted before the deletes are read,
- * so one the app deletes meanwhile is not missing. A sum names no row, so its table is left out.
+ * The rows of the old server that the new one lacks. The deletes are read between two counts, so
+ * one the app deletes before the second count counts as missing: a later look does not find it.
+ * A sum names no row, so its table is left out.
  */
 export async function missingRowsOf({
   tables,

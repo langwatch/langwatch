@@ -119,7 +119,8 @@ const DIRECT: WriteWay = { writeDatabase: null, writeRole: null };
 interface Admission {
   readonly way: WriteWay;
   readonly entry: Followed;
-  readonly number: number;
+  /** The number of each record the write was admitted under. */
+  readonly numbers: ReadonlyMap<Followed, number>;
   readonly end: () => void;
 }
 
@@ -312,7 +313,9 @@ export class OrganizationMoves {
         await run(throughMove({ request, admission, organizationId }));
         return;
       } catch (error) {
-        if (!(await this.isClosed({ admission, error, deadline, signal }))) throw error;
+        const targetNow = async () => targetOf?.(organizationId);
+        const asked = { admission, error, targetNow, deadline, signal };
+        if (!(await this.isClosed(asked))) throw error;
       } finally {
         admission.end();
       }
@@ -332,16 +335,19 @@ export class OrganizationMoves {
 
   /**
    * Whether a failed write was refused by a move. A dropped database or role is named in the
-   * refusal; a denied right is not, so the record is read once more and must have moved on.
+   * refusal. A denied right is not, so the record of the server that the write went to is read
+   * once more and must have moved on: another placement's says nothing of it.
    */
   private async isClosed({
-    admission: { way, entry, number },
+    admission: { way, entry, numbers },
     error,
+    targetNow,
     deadline,
     signal,
   }: {
     admission: Admission;
     error: unknown;
+    targetNow: () => Promise<string | undefined>;
     deadline: number;
     signal: AbortSignalLike | undefined;
   }): Promise<boolean> {
@@ -351,8 +357,14 @@ export class OrganizationMoves {
       return true;
     }
     if (!isWriteDenied({ error })) return false;
-    await woken({ by: entry.readers, withinMs: deadline - this.now(), signal });
-    return entry.state !== undefined && entry.state.number > number;
+    const target = await targetNow().catch(() => undefined);
+    const all = [...numbers.keys()];
+    const closed = all.find(({ id }) => id === target);
+    await woken({ by: (closed ?? entry).readers, withinMs: deadline - this.now(), signal });
+    // One that is on none of them now may have been moved off any of them meanwhile.
+    return (closed === undefined ? all : [closed]).some(
+      (each) => (each.state?.number ?? 0) > (numbers.get(each) ?? 0),
+    );
   }
 
   private async waitForChange({
@@ -540,7 +552,7 @@ function admitted({
   });
   return {
     ...chosen,
-    number: chosen.entry.state?.number ?? 0,
+    numbers: new Map(entries.map((entry) => [entry, entry.state?.number ?? 0])),
     end: () => {
       for (const end of counted) end();
     },

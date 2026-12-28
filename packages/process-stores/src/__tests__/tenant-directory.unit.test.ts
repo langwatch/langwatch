@@ -293,17 +293,21 @@ describe("given an organization the organization module recorded as private", ()
 
     /** A process that knows both organizations, its clock, and whether Postgres answers. */
     async function knownBefore() {
-      const postgres = { isUp: true, asked: 0 };
+      const postgres = { isUp: true, isSilent: false, asked: 0 };
       const clock = { now: 0 };
+      const recorded: Record<string, { clickhouse?: string }> = {
+        org_placed: { clickhouse: "placement_free1" },
+      };
       const { directory } = directoryOver({
         organizations: ["org_shared", "org_placed", "org_new"],
-        recorded: { org_placed: { clickhouse: "placement_free1" } },
+        recorded,
       });
       const cached = cachedTenantDirectory(
         {
           ...directory,
           recordedPrivateDataplaneOf: async (organizationId) => {
             postgres.asked += 1;
+            if (postgres.isSilent) return new Promise(() => undefined);
             const answer = await directory.recordedPrivateDataplaneOf?.(organizationId);
             if (!postgres.isUp || answer === undefined) throw new Error("Postgres is away");
             return answer;
@@ -312,12 +316,12 @@ describe("given an organization the organization module recorded as private", ()
         100,
         { now: () => clock.now },
       );
-      const recordOf = (organizationId: string) =>
+      const recordOf = async (organizationId: string) =>
         cached.recordedPrivateDataplaneOf?.(organizationId);
       await recordOf("org_shared");
       await recordOf("org_placed");
       postgres.isUp = false;
-      return { postgres, clock, recordOf };
+      return { postgres, clock, recorded, recordOf };
     }
 
     /** @scenario "A short Postgres outage stops no organization a process knows" */
@@ -340,16 +344,51 @@ describe("given an organization the organization module recorded as private", ()
 
     /** @scenario "A process that follows no placement asks again where an organization is" */
     it("asks for an organization on the shared server again after 5 minutes", async () => {
-      const { postgres, clock, recordOf } = await knownBefore();
+      const { postgres, clock, recorded, recordOf } = await knownBefore();
       postgres.isUp = true;
+      recorded.org_shared = { clickhouse: "placement_free1" };
 
       clock.now = 299_000;
       await recordOf("org_shared");
       const before = postgres.asked;
       clock.now = 300_000;
-      await recordOf("org_shared");
+      const asks = await recordOf("org_shared");
 
       expect([before, postgres.asked]).toEqual([2, 3]);
+      expect(asks, "the statement that asks does not wait").toEqual({
+        clickhouseLabel: null,
+        s3Label: null,
+      });
+      await vi.waitFor(async () => expect(await recordOf("org_shared")).toEqual(placed));
+    });
+
+    /** @scenario "A statement never waits for Postgres to say again that nothing is recorded" */
+    it("serves every statement at once while Postgres does not answer, with one read", async () => {
+      const { postgres, clock, recordOf } = await knownBefore();
+      postgres.isSilent = true;
+      const shared = { clickhouseLabel: null, s3Label: null };
+
+      clock.now = 300_000;
+      const together = await Promise.all([1, 2, 3].map(() => recordOf("org_shared")));
+      const afterThree = postgres.asked;
+      clock.now = 329_000;
+      await recordOf("org_shared");
+      const withinTheLimit = postgres.asked;
+      clock.now = 330_000;
+      await expect(recordOf("org_shared")).resolves.toEqual(shared);
+
+      expect(together).toEqual([shared, shared, shared]);
+      expect([afterThree, withinTheLimit, postgres.asked]).toEqual([3, 3, 4]);
+    });
+
+    /** @scenario "A statement never waits for Postgres to say again that nothing is recorded" */
+    it("reads an organization that several statements ask for at once only once", async () => {
+      const { postgres, recordOf } = await knownBefore();
+      postgres.isUp = true;
+
+      await Promise.all([1, 2, 3].map(() => recordOf("org_new")));
+
+      expect(postgres.asked).toBe(3);
     });
 
     /** @scenario "A short Postgres outage stops no organization a process knows" */

@@ -117,6 +117,8 @@ export class OrganizationMoveLedger {
       label: string;
       rosterTable: string;
       members: readonly string[];
+      /** Of a group: the run of the task that moves it. */
+      run?: string | null;
     },
   ) {}
 

@@ -78,7 +78,7 @@ export function parseMoveGroupArguments(args: readonly string[]): MoveGroupArgum
     args: [...args],
     options: {
       placement: { type: "string" },
-      to: { type: "string", default: "placement" },
+      to: { type: "string" },
       orgs: { type: "string" },
       "group-size": { type: "string" },
       groups: { type: "string" },
@@ -92,9 +92,12 @@ export function parseMoveGroupArguments(args: readonly string[]): MoveGroupArgum
     },
     strict: true,
   });
-  const { placement, to, orgs } = values;
+  const { placement, to = "placement", orgs } = values;
   if (placement === undefined || !["placement", "shared"].includes(to)) {
     throw new Error(`Usage: ${USAGE}`);
+  }
+  if (values.check && values.to !== undefined) {
+    throw new Error(`--check knows which way a group moved: leave --to out. Usage: ${USAGE}`);
   }
   const named = (orgs ?? "").split(",").map((id) => id.trim());
   const organizationIds = [...new Set(named.filter((id) => id !== ""))];
@@ -106,13 +109,16 @@ export function parseMoveGroupArguments(args: readonly string[]): MoveGroupArgum
     flag: "--group-size",
     fallback: DEFAULT_GROUP_SIZE,
   });
-  if (Math.max(groupSize, organizationIds.length) > MOST_IN_A_GROUP) {
+  const action = actionOf(values);
+  // A check looks at each switch by itself, and one switch never had more.
+  const atOnce = action === "check" ? 0 : organizationIds.length;
+  if (Math.max(groupSize, atOnce) > MOST_IN_A_GROUP) {
     throw new Error(`One group takes ${MOST_IN_A_GROUP} organizations or fewer. Usage: ${USAGE}`);
   }
   return {
     placementId: placement,
     direction: to === "placement" ? "out" : "back",
-    action: actionOf(values),
+    action,
     organizationIds,
     groupSize,
     groups: countOf({ value: values.groups, flag: "--groups", fallback: 1 }),

@@ -22,8 +22,15 @@ import { type RefusedOrganization, refusedToMove } from "./placement-group.ts";
 
 const servedSchema = z.array(z.object({ id: z.string(), label: z.string().nullable() }));
 const switchedSchema = z.tuple([
-  z.object({ count: z.number(), at: z.date().transform(fromDate).nullable() }),
+  z.object({
+    count: z.number(),
+    times: z.number(),
+    at: z.date().transform(fromDate).nullable(),
+  }),
 ]);
+const idsSchema = z
+  .array(z.object({ id: z.string() }))
+  .transform((rows) => rows.map(({ id }) => id));
 const rowSchema = z.object({
   ...recordSchema.omit({ recordedLabel: true, switchedAt: true }).shape,
   members: z.array(z.string()),
@@ -72,8 +79,14 @@ export class PlacementMoveLedger extends OrganizationMoveLedger {
     placementId: string;
     members: readonly string[];
     rosterTable: string;
+    /** The run of the task that moves the group, which each member's switch is recorded with. */
+    run?: string | null;
   }): PlacementMoveLedger {
-    return new PlacementMoveLedger({ ...options, organizationId: placementId, label: placementId });
+    return new PlacementMoveLedger({
+      ...options,
+      organizationId: placementId,
+      label: placementId,
+    });
   }
 
   /** The members of a group whose full copy to the placement ended and that did not switch. */
@@ -82,14 +95,27 @@ export class PlacementMoveLedger extends OrganizationMoveLedger {
     return copiedSince !== null && direction === "out" ? members : [];
   }
 
-  /** The group that moved last, or that moves now. */
-  async lastMembers(): Promise<readonly string[]> {
-    return (await this.readRow()).members;
+  /** Every organization that switched in the last run that switched any, in all its groups. */
+  async switchedInLastRun(): Promise<readonly string[]> {
+    const { organizationId } = this.options;
+    const switched = Prisma.sql`"label" = ${organizationId} AND "note" = ${SWITCHED}
+      AND "switchedInRun" IS NOT NULL AND "organizationId" <> ${organizationId}`;
+    return idsSchema.parse(
+      await this.options.prisma.$queryRaw<unknown[]>(Prisma.sql`
+        ${OWN_ROW}
+        SELECT "organizationId" AS "id" FROM "ClickHouseServerMove"
+        WHERE ${switched} AND "switchedInRun" = (
+          SELECT "switchedInRun" FROM "ClickHouseServerMove" WHERE ${switched}
+          ORDER BY "updatedAt" DESC LIMIT 1)
+        ORDER BY "organizationId"
+      `),
+    );
   }
 
   /**
    * The move of this group. A copy that an earlier run recorded serves it where every member was
-   * in that run's group, which is how a part of a group builds on the copy of the whole.
+   * in that run's group: the first part of a group that failed builds on the copy of the whole.
+   * Its own move takes the place of that record, so a later part is copied in full again.
    */
   override async read(): Promise<OrganizationMoveRecord> {
     const { members, ...row } = await this.readRow();
@@ -97,8 +123,13 @@ export class PlacementMoveLedger extends OrganizationMoveLedger {
     const isCopied = row.copiedSince !== null && this.options.members.every((id) => copied.has(id));
     const recordedLabel = await this.oneLabel();
     if (isCopied) return { ...row, recordedLabel, switchedAt: null };
-    const switchedAt = await this.switchedAt();
-    return { ...row, direction: null, copiedSince: null, recordedLabel, switchedAt };
+    return {
+      ...row,
+      direction: null,
+      copiedSince: null,
+      recordedLabel,
+      ...(await this.switches()),
+    };
   }
 
   /** Says that the placement's tables have the shape of the shared server's: sign-ups may start. */
@@ -156,16 +187,22 @@ export class PlacementMoveLedger extends OrganizationMoveLedger {
     return servedSchema.parse(rows);
   }
 
-  /** When the first of the members switched; null unless each moved between these two servers. */
-  private async switchedAt() {
-    if (this.options.members.length === 0) return null;
+  /**
+   * When the first of the members switched; null unless each moved between these two servers. A
+   * copy may begin there. What was deleted since is known only where all switched at one time.
+   */
+  private async switches() {
+    if (this.options.members.length === 0) return { switchedAt: null };
     const rows = await this.options.prisma.$queryRaw<unknown[]>(Prisma.sql`
-      SELECT count(*)::int AS "count", min("updatedAt") AS "at" FROM "ClickHouseServerMove"
+      SELECT count(*)::int AS "count", count(DISTINCT "updatedAt")::int AS "times",
+             min("updatedAt") AS "at"
+      FROM "ClickHouseServerMove"
       WHERE "organizationId" IN (${Prisma.join([...this.options.members])})
         AND "label" = ${this.options.organizationId} AND "note" = ${SWITCHED}
     `);
-    const [{ count, at }] = switchedSchema.parse(rows);
-    return count === this.options.members.length ? at : null;
+    const [{ count, times, at }] = switchedSchema.parse(rows);
+    const switchedAt = count === this.options.members.length ? at : null;
+    return { switchedAt, switchedApart: times > 1 };
   }
 
   /**
@@ -222,13 +259,15 @@ export class PlacementMoveLedger extends OrganizationMoveLedger {
     await client.$executeRaw(Prisma.sql`
       ${OWN_ROW}
       INSERT INTO "ClickHouseServerMove"
-        ("organizationId", "label", "number", "phase", "note", "createdAt", "updatedAt")
-      SELECT member, ${this.options.organizationId}, 1, 'open', ${SWITCHED}, ${DATABASE_NOW}, ${DATABASE_NOW}
+        ("organizationId", "label", "number", "phase", "note", "switchedInRun", "createdAt",
+         "updatedAt")
+      SELECT member, ${this.options.organizationId}, 1, 'open', ${SWITCHED}, ${this.options.run ?? null},
+             ${DATABASE_NOW}, ${DATABASE_NOW}
       FROM unnest(${members}) AS moved(member)
       ON CONFLICT ("organizationId") DO UPDATE
       SET "label" = EXCLUDED."label", "number" = "ClickHouseServerMove"."number" + 1,
           "phase" = 'open', "note" = EXCLUDED."note", "copiedSince" = NULL, "direction" = NULL,
-          "updatedAt" = EXCLUDED."updatedAt"
+          "switchedInRun" = EXCLUDED."switchedInRun", "updatedAt" = EXCLUDED."updatedAt"
     `);
   }
 }

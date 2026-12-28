@@ -118,7 +118,7 @@ describe("given a move that switched", () => {
     };
 
     await expect(runMove({ driver, areKeysLate: () => false })).rejects.toThrow(
-      /lacks rows that the old one still has: trace_summaries 21\. The same move, run again/,
+      /lacks rows that the old one still has: trace_summaries 21\. Run the move again for the same/,
     );
   });
 });

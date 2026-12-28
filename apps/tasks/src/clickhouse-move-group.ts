@@ -2,6 +2,7 @@
  * Moves organizations between the shared ClickHouse server and a placement, a group at a time,
  * while the platform runs. Spec: specs/private-dataplane/clickhouse-placement-moves.feature
  */
+import { randomUUID } from "node:crypto";
 import process from "node:process";
 
 import {
@@ -15,6 +16,7 @@ import {
   countedByRole,
   describeEstimate,
   fenceLabelOf,
+  type LeftBehind,
   type MoveStep,
   type MoveTiming,
   OrganizationMove,
@@ -23,6 +25,7 @@ import {
 } from "@langwatch/clickhouse-migrations";
 import {
   countPlacementDecisions,
+  membersOfEachSwitch,
   organizationsThatMayMove,
   organizationsThatMovedTo,
   organizationsWithoutSwitch,
@@ -60,6 +63,8 @@ interface GroupTask {
   readonly parsed: MoveGroupArguments;
   readonly timing: Partial<MoveTiming>;
   readonly afterStep: ((input: GroupStep) => Promise<void>) | undefined;
+  /** This run of the task, by which a check finds every organization that it switched. */
+  readonly runId: string;
 }
 
 /** One step of one group's move, as it ends. */
@@ -107,10 +112,10 @@ export async function clickhouseMoveGroup({
 }): Promise<void> {
   const parsed = parseMoveGroupArguments(args);
   const { hold } = leasedDatabaseOf(input);
-  const task = { input, parsed, timing, afterStep };
+  const task = { input, parsed, timing, afterStep, runId: randomUUID() };
   // A plan and a check write nothing, so they run beside a deploy.
   if (parsed.action === "plan") await planGroup(task);
-  else if (parsed.action === "check") await checkGroup(task);
+  else if (parsed.action === "check") await checkGroups(task);
   else if (parsed.action === "prepare") await hold(() => preparePlacement(task));
   else if (parsed.action === "undo") await hold(() => undoGroup(task));
   else await runGroups(task);
@@ -124,7 +129,7 @@ function leasedDatabaseOf(input: MoveOrganizationInput) {
 
 /** Runs `use` with the servers of a placement and the ledger of one group. */
 async function withGroup({
-  task: { input, parsed },
+  task,
   members,
   use,
 }: {
@@ -132,8 +137,8 @@ async function withGroup({
   members: readonly string[];
   use: (group: Group) => Promise<void>;
 }): Promise<void> {
+  const { input, parsed } = task;
   const { placementId, direction } = parsed;
-  const database = leasedDatabaseOf(input);
   const environment = { ...input.environment };
   const sharedPassword = await sharedPasswordOf({ environment });
   const endpoints = resolvePlacementMoveEndpoints({
@@ -142,12 +147,7 @@ async function withGroup({
     direction,
     sharedPassword,
   });
-  const ledger = PlacementMoveLedger.forGroup({
-    prisma: database.client,
-    placementId,
-    members,
-    rosterTable: (await ledgerTables({ postgres: database.sql })).roster,
-  });
+  const ledger = await ledgerOf({ task, members });
   await withMoveSides({
     endpoints,
     fenceLabel: fenceLabelOf({ label: placementId, organizationId: placementId }),
@@ -201,7 +201,8 @@ async function undoGroup(task: GroupTask): Promise<void> {
 
 async function planGroup(task: GroupTask): Promise<void> {
   const { parsed } = task;
-  const members = await nextGroup({ task, except: [] });
+  const [repeated] = await switchesToRepeat(task);
+  const members = repeated ?? (await nextGroup({ task, except: [] })).members;
   if (members.length === 0) {
     say("No organization is left to move");
     return;
@@ -221,41 +222,84 @@ async function planGroup(task: GroupTask): Promise<void> {
 
 /**
  * Looks for rows that reached the server a group left after its move ended, which a process that
- * followed no move can have written. Without names it looks at the group that moved last.
+ * followed no move can have written. Without names it looks at all that switched in the last run.
  */
-async function checkGroup(task: GroupTask): Promise<void> {
-  const { organizationIds } = task.parsed;
-  const members = organizationIds.length > 0 ? organizationIds : await lastGroup(task);
-  if (members.length === 0) throw new Error("No group has moved yet: there is nothing to check");
-  say(`Checking ${members.length} organizations: ${members.join(", ")}`);
-  await withGroup({
-    task,
-    members,
-    use: async (group) => {
-      const driver = await driverOf({ task, group, isPlan: true });
-      const { switchedAt, missing, unchecked } = await driver.check();
-      say(`They switched at ${switchedAt.toString()}. Nothing was written`);
-      if (unchecked.length > 0)
-        say(`Not known for sure, or deleted there: ${unchecked.join(", ")}`);
-      if (missing.length > 0) {
-        say("Find the process that wrote to the server that was left before you move them again");
-        throw new MissingRowsError(missing);
-      }
-      say("No row is on the server they left that the new one lacks");
-    },
-  });
+async function checkGroups(task: GroupTask): Promise<void> {
+  const { organizationIds: named, placementId } = task.parsed;
+  const asked =
+    named.length > 0 ? named : await (await ledgerOf({ task, members: [] })).switchedInLastRun();
+  if (asked.length === 0) throw new Error("No group has moved yet: there is nothing to check");
+  const { client } = leasedDatabaseOf(task.input);
+  await assertSwitchesRecorded({ client, placementId, organizationIds: asked });
+  const missing = new Map<string, number>();
+  const unchecked = new Set<string>();
+  for (const members of await membersOfEachSwitch({
+    client,
+    placementId,
+    organizationIds: asked,
+  })) {
+    const found = await checkSwitch({ task, members });
+    for (const { table, rows } of found.missing) {
+      missing.set(table, (missing.get(table) ?? 0) + rows);
+    }
+    for (const table of found.unchecked) unchecked.add(table);
+  }
+  if (unchecked.size > 0) {
+    say(`Could not tell whether rows were deleted or are missing: ${[...unchecked].join(", ")}`);
+  }
+  if (missing.size > 0) {
+    say("Find the process that wrote to the server that was left before you move them again");
+    throw new MissingRowsError([...missing].map(([table, rows]) => ({ table, rows })));
+  }
+  say(
+    unchecked.size === 0
+      ? "No row is on the server they left that the new one lacks"
+      : "The check is not complete: look at those tables by hand. No other table lacks a row",
+  );
 }
 
-async function lastGroup({ input, parsed }: GroupTask): Promise<readonly string[]> {
-  const { client, sql } = leasedDatabaseOf(input);
+/** Both servers of the organizations of one switch, whichever way they moved. */
+async function checkSwitch({
+  task,
+  members,
+}: {
+  task: GroupTask;
+  members: readonly string[];
+}): Promise<LeftBehind> {
+  const { placementId } = task.parsed;
+  const { recordedLabel } = await (await ledgerOf({ task, members })).read();
+  const direction = recordedLabel === placementId ? "out" : "back";
+  const way = direction === "out" ? "to" : "back from";
+  const checked: GroupTask = { ...task, parsed: { ...task.parsed, direction } };
+  let found: LeftBehind | undefined;
+  await withGroup({
+    task: checked,
+    members,
+    use: async (group) => {
+      found = await (await driverOf({ task: checked, group, isPlan: true })).check();
+    },
+  });
+  if (found === undefined) throw new Error("The check ended without an answer");
+  const { switchedAt, missing } = found;
+  const rows = missing.map((each) => `${each.table} ${each.rows}`).join(", ");
+  say(
+    `${members.length} organizations moved ${way} ${placementId} at ${switchedAt.toString()}: ` +
+      `${rows === "" ? "no row is missing" : `missing ${rows}`}. They are ${members.join(", ")}`,
+  );
+  return found;
+}
+
+async function ledgerOf({
+  task: { input, parsed, runId: run },
+  members,
+}: {
+  task: GroupTask;
+  members: readonly string[];
+}): Promise<PlacementMoveLedger> {
+  const { client: prisma, sql } = leasedDatabaseOf(input);
   const { roster: rosterTable } = await ledgerTables({ postgres: sql });
   const { placementId } = parsed;
-  return PlacementMoveLedger.forGroup({
-    prisma: client,
-    placementId,
-    members: [],
-    rosterTable,
-  }).lastMembers();
+  return PlacementMoveLedger.forGroup({ prisma, placementId, members, rosterTable, run });
 }
 
 /** What a run of the task has done, and the parts of a failed group it still has to try. */
@@ -265,23 +309,73 @@ interface GroupRun {
   readonly stayed: Map<string, string>;
   readonly unfinished: Map<string, string>;
   readonly parts: (readonly string[])[];
+  /** Every organization that is on its new server, in the order they switched. */
+  readonly switched: string[];
+  /** The group that an earlier run copied and this one goes on with, until another begins. */
+  continued: readonly string[];
+  /** Whether what an operator named has moved before: only late rows are left to bring over. */
+  readonly isRepeat: boolean;
 }
 
 /** Moves each group, and a group that failed in halves, until one organization alone fails. */
 async function runGroups(task: GroupTask): Promise<void> {
+  const parts = await switchesToRepeat(task);
   const run: GroupRun = {
     moved: 0,
     begun: 0,
     stayed: new Map(),
     unfinished: new Map(),
-    parts: [],
+    parts: [...parts],
+    switched: [],
+    continued: [],
+    isRepeat: parts.length > 0,
   };
   let isOver = false;
-  while (!isOver && run.stayed.size < task.parsed.mostFailures) {
+  while (!isOver && !mustStop({ task, run })) {
     isOver = await moveNext({ task, run });
   }
-  const { stayed, unfinished, parts } = run;
+  endRun({ task, run });
+}
+
+/**
+ * Too many failed, or a group ended with rows missing: a process may still write to the server
+ * that was left, and it has to be found before others move. Late rows of others are no such move.
+ */
+function mustStop({ task, run }: { task: GroupTask; run: GroupRun }): boolean {
+  if (run.stayed.size >= task.parsed.mostFailures) return true;
+  return run.unfinished.size > 0 && !run.isRepeat;
+}
+
+/**
+ * What an operator names again where it was to go, by switch: only its late rows are left. The app
+ * may have deleted a row in an earlier stay there and stored it since, so a delete is repeated by
+ * the switch of the organization itself and never by that of another.
+ */
+async function switchesToRepeat(task: GroupTask): Promise<readonly (readonly string[])[]> {
+  const { placementId, direction, organizationIds } = task.parsed;
+  if (organizationIds.length === 0) return [];
+  const { client } = leasedDatabaseOf(task.input);
+  const there = await client.organization.count({
+    where: {
+      id: { in: [...organizationIds] },
+      privateClickHouseLabel: direction === "out" ? placementId : null,
+    },
+  });
+  if (there !== organizationIds.length) return [];
+  await assertSwitchesRecorded({ client, placementId, organizationIds });
+  return membersOfEachSwitch({ client, placementId, organizationIds });
+}
+
+/** Says what a run did, and fails where an organization stayed or needs another run. */
+function endRun({ task, run }: { task: GroupTask; run: GroupRun }): void {
+  const { stayed, unfinished, parts, switched } = run;
   say(`Moved ${run.moved} organizations`);
+  if (switched.length > 0) {
+    say(
+      `Check them in 30 minutes: pnpm task clickhouse-move-group ` +
+        `--placement ${task.parsed.placementId} --check --orgs=${switched.join(",")}`,
+    );
+  }
   if (stayed.size > 0) say("Rows copied for those that stayed are left where they were copied to");
   const lines = [
     ...describeAll({ what: "stayed where it was", reasons: stayed }),
@@ -296,24 +390,42 @@ async function runGroups(task: GroupTask): Promise<void> {
 
 /** Moves the next part of a failed group, or the next group; true once there is none left. */
 async function moveNext({ task, run }: { task: GroupTask; run: GroupRun }): Promise<boolean> {
-  // What an operator named is one group.
-  const groups = task.parsed.organizationIds.length > 0 ? 1 : task.parsed.groups;
   const part = run.parts.shift();
-  if (part === undefined) {
-    if (run.begun >= groups) return true;
-    run.begun += 1;
-  }
+  if (part === undefined && !mayBeginGroup({ task, run })) return true;
   let members: readonly string[] = [];
   let outcome: Outcome = { state: "moved" };
   // The lease is taken for each group, so a deploy runs between two of them.
   await leasedDatabaseOf(task.input).hold(async ({ signal }) => {
-    const except = [...run.stayed.keys(), ...run.unfinished.keys()];
     members =
-      part === undefined ? await nextGroup({ task, except }) : await partOf({ task, run, part });
+      part === undefined ? await beginGroup({ task, run }) : await partOf({ task, run, part });
     if (members.length > 0) outcome = await moveGroup({ task, members, signal });
   });
   record({ run, members, outcome });
   return members.length === 0 && part === undefined;
+}
+
+function mayBeginGroup({ task: { parsed }, run }: { task: GroupTask; run: GroupRun }): boolean {
+  // What an operator named is one group.
+  const groups = parsed.organizationIds.length > 0 ? 1 : parsed.groups;
+  // One that an earlier run left copied and that stays again takes the place of no other group.
+  const { continued, stayed } = run;
+  if (continued.length > 0 && continued.every((id) => stayed.has(id))) run.begun -= 1;
+  run.continued = [];
+  return !run.isRepeat && run.begun < groups;
+}
+
+async function beginGroup({
+  task,
+  run,
+}: {
+  task: GroupTask;
+  run: GroupRun;
+}): Promise<readonly string[]> {
+  run.begun += 1;
+  const except = [...run.stayed.keys(), ...run.unfinished.keys()];
+  const { members, isContinued } = await nextGroup({ task, except });
+  if (isContinued) run.continued = members;
+  return members;
 }
 
 function record({
@@ -325,6 +437,7 @@ function record({
   members: readonly string[];
   outcome: Outcome;
 }): void {
+  if (outcome.state !== "stayed") run.switched.push(...members);
   if (outcome.state === "moved") {
     run.moved += members.length;
     return;
@@ -352,25 +465,32 @@ function describeAll({
   return [...reasons].map(([id, reason]) => `${id} ${what}: ${reason}`);
 }
 
+interface NextGroup {
+  readonly members: readonly string[];
+  /** Whether an earlier run copied it and did not switch it. */
+  readonly isContinued: boolean;
+}
+
 /**
  * The organizations to move now, read from Postgres right before they move. Out of the shared
  * server none that may not leave is ever in it; one the operator named by hand is refused.
  */
 async function nextGroup({
-  task: { input, parsed },
+  task,
   except,
 }: {
   task: GroupTask;
   except: readonly string[];
-}): Promise<readonly string[]> {
+}): Promise<NextGroup> {
+  const { input, parsed } = task;
   const { placementId, direction, organizationIds, groupSize: limit } = parsed;
   const { client } = leasedDatabaseOf(input);
   if (direction === "back") {
-    if (organizationIds.length > 0) {
-      await assertSwitchesKnown({ client, parsed });
-      return organizationIds.filter((id) => !except.includes(id));
-    }
-    return organizationsThatMovedTo({ client, placementId, limit, except });
+    const members =
+      organizationIds.length > 0
+        ? organizationIds.filter((id) => !except.includes(id))
+        : await organizationsThatMovedTo({ client, placementId, limit, except });
+    return { members, isContinued: false };
   }
   if ((await countPlacementDecisions({ client })).held === 0) {
     throw new Error(
@@ -379,15 +499,17 @@ async function nextGroup({
   }
   const elsewhere = [...routedOrganizations(input.environment), ...except];
   if (organizationIds.length > 0) {
-    await assertSwitchesKnown({ client, parsed });
-    const refused = await refusedOf({ client, organizationIds, elsewhere });
-    return namedGroup({ client, placementId, organizationIds, refused });
+    const organizations = await refusedOf({ client, organizationIds, elsewhere });
+    if (organizations.length > 0) throw PlacementGroupChangedError.refused({ organizations });
+    return { members: organizationIds, isContinued: false };
   }
   // A group whose copy ended in a run that then died goes on first: its rows are there already.
-  const copied = await copiedBefore({ input, placementId });
+  const copied = await copiedBefore(task);
   const refused = await refusedOf({ client, organizationIds: copied, elsewhere });
   const begun = without({ organizationIds: copied, refused });
-  return begun.length > 0 ? begun : organizationsThatMayMove({ client, limit, except: elsewhere });
+  if (begun.length > 0) return { members: begun, isContinued: true };
+  const members = await organizationsThatMayMove({ client, limit, except: elsewhere });
+  return { members, isContinued: false };
 }
 
 /** Those that may not leave the shared server now, by Postgres or by a variable of this process. */
@@ -407,26 +529,20 @@ async function refusedOf({
   ];
 }
 
-/**
- * What an operator names again where it was to go gets only its late rows, from the time of its
- * switch. One without that time would hide the others' too, so it is refused by name.
- */
-async function assertSwitchesKnown({
+/** One without the time of its switch would hide the late rows of the others, so it is refused. */
+async function assertSwitchesRecorded({
   client,
-  parsed: { placementId, direction, organizationIds },
+  placementId,
+  organizationIds,
 }: {
   client: ReturnType<typeof leasedDatabaseOf>["client"];
-  parsed: MoveGroupArguments;
+  placementId: string;
+  organizationIds: readonly string[];
 }): Promise<void> {
-  const destination = direction === "out" ? placementId : null;
-  const there = await client.organization.count({
-    where: { id: { in: [...organizationIds] }, privateClickHouseLabel: destination },
-  });
-  if (there !== organizationIds.length) return;
   const unknown = await organizationsWithoutSwitch({ client, placementId, organizationIds });
   if (unknown.length === 0) return;
   throw new PlacementGroupChangedError({
-    reason: "these organizations are where they were to go, and no switch of theirs is recorded",
+    reason: "no switch of these organizations is recorded",
     organizationIds: unknown,
   });
 }
@@ -452,7 +568,7 @@ async function partOf({
   run: GroupRun;
   part: readonly string[];
 }): Promise<readonly string[]> {
-  if (parsed.direction === "back") return part;
+  if (run.isRepeat || parsed.direction === "back") return part;
   const { client } = leasedDatabaseOf(input);
   const elsewhere = routedOrganizations(input.environment);
   const refused = await refusedOf({ client, organizationIds: part, elsewhere });
@@ -462,38 +578,8 @@ async function partOf({
   return without({ organizationIds: part, refused });
 }
 
-/** What an operator named: all of them may move, or all have moved and only late rows are left. */
-async function namedGroup({
-  client,
-  placementId,
-  organizationIds,
-  refused,
-}: {
-  client: ReturnType<typeof leasedDatabaseOf>["client"];
-  placementId: string;
-  organizationIds: readonly string[];
-  refused: readonly RefusedOrganization[];
-}): Promise<readonly string[]> {
-  if (refused.length === 0) return organizationIds;
-  const there = await client.organization.findMany({
-    where: { id: { in: [...organizationIds] }, privateClickHouseLabel: placementId },
-    select: { id: true },
-  });
-  if (there.length === organizationIds.length) return organizationIds;
-  throw PlacementGroupChangedError.refused({ organizations: refused });
-}
-
-async function copiedBefore({
-  input,
-  placementId,
-}: {
-  input: MoveOrganizationInput;
-  placementId: string;
-}): Promise<readonly string[]> {
-  const { client, sql } = leasedDatabaseOf(input);
-  const { roster } = await ledgerTables({ postgres: sql });
-  const options = { prisma: client, placementId, members: [], rosterTable: roster };
-  return PlacementMoveLedger.forGroup(options).copiedMembers();
+async function copiedBefore(task: GroupTask): Promise<readonly string[]> {
+  return (await ledgerOf({ task, members: [] })).copiedMembers();
 }
 
 /** Every organization a variable names a server of its own for, whatever its state. */

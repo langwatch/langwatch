@@ -16,6 +16,9 @@ const idsSchema = z
 const refusedSchema = z.array(
   z.object({ id: z.string(), refusal: z.enum(["unknown", "held", "not_approved", "kept"]) }),
 );
+const switchesSchema = z
+  .array(z.object({ members: z.array(z.string()) }))
+  .transform((rows) => rows.map(({ members }) => members));
 const countsSchema = z.tuple([
   z.object({
     approved: z.number(),
@@ -150,6 +153,30 @@ export async function organizationsWithoutSwitch({
     ORDER BY asked."id"
   `);
   return idsSchema.parse(rows);
+}
+
+/**
+ * These organizations by the switch that each last moved with, the earliest first. A delete of the
+ * app is known by the time of a switch, so each switch is handled by itself.
+ */
+export async function membersOfEachSwitch({
+  client,
+  placementId,
+  organizationIds,
+}: {
+  client: OrganizationMoveRows;
+  placementId: string;
+  organizationIds: readonly string[];
+}): Promise<readonly (readonly string[])[]> {
+  const rows = await client.$queryRaw<unknown[]>(Prisma.sql`
+    ${OWN_ROW}
+    SELECT array_agg(m."organizationId" ORDER BY m."organizationId") AS "members"
+    FROM "ClickHouseServerMove" m
+    WHERE m."organizationId" = ANY (${[...organizationIds]}::text[])
+      AND m."label" = ${placementId} AND m."note" = ${SWITCHED}
+    GROUP BY m."updatedAt" ORDER BY m."updatedAt"
+  `);
+  return switchesSchema.parse(rows);
 }
 
 /** Organizations on each list and on both, held ones a placement serves, and those free to move. */

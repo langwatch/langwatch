@@ -13,6 +13,7 @@ import {
 import type { InsertRequest } from "../query.ts";
 
 const PLACEMENT = "placement_free1";
+const ANOTHER = "placement_free2";
 const DATABASE = moveNameOf({ label: "free1", number: 1 });
 const ROLE = `${DATABASE}_role`;
 const RETURN = `${ROLE}_return`;
@@ -21,17 +22,19 @@ const RETURN = `${ROLE}_return`;
 const servers = new Map([
   ["org_1", PLACEMENT],
   ["org_neighbour", PLACEMENT],
+  ["org_elsewhere", ANOTHER],
   ["org_shared", "shared"],
 ]);
 
-function movesOf() {
+function movesOf({ placements = [PLACEMENT] }: { placements?: readonly string[] } = {}) {
   const forgetRecorded = vi.fn();
   const moves = OrganizationMoves.create({
     staged: [],
-    placements: [PLACEMENT],
+    placements,
     forgetRecorded,
     routes: new Map([
       [PLACEMENT, "https://u:p@managed:8443/free1"],
+      [ANOTHER, "https://u:p@managed:8443/free2"],
       ["org_private", "https://u:p@own:8443/own"],
     ]),
     whileHeld: "wait",
@@ -228,6 +231,29 @@ describe("given a process with a route to a placement", () => {
     expect(waysSent()).toEqual([
       ["org_neighbour", "direct"],
       ["org_neighbour", RETURN],
+    ]);
+  });
+
+  /** @scenario "A write that a placement refuses waits for the record of that placement" */
+  it("sends a refused insert again once a group leaves the second placement", async () => {
+    ({ moves } = movesOf({ placements: [PLACEMENT, ANOTHER] }));
+    const rest = state({ number: 1 });
+    const ofAnother = { ...rest, organizationId: ANOTHER, members: ["org_leaves"] };
+    moves.follow({ states: [rest, ofAnother] });
+    const prepared = { ...ofAnother, number: 2, writeRole: ROLE, returnRole: RETURN };
+    let isPrepared = false;
+    const denied = Object.assign(new Error("Not enough privileges"), { code: "497" });
+    const written = insert("org_elsewhere", async () => {
+      if (!isPrepared) throw denied;
+    });
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    isPrepared = true;
+    moves.follow({ states: [rest, prepared] });
+    await written;
+
+    expect(waysSent()).toEqual([
+      ["org_elsewhere", "direct"],
+      ["org_elsewhere", RETURN],
     ]);
   });
 

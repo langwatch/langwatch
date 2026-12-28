@@ -76,13 +76,29 @@ Feature: Moving groups of organizations to a placement while the platform runs
     When the group with "org_1" is on the placement
     Then neither said that it follows the move, so the driver counts them as behind
     And the one that began after it refuses "org_1", as it has no route to its server
-    And the one that began before it does so at most 5 minutes after the switch
+    And the one that began before it does so once it read the label again, after 5 minutes
 
   @unit
   Scenario: A process that follows no placement asks again where an organization is
     Given a process remembers that "org_1" is on the shared server
     When 5 minutes have passed
-    Then the next statement reads the label of "org_1" from Postgres
+    Then the next statement has the label of "org_1" read from Postgres
+    And the statements after that go by what Postgres answered
+
+  @unit
+  Scenario: A statement never waits for Postgres to say again that nothing is recorded
+    Given a process remembers since more than 5 minutes that "org_1" is on the shared server
+    And Postgres takes the question and does not answer
+    When several statements of "org_1" run
+    Then each runs at once on the shared server
+    And one read of "org_1" runs at a time, and another begins 30 seconds later at the earliest
+
+  @unit
+  Scenario: A write that a placement refuses waits for the record of that placement
+    Given a process with routes to two placements
+    And a write of an organization on the second one, sent before a group leaves that one
+    When the server denies the write
+    Then it waits for the record of the second placement, and is sent again with the role that stays
 
   @unit
   Scenario: Postgres away for less than 5 minutes changes nothing for writes
@@ -164,6 +180,13 @@ Feature: Moving groups of organizations to a placement while the platform runs
     Given an organization switched between the sweep's reads of two servers
     When the settlement sweep runs
     Then its open admission is found once
+
+  @unit
+  Scenario: The settlement sweep reads again when a group switched during it
+    Given a group switches after one server was read and before the other
+    When the settlement sweep runs
+    Then both servers are read again, and the open admission is found
+    And where moves leave no time for the read, a warning says that the next sweep settles it
 
   # ---------------------------------------------------------------------------
   # Which organizations move
@@ -261,6 +284,18 @@ Feature: Moving groups of organizations to a placement while the platform runs
     And the task ends with an error that names it
 
   @integration
+  Scenario: No other group moves after one that ended with work left
+    Given a run of two groups
+    When the first one switched, and rows of it are not on the new server
+    Then the second one does not move, as a process may still write to the server that was left
+
+  @integration
+  Scenario: One that stays after its copy does not keep the next group from moving
+    Given an earlier run copied an organization and could not switch it
+    When a run of one group begins, and that organization fails again
+    Then the next group moves, and the task names the one that stays
+
+  @integration
   Scenario: The task stops when too many organizations fail
     Given no organization of a group can move
     When as many as the task takes have failed
@@ -269,10 +304,33 @@ Feature: Moving groups of organizations to a placement while the platform runs
   @integration
   Scenario: A check finds rows that reached the server a group left after its move
     Given a group moved to the placement some time ago
-    When the task checks the group that moved last
+    When the task checks what moved last
     Then it writes nothing and says that no row is left behind
     And when a process wrote to the shared server since, the check fails and names each table
-    And the same move, run again, brings the rows over
+    And a move of the same organizations, by name, brings the rows over
+    And it checks every organization that switched in the last run, in whatever part of its group
+
+  @integration
+  Scenario: A check names the tables it cannot judge
+    Given a delete changed a table on the server that a group left, after its switch
+    When the task checks the group
+    Then it names the table and says that the check is not complete
+
+  @integration
+  Scenario: Late rows are brought over by the switch of each organization itself
+    Given "org_1" deleted a trace on the placement, moved back, stored it again and moved out again
+    And "org_2" is on the placement since the first of these moves
+    When an operator names both to bring late rows over
+    Then the rows of each are brought over by the time of its own last switch
+    And the trace of "org_1" stays on the placement
+
+  @integration
+  Scenario: A check after a way back looks for rows that reached the placement
+    Given a group moved back to the shared server, and others stay on the placement
+    When a process wrote rows of the group to the placement since
+    Then the check finds the way of the last move by itself
+    And it fails and names each table, without the rows of the others
+    And a move back of the same organizations, by name, brings the rows over
 
   @integration
   Scenario: A plan says how many processes are on the serving list
@@ -285,6 +343,7 @@ Feature: Moving groups of organizations to a placement while the platform runs
     Given the full copy of a group has ended and the group did not switch
     When a part of the group is read
     Then its copy began when that of the whole group did
+    And once that part switched, the next part begins with a copy of its own
     And a group with any other organization begins with a copy of its own
 
   @integration
@@ -293,6 +352,14 @@ Feature: Moving groups of organizations to a placement while the platform runs
     When it moves back to the shared server
     Then the shared server serves it and has every row
     And an organization that began on the placement is still there
+
+  @integration
+  Scenario: A way back waits for a silent process, because the placement opens again
+    Given a group moves back from a managed placement that others write to
+    And a process was last heard of longer ago than a server that stays closed has to wait
+    When the task prepares the move
+    Then it names the process and waits until it must have died
+    And a row that the process writes meanwhile is on the shared server after the switch
 
   @integration
   Scenario: A way back opens the placement for the others at the switch

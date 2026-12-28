@@ -299,7 +299,7 @@ export class MissingRowsError extends Error {
   constructor(missing: readonly { readonly table: string; readonly rows: number }[]) {
     const tables = missing.map(({ table, rows }) => `${table} ${rows}`).join(", ");
     super(
-      `The switch is done, but the new server lacks rows that the old one still has: ${tables}. The same move, run again, brings them over`,
+      `The switch is done, but the new server lacks rows that the old one still has: ${tables}. Run the move again for the same organizations to bring them over`,
     );
     this.name = "MissingRowsError";
   }

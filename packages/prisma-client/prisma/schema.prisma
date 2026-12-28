@@ -1261,6 +1261,8 @@ model ClickHouseServerMove {
   /// Of a placement: when its tables last had the shape of the shared server's. Null, and no
   /// sign-up starts there.
   preparedAt     DateTime?
+  /// Of an organization that moved with a group: the run of the task that switched it last.
+  switchedInRun  String?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @default(now())
 }

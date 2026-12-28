@@ -3,7 +3,7 @@ import { clickHouseQueryClientDouble } from "@langwatch/test-harness/client-doub
  * The gateway's reads over every server while an organization switches between two of them.
  * Spec: specs/private-dataplane/clickhouse-placement-moves.feature
  */
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ALL_ORGANIZATIONS } from "../../../rules/gateway-served-organizations.rules.ts";
 import {
@@ -24,6 +24,10 @@ function serversWith(rows: readonly unknown[]): GatewayClickHouseInstance[] {
 }
 
 describe("given an organization that switches servers during a read of both", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   /** @scenario "An open admission read on two servers is settled once" */
   it("finds an open admission of both servers once", async () => {
     const admission = (id: string, admittedAtMs: number) => ({
@@ -38,6 +42,30 @@ describe("given an organization that switches servers during a read of both", ()
     const open = await sweep.findOpenAdmissions({ now: 10, graceMs: 1, lookbackMs: 9 });
 
     expect(open.map(({ gatewayRequestId }) => gatewayRequestId)).toEqual(["early", "late"]);
+  });
+
+  /** @scenario "The settlement sweep reads again when a group switched during it" */
+  it("finds an open admission that the first read missed, and none while moves go on", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+    const admission = { tenantId: "project_1", gatewayRequestId: "moved", admittedAtMs: 1 };
+    let reads = 0;
+    const servers = async () => serversWith(reads++ === 0 ? [] : [admission]);
+    const marks = ["1", "4"];
+    const asked = { now: 10, graceMs: 1, lookbackMs: 9 };
+
+    const open = await ClickHouseGatewayOpenAdmissionsSweepRepository.create(
+      servers,
+      () => marks.shift() ?? "4",
+    ).findOpenAdmissions(asked);
+    const waiting = ClickHouseGatewayOpenAdmissionsSweepRepository.create(
+      servers,
+      () => null,
+    ).findOpenAdmissions(asked);
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+
+    expect(open).toEqual([admission]);
+    expect(reads).toBe(2);
+    expect(await waiting).toEqual([]);
   });
 
   /** @scenario "The PII ledger says that a switch fell into its read" */

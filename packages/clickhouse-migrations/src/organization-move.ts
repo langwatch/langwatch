@@ -81,6 +81,8 @@ export interface MoveRecord {
   readonly copiedSince: Instant | null;
   /** When it last switched between the same two servers, until a move the other way copies. */
   readonly switchedAt: Instant | null;
+  /** Of a group: its organizations switched at different times, and `switchedAt` is the first. */
+  readonly switchedApart?: boolean;
   readonly note: string | null;
 }
 
@@ -204,7 +206,7 @@ export class OrganizationMoveUnfinishedError extends Error {
 
   constructor(reason: string, options?: ErrorOptions) {
     super(
-      `The organization is switched, and the work after the switch did not end: ${reason}. The same move, run again, brings late rows over`,
+      `The organization is switched, and the work after the switch did not end: ${reason}. Run the move again for the same organizations to bring late rows over`,
       options,
     );
     this.name = "OrganizationMoveUnfinishedError";
@@ -322,8 +324,8 @@ export class OrganizationMove {
 
   private constructor(private readonly options: OrganizationMoveOptions) {
     this.timing = { ...MOVE_TIMING, ...options.timing };
-    // A server that refuses direct writes itself needs no wait for a process that only fell silent.
-    this.goneAfterMs = options.fences.source.refusesDirectWrites
+    // A server that stays closed needs no wait for a process that only fell silent.
+    this.goneAfterMs = options.fences.source.staysClosed
       ? Math.min(this.timing.goneAfterMs, HEARD_OF_WITHIN_MS)
       : this.timing.goneAfterMs;
     this.say = options.say;
@@ -342,6 +344,7 @@ export class OrganizationMove {
     const record = await ledger.read();
     this.assertServedHere(record);
     if (this.isSwitched(record)) {
+      this.assertOneSwitch(record);
       this.hasSwitched = true;
       this.say(
         "Already switched by an earlier run: this one brings late rows over and drops leftovers",
@@ -434,6 +437,17 @@ export class OrganizationMove {
     );
   }
 
+  /**
+   * Deletes of the app on the server in use are repeated and told apart by the time of the switch.
+   * By that of another organization, one from an earlier stay would delete rows stored since.
+   */
+  private assertOneSwitch({ switchedApart = false }: MoveRecord): void {
+    if (!switchedApart) return;
+    throw new OrganizationMoveStoppedError(
+      "these organizations switched at different times, so each switch needs a run of its own",
+    );
+  }
+
   private async readTenants(): Promise<void> {
     for (const id of await this.options.tenantIds()) this.tenants.add(id);
   }
@@ -522,6 +536,7 @@ export class OrganizationMove {
         "no switch to that server is recorded that this could check",
       );
     }
+    this.assertOneSwitch(record);
     const { missing, unsure } = await this.missingRows({ switchedAt });
     const changed = await this.changedLate({ switchedAt });
     return { switchedAt, missing, unchecked: [...new Set([...unsure, ...changed])] };
@@ -644,7 +659,7 @@ export class OrganizationMove {
 
   /**
    * Closes a second way that has the same tables and no writer, to learn how long a close takes
-   * on this server. A managed server's close waits until its user writes nothing, which it does.
+   * on this server. A managed server's close drops a role, which a trial would tell little about.
    */
   private async timeClose(): Promise<void> {
     const { source } = this.options.fences;

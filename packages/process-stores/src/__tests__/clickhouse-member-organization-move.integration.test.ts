@@ -8,7 +8,7 @@
 import { type ClickHouseClient, createClient } from "@clickhouse/client";
 import type { OrganizationMoveState } from "@langwatch/clickhouse-client";
 import {
-  startTestClickHouseEndpoints,
+  startTestDatabase,
   type TestClickHouseEndpoint,
 } from "@langwatch/clickhouse-client/testing";
 import {
@@ -83,21 +83,17 @@ describe.skipIf(!enabled)("given a process that writes for an organization that 
 
   beforeEach(async () => {
     const suffix = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-    const endpoints = await startTestClickHouseEndpoints({
+    shared = await startTestDatabase({
       suite: "organization-move-writes",
-      names: [`shared_${suffix}`],
       environment: process.env,
     });
-    const [endpoint] = endpoints;
-    if (!endpoint) throw new Error("No test database");
-    shared = endpoint;
     const server = new URL(shared.url);
     server.pathname = "/";
     admin = createClient({ url: server.toString() });
-    // The other server is a second database of the same one, which is a container's own in CI.
+    // The other server is a second database of the same one.
     const database = `${shared.database}_new`;
     server.pathname = `/${database}`;
-    own = { ...endpoint, database, url: server.toString() };
+    own = { ...shared, database, url: server.toString() };
     await run(`CREATE DATABASE ${database}`);
     for (const { database } of [shared, own]) {
       for (const table of TABLES) await run(`CREATE TABLE ${database}.${table}`);

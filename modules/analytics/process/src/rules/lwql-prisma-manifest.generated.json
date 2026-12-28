@@ -4154,6 +4154,15 @@
           "documentation": "Of a placement: when its tables last had the shape of the shared server's. Null, and no\nsign-up starts there."
         },
         {
+          "name": "switchedInRun",
+          "columnName": "switchedInRun",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "Of an organization that moved with a group: the run of the task that switched it last."
+        },
+        {
           "name": "createdAt",
           "columnName": "createdAt",
           "type": "DateTime",

@@ -51,6 +51,7 @@ export class MoveRightsError extends Error {
 
 export class RoleFence implements MoveFence {
   readonly refusesDirectWrites = true;
+  readonly staysClosed: boolean;
 
   private constructor(
     private readonly options: {
@@ -61,7 +62,10 @@ export class RoleFence implements MoveFence {
       writer: string;
       hasOthers: boolean;
     },
-  ) {}
+  ) {
+    // The writes of others need the user's rights again right after the switch.
+    this.staysClosed = !options.hasOthers;
+  }
 
   /** `server` is reached as the administrator, `app` as the user itself. */
   static create({
@@ -137,7 +141,7 @@ export class RoleFence implements MoveFence {
     await this.assertStores();
   }
 
-  /** The server has the writes of its own organizations alone, so any of them counts. */
+  /** Every write here is the app's, those of others on a placement included, so any counts. */
   async assertStores(): Promise<void> {
     const { server } = this.options;
     await server.assertAnswersAfterStoring({ database: server.database });

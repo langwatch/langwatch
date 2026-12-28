@@ -55,6 +55,7 @@ export {
   OrganizationMoveUnfinishedError,
 } from "./organization-move.ts";
 export type {
+  LeftBehind,
   MoveCopyRequest,
   MoveDirection,
   MoveEstimate,

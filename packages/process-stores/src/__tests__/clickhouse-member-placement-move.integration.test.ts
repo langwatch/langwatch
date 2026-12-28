@@ -7,7 +7,7 @@
  */
 import { type ClickHouseClient, createClient } from "@clickhouse/client";
 import type { OrganizationMoveState } from "@langwatch/clickhouse-client";
-import { startTestClickHouseEndpoints } from "@langwatch/clickhouse-client/testing";
+import { startTestDatabase } from "@langwatch/clickhouse-client/testing";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { buildClickHouse } from "../clickhouse-member.ts";
@@ -120,12 +120,10 @@ describe.skipIf(!enabled)("given a process that serves a group that moves", () =
 
   beforeEach(async () => {
     const suffix = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-    const [endpoint] = await startTestClickHouseEndpoints({
+    const endpoint = await startTestDatabase({
       suite: "placement-move-writes",
-      names: [`shared_${suffix}`],
       environment: process.env,
     });
-    if (!endpoint) throw new Error("No test database");
     const server = new URL(endpoint.url);
     server.pathname = "/";
     admin = createClient({ url: server.toString() });
@@ -250,7 +248,10 @@ describe.skipIf(!enabled)("given a process that serves a group that moves", () =
     expect(known).toEqual(["1"]);
     expect(reported, "one for each number, from the process with the route").toHaveLength(2);
     expect(ofTheNewOne).toMatch(NO_ROUTE);
-    expect(await readBy(before, "project_acme")).toMatch(NO_ROUTE);
+    // The first read after that has the label read again, and does not wait for it.
+    await vi.waitFor(async () =>
+      expect(String(await readBy(before, "project_acme"))).toMatch(NO_ROUTE),
+    );
     expect(await readBy(before, "project_globex")).toEqual([]);
   }, 60_000);
 });
