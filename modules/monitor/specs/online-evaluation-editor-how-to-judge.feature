@@ -573,6 +573,7 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     When the panel shows the verdicts, of one trace or of all
     Then it names the budget and says live runs are skipped until the day it resets
     And for a budget that never resets it says until it is raised
+    And it says nothing once a later answer finds room in the budget
 
   @integration
   Scenario: Opening a tested trace shows what the judge read and why
@@ -616,6 +617,8 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     When the member opens Test it
     Then it says which of them match and offers one click to list them
     And the click picks the last 90 days, takes the live application out of the query, or does both
+    And conversations older than the range are offered though its own traces carry no conversation id
+    And of a range of two picked dates it says other traces match, not older ones
     But nothing is offered when neither would list a trace
 
   @integration

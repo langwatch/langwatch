@@ -614,12 +614,15 @@ export function spentBudgetWordsOf({
 export function cappedWordsOf({
   cappedUntil,
   executionMode,
+  waitsForRaise,
   topSkipReason,
   now,
   timeZone,
 }: {
   cappedUntil: number | null;
   executionMode: string;
+  /** Whether only a raise ends the stop; absent where its budget did not say. */
+  waitsForRaise?: boolean | undefined;
   /** Why most of its runs were skipped, as stored. */
   topSkipReason?: string | null | undefined;
   now: number;
@@ -628,7 +631,8 @@ export function cappedWordsOf({
   // No cap or budget stops a guardrail (ADR-275), so it never reads as stopped.
   if (executionMode === "AS_GUARDRAIL") return null;
   if (cappedUntil === null || cappedUntil <= now) return null;
-  if (skipWaitsForRaise(topSkipReason)) return "Stopped until the budget is raised";
+  if (waitsForRaise ?? skipWaitsForRaise(topSkipReason))
+    return "Stopped until the budget is raised";
   return `Stopped until ${momentAheadOf({ at: cappedUntil, now, timeZone })}`;
 }
 

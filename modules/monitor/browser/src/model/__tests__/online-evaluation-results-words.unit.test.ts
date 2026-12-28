@@ -312,6 +312,28 @@ describe("cappedWordsOf", () => {
     );
   });
 
+  /** @scenario An evaluation stopped by a budget says when the budget resets */
+  it.each([
+    [true, "Stopped until the budget is raised"],
+    [false, "Stopped until 1 Jan"],
+  ])(
+    "reads a stop whose waiting for a raise is %s before its past skips",
+    (waitsForRaise, said) => {
+      const never =
+        'Skipped: the budget "A" is spent. It evaluates again once the budget is raised or reset.';
+      expect(
+        cappedWordsOf({
+          cappedUntil: Date.UTC(2027, 0, 1),
+          executionMode: "ON_MESSAGE",
+          waitsForRaise,
+          topSkipReason: waitsForRaise ? null : never,
+          now: NOON,
+          timeZone: AMSTERDAM,
+        }),
+      ).toBe(said);
+    },
+  );
+
   it("reads nothing for a cap that has passed", () => {
     expect(
       cappedWordsOf({

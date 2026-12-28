@@ -1,6 +1,6 @@
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState } from "react";
+import { type ComponentProps, useState } from "react";
 import { describe, expect, it } from "vitest";
 
 import type { RowRun } from "../../../behavior/use-online-evaluation-test.ts";
@@ -146,11 +146,12 @@ describe("TestItPanel at trace level", () => {
 
 const judgedRow = { traceId: TRACE_ID, variables: { input: "hi" }, score: null, label: null };
 
-function renderRow(row: RowRun) {
+function renderRow(row: RowRun, budgetStop?: ComponentProps<typeof TestItPanel>["budgetStop"]) {
   renderWithMonitorHost(
     <TestItPanel
       run={{ status: "idle" }}
       rows={{ [TRACE_ID]: row }}
+      budgetStop={budgetStop}
       preview={{ status: "ready", traces: [{ traceId: TRACE_ID, variables: { input: "hi" } }] }}
       reads={READS}
       blockedReason={undefined}
@@ -170,7 +171,7 @@ describe("TestItPanel with a judge call that errored", () => {
     const trace = { ...judgedRow, status: "error" as const, passed: null, details, costUsd: null };
     renderRow({ status: "done", trace, hasLateCosts: false });
     expect(screen.getByTestId(`test-error-why-${TRACE_ID}`)).toHaveTextContent(details);
-    await userEvent.click(screen.getByTestId(`test-row-${TRACE_ID}`));
+    await userEvent.click(screen.getByRole("button", { name: "Show what the judge read" }));
     expect(screen.queryByTestId(`test-error-why-${TRACE_ID}`)).toBeNull();
     expect(screen.getByTestId(`test-detail-${TRACE_ID}`)).toHaveTextContent(details);
   });
@@ -190,12 +191,8 @@ describe("TestItPanel while a budget is spent", () => {
     ["2100-01-01T12:00:00Z", "until 1 Jan."],
     [null, "until it is raised."],
   ])("given a budget that resets at %s, says live runs are skipped", (resumesAt, until) => {
-    renderRow({
-      status: "done",
-      trace,
-      hasLateCosts: false,
-      budgetStop: { name: "Company AI", resumesAt },
-    });
+    const row = { status: "done" as const, trace, hasLateCosts: false };
+    renderRow(row, { name: "Company AI", resumesAt });
     expect(screen.getByTestId("test-budget-spent")).toHaveTextContent(
       `The budget "Company AI" is spent, so live runs are skipped ${until}`,
     );

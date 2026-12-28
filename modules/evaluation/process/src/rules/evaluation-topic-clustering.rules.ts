@@ -16,6 +16,12 @@ import { HandledError } from "@langwatch/handled-error";
  */
 type TopicAnswer = NonNullable<NonNullable<ExecuteEvaluationCommandData["batch"]>["topic"]>;
 
+/** The features whose models a grouping calls, by what each model does. */
+export const TOPIC_MODEL_FEATURES = {
+  embeddings: "analytics.topic_clustering_embeddings",
+  naming: "analytics.topic_clustering_llm",
+} as const;
+
 /** Why a topic clustering item has no topic. */
 export const TOPIC_SKIP = {
   needsBatch: "Topic clustering runs only at batch level",

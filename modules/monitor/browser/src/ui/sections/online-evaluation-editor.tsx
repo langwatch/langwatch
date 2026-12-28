@@ -81,6 +81,7 @@ import {
   versionBlockedReason,
 } from "../../model/online-evaluation-test-gate.ts";
 import {
+  LONGEST_WINDOW,
   testCheckedWordsOf,
   testCutNoteOf,
   type TestEstimate,
@@ -296,7 +297,8 @@ function useEditorTest({
   const preview = useOnlineEvaluationPreview(listing);
   const hasNoConversationIds = useMissingConversationIds({
     projectId,
-    window: reads.window,
+    // The longest range, as conversations older than the picked one are offered instead.
+    window: LONGEST_WINDOW,
     isListEmpty: level === "conversation" && preview.data?.traces.length === 0,
   });
   const noun = level === "conversation" ? "conversations" : "traces";
@@ -344,11 +346,15 @@ function useEditorTest({
   });
   const input = { draft: tested, reads };
   const run = test.runFor(input);
+  const rows = test.rowsOf(tested);
+  const isAnswered =
+    run.status === "done" || Object.values(rows).some(({ status }) => status === "done");
   const batchWindow = run.status === "done" ? run.result.window : preview.data?.window;
   const isLatestBatch = schedule !== undefined && reads.window === undefined;
   return {
     run,
-    rows: test.rowsOf(tested),
+    rows,
+    budgetStop: isAnswered ? test.budgetStopOf(tested) : undefined,
     preview: listed,
     hasMore: preview.data?.hasMore ?? false,
     runsWith: {
@@ -898,6 +904,7 @@ export function OnlineEvaluationEditor({
               <TestItPanel
                 run={test.run}
                 rows={test.rows}
+                budgetStop={test.budgetStop}
                 preview={test.preview}
                 hasNoConversationIds={test.hasNoConversationIds}
                 hasUnreadImages={test.hasUnreadImages}

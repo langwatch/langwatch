@@ -120,7 +120,9 @@ async function serviceOver({
   headlines = [],
   batchWindows = [],
   budget = { decision: "allow" },
+  checkBudget = async () => budget,
 }: {
+  checkBudget?: () => Promise<OnlineEvaluationBudgetCheck>;
   /** Where the evaluations' budgets stand now. */
   budget?: OnlineEvaluationBudgetCheck;
   runs: EvaluationRunData[];
@@ -151,7 +153,9 @@ async function serviceOver({
   const findBuckets = vi.spyOn(repository, "findBuckets");
   const headlineRequests: TraceHeadlinesInput[] = [];
   const service = OnlineEvaluationResultsService.create({
-    budgets: { checkOnlineEvaluationBudget: async () => budget },
+    budgets: { checkOnlineEvaluationBudget: checkBudget },
+    settingsRecovery: { isDisabled: async () => false },
+    stopsTimeoutMs: 50,
     repository,
     windows: repositories.batchWindows,
     monitors: createApiFixture<MonitorApi>({
@@ -465,6 +469,73 @@ describe("OnlineEvaluationResultsService", () => {
       const [summary] = (await service.listSummaries({ projectId: PROJECT })).evaluations;
 
       expect(summary?.cappedUntil).toBe(expected === null ? null : until);
+    });
+
+    /** @scenario "An evaluation whose budget has room again is not shown as stopped" */
+    it("reads the model its evaluator leaves to the monitor's parameters", async () => {
+      const cappedUntil = new Date("2027-01-01T00:00:00Z");
+      const evaluator = { id: "evaluator_1", type: "evaluator", config: { settings: {} } };
+      const parameters = { model: "openai/gpt-5-mini" };
+      const { service } = await serviceOver({
+        monitors: [monitor({ id: "judge", cappedUntil, parameters, evaluator })],
+        runs: [],
+      });
+
+      const [summary] = (await service.listSummaries({ projectId: PROJECT })).evaluations;
+
+      expect(summary?.cappedUntil).toBeNull();
+    });
+
+    /** @scenario "A slow budget does not hold the list back" */
+    it("keeps the mark of a budget that does not answer, and drops the other", async () => {
+      const cappedUntil = new Date("2027-01-01T00:00:00Z");
+      const parameters = { model: "openai/gpt-5-mini" };
+      let asked = 0;
+      const { service } = await serviceOver({
+        monitors: ["slow", "raised"].map((id) => monitor({ id, cappedUntil, parameters })),
+        runs: [],
+        checkBudget: () =>
+          asked++ === 0 ? new Promise(() => undefined) : Promise.resolve({ decision: "allow" }),
+      });
+
+      const { evaluations } = await service.listSummaries({ projectId: PROJECT });
+
+      expect(evaluations.map((summary) => summary.cappedUntil)).toEqual([
+        cappedUntil.getTime(),
+        null,
+      ]);
+    });
+
+    /** @scenario "A stop says whether only a raise ends it" */
+    it.each([
+      [null, true],
+      [Date.parse("2027-01-01T00:00:00Z"), false],
+    ])("given a budget that resets at %s, reads waiting for a raise as %s", async (at, waits) => {
+      const budget = {
+        decision: "stop" as const,
+        stop: {
+          budget: {
+            kind: "budget" as const,
+            id: "budget_1",
+            name: "Company AI",
+            scope: "ORGANIZATION" as const,
+          },
+          limitUsd: 5,
+          spentUsd: 5.2,
+          resumesAt: at,
+        },
+      };
+      const cappedUntil = new Date("2027-01-01T00:00:00Z");
+      const parameters = { model: "openai/gpt-5-mini" };
+      const { service } = await serviceOver({
+        monitors: [monitor({ id: "judge", cappedUntil, parameters })],
+        runs: [run({ evaluatorId: "judge", passed: true })],
+        budget,
+      });
+
+      const [summary] = (await service.listSummaries({ projectId: PROJECT })).evaluations;
+
+      expect(summary?.stopWaitsForRaise).toBe(waits);
     });
 
     /** @scenario "A cap that has passed is not shown" */

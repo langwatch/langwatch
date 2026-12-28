@@ -22,7 +22,10 @@ import {
   TOO_LARGE,
   withoutCost,
 } from "../../../rules/evaluation-draft-test.rules.ts";
-import { isTopicClusteringEngine } from "../../../rules/evaluation-topic-clustering.rules.ts";
+import {
+  isTopicClusteringEngine,
+  TOPIC_MODEL_FEATURES,
+} from "../../../rules/evaluation-topic-clustering.rules.ts";
 import { checkCallsNoModel, judgeModelOf } from "../../../rules/online-evaluation-budget.rules.ts";
 import type { EvaluationCostService } from "./evaluation-cost.service.ts";
 import type { EvaluationDraftExamplesService } from "./evaluation-draft-examples.service.ts";
@@ -33,9 +36,13 @@ import {
   EvaluationDraftTraceReadService,
   type EvaluationDraftTraceReadDeps,
 } from "./evaluation-draft-trace-read.service.ts";
+import type { EvaluationModelCascadeService } from "./evaluation-model-cascade.service.ts";
 import type { EvaluationVerdictRunService } from "./evaluation-verdict-run.service.ts";
 
 type Draft = OnlineEvaluationTestInput["draft"];
+
+/** The budgets are read beside the judging; past this the verdicts are answered without them. */
+const BUDGETS_TIMEOUT_MS = 3_000;
 
 type EvaluationDraftTestDeps = EvaluationDraftTraceReadDeps &
   Readonly<{
@@ -47,6 +54,9 @@ type EvaluationDraftTestDeps = EvaluationDraftTraceReadDeps &
     topics: EvaluationTopics;
     /** Where the project's budgets stand, which a test runs past and an online run does not. */
     budgets: Pick<EvaluationProviderSpend, "checkOnlineEvaluationBudget">;
+    budgetsTimeoutMs?: number;
+    /** The project's models a topic clustering draft calls. */
+    models: Pick<EvaluationModelCascadeService, "findModelToCall">;
   }>;
 
 /**
@@ -76,7 +86,7 @@ export class EvaluationDraftTestService {
     const { projectId, limit, window, traceIds, conversationIds } = input;
     const { signal, bounded } = this.startDeadline();
     const draft = await bounded(this.deps.examples.taught({ projectId, draft: input.draft }));
-    const asksBudgets = this.budgetStopOf({ projectId, draft, bounded });
+    const asksBudgets = this.budgetStopOf({ projectId, draft });
     const judged = await this.run({
       projectId,
       draft,
@@ -100,32 +110,61 @@ export class EvaluationDraftTestService {
   private async budgetStopOf({
     projectId,
     draft,
-    bounded,
   }: {
     projectId: string;
     draft: Draft;
-    bounded: <T>(read: Promise<T>) => Promise<T>;
   }): Promise<OnlineEvaluationTestResult["budgetStop"]> {
     if (draft.engine?.kind === "query" || checkCallsNoModel(draft.evaluatorType)) return undefined;
+    const deadlineMs = this.deps.budgetsTimeoutMs ?? BUDGETS_TIMEOUT_MS;
+    const signal = AbortSignal.timeout(deadlineMs);
     try {
-      const check = await bounded(
-        this.deps.budgets.checkOnlineEvaluationBudget({
-          projectId,
-          onlineEvaluationId: "",
-          dailyCapUsd: null,
-          ...judgeModelOf(draft.settings),
-        }),
-      );
-      if (check.decision !== "stop" || check.stop.budget.kind !== "budget") return undefined;
-      const { budget, resumesAt } = check.stop;
+      const read = this.spentBudgetOf({ projectId, draft });
+      const stop = await beforeDeadline({ read, signal, deadlineMs });
+      if (!stop) return undefined;
+      const { name, resumesAt } = stop;
       return {
-        name: budget.name,
+        name,
         resumesAt:
           resumesAt === null ? null : Temporal.Instant.fromEpochMilliseconds(resumesAt).toString(),
       };
     } catch {
       return undefined;
     }
+  }
+
+  /** The first spent budget among those of the models an online run of the draft calls. */
+  private async spentBudgetOf({ projectId, draft }: { projectId: string; draft: Draft }) {
+    const checks = await Promise.all(
+      (await this.modelsOf({ projectId, draft })).map((model) =>
+        this.deps.budgets.checkOnlineEvaluationBudget({
+          projectId,
+          onlineEvaluationId: "",
+          dailyCapUsd: null,
+          ...(model === undefined ? {} : { model }),
+        }),
+      ),
+    );
+    return checks.flatMap((check) => {
+      if (check.decision !== "stop" || check.stop.budget.kind !== "budget") return [];
+      return [{ name: check.stop.budget.name, resumesAt: check.stop.resumesAt }];
+    })[0];
+  }
+
+  /** The draft's judge model, or both models of a grouping; undefined for one not known. */
+  private async modelsOf({
+    projectId,
+    draft,
+  }: {
+    projectId: string;
+    draft: Draft;
+  }): Promise<(string | undefined)[]> {
+    if (!isTopicClusteringEngine(draft.engine)) return [judgeModelOf(draft.settings).model];
+    const models = await Promise.all(
+      Object.values(TOPIC_MODEL_FEATURES).map((featureKey) =>
+        this.deps.models.findModelToCall({ projectId, featureKey }),
+      ),
+    );
+    return [...new Set(models.map((model) => model ?? undefined))];
   }
 
   /**

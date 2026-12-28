@@ -59,8 +59,12 @@ import {
 } from "../../../rules/online-evaluation-topics.rules.ts";
 import type { OnlineEvaluationReaderService } from "../../../services/online-evaluation-reader.service.ts";
 import type { EvaluationEditorFlagService } from "../../execution/services/evaluation-editor-flag.service.ts";
+import type { EvaluationSettingsRecoverySwitchService } from "../../execution/services/evaluation-settings-recovery-switch.service.ts";
 import { OnlineEvaluationLateTracesService } from "./online-evaluation-late-traces.service.ts";
-import { OnlineEvaluationOpenStopsService } from "./online-evaluation-open-stops.service.ts";
+import {
+  type OpenStop,
+  OnlineEvaluationOpenStopsService,
+} from "./online-evaluation-open-stops.service.ts";
 import {
   type BatchItemsField,
   OnlineEvaluationSkipReasonsService,
@@ -77,9 +81,11 @@ type OnlineEvaluationResultsDeps = Readonly<{
   editorFlag: Pick<EvaluationEditorFlagService, "isOnStrictly">;
   /** Whether a stopped evaluation's budgets have room again. */
   budgets: Pick<EvaluationProviderSpend, "checkOnlineEvaluationBudget">;
+  settingsRecovery: Pick<EvaluationSettingsRecoverySwitchService, "isDisabled">;
   now?: () => Instant;
   skipReasonsTimeoutMs?: number;
   lateTracesTimeoutMs?: number;
+  stopsTimeoutMs?: number;
 }>;
 
 const logger = createLogger("langwatch:evaluation:online-evaluation-results");
@@ -98,7 +104,11 @@ export class OnlineEvaluationResultsService {
       traces: deps.traces,
       timeoutMs: deps.lateTracesTimeoutMs,
     });
-    this.openStops = OnlineEvaluationOpenStopsService.create({ budgets: deps.budgets });
+    this.openStops = OnlineEvaluationOpenStopsService.create({
+      budgets: deps.budgets,
+      settingsRecovery: deps.settingsRecovery,
+      timeoutMs: deps.stopsTimeoutMs,
+    });
     this.skipReasons = OnlineEvaluationSkipReasonsService.create({
       repository: deps.repository,
       timeoutMs: deps.skipReasonsTimeoutMs,
@@ -134,7 +144,7 @@ export class OnlineEvaluationResultsService {
     const monitors = await this.deps.monitors.list({ projectId });
     const range = { startMs: window.start, endMs: window.end };
     const monitorIds = monitors.map(({ id }) => id);
-    const askEnded = this.openStops.findEnded({ projectId, monitors, nowMs });
+    const askStops = this.openStops.findByMonitor({ projectId, monitors, nowMs });
     const batchItems = await this.batchItemsOf({ projectId, monitorIds, ...range });
     const buckets = await this.dailyBucketsOf({
       projectId,
@@ -143,7 +153,7 @@ export class OnlineEvaluationResultsService {
       ...range,
       batchItems,
     });
-    const ended = await askEnded;
+    const stops = await askStops;
     const days = bucketStartsIn({
       startMs: window.start,
       endMs: window.end,
@@ -174,8 +184,9 @@ export class OnlineEvaluationResultsService {
         runsPerDay: totals.runs / over,
         costPerDayUsd: totals.costUsd === null ? null : totals.costUsd / over,
         ...promptCacheShareFieldOf(counts),
-        ...cappedUntilFieldOf({
-          at: ended.includes(monitor.id) ? 0 : (monitor.cappedUntil?.getTime() ?? 0),
+        ...stopFieldsOf({
+          at: monitor.cappedUntil?.getTime() ?? 0,
+          stop: stops.get(monitor.id),
           nowMs,
         }),
         lastRunAt: Number.isFinite(counts.lastJudgedAt) ? counts.lastJudgedAt : null,
@@ -443,9 +454,19 @@ export class OnlineEvaluationResultsService {
   }
 }
 
-/** The daily limit's end, while it is still ahead. */
-function cappedUntilFieldOf({ at, nowMs }: { at: number; nowMs: number }) {
-  return { cappedUntil: at > nowMs ? at : null };
+/** The stop's end while it is still ahead, and what ends it where its budget said. */
+function stopFieldsOf({
+  at,
+  stop,
+  nowMs,
+}: {
+  at: number;
+  stop: OpenStop | undefined;
+  nowMs: number;
+}) {
+  if (at <= nowMs || stop === "ended") return { cappedUntil: null };
+  if (stop === undefined) return { cappedUntil: at };
+  return { cappedUntil: at, stopWaitsForRaise: stop === "waits_for_raise" };
 }
 
 function lateTracesFieldOf(lateTraces: number | undefined): { lateTraces?: number } {

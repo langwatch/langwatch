@@ -227,6 +227,7 @@ function harness({
     costs: { recordEntry: async (entry) => ({ id: entry.id }) },
     topics: MemoryEvaluationTopicsChannel.create(),
     budgets: MemoryProviderSpendChannel.create(),
+    models: { findModelToCall: async () => null },
     traces: protections,
     retention: { getRetentionDays: async () => 0 },
     now: () => NOW,

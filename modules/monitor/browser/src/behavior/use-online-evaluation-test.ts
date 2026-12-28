@@ -34,8 +34,6 @@ export type RowRun =
       trace: OnlineEvaluationTestTrace;
       /** A call still running when the test stopped may add to the cost. */
       hasLateCosts: boolean;
-      /** The spent budget that skips the evaluation's live runs. */
-      budgetStop?: OnlineEvaluationTestResult["budgetStop"];
     }>
   | Readonly<{ status: "failed"; error: unknown }>
   /** The query no longer matches the trace, so the test left it out. */
@@ -174,6 +172,8 @@ function draftKeyOf(draft: Draft): string {
   });
 }
 
+type BudgetStop = OnlineEvaluationTestResult["budgetStop"];
+
 type RowRuns = Readonly<Record<string, RowRun>>;
 
 function rowsAs(listed: readonly ListedRowInput[], row: RowRun): RowRuns {
@@ -188,10 +188,10 @@ function answeredRowsOf({
   listed: readonly ListedRowInput[];
   result: OnlineEvaluationTestResult;
 }): RowRuns {
-  const { hasLateCosts, budgetStop } = result;
+  const { hasLateCosts } = result;
   const answers = result.traces.map((trace) => [
     trace.traceId,
-    { status: "done", trace, hasLateCosts, budgetStop } as const,
+    { status: "done", trace, hasLateCosts } as const,
   ]);
   const answered: RowRuns = Object.fromEntries(answers);
   return Object.fromEntries(
@@ -278,10 +278,15 @@ export function useOnlineEvaluationTest({ projectId }: { projectId: string }) {
   const [ranFor, setRanFor] = useState<string | undefined>(undefined);
   const latest = useRef(0);
   const test = monitorApi.evaluations.testOnlineEvaluation.useMutation();
-  const call = ({ draft, reads }: RunInput, selection?: TestSelection) =>
-    test.mutateAsync(
+  // Where the budgets stood on each draft's latest answer, whichever rows it was for.
+  const [stops, setStops] = useState<Readonly<Record<string, BudgetStop>>>({});
+  const call = async ({ draft, reads }: RunInput, selection?: TestSelection) => {
+    const result = await test.mutateAsync(
       testInputOf({ projectId, input: draft, reads, ...(selection ? { selection } : {}) }),
     );
+    setStops((current) => ({ ...current, [draftKeyOf(draft)]: result.budgetStop }));
+    return result;
+  };
   const rows = useRowRuns({ call });
 
   const start = async (input: RunInput) => {
@@ -309,5 +314,8 @@ export function useOnlineEvaluationTest({ projectId }: { projectId: string }) {
     await rows.startAll(input, listed);
   };
 
-  return { runFor, rowsOf: rows.rowsOf, start, startOne: rows.startOne, startAll };
+  /** The spent budget the draft's latest answer named; none once an answer names none. */
+  const budgetStopOf = (draft: Draft): BudgetStop => stops[draftKeyOf(draft)];
+
+  return { runFor, rowsOf: rows.rowsOf, budgetStopOf, start, startOne: rows.startOne, startAll };
 }

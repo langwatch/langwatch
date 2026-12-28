@@ -255,10 +255,11 @@ Feature: Test an unsaved online evaluation on the project's own traces
     When the member tests a draft that calls a model
     Then its traces are still judged
     And the answer names the budget and when it resets, or that it never does by itself
+    And a topic clustering draft is checked with both models its grouping calls
 
   @unit
   Scenario: A test answers without the budgets when they cannot be read or do not matter
-    Given the budgets cannot be read, or the draft is a check that calls no model
+    Given the budgets cannot be read or do not answer within 3 seconds, or the draft is a check that calls no model
     When the member tests the draft
     Then its traces are judged and the answer names no budget
 

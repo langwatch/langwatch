@@ -109,7 +109,16 @@ describe("given Exact checks on a new evaluation", () => {
     expect(screen.queryByTestId("exact-check-missing")).toBeNull();
   });
 
-  /** @scenario "Exact checks opens on the check the query can run" */
+  /** @scenario "Exact checks opens on the check picked last" */
+  it("opens on Exact match again after another engine was picked", async () => {
+    await openNew();
+    await pickCheck("Exact match");
+    await user().click(screen.getByTestId("engine-llm_judge"));
+    await user().click(screen.getByTestId("engine-exact_checks"));
+    expect(picker().getByRole("radio", { name: "Exact match" })).toBeChecked();
+  });
+
+  /** @scenario "Exact checks opens on Exact match where the query selects what it compares" */
   it("opens on Exact match over one, overlooking case, spaces and punctuation", async () => {
     await openNew({ statement: BOTH_OUTPUTS });
     expect(picker().getByRole("radio", { name: "Exact match" })).toBeChecked();

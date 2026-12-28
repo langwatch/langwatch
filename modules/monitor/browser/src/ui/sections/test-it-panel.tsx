@@ -435,20 +435,6 @@ function hasLateRowCosts(rows: Readonly<Record<string, RowRun>>): boolean {
   return Object.values(rows).some((row) => row.status === "done" && row.hasLateCosts);
 }
 
-/** The spent budget the last whole run, or a trace run on its own, was answered with. */
-function budgetStopOf({
-  result,
-  rows,
-}: {
-  result: OnlineEvaluationTestResult | undefined;
-  rows: Readonly<Record<string, RowRun>>;
-}): OnlineEvaluationTestResult["budgetStop"] {
-  if (result) return result.budgetStop;
-  return Object.values(rows).flatMap((row) =>
-    row.status === "done" && row.budgetStop ? [row.budgetStop] : [],
-  )[0];
-}
-
 /** Said beside verdicts of a test whose evaluation is not running, as its budget is spent. */
 function SpentBudgetNote({
   stop,
@@ -635,6 +621,7 @@ function TestToolbar({
 function YourTraces({
   run,
   rows,
+  budgetStop,
   preview: listed,
   hasNoConversationIds = false,
   hasUnreadImages = false,
@@ -656,7 +643,6 @@ function YourTraces({
   const hasNoMatch = result
     ? result.traces.length === 0
     : run.status !== "running" && listed.status === "ready" && listed.traces.length === 0;
-  const budgetStop = budgetStopOf({ result, rows });
   const totalCost = result ? result.totalCostUsd : rowsCostOf(judged);
   const toggleDisagree = (one: OnlineEvaluationTestTrace) =>
     setDisagreed((current) => toggled({ disagreed: current, judged: one }));
@@ -817,6 +803,8 @@ type TestItPanelProps = Readonly<{
   run: TestRun;
   /** Listed traces run on their own, by trace id. */
   rows: Readonly<Record<string, RowRun>>;
+  /** The spent budget that skips the live runs, as the latest answer read it. */
+  budgetStop?: OnlineEvaluationTestResult["budgetStop"];
   preview: TestPreview;
   /** Whether the list is empty because the range's traces carry no conversation id. */
   hasNoConversationIds?: boolean;

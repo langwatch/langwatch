@@ -129,6 +129,19 @@ Feature: Online evaluation results in the list and the Results tab
       But it still does when the budget cannot be read
 
     @unit
+    Scenario: A slow budget does not hold the list back
+      Given two stopped evaluations, one whose budget does not answer in time and one with room again
+      When the viewer opens the online evaluations list
+      Then the first still reads as stopped and the second does not
+
+    @unit
+    Scenario: A stop says whether only a raise ends it
+      Given an evaluation that judged traces this week and is stopped by a budget
+      When the viewer opens the online evaluations list
+      Then the stop says it waits for a raise when the budget never resets by itself
+      And says it does not when the budget resets
+
+    @unit
     Scenario: A cap that has passed is not shown
       Given an evaluation whose cap ended an hour ago
       When the viewer opens the online evaluations list

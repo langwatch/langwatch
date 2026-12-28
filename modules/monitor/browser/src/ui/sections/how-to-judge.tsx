@@ -365,21 +365,25 @@ function withEngine({
 }
 
 /**
- * The engine a tile opens on: Exact checks opens on the check last edited, else on Exact match
+ * The engine a tile opens on: Exact checks opens on the check last picked, else on Exact match
  * where the query selects what it compares, and on Text rules where it does not.
  */
 function engineOfTile({
   judge,
   tile,
+  lastCheck,
   variables,
 }: {
   judge: JudgeDraft;
   tile: EngineKind;
+  /** The check picked before another tile was. */
+  lastCheck: JudgeEngineKind | undefined;
   variables: readonly string[];
 }): JudgeEngineKind {
   if (tile !== "exact_checks") return tile;
   if (judge.engine && engineTileOf(judge.engine) === tile) return judge.engine;
   if (judge.ownCode) return judge.ownCode.check;
+  if (lastCheck) return lastCheck;
   return variables.includes("expected_output") ? "exact_match" : "text_rules";
 }
 
@@ -484,6 +488,7 @@ export function HowToJudgeSection({
   const host = useMonitorHost();
   const isMicrobatchEnabled = host.isEditorEnabled() === true;
   const [isCodeShown, setCodeShown] = useState(false);
+  const [lastCheck, setLastCheck] = useState<JudgeEngineKind | undefined>(undefined);
   const showsCode = judge.engine === "code" || (isCodeShown && isExactCheck(judge.engine));
   return (
     <EditorSection number={standalone ? undefined : 2} title="How to judge" testId="how-to-judge">
@@ -494,11 +499,12 @@ export function HowToJudgeSection({
           isBatch={isBatch}
           engines={standalone?.engines}
           onOpenSpecialised={standalone?.onOpenSpecialised}
-          onChange={(tile) =>
-            onChange(
-              withEngine({ judge, engine: engineOfTile({ judge, tile, variables }), variables }),
-            )
-          }
+          onChange={(tile) => {
+            const { engine } = judge;
+            if (engine && engineTileOf(engine) === "exact_checks") setLastCheck(engine);
+            const opened = engineOfTile({ judge, tile, lastCheck, variables });
+            onChange(withEngine({ judge, engine: opened, variables }));
+          }}
         />
         {!judge.engine && (
           <Text

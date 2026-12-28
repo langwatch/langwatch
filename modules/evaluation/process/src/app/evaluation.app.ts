@@ -589,6 +589,7 @@ export class EvaluationModule implements EvaluationApiContract {
       readers,
       traces: dependencies.traces,
       budgets,
+      settingsRecovery: EvaluationSettingsRecoverySwitchService.create(dependencies.featureFlags),
       editorFlag: EvaluationEditorFlagService.create({
         flags: dependencies.featureFlags,
         projects: dependencies.projects,
@@ -851,6 +852,7 @@ export class EvaluationModule implements EvaluationApiContract {
       costs,
       topics: channels.topics,
       budgets: channels.spend,
+      models,
       traces: dependencies.traces,
       retention: dependencies.retention,
     });

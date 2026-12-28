@@ -4,7 +4,7 @@
  * Test it when its list is empty: what would fill it, and the click that does.
  * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
  */
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -19,19 +19,23 @@ vi.mock("../../../behavior/monitor-api.ts", async () =>
 
 const GRANTS = new Set(["evaluations:view", "evaluations:manage", "analytics:view", "cost:view"]);
 
-type Holds = Readonly<{ isOlder: boolean; isFiltered: boolean }>;
+type Holds = Readonly<{ query: string; isOlder: boolean; isFiltered: boolean }>;
 
 /** A project whose listings hold one trace where `holds` says so. */
-async function openNew(holds: (listing: Holds) => boolean) {
+async function openNew(holds: (listing: Holds) => boolean, { level }: { level?: string } = {}) {
   store.listedFor = ({ query, window }) => {
     const isOlder = (window as { days?: number } | undefined)?.days === 90;
     const isFiltered = String(query).includes("WHERE");
-    return holds({ isOlder, isFiltered }) ? [LISTED] : [];
+    return holds({ query: String(query), isOlder, isFiltered }) ? [LISTED] : [];
   };
   renderWithMonitorHost(
     <NewOnlineEvaluationScreen />,
     new FakeMonitorHost({ grants: GRANTS, editorEnabled: true }),
   );
+  if (level) {
+    await userEvent.click(screen.getByText("Variables", { selector: "span" }));
+    await userEvent.click(within(screen.getByTestId("level-picker")).getByText(level));
+  }
   await screen.findByTestId("test-empty");
 }
 
@@ -65,6 +69,17 @@ describe("given a new evaluation whose Test it list is empty", () => {
     await openNew(({ isOlder, isFiltered }) => isOlder && !isFiltered);
     const name = "Include all traces of the last 90 days";
     await userEvent.click(await screen.findByRole("button", { name }));
+    expect(await screen.findByTestId("test-rows")).toBeInTheDocument();
+  });
+
+  /** @scenario "An empty Test it list says what would fill it" */
+  it("offers older conversations though the range's traces carry no conversation id", async () => {
+    await openNew(({ query, isOlder }) => isOlder || !query.includes("FROM conversations"), {
+      level: "Conversation",
+    });
+    expect(await screen.findByText(/Older conversations do\./)).toBeInTheDocument();
+    expect(screen.queryByText(/Your traces have no conversation id/)).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Show the last 90 days" }));
     expect(await screen.findByTestId("test-rows")).toBeInTheDocument();
   });
 

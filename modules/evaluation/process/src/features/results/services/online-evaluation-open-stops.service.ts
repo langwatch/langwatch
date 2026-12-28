@@ -1,20 +1,29 @@
 /**
- * Which stopped evaluations still are: a budget raised or freed since the last trace ends a stop
- * that is still marked. A read that fails, or a judge whose model is unknown, keeps the mark.
+ * Where stopped evaluations stand now: a budget raised since the last trace ends a stop still
+ * marked. A failed or slow read, or a judge whose model is unknown, leaves the mark as it is.
  * Spec: modules/evaluation/specs/online-evaluation-results.feature
  */
+import { resolveEvaluatorEffectiveSettings } from "@langwatch/evaluation-contract";
 import type { MonitorWithEvaluator } from "@langwatch/monitor-contract";
 import { z } from "zod";
 
 import type { EvaluationProviderSpend } from "../../../channels/evaluation.channels.ts";
 import { judgeModelOf } from "../../../rules/online-evaluation-budget.rules.ts";
+import type { EvaluationSettingsRecoverySwitchService } from "../../execution/services/evaluation-settings-recovery-switch.service.ts";
+
+/** A results page waits this long for the budgets, then leaves the marks as they are. */
+const STOPS_TIMEOUT_MS = 1_500;
 
 type OnlineEvaluationOpenStopsDeps = Readonly<{
   budgets: Pick<EvaluationProviderSpend, "checkOnlineEvaluationBudget">;
+  settingsRecovery: Pick<EvaluationSettingsRecoverySwitchService, "isDisabled">;
+  timeoutMs?: number | undefined;
 }>;
 
-const settingsSchema = z.record(z.string(), z.unknown());
-const configSchema = z.object({ settings: settingsSchema });
+/** A stop as the budgets read now; `waits_for_raise` is one that no reset ends. */
+export type OpenStop = "ended" | "waits_for_raise" | "waits_for_reset";
+
+const recordSchema = z.record(z.string(), z.unknown());
 
 export class OnlineEvaluationOpenStopsService {
   static create(deps: OnlineEvaluationOpenStopsDeps): OnlineEvaluationOpenStopsService {
@@ -23,8 +32,8 @@ export class OnlineEvaluationOpenStopsService {
 
   private constructor(private readonly deps: OnlineEvaluationOpenStopsDeps) {}
 
-  /** The ids of the marked monitors whose budgets have room again. */
-  async findEnded({
+  /** Each marked monitor's stop, for those whose budgets answered in time. */
+  async findByMonitor({
     projectId,
     monitors,
     nowMs,
@@ -32,30 +41,43 @@ export class OnlineEvaluationOpenStopsService {
     projectId: string;
     monitors: readonly MonitorWithEvaluator[];
     nowMs: number;
-  }): Promise<string[]> {
+  }): Promise<Map<string, OpenStop>> {
     const marked = monitors.filter(({ cappedUntil }) => (cappedUntil?.getTime() ?? 0) > nowMs);
-    const ended = await Promise.all(
-      marked.map(async (monitor) =>
-        (await this.hasRoom({ projectId, monitor })) ? [monitor.id] : [],
-      ),
-    );
-    return ended.flat();
+    const stops = new Map<string, OpenStop>();
+    if (marked.length === 0) return stops;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, this.deps.timeoutMs ?? STOPS_TIMEOUT_MS);
+    });
+    const isRecoveryOff = this.deps.settingsRecovery.isDisabled();
+    const checks = marked.map(async (monitor) => {
+      const stop = await this.findStop({ projectId, monitor, isRecoveryOff });
+      if (stop) stops.set(monitor.id, stop);
+    });
+    await Promise.race([Promise.all(checks), deadline]);
+    clearTimeout(timer);
+    // A copy, so a check that answers past the deadline changes nothing the page already read.
+    return new Map(stops);
   }
 
-  private async hasRoom({
+  private async findStop({
     projectId,
     monitor,
+    isRecoveryOff,
   }: {
     projectId: string;
     monitor: MonitorWithEvaluator;
-  }): Promise<boolean> {
-    const config = configSchema.safeParse(monitor.evaluator?.config);
-    const settings = config.success
-      ? config.data.settings
-      : settingsSchema.safeParse(monitor.parameters).data;
-    const { model } = judgeModelOf(settings);
-    if (model === undefined) return false;
+    isRecoveryOff: Promise<boolean>;
+  }): Promise<OpenStop | undefined> {
     try {
+      const { settings } = resolveEvaluatorEffectiveSettings({
+        config: recordSchema.safeParse(monitor.evaluator?.config).data,
+        parameters: recordSchema.safeParse(monitor.parameters).data,
+        evaluatorRecordType: monitor.evaluator?.type,
+        recoveryDisabled: await isRecoveryOff,
+      });
+      const { model } = judgeModelOf(settings);
+      if (model === undefined) return undefined;
       const check = await this.deps.budgets.checkOnlineEvaluationBudget({
         projectId,
         onlineEvaluationId: monitor.id,
@@ -63,9 +85,11 @@ export class OnlineEvaluationOpenStopsService {
         model,
         isFresh: true,
       });
-      return check.decision === "allow";
+      if (check.decision === "allow") return "ended";
+      if (check.decision !== "stop") return undefined;
+      return check.stop.resumesAt === null ? "waits_for_raise" : "waits_for_reset";
     } catch {
-      return false;
+      return undefined;
     }
   }
 }

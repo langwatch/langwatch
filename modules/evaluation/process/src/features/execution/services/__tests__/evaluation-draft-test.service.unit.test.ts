@@ -156,10 +156,38 @@ describe("given a project whose budget is spent", () => {
     ]);
   });
 
+  /** @scenario "A test says which spent budget skips the online runs" */
+  it("asks for both models of a grouping, and names the budget only one of them spends", async () => {
+    const isNaming = ({ model }: { model?: string }) => model === "openai/naming";
+    const { service, budgets } = harness({
+      budgetCheck: async (asked) =>
+        isNaming(asked) ? stopped(null)() : { decision: "allow" as const },
+      topicModels: {
+        "analytics.topic_clustering_embeddings": "openai/embeddings",
+        "analytics.topic_clustering_llm": "openai/naming",
+      },
+    });
+    const grouping = "langwatch/topic_clustering";
+    const input = inputOf({
+      level: "batch",
+      evaluatorType: grouping,
+      settings: {},
+      engine: { kind: "specialised", evaluatorType: grouping },
+    });
+    const result = await service.test({ input, by: USER });
+    expect(result.budgetStop).toEqual({ name: "Company AI", resumesAt: null });
+    expect(budgets.checked.map(({ model }) => model)).toEqual([
+      "openai/embeddings",
+      "openai/naming",
+    ]);
+  });
+
   /** @scenario "A test answers without the budgets when they cannot be read or do not matter" */
-  it("judges without them when the budgets cannot be read", async () => {
-    const budgetCheck = () => Promise.reject(new Error("the ledger is down"));
-    const { service } = harness({ budgetCheck });
+  it.each([
+    ["cannot be read", () => Promise.reject(new Error("the ledger is down"))],
+    ["do not answer", () => new Promise<never>(() => undefined)],
+  ])("judges without them when the budgets %s", async (_words, budgetCheck) => {
+    const { service } = harness({ budgetCheck, budgetsTimeoutMs: 20 });
     const result = await service.test({ input: inputOf(), by: USER });
     expect(result.traces.map((trace) => trace.status)).toEqual(["processed"]);
     expect(result).not.toHaveProperty("budgetStop");
@@ -229,9 +257,14 @@ function harness({
   canSeeContent = true,
   files = {},
   budgetCheck = async () => ({ decision: "allow" }),
+  budgetsTimeoutMs = 1_000,
+  topicModels = {},
 }: {
   /** Where the project's budgets stand. */
-  budgetCheck?: () => Promise<OnlineEvaluationBudgetCheck>;
+  budgetCheck?: (asked: { model?: string }) => Promise<OnlineEvaluationBudgetCheck>;
+  budgetsTimeoutMs?: number;
+  /** The model each topic clustering feature runs on. */
+  topicModels?: Record<string, string>;
   /** Whether the member may read the traces' captured input and output. */
   canSeeContent?: boolean;
   /** The files of each trace's input and output, or a store that cannot give a trace. */
@@ -375,6 +408,8 @@ function harness({
     },
     topics,
     budgets,
+    budgetsTimeoutMs,
+    models: { findModelToCall: async ({ featureKey }) => topicModels[featureKey] ?? null },
     traces: { resolveViewerProtections: async () => ({ canSeeCosts }) as never },
     retention: { getRetentionDays: async () => keptDays },
     now: () => NOW,
@@ -783,7 +818,7 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
 
       const result = await service.test({ input: inputOf({}, 11), by: USER });
 
-      expect(timeout.mock.calls).toEqual([[500]]);
+      expect(timeout.mock.calls).toContainEqual([500]);
       expect(runs).toHaveLength(10);
       expect(aborted).toEqual(Object.keys(traces).slice(0, 10));
       expect(result.traces.slice(0, 10).map((trace) => trace.details)).toEqual(

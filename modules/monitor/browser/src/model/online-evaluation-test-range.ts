@@ -48,6 +48,8 @@ export type TestRange =
 
 export const LAST_SEVEN_DAYS: TestRange = { kind: "preset", key: "7" };
 export const LAST_NINETY_DAYS: TestRange = { kind: "preset", key: "90" };
+/** What the longest preset reads. */
+export const LONGEST_WINDOW = { days: 90 } as const;
 export const LATEST_BATCH_RANGE: TestRange = { kind: "preset", key: LATEST_BATCH.key };
 
 /** The ranges the menu lists, the latest batch first where there is one. */

@@ -11,13 +11,17 @@ export type EmptyTestWidening = "range" | "traffic" | "both";
 export function emptyTestWordsOf({
   widening,
   noun,
+  isCustomRange,
 }: {
   widening: EmptyTestWidening;
+  /** Two picked dates, which the last 90 days may hold traces after as well as before. */
+  isCustomRange: boolean;
   /** "traces" or "conversations". */
   noun: string;
 }): Readonly<{ words: string; action: string }> {
+  const others = isCustomRange ? `Other ${noun} of the last 90 days` : `Older ${noun}`;
   if (widening === "range") {
-    return { words: `Older ${noun} do.`, action: "Show the last 90 days" };
+    return { words: `${others} do.`, action: "Show the last 90 days" };
   }
   if (widening === "traffic") {
     return {
@@ -26,7 +30,7 @@ export function emptyTestWordsOf({
     };
   }
   return {
-    words: `Older ${noun} do, from outside your live application.`,
+    words: `${others} do, from outside your live application.`,
     action: `Include all ${noun} of the last 90 days`,
   };
 }

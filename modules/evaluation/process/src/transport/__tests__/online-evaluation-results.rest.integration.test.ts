@@ -170,6 +170,7 @@ async function mount({
   });
   const results = OnlineEvaluationResultsService.create({
     budgets: MemoryProviderSpendChannel.create(),
+    settingsRecovery: { isDisabled: async () => false },
     repository: repositories.onlineResults,
     windows: repositories.batchWindows,
     monitors,

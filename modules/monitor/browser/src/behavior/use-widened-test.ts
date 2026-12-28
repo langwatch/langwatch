@@ -7,12 +7,14 @@ import type { QueryParts } from "@langwatch/monitor-contract/draft";
 import { isApplicationCondition, printStatement } from "@langwatch/monitor-contract/draft";
 
 import { emptyTestWordsOf, type EmptyTestWidening } from "../model/online-evaluation-empty-test.ts";
-import { isLongestRange, LAST_NINETY_DAYS } from "../model/online-evaluation-test-range.ts";
+import {
+  isLongestRange,
+  LAST_NINETY_DAYS,
+  LONGEST_WINDOW,
+} from "../model/online-evaluation-test-range.ts";
 import { useOnlineEvaluationPreview } from "./use-online-evaluation-preview.ts";
 import type { useTestReads } from "./use-test-reads.ts";
 import type { WhatToEvaluate } from "./use-what-to-evaluate.ts";
-
-const LONGEST = { days: 90 };
 
 /** The parts without the condition that keeps only the live application's traffic. */
 function withoutApplicationFilter(parts: QueryParts): QueryParts {
@@ -43,7 +45,7 @@ function useWidening({
   const asksOlder = isListEmpty && canReadOlder;
   const older = useOnlineEvaluationPreview({
     ...listing,
-    window: LONGEST,
+    window: LONGEST_WINDOW,
     limit: 1,
     parses: asksOlder,
   });
@@ -59,7 +61,7 @@ function useWidening({
   const both = useOnlineEvaluationPreview({
     ...listing,
     statement: unfiltered,
-    window: LONGEST,
+    window: LONGEST_WINDOW,
     limit: 1,
     parses: asksBoth,
   });
@@ -96,7 +98,7 @@ export function useWidenedTest({
   });
   if (!widening) return undefined;
   return {
-    ...emptyTestWordsOf({ widening, noun }),
+    ...emptyTestWordsOf({ widening, noun, isCustomRange: picks.range.kind === "custom" }),
     onWiden: () => {
       if (widening !== "range") what.editParts(withoutApplicationFilter(what.parts));
       if (widening !== "traffic") picks.setRange(LAST_NINETY_DAYS);

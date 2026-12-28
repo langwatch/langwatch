@@ -5,15 +5,15 @@ import type { TopicWindowClusteringResult } from "@langwatch/topic-contract";
 
 import type { EvaluationTopics } from "../../../channels/evaluation-topics.channel.ts";
 import type { BatchWindow } from "../../../rules/evaluation-batch.rules.ts";
-import { TOPIC_WINDOW_FAILED } from "../../../rules/evaluation-topic-clustering.rules.ts";
+import {
+  TOPIC_MODEL_FEATURES,
+  TOPIC_WINDOW_FAILED,
+} from "../../../rules/evaluation-topic-clustering.rules.ts";
 import { spendDayOf } from "../../../rules/online-evaluation-budget.rules.ts";
 import type { EvaluationConfirmedOrganizationService } from "../../execution/services/evaluation-confirmed-organization.service.ts";
 import type { EvaluationCostService } from "../../execution/services/evaluation-cost.service.ts";
 import type { EvaluationModelCascadeService } from "../../execution/services/evaluation-model-cascade.service.ts";
 import type { OnlineEvaluationBudgetService } from "../../execution/services/online-evaluation-budget.service.ts";
-
-const EMBEDDINGS_FEATURE_KEY = "analytics.topic_clustering_embeddings";
-const NAMING_FEATURE_KEY = "analytics.topic_clustering_llm";
 
 /** A topic clustering window's grouping failed; its window record reads the cause's reason. */
 export class TopicWindowFailedError extends Error {
@@ -152,8 +152,11 @@ export class EvaluationBatchTopicsService {
   private async modelsToCall({ projectId }: { projectId: string }) {
     try {
       const [embeddings, naming] = await Promise.all([
-        this.deps.models.findModelToCall({ projectId, featureKey: EMBEDDINGS_FEATURE_KEY }),
-        this.deps.models.findModelToCall({ projectId, featureKey: NAMING_FEATURE_KEY }),
+        this.deps.models.findModelToCall({
+          projectId,
+          featureKey: TOPIC_MODEL_FEATURES.embeddings,
+        }),
+        this.deps.models.findModelToCall({ projectId, featureKey: TOPIC_MODEL_FEATURES.naming }),
       ]);
       return { embeddings, naming };
     } catch (error) {

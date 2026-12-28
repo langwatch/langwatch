@@ -17,8 +17,17 @@ Feature: Exact checks in the online evaluation editor
     When the member picks Exact checks over a query that selects no expected_output
     Then the check is Text rules, with Exact match and Query result beside it
     And nothing is said to be missing
-    When the query selects expected_output instead
+
+  @integration
+  Scenario: Exact checks opens on Exact match where the query selects what it compares
+    When the member picks Exact checks over a query that selects expected_output
     Then the check is Exact match, ignoring case, outer spaces and punctuation
+
+  @integration
+  Scenario: Exact checks opens on the check picked last
+    Given the member picked Exact match over a query that selects no expected_output
+    When the member picks LLM judge, then Exact checks again
+    Then the check is Exact match
 
   @integration
   Scenario: Switching the check keeps what each one holds
