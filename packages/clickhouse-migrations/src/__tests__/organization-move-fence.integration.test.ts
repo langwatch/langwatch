@@ -52,7 +52,7 @@ describe.skipIf(!HAS_CLICKHOUSE)("given an organization that writes through a mo
         async_insert: 1,
         wait_for_async_insert: 1,
         async_insert_use_adaptive_busy_timeout: 0,
-        async_insert_busy_timeout_max_ms: "20000",
+        async_insert_busy_timeout_max_ms: 20_000,
         async_insert_busy_timeout_ms: "20000",
       },
     });
@@ -99,8 +99,8 @@ describe.skipIf(!HAS_CLICKHOUSE)("given an organization that writes through a mo
     } finally {
       closing = false;
       await sending;
-      await flush();
-      await Promise.all(inserts.map((insert) => insert.refused));
+      // Each waiting insert ends by itself, so a flush that fails leaves none behind either.
+      await Promise.all([flush(), ...inserts.map((insert) => insert.refused)]);
     }
     const refused = await Promise.all(inserts.map((insert) => insert.refused));
     const tracesWhere = (wanted: boolean) =>
@@ -162,8 +162,7 @@ describe.skipIf(!HAS_CLICKHOUSE)("given an organization that writes through a mo
     } finally {
       closing = false;
       await Promise.all(running);
-      await flush();
-      await Promise.all(writes.map(({ accepted }) => accepted));
+      await Promise.all([flush(), ...writes.map(({ accepted }) => accepted)]);
     }
     const answers = await Promise.all(writes.map(({ accepted }) => accepted));
     const accepted = writes.filter((_, index) => answers[index]).map(({ trace }) => trace);

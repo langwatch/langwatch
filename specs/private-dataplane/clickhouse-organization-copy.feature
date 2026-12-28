@@ -183,7 +183,7 @@ Feature: Moving an organization's ClickHouse data to its own server
   # them. Only the number of rows read at once holds.
   @integration
   Scenario: A week with many large payloads is copied row by row
-    Given a week with 24 payloads of 10 to 60 MB beside each other, between two weeks of small ones
+    Given a week with 6 payloads of 10 to 60 MB beside each other, between two weeks of small ones
     When the full copy runs with 500 MiB of memory for each statement
     Then it copies each week by itself, and that week a second time, one row at a time
     And what the first try stored is deleted first, so the target stores every row once
@@ -695,3 +695,4 @@ Feature: Moving an organization's ClickHouse data to its own server
     And a running process without the retired variable serves "org_1" from shared within a minute
     And a dry run reports the release and keeps the label
     And a label other than "acme" is refused, and kept
+

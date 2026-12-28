@@ -9,16 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { organizationsThatMayMove } from "@langwatch/process-stores/placement-group";
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  onTestFinished,
-} from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { clickhousePlacementList } from "../clickhouse-placement-list.ts";
 import type { LeasedRun } from "../migration-lock.ts";
@@ -26,6 +17,10 @@ import { openPlacementPostgres, type PlacementPostgres } from "./support/placeme
 
 const DB_URL = process.env.LANGWATCH_TEST_DATABASE_URL;
 const RUN = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+
+interface LockingClient {
+  query(text: string): Promise<unknown>;
+}
 
 describe.skipIf(!DB_URL)("given organizations and a private file of their ids", () => {
   let postgres: PlacementPostgres;
@@ -64,6 +59,24 @@ describe.skipIf(!DB_URL)("given organizations and a private file of their ids", 
       [pid],
     );
     return rowCount;
+  };
+
+  /**
+   * Runs `use` while a transaction locks the row of `org_a`. It ends with the connection, also
+   * after a failure: the clean-up of each test would wait for the lock.
+   */
+  const withRowLocked = async (
+    use: (lock: { client: LockingClient; pid: number }) => Promise<void>,
+  ) => {
+    const client = await postgres.pool.connect();
+    try {
+      await client.query("BEGIN");
+      const { rows } = await client.query("SELECT pg_backend_pid() AS pid");
+      await client.query(`SELECT 1 FROM "Organization" WHERE "id" = 'org_a' FOR NO KEY UPDATE`);
+      await use({ client, pid: rows[0].pid });
+    } finally {
+      client.release(true);
+    }
   };
 
   beforeAll(async () => {
@@ -139,25 +152,23 @@ describe.skipIf(!DB_URL)("given organizations and a private file of their ids", 
 
   /** @scenario "A hold waits for a switch that began before it" */
   it("holds an organization only once the switch that has it ended, and says so", async () => {
-    const switching = await postgres.pool.connect();
-    // Ends its transaction too, so a failure here leaves no lock behind.
-    onTestFinished(() => switching.release(true));
-    await switching.query("BEGIN");
-    const { rows } = await switching.query("SELECT pg_backend_pid() AS pid");
-    await switching.query(`SELECT 1 FROM "Organization" WHERE "id" = 'org_a' FOR NO KEY UPDATE`);
     let isHeld = false;
-    const holding = fill({ lines: ["org_a"], args: ["--list=held", "--dry-run=false"] }).then(
-      (printed) => {
-        isHeld = true;
-        return printed;
-      },
-    );
-    await expect.poll(() => waitingBehind(rows[0].pid)).toBeGreaterThan(0);
-    const wasHeldBefore = isHeld;
-    await switching.query(
-      `UPDATE "Organization" SET "privateClickHouseLabel" = 'placement_free1' WHERE "id" = 'org_a'`,
-    );
-    await switching.query("COMMIT");
+    let wasHeldBefore = true;
+    let holding = Promise.resolve("");
+    await withRowLocked(async ({ client: switching, pid }) => {
+      holding = fill({ lines: ["org_a"], args: ["--list=held", "--dry-run=false"] }).then(
+        (printed) => {
+          isHeld = true;
+          return printed;
+        },
+      );
+      await expect.poll(() => waitingBehind(pid)).toBeGreaterThan(0);
+      wasHeldBefore = isHeld;
+      await switching.query(
+        `UPDATE "Organization" SET "privateClickHouseLabel" = 'placement_free1' WHERE "id" = 'org_a'`,
+      );
+      await switching.query("COMMIT");
+    });
 
     expect(wasHeldBefore).toBe(false);
     expect(await holding).toContain("Held, but a placement serves them already: 1");
@@ -170,16 +181,13 @@ describe.skipIf(!DB_URL)("given organizations and a private file of their ids", 
   ])("counts one change where two runs wait and each $change it", async ({ flags, printed }) => {
     const isRemoved = flags.includes("--remove");
     if (isRemoved) await fill({ lines: ["org_a"], args: ["--list=approved", "--dry-run=false"] });
-    const first = await postgres.pool.connect();
-    onTestFinished(() => first.release(true));
-    await first.query("BEGIN");
-    const { rows } = await first.query("SELECT pg_backend_pid() AS pid");
-    await first.query(`SELECT 1 FROM "Organization" WHERE "id" = 'org_a' FOR NO KEY UPDATE`);
-
     const args = ["--list=approved", "--dry-run=false", ...flags];
-    const both = Promise.all([fill({ lines: ["org_a"], args }), fill({ lines: ["org_a"], args })]);
-    await expect.poll(() => waitingBehind(rows[0].pid)).toBe(2);
-    await first.query("COMMIT");
+    let both: Promise<string[]> = Promise.resolve([]);
+    await withRowLocked(async ({ client: first, pid }) => {
+      both = Promise.all([fill({ lines: ["org_a"], args }), fill({ lines: ["org_a"], args })]);
+      await expect.poll(() => waitingBehind(pid)).toBe(2);
+      await first.query("COMMIT");
+    });
 
     const lines = (await both).map((text) => text.split("\n").find((l) => l.startsWith(printed)));
     expect(new Set(lines)).toEqual(new Set([`${printed}: 0 of 0`, `${printed}: 1 of 1`]));
