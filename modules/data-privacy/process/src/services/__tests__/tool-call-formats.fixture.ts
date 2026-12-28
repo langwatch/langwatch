@@ -323,6 +323,57 @@ export const TOOL_CALL_FORMATS: readonly ToolCallFormat[] = [
     hasResult: false,
   },
   {
+    name: "OpenTelemetry choice event without a role (gen_ai.choice message)",
+    spanName: "chat gpt-5",
+    attributes: {
+      "gen_ai.request.model": "gpt-5",
+      "gen_ai.input.messages": json([{ role: "user", content: `ask ${TEXT_MARKER}` }]),
+    },
+    events: [
+      {
+        name: "gen_ai.choice",
+        attributes: {
+          message: json({
+            content: "looking",
+            tool_calls: [{ id: "c1", function: { name: "search", arguments: argsJson } }],
+          }),
+        },
+      },
+    ],
+    hasText: true,
+    hasResult: false,
+  },
+  {
+    name: "Strands model step events (Bedrock blocks)",
+    spanName: "chat",
+    attributes: { "gen_ai.operation.name": "chat" },
+    events: [
+      {
+        name: "gen_ai.user.message",
+        attributes: { content: json([{ text: `ask ${TEXT_MARKER}` }]) },
+      },
+      {
+        name: "gen_ai.assistant.message",
+        attributes: {
+          content: json([{ toolUse: { toolUseId: "c1", name: "search", input: args } }]),
+        },
+      },
+      {
+        name: "gen_ai.user.message",
+        attributes: {
+          content: json([{ toolResult: { toolUseId: "c1", content: [{ text: RESULT_MARKER }] } }]),
+        },
+      },
+    ],
+    hasText: true,
+  },
+  {
+    name: "Chat list on a chain step (input.value)",
+    spanName: "RunnableSequence",
+    attributes: { "openinference.span.kind": "CHAIN", "input.value": json(openAiMessages) },
+    hasText: true,
+  },
+  {
     name: "LangWatch tool step (langwatch.input, langwatch.output)",
     spanName: "search",
     attributes: {

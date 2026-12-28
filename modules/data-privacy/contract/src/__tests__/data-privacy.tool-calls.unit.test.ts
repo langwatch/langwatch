@@ -49,14 +49,31 @@ describe("tool call positions", () => {
     });
   });
 
-  describe("given a list without a declaration", () => {
-    describe("when it is read as declared", () => {
-      it("leaves it unchanged", () => {
-        const json = JSON.stringify([{ role: "tool", content: "own row" }]);
+  describe("given a list under a key no convention names as messages", () => {
+    describe("when one of its entries is not a chat message", () => {
+      it("leaves the whole list unchanged", () => {
+        const json = JSON.stringify([
+          { role: "tool", content: "own row" },
+          { name: "Ana", role: "user" },
+        ]);
 
         expect(stripToolCallsFromConversationJson({ json, reading: "declared" })).toEqual({
           kind: "unchanged",
         });
+      });
+    });
+
+    describe("when every entry is a chat message", () => {
+      it("removes its tool turn and keeps the others", () => {
+        const json = JSON.stringify([
+          { role: "user", content: "hi" },
+          { role: "tool", content: "result" },
+        ]);
+        const result = stripToolCallsFromConversationJson({ json, reading: "declared" });
+
+        expect(result.kind === "stripped" && JSON.parse(result.json)).toEqual([
+          { role: "user", content: "hi" },
+        ]);
       });
     });
   });

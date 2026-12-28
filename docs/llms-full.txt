@@ -75344,7 +75344,7 @@ Content has four categories: **Input**, **Output**, **System instructions** and 
 | **Restricted** | Stores the content and shows it only to the audience you pick. Everyone else sees a placeholder that names who can see it |
 | **Dropped** | Removes the content at ingestion. It is never stored and cannot be recovered |
 
-**Dropped** applies on every ingestion path: OTLP, the REST collector, the LangWatch AI Gateway, ingestion keys and coding agent logs. It removes the input, output, system and tool call attributes from the span, its events and its links, and strips the matching roles from chat message arrays. A dropped span keeps its tokens, cost, model, latency, ids, names and status, and carries the marker `langwatch.privacy.dropped` so the trace view can explain the gap.
+**Dropped** applies on every ingestion path: OTLP, the REST collector, the LangWatch AI Gateway, ingestion keys and coding agent logs. It removes the input, output, system and tool call attributes from the span, its events and its links, and strips system turns from chat message arrays. A dropped span keeps its tokens, cost, model, latency, ids, names and status, and carries the marker `langwatch.privacy.dropped` so the trace view can explain the gap.
 
 ### What dropping Tool calls removes
 
@@ -75355,9 +75355,10 @@ LangWatch removes tool content by where it sits, never by what a value looks lik
 | A step marked as a tool (LangWatch, OpenInference, Traceloop, OpenTelemetry, Vercel AI SDK, Strands, Google ADK, Claude Code) | Its input, its output and the content of its message events |
 | Model messages from OpenAI (chat and Responses), Anthropic (hosted tools included), Bedrock, Gemini, LangChain, the Vercel AI SDK, Pydantic AI and OpenTelemetry | Tool calls, tool results and tool messages. The text beside them stays |
 | A model step's own request or answer object | The same tool parts inside its messages |
+| Any other input or output that is a list made only of chat messages, or a LangWatch `chat_messages` value | Tool messages, tool calls and tool parts inside those messages |
 | `gen_ai.tool.call.arguments`, `gen_ai.tool.call.result`, `ai.toolCall.*`, `ai.response.toolCalls` and Google ADK's tool attributes | The whole attribute |
 
-Other formats can still keep tool values. A conversation under a step that is neither a tool nor a model step, such as a LangGraph state or an MCP request body, is kept as sent, and so is any value under an attribute no convention names, even when it looks like a tool call. Use a **Dropped** custom attribute for those.
+Other formats can still keep tool values. Any other value under a step that is neither a tool nor a model step, such as a LangGraph state or an MCP request body, is kept as sent, and so is any value under an attribute no convention names, even when it looks like a tool call. Use a **Dropped** custom attribute for those.
 
 Log records from coding agents, GenAI message events and Spring AI prompt logs lose the same content before they are stored: prompts, answers, system prompts, tool runs and the raw request and response bodies. The record keeps its counts, cost and model, and carries the same marker. A Spring AI prompt log holds the system message beside the prompt, so it is removed whole when Input or System instructions is dropped.
 

@@ -118,9 +118,9 @@ export function isMessageAttribute(key: string): boolean {
 }
 
 /**
- * How an attribute's conversation is read for tool parts: a model's payload under a message
- * attribute or a model step's input and output, only a declared conversation under any other
- * input or output, and not at all under a key no convention names.
+ * How an attribute is read for tool parts: a model's payload under a message attribute or a
+ * model step's input and output; under any other input or output, only a list that is declared a
+ * conversation or made wholly of chat messages; under a key no convention names, not at all.
  */
 export function toolCallReadingOf({
   key,
@@ -154,5 +154,5 @@ export function isToolEventKey({
 
 /** How a message event's content is read for tool parts when it stays: as one model message. */
 export function eventReadingOf(eventName: string): ToolCallReading | "unread" {
-  return MESSAGE_EVENTS.has(eventName) ? "payload" : "unread";
+  return MESSAGE_EVENTS.has(eventName) ? "message" : "unread";
 }

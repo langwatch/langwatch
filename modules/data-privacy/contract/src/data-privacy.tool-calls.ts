@@ -62,6 +62,10 @@ export const TOOL_CALL_LOCATIONS = {
   ],
   /** The LangWatch wrapper type that declares its value a conversation. */
   declaredConversation: "chat_messages",
+  /** The roles of a chat message, for a list no convention names: every entry must have one. */
+  chatRoles: new Set(["user", "assistant", "system", "developer", "model", "tool", "function"]),
+  /** The fields that hold a chat message's content, one of which every entry must carry. */
+  chatContentFields: ["content", "parts", "tool_calls", "function_call"],
 } as const;
 
 const L = TOOL_CALL_LOCATIONS;
@@ -69,8 +73,11 @@ const L = TOOL_CALL_LOCATIONS;
 /** What is left of a value after its tool parts are removed, and how many went. */
 type Stripped = { next: unknown; removed: number };
 
-/** Whether a conversation's position is declared (a LangWatch wrapper) or a model's own payload. */
-export type ToolCallReading = "declared" | "payload";
+/**
+ * How a value is read: a chat list only when declared or wholly made of chat messages, a model's
+ * own payload, or one message of a message event (whose role may be left out).
+ */
+export type ToolCallReading = "declared" | "payload" | "message";
 
 function isRecord(value: unknown): value is UnknownRecord {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -239,14 +246,42 @@ function stripPayload(value: unknown, depth = 0): Stripped {
 }
 
 /** Only a LangWatch wrapper that declares its value a conversation. */
-function stripDeclared(value: unknown): Stripped {
-  const declared =
-    isRecord(value) && value.type === L.declaredConversation && Array.isArray(value.value);
+function isChatMessage(entry: unknown): boolean {
+  return (
+    isRecord(entry) &&
+    L.chatRoles.has(roleOf(entry)) &&
+    L.chatContentFields.some((field) => field in entry)
+  );
+}
 
-  return declared
+/** A list that is a chat conversation: declared so, or with every entry a chat message. */
+function isChatList(list: unknown, declared: boolean): list is unknown[] {
+  return Array.isArray(list) && list.length > 0 && (declared || list.every(isChatMessage));
+}
+
+/** A chat list under an input or output no convention names, bare or in a `{ value }` wrapper. */
+function stripDeclared(value: unknown): Stripped {
+  if (isChatList(value, false)) return stripConversation(value);
+  if (!isRecord(value)) return { next: value, removed: 0 };
+  const declared = value.type === L.declaredConversation;
+
+  return isChatList(value.value, declared)
     ? stripField(value, "value", asList(stripConversation))
     : { next: value, removed: 0 };
 }
+
+/** One message of a message event: an object, its role left out, or the list of its parts. */
+function stripEventMessage(value: unknown): Stripped {
+  if (Array.isArray(value)) return stripEach(value, stripPart);
+
+  return isRecord(value) ? stripToolPartsOfMessage(value) : { next: value, removed: 0 };
+}
+
+const READINGS: Readonly<Record<ToolCallReading, (value: unknown) => Stripped>> = {
+  declared: stripDeclared,
+  payload: (value) => stripPayload(value),
+  message: stripEventMessage,
+};
 
 /**
  * Removes the tool calls and results of a JSON conversation at its convention's places: every
@@ -266,9 +301,9 @@ export function stripToolCallsFromConversationJson({
   } catch {
     return { kind: "unchanged" };
   }
-  const { next, removed } = reading === "payload" ? stripPayload(parsed) : stripDeclared(parsed);
+  const { next, removed } = READINGS[reading](parsed);
 
   return removed === 0
     ? { kind: "unchanged" }
-    : { kind: "stripped", json: JSON.stringify(next), removed };
+    : { kind: "stripped", json: JSON.stringify(next ?? null), removed };
 }
