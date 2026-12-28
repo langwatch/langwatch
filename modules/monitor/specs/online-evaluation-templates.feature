@@ -112,6 +112,14 @@ Feature: Start an online evaluation from templates
     And opening it and saving creates an evaluator that judges with LangWatch's decision model
 
   @integration
+  Scenario: A template starts on no decision model that is only for a pick
+    Given a self-hosted install whose OpenAI provider names an address other than api.openai.com
+    And LangWatch's hosted decision model is not released
+    When a member opens a template judged by a decision model
+    Then no model is picked, and Save asks for one and creates nothing
+    And with a second provider that is fully set up, the judge starts on that provider's decision model
+
+  @integration
   Scenario: A search no template matches offers to build your own
     When a member types a word no template carries
     Then no card is listed

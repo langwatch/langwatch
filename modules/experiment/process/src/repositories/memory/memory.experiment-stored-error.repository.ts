@@ -4,6 +4,7 @@ import {
   type StoredErrorRewrite,
   type StoredErrorRow,
 } from "@langwatch/evaluation-contract";
+import type { StoredErrorVersion } from "@langwatch/evaluation-contract/stored-error-leftovers";
 import { Temporal } from "@langwatch/time";
 
 import {
@@ -42,16 +43,28 @@ export class MemoryExperimentStoredErrorRepository extends ExperimentStoredError
     return new MemoryExperimentStoredErrorRepository();
   }
 
-  private readonly versions: { tenantId: string; week: number; row: ExperimentStoredErrorRow }[] =
-    [];
+  private readonly versions: {
+    tenantId: string;
+    week: number;
+    isPastRetention: boolean;
+    row: ExperimentStoredErrorRow;
+  }[] = [];
 
   private constructor() {
     super();
   }
 
   /** Stores one version of a result row, as the result projection would. */
-  store({ tenantId, row }: { tenantId: string; row: ExperimentStoredErrorRow }): void {
-    this.versions.push({ tenantId, week: weekOf(row), row });
+  store({
+    tenantId,
+    isPastRetention = false,
+    row,
+  }: {
+    tenantId: string;
+    isPastRetention?: boolean;
+    row: ExperimentStoredErrorRow;
+  }): void {
+    this.versions.push({ tenantId, week: weekOf(row), isPastRetention, row });
   }
 
   /** The latest version of every result row of a tenant, in one week or in all, by key. */
@@ -133,9 +146,81 @@ export class MemoryExperimentStoredErrorRepository extends ExperimentStoredError
     const current = this.findLatest({ tenantId, week }).find((latest) => latest.key === row.key);
     if (current?.version !== row.version) return "replaced";
     if (isWeeksLastMillisecond(Number(row.version))) return "kept";
+    if (this.isPastRetention({ tenantId, week, row })) return "kept";
     const version = String(Number(row.version) + 1);
-    this.versions.push({ tenantId, week, row: { ...row, version } });
+    this.versions.push({ tenantId, week, isPastRetention: false, row: { ...row, version } });
     return "written";
+  }
+
+  /** A copy of an expired version is past its retention too, so ClickHouse keeps the one read. */
+  private isPastRetention({
+    tenantId,
+    week,
+    row,
+  }: {
+    tenantId: string;
+    week: number;
+    row: ExperimentStoredErrorRow;
+  }): boolean {
+    return this.versions.some(
+      (entry) =>
+        entry.tenantId === tenantId &&
+        entry.week === week &&
+        entry.row.key === row.key &&
+        entry.row.version === row.version &&
+        entry.isPastRetention,
+    );
+  }
+
+  async findVersions({
+    tenantId,
+    keys,
+  }: {
+    tenantId: string;
+    keys: readonly string[];
+  }): Promise<StoredErrorVersion[]> {
+    return this.versions
+      .filter((entry) => entry.tenantId === tenantId && keys.includes(entry.row.key))
+      .map(({ week, isPastRetention, row: { key, version } }) => ({
+        key,
+        week,
+        version,
+        isPastRetention,
+        isWeekEdge: isWeeksLastMillisecond(Number(version)),
+      }));
+  }
+
+  async findNewestRows({
+    tenantId,
+    week,
+    keys,
+  }: {
+    tenantId: string;
+    week: number;
+    keys: readonly string[];
+  }): Promise<ExperimentStoredErrorRow[]> {
+    return this.findLatest({ tenantId, week }).filter((row) => keys.includes(row.key));
+  }
+
+  async deleteExpiredRows({
+    tenantId,
+    week,
+    versions,
+  }: {
+    tenantId: string;
+    week: number;
+    versions: readonly { key: string; version: string }[];
+  }): Promise<void> {
+    const kept = this.versions.filter(
+      (entry) =>
+        entry.tenantId !== tenantId ||
+        entry.week !== week ||
+        !entry.isPastRetention ||
+        !versions.some(
+          ({ key, version }) => key === entry.row.key && version === entry.row.version,
+        ),
+    );
+    this.versions.splice(0, this.versions.length, ...kept);
   }
 
   async eraseRows({ tenantId, rows }: { tenantId: string; rows: StoredErrorRow[] }): Promise<void> {

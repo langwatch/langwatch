@@ -49,16 +49,29 @@ export class ClickHouseGatewaySession implements GatewayClickHouseClient {
     clickhouse: ClickHouseQueryClient;
     tenantId: string;
     organizationId?: string | undefined;
+    serverUrl?: string | undefined;
   }): ClickHouseGatewaySession {
-    return new ClickHouseGatewaySession(input.clickhouse, input.tenantId, input.organizationId);
+    return new ClickHouseGatewaySession(input);
   }
 
-  private constructor(
-    private readonly clickhouse: ClickHouseQueryClient,
-    private readonly tenantId: string,
-    /** Routes an install-wide read to one private server; the shared one when absent. */
-    private readonly organizationId: string | undefined,
-  ) {}
+  private readonly clickhouse: ClickHouseQueryClient;
+  private readonly tenantId: string;
+  /** Routes an install-wide read to one private server; the shared one when absent. */
+  private readonly organizationId: string | undefined;
+  /** The server that read is for: its answer is refused once the organization moved off it. */
+  private readonly serverUrl: string | undefined;
+
+  private constructor(input: {
+    clickhouse: ClickHouseQueryClient;
+    tenantId: string;
+    organizationId?: string | undefined;
+    serverUrl?: string | undefined;
+  }) {
+    this.clickhouse = input.clickhouse;
+    this.tenantId = input.tenantId;
+    this.organizationId = input.organizationId;
+    this.serverUrl = input.serverUrl;
+  }
 
   async query(input: {
     query: string;
@@ -86,7 +99,15 @@ export class ClickHouseGatewaySession implements GatewayClickHouseClient {
       ...(input.idBound === undefined ? {} : { idBound: input.idBound }),
     });
 
+    this.assertStillRouted();
     return { json: <T = unknown>() => Promise.resolve(rows as T[]) };
+  }
+
+  /** The client routes by organization when it sends, so a move can take a read elsewhere. */
+  private assertStillRouted(): void {
+    if (this.serverUrl === undefined || this.organizationId === undefined) return;
+    if (this.clickhouse.privateRoutes().get(this.organizationId) === this.serverUrl) return;
+    throw new Error("The organization moved to another ClickHouse server during the read.");
   }
 
   async insert(input: {

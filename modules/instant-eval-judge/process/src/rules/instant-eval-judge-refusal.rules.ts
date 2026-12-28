@@ -4,10 +4,11 @@
  * @see modules/instant-eval/specs/instant-eval-judge-model.feature
  */
 
-import type {
-  InstantEvalJudgeAnswer,
-  InstantEvalJudgeRefusalCode,
-  InstantEvalSkipReason,
+import {
+  type InstantEvalJudgeAnswer,
+  type InstantEvalJudgement,
+  type InstantEvalJudgeRefusalCode,
+  instantEvalSkipped,
 } from "@langwatch/instant-eval-judge-contract";
 
 import type { InstantEvalJudgePosted } from "../repositories/instant-eval-judge-hold.repository.ts";
@@ -24,11 +25,13 @@ export function instantEvalJudgeRefusalOf({
   return { outcome: "refused", code, message };
 }
 
-/** The skip an unmetered classify answers with: a refusal a retry can cure, or one it cannot. */
-export function instantEvalSkipReasonOf({ code }: InstantEvalJudgeRefusal): InstantEvalSkipReason {
-  const isRetryable =
+/** The skip an unmetered classify answers with, marked where asking again can cure the refusal. */
+export function instantEvalRefusalSkipOf({ code }: InstantEvalJudgeRefusal): InstantEvalJudgement {
+  const isUnsent =
     code === "instant_eval_hosted_unreadable" || code === "instant_eval_project_unknown";
-  return isRetryable ? "classifier_provider_unavailable" : "classifier_not_configured";
+  return isUnsent
+    ? { ...instantEvalSkipped("classifier_provider_unavailable"), isUnsent }
+    : instantEvalSkipped("classifier_not_configured");
 }
 
 /**
