@@ -5213,7 +5213,7 @@
           "kind": "scalar",
           "isList": false,
           "isOptional": true,
-          "documentation": "When an organization admin accepted the PII price for checks alone: PII\nevaluators, guardrails and /v1/pii (ADR-201 decision 15). Traces keep\nwaiting for the acceptance above. Billing counts from the earlier one."
+          "documentation": "When an organization admin accepted the PII price for checks alone, or\nLangWatch staff set it: PII evaluators, guardrails and /v1/pii (ADR-201\ndecision 15). Traces keep waiting for the acceptance above. Billing\ncounts from the earlier one."
         },
         {
           "name": "piiChecksPriceAcceptedByUserId",
@@ -5222,7 +5222,7 @@
           "kind": "scalar",
           "isList": false,
           "isOptional": true,
-          "documentation": "The admin who accepted it."
+          "documentation": "The admin who accepted it. Null beside a date: LangWatch staff set the\ncharge, and can take it away until an admin accepts."
         },
         {
           "name": "connectLastSyncAt",

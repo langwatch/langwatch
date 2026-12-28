@@ -264,6 +264,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 		// through the path-model passthrough below. chi matches the static
 		// route before the wildcard.
 		v1beta.Post("/decisions", geminiDecisionsHandler(deps))
+		if deps.VoiceRelay != nil {
+			v1beta.Get(geminiInteractionsPath, geminiInteractionsHandler(deps))
+		}
 		v1beta.HandleFunc("/*", geminiPassthroughHandler(deps))
 	})
 

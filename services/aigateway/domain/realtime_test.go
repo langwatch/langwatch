@@ -305,6 +305,8 @@ func TestAzureRealtimeNamesModelsByDeployment(t *testing.T) {
 	assert.Equal(t, string(update("my-listener")), string(domain.WithRealtimeWireTranscriber(azure, update("azure/my-listener"))),
 		"a deployment the provider does not list is asked for by the name given, never by the session model's")
 	assert.Equal(t, "azure/gpt-4o", domain.RealtimeCatalogModel(azure, "shared"), "two models on one deployment always answer the same")
+	google := domain.Credential{ProviderID: domain.ProviderGemini}
+	assert.Equal(t, "gemini/gemini-live-duplex-1", domain.RealtimeCatalogModel(google, "gemini-live-duplex-1"))
 
 	bare := []byte(`{"type":"session.update","session":{"instructions":"Be brief."}}`)
 	assert.Equal(t, string(bare), string(domain.WithRealtimeWireTranscriber(azure, bare)))

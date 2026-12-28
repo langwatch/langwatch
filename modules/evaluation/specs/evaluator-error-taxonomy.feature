@@ -37,6 +37,7 @@ Feature: Every evaluator failure is filed under its own cause with a plain messa
       | Your request was flagged as potentially violating our usage policy                                   | evaluator_content_filtered   |
       | 500 Internal Server Error                                                                            | evaluator_internal_error     |
       | Instant Evals could not judge this trace: instant_eval_free_budget_exhausted. This organization has used its $1 of free Instant Evals. | evaluator_free_evals_used_up |
+      | LangWatch's hosted models are switched off for this organization. Contact LangWatch, or use a model of your own. | evaluator_hosted_models_off |
 
   @unit
   Scenario: A stored plain message reads back as the same cause, and storing it again changes nothing

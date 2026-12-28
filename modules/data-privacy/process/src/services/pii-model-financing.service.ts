@@ -323,7 +323,7 @@ export class PiiModelFinancingService {
       return write();
     }
 
-    await this.#charge.assertChargeable({ organizationId });
+    await this.#charge.assertChargeable({ organizationId, by: "admin" });
     const written = await write();
     await this.#acceptAndEnd({ organizationId, userId });
     return written;
@@ -343,7 +343,7 @@ export class PiiModelFinancingService {
     if ((await this.#listedState({ organizationId })) !== "financed") {
       return this.#accept({ organizationId, userId });
     }
-    await this.#charge.assertChargeable({ organizationId });
+    await this.#charge.assertChargeable({ organizationId, by: "admin" });
     await this.#acceptAndEnd({ organizationId, userId });
   }
 

@@ -6,6 +6,7 @@ import type { EvaluationConversationMarkRepository } from "./evaluation-conversa
 import type { EvaluationCostRepository } from "./evaluation-cost.repository.ts";
 import type { EvaluationDailyCheckRepository } from "./evaluation-daily-check.repository.ts";
 import type { EvaluationInputRepository } from "./evaluation-input.repository.ts";
+import type { EvaluationLateCallRepository } from "./evaluation-late-call.repository.ts";
 import type { EvaluationMicrobatchQueueRepository } from "./evaluation-microbatch-queue.repository.ts";
 import type { EvaluationReviewBatchRepository } from "./evaluation-review-batch.repository.ts";
 import type { EvaluationStoredErrorRepository } from "./evaluation-stored-error.repository.ts";
@@ -41,6 +42,8 @@ export interface EvaluationRepositories {
   readonly backfills: EvaluationBackfillRepository;
   /** The judged mark of each conversation end, for 30 days (ADR-260). */
   readonly conversationMarks: EvaluationConversationMarkRepository;
+  /** Each plain JSON evaluate call whose 504 left its judge running, for minutes. */
+  readonly lateCalls: EvaluationLateCallRepository;
   /** The cost strip's traffic, counts and call sizes, for a few minutes (ADR-243). */
   readonly estimateCache: OnlineEvaluationEstimateCacheRepository;
   /** The online evaluations list and Results tab read over the runs (ADR-245). */

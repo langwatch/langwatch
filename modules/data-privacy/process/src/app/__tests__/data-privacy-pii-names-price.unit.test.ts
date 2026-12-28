@@ -88,6 +88,7 @@ async function organization({
         getPiiPriceAcceptances: async () => ({
           organizationAcceptedAt: accepted ? 1_000 : null,
           checksAcceptedAt: null,
+          checksSetByStaff: false,
         }),
       }),
     },

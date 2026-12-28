@@ -295,6 +295,15 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     Then the call is sent again after that wait, on what is left of its time
     And a refusal that names no wait is sent again at once
     And when the wait takes all the time left, the call is not sent again and the next step is asked at once
+    And the time left for a guardrail's first step is that step's limit, not the backend's timeout
+    And a call stopped during the wait is not sent again
+
+  @unit
+  Scenario: A wait named as a date is read as the time left until then
+    Given a refusal whose `Retry-After` is a date
+    When the wait is read
+    Then it is the time from now until that date, and none for a date already past
+    And a header that names neither seconds nor a date names no wait
 
   @unit
   Scenario: A backend can judge an evaluator's yes or no question with the search prompt
