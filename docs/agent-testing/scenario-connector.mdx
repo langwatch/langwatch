@@ -33,7 +33,7 @@ Each block is Python, at most 64 KiB of code, and is a `Code` class that receive
 
 | Block | Required | Runs | Returns |
 |---|---|---|---|
-| Setup | No | Once, before the first turn | `{ "state": {...}, "changes": [...], "secrets": {...} }`, where `secrets` and [`changes`](/agent-testing/setup-and-teardown-hooks#return-what-changed), a list of sentences saying what setup did, are optional |
+| Setup | No | Once, before the first turn | `{ "state": {...}, "changes": [...], "secrets": {...} }`, where every key is optional and [`changes`](/agent-testing/setup-and-teardown-hooks#return-what-changed) is a list of sentences saying what setup did |
 | Call | Yes | Every turn | `{ "reply": "...", "state": {...} }`, where `state` is optional |
 | Teardown | No | Once, after the last turn, with the run's latest state | An object, for example what it deleted: `{"deleted": {"orders": 1, "customers": 1}}`; the starter returns `{}` |
 
@@ -88,7 +88,7 @@ class Code:
 
 LangWatch passes the state setup returns to every call and to teardown. If a call block returns a `state`, that state replaces the run's state for later calls and teardown. A call block that returns only a `reply` leaves the state unchanged. When there is no setup block, or setup returns no state, the call and teardown blocks receive `{}`.
 
-If setup returns `changes`, the simulated user and the judge read those on every turn, and not the state. If it returns none, they read the run's latest state instead, until the next major release. See [what the agent, the simulated user and the judge see](/agent-testing/setup-and-teardown-hooks#what-do-the-agent-the-simulated-user-and-the-judge-see).
+If setup returns `changes`, the simulated user and the judge read those on every turn, and not the state. If it returns no `changes`, they read the run's latest state instead, until the next major release. See [what the agent, the simulated user and the judge see](/agent-testing/setup-and-teardown-hooks#what-do-the-agent-the-simulated-user-and-the-judge-see).
 
 Setup can also return run-scoped `secrets`, which the call and teardown blocks can read.
 
