@@ -58,7 +58,9 @@ describe("given a new evaluation whose Test it list is empty", () => {
     await openNew(({ isFiltered }) => !isFiltered);
     const said = /It reads only traces from your live application\./;
     expect(await screen.findByText(said)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Include all traces" }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Remove the live application filter" }),
+    );
     expect(await screen.findByTestId("test-rows")).toBeInTheDocument();
     await waitFor(() => expect(lastListing()).toMatchObject({ window: { days: 7 } }));
     expect(String(lastListing()?.query)).not.toContain("WHERE");
@@ -67,7 +69,7 @@ describe("given a new evaluation whose Test it list is empty", () => {
   /** @scenario "An empty Test it list says what would fill it" */
   it("offers both when only older traces outside the live application match", async () => {
     await openNew(({ isOlder, isFiltered }) => isOlder && !isFiltered);
-    const name = "Include all traces of the last 90 days";
+    const name = "Remove that filter and show the last 90 days";
     await userEvent.click(await screen.findByRole("button", { name }));
     expect(await screen.findByTestId("test-rows")).toBeInTheDocument();
   });

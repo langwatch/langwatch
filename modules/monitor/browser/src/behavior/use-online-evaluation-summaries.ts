@@ -6,6 +6,7 @@ import { toEpochMs } from "@langwatch/time";
 import type { OnlineEvaluationSummaryRow } from "../model/online-evaluation-results-words.ts";
 import { piiStatusOf } from "../model/pii-price-words.ts";
 import { monitorApi } from "./monitor-api.ts";
+import { refetchWhileStopped } from "./refetch-while-stopped.ts";
 import { useModelNotices } from "./use-model-notices.ts";
 import { usePiiStatusTerms } from "./use-pii-check-terms.ts";
 
@@ -44,7 +45,7 @@ export function useOnlineEvaluationSummaries({
   const terms = usePiiStatusTerms({ projectId, monitors: enabled ? monitors : undefined });
   const summaries = monitorApi.evaluations.listOnlineEvaluationSummaries.useQuery(
     { projectId: projectId ?? "", timeZone },
-    { enabled: !!projectId && enabled },
+    { enabled: !!projectId && enabled, refetchOnMount: refetchWhileStopped },
   );
   const modelNotices = useModelNotices({ projectId, monitors: enabled ? monitors : [] });
   const byMonitor = new Map(

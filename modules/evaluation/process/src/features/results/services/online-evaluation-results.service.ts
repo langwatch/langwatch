@@ -15,7 +15,11 @@ import {
   type OnlineEvaluationTopics,
   type OnlineEvaluationTopicsInput,
 } from "@langwatch/evaluation-contract";
-import { type MonitorApi, MonitorNotFoundError } from "@langwatch/monitor-contract";
+import {
+  type MonitorApi,
+  MonitorNotFoundError,
+  type MonitorWithEvaluator,
+} from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
 import { type Instant, nowInstant } from "@langwatch/time";
 import { canReadEvaluationContent, type TraceApi } from "@langwatch/trace-contract";
@@ -184,11 +188,7 @@ export class OnlineEvaluationResultsService {
         runsPerDay: totals.runs / over,
         costPerDayUsd: totals.costUsd === null ? null : totals.costUsd / over,
         ...promptCacheShareFieldOf(counts),
-        ...stopFieldsOf({
-          at: monitor.cappedUntil?.getTime() ?? 0,
-          stop: stops.get(monitor.id),
-          nowMs,
-        }),
+        ...stopFieldsOf({ monitor, stops, nowMs }),
         lastRunAt: Number.isFinite(counts.lastJudgedAt) ? counts.lastJudgedAt : null,
       };
     });
@@ -456,17 +456,20 @@ export class OnlineEvaluationResultsService {
 
 /** The stop's end while it is still ahead, and what ends it where its budget said. */
 function stopFieldsOf({
-  at,
-  stop,
+  monitor,
+  stops,
   nowMs,
 }: {
-  at: number;
-  stop: OpenStop | undefined;
+  monitor: MonitorWithEvaluator;
+  stops: ReadonlyMap<string, OpenStop>;
   nowMs: number;
 }) {
-  if (at <= nowMs || stop === "ended") return { cappedUntil: null };
+  const at = monitor.cappedUntil?.getTime() ?? 0;
+  const stop = stops.get(monitor.id);
+  if (at <= nowMs || stop?.kind === "ended") return { cappedUntil: null };
   if (stop === undefined) return { cappedUntil: at };
-  return { cappedUntil: at, stopWaitsForRaise: stop === "waits_for_raise" };
+  if (stop.kind === "waits_for_raise") return { cappedUntil: at, stopWaitsForRaise: true };
+  return { cappedUntil: stop.resumesAt, stopWaitsForRaise: false };
 }
 
 function lateTracesFieldOf(lateTraces: number | undefined): { lateTraces?: number } {

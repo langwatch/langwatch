@@ -8,13 +8,15 @@ import {
   EVALUATION_DAILY_CAP_SKIP_REASON,
   type ExecuteEvaluationCommandData,
 } from "@langwatch/evaluation-contract";
-import { RULE_BASED_EVALUATOR_TYPES } from "@langwatch/evaluator-contract";
+import { type EvaluatorEngine, RULE_BASED_EVALUATOR_TYPES } from "@langwatch/evaluator-contract";
 import type {
   OnlineEvaluationBudgetStop,
   OnlineEvaluationSpendReference,
 } from "@langwatch/gateway-contract";
 import type { MonitorWithEvaluator } from "@langwatch/monitor-contract";
 import { Temporal } from "@langwatch/time";
+
+import { isQueryEngine } from "./evaluation-deterministic.rules.ts";
 
 const DAY_MS = 86_400_000;
 
@@ -52,6 +54,17 @@ export function onlineEvaluationSpendReferenceOf({
 /** Whether a built-in check calls no model: it costs nothing, so no cap or budget stops it. */
 export function checkCallsNoModel(evaluatorType: string): boolean {
   return RULE_BASED_EVALUATOR_TYPES.has(evaluatorType);
+}
+
+/** Whether a run is answered by its query or by a fixed rule, which no limit can stop. */
+export function runCallsNoModel({
+  engine,
+  evaluatorType,
+}: {
+  engine?: EvaluatorEngine | null | undefined;
+  evaluatorType: string;
+}): boolean {
+  return isQueryEngine(engine) || checkCallsNoModel(evaluatorType);
 }
 
 /** The provider-prefixed model the evaluator's settings name; none when they leave it out. */

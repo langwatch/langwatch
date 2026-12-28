@@ -21,9 +21,9 @@ import {
 import { isCountedMonitorRun } from "../../../rules/monitor-error-rate.rules.ts";
 import {
   budgetStopSkipOf,
-  checkCallsNoModel,
   judgeModelOf,
   onlineEvaluationSpendReferenceOf,
+  runCallsNoModel,
   spendDayOf,
 } from "../../../rules/online-evaluation-budget.rules.ts";
 import {
@@ -126,6 +126,11 @@ export class EvaluationExecutionOutcomeService {
     prepared: PreparedEvaluation,
   ): Promise<EvaluationProcessingEvent[]> {
     const { engine, variables, settings, selectedVariables } = prepared;
+    const callsModel = !runCallsNoModel(prepared);
+    // A backfill, or a version the monitor no longer runs, says nothing of the live evaluation.
+    if (!callsModel && !data.backfill && !prepared.isHistorical) {
+      await this.deps.budgets?.check({ data, monitor: prepared.monitor, callsModel });
+    }
     const callFree = callFreeExecutionResultOf({
       data,
       engine,
@@ -141,7 +146,7 @@ export class EvaluationExecutionOutcomeService {
     if (!isAfforded) {
       return this.dropBackfilled({ data, prepared });
     }
-    const asksNoBudget = !!data.backfill || checkCallsNoModel(prepared.evaluatorType);
+    const asksNoBudget = !!data.backfill || !callsModel;
     const budget = asksNoBudget
       ? undefined
       : await this.deps.budgets?.check({ data, monitor: prepared.monitor, ...judge });

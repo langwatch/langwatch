@@ -147,6 +147,28 @@ Feature: Online evaluations spend within the gateway's budgets
     And no online_evaluation_resumed fact is recorded
 
   @unit
+  Scenario: A budget that ends sooner takes over a longer stop
+    Given an evaluation marked stopped until next month by a budget that was then raised
+    When a trace is stopped by the evaluation's own daily cap, and a reading taken now says so too
+    Then one online_evaluation_resumed fact is recorded for the mark it carried
+    And a stop until 00:00 UTC is recorded
+    But when the reading taken now still names next month, neither is recorded
+
+  @unit
+  Scenario: Of two models' spent budgets the one that lasts longest is the stop
+    Given an evaluation whose work calls two models, each with a spent budget
+    When its budgets are asked
+    Then the stop is the one that resets last
+
+  @unit
+  Scenario: An evaluation no limit can stop does not stay marked as stopped
+    Given an evaluation marked stopped until next month
+    When it is switched to a check that calls no model, a query or a guardrail, or the editor is turned off
+    Then its next run is judged without asking the gateway
+    And one online_evaluation_resumed fact is recorded for the mark it carried
+    But a backfilled trace, or a run of an earlier version, records none
+
+  @unit
   Scenario: A check that leaves out the judge's model ends no stop
     Given an evaluation marked stopped by a budget limited to its judge's provider
     When the check before a batch page, which names no model, lets the page through

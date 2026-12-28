@@ -617,6 +617,7 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     When the member opens Test it
     Then it says which of them match and offers one click to list them
     And the click picks the last 90 days, takes the live application out of the query, or does both
+    And a click that changes the query says it removes the live application filter
     And conversations older than the range are offered though its own traces carry no conversation id
     And of a range of two picked dates it says other traces match, not older ones
     But nothing is offered when neither would list a trace

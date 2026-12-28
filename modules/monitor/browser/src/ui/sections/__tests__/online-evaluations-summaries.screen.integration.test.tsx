@@ -27,6 +27,7 @@ const { state, calls } = vi.hoisted(() => ({
     summariesError: false,
     summariesLoading: false,
     summariesHeld: false,
+    refetchOnMount: undefined as ((query: { state: { data: unknown } }) => unknown) | undefined,
     toggleError: null as unknown,
   },
   calls: {
@@ -138,8 +139,12 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
           },
         },
         listOnlineEvaluationSummaries: {
-          useQuery: (input: unknown, options: { enabled: boolean }) => {
+          useQuery: (
+            input: unknown,
+            options: { enabled: boolean; refetchOnMount?: typeof state.refetchOnMount },
+          ) => {
             if (options.enabled) calls.summariesQuery(input);
+            state.refetchOnMount = options.refetchOnMount;
             return {
               data:
                 options.enabled &&
@@ -670,6 +675,18 @@ describe("given the online evaluations editor is on", () => {
       );
 
       expect(within(rowOf("mon_judge")).getByText("Stopped until tomorrow")).toBeInTheDocument();
+    });
+
+    /** @scenario A list opened again asks whether a stop still stands */
+    it.each([
+      { cappedUntil: Date.now() + 60_000, asks: "always" },
+      { cappedUntil: null, asks: true },
+    ])("opened again with a stop until $cappedUntil, asks $asks", ({ cappedUntil, asks }) => {
+      state.summaries = [summary({ cappedUntil })];
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+      const data = { evaluations: state.summaries };
+      expect(state.refetchOnMount?.({ state: { data } })).toBe(asks);
     });
 
     /** @scenario A guardrail never reads as capped */

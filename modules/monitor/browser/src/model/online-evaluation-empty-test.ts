@@ -26,11 +26,11 @@ export function emptyTestWordsOf({
   if (widening === "traffic") {
     return {
       words: `It reads only ${noun} from your live application.`,
-      action: `Include all ${noun}`,
+      action: "Remove the live application filter",
     };
   }
   return {
     words: `${others} do, from outside your live application.`,
-    action: `Include all ${noun} of the last 90 days`,
+    action: "Remove that filter and show the last 90 days",
   };
 }

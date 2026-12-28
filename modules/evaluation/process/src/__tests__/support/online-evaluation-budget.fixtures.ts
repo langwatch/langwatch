@@ -103,7 +103,7 @@ export function budgetHarness({
       }),
     }),
   );
-  const budgets = OnlineEvaluationBudgetService.create({
+  const deps = {
     budgets: channel,
     lifecycle,
     editorFlag: EvaluationEditorFlagService.create({
@@ -111,8 +111,9 @@ export function budgetHarness({
       projects: { findOrganizationId: async () => "organization-test" },
     }),
     ...(logger ? { logger } : {}),
-  });
-  return { budgets, channel, gateway, resumed, stops };
+  };
+  const budgets = OnlineEvaluationBudgetService.create(deps);
+  return { budgets, budgetDeps: deps, channel, gateway, resumed, stops };
 }
 
 /** What the budget service answers for an evaluation whose daily cap is spent. */

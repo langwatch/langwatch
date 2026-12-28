@@ -3,6 +3,7 @@
  * its own pages say what the list says; a new evaluation reads nothing.
  */
 import { monitorApi } from "./monitor-api.ts";
+import { refetchWhileStopped } from "./refetch-while-stopped.ts";
 
 export function useWeekSummary({
   projectId,
@@ -16,7 +17,7 @@ export function useWeekSummary({
 }) {
   const summaries = monitorApi.evaluations.listOnlineEvaluationSummaries.useQuery(
     { projectId: projectId ?? "" },
-    { enabled: enabled && !!projectId && !!monitorId },
+    { enabled: enabled && !!projectId && !!monitorId, refetchOnMount: refetchWhileStopped },
   );
   return summaries.data?.evaluations.find((evaluation) => evaluation.monitorId === monitorId);
 }

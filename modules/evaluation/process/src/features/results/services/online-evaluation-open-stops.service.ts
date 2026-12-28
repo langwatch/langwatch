@@ -1,6 +1,6 @@
 /**
- * Where stopped evaluations stand now: a budget raised since the last trace ends a stop still
- * marked. A failed or slow read, or a judge whose model is unknown, leaves the mark as it is.
+ * Where stopped evaluations stand now: a raised budget, or a check no limit stops, ends a stop
+ * still marked. A failed or slow read, or a judge of an unknown model, leaves the mark as it is.
  * Spec: modules/evaluation/specs/online-evaluation-results.feature
  */
 import { resolveEvaluatorEffectiveSettings } from "@langwatch/evaluation-contract";
@@ -8,6 +8,10 @@ import type { MonitorWithEvaluator } from "@langwatch/monitor-contract";
 import { z } from "zod";
 
 import type { EvaluationProviderSpend } from "../../../channels/evaluation.channels.ts";
+import {
+  batchCallsAModel,
+  batchRunsTopicClustering,
+} from "../../../rules/evaluation-batch.rules.ts";
 import { judgeModelOf } from "../../../rules/online-evaluation-budget.rules.ts";
 import type { EvaluationSettingsRecoverySwitchService } from "../../execution/services/evaluation-settings-recovery-switch.service.ts";
 
@@ -21,7 +25,10 @@ type OnlineEvaluationOpenStopsDeps = Readonly<{
 }>;
 
 /** A stop as the budgets read now; `waits_for_raise` is one that no reset ends. */
-export type OpenStop = "ended" | "waits_for_raise" | "waits_for_reset";
+export type OpenStop =
+  | Readonly<{ kind: "ended" }>
+  | Readonly<{ kind: "waits_for_raise" }>
+  | Readonly<{ kind: "waits_for_reset"; resumesAt: number }>;
 
 const recordSchema = z.record(z.string(), z.unknown());
 
@@ -69,6 +76,11 @@ export class OnlineEvaluationOpenStopsService {
     monitor: MonitorWithEvaluator;
     isRecoveryOff: Promise<boolean>;
   }): Promise<OpenStop | undefined> {
+    if (monitor.executionMode === "AS_GUARDRAIL" || !batchCallsAModel(monitor)) {
+      return { kind: "ended" };
+    }
+    // Its two models are the project's, which only its own run reads.
+    if (batchRunsTopicClustering(monitor)) return undefined;
     try {
       const { settings } = resolveEvaluatorEffectiveSettings({
         config: recordSchema.safeParse(monitor.evaluator?.config).data,
@@ -77,7 +89,6 @@ export class OnlineEvaluationOpenStopsService {
         recoveryDisabled: await isRecoveryOff,
       });
       const { model } = judgeModelOf(settings);
-      if (model === undefined) return undefined;
       const check = await this.deps.budgets.checkOnlineEvaluationBudget({
         projectId,
         onlineEvaluationId: monitor.id,
@@ -85,9 +96,13 @@ export class OnlineEvaluationOpenStopsService {
         model,
         isFresh: true,
       });
-      if (check.decision === "allow") return "ended";
+      // Without the judge's model, a budget limited to its provider was not asked.
+      if (check.decision === "allow") return model === undefined ? undefined : { kind: "ended" };
       if (check.decision !== "stop") return undefined;
-      return check.stop.resumesAt === null ? "waits_for_raise" : "waits_for_reset";
+      const { resumesAt } = check.stop;
+      return resumesAt === null
+        ? { kind: "waits_for_raise" }
+        : { kind: "waits_for_reset", resumesAt };
     } catch {
       return undefined;
     }

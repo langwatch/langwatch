@@ -13,6 +13,7 @@ import {
   type OnlineEvaluationResultsInput,
   type OnlineEvaluationSummariesInput,
 } from "@langwatch/evaluation-contract";
+import { QUERY_EVALUATOR_TYPE } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { OnlineEvaluationBudgetCheck } from "@langwatch/gateway-contract";
 import {
@@ -485,6 +486,50 @@ describe("OnlineEvaluationResultsService", () => {
 
       expect(summary?.cappedUntil).toBeNull();
     });
+
+    /** @scenario "An evaluation no limit can stop is not shown as stopped" */
+    it.each([
+      { checkType: "langevals/exact_match" },
+      { checkType: QUERY_EVALUATOR_TYPE },
+      { executionMode: "AS_GUARDRAIL" },
+    ])("does not read %j as stopped, whatever its budgets say", async (overrides) => {
+      const cappedUntil = new Date("2027-01-01T00:00:00Z");
+      const { service } = await serviceOver({
+        monitors: [monitor({ id: "judge", cappedUntil, ...overrides })],
+        runs: [],
+        budget: { decision: "unreadable" },
+      });
+
+      const [summary] = (await service.listSummaries({ projectId: PROJECT })).evaluations;
+
+      expect(summary?.cappedUntil).toBeNull();
+    });
+
+    /** @scenario "A stopped evaluation shows the date of the budget that stops it now" */
+    it.each([{ model: "openai/gpt-5-mini" }, {}])(
+      "reads the daily cap's date over an older monthly mark, with settings %j",
+      async (parameters) => {
+        const cappedUntil = new Date("2027-01-01T00:00:00Z");
+        const tomorrow = Date.parse("2026-12-14T00:00:00Z");
+        const { service } = await serviceOver({
+          monitors: [monitor({ id: "judge", cappedUntil, parameters })],
+          runs: [],
+          budget: {
+            decision: "stop",
+            stop: {
+              budget: { kind: "daily_cap" },
+              limitUsd: 1,
+              spentUsd: 1.1,
+              resumesAt: tomorrow,
+            },
+          },
+        });
+
+        const [summary] = (await service.listSummaries({ projectId: PROJECT })).evaluations;
+
+        expect(summary?.cappedUntil).toBe(tomorrow);
+      },
+    );
 
     /** @scenario "A slow budget does not hold the list back" */
     it("keeps the mark of a budget that does not answer, and drops the other", async () => {

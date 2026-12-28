@@ -17,7 +17,7 @@ const STOPS_REMEMBERED = 5_000;
 
 type BudgetedMonitor = Pick<
   MonitorWithEvaluator,
-  "id" | "dailyCapUsd" | "updatedAt" | "cappedUntil"
+  "id" | "dailyCapUsd" | "updatedAt" | "cappedUntil" | "executionMode"
 >;
 
 export type OnlineEvaluationBudgetAnswer =
@@ -53,13 +53,17 @@ export class OnlineEvaluationBudgetService {
     private readonly logger: Logger,
   ) {}
 
-  /** A guardrail is charged for its calls and never stopped. */
+  /**
+   * A guardrail is charged for its calls and never stopped. An evaluation that no limit can stop,
+   * with the editor off, no model to call or the guardrail mode, ends the mark it still carries.
+   */
   async check({
     data,
     monitor,
     model,
     otherModels = [],
     asksEveryBudget = true,
+    callsModel = true,
   }: {
     data: Pick<ExecuteEvaluationCommandData, "tenantId" | "isGuardrail">;
     monitor: BudgetedMonitor;
@@ -69,24 +73,32 @@ export class OnlineEvaluationBudgetService {
     otherModels?: readonly string[];
     /** False when the judge's model is left out: such a check never ends a stop. */
     asksEveryBudget?: boolean;
+    /** False for a check that costs nothing, which no limit stops. */
+    callsModel?: boolean;
   }): Promise<OnlineEvaluationBudgetAnswer> {
-    if (data.isGuardrail) return MAY_RUN;
-    if (!(await this.deps.editorFlag.isOn(data.tenantId))) return MAY_RUN;
     const projectId = data.tenantId;
+    // A guardrail call to an evaluation that also judges arriving traces says nothing of its stop.
+    if (data.isGuardrail && monitor.executionMode !== "AS_GUARDRAIL") return MAY_RUN;
+    if (data.isGuardrail || !callsModel || !(await this.deps.editorFlag.isOn(projectId))) {
+      if (isMarked(monitor)) await this.endStop({ projectId, monitor });
+      return MAY_RUN;
+    }
     const models = [...new Set([...otherModels, model])];
     let answer = await this.askForEach({ projectId, monitor, models });
-    const isMarked = (monitor.cappedUntil?.getTime() ?? 0) > nowEpochMs();
-    if (answer.decision === "allow" && isMarked && asksEveryBudget) {
-      // The reading may be older than the mark, so only one taken now ends it.
+    if (asksEveryBudget && endsBeforeMark({ answer, monitor })) {
+      // The reading may be older than the mark, so only one taken now ends or shortens it.
       answer = await this.askForEach({ projectId, monitor, models, isFresh: true });
-      if (answer.decision === "allow") await this.endStop({ projectId, monitor });
+      if (endsBeforeMark({ answer, monitor })) {
+        await this.endStop({ projectId, monitor });
+        monitor = { ...monitor, cappedUntil: null };
+      }
     }
     if (answer.decision !== "stop") return MAY_RUN;
     await this.recordStop({ projectId, monitor, stop: answer.stop });
     return { kind: "stopped", stop: answer.stop };
   }
 
-  /** The first stop; an allow only when every model's budgets could be read and have room. */
+  /** The stop that lasts longest; an allow only when every model's budgets were read. */
   private async askForEach({
     models,
     ...asked
@@ -99,8 +111,12 @@ export class OnlineEvaluationBudgetService {
     let answer: OnlineEvaluationBudgetCheck = { decision: "allow" };
     for (const model of models) {
       const next = await this.ask({ ...asked, model });
-      if (next.decision === "stop") return next;
-      if (next.decision !== "allow") answer = next;
+      if (answer.decision === "stop") {
+        if (next.decision === "stop" && markEndOf(next.stop) > markEndOf(answer.stop))
+          answer = next;
+      } else if (next.decision !== "allow") {
+        answer = next;
+      }
     }
     return answer;
   }
@@ -148,12 +164,11 @@ export class OnlineEvaluationBudgetService {
     stop: OnlineEvaluationBudgetStop;
   }): Promise<void> {
     const now = nowEpochMs();
-    const { day, endsAt } = spendDayOf(now);
+    const { day } = spendDayOf(now);
     const { budget, limitUsd } = stop;
     const monitorRevision = monitor.updatedAt.getTime();
     const budgetId = budget.kind === "budget" ? budget.id : "";
-    // A budget that never resets by itself is marked a day at a time.
-    const resumesAt = stop.resumesAt ?? endsAt;
+    const resumesAt = markEndOf(stop);
     if ((monitor.cappedUntil?.getTime() ?? 0) >= resumesAt) return;
     const minute = Math.floor(now / 60_000);
     const key = [projectId, monitor.id, day, budgetId, limitUsd, monitorRevision, minute].join(":");
@@ -217,4 +232,26 @@ export class OnlineEvaluationBudgetService {
       this.#recorded.delete(oldest);
     }
   }
+}
+
+function isMarked({ cappedUntil }: BudgetedMonitor): boolean {
+  return (cappedUntil?.getTime() ?? 0) > nowEpochMs();
+}
+
+/** When a stop's mark ends: a budget that never resets by itself is marked a day at a time. */
+function markEndOf({ resumesAt }: OnlineEvaluationBudgetStop): number {
+  return resumesAt ?? spendDayOf(nowEpochMs()).endsAt;
+}
+
+/** Whether the budgets let the evaluation run again before its mark says. */
+function endsBeforeMark({
+  answer,
+  monitor,
+}: {
+  answer: OnlineEvaluationBudgetCheck;
+  monitor: BudgetedMonitor;
+}): boolean {
+  if (!isMarked(monitor) || answer.decision === "unreadable") return false;
+  if (answer.decision === "allow") return true;
+  return markEndOf(answer.stop) < (monitor.cappedUntil?.getTime() ?? 0);
 }

@@ -241,6 +241,13 @@ Feature: The online evaluations list and an evaluation's Results tab
       When the viewer opens the online evaluations list
       Then its row reads "Stopped until tomorrow"
 
+    @integration
+    Scenario: A list opened again asks whether a stop still stands
+      Given the list showed an evaluation as stopped a minute ago
+      When the viewer raises its budget and opens the list again
+      Then the summaries are read again
+      But a list with no stopped evaluation is read again only once it is five minutes old
+
     @unit
     Scenario: An evaluation stopped by a budget says when the budget resets
       Given an evaluation a monthly budget stopped in December

@@ -129,6 +129,19 @@ Feature: Online evaluation results in the list and the Results tab
       But it still does when the budget cannot be read
 
     @unit
+    Scenario: An evaluation no limit can stop is not shown as stopped
+      Given an evaluation a budget stopped until next month
+      When it is switched to a check that calls no model, a query or a guardrail
+      Then the online evaluations list does not show it as stopped, before another trace arrives
+
+    @unit
+    Scenario: A stopped evaluation shows the date of the budget that stops it now
+      Given an evaluation a budget stopped until next month, whose budget was raised since
+      And its own daily cap is spent
+      When the viewer opens the online evaluations list
+      Then it reads as stopped until tomorrow
+
+    @unit
     Scenario: A slow budget does not hold the list back
       Given two stopped evaluations, one whose budget does not answer in time and one with room again
       When the viewer opens the online evaluations list
