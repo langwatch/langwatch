@@ -75,11 +75,16 @@ describe("given a queued Stripe event", () => {
       }));
       const handler = ProcessStripeEventCommandHandler.create({ process });
 
-      await expect(
-        handler.handle(
-          command({ tenantId: PLATFORM_TENANT_ID, stripeEventId: EVENT.id, event: EVENT }),
-        ),
-      ).rejects.toBeInstanceOf(Error);
+      const failure: unknown = await handler
+        .handle(command({ tenantId: PLATFORM_TENANT_ID, stripeEventId: EVENT.id, event: EVENT }))
+        .then(
+          () => void 0,
+          (error: unknown) => error,
+        );
+
+      // A plain Error carries no `retryable: false`, so the queue retries it.
+      expect(Object.getPrototypeOf(failure)).toBe(Error.prototype);
+      expect(failure).not.toHaveProperty("retryable");
       expect(process).toHaveBeenCalledTimes(1);
     });
   });
