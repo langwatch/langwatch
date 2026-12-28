@@ -90730,6 +90730,16 @@ When you upgrade again, set the variable to `1`, or remove it to go back to the 
 
 ## Breaking Changes
 
+### Caller addresses and internal routes
+
+The app used to see its own loopback address, `127.0.0.1`, as the source of every request. It now sees the address that connected to it. That changes two checks, so compare both with your network before you upgrade. A default Helm install whose pods and ingress controller use private addresses needs no change.
+
+**Internal routes.** `/api/internal/*`, which the AI gateway and the Langy agent call, now checks the address of the pod that calls. If your pods use addresses outside the private ranges, such as EKS IPv6, GKE dual-stack or a privately used public IPv4 range, add the pod range to `INTERNAL_ROUTES_EXTRA_NETWORKS` (Helm: `app.internalRoutesExtraNetworks`). If you set `INTERNAL_ROUTES_NETWORKS` (Helm: `app.internalRoutesNetworks`), check that it covers the pods of the gateway and the Langy agent. Otherwise their calls get a 403 and the app logs `internal route refused: internal_route_public_peer`.
+
+**Trusted proxies.** The app reads a visitor's address from a forwarding header only when the proxy that connects to it is in `TRUSTED_PROXY_ADDRESSES` (Helm: `app.trustedProxyAddresses`). `127.0.0.1` in that list no longer stands for every caller: list the addresses your ingress controller, load balancer or CDN connects from. If they are missing, the app counts everyone behind that proxy as one caller, and they share the limits on sign-in and password resets.
+
+Both are described in [Environment variables](/self-hosting/configuration/environment-variables).
+
 ### ClickHouse cold storage keeps new data on the local disk (Helm)
 
 This applies only with `clickhouse.cold.enabled: true`, which is off by default. New data used to go straight to S3. It now stays on the local disk until it is older than `clickhouse.cold.defaultTtlDays` (49 days by default), and then moves to S3. Data already on S3 stays there.
