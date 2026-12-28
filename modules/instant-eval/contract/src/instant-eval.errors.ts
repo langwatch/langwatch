@@ -95,7 +95,7 @@ export type InstantEvalUnreleasedAs = "self_serve" | "enterprise" | "self_hosted
 /** One sentence per case: the caller reads only the one that is theirs. */
 const UNRELEASED_MESSAGES: Readonly<Record<InstantEvalUnreleasedAs, string>> = {
   self_serve:
-    "Instant Evals are off for this organisation. An organisation admin can switch them on in Settings > Model providers, where the Instant Evals switch is shown beside Default models, or from the search bar on the Traces page.",
+    "Instant Evals are off for this organisation. An organisation admin can switch them on from the search bar on the Traces page.",
   enterprise:
     "Instant Evals are off for this organisation. On an enterprise plan, LangWatch switches them on: contact us to get them.",
   self_hosted:
@@ -103,6 +103,12 @@ const UNRELEASED_MESSAGES: Readonly<Record<InstantEvalUnreleasedAs, string>> = {
   hosted_off:
     "LangWatch's hosted model is turned off for this organisation. Run Instant Evals on your own decision model: pick one in the Instant Evals column of Default models.",
 };
+
+/** The registry tips of one case only: each tip names the `meta.deployment` it is for. */
+function remediationFor(unreleasedAs: InstantEvalUnreleasedAs) {
+  const { tips = [], ...rest } = remediation("instant_eval_not_enabled");
+  return { ...rest, tips: tips.filter((tip) => tip.includes(`\`${unreleasedAs}\``)) };
+}
 
 /**
  * The project may not run Instant Evals. With `unreleasedAs`, nothing released them and the
@@ -125,7 +131,7 @@ export class InstantEvalNotEnabledError extends HandledError {
           ? {}
           : {
               meta: { reason: "not_switched_on", deployment: unreleasedAs },
-              ...remediation("instant_eval_not_enabled"),
+              ...remediationFor(unreleasedAs),
             }),
       },
     );

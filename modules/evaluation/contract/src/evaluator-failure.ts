@@ -168,7 +168,7 @@ const CAUSE_RULES: readonly CauseRule[] = [
     cause: "evaluator_langwatch_model_not_offered",
     kind: "evaluator_error",
     pattern: "isn't offered for evaluators|hosted models aren't available for this evaluator",
-    hint: "This LangWatch model isn't available for this evaluator. Pick a model from one of your own model providers.",
+    hint: "This LangWatch model isn't available for this evaluator. Pick the LangWatch model the details name, if they name one, or a model from one of your own model providers.",
   },
   {
     // LangWatch's own judge: a free organization's Instant Evals allowance is spent (ADR-174).

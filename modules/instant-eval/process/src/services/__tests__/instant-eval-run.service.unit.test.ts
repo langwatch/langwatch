@@ -283,7 +283,10 @@ describe("creating a run", () => {
 
   /** @scenario "A project Instant Evals are not switched on for is told who switches them on" */
   it.each([
-    ["self_serve", "An organisation admin can switch them on in Settings > Model providers"],
+    [
+      "self_serve",
+      "An organisation admin can switch them on from the search bar on the Traces page",
+    ],
     ["enterprise", "On an enterprise plan, LangWatch switches them on"],
     [
       "self_hosted",
@@ -315,7 +318,9 @@ describe("creating a run", () => {
       expect(message).toContain(says);
       expect(message).not.toContain("project-1");
       expect(message).not.toMatch(/\u2014/);
-      expect(tips.length).toBeGreaterThan(0);
+      expect(tips).toHaveLength(1);
+      expect(tips[0]).toContain(`\`${unreleasedAs}\``);
+      expect(message).not.toContain("Settings");
       expect(statements.accepted).toEqual([]);
     },
   );

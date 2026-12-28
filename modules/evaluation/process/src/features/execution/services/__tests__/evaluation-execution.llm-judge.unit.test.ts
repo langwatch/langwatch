@@ -101,12 +101,14 @@ function buildService({
   trace = buildTrace(),
   augmentResult = ({ result }: { result: unknown }) => result,
   stableBlocks = stableBlockMemory(),
+  modelChecks = [],
 }: {
   flag?: () => Promise<boolean>;
   answer?: () => Promise<unknown>;
   trace?: Trace;
   augmentResult?: (input: { result: unknown }) => unknown;
   stableBlocks?: MonitorErrorRateService;
+  modelChecks?: Parameters<ModelProviderApi["assertEvaluatorModelEnabled"]>[0][];
 } = {}) {
   const { judgeStructured, calls } = judgeStructuredAnswering(answer);
   const evaluate = vi
@@ -163,7 +165,7 @@ function buildService({
       media: judgeFiles(),
       models: createApiFixture<ModelProviderApi>({
         judgeStructured,
-        assertEvaluatorModelEnabled: async () => {},
+        assertEvaluatorModelEnabled: async (input) => void modelChecks.push(input),
       }),
       flags: createApiFixture<FeatureFlagApi>({ isEnabled }),
       projects,
@@ -200,6 +202,20 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
         await service.execute({ ...judgeRun, onlineEvaluation });
 
         expect(calls).toEqual([expect.objectContaining({ onlineEvaluation })]);
+      });
+
+      /** @scenario "An evaluator on a LangWatch model it cannot run is told why, not to add a provider" */
+      it("tells the model check that an LLM-as-judge type runs LangWatch Evals", async () => {
+        const modelChecks: Parameters<ModelProviderApi["assertEvaluatorModelEnabled"]>[0][] = [];
+        const { service } = buildService({ modelChecks });
+
+        // A call with no monitor is checked before it runs; a monitor was checked when saved.
+        const { monitor: _monitor, ...call } = judgeRun;
+        await service.execute(call);
+
+        expect(modelChecks).toEqual([
+          { projectId: "proj-1", model: MODEL, runsLangWatchEvals: true },
+        ]);
       });
 
       /** @scenario An LLM judge engine runs in TypeScript while the flag is on */

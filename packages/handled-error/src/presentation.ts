@@ -5097,8 +5097,20 @@ const presentations = {
   },
   instant_eval_not_enabled: {
     title: "Instant Evals aren't available yet",
-    describe: () =>
-      "Instant Evals are off for this organisation. An organisation admin can switch them on in Settings > Model providers, where the switch is shown, or from the search bar; on an enterprise plan or a self-hosted install, contact us.",
+    describe: (error) => {
+      switch (error.meta.deployment) {
+        case "enterprise":
+          return "Instant Evals are off for this organisation. On an enterprise plan, LangWatch switches them on: contact us.";
+        case "self_hosted":
+          return "Instant Evals are off for this install. They come with a licence that includes them, or from whoever runs the install.";
+        case "hosted_off":
+          return "LangWatch's hosted model is off for this organisation. Pick your own decision model in the Instant Evals column of Default models.";
+        case "self_serve":
+          return "Instant Evals are off for this organisation. An organisation admin can switch them on from the search bar on the Traces page.";
+        default:
+          return "Instant Evals aren't available for this project yet.";
+      }
+    },
   },
   instant_eval_not_found: {
     title: "That run doesn't exist",

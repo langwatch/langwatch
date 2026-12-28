@@ -306,7 +306,8 @@ Feature: The Instant Eval run over REST, one LWQL statement, judged as a job
     Then the response is 403 with code instant_eval_not_enabled and meta.reason not_switched_on
     And meta.deployment says which case it is: self_serve, enterprise, self_hosted or hosted_off
     And the message is that case's one sentence, naming who can switch them on
-    And a self-serve organisation is sent to the Instant Evals switch in Settings > Model providers first, with the Traces search bar as a second way
+    And a self-serve organisation is sent to the search bar on the Traces page, the one place an admin switches them on today
+    And the tips and the UI copy are that case's only
     And it names no other organization or project
 
   @unit
