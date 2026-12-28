@@ -358,7 +358,7 @@ LangWatch includes a built-in PII redaction pipeline step that automatically det
   - It misses many names written in small letters, and can hide words that are not names
   - It does not hide a name used as a JSON key, such as `{"Julia Brandt": 4}`
   - A name inside a file name, a path, a handle or an id can stay, such as `reports/julia_brandt.pdf` or `@julia-b`
-- Presidio fallback: the `ops_pii_presidio_fallback_enabled` flag, off by default, sends that text to Presidio in your LangEvals over HTTP instead, where Presidio is set up. If Presidio fails and Google credentials are set, the text goes to Google DLP
+- Presidio fallback: the `ops_pii_presidio_fallback_enabled` flag, off by default, sends that text to Presidio in your LangEvals over HTTP instead, where Presidio is set up. If Presidio fails and Google credentials are set, the text goes to Google DLP. Without them the batch fails; it does not go back to the rule-based check
 - `app.features.disableStrictPiiRedaction: true` skips only that strict pass. Secrets and essential PII redaction still run (not recommended)
 - Runs as part of the event sourcing pipeline in workers
 
