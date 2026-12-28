@@ -10,10 +10,9 @@ import type {
 } from "../../clickhouse-client-resolver.ts";
 
 /**
- * One read over every tenant, asked of the shared server and of each private server once. A row
- * counts on the server that serves its tenant now, never as the copy a move left behind. Where a
- * server does not answer, or this process has no route to it, the read fails: a replay without its
- * tenants would pass as complete.
+ * One read over every tenant, asked of each server once. A row counts on the server that serves
+ * its tenant now. A server that does not answer, or has no route here, fails the read: a replay
+ * without its tenants would pass as complete.
  */
 export async function rowsOfEveryServer<Row extends { tenantId: string }>({
   client,
