@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it } from "vitest";
 
+import type { RowRun } from "../../../behavior/use-online-evaluation-test.ts";
 import { LAST_SEVEN_DAYS } from "../../../model/online-evaluation-test-range.ts";
 import { FakeMonitorHost, renderWithMonitorHost } from "../../../testing.tsx";
 import { TestItPanel, type TestReadsView } from "../test-it-panel.tsx";
@@ -140,6 +141,69 @@ describe("TestItPanel at trace level", () => {
       { drawer: "traceV2Details", params: expect.objectContaining({ traceId: TRACE_ID }) },
     ]);
     expect((host.overlays[0] as { params: object }).params).not.toHaveProperty("mode");
+  });
+});
+
+const judgedRow = { traceId: TRACE_ID, variables: { input: "hi" }, score: null, label: null };
+
+function renderRow(row: RowRun) {
+  renderWithMonitorHost(
+    <TestItPanel
+      run={{ status: "idle" }}
+      rows={{ [TRACE_ID]: row }}
+      preview={{ status: "ready", traces: [{ traceId: TRACE_ID, variables: { input: "hi" } }] }}
+      reads={READS}
+      blockedReason={undefined}
+      reading={{ failOn: [], isCategory: false }}
+      canViewCost
+      onRun={() => undefined}
+      onRunOne={() => undefined}
+    />,
+    new FakeMonitorHost(),
+  );
+}
+
+describe("TestItPanel with a judge call that errored", () => {
+  /** @scenario "A judge call that errored says why in its row" */
+  it("says why in the row, and once opened only below it", async () => {
+    const details = "The free LangWatch Instant budget of this organization is used up.";
+    const trace = { ...judgedRow, status: "error" as const, passed: null, details, costUsd: null };
+    renderRow({ status: "done", trace, hasLateCosts: false });
+    expect(screen.getByTestId(`test-error-why-${TRACE_ID}`)).toHaveTextContent(details);
+    await userEvent.click(screen.getByTestId(`test-row-${TRACE_ID}`));
+    expect(screen.queryByTestId(`test-error-why-${TRACE_ID}`)).toBeNull();
+    expect(screen.getByTestId(`test-detail-${TRACE_ID}`)).toHaveTextContent(details);
+  });
+});
+
+describe("TestItPanel while a budget is spent", () => {
+  const trace = {
+    ...judgedRow,
+    status: "processed" as const,
+    passed: true,
+    details: null,
+    costUsd: null,
+  };
+
+  /** @scenario "Test it says when a spent budget skips the live runs" */
+  it.each([
+    ["2100-01-01T12:00:00Z", "until 1 Jan."],
+    [null, "until it is raised."],
+  ])("given a budget that resets at %s, says live runs are skipped", (resumesAt, until) => {
+    renderRow({
+      status: "done",
+      trace,
+      hasLateCosts: false,
+      budgetStop: { name: "Company AI", resumesAt },
+    });
+    expect(screen.getByTestId("test-budget-spent")).toHaveTextContent(
+      `The budget "Company AI" is spent, so live runs are skipped ${until}`,
+    );
+  });
+
+  it("says nothing about a budget when none is spent", () => {
+    renderRow({ status: "done", trace, hasLateCosts: false });
+    expect(screen.queryByTestId("test-budget-spent")).toBeNull();
   });
 });
 

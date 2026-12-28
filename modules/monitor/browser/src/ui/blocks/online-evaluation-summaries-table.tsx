@@ -164,6 +164,7 @@ function WeekCell({
     ? cappedWordsOf({
         cappedUntil: summary.cappedUntil,
         executionMode: row.executionMode,
+        topSkipReason: summary.topSkipReason,
         now,
         timeZone,
       })

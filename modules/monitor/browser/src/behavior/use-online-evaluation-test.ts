@@ -34,6 +34,8 @@ export type RowRun =
       trace: OnlineEvaluationTestTrace;
       /** A call still running when the test stopped may add to the cost. */
       hasLateCosts: boolean;
+      /** The spent budget that skips the evaluation's live runs. */
+      budgetStop?: OnlineEvaluationTestResult["budgetStop"];
     }>
   | Readonly<{ status: "failed"; error: unknown }>
   /** The query no longer matches the trace, so the test left it out. */
@@ -186,10 +188,10 @@ function answeredRowsOf({
   listed: readonly ListedRowInput[];
   result: OnlineEvaluationTestResult;
 }): RowRuns {
-  const { hasLateCosts } = result;
+  const { hasLateCosts, budgetStop } = result;
   const answers = result.traces.map((trace) => [
     trace.traceId,
-    { status: "done", trace, hasLateCosts } as const,
+    { status: "done", trace, hasLateCosts, budgetStop } as const,
   ]);
   const answered: RowRuns = Object.fromEntries(answers);
   return Object.fromEntries(

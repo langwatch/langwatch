@@ -25,6 +25,7 @@ import { describe, expect, it } from "vitest";
 
 import { taughtJudge } from "../../../../__tests__/support/evaluation-draft-examples.fixtures.ts";
 import { MemoryEvaluationTopicsChannel } from "../../../../channels/memory/memory.evaluation-topics.channel.ts";
+import { MemoryProviderSpendChannel } from "../../../../channels/memory/memory.provider-spend.channel.ts";
 import {
   storedAgreementOf,
   storedVerdictsOf,
@@ -225,6 +226,7 @@ function harness({
     preconditions: { pick: async () => ({ ids: [], checked: 0 }) },
     costs: { recordEntry: async (entry) => ({ id: entry.id }) },
     topics: MemoryEvaluationTopicsChannel.create(),
+    budgets: MemoryProviderSpendChannel.create(),
     traces: protections,
     retention: { getRetentionDays: async () => 0 },
     now: () => NOW,

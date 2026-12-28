@@ -33,6 +33,10 @@ export const store = {
   releaseWrites: (() => {}) as () => void,
   /** The traces Test it lists. */
   listed: [LISTED] as readonly Readonly<Record<string, unknown>>[],
+  /** The traces a listing holds by its query and range, for a test that widens either. */
+  listedFor: undefined as
+    | ((input: Record<string, unknown>) => readonly Readonly<Record<string, unknown>>[])
+    | undefined,
   /** What Edit with Langy answers, at once unless `held` is a list. */
   answer: undefined as unknown,
   held: undefined as (() => void)[] | undefined,
@@ -61,6 +65,7 @@ export function resetStore(): void {
   store.written = Promise.resolve();
   store.releaseWrites = () => {};
   store.listed = [LISTED];
+  store.listedFor = undefined;
   store.estimate = undefined;
   store.answer = undefined;
   store.held = undefined;
@@ -215,7 +220,11 @@ export function monitorApiModule() {
                 if (options.enabled) store.writes.push({ procedure: "preview", input });
                 return answered(
                   options.enabled
-                    ? { window: WINDOW, traces: store.listed, hasMore: false }
+                    ? {
+                        window: WINDOW,
+                        traces: store.listedFor?.(input) ?? store.listed,
+                        hasMore: false,
+                      }
                     : undefined,
                 );
               },

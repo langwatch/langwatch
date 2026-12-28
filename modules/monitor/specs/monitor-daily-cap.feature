@@ -15,8 +15,8 @@ Feature: A monitor that reached its daily cap reads as capped until the next UTC
   @unit
   Scenario: A stop by a budget marks a monitor whatever its own cap is
     Given an online evaluation, with or without a daily cap
-    When evaluation reports that an organization budget stopped it on 2026-12-13
-    Then the monitor reads as stopped until 2026-12-14T00:00:00Z
+    When evaluation reports that a monthly organization budget stopped it on 2026-12-13
+    Then the monitor reads as stopped until the budget resets, on 2027-01-01T00:00:00Z
 
   @integration
   Scenario: Marking a monitor capped keeps its revision

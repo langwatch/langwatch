@@ -12,6 +12,7 @@ import {
   MIXED_INDENT,
   OUTPUT_TYPE_MISMATCH,
   parseSimpleDictEntries,
+  missingOutputsOf,
 } from "./python-provider.shared.ts";
 
 export interface ValidatorHandle extends IDisposable {
@@ -204,9 +205,7 @@ function addOutputMarkers({
   source: string;
   contractRef: ContractRef;
 }): void {
-  for (const field of contractRef.current.outputs) {
-    const escaped = field.identifier.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    if (new RegExp(`['"]${escaped}['"]`).test(source)) continue;
+  for (const field of missingOutputsOf({ source, outputs: contractRef.current.outputs })) {
     markers.push({
       severity: monaco.MarkerSeverity.Warning,
       code: `${MISSING_OUTPUT_KEY}:${field.identifier}`,

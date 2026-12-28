@@ -152,8 +152,8 @@ export class OnlineEvaluationBudgetService {
     const { budget, limitUsd } = stop;
     const monitorRevision = monitor.updatedAt.getTime();
     const budgetId = budget.kind === "budget" ? budget.id : "";
-    // Each trace asks again, so a mark past today would outlast a budget raised sooner.
-    const resumesAt = Math.min(stop.resumesAt ?? endsAt, endsAt);
+    // A budget that never resets by itself is marked a day at a time.
+    const resumesAt = stop.resumesAt ?? endsAt;
     if ((monitor.cappedUntil?.getTime() ?? 0) >= resumesAt) return;
     const minute = Math.floor(now / 60_000);
     const key = [projectId, monitor.id, day, budgetId, limitUsd, monitorRevision, minute].join(":");

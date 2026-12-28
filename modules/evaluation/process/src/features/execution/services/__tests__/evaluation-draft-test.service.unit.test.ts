@@ -21,6 +21,7 @@ import {
   type OnlineEvaluationTestWindow,
 } from "@langwatch/evaluation-contract";
 import { judgeExamplesOf, type SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import type { OnlineEvaluationBudgetCheck } from "@langwatch/gateway-contract";
 import { ModelNotConfiguredError } from "@langwatch/model-provider-contract";
 import {
   MonitorQueryInvalidError,
@@ -39,6 +40,7 @@ import {
   taughtJudge,
 } from "../../../../__tests__/support/evaluation-draft-examples.fixtures.ts";
 import { MemoryEvaluationTopicsChannel } from "../../../../channels/memory/memory.evaluation-topics.channel.ts";
+import { MemoryProviderSpendChannel } from "../../../../channels/memory/memory.provider-spend.channel.ts";
 import { DRAFT_TEST_WINDOW_MS } from "../../../../rules/evaluation-draft-test.rules.ts";
 import type { JudgeTraceMedia } from "../../../../rules/evaluation-judge-media-scan.rules.ts";
 import { EvaluationDraftPreconditionService } from "../evaluation-draft-precondition.service.ts";
@@ -128,6 +130,51 @@ describe("given a draft of a saved judge that holds corrected examples", () => {
   });
 });
 
+describe("given a project whose budget is spent", () => {
+  const stopped = (resumesAt: number | null) => async (): Promise<OnlineEvaluationBudgetCheck> => ({
+    decision: "stop",
+    stop: {
+      budget: { kind: "budget", id: "budget_1", name: "Company AI", scope: "ORGANIZATION" },
+      limitUsd: 5,
+      spentUsd: 5.2,
+      resumesAt,
+    },
+  });
+
+  /** @scenario "A test says which spent budget skips the online runs" */
+  it.each([
+    [Date.UTC(2027, 0, 1), "2027-01-01T00:00:00Z"],
+    [null, null],
+  ])("judges the traces and names the budget resetting at %s", async (resumesAt, answered) => {
+    const { service, budgets } = harness({ budgetCheck: stopped(resumesAt) });
+    const settings = { model: "openai/gpt-5-mini" };
+    const result = await service.test({ input: inputOf({ settings }), by: USER });
+    expect(result.traces.map((trace) => trace.status)).toEqual(["processed"]);
+    expect(result.budgetStop).toEqual({ name: "Company AI", resumesAt: answered });
+    expect(budgets.checked).toMatchObject([
+      { projectId: PROJECT_ID, dailyCapUsd: null, model: "openai/gpt-5-mini" },
+    ]);
+  });
+
+  /** @scenario "A test answers without the budgets when they cannot be read or do not matter" */
+  it("judges without them when the budgets cannot be read", async () => {
+    const budgetCheck = () => Promise.reject(new Error("the ledger is down"));
+    const { service } = harness({ budgetCheck });
+    const result = await service.test({ input: inputOf(), by: USER });
+    expect(result.traces.map((trace) => trace.status)).toEqual(["processed"]);
+    expect(result).not.toHaveProperty("budgetStop");
+  });
+
+  /** @scenario "A test answers without the budgets when they cannot be read or do not matter" */
+  it("asks no budget for a check that calls no model", async () => {
+    const { service, budgets } = harness({ budgetCheck: stopped(null) });
+    const input = inputOf({ evaluatorType: "langevals/exact_match" });
+    const result = await service.test({ input, by: USER });
+    expect(budgets.checked).toEqual([]);
+    expect(result).not.toHaveProperty("budgetStop");
+  });
+});
+
 /** The traces' summaries, as the kept conditions read them. */
 function summariesOf({
   traces,
@@ -181,7 +228,10 @@ function harness({
   keptDays = 0,
   canSeeContent = true,
   files = {},
+  budgetCheck = async () => ({ decision: "allow" }),
 }: {
+  /** Where the project's budgets stand. */
+  budgetCheck?: () => Promise<OnlineEvaluationBudgetCheck>;
   /** Whether the member may read the traces' captured input and output. */
   canSeeContent?: boolean;
   /** The files of each trace's input and output, or a store that cannot give a trace. */
@@ -287,6 +337,7 @@ function harness({
   });
   const costs: EvaluationCostRecord[] = [];
   const topics = MemoryEvaluationTopicsChannel.create();
+  const budgets = MemoryProviderSpendChannel.create({ check: budgetCheck });
   const service = EvaluationDraftTestService.create({
     examples: taughtJudge().examples,
     flag: { isOn: async () => flag },
@@ -323,6 +374,7 @@ function harness({
       },
     },
     topics,
+    budgets,
     traces: { resolveViewerProtections: async () => ({ canSeeCosts }) as never },
     retention: { getRetentionDays: async () => keptDays },
     now: () => NOW,
@@ -341,6 +393,7 @@ function harness({
     described,
     describedSchedules,
     topics,
+    budgets,
   };
 }
 

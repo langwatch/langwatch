@@ -293,6 +293,25 @@ describe("cappedWordsOf", () => {
     ).toBe("Stopped until 16 Dec");
   });
 
+  /** @scenario An evaluation stopped by a budget says when the budget resets */
+  it("reads a monthly budget by the day it resets, and one that never resets by what to do", () => {
+    const stopped = (resumes: string) =>
+      cappedWordsOf({
+        cappedUntil: Date.UTC(2027, 0, 1),
+        executionMode: "ON_MESSAGE",
+        topSkipReason: `Skipped: the budget "Company AI" is spent. It evaluates again ${resumes}`,
+        now: NOON,
+        timeZone: AMSTERDAM,
+      });
+
+    expect(stopped("when the budget resets on 2027-01-01 00:00 UTC, or sooner if raised.")).toBe(
+      "Stopped until 1 Jan",
+    );
+    expect(stopped("once the budget is raised or reset.")).toBe(
+      "Stopped until the budget is raised",
+    );
+  });
+
   it("reads nothing for a cap that has passed", () => {
     expect(
       cappedWordsOf({

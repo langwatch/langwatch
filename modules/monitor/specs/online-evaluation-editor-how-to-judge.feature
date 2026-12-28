@@ -365,6 +365,7 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     When the member picks Code
     Then the code is edited in the code editor Workflows use
     And that editor is handed input and output as the code's inputs
+    And every answer the code may return is offered, and none is asked for
 
   @integration
   Scenario: Renaming a variable renames it in the judge's prompt
@@ -561,6 +562,19 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And the panel counts one fail and one error, not two fails
 
   @integration
+  Scenario: A judge call that errored says why in its row
+    When Test it returns a trace whose judge call errored
+    Then the row shows the start of the error, before anyone opens it
+    And opening the row shows all of it in its place
+
+  @integration
+  Scenario: Test it says when a spent budget skips the live runs
+    Given Test it was answered with a budget that is spent
+    When the panel shows the verdicts, of one trace or of all
+    Then it names the budget and says live runs are skipped until the day it resets
+    And for a budget that never resets it says until it is raised
+
+  @integration
   Scenario: Opening a tested trace shows what the judge read and why
     Given Test it returned a trace
     When the member opens it
@@ -594,6 +608,15 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   Scenario: A test with no matching traces says so
     When Test it finds no trace in its window the query matches
     Then the panel says no trace in this window matches, whether the window is the last 7 days or a batch
+
+  @integration
+  Scenario: An empty Test it list says what would fill it
+    Given Test it finds no trace in its window the query matches
+    And the project holds older matches, matches from outside the live application, or both
+    When the member opens Test it
+    Then it says which of them match and offers one click to list them
+    And the click picks the last 90 days, takes the live application out of the query, or does both
+    But nothing is offered when neither would list a trace
 
   @integration
   Scenario: Changing the draft clears the results of an earlier test

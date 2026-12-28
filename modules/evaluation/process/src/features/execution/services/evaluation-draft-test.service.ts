@@ -7,8 +7,10 @@ import type {
   OnlineEvaluationTestWindow,
 } from "@langwatch/evaluation-contract";
 import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import { Temporal } from "@langwatch/time";
 
 import type { EvaluationTopics } from "../../../channels/evaluation-topics.channel.ts";
+import type { EvaluationProviderSpend } from "../../../channels/evaluation.channels.ts";
 import {
   DRAFT_TEST_CONCURRENCY,
   DRAFT_TEST_DEADLINE_MS,
@@ -21,6 +23,7 @@ import {
   withoutCost,
 } from "../../../rules/evaluation-draft-test.rules.ts";
 import { isTopicClusteringEngine } from "../../../rules/evaluation-topic-clustering.rules.ts";
+import { checkCallsNoModel, judgeModelOf } from "../../../rules/online-evaluation-budget.rules.ts";
 import type { EvaluationCostService } from "./evaluation-cost.service.ts";
 import type { EvaluationDraftExamplesService } from "./evaluation-draft-examples.service.ts";
 import { beforeDeadline } from "./evaluation-draft-test-deadline.service.ts";
@@ -42,6 +45,8 @@ type EvaluationDraftTestDeps = EvaluationDraftTraceReadDeps &
     examples: Pick<EvaluationDraftExamplesService, "taught">;
     /** Groups a topic clustering draft's window, keeping no topics (ADR-262). */
     topics: EvaluationTopics;
+    /** Where the project's budgets stand, which a test runs past and an online run does not. */
+    budgets: Pick<EvaluationProviderSpend, "checkOnlineEvaluationBudget">;
   }>;
 
 /**
@@ -71,7 +76,8 @@ export class EvaluationDraftTestService {
     const { projectId, limit, window, traceIds, conversationIds } = input;
     const { signal, bounded } = this.startDeadline();
     const draft = await bounded(this.deps.examples.taught({ projectId, draft: input.draft }));
-    const result = await this.run({
+    const asksBudgets = this.budgetStopOf({ projectId, draft, bounded });
+    const judged = await this.run({
       projectId,
       draft,
       limit,
@@ -81,11 +87,45 @@ export class EvaluationDraftTestService {
       userId: by.id,
       signal,
     });
+    const budgetStop = await asksBudgets;
+    const result = budgetStop ? { ...judged, budgetStop } : judged;
     const protections = await this.deps.traces.resolveViewerProtections({
       projectId,
       userId: by.id,
     });
     return protections.canSeeCosts === true ? result : withoutCost(result);
+  }
+
+  /** The spent budget that skips the draft's online runs; nothing when it cannot be read. */
+  private async budgetStopOf({
+    projectId,
+    draft,
+    bounded,
+  }: {
+    projectId: string;
+    draft: Draft;
+    bounded: <T>(read: Promise<T>) => Promise<T>;
+  }): Promise<OnlineEvaluationTestResult["budgetStop"]> {
+    if (draft.engine?.kind === "query" || checkCallsNoModel(draft.evaluatorType)) return undefined;
+    try {
+      const check = await bounded(
+        this.deps.budgets.checkOnlineEvaluationBudget({
+          projectId,
+          onlineEvaluationId: "",
+          dailyCapUsd: null,
+          ...judgeModelOf(draft.settings),
+        }),
+      );
+      if (check.decision !== "stop" || check.stop.budget.kind !== "budget") return undefined;
+      const { budget, resumesAt } = check.stop;
+      return {
+        name: budget.name,
+        resumesAt:
+          resumesAt === null ? null : Temporal.Instant.fromEpochMilliseconds(resumesAt).toString(),
+      };
+    } catch {
+      return undefined;
+    }
   }
 
   /**

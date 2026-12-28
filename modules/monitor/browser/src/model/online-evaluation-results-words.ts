@@ -22,10 +22,10 @@ import {
 } from "@langwatch/evaluator-contract";
 import { isDecisionModelId, type SavedModelNotice } from "@langwatch/model-provider-contract";
 import { batchItemOf } from "@langwatch/monitor-contract/draft";
-import { Temporal } from "@langwatch/time";
+import { Temporal, toEpochMs } from "@langwatch/time";
 import { LATE_TRACE_LIMIT_MS } from "@langwatch/trace-contract";
 
-import { reasonTextOf, skipDetailOf } from "./online-evaluation-skip-words.ts";
+import { reasonTextOf, skipDetailOf, skipWaitsForRaise } from "./online-evaluation-skip-words.ts";
 
 export type OnlineEvaluationSummary = OnlineEvaluationSummaries["evaluations"][number];
 
@@ -564,41 +564,72 @@ function nextDayKey(key: string): string {
 }
 
 /**
- * When an evaluation stopped by its daily cap or a budget runs again, in the viewer's zone:
- * "tomorrow" when that is the next calendar day, the time when it is later today, the date when
- * it is further out; null when that time has passed.
+ * A moment ahead in the viewer's zone: the time when it is later today, "tomorrow" when it is
+ * the next calendar day, the date when it is further out.
+ */
+export function momentAheadOf({
+  at,
+  now,
+  timeZone,
+}: {
+  at: number;
+  now: number;
+  timeZone: string;
+}): string {
+  const day = dayKey({ at, timeZone });
+  const today = dayKey({ at: now, timeZone });
+  if (day === today) {
+    return new Intl.DateTimeFormat("en-GB", {
+      timeZone,
+      hour: "2-digit",
+      minute: "2-digit",
+    }).format(at);
+  }
+  // A midnight cap lands on the next day at 00:00, which still reads as tomorrow.
+  if (day === nextDayKey(today)) return "tomorrow";
+  return new Intl.DateTimeFormat("en-GB", { timeZone, day: "numeric", month: "short" }).format(at);
+}
+
+/** Said beside a test's verdicts while a spent budget skips the evaluation's live runs. */
+export function spentBudgetWordsOf({
+  stop,
+  now,
+  timeZone,
+}: {
+  stop: Readonly<{ name: string; resumesAt: string | null }>;
+  now: number;
+  timeZone: string;
+}): string {
+  const until =
+    stop.resumesAt === null
+      ? "it is raised"
+      : momentAheadOf({ at: toEpochMs(stop.resumesAt), now, timeZone });
+  return `The budget "${stop.name}" is spent, so live runs are skipped until ${until}.`;
+}
+
+/**
+ * When an evaluation stopped by its daily cap or a budget runs again; null when that time has
+ * passed. A budget that never resets by itself is marked a day at a time, so its skips say it.
  */
 export function cappedWordsOf({
   cappedUntil,
   executionMode,
+  topSkipReason,
   now,
   timeZone,
 }: {
   cappedUntil: number | null;
   executionMode: string;
+  /** Why most of its runs were skipped, as stored. */
+  topSkipReason?: string | null | undefined;
   now: number;
   timeZone: string;
 }): string | null {
   // No cap or budget stops a guardrail (ADR-275), so it never reads as stopped.
   if (executionMode === "AS_GUARDRAIL") return null;
   if (cappedUntil === null || cappedUntil <= now) return null;
-  const until = dayKey({ at: cappedUntil, timeZone });
-  if (until === dayKey({ at: now, timeZone })) {
-    const time = new Intl.DateTimeFormat("en-GB", {
-      timeZone,
-      hour: "2-digit",
-      minute: "2-digit",
-    }).format(cappedUntil);
-    return `Stopped until ${time}`;
-  }
-  // A midnight cap lands on the next day at 00:00, which still reads as tomorrow.
-  if (until === nextDayKey(dayKey({ at: now, timeZone }))) return "Stopped until tomorrow";
-  const date = new Intl.DateTimeFormat("en-GB", {
-    timeZone,
-    day: "numeric",
-    month: "short",
-  }).format(cappedUntil);
-  return `Stopped until ${date}`;
+  if (skipWaitsForRaise(topSkipReason)) return "Stopped until the budget is raised";
+  return `Stopped until ${momentAheadOf({ at: cappedUntil, now, timeZone })}`;
 }
 
 export const RESULT_WINDOWS = [

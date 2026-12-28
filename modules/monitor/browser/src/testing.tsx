@@ -172,12 +172,20 @@ function PromptTextareaDouble({
 }
 
 /** Workflow's code editor as a plain textarea. */
-function CodeBlockEditorDouble({ code, onChange, inputs = [] }: CodeBlockEditorProps) {
+function CodeBlockEditorDouble({
+  code,
+  onChange,
+  inputs = [],
+  outputs = [],
+}: CodeBlockEditorProps) {
+  const required = outputs.filter(({ isOptional }) => !isOptional);
   return (
     <textarea
       aria-label="Code"
       data-testid="judge-code"
       data-inputs={inputs.map(({ identifier }) => identifier).join(",")}
+      data-outputs={outputs.map(({ identifier }) => identifier).join(",")}
+      data-required-outputs={required.map(({ identifier }) => identifier).join(",")}
       value={code}
       onChange={(event) => onChange(event.target.value)}
     />

@@ -12,6 +12,7 @@ import { MonitorDailyCapService } from "../monitor-daily-cap.service.ts";
 
 const UPDATED = new Date("2026-12-13T09:00:00.000Z");
 const MIDNIGHT = new Date("2026-12-14T00:00:00.000Z");
+const NEW_YEAR = new Date("2027-01-01T00:00:00.000Z");
 
 const stored: MonitorWithEvaluator = {
   id: "monitor_1",
@@ -86,9 +87,10 @@ describe("monitor's daily cap mark", () => {
         ...fact,
         capUsd: 100,
         budget: { id: "budget_1", name: "Company AI" },
+        resumesAt: NEW_YEAR.getTime(),
       });
 
-      expect((await read())?.cappedUntil).toEqual(MIDNIGHT);
+      expect((await read())?.cappedUntil).toEqual(NEW_YEAR);
     });
   });
 

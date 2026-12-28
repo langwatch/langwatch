@@ -240,7 +240,8 @@ describe("an online evaluation under a blocking budget that is spent", () => {
   });
 
   /** @scenario "A stop by a budget names the budget" */
-  it("records the budget and its limit, marked no longer than today", async () => {
+  /** @scenario "A stop by a monthly budget lasts until the budget resets" */
+  it("records the budget and its limit, marked for the day when it never resets", async () => {
     const run = harness({ answer: budgetSpent({ resumesAt: null }) });
 
     await run.evaluate();
@@ -252,6 +253,16 @@ describe("an online evaluation under a blocking budget that is spent", () => {
         resumesAt: spendDayOf(nowEpochMs()).endsAt,
       }),
     ]);
+  });
+
+  /** @scenario "A stop by a monthly budget lasts until the budget resets" */
+  it("marks the evaluation until the budget resets, days ahead", async () => {
+    const resumesAt = spendDayOf(nowEpochMs()).endsAt + 18 * 86_400_000;
+    const run = harness({ answer: budgetSpent({ resumesAt }) });
+
+    await run.evaluate();
+
+    expect(run.stops.map((stop) => stop.resumesAt)).toEqual([resumesAt]);
   });
 
   describe("when it is an hourly budget", () => {

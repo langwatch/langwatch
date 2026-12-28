@@ -20,7 +20,7 @@ export class MonitorCappedMarkRaceError extends Error {
 }
 
 /**
- * Marks a monitor stopped by its daily cap or a gateway budget, for the UTC day at most, so
+ * Marks a monitor stopped by its daily cap or a gateway budget, until that limit resets, so
  * every monitor read says so. ADR-275. Spec: modules/monitor/specs/monitor-daily-cap.feature
  */
 export class MonitorDailyCapService {

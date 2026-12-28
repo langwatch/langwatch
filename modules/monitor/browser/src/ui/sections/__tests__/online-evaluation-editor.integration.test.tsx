@@ -1295,7 +1295,10 @@ describe("given a new online evaluation", () => {
   it("hands the lent code editor the query's variables as its inputs", async () => {
     renderNew();
     await pickEngine("code");
-    expect(await screen.findByTestId("judge-code")).toHaveAttribute("data-inputs", "input,output");
+    const editor = await screen.findByTestId("judge-code");
+    expect(editor).toHaveAttribute("data-inputs", "input,output");
+    expect(editor).toHaveAttribute("data-outputs", "passed,score,label,details");
+    expect(editor).toHaveAttribute("data-required-outputs", "");
   });
 
   /** @scenario "Code takes the variables from What to evaluate by name" */

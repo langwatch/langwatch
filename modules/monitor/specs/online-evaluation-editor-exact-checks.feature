@@ -13,10 +13,12 @@ Feature: Exact checks in the online evaluation editor
   # The tile
 
   @integration
-  Scenario: Exact checks opens on Exact match and offers Text rules and Query result
-    When the member picks Exact checks
-    Then the check is Exact match, with Text rules and Query result beside it
-    And case, outer spaces and punctuation are ignored
+  Scenario: Exact checks opens on the check the query can run
+    When the member picks Exact checks over a query that selects no expected_output
+    Then the check is Text rules, with Exact match and Query result beside it
+    And nothing is said to be missing
+    When the query selects expected_output instead
+    Then the check is Exact match, ignoring case, outer spaces and punctuation
 
   @integration
   Scenario: Switching the check keeps what each one holds

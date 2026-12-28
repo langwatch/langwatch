@@ -364,11 +364,23 @@ function withEngine({
   return { ...judge, engine };
 }
 
-/** The engine a tile opens on: Exact checks opens on the check last edited, else Exact match. */
-function engineOfTile({ judge, tile }: { judge: JudgeDraft; tile: EngineKind }): JudgeEngineKind {
+/**
+ * The engine a tile opens on: Exact checks opens on the check last edited, else on Exact match
+ * where the query selects what it compares, and on Text rules where it does not.
+ */
+function engineOfTile({
+  judge,
+  tile,
+  variables,
+}: {
+  judge: JudgeDraft;
+  tile: EngineKind;
+  variables: readonly string[];
+}): JudgeEngineKind {
   if (tile !== "exact_checks") return tile;
   if (judge.engine && engineTileOf(judge.engine) === tile) return judge.engine;
-  return judge.ownCode?.check ?? "exact_match";
+  if (judge.ownCode) return judge.ownCode.check;
+  return variables.includes("expected_output") ? "exact_match" : "text_rules";
 }
 
 /** Exact checks: the check picked, then its own form (ADR-247 for Query result). */
@@ -483,7 +495,9 @@ export function HowToJudgeSection({
           engines={standalone?.engines}
           onOpenSpecialised={standalone?.onOpenSpecialised}
           onChange={(tile) =>
-            onChange(withEngine({ judge, engine: engineOfTile({ judge, tile }), variables }))
+            onChange(
+              withEngine({ judge, engine: engineOfTile({ judge, tile, variables }), variables }),
+            )
           }
         />
         {!judge.engine && (

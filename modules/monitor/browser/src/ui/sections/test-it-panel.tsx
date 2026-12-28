@@ -26,6 +26,7 @@ import type {
   OnlineEvaluationTestTrace,
 } from "@langwatch/evaluation-contract";
 import { LangyAskToken } from "@langwatch/langy-client";
+import { nowEpochMs } from "@langwatch/time";
 import { TraceListRowToken } from "@langwatch/trace-client";
 import { ChevronDown, ChevronRight, ExternalLink, Play, Sparkles } from "lucide-react";
 import { useState } from "react";
@@ -34,6 +35,7 @@ import type { RowRun, TestRun } from "../../behavior/use-online-evaluation-test.
 import { VERDICT_PALETTE, verdictOf, type VerdictReading } from "../../model/judge-verdict.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import type { JudgedOn } from "../../model/online-evaluation-judged-on.ts";
+import { spentBudgetWordsOf } from "../../model/online-evaluation-results-words.ts";
 import {
   filterTextsOf,
   langyFeedbackQuestionOf,
@@ -402,6 +404,18 @@ function TraceRows({
                 }
               />
             </Box>
+            {!isOpen && trace.judged?.status === "error" && trace.judged.details && (
+              <Text
+                textStyle="xs"
+                color="fg.error"
+                truncate
+                paddingX={3}
+                paddingBottom={1.5}
+                data-testid={`test-error-why-${trace.traceId}`}
+              >
+                {trace.judged.details}
+              </Text>
+            )}
             {isOpen && trace.judged && (
               <TraceDetail
                 trace={trace.judged}
@@ -419,6 +433,38 @@ function TraceRows({
 /** Whether a trace run on its own had a call still running when its test stopped. */
 function hasLateRowCosts(rows: Readonly<Record<string, RowRun>>): boolean {
   return Object.values(rows).some((row) => row.status === "done" && row.hasLateCosts);
+}
+
+/** The spent budget the last whole run, or a trace run on its own, was answered with. */
+function budgetStopOf({
+  result,
+  rows,
+}: {
+  result: OnlineEvaluationTestResult | undefined;
+  rows: Readonly<Record<string, RowRun>>;
+}): OnlineEvaluationTestResult["budgetStop"] {
+  if (result) return result.budgetStop;
+  return Object.values(rows).flatMap((row) =>
+    row.status === "done" && row.budgetStop ? [row.budgetStop] : [],
+  )[0];
+}
+
+/** Said beside verdicts of a test whose evaluation is not running, as its budget is spent. */
+function SpentBudgetNote({
+  stop,
+}: {
+  stop: NonNullable<OnlineEvaluationTestResult["budgetStop"]>;
+}) {
+  const timeZone = useMonitorHost().timeZone();
+  const [now] = useState(nowEpochMs);
+  return (
+    <Alert.Root status="warning" size="sm" data-testid="test-budget-spent">
+      <Alert.Indicator />
+      <Alert.Content>
+        <Alert.Title>{spentBudgetWordsOf({ stop, now, timeZone })}</Alert.Title>
+      </Alert.Content>
+    </Alert.Root>
+  );
 }
 
 /** The traces the panel lists: a finished whole run's, else the query's matches with their runs. */
@@ -610,6 +656,7 @@ function YourTraces({
   const hasNoMatch = result
     ? result.traces.length === 0
     : run.status !== "running" && listed.status === "ready" && listed.traces.length === 0;
+  const budgetStop = budgetStopOf({ result, rows });
   const totalCost = result ? result.totalCostUsd : rowsCostOf(judged);
   const toggleDisagree = (one: OnlineEvaluationTestTrace) =>
     setDisagreed((current) => toggled({ disagreed: current, judged: one }));
@@ -669,14 +716,32 @@ function YourTraces({
           </Text>
         )}
       {hasNoMatch && (
-        <Text textStyle="xs" color="fg.muted" data-testid="test-empty">
+        <Text as="div" textStyle="xs" color="fg.muted" data-testid="test-empty">
           {hasNoConversationIds ? (
             <>
               Your traces have no conversation id. Set <Code>gen_ai.conversation.id</Code> on your
               spans.
             </>
           ) : (
-            `${reads.checkedWords ?? "No trace in this window matches the query"}.`
+            <>
+              {`${reads.checkedWords ?? "No trace in this window matches the query"}.`}
+              {reads.widen && (
+                <>
+                  {` ${reads.widen.words} `}
+                  <Button
+                    variant="plain"
+                    size="2xs"
+                    height="auto"
+                    padding={0}
+                    color="fg.link"
+                    onClick={reads.widen.onWiden}
+                    data-testid="test-widen"
+                  >
+                    {reads.widen.action}
+                  </Button>
+                </>
+              )}
+            </>
           )}
         </Text>
       )}
@@ -685,6 +750,7 @@ function YourTraces({
           Some of these traces hold images. The judge reads text only.
         </Text>
       )}
+      {budgetStop && <SpentBudgetNote stop={budgetStop} />}
       {traces.length > 0 && (
         <TraceRows
           traces={traces}
@@ -742,6 +808,8 @@ export type TestReadsView = Readonly<{
   checkedWords?: string | undefined;
   /** Said when the project no longer keeps the start of the range. */
   cutNote?: string | undefined;
+  /** Why an empty list is empty, and the one click that fills it. */
+  widen?: Readonly<{ words: string; action: string; onWiden: () => void }> | undefined;
 }>;
 
 type TestItPanelProps = Readonly<{

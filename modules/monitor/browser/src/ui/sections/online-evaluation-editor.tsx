@@ -55,6 +55,7 @@ import {
   useUpstreamEvaluationChoices,
 } from "../../behavior/use-upstream-evaluations.ts";
 import { useWhatToEvaluate, type WhatToEvaluate } from "../../behavior/use-what-to-evaluate.ts";
+import { useWidenedTest } from "../../behavior/use-widened-test.ts";
 import { runsOnExamples } from "../../model/judge-examples.ts";
 import { verdictReadingOf } from "../../model/judge-verdict.ts";
 import { type MonitorFailureNotice, useMonitorHost } from "../../model/monitor-host.ts";
@@ -282,7 +283,7 @@ function useEditorTest({
   const preconditions = checkedConditionsOf({ kept: form.conditions, isBatch: what.isBatch });
   // With nothing for the judge to read the listing is refused; How to judge says what is missing.
   const isRead = form.ownInputs !== undefined || form.variables.length > 0;
-  const preview = useOnlineEvaluationPreview({
+  const listing = {
     projectId,
     statement: what.sentStatement,
     level,
@@ -291,11 +292,21 @@ function useEditorTest({
     preconditions,
     ...reads,
     parses: parses && isRead,
-  });
+  };
+  const preview = useOnlineEvaluationPreview(listing);
   const hasNoConversationIds = useMissingConversationIds({
     projectId,
     window: reads.window,
     isListEmpty: level === "conversation" && preview.data?.traces.length === 0,
+  });
+  const noun = level === "conversation" ? "conversations" : "traces";
+  const widen = useWidenedTest({
+    listing,
+    what,
+    noun: batchItemsOf(what) ?? noun,
+    preview: preview.data,
+    isSkipped: hasNoConversationIds,
+    picks,
   });
   const { engine } = judgeRunOf(form.judge);
   const hasUnreadImages = useListedImages({
@@ -335,7 +346,6 @@ function useEditorTest({
   const run = test.runFor(input);
   const batchWindow = run.status === "done" ? run.result.window : preview.data?.window;
   const isLatestBatch = schedule !== undefined && reads.window === undefined;
-  const noun = level === "conversation" ? "conversations" : "traces";
   return {
     run,
     rows: test.rowsOf(tested),
@@ -375,6 +385,7 @@ function useEditorTest({
         checkedMatches: preview.data?.checkedMatches,
       }),
       cutNote: testCutNoteOf(preview.data?.cutToDays),
+      widen,
     },
     noun: batchItemsOf(what) ?? noun,
     blockedReason,

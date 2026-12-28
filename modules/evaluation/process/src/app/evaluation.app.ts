@@ -844,6 +844,7 @@ export class EvaluationModule implements EvaluationApiContract {
       execution,
       costs,
       topics: channels.topics,
+      budgets: channels.spend,
       traces: dependencies.traces,
       retention: dependencies.retention,
     });

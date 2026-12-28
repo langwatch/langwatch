@@ -76,6 +76,13 @@ Feature: Online evaluations spend within the gateway's budgets
     Then the recorded fact names the budget and its limit
 
   @unit
+  Scenario: A stop by a monthly budget lasts until the budget resets
+    Given a monthly budget that is spent on 13 December
+    When a trace is evaluated
+    Then the recorded fact says the evaluation runs again on 1 January at 00:00 UTC
+    But a budget that never resets by itself marks the evaluation until the end of the UTC day, and again the next day
+
+  @unit
   Scenario: A budget spent twice in one day marks the evaluation twice
     Given an hourly budget stopped the evaluation until 11:00
     When the same budget is spent again at 11:30

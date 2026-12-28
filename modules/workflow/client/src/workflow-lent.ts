@@ -48,8 +48,8 @@ export type CodeBlockEditorProps = {
   language?: string;
   /** The inputs the code takes, offered as known names in the editor. */
   inputs?: readonly { identifier: string; type: string }[];
-  /** The outputs the code returns, offered inside `return {...}`. */
-  outputs?: readonly { identifier: string; type: string }[];
+  /** The outputs the code returns, offered inside `return {...}`; warned on unless optional. */
+  outputs?: readonly { identifier: string; type: string; isOptional?: boolean }[];
   /** Keeps cursor and scroll across opens of the same code. */
   viewStateKey?: string;
 };

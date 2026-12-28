@@ -241,6 +241,13 @@ Feature: The online evaluations list and an evaluation's Results tab
       When the viewer opens the online evaluations list
       Then its row reads "Stopped until tomorrow"
 
+    @unit
+    Scenario: An evaluation stopped by a budget says when the budget resets
+      Given an evaluation a monthly budget stopped in December
+      When the viewer opens the online evaluations list
+      Then its row reads "Stopped until 1 Jan"
+      And one stopped by a budget that never resets by itself reads "Stopped until the budget is raised"
+
     @integration
     Scenario: A guardrail never reads as capped
       Given a guardrail whose row carries a cap that has not passed

@@ -320,6 +320,14 @@ const onlineEvaluationTestResultSchemaDefinition = z.object({
   totalCostUsd: z.number().nullable(),
   /** Whether a call still running at the deadline may write its cost row after this answer. */
   hasLateCosts: z.boolean(),
+  /** The spent budget that skips the draft's online runs; a test runs past it. */
+  budgetStop: z
+    .object({
+      name: z.string(),
+      /** ISO 8601; null for a budget that never resets by itself. */
+      resumesAt: z.string().nullable(),
+    })
+    .optional(),
 });
 export interface OnlineEvaluationTestResultSchema extends Named<
   typeof onlineEvaluationTestResultSchemaDefinition

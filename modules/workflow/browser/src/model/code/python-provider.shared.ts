@@ -18,6 +18,22 @@ export interface PythonProviderHandle {
 export interface PythonField {
   identifier: string;
   type: string;
+  /** An output the code may leave out: offered, never warned on. */
+  isOptional?: boolean;
+}
+
+/** The declared outputs the source never names, without those the code may leave out. */
+export function missingOutputsOf({
+  source,
+  outputs,
+}: {
+  source: string;
+  outputs: readonly PythonField[];
+}): PythonField[] {
+  return outputs.filter(
+    ({ identifier, isOptional }) =>
+      !isOptional && !source.includes(`"${identifier}"`) && !source.includes(`'${identifier}'`),
+  );
 }
 
 export interface PythonContract {

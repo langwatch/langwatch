@@ -249,6 +249,19 @@ Feature: Test an unsaved online evaluation on the project's own traces
     Then no evaluation result is reported for any trace
     And no monitor's daily spend changes and no action fires
 
+  @unit
+  Scenario: A test says which spent budget skips the online runs
+    Given a budget that covers the project and blocks is spent
+    When the member tests a draft that calls a model
+    Then its traces are still judged
+    And the answer names the budget and when it resets, or that it never does by itself
+
+  @unit
+  Scenario: A test answers without the budgets when they cannot be read or do not matter
+    Given the budgets cannot be read, or the draft is a check that calls no model
+    When the member tests the draft
+    Then its traces are judged and the answer names no budget
+
   # --- Refusals ---
 
   @unit
