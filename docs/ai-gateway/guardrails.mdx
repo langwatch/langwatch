@@ -84,7 +84,7 @@ The message is the evaluator's own reason when it returns one, otherwise `<guard
 Guardrails do not run on a voice session. A mint or a WebRTC call setup carries a session declaration, not a prompt, and its conversation goes from the client to the vendor. On a socket the gateway relays, the conversation is audio and live events that no guardrail can judge. When the key has guardrails, the gateway skips them on every voice route below and says so, so a skipped guardrail is visible instead of silent:
 
 - the response carries `X-LangWatch-Guardrails-Not-Applied: realtime_session`. On a socket it is on the `101 Switching Protocols` answer, before the first event.
-- the session's span carries `langwatch.guardrail.not_applied: realtime_session`. A browser's WebSocket cannot read the upgrade answer's headers, so read the span there.
+- the session's span carries `langwatch.guardrail.not_applied: realtime_session`, so the skip is on the trace for anyone reviewing sessions in Trace Explorer. A browser's WebSocket cannot read the upgrade answer's headers; a page that must know whether its own session was checked has to learn it from your server, which can read the header.
 
 A key without guardrails gets neither.
 
@@ -99,7 +99,7 @@ A key without guardrails gets neither.
 | `GET /v1beta/interactions/live` | Relayed socket (Gemini Live Interactions) |
 | `GET /v1/text-to-speech/{voice_id}/stream-input`, `.../multi-stream-input`, `/v1/text-to-dialogue/stream-input`, `/v1/speech-to-text/realtime` | Relayed socket (ElevenLabs) |
 
-`POST /v1/realtime/sessions/{session_id}/usage` and `/close` report a session's usage and end it. They carry counts, never conversation content, and run no guardrail.
+`POST /v1/realtime/sessions/{session_id}/usage` and `/close` report a session's usage and end it, and run no guardrail. A usage report can be a whole vendor event, such as a transcription event with its `transcript`: the gateway reads only the ids and usage counts, and any conversation content in these bodies is not evaluated.
 
 ## Set up a guardrail
 
