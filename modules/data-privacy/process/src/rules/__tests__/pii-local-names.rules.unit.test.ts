@@ -294,6 +294,11 @@ describe("given text in capitals, initials and the best known places", () => {
     "I WANT TO SPEAK TO YOU",
     "CONVERT TO UPPER CASE",
     "MOVE TO ROOM 4",
+    "PLEASE ANSWER, IN ENGLISH, WITH JSON",
+    "THE JOB FAILED, IN STEP 3",
+    "ANSWER YES, OR SAY NO",
+    "THE PRICE IS TOO HIGH",
+    "WAIT FOR THE GREEN LIGHT",
   ])("keeps %s as sent", (text) => {
     expect(hidden(text)).toBe(text);
   });
@@ -316,6 +321,10 @@ describe("given text in capitals, initials and the best known places", () => {
     ["DEAR MR LY", "DEAR MR [PERSON]"],
     ["SEND IT TO JOHN NOW", "SEND IT TO [PERSON] NOW"],
     ["LETTER FROM KING", "LETTER FROM [LOCATION]"],
+    ["ADDRESS: 9 STATION ROAD", "ADDRESS: [LOCATION]"],
+    ["ADDRESS: 18 THE CRESCENT", "ADDRESS: [LOCATION]"],
+    ["DELIVER TO KERKSTRAAT 12", "DELIVER [LOCATION]"],
+    ["PICK UP AT 7 OLD MILL ROAD", "PICK UP AT [LOCATION]"],
   ])("still finds the name or place in %s", (text, expected) => {
     expect(hidden(text)).toBe(expected);
   });
@@ -348,6 +357,7 @@ describe("given text in capitals, initials and the best known places", () => {
     "He served in the U. S. Army for years.",
     "Ask Q. Who is next?",
     "Option A. Configure the server",
+    "Choose A. Configure the server",
   ])("keeps %s as sent", (text) => {
     expect(hidden(text)).toBe(text);
   });
@@ -359,6 +369,32 @@ describe("given text in capitals, initials and the best known places", () => {
     expect(hidden(text)).toContain("\nA. Photosynthesis\n");
   });
 
+  /** @scenario "A surname after initials or a title is found with them" */
+  it.each([
+    "Which tool? A. Terraform B. Ansible C. Puppet D. Chef",
+    "Pick one: A. Terraform B. Ansible",
+  ])("reads the letters of a lettered list in %s as no initials", (text) => {
+    const out = hidden(text);
+
+    expect(out).not.toContain("[PERSON]");
+    for (const option of ["Terraform", "Ansible"]) expect(out).toContain(option);
+  });
+
+  /** @scenario "A surname after initials or a title is found with them" */
+  it("keeps the word after initials that spell a country code", () => {
+    expect(hidden("U. S. Census")).toContain("Census");
+  });
+
+  /** @scenario "A surname after initials or a title is found with them" */
+  it("reads many blank lines before initials in linear time", () => {
+    const text = `prefix${"\n".repeat(64_000)}: J. Hollister`;
+    const started = performance.now();
+
+    localNamesIn({ text, segmenter });
+
+    expect(performance.now() - started).toBeLessThan(1_000);
+  });
+
   /** @scenario "The best known places are found wherever they stand" */
   it.each([
     ["She lives in Paris now.", "She lives in [LOCATION] now."],
@@ -368,7 +404,22 @@ describe("given text in capitals, initials and the best known places", () => {
     ['{"country":"Germany"}', '{"country":"[LOCATION]"}'],
     ["Chicago", "[LOCATION]"],
     ['{"city":"Reading"}', '{"city":"[LOCATION]"}'],
+    ['{"shipping_city":"Reading"}', '{"shipping_city":"[LOCATION]"}'],
+    ['{"city":"New York"}', '{"city":"[LOCATION]"}'],
+    ['{"city":"Buenos Aires"}', '{"city":"[LOCATION]"}'],
+    ['{"country":"Sri Lanka"}', '{"country":"[LOCATION]"}'],
+    ["New York is nice", "[LOCATION] is nice"],
   ])("hides the place in %s", (text, expected) => {
+    expect(hidden(text)).toBe(expected);
+  });
+
+  /** @scenario "The best known places are found wherever they stand" */
+  it.each([
+    ['{"history":"Reading"}', '{"history":"Reading"}'],
+    ['{"report":"Reading"}', '{"report":"Reading"}'],
+    ['{"button":"Save"}', '{"button":"Save"}'],
+    ['{"city":"London"} The skill is "Reading".', '{"city":"[LOCATION]"} The skill is "Reading".'],
+  ])("keeps a place word outside a field for a place in %s", (text, expected) => {
     expect(hidden(text)).toBe(expected);
   });
 });

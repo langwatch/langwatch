@@ -4,6 +4,7 @@
  * Spec: modules/data-privacy/specs/pii-local-names.feature
  */
 import { EVERYDAY } from "./pii-name-code.rules.ts";
+import { REGION_CODES } from "./pii-name-evidence-keys.rules.ts";
 import type { NameToken } from "./pii-name-tokens.rules.ts";
 
 /** The first and the last word of a name. */
@@ -133,9 +134,36 @@ function initialsRow({ tokens, at }: { tokens: readonly NameToken[]; at: number 
   let next = at + 1;
   while (next - at < MOST_WORDS && isInitialAfter(tokens[next])) next += 1;
   const isAfterInitial = /^\. ?$/.test(tokens[next]?.gap ?? "");
-  const isBareToo = isOwnWord({ tokens, at }) && (next - at > 1 || !isListLetter({ tokens, at }));
+  const isCode = isRegionCode({ tokens, at, next });
+  const isLettered = next - at > 1 || !isListLetter({ tokens, at });
+  const isBareToo = isOwnWord({ tokens, at }) && isLettered && !isCode;
   const last = surnameFrom({ tokens, at: next, isBareToo });
   return { first: at, last: isAfterInitial ? last : -1 };
+}
+
+const LONGEST_CODE = 3;
+
+/** "U. S.", "U. K.": initials that spell a country or state code, from any letter of them. */
+function isRegionCode({
+  tokens,
+  at,
+  next,
+}: {
+  tokens: readonly NameToken[];
+  at: number;
+  next: number;
+}): boolean {
+  let first = at;
+  const earliest = Math.max(0, at - LONGEST_CODE + 1);
+  while (
+    first > earliest &&
+    isInitialAfter(tokens[first]) &&
+    tokens[first - 1]?.shape === "initial"
+  ) {
+    first -= 1;
+  }
+  const letters = tokens.slice(first, next).map(({ word }) => word.toUpperCase());
+  return REGION_CODES.has(letters.join(""));
 }
 
 /** The "B" of "6389B." ends a number and opens no name. */
@@ -143,18 +171,33 @@ function isOwnWord({ tokens, at }: { tokens: readonly NameToken[]; at: number })
   return at === 0 || (tokens[at]?.gap ?? "") !== "";
 }
 
-/** Words before a letter that numbers a part, not a person: "Option A. Configure". */
+/** Words before a letter that numbers a part, not a person: "Option A.", "Choose A.". */
 const LETTERED: ReadonlySet<string> = new Set(
-  "option section appendix annex step part chapter question answer item exhibit schedule figure table plan type class grade group level tier vitamin".split(
+  "option section appendix annex step part chapter question answer item exhibit schedule figure table plan type class grade group level tier vitamin choose select pick press".split(
     " ",
   ),
 );
 
-/** "A. Photosynthesis" on a line of its own and "Option A. Configure": a letter that numbers. */
+/** "A. Photosynthesis" on its own line, "Option A." and "A. Terraform B. Ansible". */
 function isListLetter({ tokens, at }: { tokens: readonly NameToken[]; at: number }): boolean {
   const gap = tokens[at]?.gap ?? "";
-  if (at === 0 || /\n[\s*>-]*$/.test(gap)) return true;
+  const lineStart = gap.lastIndexOf("\n");
+  if (at === 0 || (lineStart >= 0 && /^[\s*>-]*$/.test(gap.slice(lineStart + 1)))) return true;
+  if (isLetterInRow({ tokens, at })) return true;
   return LETTERED.has(tokens[at - 1]?.lower ?? "");
+}
+
+/** "A. Terraform B. Ansible": a letter next to the one before or after it in the alphabet. */
+function isLetterInRow({ tokens, at }: { tokens: readonly NameToken[]; at: number }): boolean {
+  const code = tokens[at]?.word.charCodeAt(0) ?? 0;
+  const isLetter = (token: NameToken | undefined, step: number) =>
+    token?.shape === "initial" && token.word.charCodeAt(0) === code + step;
+  const isOpening = (place: number) => (tokens[place + 1]?.gap ?? "").startsWith(".");
+  const [before, after] = [at - 2, at + 2];
+  return (
+    (isLetter(tokens[before], -1) && isOpening(before)) ||
+    (isLetter(tokens[after], 1) && isOpening(after))
+  );
 }
 
 /** The "J." of "R. J. Cooper". */

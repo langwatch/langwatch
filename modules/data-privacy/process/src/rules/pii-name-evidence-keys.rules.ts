@@ -171,8 +171,12 @@ function regionEvidenceOf({
 }
 
 /** Whether a JSON key names a place: "city", "country", "shipping_city". */
+const PLACE_KEY_TERMS: ReadonlySet<string> = new Set(PLACE_KEY_WORDS);
+
+/** A key with a place word as a whole word, "city" or "shipping_city", not the "to" of "photo". */
 export function isPlaceKey(key: string): boolean {
-  return keyKindOf(key) === "place";
+  if (keyKindOf(key) !== "place") return false;
+  return (key.match(/\p{L}+/gu) ?? []).some((term) => PLACE_KEY_TERMS.has(term));
 }
 
 function keyKindOf(key: string): string {

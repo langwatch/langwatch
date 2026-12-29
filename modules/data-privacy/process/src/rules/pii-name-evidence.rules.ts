@@ -10,12 +10,14 @@ import {
   CONTRACTED_WORDS,
   type CueKind,
   SELF_WORDS,
+  STREET_ENDINGS,
 } from "./pii-name-cue-words.rules.ts";
 import {
   type Cues,
   evidenceOf,
   NO_RUN,
   type Reading,
+  COUNTRY_CODES,
   REGION_CODES,
   type Run,
 } from "./pii-name-evidence-keys.rules.ts";
@@ -85,13 +87,16 @@ function isNoName({
 export function isBesideSmallWordInCapitals({
   tokens,
   at,
+  isArticleToo = true,
 }: {
   tokens: readonly NameToken[];
   at: number;
+  isArticleToo?: boolean;
 }): boolean {
   const [before, token, after] = [tokens[at - 1], tokens[at], tokens[at + 1]];
-  const isBefore = before !== undefined && token?.gap === " ";
-  const isAfter = after !== undefined && after.gap === " ";
+  const counts = (beside: NameToken) => isArticleToo || beside.cue !== "article";
+  const isBefore = before !== undefined && token?.gap === " " && counts(before);
+  const isAfter = after !== undefined && after.gap === " " && counts(after);
   return (
     (isBefore && isOrdinaryInCapitals({ tokens, at: at - 1 })) ||
     (isAfter && isOrdinaryInCapitals({ tokens, at: at + 1 }))
@@ -101,7 +106,7 @@ export function isBesideSmallWordInCapitals({
 /**
  * In capitals an ordinary word no list holds as a place, or a one-letter word, is no name: the "IN"
  * of "ANSWER IN JSON". Still read: a street word, a king's number ("Paul VI"), an acronym in a
- * sentence ("os EUA") and a state code after a comma or that is no small word ("in CA").
+ * sentence ("os EUA"), a state code that is no small word ("in CA") and an address.
  */
 function isOrdinaryInCapitals({
   tokens,
@@ -112,16 +117,65 @@ function isOrdinaryInCapitals({
 }): boolean {
   const token = tokens[at];
   if (!token || !(isOrdinaryWord({ tokens, at }) || isSmallLetter({ tokens, at }))) return false;
-  const [before, next] = [tokens[at - 1], tokens[at + 1]];
+  if (isReadInCapitals({ tokens, at })) return false;
+  return !REGION_CODES.has(token.word) || isSmallWordNotState({ tokens, at });
+}
+
+/** A word in capitals that is still read: beside a name, in an address or a place, a number. */
+function isReadInCapitals({ tokens, at }: { tokens: readonly NameToken[]; at: number }): boolean {
+  const [before, token, next] = [tokens[at - 1], tokens[at], tokens[at + 1]];
+  if (!token) return false;
   const isNameLike = token.cue === "" && token.facts.ordinary < EVERYDAY;
-  if (isNameLike && isBesideName({ before, token, next })) return false;
+  if (isNameLike && isBesideName({ before, token, next })) return true;
   const isBeforeStreet = next?.cue === "street" && next.shape !== "small";
   const isStreet = token.cue === "street" || (isBeforeStreet && !BESIDE_A_NAME_CUES.has(token.cue));
   // The town after a street: "12 HIGH STREET, BATH".
-  if (before?.cue === "street" && /^, ?$/.test(token.gap)) return false;
-  if (isStreet || isNumberOfName({ tokens, at }) || isInPlaceName({ tokens, at })) return false;
-  if (!REGION_CODES.has(token.word)) return true;
-  return token.cue !== "" && !/^, ?$/.test(token.gap);
+  if (before?.cue === "street" && /^, ?$/.test(token.gap)) return true;
+  if (isStreet || isInAddress({ tokens, at }) || isNumberOfName({ tokens, at })) return true;
+  return isInPlaceName({ tokens, at });
+}
+
+/** The "IN" of "ANSWER, IN ENGLISH", not of "Carmel, IN 46032"; the "CA" of "in CA" is a state. */
+function isSmallWordNotState({
+  tokens,
+  at,
+}: {
+  tokens: readonly NameToken[];
+  at: number;
+}): boolean {
+  const [before, token, next] = [tokens[at - 1], tokens[at], tokens[at + 1]];
+  if (!token) return false;
+  const isSmallWord = token.facts.ordinary === EVERYDAY && !COUNTRY_CODES.has(token.word);
+  if (token.cue === "" && !isSmallWord) return false;
+  const isPlace = (beside?: NameToken) => (beside?.facts.place ?? 0) > 0 || isCountry(beside);
+  const isPostcode = next?.shape === "number";
+  const isAfterComma = /^, ?$/.test(token.gap);
+  // "Effingham, IL, near": a town written with a capital, then the state between commas.
+  const isAfterTown =
+    isAfterComma && before?.shape === "capitalised" && (next?.gap ?? ",")[0] === ",";
+  if (isPostcode || isAfterTown || (isAfterComma && isPlace(before))) return false;
+  // "Dr, VA, USA" and "in CA" are states; IN, a cue word, is one only after a comma as above.
+  return token.cue !== "" || !(isPlace(before) || isPlace(next));
+}
+
+function isCountry(token?: NameToken): boolean {
+  return COUNTRY_CODES.has(token?.word ?? "");
+}
+
+const LONGEST_STREET_NAME = 3;
+const STREET_ENDING = new RegExp(`(?:${STREET_ENDINGS.join("|")})$`, "iu");
+
+/** "9 STATION ROAD", "18 THE CRESCENT", the "TO" of "TO KERKSTRAAT 12": part of an address. */
+function isInAddress({ tokens, at }: { tokens: readonly NameToken[]; at: number }): boolean {
+  const [next, after] = [tokens[at + 1], tokens[at + 2]];
+  if (next && STREET_ENDING.test(next.word) && after?.shape === "number") return true;
+  const nearby = (from: number, to: number) => tokens.slice(Math.max(0, from), to);
+  const isAfterNumber = nearby(at - LONGEST_STREET_NAME, at).some(
+    ({ shape }) => shape === "number",
+  );
+  return (
+    isAfterNumber && nearby(at, at + LONGEST_STREET_NAME + 1).some(({ cue }) => cue === "street")
+  );
 }
 
 /** The "SATO" of "MARY SATO" and the "LY" of "MR LY": a word with no cue beside a name. */
@@ -141,7 +195,8 @@ function isBesideName({
 
 function isOrdinaryWord({ tokens, at }: { tokens: readonly NameToken[]; at: number }): boolean {
   const token = tokens[at];
-  if (token?.shape !== "capitals" || token.kind !== "o" || token.facts.place > 0) return false;
+  if (token?.shape !== "capitals" || token.kind !== "o") return false;
+  if (token.facts.place > 0 || token.facts.ordinary === 0) return false;
   return BESIDE_A_NAME_CUES.has(token.cue) || isBesideCapitals({ tokens, at });
 }
 
@@ -169,7 +224,13 @@ function isSmallLetter({ tokens, at }: { tokens: readonly NameToken[]; at: numbe
 const LONGEST_PLACE_NAME = 4;
 
 /** The "NEW" of "NEW JERSEY" and the "LAS" of "LAS VEGAS": a word of a listed place of several. */
-function isInPlaceName({ tokens, at }: { tokens: readonly NameToken[]; at: number }): boolean {
+export function isInPlaceName({
+  tokens,
+  at,
+}: {
+  tokens: readonly NameToken[];
+  at: number;
+}): boolean {
   for (let first = Math.max(0, at - LONGEST_PLACE_NAME + 1); first <= at; first += 1) {
     if (!startsPlacePhrase(tokens[first]?.lower ?? "")) continue;
     let words = tokens[first]?.lower ?? "";

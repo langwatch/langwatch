@@ -12,6 +12,7 @@ import { STREET_ENDINGS } from "./pii-name-cue-words.rules.ts";
 import { COUNTRY_CODES, isPlaceKey } from "./pii-name-evidence-keys.rules.ts";
 import {
   isBesideSmallWordInCapitals,
+  isInPlaceName,
   isIntroduced,
   nameEvidenceIn,
   type WordEvidence,
@@ -21,6 +22,7 @@ import { type JsonPlace, jsonKeysOf } from "./pii-name-json-keys.rules.ts";
 import type { TextRange } from "./pii-name-rule.rules.ts";
 import { type NameToken, nameTokensOf } from "./pii-name-tokens.rules.ts";
 import { NAME_WEIGHTS } from "./pii-name-weights.generated.ts";
+import { isPlacePhrase } from "./pii-name-words.rules.ts";
 import { uncasedNamesIn } from "./pii-uncased-names.rules.ts";
 import { chineseNamesIn } from "./pii-unspaced-names.rules.ts";
 
@@ -204,12 +206,15 @@ function foundWords({
   scores: readonly Score[];
 }): (LocalName["entity"] | undefined)[] {
   const alone = foundAlone({ text, tokens, words, scores });
+  const indexOf = new Map(tokens.map((token, at) => [token, at]));
   return alone.map((entity, at) => {
     if (entity) return entity;
     const [left, right] = [alone[at - 1], alone[at + 1]];
     const [before, after] = [gapAfter({ text, words, at: at - 1 }), gapAfter({ text, words, at })];
     if (left && (before === "-" || isGivenNameAfterComma({ words, at, gap: before }))) return left;
     const beside = [BESIDE.test(before) && left, BESIDE.test(after) && right].filter((it) => !!it);
+    const place = indexOf.get(words[at]?.token as NameToken) ?? -1;
+    if (beside.includes("LOCATION") && isInPlaceName({ tokens, at: place })) return "LOCATION";
     // The "M" of "J. M. Brandt" is part of the name, whatever it scores.
     const isMiddleInitial = beside.length === 2 && words[at]?.token.shape === "initial";
     const isPossible = isMiddleInitial || (scores[at]?.value ?? 0) > BESIDE_A_NAME;
@@ -258,8 +263,14 @@ function isKeptBeside({
   if (!token || !isListedName(token)) return false;
   const { given, surname, ordinary } = token.facts;
   const isOnlyName = (ordinary === 0 && given + surname > 0) || surname === COMMON_NAME;
-  return (value > BESIDE_A_NAME || isOnlyName) && isBesideSmallWordInCapitals({ tokens, at });
+  if (value <= BESIDE_A_NAME && !isOnlyName) return false;
+  // A name that is a word too is no name after or before an article: "THE PRICE", "MARK THE BOX".
+  const isWordToo = ordinary >= COMMON_WORD;
+  if (isWordToo && tokens[at - 1]?.cue === "article") return false;
+  return isBesideSmallWordInCapitals({ tokens, at, isArticleToo: !isWordToo });
 }
+
+const COMMON_WORD = 2;
 
 /** A listed place or name, a country code, or a common name that is a word too: "ROSE", "HALL". */
 function isListedName({ word, facts: { given, surname, place, ordinary } }: NameToken): boolean {
@@ -268,7 +279,7 @@ function isListedName({ word, facts: { given, surname, place, ordinary } }: Name
   return given + surname > 0 && ordinary < EVERYDAY;
 }
 
-/** A listed place that is the whole value of a field for one: {"city":"Reading"}. */
+/** A listed place that is the whole value of a field for one: {"city":"Reading"}, "Sri Lanka". */
 function isPlaceValue({
   text,
   token,
@@ -278,8 +289,22 @@ function isPlaceValue({
   token: NameToken | undefined;
   keyAt: (start: number) => JsonPlace;
 }): boolean {
-  if (!token || token.facts.place === 0 || !isPlaceKey(keyAt(token.start).key)) return false;
-  return isWholeValue({ text, start: token.start, end: token.end });
+  if (!token) return false;
+  const { key, keyEnd } = keyAt(token.start);
+  if (!isPlaceKey(key) || !isInValueOf({ text, keyEnd, start: token.start })) return false;
+  if (token.facts.place > 0 && isWholeValue({ text, start: token.start, end: token.end }))
+    return true;
+  return isPlacePhrase(quotedValueAround({ text, at: token.start }).toLowerCase());
+}
+
+/** The words between the quotes around a place: "Buenos Aires" of {"city":"Buenos Aires"}. */
+function quotedValueAround({ text, at }: { text: string; at: number }): string {
+  const [open, close] = [text.lastIndexOf('"', at - 1), text.indexOf('"', at)];
+  if (open < 0 || close < 0) return "";
+  return text
+    .slice(open + 1, close)
+    .replace(/\\$/, "")
+    .replace(/\s+/g, " ");
 }
 
 /** The places most people live in, which no list holds as an everyday word: "Paris", "Tokyo". */
