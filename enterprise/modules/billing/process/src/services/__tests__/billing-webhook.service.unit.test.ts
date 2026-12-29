@@ -3,6 +3,7 @@ import type { LicensingApi } from "@langwatch/enterprise-licensing-contract";
 import { traced } from "@langwatch/observability/node";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
+import type Stripe from "stripe";
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 
 import { MemoryStripeSubscriptionsChannel } from "../../channels/memory/memory.stripe-subscriptions.channel.ts";
@@ -259,6 +260,93 @@ describe("EEWebhookService", () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  describe("when handling subscription update events", () => {
+    const updatedEvent = (overrides: Partial<Stripe.Subscription> = {}) =>
+      createApiFixture<Stripe.CustomerSubscriptionUpdatedEvent>({
+        id: "evt_subscription_updated",
+        type: "customer.subscription.updated",
+        data: {
+          object: createApiFixture<Stripe.Subscription>({
+            id: "sub_stripe_1",
+            status: "active",
+            ended_at: null,
+            items: createApiFixture<Stripe.ApiList<Stripe.SubscriptionItem>>({ data: [] }),
+            ...overrides,
+          }),
+        },
+      });
+
+    /** @scenario "A delayed subscription update keeps the state Stripe currently holds" */
+    it("applies the provider's newer quantities instead of the event's older ones", async () => {
+      subRepo.findByStripeId.mockResolvedValue(
+        makeSubscription({ status: SubscriptionStatus.ACTIVE, plan: "LAUNCH" }),
+      );
+      subRepo.updateQuantities.mockResolvedValue({
+        outcome: "updated",
+        subscription: makeSubscriptionWithOrg({ status: SubscriptionStatus.ACTIVE }),
+      });
+      stripeSubscriptions.seed({
+        subscription: stripeSubscription({
+          items: [
+            { ...itemFor("price_launch_users"), quantity: 9 },
+            { ...itemFor("price_launch_traces"), quantity: 3 },
+          ],
+        }),
+      });
+      itemCalculator.calculateQuantityForPrice
+        .mockReturnValueOnce(9) // users
+        .mockReturnValueOnce(30_000); // traces
+
+      const promise = service.handleEvent(
+        updatedEvent({
+          items: createApiFixture<Stripe.ApiList<Stripe.SubscriptionItem>>({
+            data: [
+              createApiFixture<Stripe.SubscriptionItem>({
+                price: createApiFixture<Stripe.Price>({ id: "price_launch_users" }),
+                quantity: 2,
+              }),
+            ],
+          }),
+        }),
+      );
+      await vi.advanceTimersByTimeAsync(2000);
+      const result = await promise;
+
+      expect(result).toEqual({ status: "ok" });
+      expect(itemCalculator.calculateQuantityForPrice).toHaveBeenNthCalledWith(1, {
+        priceId: "price_launch_users",
+        quantity: 9,
+        plan: "LAUNCH",
+      });
+      expect(subRepo.updateQuantities).toHaveBeenCalledWith({
+        id: "sub_db_1",
+        maxMembers: 9,
+        maxMessagesPerMonth: 30_000,
+      });
+    });
+
+    /** @scenario "A retried subscription update keeps a cancelled subscription cancelled" */
+    it("keeps a cancelled subscription cancelled when an older active update is retried", async () => {
+      subRepo.findByStripeId.mockResolvedValue(
+        makeSubscription({ status: SubscriptionStatus.CANCELLED }),
+      );
+      stripeSubscriptions.seed({
+        subscription: stripeSubscription({
+          status: "canceled",
+          canceledAt: 1_700_000_000,
+        }),
+      });
+
+      const promise = service.handleEvent(updatedEvent({ status: "active" }));
+      await vi.advanceTimersByTimeAsync(2000);
+      const result = await promise;
+
+      expect(result).toEqual({ status: "ok" });
+      expect(subRepo.updateQuantities).not.toHaveBeenCalled();
+      expect(subRepo.cancel).not.toHaveBeenCalled();
+    });
   });
 
   describe("handleCheckoutCompleted()", () => {

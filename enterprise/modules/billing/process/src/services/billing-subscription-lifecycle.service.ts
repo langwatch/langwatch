@@ -27,6 +27,11 @@ import type {
   SubscriptionWithOrg,
 } from "../repositories/billing-webhook-subscription.repository.ts";
 import type { BillingSubscriptionRecord } from "../repositories/subscription.repository.ts";
+import type {
+  BillingSubscription,
+  BillingSubscriptionItem,
+  BillingSubscriptionStatus,
+} from "../rules/billing-stripe-shapes.rules.ts";
 import { BestEffortService } from "./best-effort.service.ts";
 import type { BillingLifecycleAnnouncerService } from "./billing-lifecycle-announcer.service.ts";
 import type { OverPlanService } from "./over-plan.service.ts";
@@ -37,6 +42,38 @@ const logger = createLogger("langwatch:billing:subscriptionLifecycle");
 
 /** Stripe reads its own writes eventually; a webhook can arrive before the write settles. */
 const STRIPE_EVENTUAL_CONSISTENCY_DELAY_MS = 2000;
+
+/**
+ * The subscription state an update applies, normalized from either side of the provider
+ * boundary: a Stripe event's object, or the subscription read back from Stripe.
+ */
+type SubscriptionUpdate = {
+  id: string;
+  status: BillingSubscriptionStatus;
+  endedAt: number | null | undefined;
+  items: readonly Pick<BillingSubscriptionItem, "priceId" | "quantity">[];
+};
+
+function updateOfStripeSubscription(subscription: Stripe.Subscription): SubscriptionUpdate {
+  return {
+    id: subscription.id,
+    status: subscription.status,
+    endedAt: subscription.ended_at,
+    items: subscription.items.data.map((item) => ({
+      priceId: item.price.id,
+      quantity: item.quantity,
+    })),
+  };
+}
+
+function updateOfBillingSubscription(subscription: BillingSubscription): SubscriptionUpdate {
+  return {
+    id: subscription.id,
+    status: subscription.status,
+    endedAt: subscription.endedAt,
+    items: subscription.items,
+  };
+}
 
 type BillingSubscriptionLifecycleOptions = {
   subscriptionRepository: BillingWebhookSubscriptionRepository;
@@ -166,36 +203,90 @@ export class BillingSubscriptionLifecycleService {
   }): Promise<void> {
     await this.waitForStripeConsistency();
 
-    const existingSubForUpdate = await this.subscriptionRepository.findByStripeId(subscription.id);
+    const existing = await this.findSubscriptionForUpdate(subscription.id);
+    if (!existing) return;
 
-    if (!existingSubForUpdate) {
+    await this.applySubscriptionUpdate({
+      update: updateOfStripeSubscription(subscription),
+      existing,
+    });
+  }
+
+  /**
+   * Applies the update from the subscription Stripe holds now, not from the event body.
+   * Stripe redelivers failed events and operators can retry them days later, so the body of
+   * an older update may describe a state that was superseded; only the current provider
+   * state is safe to apply. A failed read throws so the queue retries the event.
+   */
+  async handleSubscriptionUpdatedFromStripe({
+    stripeSubscriptionId,
+  }: {
+    stripeSubscriptionId: string;
+  }): Promise<void> {
+    await this.waitForStripeConsistency();
+
+    const existing = await this.findSubscriptionForUpdate(stripeSubscriptionId);
+    if (!existing) return;
+
+    const current = await this.stripeSubscriptions.getSubscription({
+      subscriptionId: stripeSubscriptionId,
+    });
+
+    await this.applySubscriptionUpdate({
+      update: updateOfBillingSubscription(current),
+      existing,
+    });
+  }
+
+  private async findSubscriptionForUpdate(
+    stripeSubscriptionId: string,
+  ): Promise<BillingSubscriptionRecord | null> {
+    const existing = await this.subscriptionRepository.findByStripeId(stripeSubscriptionId);
+    if (!existing) {
       logger.warn(
-        { stripeSubscriptionId: subscription.id },
+        { stripeSubscriptionId },
         "[stripeWebhook] No subscription for update event, skipping",
       );
-
-      return;
     }
 
+    return existing;
+  }
+
+  private async applySubscriptionUpdate({
+    update,
+    existing,
+  }: {
+    update: SubscriptionUpdate;
+    existing: BillingSubscriptionRecord;
+  }): Promise<void> {
     // Past due and unpaid keep the paid plan while payment recovery runs (ADR-002).
-    const isInRecovery = subscription.status === "past_due" || subscription.status === "unpaid";
-    if ((subscription.status !== "active" && !isInRecovery) || subscription.ended_at) {
-      await this.cancelSubscriptionRecord(existingSubForUpdate);
+    const isInRecovery = update.status === "past_due" || update.status === "unpaid";
+    if ((update.status !== "active" && !isInRecovery) || update.endedAt) {
+      if (existing.status === SubscriptionStatus.CANCELLED) {
+        logger.info(
+          { stripeSubscriptionId: update.id },
+          "[stripeWebhook] Subscription already cancelled, skipping update",
+        );
+
+        return;
+      }
+
+      await this.cancelSubscriptionRecord(existing);
 
       return;
     }
 
     if (isInRecovery) {
       logger.info(
-        { stripeSubscriptionId: subscription.id, status: subscription.status },
+        { stripeSubscriptionId: update.id, status: update.status },
         "[stripeWebhook] Subscription in payment recovery; plan kept",
       );
 
       return;
     }
 
-    if (subscription.status === "active") {
-      await this.applyActiveSubscriptionUpdate({ subscription, existing: existingSubForUpdate });
+    if (update.status === "active") {
+      await this.applyActiveSubscriptionUpdate({ update, existing });
     }
   }
 
@@ -230,15 +321,15 @@ export class BillingSubscriptionLifecycleService {
 
   /** Reconciles the seat and event quantities Stripe now reports, and notifies on activation. */
   private async applyActiveSubscriptionUpdate({
-    subscription,
+    update,
     existing,
   }: {
-    subscription: Stripe.Subscription;
+    update: SubscriptionUpdate;
     existing: BillingSubscriptionRecord;
   }): Promise<void> {
     const shouldNotify = existing.status !== SubscriptionStatus.ACTIVE;
     const { usersQuantity, tracesQuantity, developerQuantity } = this.quantitiesOf({
-      subscription,
+      update,
       existing,
     });
     const quantitiesResult = await this.subscriptionRepository.updateQuantities({
@@ -293,10 +384,10 @@ export class BillingSubscriptionLifecycleService {
    * are stated only on a seat-priced subscription, where no Developer line means none bought.
    */
   private quantitiesOf({
-    subscription,
+    update,
     existing,
   }: {
-    subscription: Stripe.Subscription;
+    update: SubscriptionUpdate;
     existing: BillingSubscriptionRecord;
   }): {
     usersQuantity: number | null;
@@ -321,25 +412,25 @@ export class BillingSubscriptionLifecycleService {
       prices.ACCELERATE_ANNUAL_TRACES_100K,
     ];
 
-    for (const item of subscription.items.data) {
+    for (const item of update.items) {
       // An events price exists on the subscription, but the traces limit comes
       // from the plan limits rather than from the line item.
-      if (isGrowthSeatPrice(item.price.id, prices)) {
+      if (isGrowthSeatPrice(item.priceId, prices)) {
         usersQuantity = item.quantity ?? 0;
         seatPriced = true;
-      } else if (isDeveloperSeatPrice(item.price.id, prices)) {
+      } else if (isDeveloperSeatPrice(item.priceId, prices)) {
         developerLine = item.quantity ?? 0;
-      } else if (isGrowthEventsPrice(item.price.id, prices)) {
+      } else if (isGrowthEventsPrice(item.priceId, prices)) {
         continue;
-      } else if (seatPrices.includes(item.price.id)) {
+      } else if (seatPrices.includes(item.priceId)) {
         usersQuantity = this.itemCalculator.calculateQuantityForPrice({
-          priceId: item.price.id,
+          priceId: item.priceId,
           quantity: item.quantity ?? 0,
           plan: existing.plan,
         });
-      } else if (tracePrices.includes(item.price.id)) {
+      } else if (tracePrices.includes(item.priceId)) {
         tracesQuantity = this.itemCalculator.calculateQuantityForPrice({
-          priceId: item.price.id,
+          priceId: item.priceId,
           quantity: item.quantity ?? 0,
           plan: existing.plan,
         });

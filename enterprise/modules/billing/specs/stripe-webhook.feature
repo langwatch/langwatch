@@ -59,6 +59,18 @@ Feature: Stripe webhook handling grants and removes plans correctly
     Then each item's quantity matches what the calculator derives for its price
 
   @unit
+  Scenario: A delayed subscription update keeps the state Stripe currently holds
+    Given a subscription whose newer update was already applied
+    When an older update for it is handled
+    Then the subscription keeps the newer state
+
+  @unit
+  Scenario: A retried subscription update keeps a cancelled subscription cancelled
+    Given a subscription that has been cancelled
+    When an update for it is retried
+    Then the subscription stays cancelled
+
+  @unit
   Scenario: A licence checkout links what the issued tier unlocks
     Given a licence checkout for a tier sold on the self-serve ladder
     When the licence purchase is handled
