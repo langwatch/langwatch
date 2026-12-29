@@ -17,7 +17,7 @@ type MonitorResultView = "overview" | "latest" | "batches" | "topics";
 
 const DEFAULT_DAYS = 7;
 const LABELS_SHOWN = 3;
-export const HIDDEN_CONTENT =
+const HIDDEN_CONTENT =
   "- Hidden: the project hides captured content from this API key, so details, errors and reasons are left out";
 
 interface GetMonitorResultsParams {

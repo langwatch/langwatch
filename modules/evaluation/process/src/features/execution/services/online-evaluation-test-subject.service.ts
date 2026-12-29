@@ -41,7 +41,7 @@ export type OnlineEvaluationTestScope = Pick<
 
 /** How the run judges, with what a person would call it. */
 export type OnlineEvaluationTestJudge = ConfiguredJudge &
-  Readonly<{ workflowId: string | null; name: string }>;
+  Readonly<{ workflowId: string | null; workflowVersionId: string | null; name: string }>;
 
 type JudgedBy = Pick<MonitorWithEvaluator, "evaluator" | "checkType" | "parameters">;
 
@@ -87,6 +87,9 @@ export class OnlineEvaluationTestSubjectService {
     if (query === undefined) throw new OnlineEvaluationTestQueryMissingError();
     const level = subject.level ?? draftShape.level.catch("trace").parse(saved?.level);
     const schedule = subject.schedule === undefined ? saved?.schedule : subject.schedule;
+    if (level === "batch" && subject.preconditions !== undefined) {
+      assertNoConditions(subject.preconditions);
+    }
     const [kept] = findKeptPreconditions(saved);
     const preconditions = subject.preconditions ?? kept;
     return {
@@ -114,6 +117,7 @@ export class OnlineEvaluationTestSubjectService {
     return {
       ...judge,
       workflowId: evaluator?.workflowId ?? null,
+      workflowVersionId: evaluator?.workflowVersionId ?? null,
       name: evaluator?.name ?? judge.resolved.evaluatorType,
     };
   }
@@ -149,6 +153,14 @@ export class OnlineEvaluationTestSubjectService {
   }
 }
 
+/** A batch reads no conditions, so sent ones would let through what they were to leave out. */
+function assertNoConditions(preconditions: NonNullable<Draft["preconditions"]>): void {
+  if (preconditions.length === 0) return;
+  throw new ValidationError(
+    "Conditions are not read at batch level, so nothing was run. Put them in the query instead.",
+  );
+}
+
 function builtInJudge({
   evaluatorType,
   settings,
@@ -163,11 +175,19 @@ function builtInJudge({
   };
 }
 
-/** The conditions a match of the saved evaluation still answers to, as its runs read them. */
+/**
+ * The conditions a match of the saved evaluation still answers to, as its runs read them.
+ * @throws when they are kept in a form its runs cannot read either, so no trace meets them
+ */
 function findKeptPreconditions(
   saved: MonitorWithEvaluator | undefined,
 ): NonNullable<Draft["preconditions"]>[] {
   if (saved?.preconditionsAfterQuery !== true) return [];
   const kept: unknown = withoutQueryOnlyPrecondition(saved.preconditions);
-  return Array.isArray(kept) ? [draftShape.preconditions.unwrap().parse(kept)] : [];
+  if (kept == null) return [];
+  const read = draftShape.preconditions.unwrap().safeParse(kept);
+  if (read.success) return [read.data];
+  throw new ValidationError(
+    "The saved conditions of this online evaluation cannot be read, so no trace meets them. Send preconditions, or save the evaluation's conditions again.",
+  );
 }

@@ -12,6 +12,7 @@ import { readWholeNumber } from "./monitorRead";
 import {
   type MonitorQueryFlags,
   readLevel,
+  readOnlyWhen,
   readQuery,
   readSchedule,
   refuseFlag,
@@ -23,7 +24,7 @@ const MAX_LIMIT_USD = 1000;
 
 export interface MonitorSubjectFlags extends Pick<
   MonitorQueryFlags,
-  "query" | "queryFile" | "level" | "schedule" | "timezone" | "windowDays"
+  "query" | "queryFile" | "level" | "schedule" | "timezone" | "windowDays" | "onlyWhen"
 > {
   evaluatorId?: string;
   evaluatorLabel?: string;
@@ -75,15 +76,17 @@ export const readJudge = (flags: MonitorSubjectFlags): MonitorTestJudge => {
   };
 };
 
-/** The query, level, schedule and judge the flags name, beside a saved evaluation or alone. */
+/** What the flags name to run, beside a saved evaluation or alone. */
 export const readSubject = (flags: MonitorSubjectFlags): Omit<MonitorTestSubject, "monitorId"> => {
   const query = readQuery(flags);
   const level = readLevel(flags.level);
   const schedule = readSchedule(flags, null);
+  const preconditions = readOnlyWhen(flags);
   return {
     ...(query === undefined ? {} : { query }),
     ...(level === undefined ? {} : { level }),
     ...(schedule === undefined ? {} : { schedule }),
+    ...(preconditions === undefined ? {} : { preconditions }),
     ...readJudge(flags),
   };
 };
@@ -181,6 +184,7 @@ const FLAG_NAMES = {
   schedule: "--schedule",
   timezone: "--timezone",
   windowDays: "--window-days",
+  onlyWhen: "--only-when",
   evaluatorId: "--evaluator-id",
   evaluatorLabel: "--evaluator-label",
   evaluatorVersion: "--evaluator-version",
@@ -188,7 +192,8 @@ const FLAG_NAMES = {
   settings: "--settings",
 } as const satisfies Record<keyof MonitorSubjectFlags, string>;
 
-const quoted = (value: string): string =>
+/** A value as a shell reads it back, for a command the answer suggests. */
+export const quoted = (value: string): string =>
   /^[\w./:@-]+$/.test(value) ? value : `'${value.replaceAll("'", `'\\''`)}'`;
 
 const WIDER_DAYS = 30;

@@ -2,13 +2,14 @@ import chalk from "chalk";
 
 import type { MonitorBacktest, MonitorDatasetBacktest } from "@/client-sdk/services/monitors";
 
-import { formatTable } from "../../utils/formatting";
+import { formatTable, sanitizeTerminalText } from "../../utils/formatting";
 import type { CommandResult } from "../../utils/output";
 import type { MonitorRow } from "./findMonitor";
 import { refuseFlag } from "./queryFlags";
-import { hiddenContentLines, nextLines, verdictLabel } from "./resultLines";
+import { nextLines, verdictLabel } from "./resultLines";
 import {
   type MonitorTestFlags,
+  quoted,
   readColumns,
   readJudge,
   readPickedTraces,
@@ -16,7 +17,7 @@ import {
   readTestLimits,
   readWindow,
 } from "./testFlags";
-import { agreesLabel, spendingLines, valueLine } from "./testLines";
+import { agreesLabel, hiddenTextLines, noRowsMessage, spendingLines, valueLine } from "./testLines";
 import { refuseWithoutSubject, runMonitorTest } from "./testRun";
 
 export interface MonitorBacktestFlags extends MonitorTestFlags {
@@ -33,6 +34,7 @@ const TRACE_FLAGS = {
   schedule: "--schedule",
   timezone: "--timezone",
   windowDays: "--window-days",
+  onlyWhen: "--only-when",
   days: "--days",
   traceIds: "--trace-ids",
   conversationIds: "--conversation-ids",
@@ -83,7 +85,9 @@ const resultOf = <Answer extends MonitorBacktest | MonitorDatasetBacktest>({
       console.log();
       print();
       console.log(`  ${chalk.gray("Agreement:")} ${agreement}`);
-      const lines = [...spendingLines(answer), ...hiddenContentLines(answer), ...nextLines(next)];
+      // A dataset's rows are read as they are: only a trace's text can be hidden from a key.
+      const hidden = "window" in answer ? hiddenTextLines({ ...answer, judged: true }) : [];
+      const lines = [...spendingLines(answer), ...hidden, ...nextLines(next)];
       for (const line of lines) console.log(line);
       console.log();
     },
@@ -111,7 +115,7 @@ const backtestOnTraces = async (
   return resultOf({
     monitor,
     answer,
-    next: differs ? [`langwatch trace get ${differs.traceId}`] : [],
+    next: differs ? [`langwatch trace get ${quoted(sanitizeTerminalText(differs.traceId))}`] : [],
     comparedWith: "stored results",
     print: () =>
       formatTable({
@@ -119,12 +123,12 @@ const backtestOnTraces = async (
           Result: verdictLabel(row),
           Stored: row.previous ? verdictLabel(row.previous) : "-",
           Same: agreesLabel(row.agrees),
-          Trace: row.traceId,
+          Trace: sanitizeTerminalText(row.traceId),
           Details: valueLine(row.details ?? ""),
         })),
         headers: ["Result", "Stored", "Same", "Trace", "Details"],
         colorMap: { Trace: chalk.green },
-        emptyMessage: "  The query matched no trace in this window, so nothing was judged.",
+        emptyMessage: noRowsMessage(answer),
       }),
   });
 };
@@ -150,7 +154,7 @@ const backtestOnDataset = async (
   return resultOf({
     monitor,
     answer,
-    next: [`langwatch dataset get ${flags.dataset}`],
+    next: [`langwatch dataset get ${quoted(flags.dataset)}`],
     comparedWith: "expected answers",
     print: () =>
       formatTable({
@@ -158,7 +162,7 @@ const backtestOnDataset = async (
           Result: verdictLabel(row),
           Expected: valueLine(row.expected ?? "-"),
           Same: agreesLabel(row.agrees),
-          Row: row.rowId,
+          Row: sanitizeTerminalText(row.rowId),
           Details: valueLine(row.details ?? ""),
         })),
         headers: ["Result", "Expected", "Same", "Row", "Details"],

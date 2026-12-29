@@ -44589,11 +44589,13 @@ Judge calls are paid. An evaluator that can cost money needs a spending limit: `
 
 LangWatch estimates the price of a call before it runs, and then uses what the calls really cost. A call can cost more than its estimate, and the first call on a dataset has no estimate, so the total can end a little above the limit.
 
-- **Unknown cost**: LangWatch cannot read what a workflow or custom code evaluator spends. The answer then has `totalCostUsd` as `null`, never 0, and `unknownCostCalls` counts those calls. The limit cannot stop them: the number of rows, `--limit`, is the only cap.
+- **Unknown cost**: LangWatch cannot read what a workflow, custom code, your own decision model or a model with no known price spends. The answer then has `totalCostUsd` as `null`, never 0, and `unknownCostCalls` counts those calls. The limit cannot stop them: the number of rows, `--limit`, is the only cap.
 - **A lost connection**: do not send the request again without checking. It may have run, and a second request is a new paid run. A client that disconnects stops new judge calls; those already running finish and are paid.
 - **A call still running**: `hasLateCosts` is true when a call had not answered in time. Its cost is recorded later.
 
 A preview needs `evaluations:manage` and `traces:view` on the API key. A test and a backtest also need `cost:view`, and a dataset backtest needs `datasets:view` in place of `traces:view`. The evaluator reads only what the key may see: hidden content is not judged.
+
+The project needs the new online evaluations editor. Without it these commands answer 403.
 
 ## Start from a template
 
@@ -44608,7 +44610,7 @@ A template that judges one tool needs `--span`. The list ends with the tool span
 
 ## Judge only when a condition holds
 
-`--only-when` (`preconditions` over MCP) adds conditions a match must also meet, all of them. Pass the same ones to `check-query` and the count and the cost include them.
+`--only-when` (`preconditions` over MCP) adds conditions a match must also meet, all of them. Pass the same ones to `check-query` and the count and the cost include them. `preview`, `test` and `backtest` take them too, so a match they leave out is not judged or paid. A dataset backtest refuses them.
 
 ```bash
 langwatch monitor check-query --evaluator-id <evaluatorId> \
@@ -50828,7 +50830,7 @@ langwatch monitor results <id> --failed
 
 `check-query` says whether the query can be saved and about how much it matched. It does not save the evaluation. Without `--query`, `create` saves the default query, application traffic only, when the evaluator can read it. Its answer says what the evaluation judges.
 
-`preview` lists the traces a query picks, at no cost. `test` judges them and `backtest` compares the verdicts with stored results or a dataset's expected answers. Neither stores a result. The judge calls are paid, so both need `--limit-usd`, and running the command again pays again.
+`preview` lists the traces a query picks, at no cost. `test` judges them and `backtest` compares the verdicts with stored results or a dataset's expected answers. Neither stores a result. The judge calls are paid, so an evaluator that can cost money needs `--limit-usd`, and running the command again pays again.
 
 `results` shows the pass rate or score, the runs, the cost and the most frequent errors and skips. For the verdicts that failed, use `--failed`: it lists each failed result with its trace and the judge's explanation. `batches` and `topics` read a batch-level and a topic clustering evaluation. See [Set up online evaluations from the CLI or MCP](/evaluations/online-evaluation/cli-and-mcp).
 
@@ -92145,14 +92147,14 @@ An online evaluation has three parts: a level, a query that chooses what to judg
    langwatch monitor check-query --level conversation --query-file query.sql --evaluator-id <id> --sample 0.5 --format json
    ```
 
-5. **Try it.** `preview` lists the traces the query picks, at no cost. `test` judges them and answers each verdict and the cost. The judge calls are paid: ask the user for the amount before you pass `--limit-usd`, and never fill it in yourself. Neither command takes `--only-when`: put such a condition in the test's query, or matches the evaluation would skip are judged and paid.
+5. **Try it.** `preview` lists the traces the query picks, at no cost. `test` judges them and answers each verdict and the cost. The judge calls are paid: ask the user for the amount before you pass `--limit-usd`, and never fill it in yourself. Pass the `--only-when` of the check to both, or matches the evaluation would skip are judged and paid.
 
    ```bash
    langwatch monitor preview --level conversation --query-file query.sql --evaluator-id <id> --format json
    langwatch monitor test --level conversation --query-file query.sql --evaluator-id <id> --limit-usd <usd> --format json
    ```
 
-   Read the verdicts. When one is wrong, change the prompt or the query and say so. `totalCostUsd` is null when the cost cannot be read, as for a workflow or custom code evaluator: tell the user it is unknown, not zero, and that only `--limit` caps such a run. When `unknownCostCalls` is above 0 beside a total, say "at least" that amount and how many calls have no known cost. If the command times out or disconnects, do not run it again on your own: a second run is paid again.
+   Read the verdicts. When one is wrong, change the prompt or the query and say so. `totalCostUsd` is null when the cost cannot be read, as for a workflow, custom code, the organization's own decision model or a model with no known price: tell the user it is unknown, not zero, and that only `--limit` caps such a run. When `unknownCostCalls` is above 0 beside a total, say "at least" that amount and how many calls have no known cost. If the command times out or disconnects, do not run it again on your own: a second run is paid again.
 
 6. **Create.** Start with a conservative `--sample` or a `--daily-cap` for expensive evaluators on high-volume traffic. Leave the execution mode at `ON_MESSAGE`. Add `--disabled` when the user wants to look at it first, then `langwatch monitor update <monitorId> --enabled true`.
 
@@ -96039,14 +96041,14 @@ An online evaluation has three parts: a level, a query that chooses what to judg
    langwatch monitor check-query --level conversation --query-file query.sql --evaluator-id <id> --sample 0.5 --format json
    ```
 
-5. **Try it.** `preview` lists the traces the query picks, at no cost. `test` judges them and answers each verdict and the cost. The judge calls are paid: ask the user for the amount before you pass `--limit-usd`, and never fill it in yourself. Neither command takes `--only-when`: put such a condition in the test's query, or matches the evaluation would skip are judged and paid.
+5. **Try it.** `preview` lists the traces the query picks, at no cost. `test` judges them and answers each verdict and the cost. The judge calls are paid: ask the user for the amount before you pass `--limit-usd`, and never fill it in yourself. Pass the `--only-when` of the check to both, or matches the evaluation would skip are judged and paid.
 
    ```bash
    langwatch monitor preview --level conversation --query-file query.sql --evaluator-id <id> --format json
    langwatch monitor test --level conversation --query-file query.sql --evaluator-id <id> --limit-usd <usd> --format json
    ```
 
-   Read the verdicts. When one is wrong, change the prompt or the query and say so. `totalCostUsd` is null when the cost cannot be read, as for a workflow or custom code evaluator: tell the user it is unknown, not zero, and that only `--limit` caps such a run. When `unknownCostCalls` is above 0 beside a total, say "at least" that amount and how many calls have no known cost. If the command times out or disconnects, do not run it again on your own: a second run is paid again.
+   Read the verdicts. When one is wrong, change the prompt or the query and say so. `totalCostUsd` is null when the cost cannot be read, as for a workflow, custom code, the organization's own decision model or a model with no known price: tell the user it is unknown, not zero, and that only `--limit` caps such a run. When `unknownCostCalls` is above 0 beside a total, say "at least" that amount and how many calls have no known cost. If the command times out or disconnects, do not run it again on your own: a second run is paid again.
 
 6. **Create.** Start with a conservative `--sample` or a `--daily-cap` for expensive evaluators on high-volume traffic. Leave the execution mode at `ON_MESSAGE`. Add `--disabled` when the user wants to look at it first, then `langwatch monitor update <monitorId> --enabled true`.
 

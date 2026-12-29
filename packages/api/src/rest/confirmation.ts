@@ -85,6 +85,13 @@ export type RestSpendingConfirmation<Api = unknown> = Readonly<{
   }): Promise<RestSpendingStart | null>;
 }>;
 
+/**
+ * Refuses what a handler is about to start unless its key was asked about exactly that, or it
+ * starts nothing: a saved record can change after the card step read it. A key that is never asked
+ * passes. The refused request is sent again, and then shows its card.
+ */
+export type AssertSpendingCovered = (start: RestSpendingStart | null) => void;
+
 /** One request the gate is asked about: which key, which project, which records. */
 export type RestConfirmationRequest = Readonly<{
   apiKeyId: string;
@@ -250,7 +257,7 @@ export async function confirmMarkedRequest<Api>({
   const askerId = ownerUserId ?? key.apiKeyId;
   const removal = removalQuestion({ mark, fields, projectId, ownerUserId, app });
   const question =
-    removal ?? (await spendingQuestion({ spending, fields, projectId, askerId, app }));
+    removal ?? (await spendingQuestion({ spending, request, fields, projectId, askerId, app }));
   if (!question) return;
 
   const { resource, action, targets } = question;
@@ -317,18 +324,51 @@ function removalQuestion<Api>({
   };
 }
 
+/** What each request's key was asked about, by fingerprint; null when it was to start nothing. */
+const askedStarts = new WeakMap<Request, string | null>();
+
+/** What a click covers of a start: all of it but the estimate. */
+function coveredFingerprint(start: RestSpendingStart): string {
+  const { estimate: _, ...covered } = start;
+  return sha256(fingerprintJson(covered));
+}
+
+/** The check a route's handler makes on what it starts, against what its key was asked about. */
+export function spendingCoverageOf<Api>({
+  spending,
+  request,
+}: {
+  spending: RestSpendingConfirmation<Api> | undefined;
+  request: Request;
+}): AssertSpendingCovered {
+  return (start) => {
+    const asked = askedStarts.get(request);
+    if (!start || !spending || asked === undefined) return;
+    if (asked === coveredFingerprint(start)) return;
+    throw new ConfirmationRequiredError({
+      message:
+        "What this request starts changed while it was being read, so nothing was started. " +
+        "Send it again to ask for a confirmation click.",
+      resource: start.resource ?? spending.resource,
+      action: start.action ?? spending.action,
+    });
+  };
+}
+
 /**
  * What this request would start, or null when it starts nothing. The click is kept under the whole
  * request, what its card says but the estimate, and what it would run on, saved values included.
  */
 async function spendingQuestion<Api>({
   spending,
+  request,
   fields,
   projectId,
   askerId,
   app,
 }: {
   spending: RestSpendingConfirmation<Api> | undefined;
+  request: Request;
   fields: Readonly<Record<string, unknown>>;
   projectId: string | null;
   askerId: string | null;
@@ -340,6 +380,7 @@ async function spendingQuestion<Api>({
   }
 
   const start = await spending.starts({ app: app(), projectId, input: fields, askerId });
+  askedStarts.set(request, start ? coveredFingerprint(start) : null);
   if (!start) return null;
   const { estimate, ...covered } = start;
   const {

@@ -41,8 +41,10 @@ class PostApiMonitorsTestBody:
             does not match is left out.
         conversation_ids (list[str] | Unset): At conversation level, the conversations of the traces in traceIds.
         limit_usd (float | Unset): The most this request may spend, in USD. Needed for every evaluator that can cost
-            money. No judge call starts once the calls made and running could pass it. It cannot stop calls whose cost
-            LangWatch cannot read, such as a workflow's or custom code's: there the number of rows is the only cap.
+            money. No judge call starts once the calls made and running are expected to go over it. A call can cost more
+            than expected, so the total can end a little above. It cannot stop calls whose cost LangWatch cannot read, such
+            as a workflow's, custom code's, the organization's own decision model's or a model's with no known price: there
+            the number of rows is the only cap.
         limit (int | Unset): How many traces to judge, newest first, 1 to 50. Default: 5.
         window (PostApiMonitorsTestBodyWindowType0 | PostApiMonitorsTestBodyWindowType1 | Unset): The last days, or from
             and to as ISO 8601 instants, 90 days at most. Default: the last 7 days, or a batch's latest window.

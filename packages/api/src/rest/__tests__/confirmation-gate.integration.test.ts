@@ -22,6 +22,7 @@ import {
   gerund,
   type RestConfirmationGate,
   type RestConfirmationRequest,
+  type RestSpendingStart,
 } from "../confirmation.ts";
 import {
   recordKeyCredential,
@@ -913,6 +914,78 @@ describe("declaring the click before spending", () => {
     expect(() => route().confirmsSpending({ ...spending, action: "turn on" })).toThrow(
       /must be one lowercase word/,
     );
+  });
+});
+
+describe("a handler that says what it is about to start", () => {
+  const FREE = null;
+  const PAID = { name: "Record", cost: "It stops at USD 1.", runsOn: { version: 1 } };
+  const CHANGED = { ...PAID, runsOn: { version: 2 } };
+
+  /** Reads one start for the card and another in the handler, as a change between them does. */
+  async function start({
+    token,
+    onCard,
+    onRun,
+  }: {
+    token: string;
+    onCard: RestSpendingStart | null;
+    onRun: RestSpendingStart | null;
+  }) {
+    const spending = defineRestRouter(RecordsApi)
+      .withNamespace("spending")
+      .withVersion(VERSION)
+      .post("/", "make")
+      .withAudit("records.make")
+      .withPermission("evaluations:manage")
+      .keepsRecords()
+      .spends()
+      .confirmsSpending({ resource: "monitor", action: "test", starts: async () => onCard })
+      .withOutput(z.object({ made: z.boolean() }))
+      .handle(async ({ assertSpendingCovered }) => {
+        assertSpendingCovered(onRun);
+        ran.push("make");
+        return { made: true };
+      })
+      .build()
+      .router();
+    const response = await createRestRuntime({
+      authorization: authorizationPort,
+      identity: door,
+      audit: { record: async () => {} },
+      // Every card asked about has its Yes, so only the handler's own check can refuse.
+      confirmations: { confirm: async () => {} },
+      servedDoors: true,
+    })
+      .mount(spending, { app: () => app, onError: canonicalErrorResponse })
+      .request(`/api/spending/${VERSION}`, {
+        method: "POST",
+        headers: { "x-auth-token": token },
+      });
+    return { status: response.status, body: (await response.json()) as { code?: string } };
+  }
+
+  /** @scenario "A handler can refuse a start its key was not asked about" */
+  it.each([
+    ["a free start that is now paid", FREE, PAID],
+    ["a paid start that differs", PAID, CHANGED],
+  ])("refuses %s, before it runs", async (_change, onCard, onRun) => {
+    const answer = await start({ token: "langy", onCard, onRun });
+
+    expect(answer).toMatchObject({ status: 409, body: { code: "langy_confirmation_required" } });
+    expect(ran).toEqual([]);
+  });
+
+  it.each([
+    ["the start it was asked about", "langy", PAID, PAID],
+    ["one that differs only in its estimate", "langy", PAID, { ...PAID, estimate: "USD 0.1." }],
+    ["one that now starts nothing", "langy", PAID, FREE],
+    ["a changed one of a person's own key", "personal", PAID, CHANGED],
+  ])("runs %s", async (_which, token, onCard, onRun) => {
+    const answer = await start({ token, onCard, onRun });
+
+    expect(answer.status).toBe(200);
+    expect(ran).toEqual(["make"]);
   });
 });
 

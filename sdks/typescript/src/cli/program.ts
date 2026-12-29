@@ -5138,7 +5138,7 @@ function registerMonitorResultCommands(monitorCmd: Command): void {
 }
 
 const MONITOR_LIMIT_USD_HELP =
-  "The most this run may spend, in USD. Needed when the evaluator can cost money. It cannot stop calls that answer no cost, such as a workflow's or custom code's: there only --limit caps the run";
+  "The most this run may spend, in USD. Needed when the evaluator can cost money. It cannot stop calls that answer no cost, such as a workflow's, custom code's, your own decision model's or a model's with no known price: there only --limit caps the run";
 
 /** The flags that name what is tested in place of, or beside, a saved online evaluation. */
 function withMonitorSubjectOptions(command: Command): Command {
@@ -5149,6 +5149,7 @@ function withMonitorSubjectOptions(command: Command): Command {
     .option("--schedule <cron>", MONITOR_SCHEDULE_HELP)
     .option("--timezone <zone>", "The schedule's IANA time zone (default: UTC)")
     .option("--window-days <days>", "Days each batch looks back, 1 to 90")
+    .option("--only-when <json>", MONITOR_ONLY_WHEN_HELP)
     .option("--evaluator-id <id>", "Run this saved evaluator (see `langwatch evaluator list`)")
     .option("--evaluator-label <label>", "Run the version this deploy label points at")
     .option("--evaluator-version <version>", "Run this version of the evaluator")

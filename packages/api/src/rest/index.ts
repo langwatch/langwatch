@@ -63,6 +63,7 @@ export {
   bindConfirmationGate,
   nameUnlessMissing,
   openConfirmationGate,
+  type AssertSpendingCovered,
   type RestConfirmation,
   type RestConfirmationGate,
   type RestConfirmationReceipt,

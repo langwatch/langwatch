@@ -353,6 +353,19 @@ function inputOf(
 }
 
 const BY = { id: "user_1" };
+/** The judge's model, how the project is set up, the engine, and whether its cost is known. */
+type KnownCostCase = [
+  string,
+  Parameters<typeof serviceOf>[0],
+  OnlineEvaluationEstimateInput["engine"],
+  boolean,
+];
+const LLM_ENGINE = {
+  kind: "llm_judge",
+  model: "openai/gpt-5",
+  prompt: "Is it polite?",
+} as const;
+const DECISION_ENGINE = { kind: "decision" } as const;
 
 function validOf<T extends { valid: boolean }>(estimate: T): Extract<T, { valid: true }> {
   if (!estimate.valid) throw new Error(`expected a valid estimate: ${JSON.stringify(estimate)}`);
@@ -732,6 +745,43 @@ describe("OnlineEvaluationEstimateService", () => {
       expect(estimate.costPerDayUsd).toBeNull();
       expect(estimate.pricing.basis).toBe("unpriced");
       expect(estimate.calls.perDay).toBe(200);
+    });
+
+    /** @scenario "The judge's model decides whether its cost can be read" */
+    it.each<KnownCostCase>([
+      [
+        "the organization's own decision model",
+        { decisionModel: { kind: "own", model: OWN_DECISION_MODEL } as DecisionModelResolution },
+        DECISION_ENGINE,
+        false,
+      ],
+      ["LangWatch's hosted decision model", {}, DECISION_ENGINE, true],
+      [
+        "a decision model that cannot be looked up",
+        { decisionModel: new Error("providers down") },
+        DECISION_ENGINE,
+        false,
+      ],
+      ["an LLM with a known price", { price: () => 0.01 }, LLM_ENGINE, true],
+      [
+        "an LLM a project cost rule prices at 0",
+        { costs: [costRule({ model: "openai/gpt-5", input: 0, output: 0 })] },
+        LLM_ENGINE,
+        true,
+      ],
+      ["an LLM with no known price", {}, LLM_ENGINE, false],
+      [
+        "an LLM while the cost rules cannot be read",
+        { costs: new Error("rules down") },
+        LLM_ENGINE,
+        false,
+      ],
+    ])("answers whether a call says its cost: %s", async (_model, options, engine, isKnown) => {
+      const { service } = serviceOf(options);
+
+      const known = await service.isCallCostKnown({ projectId: "project_1", engine });
+
+      expect(known).toBe(isKnown);
     });
 
     /** @scenario "An LLM judge is priced at the project's cost rule for its model" */

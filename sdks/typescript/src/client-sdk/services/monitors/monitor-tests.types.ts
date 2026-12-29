@@ -51,7 +51,7 @@ export interface MonitorTestVerdict {
   score: number | null;
   label: string | null;
   details: string | null;
-  /** Null when the call answered no cost, which is unknown rather than free. */
+  /** Null when no cost was read: unknown when `limitUsd` is set, nothing when it is null. */
   costUsd: number | null;
 }
 
