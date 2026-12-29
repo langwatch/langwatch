@@ -394,6 +394,21 @@ const dropsTools: ResolvedDataPrivacy = {
   },
 };
 
+const dropping = (categories: readonly ("output" | "tools")[]): ResolvedDataPrivacy => {
+  const { output, tools } = PLATFORM_DEFAULT_DATA_PRIVACY.categories;
+  const disposition = (name: "output" | "tools") =>
+    categories.includes(name) ? ("drop" as const) : ("capture" as const);
+
+  return {
+    ...PLATFORM_DEFAULT_DATA_PRIVACY,
+    categories: {
+      ...PLATFORM_DEFAULT_DATA_PRIVACY.categories,
+      output: { ...output, disposition: disposition("output") },
+      tools: { ...tools, disposition: disposition("tools") },
+    },
+  };
+};
+
 const service = OtlpSpanContentDropService.create({
   dataPrivacy: { getResolvedForProject: () => Promise.reject(new Error("not resolved here")) },
   nativePolicyEnforced: true,
@@ -454,4 +469,28 @@ describe("OtlpSpanContentDropService over every shape the docs name", () => {
       });
     });
   });
+
+  describe.each([[["tools"]], [["output"]], [["output", "tools"]]] as const)(
+    "given a tool step's gen_ai.choice event and %j set to Dropped",
+    (categories) => {
+      /** @scenario "A tool step's answer event loses its message once" */
+      it("removes the message once and keeps the finish reason", () => {
+        const span = spanOf({
+          name: "tool answer event",
+          spanName: "execute_tool lookup",
+          attributes: { "gen_ai.operation.name": "execute_tool" },
+          events: [
+            { name: "gen_ai.choice", attributes: { message: GONE, finish_reason: "end_turn" } },
+          ],
+          hasText: false,
+        });
+        expect(stepKindOf(span)).toBe("tool");
+
+        const result = service.stripSpanContent({ span, policy: dropping(categories) });
+
+        expect(span.events[0]?.attributes.map(({ key }) => key)).toEqual(["finish_reason"]);
+        expect(result.droppedCount).toBe(1);
+      });
+    },
+  );
 });

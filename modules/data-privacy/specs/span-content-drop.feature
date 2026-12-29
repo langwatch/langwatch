@@ -101,6 +101,13 @@ Feature: Dropping span content a project asked never to store
     And its name, its type and its timing stay
 
   @unit
+  Scenario: A tool step's answer event loses its message once
+    Given a tool step with a gen_ai.choice event holding its result in message
+    When the policy drops tool calls, output or both
+    Then the message is removed once and counted once
+    And the event's other fields stay
+
+  @unit
   Scenario: A model request or answer object loses its tool parts only on a model step
     Given a policy dropping tool calls
     When a model step's input or output holds a request or answer object with tool calls
