@@ -7,7 +7,12 @@ import { type Instant, Temporal } from "@langwatch/time";
 
 import { CopyBeginning } from "./organization-copy.began.ts";
 import { CopyCutShortError, OrganizationCopyRefusedError } from "./organization-copy.errors.ts";
-import type { AddedRows, LackingRows, ReturnedRows } from "./organization-copy.lacking.ts";
+import type {
+  AddedRows,
+  LackingRows,
+  MissingRows,
+  ReturnedRows,
+} from "./organization-copy.lacking.ts";
 import type { LaterRows } from "./organization-copy.later.ts";
 import type { ServerMemoryGate } from "./organization-copy.memory.ts";
 import type { ReplacedRows } from "./organization-copy.plan.ts";
@@ -34,7 +39,7 @@ import {
   type SourceContents,
 } from "./organization-move.contents.ts";
 import type { MoveFence, MoveWay } from "./organization-move.fence.ts";
-import { bringLateRows, type LateRows } from "./organization-move.late.ts";
+import { bringLateRows, type LateRows, missingRowsOf } from "./organization-move.late.ts";
 import { type MoveMutation, type OrganizationMoveServer } from "./organization-move.server.ts";
 import {
   laterInsertsOf,
@@ -76,6 +81,8 @@ export interface MoveRecord {
   readonly copiedSince: Instant | null;
   /** When it last switched between the same two servers, until a move the other way copies. */
   readonly switchedAt: Instant | null;
+  /** Of a group: its organizations switched at different times, and `switchedAt` is the first. */
+  readonly switchedApart?: boolean;
   readonly note: string | null;
 }
 
@@ -111,6 +118,7 @@ export interface MoveCopy {
   /** `beforeRows` runs once what the copy replaces is deleted, before the first row is copied. */
   copy(hooks?: { beforeRows?: () => Promise<void> }): Promise<OrganizationCopyReport>;
   addLacking(input: { wanted: readonly LackingRows[] }): Promise<readonly AddedRows[]>;
+  countLacking(input: { wanted: readonly LackingRows[] }): Promise<readonly MissingRows[]>;
   dropReturned(input: { returned: readonly ReturnedRows[] }): Promise<void>;
   dropHelperTables(): Promise<void>;
 }
@@ -172,8 +180,10 @@ const CLOSE_MARGIN = 1.5;
 /** The way that is made only to time its close; no opening of a move has this number. */
 const TRIED_NUMBER = 0;
 const MOST_HOLDS = 3;
-/** Estimates before one hold: each delete that comes after one makes another. */
-const MOST_ESTIMATES = 4;
+/** How often one try compares both servers again after an estimate: that takes long. */
+const MOST_COMPARED_AGAIN = 3;
+/** Estimates before one hold: a delete in a table that the last one did not count makes another. */
+const MOST_ESTIMATES = 12;
 /** A row may bear a time from before the look at the parts that it came after. */
 const ON_ITS_WAY_MS = 10_000;
 const MUTATIONS_END_WITHIN_MS = 10 * 60_000;
@@ -198,7 +208,7 @@ export class OrganizationMoveUnfinishedError extends Error {
 
   constructor(reason: string, options?: ErrorOptions) {
     super(
-      `The organization is switched, and the work after the switch did not end: ${reason}. The same move, run again, brings late rows over`,
+      `The organization is switched, and the work after the switch did not end: ${reason}. Run the move again for the same organizations to bring late rows over`,
       options,
     );
     this.name = "OrganizationMoveUnfinishedError";
@@ -236,7 +246,21 @@ export interface LateChanges {
   readonly isLateWatched: boolean;
 }
 
-export interface MoveOutcome extends LateChanges {
+/** What is known of the rows at the end of a move. */
+export interface FinishedChanges extends LateChanges {
+  /** Rows of the old server that the new one lacks after every step, by table. */
+  readonly missing: readonly MissingRows[];
+}
+
+/** What a server that was left has and the new one lacks, some time after the move ended. */
+export interface LeftBehind {
+  readonly switchedAt: Instant;
+  readonly missing: readonly MissingRows[];
+  /** Tables that a delete changed on the server that was left, or where that is not known. */
+  readonly unchecked: readonly string[];
+}
+
+export interface MoveOutcome extends FinishedChanges {
   readonly heldForMs: number;
 }
 
@@ -302,8 +326,8 @@ export class OrganizationMove {
 
   private constructor(private readonly options: OrganizationMoveOptions) {
     this.timing = { ...MOVE_TIMING, ...options.timing };
-    // A server that refuses direct writes itself needs no wait for a process that only fell silent.
-    this.goneAfterMs = options.fences.source.refusesDirectWrites
+    // A server that stays closed needs no wait for a process that only fell silent.
+    this.goneAfterMs = options.fences.source.staysClosed
       ? Math.min(this.timing.goneAfterMs, HEARD_OF_WITHIN_MS)
       : this.timing.goneAfterMs;
     this.say = options.say;
@@ -322,6 +346,7 @@ export class OrganizationMove {
     const record = await ledger.read();
     this.assertServedHere(record);
     if (this.isSwitched(record)) {
+      this.assertOneSwitch(record);
       this.hasSwitched = true;
       this.say(
         "Already switched by an earlier run: this one brings late rows over and drops leftovers",
@@ -379,21 +404,28 @@ export class OrganizationMove {
     });
   }
 
-  /** Opens the organization with the server that serves it alone: the other one may be down. */
+  /**
+   * Opens the organization with the server that serves it alone: the other one may be down. Once
+   * `signal` is aborted it changes nothing more: the record may be another run's by then.
+   */
   static async reopen({
     ledger,
     serving,
     note,
+    signal,
   }: {
     ledger: Pick<MoveLedger, "undo">;
-    serving: MoveFence;
+    serving: Pick<MoveFence, "openDirect">;
     note: string;
+    signal?: AbortSignal | undefined;
   }): Promise<void> {
+    signal?.throwIfAborted();
     await endsWithin({
       what: "the server to give the app its writes back",
       withinMs: 2 * AGREE_WITHIN_MS,
       work: () => serving.openDirect({ timeoutMs: AGREE_WITHIN_MS }),
     });
+    signal?.throwIfAborted();
     await ledger.undo({ note });
   }
 
@@ -411,6 +443,17 @@ export class OrganizationMove {
     if (recordedLabel === null || recordedLabel === this.options.label) return;
     throw new OrganizationMoveStoppedError(
       `the organization is served by the server labelled ${recordedLabel}, not ${this.options.label}`,
+    );
+  }
+
+  /**
+   * Deletes of the app on the server in use are repeated and told apart by the time of the switch.
+   * By that of another organization, one from an earlier stay would delete rows stored since.
+   */
+  private assertOneSwitch({ switchedApart = false }: MoveRecord): void {
+    if (!switchedApart) return;
+    throw new OrganizationMoveStoppedError(
+      "these organizations switched at different times, so each switch needs a run of its own",
     );
   }
 
@@ -486,6 +529,26 @@ export class OrganizationMove {
     const times = { closeMs: this.closeMs, findMs, copyMs, compareMs };
     const leavesOut = "it reads the old server alone, and the time to write is not in it";
     return { ...this.estimateOf({ choice, ...times }), leavesOut };
+  }
+
+  /**
+   * The last look of a move once more, any time after it: a process that followed no move can have
+   * written to the server that was left since. It reads both servers and writes nothing.
+   */
+  async check(): Promise<LeftBehind> {
+    await this.assertReadable();
+    await this.readTenants();
+    const record = await this.options.ledger.read();
+    const { switchedAt } = record;
+    if (switchedAt === null || !this.isSwitched(record)) {
+      throw new OrganizationMoveStoppedError(
+        "no switch to that server is recorded that this could check",
+      );
+    }
+    this.assertOneSwitch(record);
+    const { missing, unsure } = await this.missingRows({ switchedAt });
+    const changed = await this.changedLate({ switchedAt });
+    return { switchedAt, missing, unchecked: [...new Set([...unsure, ...changed])] };
   }
 
   /** Whatever a server does not let the move read stops it here, before anything is changed. */
@@ -605,7 +668,7 @@ export class OrganizationMove {
 
   /**
    * Closes a second way that has the same tables and no writer, to learn how long a close takes
-   * on this server. A managed server's close waits until its user writes nothing, which it does.
+   * on this server. A managed server's close drops a role, which a trial would tell little about.
    */
   private async timeClose(): Promise<void> {
     const { source } = this.options.fences;
@@ -656,10 +719,12 @@ export class OrganizationMove {
     let saidSilent = "";
     for (;;) {
       this.assertLeased();
-      const waiting = (await ledger.followers({ number, goneAfterMs })).filter(
-        ({ state }) => state !== "follows",
-      );
-      if (waiting.length === 0) return;
+      const serving = await ledger.followers({ number, goneAfterMs });
+      const waiting = serving.filter(({ state }) => state !== "follows");
+      if (waiting.length === 0) {
+        this.say(`Processes that follow the move: ${countedByRole(serving)}`);
+        return;
+      }
       saidSilent = this.saySilent({ waiting, said: saidSilent });
       const never = this.behindTooLong({ waiting, behindSince });
       if (never.length > 0) throw notFollowed(never);
@@ -725,17 +790,20 @@ export class OrganizationMove {
    */
   private async catchUpWithin({ replaced }: { replaced: ReplacedRows }): Promise<CaughtUp> {
     let caughtUp = await this.catchUp({ replaced });
+    let comparedAgain = 0;
     for (let round = 1; ; round += 1) {
       const estimate = await this.rehearse(caughtUp);
       const isTooLong = estimate.expectedHoldMs > estimate.allowedHoldMs;
-      const isLast = round >= MOST_ESTIMATES;
-      if (estimate.differing.size > 0 && !isLast) {
+      const mayCompare = comparedAgain < MOST_COMPARED_AGAIN;
+      if (estimate.differing.size > 0 && mayCompare) {
+        comparedAgain += 1;
         const names = describeNamed(estimate.differing);
         this.say(`Older rows still differ after the trial, copied again before the hold: ${names}`);
         caughtUp = await this.catchUp({ replaced: estimate.differing });
         continue;
       }
-      if (isTooLong && estimate.isAfterDelete && !isLast) {
+      if (isTooLong && estimate.isAfterDelete && mayCompare) {
+        comparedAgain += 1;
         this.say(`${describeEstimate(estimate)}, after a delete: both servers are compared again`);
         caughtUp = await this.catchUp({ replaced: new Map() });
         continue;
@@ -748,7 +816,7 @@ export class OrganizationMove {
       }
       const isOutdated = await this.isOutdated({ caughtUp, estimate });
       if (!isOutdated) return caughtUp;
-      if (isLast) {
+      if (round >= MOST_ESTIMATES) {
         throw new OrganizationMoveStoppedError(
           `deletes or updates came after each of ${MOST_ESTIMATES} estimates of the hold`,
         );
@@ -758,24 +826,24 @@ export class OrganizationMove {
   }
 
   /**
-   * Whether a delete or an update came after the estimate. One of the organization is repeated now
-   * and not while writes wait. One of any other changes the parts of the same partitions, which the
-   * hold would then compare as a whole.
+   * Whether a delete or an update came that the estimate does not count. It counts one of anybody
+   * by the partitions it changed, as the hold compares those as a whole. One of the organization is
+   * repeated now, not while writes wait, and what that takes has to fit into the hold as well.
    */
   private async isOutdated({
     caughtUp: { since, compared },
-    estimate: { broken: counted },
+    estimate: { broken: counted, expectedHoldMs, allowedHoldMs },
   }: {
     caughtUp: CaughtUp;
-    estimate: { readonly broken: PartitionsByTable };
+    estimate: MoveEstimate & { readonly broken: PartitionsByTable };
   }): Promise<boolean> {
     const { source, target, contents } = this.options;
-    const { repeated } = await this.repeatMutations({ since, withinMs: AGREE_WITHIN_MS });
+    const began = performance.now();
+    await this.repeatMutations({ since, withinMs: AGREE_WITHIN_MS });
     const look = () => deletesSince({ source, target, tables: contents.tables, compared });
     const deadline = performance.now() + MUTATIONS_END_WITHIN_MS;
     let { broken, running } = await look();
-    const isRunning = running.length > 0;
-    if (isRunning) this.say(`Waiting for deletes or updates of ${running.join(", ")}`);
+    if (running.length > 0) this.say(`Waiting for deletes or updates of ${running.join(", ")}`);
     while (running.length > 0 && performance.now() < deadline) {
       this.assertLeased();
       await pause(500);
@@ -784,7 +852,7 @@ export class OrganizationMove {
     const isCounted = [...broken].every(([table, partitions]) =>
       partitions.every((partition) => counted.get(table)?.includes(partition) === true),
     );
-    return repeated > 0 || isRunning || !isCounted;
+    return !isCounted || expectedHoldMs + (performance.now() - began) > allowedHoldMs;
   }
 
   /**
@@ -1135,7 +1203,8 @@ export class OrganizationMove {
         label: this.destinationLabel(),
         goneAfterMs: this.goneAfterMs,
       });
-      if (notFollowing.length > 0) throw notFollowed(notFollowing);
+      // One that began to serve since: the next preparation waits for it, or stops and names it.
+      if (notFollowing.length > 0) throw new HoldAgainError(notFollowed(notFollowing).message);
       this.hasSwitched = true;
       this.say(`Switched. Writes waited ${seconds(heldForMs)}`);
       return { heldForMs };
@@ -1287,10 +1356,13 @@ export class OrganizationMove {
     switchedAt: Instant | null;
     /** Whether this run switched, and knows what the old server held then. */
     isWatched: boolean;
-  }): Promise<LateChanges> {
+  }): Promise<FinishedChanges> {
     const { fences, copyOf } = this.options;
     await this.readTenants();
     const changes = await this.lateChanges(switched);
+    const { switchedAt } = switched;
+    const { missing, unsure } =
+      switchedAt === null ? { missing: [], unsure: [] } : await this.missingRows({ switchedAt });
     await endsWithin({
       what: "the servers to drop what the move made",
       withinMs: this.timing.leftoversWithinMs,
@@ -1302,7 +1374,35 @@ export class OrganizationMove {
     }).catch((left: unknown) => {
       this.say(`Leftovers of the move may stay until it runs again: ${messageOf(left)}`);
     });
-    return changes;
+    const unchecked = [...new Set([...changes.unchecked, ...unsure])];
+    return { ...changes, unchecked, missing };
+  }
+
+  /** The last look at both servers: the rows the old one has and the new one lacks. */
+  private async missingRows({ switchedAt }: { switchedAt: Instant }) {
+    const { contents, target, copyOf } = this.options;
+    const tenantIds = [...this.tenants];
+    this.say("Both servers are compared, for rows the new one lacks");
+    const { missing, deleted, unsure } = await this.whileLeased(async (signal) =>
+      missingRowsOf({
+        target,
+        tables: contents.tables,
+        partitions: await this.differingNow(),
+        tenantIds,
+        since: await this.switchedByTheTargetsClock({ switchedAt }),
+        countLacking: async (wanted) => {
+          if (wanted.length === 0) return [];
+          const only = wanted.map(({ table }) => table);
+          const copy = copyOf({ kind: "late", tenantIds, window: {}, only, signal });
+          return copy.countLacking({ wanted });
+        },
+      }),
+    );
+    if (deleted.length > 0) {
+      this.say(`Deleted on the new server since the switch: ${describeRows(deleted)}`);
+    }
+    if (missing.length > 0) this.say(`Missing on the new server: ${describeRows(missing)}`);
+    return { missing, unsure };
   }
 
   private async lateChanges({
@@ -1321,10 +1421,9 @@ export class OrganizationMove {
     const watchedMs = now.epochMilliseconds - switchedAt.epochMilliseconds;
     await this.watchFor({ ms: this.timing.watchLateMs - watchedMs });
     // What the old server held at the switch is not known here, and a merge looks like a change.
-    const since = earlier(switchedAt);
-    const changed = await this.options.source.changedSince({ since });
+    const changed = await this.options.source.changedSince({ since: earlier(switchedAt) });
     const partitions = together(changed, await this.unprovenAnew());
-    const { refused } = await this.bringOver({ partitions, since });
+    const { refused } = await this.bringOver({ partitions, switchedAt });
     const unchecked = new Set([...refused.keys(), ...(await this.changedLate({ switchedAt }))]);
     return { late: [], unchecked: [...unchecked], isLateWatched: true };
   }
@@ -1335,18 +1434,22 @@ export class OrganizationMove {
    * most of what differs is newer there, and looking it up adds nothing.
    */
   private async unprovenAnew(): Promise<PartitionsByTable> {
-    const { contents } = this.options;
     this.say("Both servers are compared again: only the run that switched knows what is left");
-    const { differences } = await this.whileLeased(() =>
-      contents.differences({ tenantIds: [...this.tenants], withLimits: true }),
-    );
+    const unproven = await this.whileLeased(() => this.differingNow());
+    if (unproven.size > 0) this.say(`Every row is looked up again in ${describeNamed(unproven)}`);
+    return unproven;
+  }
+
+  /** Every partition that differs now, of the tables whose rows can be told apart. */
+  private async differingNow(): Promise<PartitionsByTable> {
+    const { contents } = this.options;
+    const tenantIds = [...this.tenants];
+    const { differences } = await contents.differences({ tenantIds, withLimits: true });
     // A table without a version was compared as a whole in the hold, and takes no row in use.
     const told = new Set(
       contents.tables.filter(({ version }) => version !== null).map(({ table }) => table),
     );
-    const unproven = namedIn(differences.filter(({ table }) => told.has(table)));
-    if (unproven.size > 0) this.say(`Every row is looked up again in ${describeNamed(unproven)}`);
-    return unproven;
+    return namedIn(differences.filter(({ table }) => told.has(table)));
   }
 
   /** Waits, then stores what the old server still buffers, so that a look finds it. */
@@ -1392,7 +1495,7 @@ export class OrganizationMove {
     }
     const { arrived, unproven, among } = await this.unseen();
     const partitions = together(namedIn(late), arrived, unproven);
-    const { added, refused } = await this.bringOver({ partitions, since, among });
+    const { added, refused } = await this.bringOver({ partitions, switchedAt, among });
     const unknown = [...together(arrived, unproven).keys()].filter((table) => refused.has(table));
     const unchecked = [...new Set([...changedLate, ...unknown])].filter(
       (table) => !names.has(table),
@@ -1430,19 +1533,34 @@ export class OrganizationMove {
     return new Set([...own.map(({ table }) => table), ...incomplete]);
   }
 
+  /**
+   * The switch by the clock that stamps the new server's deletes, or a little before. A margin of
+   * minutes takes in deletes of an earlier stay there, whose rows may be stored again since.
+   */
+  private async switchedByTheTargetsClock({ switchedAt }: { switchedAt: Instant }) {
+    const { ledger, target } = this.options;
+    const recorded = await ledger.read();
+    const clock = await target.clock();
+    const now = await ledger.now();
+    return (recorded.switchedAt ?? switchedAt).add({
+      milliseconds: clock.epochMilliseconds - now.epochMilliseconds,
+    });
+  }
+
   /** Adds the late rows of these partitions, and names what it added and what it could not. */
   private async bringOver({
     partitions,
-    since,
+    switchedAt,
     among = new Map(),
   }: {
     partitions: ReadonlyMap<string, readonly string[]>;
-    since: Instant;
+    switchedAt: Instant;
     /** The rows that can be late, as a condition, by table. */
     among?: ReadonlyMap<string, string>;
   }): Promise<LateRows> {
     const { contents, target, copyOf } = this.options;
     const tenantIds = [...this.tenants];
+    const since = await this.switchedByTheTargetsClock({ switchedAt });
     const { added, refused } = await this.whileLeased((signal) =>
       bringLateRows({
         target,
@@ -1510,6 +1628,18 @@ function describeRecent({
 
 function describeNamed(partitions: PartitionsByTable): string {
   return [...partitions].map(([table, each]) => `${table} ${each.join(" and ")}`).join(", ");
+}
+
+function describeRows(found: readonly MissingRows[]): string {
+  return found.map(({ table, rows }) => `${table} ${rows}`).join(", ");
+}
+
+/** Processes by role, to compare with the pods that run: `api 2, worker 3`. */
+export function countedByRole(processes: readonly Pick<Follower, "role">[]): string {
+  const counts = new Map<string, number>();
+  for (const { role } of processes) counts.set(role, (counts.get(role) ?? 0) + 1);
+  const each = [...counts].map(([role, count]) => `${role} ${count}`);
+  return each.toSorted().join(", ") || "none";
 }
 
 function notFollowed(processes: readonly Follower[]): OrganizationMoveStoppedError {

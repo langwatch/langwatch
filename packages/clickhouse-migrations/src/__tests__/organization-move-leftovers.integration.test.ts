@@ -7,7 +7,11 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { neverAnswer } from "./support/never-answer.ts";
-import { HAS_CLICKHOUSE, MoveHarness } from "./support/organization-move.harness.ts";
+import {
+  A_TABLE_OF_EACH_KIND,
+  HAS_CLICKHOUSE,
+  MoveHarness,
+} from "./support/organization-move.harness.ts";
 
 const SERVED_AS_BEFORE = {
   phase: "open",
@@ -20,7 +24,7 @@ describe.skipIf(!HAS_CLICKHOUSE)("given a move that stops while a server is away
   let harness: MoveHarness;
 
   beforeEach(async () => {
-    harness = await MoveHarness.open();
+    harness = await MoveHarness.open({ tables: A_TABLE_OF_EACH_KIND });
     await harness.add({ into: harness.shared, trace: "t1" });
   }, 180_000);
 
@@ -57,6 +61,7 @@ describe.skipIf(!HAS_CLICKHOUSE)("given a move that stops while a server is away
         plan: () => copy.plan(),
         copy: (hooks) => copy.copy(hooks),
         addLacking: (input) => copy.addLacking(input),
+        countLacking: (input) => copy.countLacking(input),
         dropReturned: (input) => copy.dropReturned(input),
         dropHelperTables: () => new Promise(() => undefined),
       }),

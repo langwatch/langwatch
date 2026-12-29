@@ -147,7 +147,7 @@ describe.skipIf(databaseUrl === null)(
 
         await insertRows([abandonedStarted, abandonedQueued, recentlyActive, finished, archived]);
 
-        const result = await finder.findStalledRuns({
+        const { runs: result } = await finder.findStalledRuns({
           now: NOW,
           thresholdMs: BACKFILL_STALE_THRESHOLD_MS,
         });
@@ -191,7 +191,7 @@ describe.skipIf(databaseUrl === null)(
 
         await insertRows([staleVersion, terminalVersion]);
 
-        const result = await finder.findStalledRuns({
+        const { runs: result } = await finder.findStalledRuns({
           now: NOW,
           thresholdMs: BACKFILL_STALE_THRESHOLD_MS,
         });
@@ -207,7 +207,7 @@ describe.skipIf(databaseUrl === null)(
           makeRow({ ScenarioRunId: "abandoned-tenant-b", TenantId: otherTenantId }),
         ]);
 
-        const result = await finder.findStalledRuns({
+        const { runs: result } = await finder.findStalledRuns({
           now: NOW,
           thresholdMs: BACKFILL_STALE_THRESHOLD_MS,
         });

@@ -75,6 +75,8 @@ export interface RunWithRetryOptions extends Omit<
   onRetry?: ((notice: RetryAttemptNotice) => void) | undefined;
   /** Stop retrying once this reports true. Nobody is waiting any more. */
   isAborted?: (() => boolean) | undefined;
+  /** By `performance.now()`: a wait that would end later is not begun, and the failure is final. */
+  waitsUntil?: number | undefined;
 }
 
 /**
@@ -93,6 +95,7 @@ export async function runWithRetry<T>(
     random,
     onRetry,
     isAborted,
+    waitsUntil = Infinity,
   }: RunWithRetryOptions = {},
 ): Promise<T> {
   // Without this, `maxAttempts: 0` never enters the loop and throws the
@@ -115,18 +118,18 @@ export async function runWithRetry<T>(
         error,
         transientMessageFragments,
       });
-      // An aborted caller is not waiting for the answer any more, so spending
-      // the rest of the budget only adds load.
-      if (!transient || isLastAttempt || isAborted?.() === true) {
-        throw error;
-      }
-
       const delayMs = jitteredBackoffMs({
         attempt,
         baseDelayMs,
         maxDelayMs,
         ...(random === undefined ? {} : { random }),
       });
+      // An aborted caller is not waiting for the answer any more, so spending
+      // the rest of the budget only adds load.
+      if (!transient || isLastAttempt || isGivenUp({ isAborted, waitsUntil, afterMs: delayMs })) {
+        throw error;
+      }
+
       // Guarded because `onRetry` is host code running inside the catch: an
       // exception from it would replace `error`, so the caller learns a
       // logging failure instead of the real one. Observability must not change what it observes.
@@ -144,12 +147,25 @@ export async function runWithRetry<T>(
 
       // Checked again after the wait, not only before it. A backoff can be
       // tens of seconds, and a caller that gave up during it is not waiting for
-      // the answer any more, so another attempt is pure load.
-      if (isAborted?.() === true) throw error;
+      // the answer any more, so another attempt is pure load. The wait itself can end late too.
+      if (isGivenUp({ isAborted, waitsUntil, afterMs: 0 })) throw error;
     }
   }
 
   throw lastError;
+}
+
+/** Whether the caller will not wait for an answer that comes `afterMs` from now or later. */
+function isGivenUp({
+  isAborted,
+  waitsUntil,
+  afterMs,
+}: {
+  isAborted: (() => boolean) | undefined;
+  waitsUntil: number;
+  afterMs: number;
+}): boolean {
+  return isAborted?.() === true || globalThis.performance.now() + afterMs > waitsUntil;
 }
 
 /** Carries a failure past the retry loop: not an Error, so never classified transient. */
@@ -207,6 +223,7 @@ export class RetryPolicy {
       return await runWithRetry(attempt, {
         ...this.options,
         isAborted: () => abortSignal?.aborted === true,
+        waitsUntil: request?.waitsUntil,
         ...(onRetry === undefined
           ? {}
           : {

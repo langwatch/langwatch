@@ -11,7 +11,11 @@ import { rowsOf } from "../organization-copy.replicas.ts";
 import { chooseRows } from "../organization-move.choice.ts";
 import { OrganizationMoveContents } from "../organization-move.contents.ts";
 import { partsSeenBy } from "../organization-move.touched.ts";
-import { HAS_CLICKHOUSE, MoveHarness } from "./support/organization-move.harness.ts";
+import {
+  A_TABLE_OF_EACH_KIND,
+  HAS_CLICKHOUSE,
+  MoveHarness,
+} from "./support/organization-move.harness.ts";
 
 type Client = MoveHarness["own"];
 
@@ -27,7 +31,7 @@ describe.skipIf(!HAS_CLICKHOUSE)("given statements that may take little memory",
   let harness: MoveHarness;
 
   beforeEach(async () => {
-    harness = await MoveHarness.open({ memoryMib: MEMORY_MIB });
+    harness = await MoveHarness.open({ memoryMib: MEMORY_MIB, tables: A_TABLE_OF_EACH_KIND });
     // The parts stay as they were written, and no merge takes memory beside what is measured.
     for (const client of [harness.shared, harness.own]) {
       await client.command({ query: "SYSTEM STOP MERGES event_log" });

@@ -30,9 +30,14 @@ vi.mock("@langwatch/clickhouse-migrations", async (importOriginal) => ({
   migrateClickHouseEndpoint: migrate,
 }));
 
+/** The ClickHouse label stored on the organization. */
+let recordedLabel: string | null = null;
+
 const database = {
   client: {
-    organization: { findUnique: async () => ({ id: "org_1" }) },
+    organization: {
+      findUnique: async () => ({ id: "org_1", privateClickHouseLabel: recordedLabel }),
+    },
     project: { findMany: async () => [{ id: "project_a" }] },
   },
 };
@@ -66,7 +71,24 @@ async function copyOptionsFor({
   return create.mock.calls[0]?.[0];
 }
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  recordedLabel = null;
+  vi.restoreAllMocks();
+});
+
+describe("given an organization that is recorded on a placement", () => {
+  describe("when the copy task runs", () => {
+    /** @scenario "An organization on a placement is not copied from the shared server" */
+    it("is refused, naming the placement", async () => {
+      recordedLabel = "placement_free1";
+
+      await expect(copyOptionsFor({ kind: "managed" })).rejects.toMatchObject({
+        code: "served_by_placement",
+        message: expect.stringContaining("placement_free1"),
+      });
+    });
+  });
+});
 
 describe("given a staged server for one organization", () => {
   describe("when the copy task runs", () => {

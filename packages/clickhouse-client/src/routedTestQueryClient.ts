@@ -81,6 +81,9 @@ export function routedTestQueryClient({
     tenantGuard: new TenantGuard(),
     driver: routingDriver(connection),
     privateRoutes: table.routes,
+    organizationOf: (tenantId) => connection.organizationOf(tenantId),
+    targetOfOrganization: (organizationId) => connection.targetOfOrganization(organizationId),
+    servingServerOf: (organizationId) => connection.servingServerOf(organizationId),
   });
   return { client, close: () => connection.closeOnce() };
 }

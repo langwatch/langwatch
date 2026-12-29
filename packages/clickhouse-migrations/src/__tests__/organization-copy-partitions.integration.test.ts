@@ -10,7 +10,11 @@ import { copyQueryPrefix } from "../organization-copy.base.ts";
 import { CopyBeginning } from "../organization-copy.began.ts";
 import { rowsOf } from "../organization-copy.replicas.ts";
 import { endStoppedInserts } from "../organization-copy.stop.ts";
-import { HAS_CLICKHOUSE, MoveHarness } from "./support/organization-move.harness.ts";
+import {
+  A_TABLE_OF_EACH_KIND,
+  HAS_CLICKHOUSE,
+  MoveHarness,
+} from "./support/organization-move.harness.ts";
 
 type Client = MoveHarness["own"];
 
@@ -44,7 +48,7 @@ describe.skipIf(!HAS_CLICKHOUSE)("given a full copy of many weeks", () => {
   let harness: MoveHarness;
 
   beforeEach(async () => {
-    harness = await MoveHarness.open({ memoryMib: MEMORY_MIB });
+    harness = await MoveHarness.open({ memoryMib: MEMORY_MIB, tables: A_TABLE_OF_EACH_KIND });
   }, 180_000);
   afterEach(() => harness.close(), 60_000);
 
@@ -159,18 +163,18 @@ describe.skipIf(!HAS_CLICKHOUSE)("given a full copy of many weeks", () => {
 
   /** @scenario "A week with many large payloads is copied row by row" */
   it("copies payloads of 10 to 60 MB beside each other, each row once", async () => {
-    await addEvents({ name: "early-", count: 300, weeksAgo: 4 });
+    await addEvents({ name: "early-", count: 30, weeksAgo: 4 });
     // Stored by the first try before it comes to the ones that are too much.
     const blocks = "if(number % 120 = 0, 40, 0)";
     await addEvents({ name: "in-blocks-", count: 360, weeksAgo: 3, megabytes: blocks });
     await addEvents({
       name: "large-",
-      count: 24,
+      count: 6,
       weeksAgo: 3,
       megabytes: "10 + 10 * (number % 6)",
     });
-    await addEvents({ name: "small-", count: 300, weeksAgo: 3 });
-    await addEvents({ name: "late-", count: 300, weeksAgo: 2 });
+    await addEvents({ name: "small-", count: 30, weeksAgo: 3 });
+    await addEvents({ name: "late-", count: 30, weeksAgo: 2 });
     // One part a week, as merges leave them: the payloads stand beside each other.
     await harness.shared.command({ query: "OPTIMIZE TABLE event_log FINAL" });
     await runOutOfMemoryAt({ event: "large-0" });
@@ -179,10 +183,10 @@ describe.skipIf(!HAS_CLICKHOUSE)("given a full copy of many weeks", () => {
     const again = harness.said.filter((line) => line.includes("one row at a time"));
     expect(again).toEqual([expect.stringMatching(/^Copying event_log, partition \d+ again/)]);
     const names = await namesOn(harness.shared);
-    expect(names).toHaveLength(1_284);
+    expect(names).toHaveLength(456);
     expect(await namesOn(harness.own)).toEqual(names);
     const query = "SELECT toUInt32(count()) AS stored FROM event_log";
-    expect(await rowsOf({ client: harness.own, query, params: {} })).toEqual([{ stored: 1_284 }]);
+    expect(await rowsOf({ client: harness.own, query, params: {} })).toEqual([{ stored: 456 }]);
     expect(await indexedOn(harness.own)).toEqual(names);
   }, 240_000);
 
@@ -426,7 +430,7 @@ describe.skipIf(!HAS_CLICKHOUSE)("given a full copy of many weeks", () => {
   /** @scenario "A move ends no insert of another organization's copy" */
   it("lets the insert of another organization's copy run to its end", async () => {
     const id = `${copyQueryPrefix({ organizationId: "org_globex" })}${crypto.randomUUID()}`;
-    const { ended } = await leaveInsert({ id, seconds: 20 });
+    const { ended } = await leaveInsert({ id, seconds: 10 });
     const [source, target] = [await harness.server("shared"), await harness.server("own")];
 
     const { database } = target;

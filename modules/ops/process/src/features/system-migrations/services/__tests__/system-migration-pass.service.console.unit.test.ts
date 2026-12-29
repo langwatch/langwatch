@@ -174,7 +174,7 @@ describe("SystemMigrationPassService.runner", () => {
 
   describe("given CLICKHOUSE_URL__acme__org_1 names an organization's own server", () => {
     /** @scenario "The migration runner reads the clickhouse member's routes" */
-    it("resolves org_1 as private and every other organization as shared", async () => {
+    it("resolves org_1 as private and says of every other organization only that it has no own route", async () => {
       const endpoint = "http://private.clickhouse:8123";
       const family = new Map([["CLICKHOUSE_URL__acme__org_1", endpoint]]);
       const routes = new Map(
@@ -200,7 +200,7 @@ describe("SystemMigrationPassService.runner", () => {
 
       expect(admits.mock.results.map((result) => result.value.dataplane)).toEqual([
         { kind: "private", endpoint },
-        { kind: "shared" },
+        { kind: "no-own-route" },
       ]);
     });
   });

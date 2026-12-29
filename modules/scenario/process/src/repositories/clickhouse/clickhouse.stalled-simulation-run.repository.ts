@@ -1,9 +1,19 @@
-import type { ClickHouseQueryClient } from "@langwatch/clickhouse-client";
+import {
+  ClickHouseNotConfiguredError,
+  type ClickHouseQueryClient,
+  isServedBy,
+  privateServersOf,
+  readBetweenMoves,
+} from "@langwatch/clickhouse-client";
+import { createLogger } from "@langwatch/observability";
 
 import {
   type StalledHistoricalRun,
+  type StalledRunsFound,
   type StalledSimulationRunRepository,
 } from "../stalled-simulation-run.repository.ts";
+
+const logger = createLogger("langwatch:scenario:clickhouse.stalled-simulation-run");
 
 const TABLE_NAME = "simulation_runs" as const;
 
@@ -17,13 +27,21 @@ const MAX_ROWS = 100_000;
 /** Statuses a run can be left in when no terminal event was ever written. */
 const NON_TERMINAL_STATUSES = ["QUEUED", "PENDING", "IN_PROGRESS"] as const;
 
-/**
- * Finds the latest version of every non-terminal run whose last activity is
- * older than `now - thresholdMs`, across all tenants on the given client.
- * Cross-tenant sweep BY DESIGN — a backfill has no single tenant to scope to.
- */
-type StalledSimulationRunClickHouseClient = Pick<ClickHouseQueryClient, "query">;
+type StalledSimulationRunClickHouseClient = Pick<
+  ClickHouseQueryClient,
+  "query" | "privateRoutes" | "servingServersOfTenants" | "moveMark"
+>;
 
+type StalledRunsQuery = { now: number; thresholdMs: number };
+
+/** What one server stores as stalled; the shared one has no URL here. */
+type StalledRunsOnServer = { url: string | undefined; runs: StalledHistoricalRun[] };
+
+/**
+ * The latest version of every non-terminal run quiet for longer than `thresholdMs`, over all
+ * tenants and every server. A run counts on the server that serves its tenant now: the copy a move
+ * left behind never changes. A server that cannot be read is reported, not fatal to the others.
+ */
 export class ClickHouseStalledSimulationRunRepository implements StalledSimulationRunRepository {
   static create(
     client: StalledSimulationRunClickHouseClient,
@@ -33,17 +51,72 @@ export class ClickHouseStalledSimulationRunRepository implements StalledSimulati
 
   constructor(private readonly client: StalledSimulationRunClickHouseClient) {}
 
-  async findStalledRuns({
-    now,
-    thresholdMs,
+  async findStalledRuns(query: StalledRunsQuery): Promise<StalledRunsFound> {
+    const { client } = this;
+    const read = await readBetweenMoves({ client, read: () => this.readEveryServer(query) });
+    // A copy read before a move refreshed it would close a run that goes on: the step retries.
+    return read?.answer ?? { runs: [], everyServerRead: false };
+  }
+
+  private async readEveryServer(query: StalledRunsQuery): Promise<StalledRunsFound> {
+    const privateServers = privateServersOf({ routes: this.client.privateRoutes() });
+    const onShared = this.findStalledRunsOn({ query });
+    const results = await Promise.allSettled([
+      privateServers.length === 0 ? onShared : onShared.catch(noRunsWhereNoSharedServer),
+      ...privateServers.map(({ url, routedIds: [organizationId] }) =>
+        this.findStalledRunsOn({ query, server: { url, organizationId } }),
+      ),
+    ]);
+    const failures = results.filter((result) => result.status === "rejected");
+    const [firstFailure] = failures;
+    if (firstFailure && failures.length === results.length) throw firstFailure.reason;
+    for (const { reason: error } of failures) {
+      logger.warn({ error }, "The stalled-run sweep could not read one ClickHouse server");
+    }
+
+    const read = results.flatMap((result) => (result.status === "fulfilled" ? [result.value] : []));
+    const everyServerRead = failures.length === 0;
+    const found =
+      privateServers.length === 0
+        ? { runs: read.flatMap(({ runs }) => runs), everyServerRead }
+        : await this.servedNow({ read, everyServerRead });
+    assertUnderCap(found.runs);
+    return found;
+  }
+
+  /** The runs on the server that serves their tenant, asked once every server was read. */
+  private async servedNow({
+    read,
+    everyServerRead,
   }: {
-    now: number;
-    thresholdMs: number;
-  }): Promise<StalledHistoricalRun[]> {
+    read: readonly StalledRunsOnServer[];
+    everyServerRead: boolean;
+  }): Promise<StalledRunsFound> {
+    const serving = await this.client.servingServersOfTenants({
+      tenantIds: read.flatMap(({ runs }) => runs.map(({ tenantId }) => tenantId)),
+    });
+    const isAnyUnavailable = [...serving.values()].some(({ kind }) => kind === "unavailable");
+    return {
+      runs: read.flatMap(({ url, runs }) =>
+        runs.filter(({ tenantId }) => isServedBy({ server: serving.get(tenantId), url })),
+      ),
+      everyServerRead: everyServerRead && !isAnyUnavailable,
+    };
+  }
+
+  private async findStalledRunsOn({
+    query: { now, thresholdMs },
+    server,
+  }: {
+    query: StalledRunsQuery;
+    /** A private server and a routed id that reaches it; the shared one without it. */
+    server?: { url: string; organizationId: string };
+  }): Promise<StalledRunsOnServer> {
     const staleBeforeMs = now - thresholdMs;
 
     const { rows } = await this.client.query<StalledHistoricalRun>({
       tenantId: "",
+      ...(server === undefined ? {} : { organizationId: server.organizationId }),
       sql: `
         SELECT
           TenantId AS tenantId,
@@ -81,11 +154,21 @@ export class ClickHouseStalledSimulationRunRepository implements StalledSimulati
       SKIP_COLD_SCAN_CHECK: true,
     });
 
-    if (rows.length >= MAX_ROWS) {
-      throw new Error(
-        `Stalled-run sweep hit the ${MAX_ROWS}-row sanity cap; refusing to mass-error what is probably a live population. Check the query and deploy ordering before re-running.`,
-      );
-    }
-    return rows;
+    // Here, so that a server over the cap is one that could not be read, and hides no other's runs.
+    assertUnderCap(rows);
+    return { url: server?.url, runs: rows };
   }
+}
+
+/** An install where every tenant is private has no shared server to read. */
+function noRunsWhereNoSharedServer(error: unknown): StalledRunsOnServer {
+  if (error instanceof ClickHouseNotConfiguredError) return { url: undefined, runs: [] };
+  throw error;
+}
+
+function assertUnderCap(runs: readonly StalledHistoricalRun[]): void {
+  if (runs.length < MAX_ROWS) return;
+  throw new Error(
+    `Stalled-run sweep hit the ${MAX_ROWS}-row sanity cap; refusing to mass-error what is probably a live population. Check the query and deploy ordering before re-running.`,
+  );
 }

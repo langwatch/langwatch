@@ -13,6 +13,7 @@ import { PrismaOrganizationUserDirectoryRepository } from "./prisma.organization
 import { PrismaOrganizationRepository } from "./prisma.organization.repository.ts";
 import { PrismaOverseerAccessRequestRepository } from "./prisma.overseer-access-request.repository.ts";
 import { PrismaPersonalTeamScopeRepository } from "./prisma.personal-team-scope.repository.ts";
+import { PrismaPlacementPreparationRepository } from "./prisma.placement-preparation.repository.ts";
 import { PrismaPlusAddressDomainRepository } from "./prisma.plus-address-domain.repository.ts";
 import { PrismaScopeGraphRepository } from "./prisma.scope-graph.repository.ts";
 import { PrismaSeatHoldRepository } from "./prisma.seat-hold.repository.ts";
@@ -40,6 +41,7 @@ export const PostgresOrganizationRepositories = {
     | "plusAddressDecisionClaims"
     | "privateClickHouseRoutes"
     | "privateS3Accounts"
+    | "placements"
     | "departures"
   > => ({
     organization: PrismaOrganizationRepository.create({ database: prisma, cipher: encryption }),
@@ -64,6 +66,7 @@ export const PostgresOrganizationRepositories = {
     seatPeak: PrismaOrganizationSeatPeakRepository.create(prisma),
     userDirectory: PrismaOrganizationUserDirectoryRepository.create(prisma),
     seatHolds: PrismaSeatHoldRepository.create(prisma),
+    placementPreparations: PrismaPlacementPreparationRepository.create(prisma),
     seatRequests: PrismaSeatRequestRepository.create(prisma),
     overseerAccessRequests: PrismaOverseerAccessRequestRepository.create(prisma),
     accessNotices: PrismaOrganizationAccessNoticeRepository.create(prisma),

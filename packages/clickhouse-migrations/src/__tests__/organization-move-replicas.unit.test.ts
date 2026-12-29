@@ -217,7 +217,8 @@ describe("given a shared server of three replicas", () => {
     const refused = { status: 500, code: "497", body: "Not enough privileges" };
 
     beforeEach(() => {
-      answers.push(["AS answered", answering]);
+      const time = lines([{ at: 1_800_000_000 }]);
+      answers.push(["AS answered", answering], ["nowInBlock()", time]);
     });
 
     /** @scenario "A move that may not read what it needs changes nothing" */
@@ -230,6 +231,7 @@ describe("given a shared server of three replicas", () => {
       "system.databases",
       "system.parts",
       "system.mutations",
+      "system.one",
       "system.merge_tree_settings",
       "system.replicated_merge_tree_settings",
       "system.replicas",

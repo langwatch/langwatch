@@ -25,6 +25,8 @@ import {
 import { startMigratedTestClickHouses } from "../../testing/migrated-test-clickhouse.ts";
 import { nativeAddressOf } from "./native-address.ts";
 
+export { A_TABLE_OF_EACH_KIND } from "../../testing/migrated-test-clickhouse.ts";
+
 /** Where the suites that drive a move can run. */
 export const HAS_CLICKHOUSE = Boolean(process.env.LANGWATCH_TEST_CLICKHOUSE_URL ?? process.env.CI);
 
@@ -34,6 +36,8 @@ const TENANTS = ["org_acme", "project_a"];
 /** The move's record. Every process follows each change at once, but for the ones in `behind`. */
 export class MemoryLedger implements MoveLedger {
   behind: readonly Follower[] = [];
+  /** Processes that began to serve in a hold: the switch finds them, and they follow after it. */
+  began: readonly Follower[] = [];
   private record: MoveRecord = {
     number: 0,
     phase: "open",
@@ -61,6 +65,9 @@ export class MemoryLedger implements MoveLedger {
   hold: MoveLedger["hold"] = async () => this.change({ phase: "held" });
   renew: MoveLedger["renew"] = async () => undefined;
   flip: MoveLedger["flip"] = async ({ label }) => {
+    const notFollowing = this.began;
+    this.began = [];
+    if (notFollowing.length > 0) return { heldForMs: 1, notFollowing };
     this.change({
       phase: "open",
       writeDatabase: null,
@@ -120,6 +127,24 @@ interface DriverOptions {
   readonly copyOf?: (input: { request: MoveCopyRequest; copy: MoveCopy }) => MoveCopy;
 }
 
+/** `moveCopy` with another way to copy. */
+export function copyWith({
+  moveCopy,
+  copy,
+}: {
+  moveCopy: MoveCopy;
+  copy: MoveCopy["copy"];
+}): MoveCopy {
+  return {
+    plan: () => moveCopy.plan(),
+    copy,
+    addLacking: (input) => moveCopy.addLacking(input),
+    countLacking: (input) => moveCopy.countLacking(input),
+    dropReturned: (input) => moveCopy.dropReturned(input),
+    dropHelperTables: () => moveCopy.dropHelperTables(),
+  };
+}
+
 export class MoveHarness {
   readonly ledger = new MemoryLedger();
   /** Every line the drivers said. */
@@ -139,12 +164,22 @@ export class MoveHarness {
     private readonly access: { address: string; secure: boolean; user: string; password: string },
   ) {}
 
-  /** `memoryMib` is what each statement of a driver, of `shared` and of `own` may take. */
-  static async open({ memoryMib }: { memoryMib?: number } = {}): Promise<MoveHarness> {
+  /**
+   * `memoryMib` is what each statement of a driver, of `shared` and of `own` may take. Without
+   * `tables` both servers have every table of the app.
+   */
+  static async open({
+    memoryMib,
+    tables,
+  }: {
+    memoryMib?: number;
+    tables?: readonly string[];
+  } = {}): Promise<MoveHarness> {
     const run = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
     const [shared, own] = await startMigratedTestClickHouses({
       suite: "organization-move",
       names: [`shared_${run}`, `own_${run}`],
+      tables,
       environment: process.env,
     });
     if (!shared || !own) throw new Error("No migrated test databases");
@@ -163,7 +198,9 @@ export class MoveHarness {
       memoryMib === undefined
         ? {}
         : { max_memory_usage: String(memoryMib * 1_048_576), max_threads: 2 };
-    const clientOf = (url: string) => createClient({ url, clickhouse_settings: settings });
+    // An insert that waits in the server's buffer keeps its connection until it is answered.
+    const clientOf = (url: string) =>
+      createClient({ url, clickhouse_settings: settings, max_open_connections: 1_000 });
     const clients = [clientOf(shared.url), clientOf(own.url)] as const;
     const databases = { shared: shared.database, own: own.database };
     return new MoveHarness(...clients, admin, databases, server.origin, access);

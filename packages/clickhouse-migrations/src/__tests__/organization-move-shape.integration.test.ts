@@ -257,6 +257,64 @@ describe.skipIf(!HAS_CLICKHOUSE)("given an old server that cuts its evaluations 
     expect(await storedOn(own)).toEqual(await storedOn(shared));
   }, 180_000);
 
+  /** @scenario "Tables are changed only while the upgrade lease is held" */
+  it("stops between two tables once the lease is lost, and leaves none half made", async () => {
+    await change({
+      on: harness.shared,
+      table: "stored_spans",
+      changes: [["PARTITION BY toYearWeek(StartTime)", "PARTITION BY toYYYYMM(StartTime)"]],
+    });
+    const lease = new AbortController();
+    const lost = new Error("the lease was lost");
+
+    const aligning = alignShapes({
+      ...(await servers()),
+      say: () => lease.abort(lost),
+      signal: lease.signal,
+    });
+
+    await expect(aligning).rejects.toBe(lost);
+    expect(await shapeDifferences(await servers())).toHaveLength(1);
+    expect(await besideOn(harness.own)).toEqual([]);
+  }, 120_000);
+
+  /** @scenario "A lease lost while a table is made again stops the next change" */
+  it.each([
+    { during: "CREATE TABLE", next: "EXCHANGE TABLES", isSwapped: false },
+    { during: "EXCHANGE TABLES", next: "DROP TABLE", isSwapped: true },
+  ])(
+    "stops before $next when it is lost during $during",
+    async ({ during, next, isSwapped }) => {
+      const lease = new AbortController();
+      const lost = new Error("the lease was lost");
+      const before = await shapeOn(harness.own);
+      const send = harness.own.command.bind(harness.own);
+      const sent: string[] = [];
+      const spy = vi.spyOn(harness.own, "command").mockImplementation(async (command) => {
+        sent.push(command.query);
+        const answer = await send(command);
+        if (command.query.startsWith(during)) lease.abort(lost);
+        return answer;
+      });
+
+      const aligning = alignShapes({
+        ...(await servers()),
+        say: () => undefined,
+        signal: lease.signal,
+      });
+
+      await expect(aligning).rejects.toBe(lost);
+      expect(sent.filter((query) => query.startsWith(next))).toEqual([]);
+      expect(await shapeOn(harness.own)).toEqual(isSwapped ? SHAPE_OF_EVALUATIONS : before);
+      expect(await besideOn(harness.own)).toHaveLength(1);
+      spy.mockRestore();
+      await align();
+      expect(await shapeOn(harness.own)).toEqual(SHAPE_OF_EVALUATIONS);
+      expect(await besideOn(harness.own)).toEqual([]);
+    },
+    180_000,
+  );
+
   /** @scenario "A table with rows is not made again" */
   it("refuses a table of the new server that holds rows, and leaves it", async () => {
     await evaluate({ on: harness.own, id: "e1", status: "ok", scheduled: 1, updated: 1 });

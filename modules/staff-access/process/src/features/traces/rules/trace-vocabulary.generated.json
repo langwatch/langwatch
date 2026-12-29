@@ -1047,6 +1047,7 @@
     "PiiRedactionSpendNotConnectedError",
     "PiiTextTooLongError",
     "PinnedToActiveShareError",
+    "PlacementGroupChangedError",
     "PlanLimitExceededError",
     "PlatformHealthSubsystemNotFoundError",
     "PlatformHealthUnhealthyError",

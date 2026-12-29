@@ -7,7 +7,11 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { partsFor } from "../organization-copy.parts.ts";
 import { rowsOf } from "../organization-copy.replicas.ts";
-import { HAS_CLICKHOUSE, MoveHarness } from "./support/organization-move.harness.ts";
+import {
+  A_TABLE_OF_EACH_KIND,
+  HAS_CLICKHOUSE,
+  MoveHarness,
+} from "./support/organization-move.harness.ts";
 
 const EVENTS = 1_000;
 /** Of a statement here, so that the rows that came back take several. */
@@ -19,7 +23,7 @@ describe.skipIf(!HAS_CLICKHOUSE)("given deleted rows that a move added again", (
   let harness: MoveHarness;
 
   beforeEach(async () => {
-    harness = await MoveHarness.open();
+    harness = await MoveHarness.open({ tables: A_TABLE_OF_EACH_KIND });
     for (const client of [harness.shared, harness.own]) {
       await client.command({
         query: `INSERT INTO event_log (TenantId, AggregateType, AggregateId, EventId, EventType,

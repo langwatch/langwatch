@@ -11,15 +11,18 @@ import {
 type StalledRunCloser = Pick<ScenarioExecutionService, "finishUnsuccessfulRun">;
 
 type StalledRunFinder = {
-  findStalledRuns(input: { now: number; thresholdMs: number }): Promise<SimulationStalledRun[]>;
+  findStalledRuns(input: {
+    now: number;
+    thresholdMs: number;
+  }): Promise<{ runs: SimulationStalledRun[]; everyServerRead: boolean }>;
 };
 
 const logger = createLogger("langwatch:scenario:closeStalledRuns");
 
 /**
- * The `scenario:close-stalled-runs` step: closes historical runs that never received a terminal
- * event (newer runs are the ADR-094 watchdog's). One failing close does not stop the rest, but
- * any failure throws once all were tried, so the step retries. A dry run only counts.
+ * The `scenario:close-stalled-runs` step: closes historical runs with no terminal event (newer
+ * runs are the ADR-094 watchdog's). A failed close or an unread ClickHouse server does not stop
+ * the rest, but throws at the end, so the step retries. A dry run counts, by the same rule.
  */
 export class StalledRunsBackfillService {
   private constructor(
@@ -65,13 +68,16 @@ async function closeStalledRuns({
   now: number;
   thresholdMs: number;
 }): Promise<{ found: number; closed: number; failed: number; dryRun: boolean }> {
-  const runs = await finder.findStalledRuns({ now, thresholdMs });
+  const { runs, everyServerRead } = await finder.findStalledRuns({ now, thresholdMs });
 
-  if (dryRun || runs.length === 0) {
-    if (dryRun) {
-      logger.info(
-        { found: runs.length, sample: runs.slice(0, 10) },
-        "Dry run: stalled historical runs that would be closed",
+  if (dryRun) {
+    logger.info(
+      { found: runs.length, sample: runs.slice(0, 10) },
+      "Dry run: stalled historical runs that would be closed",
+    );
+    if (!everyServerRead) {
+      throw new Error(
+        `A ClickHouse server could not be read for stalled runs (${runs.length} found on the others)`,
       );
     }
     return { found: runs.length, closed: 0, failed: 0, dryRun };
@@ -101,6 +107,11 @@ async function closeStalledRuns({
 
   if (failed > 0) {
     throw new Error(`${failed} stalled runs failed to close (${closed} closed); the step retries`);
+  }
+  if (!everyServerRead) {
+    throw new Error(
+      `A ClickHouse server could not be read for stalled runs (${closed} closed); the step retries`,
+    );
   }
   return { found: runs.length, closed, failed, dryRun };
 }

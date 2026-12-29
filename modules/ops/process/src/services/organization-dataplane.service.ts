@@ -3,7 +3,7 @@ import { type OrganizationDataplane, type OrganizationDataplaneResolver } from "
 /**
  * The dataplane answer, read off the ClickHouse routing table. Takes the
  * routes rather than the whole table, needing no ClickHouse client
- * dependency; an unnamed organization falls back to the shared instance.
+ * dependency. An unnamed organization is on the shared server or on a placement (ADR-293).
  */
 export class RoutingTableOrganizationDataplaneService implements OrganizationDataplaneResolver {
   static create({
@@ -18,6 +18,6 @@ export class RoutingTableOrganizationDataplaneService implements OrganizationDat
 
   dataplaneFor(organizationId: string): OrganizationDataplane {
     const endpoint = this.routes.get(organizationId);
-    return endpoint === undefined ? { kind: "shared" } : { kind: "private", endpoint };
+    return endpoint === undefined ? { kind: "no-own-route" } : { kind: "private", endpoint };
   }
 }

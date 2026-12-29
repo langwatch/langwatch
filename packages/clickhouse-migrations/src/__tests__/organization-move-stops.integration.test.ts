@@ -12,7 +12,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { messageOf, rowsOf } from "../organization-copy.replicas.ts";
 import { describeEstimate, type MoveStep } from "../organization-move.ts";
 import { neverAnswer } from "./support/never-answer.ts";
-import { HAS_CLICKHOUSE, MoveHarness } from "./support/organization-move.harness.ts";
+import {
+  A_TABLE_OF_EACH_KIND,
+  copyWith,
+  HAS_CLICKHOUSE,
+  MoveHarness,
+} from "./support/organization-move.harness.ts";
 
 const BEFORE_THE_SWITCH: readonly MoveStep[] = ["prepared", "held", "closed", "last copy"];
 const SERVED_AS_BEFORE = {
@@ -53,11 +58,30 @@ function writeAtFirstHold(harness: MoveHarness): (step: MoveStep) => Promise<voi
   };
 }
 
+/** Lets a process begin to serve in the first hold, and counts the holds. */
+function beginInFirstHold(harness: MoveHarness): {
+  holds: () => number;
+  afterStep: (step: MoveStep) => Promise<void>;
+} {
+  let held = 0;
+  return {
+    holds: () => held,
+    afterStep: async (step) => {
+      if (step !== "held") return;
+      held += 1;
+      if (held > 1) return;
+      harness.ledger.began = [
+        { processId: "api-8", role: "api", image: "new", state: "behind", silentForMs: 0 },
+      ];
+    },
+  };
+}
+
 describe.skipIf(!HAS_CLICKHOUSE)("given a move whose driver stops", () => {
   let harness: MoveHarness;
 
   beforeEach(async () => {
-    harness = await MoveHarness.open();
+    harness = await MoveHarness.open({ tables: A_TABLE_OF_EACH_KIND });
     await harness.add({ into: harness.shared, trace: "t1" });
   }, 180_000);
 
@@ -105,14 +129,14 @@ describe.skipIf(!HAS_CLICKHOUSE)("given a move whose driver stops", () => {
     const driver = await harness.driver({
       direction: "out",
       afterStep: writeAtFirstHold(harness),
-      copyOf: ({ request, copy }) => ({
-        plan: () => copy.plan(),
-        dropHelperTables: () => copy.dropHelperTables(),
-        copy: (hooks) =>
-          request.kind === "last"
-            ? Promise.reject(new Error("the disk is full"))
-            : copy.copy(hooks),
-      }),
+      copyOf: ({ request, copy }) =>
+        copyWith({
+          moveCopy: copy,
+          copy: (hooks) =>
+            request.kind === "last"
+              ? Promise.reject(new Error("the disk is full"))
+              : copy.copy(hooks),
+        }),
     });
 
     await expect(driver.run()).rejects.toThrow("the disk is full");
@@ -129,14 +153,14 @@ describe.skipIf(!HAS_CLICKHOUSE)("given a move whose driver stops", () => {
     let holds = 0;
     const driver = await harness.driver({
       direction: "out",
-      timing: { maxHoldMs: 12_000, holdAgainAfterMs: 2_000 },
+      timing: { maxHoldMs: 8_000, holdAgainAfterMs: 2_000 },
       afterStep: async (step) => {
         if (step !== "closed") return;
         holds += 1;
-        if (holds === 1) await pause(12_500);
+        if (holds === 1) await pause(8_500);
       },
     });
-    const opened = harness.saidThat(/hold reached its limit of 12\.0 s/);
+    const opened = harness.saidThat(/hold reached its limit of 8\.0 s/);
     const moving = driver.run();
     await opened;
     await vi.waitFor(
@@ -163,6 +187,24 @@ describe.skipIf(!HAS_CLICKHOUSE)("given a move whose driver stops", () => {
     await expect(driver.run()).rejects.toThrow("do not follow the move: api-7 (old, behind)");
     expect(await harness.ledger.read()).toMatchObject(SERVED_AS_BEFORE);
     expect(await harness.moveDatabases()).toEqual([]);
+  }, 180_000);
+
+  /** @scenario "A process that begins to serve during the hold is waited for" */
+  it("opens the old server again for a process that began since, then switches", async () => {
+    const { holds, afterStep } = beginInFirstHold(harness);
+    const driver = await harness.driver({
+      direction: "out",
+      timing: { holdAgainAfterMs: 100 },
+      afterStep,
+    });
+
+    await driver.run();
+
+    expect(holds()).toBe(2);
+    expect(harness.said).toContainEqual(
+      expect.stringMatching(/tries again: .*do not follow the move: api-8 \(new, behind\)/),
+    );
+    expect(await harness.ledger.read()).toMatchObject({ phase: "open", recordedLabel: "acme" });
   }, 180_000);
 
   /** @scenario "A move that may not read what it needs changes nothing" */
@@ -278,7 +320,7 @@ describe.skipIf(!HAS_CLICKHOUSE)("given a move whose driver stops", () => {
     const afterwards: Promise<string>[] = [];
     const driver = await harness.driver({
       direction: "out",
-      timing: { holdAgainAfterMs: 100 },
+      timing: { maxHoldMs: 8_000, holdAgainAfterMs: 100 },
       afterStep: writeAtFirstHold(harness),
       copyOf: ({ request, copy }) => {
         const { limit } = request;
@@ -290,18 +332,14 @@ describe.skipIf(!HAS_CLICKHOUSE)("given a move whose driver stops", () => {
             void ended.then(() => reject(new Error("over")));
           });
         });
-        return {
-          plan: () => copy.plan(),
-          copy: () => hung,
-          dropHelperTables: () => copy.dropHelperTables(),
-        };
+        return copyWith({ moveCopy: copy, copy: () => hung });
       },
     });
 
     await driver.run();
 
     expect(harness.said).toContainEqual(
-      expect.stringMatching(/^Writes run again on the old server.* reached its limit of 15\.0 s$/),
+      expect.stringMatching(/^Writes run again on the old server.* reached its limit of 8\.0 s$/),
     );
     expect(await Promise.all(afterwards)).toEqual([
       expect.stringMatching(/^Copying \w+ failed: the hold reached its limit/),
@@ -313,7 +351,7 @@ describe.skipIf(!HAS_CLICKHOUSE)("given a move whose driver stops", () => {
     let isHung = false;
     const driver = await harness.driver({
       direction: "out",
-      timing: { maxHoldMs: 12_000, holdAgainAfterMs: 100 },
+      timing: { maxHoldMs: 8_000, holdAgainAfterMs: 100 },
       afterStep: async (step) => {
         if (step !== "held" || isHung) return;
         isHung = true;
@@ -324,7 +362,7 @@ describe.skipIf(!HAS_CLICKHOUSE)("given a move whose driver stops", () => {
     await driver.run();
 
     expect(harness.said).toContainEqual(
-      expect.stringMatching(/^Writes run again on the old server.* reached its limit of 12\.0 s$/),
+      expect.stringMatching(/^Writes run again on the old server.* reached its limit of 8\.0 s$/),
     );
     expect(await harness.tracesOn(harness.own)).toEqual(["t1"]);
   }, 280_000);

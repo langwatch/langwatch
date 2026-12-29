@@ -175,12 +175,20 @@ describe.skipIf(!DB_URL)("given an organization whose writes go through a move",
       expect(await ledger.read()).toMatchObject({ switchedAt: null, direction: "back" });
     });
 
-    it("takes in a process that started to serve since, from an image that follows", async () => {
+    /** @scenario "A process that begins to serve during the hold is waited for" */
+    it("switches nothing while a process of the same image did not say that it follows", async () => {
       await serve({ processId: "api-1" });
       await report({ processId: "api-1", number: prepared });
       const number = await ledger.hold({ number: prepared, forMs: 10_000 });
       await serve({ processId: "api-2" });
+      const early = await flip({ number });
+      const meanwhile = await stateOf();
+      await report({ processId: "api-2", number: prepared });
 
+      expect(early.notFollowing).toEqual([
+        expect.objectContaining({ processId: "api-2", image: "new", state: "behind" }),
+      ]);
+      expect(meanwhile).toMatchObject({ phase: "held", recordedLabel: null });
       expect((await flip({ number })).notFollowing).toEqual([]);
     });
   });

@@ -102,6 +102,27 @@ Feature: A long delete is sent once and waited for across retries
       When they are asked for in one call
       Then the call ends once the rows of both tables are gone
 
+  Rule: A call in an API process ends before its caller gives up
+
+    @unit
+    Scenario: A delete that was held waits for its end only for the time left
+      Given an API process whose organization's writes are held for 15 seconds
+      When a delete is asked for that the server does not finish
+      Then the call ends within 18 seconds and says the delete still runs
+      And the server ran one delete
+
+    @unit
+    Scenario: Looking for an earlier delete takes from the same time
+      Given an API process and a server that has no room for several statements in a row
+      When a delete is asked for while its organization's writes are held
+      Then the call ends within 18 seconds
+
+    @unit
+    Scenario: Asking whether deletes are done has the same limit
+      Given an API process that asks whether the deletes of a request are done
+      When there is no time left to wait until another replica lists them
+      Then the call ends at once and says a delete may still run
+
   Rule: A request that stores rows again deletes the old ones once
 
     @integration
@@ -123,6 +144,12 @@ Feature: A long delete is sent once and waited for across retries
       Given a delete the server cannot apply
       When it is asked for
       Then the call fails with the server's reason and does not say it still runs
+
+    @unit
+    Scenario: A call whose time is over does not look at the server again
+      Given a delete that still runs, and a call that may wait half a second for it
+      When the process is busy, so the wait between two looks ends after that time
+      Then the call says that the delete still runs, and asks the server nothing more
 
     @unit
     Scenario: A delete that runs for more than a day is a failure

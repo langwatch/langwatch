@@ -2,7 +2,9 @@
  * @see specs/private-dataplane/clickhouse-routing.feature, "Recorded private organizations"
  * @see specs/private-dataplane/s3-routing.feature
  */
+import { createTenantRouter, parseRoutingTable } from "@langwatch/clickhouse-client";
 import { HandledError } from "@langwatch/handled-error";
+import { createRecordingMeterProvider } from "@langwatch/observability/metrics/testing";
 import { createTestLogger } from "@langwatch/test-harness";
 import { Temporal } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
@@ -48,6 +50,67 @@ describe("PrivateDataplaneRefusals", () => {
         });
       }
     });
+  });
+});
+
+describe("the metric of refused private organizations", () => {
+  /** @scenario "Every refused statement of an unreachable organization is counted" */
+  it("reports 0 first, then counts each refusal by kind and problem", async () => {
+    const metrics = createRecordingMeterProvider();
+    metrics.install();
+    const valueOf = async (attributes: { kind: string; problem: string }) =>
+      metrics.valueOf("private_dataplane_refused_total", attributes);
+    const missing = { kind: "clickhouse", problem: "missing" } as const;
+
+    for (const kind of ["clickhouse", "s3"]) {
+      for (const problem of ["missing", "malformed"]) {
+        const recorded = metrics.valuesOf("private_dataplane_refused_total", { kind, problem });
+        expect(recorded).toEqual([0]);
+      }
+    }
+    const refusals = PrivateDataplaneRefusals.create({ logger: createTestLogger().logger });
+    for (const organizationId of ["org_1", "org_1", "org_2"]) {
+      refusals.refuse({
+        ...missing,
+        organizationId,
+        variable: "CLICKHOUSE_URL__free1__placement_free1",
+      });
+    }
+
+    expect(await valueOf(missing)).toBe(3);
+    expect(await valueOf({ kind: "s3", problem: "malformed" })).toBe(0);
+    metrics.uninstall();
+  });
+
+  /** @scenario "Every refused statement of an unreachable organization is counted" */
+  it("counts a statement that names the organization in a process without any route", async () => {
+    const metrics = createRecordingMeterProvider();
+    metrics.install();
+    const router = createTenantRouter({
+      table: parseRoutingTable({}),
+      refusal: PrivateDataplaneRefusals.create({
+        logger: createTestLogger().logger,
+      }).forClickHouse(),
+      directory: {
+        organizationForTenant: async (tenantId) => tenantId,
+        recordedPrivateDataplaneOf: async () => ({
+          clickhouseLabel: "placement_free1",
+          s3Label: null,
+        }),
+      },
+    });
+
+    await expect(router.routeOrganization("org_1")).rejects.toMatchObject({
+      code: "private_dataplane_unavailable",
+      meta: { variable: "CLICKHOUSE_URL__free1__placement_free1", problem: "missing" },
+    });
+    expect(
+      metrics.valueOf("private_dataplane_refused_total", {
+        kind: "clickhouse",
+        problem: "missing",
+      }),
+    ).toBe(1);
+    metrics.uninstall();
   });
 });
 

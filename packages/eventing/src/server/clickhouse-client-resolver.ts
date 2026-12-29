@@ -1,3 +1,5 @@
+import type { ClickHouseServingServer } from "@langwatch/clickhouse-client";
+
 export interface EventingClickHouseQueryResult {
   json<Row>(): Promise<Row[]>;
 }
@@ -36,6 +38,8 @@ export type EventingClickHouseClientResolver = (
  */
 export interface EventingClickHouseReplayStatement {
   tenantId: string;
+  /** Sends a statement that names no tenant to the server this organization or placement is on. */
+  organizationId?: string;
   sql: string;
   params?: Record<string, unknown> | undefined;
   /** ClickHouse settings for this statement alone. */
@@ -55,4 +59,12 @@ export interface EventingClickHouseReplayClient {
   query<Row>(request: EventingClickHouseReplayStatement): Promise<{ rows: Row[] }>;
   stream<Row>(request: EventingClickHouseReplayStatement): AsyncIterable<Row[]>;
   command(request: EventingClickHouseReplayStatement): Promise<void>;
+  /** Each routed organization or placement and its server's URL; absent, there is none. */
+  privateRoutes?(): ReadonlyMap<string, string>;
+  /** The server that serves each tenant now; needed once a private route exists. */
+  servingServersOfTenants?(input: {
+    tenantIds: Iterable<string>;
+  }): Promise<ReadonlyMap<string, ClickHouseServingServer>>;
+  /** The same before and after a read that no move of organizations fell into. */
+  moveMark?(): string | null;
 }

@@ -4,7 +4,7 @@
  * What a tracked mutation makes of the server's answers a single local server cannot give.
  * Spec: packages/clickhouse-client/specs/tracked-mutations.feature
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { TrackedMutation } from "../mutationStatement.ts";
 import type { QueryRequest } from "../query.ts";
@@ -34,6 +34,7 @@ function serverOf({
   named = 1,
   isTooSlow = false,
   command = COMMAND,
+  waitMs = 0,
 }: {
   answers: readonly (Listed | undefined)[];
   cluster?: string;
@@ -44,6 +45,7 @@ function serverOf({
   isTooSlow?: boolean;
   /** The statement it lists, as ClickHouse stores it. */
   command?: string;
+  waitMs?: number;
 }) {
   const unknown: { cluster: string; replicas: number }[] = [];
   const sent: string[] = [];
@@ -72,7 +74,7 @@ function serverOf({
       clusterOf: async () => cluster,
       clusterUnknown: (server) => void unknown.push(server),
     },
-    waitMs: 0,
+    waitMs,
   });
   return { mutations, sent, read, unknown, tenants };
 }
@@ -89,6 +91,26 @@ describe("TrackedMutations", () => {
     await expect(asked).rejects.toBeInstanceOf(ClickHouseMutationFailedError);
     await expect(asked).rejects.toThrow("26 hours");
     expect(sent).toEqual([]);
+  });
+
+  /** @scenario A call whose time is over does not look at the server again */
+  it("asks nothing more once a wait of a busy process ended after the call's time", async () => {
+    let nowMs = 0;
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => nowMs);
+    const { mutations, read } = serverOf({
+      answers: [{ isDone: 0, replicas: 1, ageSeconds: 5 }],
+      waitMs: 60_000,
+    });
+
+    const asked = mutations.run({ mutations: [DELETE], waitsUntil: 500 });
+    const late = setTimeout(() => {
+      nowMs = 1_100;
+    }, 0);
+
+    await expect(asked).rejects.toBeInstanceOf(ClickHouseMutationRunningError);
+    clearTimeout(late);
+    clock.mockRestore();
+    expect(read.filter((sql) => sql.includes("system.mutations"))).toHaveLength(2);
   });
 
   describe("given a server of two replicas", () => {

@@ -1,6 +1,7 @@
 import process from "node:process";
 
 import { type ClickHouseClient, ClickHouseLogLevel, createClient } from "@clickhouse/client";
+import { isPlacementId } from "@langwatch/clickhouse-client";
 import {
   assertDistinctCopyServers,
   ClickHouseOrganizationCopy,
@@ -174,6 +175,34 @@ class RecordedLabelMismatchError extends Error {
   }
 }
 
+/** The organization's rows are on a placement, and this copy reads the shared server. */
+class ServedByPlacementError extends Error {
+  readonly code = "served_by_placement";
+
+  constructor({ organizationId, recorded }: { organizationId: string; recorded: string }) {
+    super(
+      `${organizationId} is recorded on the placement "${recorded}", so its rows are not on the shared server: refusing to copy it from there`,
+    );
+    this.name = "ServedByPlacementError";
+  }
+}
+
+/** Refuses an organization on a placement: the shared server would give a copy without its rows. */
+async function assertNotOnPlacement({
+  database,
+  organizationId,
+}: {
+  database: Database;
+  organizationId: string;
+}): Promise<void> {
+  const row = await database.client.organization.findUnique({
+    where: { id: organizationId },
+    select: { privateClickHouseLabel: true },
+  });
+  const recorded = row?.privateClickHouseLabel ?? "";
+  if (isPlacementId(recorded)) throw new ServedByPlacementError({ organizationId, recorded });
+}
+
 /**
  * The route the organization's statements were recorded under, which the stores refuse to serve
  * from shared while it is set. Only the label being copied back is ever released.
@@ -256,10 +285,10 @@ async function copyOut({
     label: parsed.label,
     sharedPassword,
   });
-  const tenantIds = await tenantIdsOf({
-    database: databaseOf(input),
-    organizationId: parsed.organizationId,
-  });
+  const { organizationId } = parsed;
+  const database = databaseOf(input);
+  const tenantIds = await tenantIdsOf({ database, organizationId });
+  await assertNotOnPlacement({ database, organizationId });
   const source = clientOf({ url: endpoints.sourceUrl, password: sharedPassword, limits: parsed });
   const target = clientOf({ url: serverUrlOf({ url: endpoints.targetUrl }), limits: parsed });
   const isManaged = endpoints.targetKind === "managed";

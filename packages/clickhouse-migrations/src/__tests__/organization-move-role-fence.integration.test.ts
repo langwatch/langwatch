@@ -29,8 +29,8 @@ describe.skipIf(!HAS_CLICKHOUSE)("given the app's user of a managed server", () 
   let user: string;
   let writer: string;
 
-  const fenceWith = (client: ClickHouseClient) =>
-    RoleFence.create({ server, app: client, user, label: user });
+  const fenceWith = (client: ClickHouseClient, hasOthers = false) =>
+    RoleFence.create({ server, app: client, user, label: user, hasOthers });
   const notes = () =>
     rowsOf<{ Id: string }>({
       client: admin,
@@ -136,6 +136,57 @@ describe.skipIf(!HAS_CLICKHOUSE)("given the app's user of a managed server", () 
     await running;
 
     expect(stored).toHaveLength(4);
+  }, 60_000);
+
+  /** An insert that stores a row each 0.75 s, once it runs. */
+  async function longWrite({ rows, role }: { rows: number; role: string | null }) {
+    const query_id = `fence_${randomBytes(5).toString("hex")}`;
+    let hasEnded = false;
+    const ended = app
+      .command({
+        query: `INSERT INTO notes SELECT 't', toString(number) FROM numbers(${rows})
+          WHERE sleepEachRow(0.75) = 0 SETTINGS max_block_size = 1`,
+        role: role ?? "",
+        query_id,
+      })
+      .then(() => (hasEnded = true));
+    await vi.waitFor(
+      async () => {
+        const [running] = await server.countPerReplica({
+          from: "system.processes",
+          counted: "query_id = {query_id:String} AND read_rows > 0",
+          params: { query_id },
+        });
+        expect(running?.found).toBe(1);
+      },
+      { timeout: 10_000 },
+    );
+    return { ended, hasEnded: () => hasEnded };
+  }
+
+  /** @scenario "Closing a placement waits only for writes from before it closed" */
+  it("waits for a write from before it closed, and not for the later ones of others", async () => {
+    const placement = fenceWith(app, true);
+    const way = await preparedWay();
+    const before = await longWrite({ rows: 5, role: way.writeRole });
+    let others: Awaited<ReturnType<typeof longWrite>> | undefined;
+    const looks = vi.spyOn(server, "countPerReplica");
+    const closing = placement.close({ way, timeoutMs }).then(() => ({
+      before: before.hasEnded(),
+      others: others?.hasEnded(),
+    }));
+    // It looks for running writes once the role is gone.
+    await vi.waitFor(() =>
+      expect(looks).toHaveBeenCalledWith(
+        expect.objectContaining({
+          params: expect.objectContaining({ sinceGone: expect.any(Number) }),
+        }),
+      ),
+    );
+    others = await longWrite({ rows: 12, role: way.returnRole });
+
+    expect(await closing).toEqual({ before: true, others: false });
+    await Promise.all([before.ended, others.ended]);
   }, 60_000);
 
   /** @scenario "A managed server counts as closed only when every replica took the role away" */

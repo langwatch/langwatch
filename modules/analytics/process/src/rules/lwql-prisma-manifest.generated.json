@@ -4022,7 +4022,7 @@
     {
       "name": "ClickHouseServerMove",
       "tableName": "ClickHouseServerMove",
-      "documentation": "An organization's move between ClickHouse servers, owned by process-stores: one row per\norganization that ever moved. Which server serves it is `Organization.privateClickHouseLabel`.\nSpec: specs/private-dataplane/clickhouse-live-switch.feature.",
+      "documentation": "An organization's move between ClickHouse servers, owned by process-stores: one row per\norganization that ever moved, and one per placement, by its reserved id, for the group of\norganizations that moves to it or back. Which server serves an organization is\n`Organization.privateClickHouseLabel`.\nSpec: specs/private-dataplane/clickhouse-live-switch.feature.",
       "primaryKey": [
         "organizationId"
       ],
@@ -4136,6 +4136,33 @@
           "documentation": "Every row written before this is on the other server; null until a full copy ended."
         },
         {
+          "name": "members",
+          "columnName": "members",
+          "type": "String",
+          "kind": "scalar",
+          "isList": true,
+          "isOptional": false,
+          "documentation": "Of a placement: the organizations of the group that moves now, or that moved last."
+        },
+        {
+          "name": "preparedAt",
+          "columnName": "preparedAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "Of a placement: when its tables last had the shape of the shared server's. Null, and no\nsign-up starts there."
+        },
+        {
+          "name": "switchedInRun",
+          "columnName": "switchedInRun",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "Of an organization that moved with a group: the run of the task that switched it last."
+        },
+        {
           "name": "createdAt",
           "columnName": "createdAt",
           "type": "DateTime",
@@ -4147,6 +4174,53 @@
         {
           "name": "updatedAt",
           "columnName": "updatedAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        }
+      ]
+    },
+    {
+      "name": "ClickHousePlacementDecision",
+      "tableName": "ClickHousePlacementDecision",
+      "documentation": "What an operator decided of an organization and the placements: a group takes only one that is\napproved and not held. It can have a row of each kind, and held wins.\nSpec: specs/private-dataplane/clickhouse-placement-moves.feature.",
+      "primaryKey": [
+        "organizationId",
+        "decision"
+      ],
+      "fields": [
+        {
+          "name": "organizationId",
+          "columnName": "organizationId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "decision",
+          "columnName": "decision",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "approved | held"
+        },
+        {
+          "name": "reason",
+          "columnName": "reason",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "Why, for the operator who reads the list."
+        },
+        {
+          "name": "createdAt",
+          "columnName": "createdAt",
           "type": "DateTime",
           "kind": "scalar",
           "isList": false,

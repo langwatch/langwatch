@@ -4,6 +4,7 @@ import { MemoryAccessNoticePushChannel } from "./memory.access-notice-push.chann
 import { MemoryBlockedSignUpChannel } from "./memory.blocked-sign-up.channel.ts";
 import { MemoryHumanCheckChannel } from "./memory.human-check.channel.ts";
 import { MemoryOrganizationInviteMailChannel } from "./memory.organization-invite-mail.channel.ts";
+import { MemoryReleaseFlagsChannel } from "./memory.release-flags.channel.ts";
 import { MemorySignUpCardChannel } from "./memory.sign-up-card.channel.ts";
 import { MemorySignUpDecisionModelChannel } from "./memory.sign-up-decision-model.channel.ts";
 import { MemorySignUpDecisionPromptChannel } from "./memory.sign-up-decision-prompt.channel.ts";
@@ -25,6 +26,7 @@ export class MemoryOrganizationChannels {
       signUpScreeningTraces: MemorySignUpScreeningTraceChannel.create(),
       humanCheck: MemoryHumanCheckChannel.create(),
       blockedSignUps: MemoryBlockedSignUpChannel.create(),
+      flags: MemoryReleaseFlagsChannel.create(),
     };
   }
 }

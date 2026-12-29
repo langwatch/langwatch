@@ -1,4 +1,8 @@
-import type { ClickHouseQueryClient, PrivateRouteVariable } from "@langwatch/clickhouse-client";
+import {
+  type ClickHouseQueryClient,
+  isPlacementId,
+  type PrivateRouteVariable,
+} from "@langwatch/clickhouse-client";
 
 import { PrivateClickHouseRoutesRepository } from "../private-clickhouse-routes.repository.ts";
 
@@ -17,6 +21,8 @@ export class ClickHousePrivateClickHouseRoutesRepository extends PrivateClickHou
   }
 
   findRouteVariables(): readonly PrivateRouteVariable[] {
-    return this.clickhouse.privateRouteVariables();
+    return this.clickhouse
+      .privateRouteVariables()
+      .filter((route) => route.state !== "present" || !isPlacementId(route.organizationId));
   }
 }

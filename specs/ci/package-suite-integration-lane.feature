@@ -360,6 +360,13 @@ Feature: A package's integration suite runs in CI when it declares one
       When that table receives rows
       Then the copy's own target gets them and the template and the other copies stay empty
 
+    @integration
+    Scenario: A file can ask for only some of the template's tables
+      Given a test file that names some tables of the template
+      When its database is copied
+      Then it gets those tables with their rows, and the views between them
+      And a table that the template does not have fails the file by its name
+
     @unit
     Scenario: A copied statement keeps its string literals
       Given a template view whose query holds the template's name in a string literal

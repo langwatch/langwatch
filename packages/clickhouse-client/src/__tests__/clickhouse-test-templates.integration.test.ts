@@ -19,6 +19,7 @@ const RUN = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}
 const TEMPLATE = `test_template_${RUN}`;
 const FIRST = `test_template_${RUN}_first`;
 const SECOND = `test_template_${RUN}_second`;
+const FEW = `test_template_${RUN}_few`;
 const VERSIONS = `test_template_${RUN}_v_`;
 const THIRD = `test_template_${RUN}_third`;
 
@@ -31,6 +32,7 @@ async function buildSchema({ database }: { database: string }): Promise<void> {
     `CREATE TABLE ${database}.totals (value UInt64) ENGINE = MergeTree ORDER BY value`,
     `CREATE MATERIALIZED VIEW ${database}.events_to_totals TO ${database}.totals AS SELECT value FROM ${database}.events`,
     `CREATE VIEW ${database}.recent AS SELECT id FROM ${database}.events WHERE id > 10`,
+    `CREATE VIEW ${database}.recent_ids AS SELECT id FROM ${database}.recent`,
     `CREATE TABLE ${database}.versions (version UInt64) ENGINE = MergeTree ORDER BY version`,
     `INSERT INTO ${database}.versions VALUES (1), (2)`,
   ]) {
@@ -63,7 +65,15 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  for (const database of [TEMPLATE, FIRST, SECOND, THIRD, `${VERSIONS}old`, `${VERSIONS}new`]) {
+  for (const database of [
+    TEMPLATE,
+    FIRST,
+    SECOND,
+    THIRD,
+    FEW,
+    `${VERSIONS}old`,
+    `${VERSIONS}new`,
+  ]) {
     await admin.command({ query: `DROP DATABASE IF EXISTS ${database} SYNC` });
   }
   await admin.close();
@@ -89,7 +99,14 @@ describe("cloneClickHouseTemplate", () => {
 
       expect(build).toHaveBeenCalledTimes(1);
       const expected = await objectNames(TEMPLATE);
-      expect(expected).toEqual(["events", "events_to_totals", "recent", "totals", "versions"]);
+      expect(expected).toEqual([
+        "events",
+        "events_to_totals",
+        "recent",
+        "recent_ids",
+        "totals",
+        "versions",
+      ]);
       expect(await objectNames(FIRST)).toEqual(expected);
       expect(await objectNames(SECOND)).toEqual(expected);
       expect(
@@ -113,6 +130,43 @@ describe("cloneClickHouseTemplate", () => {
       expect(
         await rows<{ id: string }>(`SELECT toString(id) AS id FROM ${FIRST}.recent ORDER BY id`),
       ).toEqual([{ id: "11" }, { id: "12" }]);
+    });
+  });
+
+  describe("given a file that needs only some of the template's tables", () => {
+    const cloneFew = (tables: string[]) =>
+      cloneClickHouseTemplate({
+        client: admin,
+        template: TEMPLATE,
+        target: FEW,
+        tables,
+        build: buildSchema,
+        lock: ClickHouseSchemaLock.create({ lockPath }),
+      });
+
+    /** @scenario "A file can ask for only some of the template's tables" */
+    it("copies those with their rows, and no view that names one it left out", async () => {
+      await cloneFew(["events", "versions"]);
+
+      expect(await objectNames(FEW)).toEqual(["events", "recent", "recent_ids", "versions"]);
+      expect(await rows(`SELECT toUInt32(version) AS version FROM ${FEW}.versions`)).toEqual([
+        { version: 1 },
+        { version: 2 },
+      ]);
+    });
+
+    /** @scenario "A file can ask for only some of the template's tables" */
+    it("copies no view of a view that it left out", async () => {
+      await cloneFew(["versions"]);
+
+      expect(await objectNames(FEW)).toEqual(["versions"]);
+    });
+
+    /** @scenario "A file can ask for only some of the template's tables" */
+    it("refuses a table the template does not have, by its name", async () => {
+      await expect(cloneFew(["events", "renamed"])).rejects.toThrow(
+        "The template has no table renamed",
+      );
     });
   });
 
@@ -141,7 +195,7 @@ describe("cloneClickHouseTemplate", () => {
         `SELECT name FROM system.databases WHERE startsWith(name, 'test_template_${RUN}') ORDER BY name`,
       );
       expect(left.map(({ name }) => name)).toEqual(
-        [FIRST, SECOND, THIRD, TEMPLATE, `${VERSIONS}new`].toSorted(),
+        [FIRST, SECOND, THIRD, FEW, TEMPLATE, `${VERSIONS}new`].toSorted(),
       );
     });
   });

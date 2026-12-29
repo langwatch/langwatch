@@ -18,6 +18,7 @@ import type {
 import type { OrganizationLifecycleNoticeService } from "./organization-lifecycle-notice.service.ts";
 import type { OrganizationMemberChangeNotice } from "./organization-member-admission.service.ts";
 import type { OrganizationTestArrivals } from "./organization-membership.service.ts";
+import type { OrganizationPlacementService } from "./organization-placement.service.ts";
 
 /** The KSUID resource an organization's first team is born under. */
 const TEAM_KSUID_RESOURCE = "team";
@@ -33,17 +34,25 @@ export type OrganizationCreationNotice = Pick<
 >;
 
 /** The company-name check every company a person founds goes through (ADR-223 decision 8). */
-export type OrganizationCompanyNameCheck = Readonly<{
+type OrganizationCompanyNameCheck = Readonly<{
   screenCompany(input: { userId: string; companyName: string }): Promise<void>;
 }>;
 
-type OrganizationProvisioningDependencies = Readonly<{
+/** Where a sign-up's organization starts in ClickHouse, and the line that says so (ADR-293). */
+type OrganizationSignUpPlacement = Pick<
+  OrganizationPlacementService,
+  "chooseForSignUp" | "recordStarted"
+>;
+
+export type OrganizationProvisioningDependencies = Readonly<{
   repository: OrganizationMembershipRepository;
   creations: OrganizationCreationNotice;
   testArrivals: OrganizationTestArrivals;
   memberNotices: Pick<OrganizationMemberChangeNotice, "memberRemoved">;
   /** Absent where no screening is composed; a failed check never stops the company. */
   companyNames?: OrganizationCompanyNameCheck;
+  /** Absent where no placement is composed: every organization starts on the shared server. */
+  placement?: OrganizationSignUpPlacement;
 }>;
 
 /**
@@ -96,6 +105,7 @@ export class OrganizationProvisioningService {
     const teamSlug =
       slugify(orgName, { lower: true, strict: true }) + "-" + teamId.substring(teamId.length - 6);
 
+    const choice = await this.dependencies.placement?.chooseForSignUp();
     const result = await this.repo.createAndAssign({
       userId: params.userId,
       orgId,
@@ -107,7 +117,14 @@ export class OrganizationProvisioningService {
       signUpData: params.signUpData,
       primaryIntent: params.primaryIntent,
       pricingModel: PricingModel.SEAT_EVENT,
+      ...(choice?.placementId ? { privateClickHouseLabel: choice.placementId } : {}),
     });
+    if (choice) {
+      this.dependencies.placement?.recordStarted({
+        organizationId: result.organization.id,
+        choice,
+      });
+    }
 
     await this.dependencies.creations.created({
       organizationId: result.organization.id,

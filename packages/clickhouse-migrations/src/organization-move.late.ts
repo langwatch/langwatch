@@ -5,7 +5,12 @@
  */
 import type { Instant } from "@langwatch/time";
 
-import type { AddedRows, LackingRows, ReturnedRows } from "./organization-copy.lacking.ts";
+import type {
+  AddedRows,
+  LackingRows,
+  MissingRows,
+  ReturnedRows,
+} from "./organization-copy.lacking.ts";
 import { deletedBy, isOfOnePartition, isOwnMutation } from "./organization-copy.sql.ts";
 import type { ComparedTable } from "./organization-move.contents.ts";
 import type { MoveMutation, OrganizationMoveServer } from "./organization-move.server.ts";
@@ -70,6 +75,69 @@ export async function bringLateRows({
     if (refusal !== undefined) refused.set(each.table, refusal);
   }
   return { added, refused };
+}
+
+export interface MissingFound {
+  /** Rows of the old server that the new one lacks, and that no delete there explains. */
+  readonly missing: readonly MissingRows[];
+  /**
+   * Rows the new server lacked until its deletes since the switch were left out, by table. A row
+   * stored there between the two counts is among them.
+   */
+  readonly deleted: readonly MissingRows[];
+  /** Tables that lack rows where a delete since the switch may be why. */
+  readonly unsure: readonly string[];
+}
+
+/**
+ * The rows of the old server that the new one lacks. The deletes are read between two counts, so
+ * one the app deletes before the second count counts as missing: a later look does not find it.
+ * A sum names no row, so its table is left out.
+ */
+export async function missingRowsOf({
+  tables,
+  partitions,
+  target,
+  tenantIds,
+  since,
+  countLacking,
+}: Pick<TargetInUse, "target" | "tenantIds" | "since"> & {
+  tables: readonly ComparedTable[];
+  /** The partitions that differ, by table. */
+  partitions: ReadonlyMap<string, readonly string[]>;
+  countLacking: (wanted: readonly LackingRows[]) => Promise<readonly MissingRows[]>;
+}): Promise<MissingFound> {
+  const asked = tables.flatMap(({ table, sortingKey: key, version, expiresAt }): LackingRows[] => {
+    const named = partitions.get(table) ?? [];
+    if (version === null || named.length === 0) return [];
+    return [{ table, partitions: named, key, version, deleted: [], expiresAt, among: null }];
+  });
+  const lacking = rowsByTable(await countLacking(asked));
+  if (lacking.size === 0) return { missing: [], deleted: [], unsure: [] };
+  const after = await target.mutationsSince({ since, tenantIds });
+  const unsure: string[] = [];
+  const wanted: LackingRows[] = [];
+  for (const each of asked.filter(({ table }) => lacking.has(table))) {
+    const { deleted, refusal } = deletesOf({ table: each.table, ...after });
+    if (refusal === undefined) wanted.push({ ...each, deleted });
+    else unsure.push(each.table);
+  }
+  const left = rowsByTable(await countLacking(wanted));
+  // Without a delete on record a smaller count only says that a row was stored there meanwhile.
+  const changed = wanted.filter(({ deleted: deletes }) => deletes.length > 0);
+  const deleted = changed.map(({ table }) => ({
+    table,
+    rows: (lacking.get(table) ?? 0) - (left.get(table) ?? 0),
+  }));
+  return {
+    missing: [...left].map(([table, rows]) => ({ table, rows })),
+    deleted: deleted.filter(({ rows }) => rows > 0),
+    unsure,
+  };
+}
+
+function rowsByTable(found: readonly MissingRows[]): ReadonlyMap<string, number> {
+  return new Map(found.filter(({ rows }) => rows > 0).map(({ table, rows }) => [table, rows]));
 }
 
 /** Adds the rows of one table, and deletes again what the target deleted since the switch. */

@@ -238,6 +238,9 @@
       "path": "../../packages/clickhouse-migrations/tsconfig.build.json"
     },
     {
+      "path": "../../packages/clickhouse-client/tsconfig.build.json"
+    },
+    {
       "path": "../../modules/automation/process/tsconfig.build.json"
     },
     {
