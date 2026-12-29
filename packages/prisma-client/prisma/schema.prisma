@@ -2138,6 +2138,12 @@ model Project {
   /// When the legacy apiKey last authenticated a request, written at most once a
   /// minute per project and process. Spec: modules/api-key/specs/request-credential-type.feature
   legacyApiKeyLastUsedAt DateTime?
+  /// When this personal project's own legacy apiKey was first refused, written once; its owner is
+  /// told until they close the notice or revoke the key. Spec:
+  /// modules/project/specs/legacy-key-refusal-notice.feature
+  legacyApiKeyRefusedAt  DateTime?
+  /// When the owner closed that notice; it never shows again.
+  legacyApiKeyNoticeClosedAt DateTime?
   /// SHA-256 hex digest of a live legacy `apiKey`, the column the door looks the key up by; NULL
   /// for a revoked key and for a row an older release wrote. Spec:
   /// modules/project/specs/legacy-key-hash-lookup.feature

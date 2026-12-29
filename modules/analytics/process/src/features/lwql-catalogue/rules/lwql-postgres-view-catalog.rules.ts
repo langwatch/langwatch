@@ -1207,6 +1207,8 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       ProjectSlug: { source: "slug" },
       apiKey: "omit", // secret
       legacyApiKeyLastUsedAt: "omit", // operator column for retiring legacy keys
+      legacyApiKeyRefusedAt: "omit", // the owner's notice that the old key was refused
+      legacyApiKeyNoticeClosedAt: "omit", // the owner closed that notice
       apiKeyHash: "omit", // digest of a secret
       lwqlKey: "omit", // secret
       TeamId: { source: "teamId" },
