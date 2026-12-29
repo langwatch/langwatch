@@ -591,7 +591,8 @@ export function findHiddenFields({
 }
 
 /**
- * Refuses a save over a stored correction that can't be read, unless its saver sees every value.
+ * Refuses replacing or deleting a stored correction that can't be read, unless its reader sees
+ * every value.
  */
 export function refuseReplacingUnreadable(view: {
   protections: Protections;

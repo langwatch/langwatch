@@ -1774,6 +1774,19 @@ describe("given a suggestion on the input or output of a trace or a span", () =>
       expect(await editOverlay.findByTraceId(TARGET)).toBeNull();
     });
 
+    /** @scenario "Suggested text is checked against its author's view" */
+    it.each<[string, Viewer, string, boolean]>([
+      ["a placeholder from them", viewer, "[REDACTED] edited", true],
+      ["other text from them", viewer, "my suggestion", false],
+      ["a placeholder from someone who sees all content", "admin", "[REDACTED] edited", false],
+    ])("checks %s without storing it", async (_what, userId, suggested, isWithheld) => {
+      const { app, editOverlay } = appWithSpan(CONTENT);
+      const suggestion = { ...TARGET, userId, target, text: suggested };
+
+      expect(await app.isSuggestionTextWithheld(suggestion)).toBe(isWithheld);
+      expect(await editOverlay.findByTraceId(TARGET)).toBeNull();
+    });
+
     /** @scenario "A first suggestion is stored where nothing is corrected yet" */
     it("stores a first suggestion where nothing is corrected yet", async () => {
       const { app, editOverlay } = appWithSpan(CONTENT);
@@ -2753,6 +2766,15 @@ describe("given a stored correction this version can't read", () => {
     expect(await storedPatch()).toEqual(MINE);
   });
 
+  /** @scenario "A correction that can't be read is deleted only by someone who sees every value" */
+  it("is removed when someone who sees every value deletes it", async () => {
+    const { app, storedPatch } = await seeded();
+
+    await app.deleteTraceEditOverlayAsViewer({ ...TARGET, viewerUserId: "admin" });
+
+    expect(await storedPatch()).toBeUndefined();
+  });
+
   describe.each<[Viewer, string]>([
     ["inputBarred", "input"],
     ["outputBarred", "output"],
@@ -2761,6 +2783,18 @@ describe("given a stored correction this version can't read", () => {
     ["toolsHidden", "params"],
     ["systemHidden", "params"],
   ])("when %s writes over it", (viewer, field) => {
+    /** @scenario "A correction that can't be read is deleted only by someone who sees every value" */
+    it("refuses the delete and keeps what is stored", async () => {
+      const { app, storedPatch } = await seeded();
+
+      const refusal = await refusalOf(
+        app.deleteTraceEditOverlayAsViewer({ ...TARGET, viewerUserId: viewer }),
+      );
+
+      expect(refusal).toMatchObject({ code: UNCLEAR, httpStatus: 422, meta: { field } });
+      expect(await storedPatch()).toEqual(UNREADABLE);
+    });
+
     /** @scenario "A correction that can't be read is replaced only by someone who sees every value" */
     it("refuses the save and keeps what is stored", async () => {
       const { app, storedPatch } = await seeded();

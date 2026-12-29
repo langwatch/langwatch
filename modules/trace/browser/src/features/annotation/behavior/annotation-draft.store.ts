@@ -7,10 +7,14 @@ import { defineSlice } from "@langwatch/browser-host/global-store";
 
 /** What the reviewer is writing, and which part of the trace it is about. */
 export interface AnnotationDraft extends AnnotationAnchorColumns {
+  /** New each time a composer opens, so a late answer can tell its own draft from a later one. */
+  draftId: number;
   traceId: string;
   mode: AnnotationMode;
   /** Set when the draft edits an annotation that already exists. */
   annotationId?: string;
+  /** Set once the draft was saved without its suggestion, so saving again updates that one. */
+  savedAnnotationId?: string;
   comment: string;
   expectedOutput: string;
   scoreOptions: ScoreOptions;
@@ -38,10 +42,14 @@ type AnnotationDraftTarget = AnnotationAnchorColumns & {
 
 interface AnnotationDraftState {
   draft: AnnotationDraft | null;
+  lastDraftId: number;
   openDraft: (params: OpenAnnotationDraftParams) => void;
   patchDraft: (
     patch: Partial<
-      Omit<AnnotationDraft, "traceId" | "mode" | "annotationId" | keyof AnnotationAnchorColumns>
+      Omit<
+        AnnotationDraft,
+        "draftId" | "traceId" | "mode" | "annotationId" | keyof AnnotationAnchorColumns
+      >
     >,
   ) => void;
   closeDraft: () => void;
@@ -54,9 +62,12 @@ export const useAnnotationDraftStore = defineSlice<AnnotationDraftState>({
   name: "trace:annotation-draft",
   create: (set) => ({
     draft: null,
+    lastDraftId: 0,
     openDraft: ({ traceId, mode, annotationId, output, anchorKind, anchorId, anchorPath }) =>
-      set({
+      set(({ lastDraftId }) => ({
+        lastDraftId: lastDraftId + 1,
         draft: {
+          draftId: lastDraftId + 1,
           traceId,
           mode,
           annotationId,
@@ -71,7 +82,7 @@ export const useAnnotationDraftStore = defineSlice<AnnotationDraftState>({
           scoreOptions: {},
           seededFromExisting: false,
         },
-      }),
+      })),
     patchDraft: (patch) =>
       set((state) => (state.draft ? { draft: { ...state.draft, ...patch } } : state)),
     closeDraft: () => set({ draft: null }),

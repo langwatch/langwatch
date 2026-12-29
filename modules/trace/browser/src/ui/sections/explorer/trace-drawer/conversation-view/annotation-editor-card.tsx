@@ -102,11 +102,14 @@ export function AnnotationEditorCard({ draft, input, output }: AnnotationEditorC
   const closeDraft = useAnnotationDraftStore((s) => s.closeDraft);
 
   const mutations = useAnnotationMutations({
+    draftId: draft.draftId,
     traceId: draft.traceId,
     mode: draft.mode,
     annotationId: draft.annotationId,
+    savedAnnotationId: draft.savedAnnotationId,
     enabled: true,
     onDone: closeDraft,
+    onSuggestionLeftOut: (savedAnnotationId) => patchDraft({ savedAnnotationId }),
     anchorKind: draft.anchorKind,
     anchorId: draft.anchorId,
     anchorPath: draft.anchorPath,

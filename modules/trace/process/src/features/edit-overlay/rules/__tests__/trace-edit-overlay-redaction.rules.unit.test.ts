@@ -640,3 +640,53 @@ describe("saving over a correction that was read redacted", () => {
     });
   });
 });
+
+describe("given a corrected input or output holding a system message", () => {
+  const visible = { canSee: true, restrictVisibleTo: null };
+  const systemHidden: Protections = {
+    ...openProtections,
+    contentCategories: {
+      input: visible,
+      output: visible,
+      system: { canSee: false, restrictVisibleTo: "Admins" },
+      tools: visible,
+    },
+  };
+  const conversation = [
+    { role: "system" as const, content: "Corrected system prompt" },
+    { role: "user" as const, content: "Which plan suits me?" },
+  ];
+  const patch: TraceEditOverlayPatch = {
+    version: 1,
+    trace: { input: { value: "Which plan?" }, output: { value: JSON.stringify(conversation) } },
+    spans: [
+      {
+        spanId: "span-1",
+        name: "renamed",
+        input: { type: "chat_messages", value: conversation },
+        output: { type: "text", value: "The basic plan" },
+      },
+    ],
+    deletedSpanIds: [],
+  };
+
+  /** @scenario "A corrected input or output holding a system message is withheld" */
+  it("withholds that value alone from a viewer who may not read the system prompt", () => {
+    expect(redactPatchForViewer({ patch, protections: systemHidden })).toEqual({
+      ...patch,
+      trace: { input: { value: "Which plan?" } },
+      spans: [
+        {
+          spanId: "span-1",
+          name: "renamed",
+          output: { type: "text", value: "The basic plan" },
+        },
+      ],
+    });
+  });
+
+  /** @scenario "A corrected input or output holding a system message is withheld" */
+  it("hands the very same correction to a viewer who may read everything", () => {
+    expect(redactPatchForViewer({ patch, protections: openProtections })).toBe(patch);
+  });
+});

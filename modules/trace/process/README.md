@@ -615,6 +615,14 @@ Writes or, with an empty text, takes back a suggested correction its author may 
 writeSuggestion(input: { projectId: string; traceId: string; target: TraceSuggestionTarget; text: string; userId: string; }): Promise<TraceSuggestionOutcome>;
 ```
 
+#### `isSuggestionTextWithheld`
+
+Whether a suggested text holds a placeholder while content is hidden from its author.
+
+```typescript
+isSuggestionTextWithheld(input: { projectId: string; traceId: string; target: TraceSuggestionTarget; text: string; userId: string; }): Promise<boolean>;
+```
+
 #### `recordAnnotation`
 
 ```typescript

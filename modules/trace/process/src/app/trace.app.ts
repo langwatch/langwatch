@@ -865,7 +865,12 @@ export type TraceEditOverlayStore = Readonly<{
       asRead?: Instant | null;
     }>,
   ): Promise<TraceEditOverlayDto>;
-  deleteAsRead(input: Readonly<{ projectId: string; overlay: TraceEditOverlayDto }>): Promise<void>;
+  deleteAsRead(
+    input: Readonly<{
+      projectId: string;
+      overlay: Pick<TraceEditOverlayDto, "traceId" | "updatedAt">;
+    }>,
+  ): Promise<void>;
   mergeTraceIOEdit(
     input: Readonly<{
       projectId: string;
@@ -2935,7 +2940,8 @@ export class TraceModule implements TraceApi, CollectorApp {
   }
 
   /**
-   * Removes the correction as it was checked; refused while any of it is hidden from the viewer.
+   * Removes the correction as it was checked; refused while any of it is hidden from the viewer,
+   * or may be, when it can't be read.
    */
   async deleteTraceEditOverlayAsViewer(input: {
     projectId: string;
@@ -2943,16 +2949,18 @@ export class TraceModule implements TraceApi, CollectorApp {
     viewerUserId: string;
   }): Promise<void> {
     const { projectId, traceId } = input;
-    const stored = await this.findTraceEditOverlay({ projectId, traceId });
-    if (!stored) return;
+    const { editOverlay } = this.#dependencies.traces;
+    const { overlay: stored, asRead } = await editOverlay.readStored({ projectId, traceId });
+    if (asRead === null) return;
     const authorization = await this.#authorizeOwnRead({
       projectId,
       codePath: "api/routers/traceEditOverlay",
       route: "traceEditOverlay.delete",
     });
     const view = await this.viewerOverlayView({ ...input, authorization });
-    refuseDeleteOverHidden({ stored: stored.patch, ...view });
-    await this.#dependencies.traces.editOverlay.deleteAsRead({ projectId, overlay: stored });
+    if (stored) refuseDeleteOverHidden({ stored: stored.patch, ...view });
+    else refuseReplacingUnreadable(view);
+    await editOverlay.deleteAsRead({ projectId, overlay: { traceId, updatedAt: asRead } });
   }
 
   async readTracesWithSpans({
@@ -3375,6 +3383,23 @@ export class TraceModule implements TraceApi, CollectorApp {
     return first.outcome === "changed" ? this.#writeSuggestionAsChecked(input) : first;
   }
 
+  /** Checked as {@link writeSuggestion} checks a first suggestion, for one it never stores. */
+  isSuggestionTextWithheld(input: {
+    projectId: string;
+    traceId: string;
+    target: TraceSuggestionTarget;
+    text: string;
+    userId: string;
+  }): Promise<boolean> {
+    const route = "TraceApi.isSuggestionTextWithheld";
+    return this.#withholdsSuggestion({
+      ...input,
+      stored: void 0,
+      isUnreadable: false,
+      authorView: () => this.#suggestionAuthorView({ ...input, route }),
+    });
+  }
+
   /** Writes only over the correction the check read; `changed` when it was saved again since. */
   async #writeSuggestionAsChecked(input: {
     projectId: string;
@@ -3388,7 +3413,8 @@ export class TraceModule implements TraceApi, CollectorApp {
     const { overlay, asRead, isUnreadable } = await editOverlay.readStored({ projectId, traceId });
     // Loaded once for both checks, and not at all for a first suggestion with nothing to hide.
     let loaded: Promise<TraceEditView> | undefined;
-    const authorView = () => (loaded ??= this.#suggestionAuthorView(input));
+    const route = "TraceApi.writeSuggestion";
+    const authorView = () => (loaded ??= this.#suggestionAuthorView({ ...input, route }));
     const stored = overlay?.patch;
     if (await this.#withholdsSuggestion({ ...input, stored, isUnreadable, authorView })) {
       return { outcome: "withheld" };
@@ -3407,12 +3433,13 @@ export class TraceModule implements TraceApi, CollectorApp {
     projectId: string;
     traceId: string;
     userId: string;
+    route: string;
   }): Promise<TraceEditView> {
-    const { projectId, traceId, userId } = input;
+    const { projectId, traceId, userId, route } = input;
     const authorization = await this.#authorizeOwnRead({
       projectId,
       codePath: "api/routers/annotation",
-      route: "TraceApi.writeSuggestion",
+      route,
     });
     return this.viewerOverlayView({ projectId, traceId, viewerUserId: userId, authorization });
   }
