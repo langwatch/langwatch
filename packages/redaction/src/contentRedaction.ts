@@ -166,10 +166,20 @@ function isSensitiveSecretAttribute({
   namesAnIdentifier: boolean;
   key: string;
 }): boolean {
-  if (!policy.secrets.enabled) return false;
   if (value.length === 0) return false;
   if (namesAnIdentifier) return false;
-  return isSensitiveAttributeKey(key);
+  return masksAttributeWhole({ key, policy });
+}
+
+/** Whether this policy replaces an attribute of this NAME whole, whatever its value holds. */
+export function masksAttributeWhole({
+  key,
+  policy,
+}: {
+  key: string;
+  policy: RedactionPolicy;
+}): boolean {
+  return policy.secrets.enabled && !isIdentifierAttributeName(key) && isSensitiveAttributeKey(key);
 }
 
 /**

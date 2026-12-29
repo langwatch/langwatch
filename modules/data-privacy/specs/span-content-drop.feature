@@ -169,6 +169,22 @@ Feature: Dropping span content a project asked never to store
     And the line is not shown for any other choice
 
   @unit
+  Scenario: A conversation sent as a list loses the turns it loses as JSON text
+    Given a policy dropping system and tool content
+    When a span or a span event carries its conversation as an OTLP list of messages
+    Then the list loses exactly the turns and tool calls the same conversation loses as JSON text
+    And the turns that stay keep their numbers and booleans as sent
+
+  @unit
+  Scenario: A conversation sent as a list loses its tool calls where its text would
+    Given a policy dropping tool calls
+    When a span or a span event carries a covered format as OTLP lists and objects
+    Then it keeps exactly what the same value keeps as JSON text
+    And a repeated role entry naming a tool removes the message, as main's list rule reads it
+    And a repeated tool_calls entry goes with the one it repeats, and numbers stay as sent
+    And a part nested past the depth limit is kept as sent
+
+  @unit
   Scenario: A value that is not a conversation is left untouched
     Given a chat-array key whose value is not valid JSON
     When a role-based category is dropped

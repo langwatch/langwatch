@@ -4,6 +4,7 @@ import { createTenantId, defineCommandSchema, EventUtils } from "@langwatch/even
 import { GroupQueueError } from "@langwatch/group-queue";
 
 import type { DataRetentionService } from "../services/data-retention.service.ts";
+import type { StoredRetentionHoldService } from "../services/stored-retention-hold.service.ts";
 import {
   type ApplyRetentionExtensionCommandData,
   APPLY_RETENTION_EXTENSION_COMMAND_TYPE,
@@ -143,7 +144,8 @@ export class RequestStoredRetentionApplyCommand implements CommandHandler<
   async handle(
     command: Command<RequestStoredRetentionApplyCommandData>,
   ): Promise<StoredRetentionApplyRequestedEvent[]> {
-    const { organizationId, requestId, scope, categories, requestedAt } = command.data;
+    const { organizationId, requestId, scope, categories, askedPeriods, requestedAt } =
+      command.data;
     return [
       EventUtils.createEvent<StoredRetentionApplyRequestedEvent>({
         aggregateType: RETENTION_EXTENSION_AGGREGATE_TYPE,
@@ -151,7 +153,14 @@ export class RequestStoredRetentionApplyCommand implements CommandHandler<
         tenantId: createTenantId(command.tenantId),
         type: STORED_RETENTION_APPLY_REQUESTED_EVENT_TYPE,
         version: RETENTION_EXTENSION_EVENT_VERSION,
-        data: { organizationId, requestId, scope, categories, requestedAt },
+        data: {
+          organizationId,
+          requestId,
+          scope,
+          categories,
+          ...(askedPeriods ? { askedPeriods } : {}),
+          requestedAt,
+        },
         metadata: {},
         occurredAt: requestedAt,
         idempotencyKey: `stored-retention-apply:${requestId}`,
@@ -206,10 +215,27 @@ export class RetentionRewriteStillRunningError extends GroupQueueError {
   }
 }
 
+/** Five to ten minutes: a hold lasts hours or days, so waiting commands ask rarely. */
+const holdWaitMs = (): number => 300_000 + Math.floor(Math.random() * 300_000);
+
+/** An operator holds the rewrites. The queue re-runs the command without spending an attempt. */
+export class StoredRetentionRewriteHeldError extends GroupQueueError {
+  constructor({ category, retryAfterMs }: { category: string; retryAfterMs: number }) {
+    super({
+      queueName: RETENTION_EXTENSION_PIPELINE_NAME,
+      operation: "applyRetentionExtension",
+      message: `${category} waits until stored retention rewrites are no longer held`,
+      waiting: true,
+      retryAfterMs,
+    });
+    this.name = "StoredRetentionRewriteHeldError";
+  }
+}
+
 /**
  * Raises (or, asked to apply, rewrites) one project's stored rows in one category to its resolved
- * retention and records it. A rewrite still running on those rows makes it wait, re-run by the
- * queue without spending an attempt, until it applies.
+ * retention and records it. While its server's rewrites are held, or one still runs, it waits,
+ * re-run by the queue without spending an attempt, until it applies.
  */
 export class ApplyRetentionExtensionCommand implements CommandHandler<
   Command<ApplyRetentionExtensionCommandData>,
@@ -223,26 +249,45 @@ export class ApplyRetentionExtensionCommand implements CommandHandler<
 
   private constructor(
     private readonly retention: StoredRetentionWriter,
-    private readonly waitMs: () => number,
+    private readonly hold: Pick<StoredRetentionHoldService, "isHeld" | "noteHeld">,
+    private readonly waits: { rewriteMs: () => number; heldMs: () => number },
   ) {}
 
   static create({
     retention,
+    hold,
     waitMs = rewriteWaitMs,
+    heldWaitMs = holdWaitMs,
   }: {
     retention: StoredRetentionWriter;
+    hold: Pick<StoredRetentionHoldService, "isHeld" | "noteHeld">;
     /** How long a command refused by a running rewrite waits before it re-runs. */
     waitMs?: () => number;
+    /** How long a command waits before it asks again whether rewrites are held. */
+    heldWaitMs?: () => number;
   }): ApplyRetentionExtensionCommand {
-    return new ApplyRetentionExtensionCommand(retention, waitMs);
+    return new ApplyRetentionExtensionCommand(retention, hold, {
+      rewriteMs: waitMs,
+      heldMs: heldWaitMs,
+    });
   }
 
   async handle(
     command: Command<ApplyRetentionExtensionCommandData>,
   ): Promise<RetentionAppliedEvent[]> {
     const { organizationId, projectId, extensionId, category, occurredAt, scope } = command.data;
+    const { askedRetentionDays } = command.data;
     const mode = command.data.mode ?? "raise";
-    const { tables, retentionDays } = await this.rewrite({ mode, projectId, category });
+    if (await this.hold.isHeld({ projectId })) {
+      this.hold.noteHeld({ organizationId, projectId, category, mode, extensionId });
+      throw new StoredRetentionRewriteHeldError({ category, retryAfterMs: this.waits.heldMs() });
+    }
+    const { tables, retentionDays } = await this.rewrite({
+      mode,
+      projectId,
+      category,
+      askedRetentionDays,
+    });
     return [
       EventUtils.createEvent<RetentionAppliedEvent>({
         aggregateType: RETENTION_EXTENSION_AGGREGATE_TYPE,
@@ -272,20 +317,22 @@ export class ApplyRetentionExtensionCommand implements CommandHandler<
     mode,
     projectId,
     category,
+    askedRetentionDays,
   }: {
     mode: "raise" | "apply";
     projectId: string;
     category: ApplyRetentionExtensionCommandData["category"];
+    askedRetentionDays: number | undefined;
   }): ReturnType<StoredRetentionWriter["raiseStoredRetention"]> {
     try {
       return mode === "apply"
-        ? await this.retention.applyStoredRetention({ projectId, category })
+        ? await this.retention.applyStoredRetention({ projectId, category, askedRetentionDays })
         : await this.retention.raiseStoredRetention({ projectId, category });
     } catch (error) {
       if (!(error instanceof RetroactiveMutationInProgressError)) throw error;
       throw new RetentionRewriteStillRunningError({
         category,
-        retryAfterMs: this.waitMs(),
+        retryAfterMs: this.waits.rewriteMs(),
         cause: error,
       });
     }

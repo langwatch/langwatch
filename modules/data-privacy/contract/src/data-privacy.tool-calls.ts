@@ -122,6 +122,11 @@ function roleOf(entry: UnknownRecord): string {
   return fields.some((field) => Object.hasOwn(entry, field)) ? role : "";
 }
 
+/** Whether a role names a tool's turn: `tool` or `function`. */
+export function isToolRole(role: unknown): boolean {
+  return typeof role === "string" && L.toolRoles.has(role);
+}
+
 /** A typed part that is a tool's: a known type, or a prefixed or suffixed one with its id. */
 function isToolPart(part: UnknownRecord, type: string): boolean {
   const { prefix, ids } = L.partTypePrefix;
@@ -432,10 +437,20 @@ const READINGS: Readonly<Record<ToolCallReading, (value: unknown) => Stripped>> 
 };
 
 /**
- * Removes the tool calls and results of a JSON value at its convention's places (see
- * `ToolCallReading`). The root value always stays and text stays; a value that is not JSON, or
- * holds no tool part there, is `unchanged`.
+ * Removes the tool calls and results of a parsed value at its convention's places (see
+ * `ToolCallReading`). The root value always stays and text stays; `removed` is 0 when nothing went.
  */
+export function stripToolCallsFromConversation({
+  value,
+  reading,
+}: {
+  value: unknown;
+  reading: ToolCallReading;
+}): { next: unknown; removed: number } {
+  return READINGS[reading](value);
+}
+
+/** The same removal over JSON text; a value that is not JSON, or loses nothing, is `unchanged`. */
 export function stripToolCallsFromConversationJson({
   json,
   reading,
@@ -449,7 +464,7 @@ export function stripToolCallsFromConversationJson({
   } catch {
     return { kind: "unchanged" };
   }
-  const { next, removed } = READINGS[reading](parsed);
+  const { next, removed } = stripToolCallsFromConversation({ value: parsed, reading });
 
   return removed === 0
     ? { kind: "unchanged" }

@@ -17,6 +17,7 @@ import { connectedBillingEventing } from "./eventing/connected-billing.pipeline.
 import { creditAutoTopUpEventing } from "./eventing/credit-auto-top-up.pipeline.ts";
 import { paymentRecoveryEventing } from "./eventing/payment-recovery.pipeline.ts";
 import { seatLineRepairEventing } from "./eventing/seat-line-repair.pipeline.ts";
+import { stripeWebhookEventing } from "./eventing/stripe-webhook.pipeline.ts";
 import { SeatChangeOrganizationBackfillService } from "./features/connected-billing/services/seat-change-organization-backfill.service.ts";
 import type { BillingOrganizationCacheRepository } from "./repositories/billing-organization-cache.repository.ts";
 import { billingRepositories } from "./repositories/billing-repositories.registry.ts";
@@ -66,6 +67,7 @@ export const billingProcessModule: PublishedProcessModule<
   .withEventing(billingFixedNoticeEventing)
   .withEventing(paymentRecoveryEventing)
   .withEventing(creditAutoTopUpEventing)
+  .withEventing(stripeWebhookEventing)
   // Background, after old writers are gone: an older image records no usage-billed fact.
   .withMigrations(({ app, repositories }) => [
     defineMigrationStep({

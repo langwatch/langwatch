@@ -13000,13 +13000,18 @@ Content-Type: application/json
   "error": {
     "type": "guardrail_blocked",
     "code": "guardrail_blocked",
-    "message": "<the evaluator's reason>",
+    "message": "Guardrail \"No secrets\" blocked the answer",
     "fault": "customer"
   }
 }
 ```
 
-The message is the evaluator's own reason when it returns one, otherwise `<guardrail name> did not pass`. An evaluator's reason can quote the input that failed, so the message can contain the prompt text. The response also carries `X-LangWatch-Handled-Error: guardrail_blocked`; there is no other guardrail header, and an allowed request carries no header that says a guardrail ran. Read the exact wire shape and the other codes on [API Reference, Errors](/ai-gateway/api/errors).
+The message depends on what the guardrail checked:
+
+- **The answer.** The message names the guardrail and says that it blocked the answer. It never has the evaluator's own reason, because a reason can quote the answer.
+- **The request.** The message is the evaluator's own reason when it returns one, otherwise `<guardrail name> did not pass`. A reason can quote the prompt text.
+
+The response also carries `X-LangWatch-Handled-Error: guardrail_blocked`; there is no other guardrail header, and an allowed request carries no header that says a guardrail ran. Read the exact wire shape and the other codes on [API Reference, Errors](/ai-gateway/api/errors).
 
 ## Requests that skip guardrails
 
@@ -17822,6 +17827,8 @@ Read `error.type` to decide what to do next. A provider failure is worth a retry
 ### When the provider's stream ends too early
 
 A provider stream that closes before its final event (a chat chunk with a `finish_reason`, `response.completed`, `response.incomplete`, `response.failed`, or `message_stop`) is not a whole answer. The gateway ends the caller's stream with an `event: error` frame whose message is `the provider's stream ended before its final event`, and records the call as failed with the tokens the provider reported so far.
+
+The stream ends as soon as the provider's body ends, whether the provider then closes the connection or keeps it open for its next request. A body the provider stops before the length it stated also ends with this error. A whole answer that sends no `data: [DONE]` ends as a success when its body ends.
 
 A chat stream counts as whole only when a chunk carries a `finish_reason`: a `data: [DONE]` line alone does not make it whole, so a server that never sends a `finish_reason` gets an error at the end of every stream.
 
@@ -27594,6 +27601,11 @@ Two column families are gated rather than freely selectable: free-text carriers 
 `CapturedInput` and `CapturedOutput` use the `input` and `output` gates.
 
 A gate's state comes from the project's privacy settings, never from the query. Selecting a gated column your key's project has not opened is refused outright with `GATED_COLUMN`, never silently dropped from the result.
+
+[Custom attributes](/platform/data-privacy#custom-attributes) restricted from the caller are withheld in two ways:
+
+- **Attribute maps** such as `traces.Attributes` leave out the restricted keys. An attribute whose value is a JSON object is left out whole when the object holds a restricted key at any depth. A key written with an escape sequence counts as restricted, since it is not decoded.
+- **Other columns** that hold a whole attribute record, or a copy of a restricted attribute such as `UserId` or `ServiceName`, are refused with `GATED_COLUMN`, and `missingGates` names `attributes`. A column is refused by name, in every view that has one of that name. `SELECT *` is refused too.
 
 {/* lwql-views-start */}
 
@@ -47251,6 +47263,12 @@ The field "<c>" is not available to you. Remove it from the query.
 ```
 
 The column is gated. Message text (`input` and `output` columns such as `CapturedInput`) follows the project's [data privacy policy](/platform/data-privacy): if **Input** or **Output** content is **Restricted** to an audience you are not in, or **Dropped**, you cannot read it. Cost columns need the `cost:view` permission on your key. Remove the column, ask an admin to change **Settings > Data Privacy** or your access, or use a key with the permission. The error lists the columns you can read in `availableColumns`.
+
+When the missing right is `attributes`, a [custom attribute rule](/platform/data-privacy#custom-attributes) restricts what the column holds or is copied from, such as `UserId` under a rule on `langwatch.user_id`. Ask an admin to add you, your group or your key to the rule's audience.
+
+## A key is missing from an attribute map
+
+A map such as `Attributes` leaves out the keys a [custom attribute rule](/platform/data-privacy#custom-attributes) restricts from you, without an error. Reading such a key gives an empty string, as for a key that was never sent. An attribute that holds a JSON object is left out whole when the object has a restricted key in it.
 
 ## A wildcard cannot be used here
 
@@ -75376,7 +75394,7 @@ A list of chat messages is one where every entry carries a message field (`conte
 
 Other shapes can still keep tool values. Any other object under a step that is neither a tool nor a model step, such as a LangGraph state or an MCP request body, is kept as sent, and so is any value under an attribute no convention names, even when it looks like a tool call. Use a **Dropped** custom attribute for those.
 
-Messages are read when they are sent as JSON text. A value sent as a native OTLP list or object is not read for tool calls yet.
+Messages are read the same way whether they are sent as JSON text or as an OTLP list or object. In a list or object, a name an entry repeats is read once: the entry that names a tool role, else the first list or object, and the repeats go with it. A part nested more than 64 levels deep is not read for tool calls.
 
 Log records from coding agents, GenAI message events and Spring AI prompt logs lose the same content before they are stored: prompts, answers, system prompts, tool runs and the raw request and response bodies. The record keeps its counts, cost and model, and carries the same marker. A Spring AI prompt log holds the system message beside the prompt, so it is removed whole when Input or System instructions is dropped.
 
@@ -75407,7 +75425,11 @@ With [overseer access](/platform/rbac#overseer-access) on, an overseer reads ano
 
 ## Custom attributes
 
-Add a row per attribute key pattern, with `*` as a wildcard, for example `gen_ai.prompt.*`. Each row is **Restricted** or **Dropped**. A pattern matches the attribute key. It does not match a path inside a JSON value. **Dropped** also applies to log record and metric attributes. A rule holds up to 50 rows of up to 256 characters, and a pattern made only of wildcards is refused.
+Add a row per attribute key pattern, with `*` as a wildcard, for example `gen_ai.prompt.*`. Each row is **Restricted** or **Dropped**. A pattern matches the attribute key. **Dropped** also applies to log record and metric attributes. A rule holds up to 50 rows of up to 256 characters, and a pattern made only of wildcards is refused.
+
+A **Restricted** row also covers a key inside an attribute whose value is a JSON object: `profile.age` covers `age` in the JSON that `profile` holds. A row on one name of a metadata key, user, thread, customer or label covers its other names, so `metadata.team` covers `langwatch.metadata.team`. A **Dropped** row covers only the keys its pattern matches, not a path inside a JSON value.
+
+A **Restricted** attribute reads the same everywhere for someone outside the audience. The trace view shows a placeholder for its value. [LangWatchQL](/features/langwatchql/common-questions#the-field-is-not-available-to-you) leaves the key out of attribute maps, and refuses a column copied from it. A dashboard filter does not offer its values.
 
 ## PII redaction
 

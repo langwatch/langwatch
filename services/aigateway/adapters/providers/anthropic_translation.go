@@ -346,6 +346,9 @@ func (r *BifrostRouter) dispatchMessagesTranslatedStream(
 		return r.dispatchMistralMessagesStream(ctx, messagesCall{bfCtx: bfCtx, bfReq: bfReq, req: req, model: model, cred: cred})
 	}
 	ch, berr := r.bf.ResponsesStreamRequest(bfCtx, bfReq)
+	if cutRead(berr) {
+		return nil, emptyMessagesStream(nil)
+	}
 	if berr != nil {
 		return nil, anthropicErrorFromBifrost(berr)
 	}

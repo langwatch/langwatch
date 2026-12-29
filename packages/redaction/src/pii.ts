@@ -31,6 +31,7 @@ export {
   compilePolicyPiiExceptions,
   compilePolicySecretPatterns,
   isIdentifierAttributeName,
+  masksAttributeWhole,
   nativePiiEntitiesForPolicy,
   needsStrictAnalysis,
   redactAttributeInTurns,

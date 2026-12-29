@@ -219,6 +219,19 @@ export class MemoryRetroactiveRetentionRepository implements RetroactiveRetentio
     );
   }
 
+  /** Projects on their organization's own server, by project id; tests set them. */
+  readonly privateProjects = new Map<string, string>();
+  /** Projects whose target no route names, as an unreadable directory would; tests set them. */
+  readonly refuseTargetFor = new Set<string>();
+
+  async getProjectTarget({ projectId }: { projectId: string }): Promise<ClickHouseTarget> {
+    if (this.refuseTargetFor.has(projectId)) {
+      throw new Error(`The ClickHouse target of ${projectId} could not be resolved`);
+    }
+    const organizationId = this.privateProjects.get(projectId);
+    return organizationId === undefined ? {} : { organizationId };
+  }
+
   keepForeverTargets(): readonly ClickHouseTarget[] {
     return [{}, ...this.privateOrganizations.map((organizationId) => ({ organizationId }))];
   }

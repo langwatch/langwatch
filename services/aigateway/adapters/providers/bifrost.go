@@ -918,7 +918,7 @@ func (r *BifrostRouter) DispatchStream(ctx context.Context, req *domain.Request,
 	}
 	ch, berr := r.bf.ChatCompletionStreamRequest(bfCtx, bfReq)
 	if berr != nil {
-		return nil, errFromBifrost(ctx, berr, bifrostResponseHeaders(bfCtx))
+		return nil, openError(ctx, berr, bifrostResponseHeaders(bfCtx))
 	}
 	if err := emptyStream(ch); err != nil {
 		return nil, err
@@ -1007,6 +1007,9 @@ func (r *BifrostRouter) dispatchMessagesStream(
 	bfCtx := bfschemas.NewBifrostContext(withCredential(ctx, cred), time.Time{})
 
 	ch, berr := r.bf.PassthroughStream(bfCtx, r.pinnedProvider(cred, provider), bfReq)
+	if cutRead(berr) {
+		return nil, emptyMessagesStream(nil)
+	}
 	if berr != nil {
 		return nil, errFromBifrost(ctx, berr, bifrostResponseHeaders(bfCtx))
 	}
@@ -1146,7 +1149,7 @@ func (r *BifrostRouter) dispatchResponsesStream(
 	bfReq.Provider = r.pinnedProvider(cred, bfReq.Provider)
 	ch, berr := r.bf.ResponsesStreamRequest(bfCtx, bfReq)
 	if berr != nil {
-		return nil, errFromBifrost(ctx, berr, bifrostResponseHeaders(bfCtx))
+		return nil, openError(ctx, berr, bifrostResponseHeaders(bfCtx))
 	}
 	if err := emptyStream(ch); err != nil {
 		return nil, err
@@ -2632,7 +2635,7 @@ func (it *bifrostStreamIterator) Next(ctx context.Context) bool {
 		switch {
 		case it.done:
 			return false
-		case !open:
+		case !open || (it.judged() && cutRead(chunk.BifrostError)):
 			return it.closed(ctx)
 		case !it.take(chunk):
 			return false
@@ -2659,6 +2662,10 @@ func (it *bifrostStreamIterator) receive(ctx context.Context) (*bfschemas.Bifros
 		return chunk, ok
 	}
 }
+
+// judged reports a stream whose end is judged: every stream but a raw
+// passthrough the gateway forwards unjudged (judgeRaw off).
+func (it *bifrostStreamIterator) judged() bool { return !it.rawFraming || it.judgeRaw }
 
 // closed ends the stream when ch closes. A judged raw stream that ended whole
 // gives the bytes it still held; one that ended early drops its cut event.

@@ -145,9 +145,9 @@ func (it *anthropicTranslatedStreamIterator) Next(ctx context.Context) bool {
 			return false
 
 		case chunk, ok := <-it.ch:
-			if !ok {
-				// Upstream closed without a terminal event: the answer was cut,
-				// so its open blocks close and the stream ends with an error.
+			if !ok || cutRead(chunk.BifrostError) {
+				// Upstream closed, or its body was cut short, without a terminal
+				// event: its open blocks close and the stream ends with an error.
 				it.drained = true
 				if it.framer.terminated {
 					continue

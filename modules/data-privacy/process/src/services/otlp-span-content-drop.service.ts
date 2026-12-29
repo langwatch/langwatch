@@ -20,6 +20,10 @@ import { genAiEventTextKeys, operationNameOf } from "../rules/gen-ai-message-eve
 import { isIndexedDroppedKey } from "../rules/otlp-content-strip.rules.ts";
 import { indexedTurnMatcher } from "../rules/otlp-indexed-turns.rules.ts";
 import {
+  stripListConversations,
+  stripToolCallsFromListValue,
+} from "../rules/otlp-list-conversations.rules.ts";
+import {
   eventReadingOf,
   isNumberedMessageRoot,
   isToolEventKey,
@@ -173,6 +177,13 @@ export class OtlpSpanContentDropService {
       });
     }
 
+    // Tool turns and calls in a list went by position in the pass, as their text does.
+    tally.droppedCount += stripListConversations({
+      span,
+      isChatArrayKey: (key) => this.policies.isChatArrayKey(key),
+      roles: rules.systemRoles,
+      stripToolCalls: false,
+    });
     const droppedKeyList = [...tally.droppedAttributeKeys];
     this.stampMarkers(span, categories, droppedKeyList);
 
@@ -278,7 +289,13 @@ export class OtlpSpanContentDropService {
         context.eventName === undefined
           ? toolCallReadingOf({ key: attr.key, step: context.step })
           : eventReadingOf({ eventName: context.eventName, key: attr.key, step: context.step });
-      if (reading === "unread" || typeof json !== "string") return attr;
+      if (reading === "unread") return attr;
+      if (typeof json !== "string") {
+        const list = stripToolCallsFromListValue({ value: attr.value, reading });
+        tally.droppedCount += list.removed;
+
+        return list.removed === 0 ? attr : { ...attr, value: list.value };
+      }
 
       const result = stripToolCallsFromConversationJson({ json, reading });
       if (result.kind === "unchanged") return attr;
