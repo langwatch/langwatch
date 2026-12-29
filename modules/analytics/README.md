@@ -14,6 +14,7 @@ Analytics reads: timeseries, feedback and most-used documents over trace and eva
 | Api token      | `AnalyticsApi` = `moduleApi<AnalyticsApi>()("analytics")`, `contract/src/analytics.api.ts:337` (42 operations) |
 | Other token    | `AnalyticsLegacyApi`, `process/src/transport/analytics-legacy.rest.ts:33`                                      |
 | Other token    | `AnalyticsLwqlApi`, `process/src/transport/analytics-lwql.trpc.ts:76`                                          |
+| Other token    | `AnalyticsTimeseriesRestApi`, `process/src/transport/analytics.rest.ts:44`                                     |
 | Other token    | `AnalyticsQueryApi`, `process/src/transport/query.rest.ts:60`                                                  |
 | Installed by   | api, worker, tasks (process); ui (browser)                                                                     |
 
