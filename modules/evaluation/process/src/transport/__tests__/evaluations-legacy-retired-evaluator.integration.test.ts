@@ -85,7 +85,7 @@ async function doorOver({
     const text = JSON.stringify(sent);
     asked.push(`${call.model}: ${text}`);
     const result = text.includes("is not in French") && text.includes(DUTCH_REPLY.output);
-    const object = schema.parse({ reasoning: "Read.", result });
+    const object = schema.parse({ reasoning: "Read.", result, label: "negative" });
     const cache = { cacheReadInputTokens: 0, cacheWriteInputTokens: 0 };
     const usage = { inputTokens: 80, outputTokens: 8, reasoningTokens: 0, ...cache };
     return { object, model: PROJECT_MODEL, usage, costUsd: 0.0004 };
@@ -314,6 +314,17 @@ describe("a guardrail call by the old id", () => {
       details: expect.stringContaining("no expected language"),
     });
     expect(asked).toEqual([]);
+  });
+
+  /** @scenario "A guardrail on a category evaluator without failing categories passes" */
+  it.each([false, true])("passes with the sentiment, the new editor on: %s", async (isEditorOn) => {
+    const { call } = await doorOver({ isSaas: false, isEditorOn });
+
+    expect(await call("guardrails/langevals%2Fsentiment")).toMatchObject({
+      status: "processed",
+      label: "negative",
+      passed: true,
+    });
   });
 
   /** @scenario "A guardrail whose service was never set up still lets the text through" */

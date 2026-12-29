@@ -1075,7 +1075,7 @@ const registry = {
   },
   evaluator_no_verdict: {
     tips: [
-      "Use an evaluator that answers pass, fail or a score as the guardrail; one that answers only a label cannot block",
+      "Run the evaluator on the same content and check that it answers pass, fail, a score or a category",
       "If it is an LLM judge, pick a model that supports tool calls or simplify its prompt",
     ],
     docsPath: "/evaluations/guardrails/overview",

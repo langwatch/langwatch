@@ -46,14 +46,12 @@ const JUDGES = [
     settings: { model: MODEL, prompt: "Return false when the output is rude" },
     verdict: { reasoning: REASONING, result: false },
     answered: { score: 0, passed: false, label: null },
-    asGuardrail: [false, true],
   },
   {
     type: "langevals/llm_score",
     settings: { model: MODEL, prompt: "Score the answer", min: 0, max: 1 },
     verdict: { reasoning: REASONING, score: 0.5 },
     answered: { score: 0.5, passed: null, label: null },
-    asGuardrail: [false, true],
   },
   {
     type: "langevals/llm_category",
@@ -67,8 +65,6 @@ const JUDGES = [
     },
     verdict: { reasoning: REASONING, label: "billing" },
     answered: { score: null, passed: null, label: "billing" },
-    // A label alone is no verdict for a guardrail while the flag is on.
-    asGuardrail: [false],
   },
 ] as const;
 
@@ -78,12 +74,15 @@ function projectWith({
   modelCheck = async () => {},
   monitor = null,
   savedSettings,
+  saved = {},
 }: {
   flag: () => Promise<boolean>;
   /** The online evaluation the slug names; none, and the slug is a bare check type. */
   monitor?: EvaluationMonitorSummary | null;
   /** The settings of the saved evaluator an `evaluators/<id>` slug names. */
   savedSettings?: Record<string, unknown> | undefined;
+  /** What else that saved evaluator is; a pass/fail judge otherwise. */
+  saved?: Partial<Awaited<ReturnType<EvaluationApi["resolveSavedEvaluator"]>>>;
   verdict?: (input: JudgeCall) => Promise<unknown>;
   /** The one check of the project's models, asked before a call. */
   modelCheck?: (input?: { model: string }) => Promise<void>;
@@ -164,6 +163,7 @@ function projectWith({
       name: "Polite answers",
       evaluatorId: idOrSlug,
       evaluatorVersion: null,
+      ...saved,
     }),
     listCustomEvaluators: async () => [],
     reportEvaluation: async () => undefined,
@@ -612,8 +612,8 @@ describe("Feature: The evaluate API and guardrails run the same LLM judge as onl
   describe("given a verdict the judge's model gave", () => {
     /** @scenario "The response keeps the fields callers parse" */
     it("answers every field, as an evaluation and as a guardrail", async () => {
-      for (const { type, settings, verdict, answered, asGuardrail } of JUDGES) {
-        for (const as_guardrail of asGuardrail) {
+      for (const { type, settings, verdict, answered } of JUDGES) {
+        for (const as_guardrail of [false, true]) {
           const { call } = projectWith({ flag: ON, verdict: async () => verdict });
 
           const { body } = await call(type, { data, settings, as_guardrail });
@@ -629,13 +629,26 @@ describe("Feature: The evaluate API and guardrails run the same LLM judge as onl
       }
     });
 
-    it("does not pass a guardrail on a category judge's label alone", async () => {
+    /** @scenario "A guardrail on a category evaluator without failing categories passes" */
+    it.each([
+      ["passes with no failing categories set", undefined, true],
+      ["passes a category that is not a failing one", ["other"], true],
+      ["does not pass a failing category", ["billing"], false],
+    ])("a guardrail on a saved category judge %s", async (_name, failOn, passed) => {
       const { type, settings, verdict } = JUDGES[2];
-      const { call } = projectWith({ flag: ON, verdict: async () => verdict });
+      const { call } = projectWith({
+        flag: ON,
+        verdict: async () => verdict,
+        saved: {
+          checkType: type,
+          settings,
+          verdictEngine: { kind: "llm_judge", resultType: "category", ...(failOn && { failOn }) },
+        },
+      });
 
-      const { body } = await call(type, { data, settings, as_guardrail: true });
+      const { body } = await call(type, { data }, "guardrails/evaluators/topic");
 
-      expect(body).toMatchObject({ code: "evaluator_no_verdict", passed: false });
+      expect(body).toMatchObject({ status: "processed", label: "billing", passed });
     });
 
     /** @scenario "A judge model the project did not enable is refused as before" */
