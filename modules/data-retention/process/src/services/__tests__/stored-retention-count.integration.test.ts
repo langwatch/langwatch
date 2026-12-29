@@ -84,6 +84,15 @@ describe.skipIf(!scratchClickHouseUrl)("counting stored retention over ClickHous
       }
     }
     await scoped.command({ query: "CREATE TABLE no_stamp (TenantId String) ENGINE = Memory" });
+    await scoped.command({
+      query:
+        "CREATE TABLE `made-up \\` name` (TenantId String, _retention_days UInt16) " +
+        "ENGINE = MergeTree ORDER BY TenantId",
+    });
+    await scoped.command({
+      query: "INSERT INTO `made-up \\` name` VALUES ({projectId:String}, 49)",
+      query_params: { projectId: PROJECT },
+    });
 
     const insert = (table: string, values: Record<string, unknown>[]) =>
       scoped.insert({
@@ -185,6 +194,11 @@ describe.skipIf(!scratchClickHouseUrl)("counting stored retention over ClickHous
       lastGoneDay: dayOf(200),
     });
     expect(countOf("made_up_sessions")[0]?.gone).toBeNull();
+  });
+
+  it("counts a table whose name has to be quoted", () => {
+    expect(countOf("made-up ` name")[0]?.stamps.map((stamp) => stamp.retentionDays)).toEqual([49]);
+    expect(report.unread).toEqual([]);
   });
 
   /** @scenario "Rows already past their date are counted apart" */

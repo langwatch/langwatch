@@ -5,7 +5,8 @@
  */
 const DELETE_RULE_TAIL = /\s*\+\s*toIntervalDay\(_retention_days(?:\s*\+\s*(\d+))?\)/;
 /** A rule that gives every row the same period; one that only moves rows deletes none. */
-const FIXED_RULE_TAIL = /\s*\+\s*toInterval\w+\(\d+\)(?!\)*\s+(?:TO|RECOMPRESS|GROUP)\b)/;
+const FIXED_RULE_TAIL =
+  /\s*\+\s*toInterval\w+\(\d+\)(?!(?:\)|\s*\+\s*toInterval\w+\(\d+\))*\s+(?:TO|RECOMPRESS|GROUP)\b)/;
 const PARTITION_FUNCTION =
   /\bto(?:YearWeek|YYYYMM|YYYYMMDD|Monday|StartOfWeek|StartOfMonth|Date)\(/;
 /** Column names, calls and literals; anything else is not put back into a statement. */

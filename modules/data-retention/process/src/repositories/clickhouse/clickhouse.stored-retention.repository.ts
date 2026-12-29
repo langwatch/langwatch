@@ -17,14 +17,12 @@ import type {
 } from "../stored-retention.repository.ts";
 
 const DAY_SECONDS = 86_400;
-/** Names a table; anything else from the server is not put back into a statement. */
-const TABLE_NAME = /^\w+$/;
 /** One table read at a time on a few threads: the count runs beside customer queries. */
 const COUNT_SETTINGS = { max_execution_time: 45, max_threads: 4 };
 
 const tableRowsSchema = z.array(
   z.object({
-    table: z.string().regex(TABLE_NAME),
+    table: z.string(),
     engineFull: z.string(),
     partitionKey: z.string(),
   }),
@@ -122,7 +120,7 @@ export class ClickHouseStoredRetentionRepository implements StoredRetentionRepos
           ) AS pastDateRows,
           toString(toDate(minIf(${seconds}, ${isDated}), 'UTC')) AS oldestDay
           ${withDays ? `, groupUniqArrayIf(intDiv(${seconds}, ${DAY_SECONDS}), ${isDated}) AS storedDays` : ""}
-        FROM ${table}
+        FROM ${quotedName(table)}
         WHERE TenantId IN {projectIds:Array(String)}
           ${storedBeforeMs === undefined ? "" : `AND ${seconds} < {storedBeforeSeconds:UInt32}`}
         GROUP BY projectId, retentionClass, retentionDays
@@ -159,4 +157,10 @@ export class ClickHouseStoredRetentionRepository implements StoredRetentionRepos
         : this.eventLogRetention.retentionClassSql();
     return `replaceOne(${classSql}, '${EVENT_LOG_RETENTION_CLASSIFICATION.indefiniteClass}', 'forever')`;
   }
+}
+
+/** A name the server gave, as a statement can carry it: a plain one as it is. */
+function quotedName(table: string): string {
+  if (/^\w+$/.test(table)) return table;
+  return `\`${table.replaceAll(/[\\`]/g, (character) => `\\${character}`)}\``;
 }

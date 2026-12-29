@@ -114,12 +114,12 @@ function itemOf({
 
 /** One table can be unread on more than one server, so its projects are put together. */
 function unreadByTable(unread: readonly StoredRetentionUnread[]): Output["unread"] {
-  const byTable: Record<string, string[]> = {};
+  const byTable = new Map<string, string[]>();
   for (const { table, projectIds } of unread) {
     const key = table ?? EVERY_TABLE;
-    byTable[key] = [...(byTable[key] ?? []), ...projectIds];
+    byTable.set(key, [...(byTable.get(key) ?? []), ...projectIds]);
   }
-  return byTable;
+  return Object.fromEntries(byTable);
 }
 
 const sumOf = (values: readonly number[]): number =>

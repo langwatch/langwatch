@@ -56,11 +56,20 @@ export class ExperimentTraceErasureService {
   #runEvents: OwnEventStore | undefined;
   #erasureEvents: OwnEventStore | undefined;
 
-  private constructor(
-    private readonly rows: RunItemRows,
-    private readonly feedback: Pick<ExperimentResultFeedbackRepository, "deleteOfTraces">,
-    retention: RetentionPolicyResolver,
-  ) {
+  private readonly rows: RunItemRows;
+  private readonly feedback: Pick<ExperimentResultFeedbackRepository, "deleteOfTraces">;
+
+  private constructor({
+    rows,
+    feedback,
+    retention,
+  }: {
+    rows: RunItemRows;
+    feedback: Pick<ExperimentResultFeedbackRepository, "deleteOfTraces">;
+    retention: RetentionPolicyResolver;
+  }) {
+    this.rows = rows;
+    this.feedback = feedback;
     this.pipeline = buildExperimentTraceErasurePipeline({
       eraseMarkedTraces: (input) => this.eraseMarkedTraces(input),
       retention,
@@ -77,7 +86,7 @@ export class ExperimentTraceErasureService {
     /** Each project's retention, stamped on this erasure's own event rows. */
     retention: RetentionPolicyResolver;
   }): ExperimentTraceErasureService {
-    return new ExperimentTraceErasureService(rows, feedback, retention);
+    return new ExperimentTraceErasureService({ rows, feedback, retention });
   }
 
   /** The run pipeline's own event store, handed over when experiment_run_processing installs. */

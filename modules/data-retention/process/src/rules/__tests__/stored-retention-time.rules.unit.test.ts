@@ -51,9 +51,11 @@ describe("the time a table's rows expire by", () => {
     });
   });
 
-  it("does not take a rule that only moves rows for a delete rule", () => {
-    const engineFull =
-      "MergeTree ORDER BY TenantId TTL toDateTime(StartedAt) + toIntervalDay(30) TO VOLUME 'cold'";
+  it.each([
+    "toDateTime(StartedAt) + toIntervalDay(30)",
+    "(toDateTime(StartedAt) + toIntervalMonth(1)) + toIntervalDay(7)",
+  ])("does not take a rule that only moves rows after %s for a delete rule", (moment) => {
+    const engineFull = `MergeTree ORDER BY TenantId TTL ${moment} TO VOLUME 'cold'`;
     expect(storedRetentionTimeOf({ engineFull, partitionKey: "" })).toEqual({
       time: null,
       hasDeleteRule: false,
