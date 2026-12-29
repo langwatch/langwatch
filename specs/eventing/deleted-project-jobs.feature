@@ -53,7 +53,7 @@ Feature: A job for a deleted project completes instead of retrying
     Given a retention read names a project that project's table holds no row for
     When the Data Retention service resolves that project
     Then it answers 308 days, or the platform default when that is longer, instead of refusing
-    And no row is stamped shorter than the project's own setting may be, since a deleted row cannot come back
+    And no row is stamped shorter than the stored tables' own default, since a deleted row cannot come back
     And a warning names the project
     And nothing is cached, so once the project's row exists its rules resolve
 

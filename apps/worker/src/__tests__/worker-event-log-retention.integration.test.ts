@@ -3,11 +3,19 @@
  * policy does not list is kept forever, so a new telemetry pipeline must name its category there.
  * @see specs/data-retention/ingestion-stamping.feature
  */
+import type { DataRetentionApi } from "@langwatch/data-retention-contract";
 import { RETENTION_CLASS_BY_AGGREGATE_TYPE } from "@langwatch/data-retention-contract/event-log-retention-policy";
 import { pipelineRetentionOf } from "@langwatch/eventing";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
+import { processModules } from "../process-modules.generated.ts";
 import { bootMemoryWorker } from "./worker-memory-boot.fixture.ts";
+
+/** A project's own setting, different for each category and from every default. */
+const PROJECT_RETENTION = { traces: 371, scenarios: 91, experiments: 182, indefinite: 0 };
+/** Events that belong to no project's telemetry, each on a period its own pipeline states. */
+const OWN_PERIOD_DAYS: Readonly<Record<string, number>> = { digest_send: 49, signup_card: 90 };
 
 describe("the worker's event-log retention coverage", () => {
   /** @scenario "Every aggregate type the worker registers is classified" */
@@ -27,8 +35,16 @@ describe("the worker's event-log retention coverage", () => {
   }, 120_000);
 
   /** @scenario "Every aggregate type whose events expire states its tenants' retention" */
-  it("finds the retention of every expiring aggregate type on a registered pipeline", async () => {
-    const { runtime, eventing } = await bootMemoryWorker();
+  it("answers the project's own setting for every expiring aggregate type", async () => {
+    // Data retention's own events never expire, so a stand-in for it hides no aggregate type.
+    const { runtime, eventing } = await bootMemoryWorker({
+      modules: processModules.filter(({ name }) => name !== "data-retention"),
+      peers: {
+        "data-retention": createApiFixture<DataRetentionApi>({
+          getResolvedForProject: async () => PROJECT_RETENTION,
+        }),
+      },
+    });
 
     try {
       const { definitions } = eventing;
@@ -46,10 +62,13 @@ describe("the worker's event-log retention coverage", () => {
           return { aggregateType, days: policy?.[retentionClass] };
         }),
       );
-      const undeclared = answers.filter(({ days }) => days === undefined);
+      const expected = expiring.map(({ aggregateType, retentionClass }) => ({
+        aggregateType,
+        days: OWN_PERIOD_DAYS[aggregateType] ?? PROJECT_RETENTION[retentionClass],
+      }));
 
       expect(expiring.length).toBeGreaterThan(0);
-      expect(undeclared.map(({ aggregateType }) => aggregateType).toSorted()).toEqual([]);
+      expect(answers).toEqual(expected);
     } finally {
       await runtime.stop();
     }

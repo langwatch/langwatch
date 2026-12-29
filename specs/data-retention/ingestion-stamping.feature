@@ -86,6 +86,7 @@ Feature: Retention stamping at ingestion time
     When the worker boots every installed module
     Then each registered aggregate type whose events expire names where its project's retention comes from
     And no event of it is stamped with the platform default in place of the project's setting
+    And digest sends and sign-up cards state fixed periods of their own, 49 and 90 days
 
   @unit
   Scenario: Every table that stamps a retention is in one of the retention lists
