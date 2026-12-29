@@ -3254,6 +3254,9 @@ importers:
       '@langwatch/coding-agent-contract':
         specifier: workspace:*
         version: link:../../../../modules/coding-agent/contract
+      '@langwatch/data-retention-contract':
+        specifier: workspace:*
+        version: link:../../../../modules/data-retention/contract
       '@langwatch/enterprise-digest-contract':
         specifier: workspace:*
         version: link:../contract
@@ -8592,6 +8595,9 @@ importers:
       '@langwatch/aws-client':
         specifier: workspace:*
         version: link:../../../packages/aws-client
+      '@langwatch/data-retention-contract':
+        specifier: workspace:*
+        version: link:../../data-retention/contract
       '@langwatch/dataset-contract':
         specifier: workspace:*
         version: link:../contract
@@ -10328,6 +10334,9 @@ importers:
       '@langwatch/data-privacy-contract':
         specifier: workspace:*
         version: link:../../data-privacy/contract
+      '@langwatch/data-retention-contract':
+        specifier: workspace:*
+        version: link:../../data-retention/contract
       '@langwatch/egress':
         specifier: workspace:*
         version: link:../../../packages/egress
@@ -11069,6 +11078,9 @@ importers:
       '@langwatch/dashboard-contract':
         specifier: workspace:*
         version: link:../../dashboard/contract
+      '@langwatch/data-retention-contract':
+        specifier: workspace:*
+        version: link:../../data-retention/contract
       '@langwatch/eventing':
         specifier: workspace:*
         version: link:../../../packages/eventing

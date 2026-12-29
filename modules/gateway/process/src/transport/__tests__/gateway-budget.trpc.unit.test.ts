@@ -170,6 +170,7 @@ async function callerFor(budgets: GatewayBudget[], debits: GatewayBudgetDebitRow
       instantEvalJudge: peer("instantEvalJudge"),
       dataPrivacy: peer("dataPrivacy"),
       billing: peer("billing"),
+      retention: peer("retention"),
     },
     repositories,
     config: {
