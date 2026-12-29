@@ -333,3 +333,15 @@ Feature: Stripe webhook handling grants and removes plans correctly
     Given a licence checkout completed with its payment still pending
     When the completion is handled, and later the payment succeeds
     Then no licence is minted at completion, and one is minted when the payment succeeds
+
+  @unit
+  Scenario: A licence checkout that needed no payment mints nothing and warns
+    Given a licence checkout completed with nothing to pay
+    When the completion is handled
+    Then no licence is minted, and a warning names the checkout so it can be issued by hand
+
+  @unit
+  Scenario: A Stripe event that runs out of retries blocks only its own group
+    Given the registered Stripe event command
+    When an event's handling keeps failing until its retries run out
+    Then the event's job stays in its own blocked group for an operator, and is never dead-lettered

@@ -1,6 +1,8 @@
 import { LicenseAlreadyRegisteredError } from "@langwatch/enterprise-licensing-contract";
+import type * as observabilityModule from "@langwatch/observability";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import { MemoryStripeSubscriptionsChannel } from "../../channels/memory/memory.stripe-subscriptions.channel.ts";
 import {
@@ -17,6 +19,12 @@ import type { BillingErrorReporter } from "../billing-error-reporter.service.ts"
 /**
  * Spec: enterprise/modules/billing/specs/stripe-webhook.feature
  */
+
+/** The application's logger with its filter, at a level that writes every line. */
+vi.mock("@langwatch/observability", async (importOriginal) => {
+  const actual = await importOriginal<typeof observabilityModule>();
+  return { ...actual, ...actual.createLoggerFactory({ environment: "test", level: "debug" }) };
+});
 
 function checkoutSession(
   paymentStatus: PurchasedCheckout["payment_status"] = "paid",
@@ -234,6 +242,31 @@ describe("LicensePurchaseService", () => {
 
       expect(generate).toHaveBeenCalledTimes(1);
       expect(sendLicenseEmail).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("when the checkout completes with nothing to pay", () => {
+    /** @scenario "A licence checkout that needed no payment mints nothing and warns" */
+    it("mints nothing and logs a warning naming the checkout", async () => {
+      const { service, generate, sendLicenseEmail } = composeService();
+      const stdout = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+
+      const outcome = await service.handle({
+        checkoutSession: checkoutSession("no_payment_required"),
+        stripeSubscriptions: purchasedSeats(),
+      });
+      const lines = stdout.mock.calls.map(([chunk]) => String(chunk));
+      stdout.mockRestore();
+
+      expect(outcome).toBe("not_paid");
+      expect(generate).not.toHaveBeenCalled();
+      expect(sendLicenseEmail).not.toHaveBeenCalled();
+      const logged = lines
+        .filter((line) => line.includes("[licensePurchaseHandler]"))
+        .map((line) =>
+          z.object({ level: z.string(), checkoutSessionId: z.string() }).parse(JSON.parse(line)),
+        );
+      expect(logged).toEqual([{ level: "warn", checkoutSessionId: "cs_1" }]);
     });
   });
 });

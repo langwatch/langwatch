@@ -119,7 +119,7 @@ export class BillingLicenseWebhookService {
     if (outcome === "in_flight") {
       logger.warn(
         { eventId: event.id, eventType: event.type },
-        "[stripeWebhook] License renewal for this invoice is in flight; asking Stripe to retry",
+        "[stripeWebhook] License renewal for this invoice is in flight; the queue retries it",
       );
       return {
         outcome: "handled",

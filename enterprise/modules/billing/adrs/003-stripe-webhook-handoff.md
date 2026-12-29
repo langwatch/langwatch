@@ -29,8 +29,9 @@
    forever and no event carries personal data (`dev/docs/ARCHITECTURE.md` §9); the queue payload is
    transient.
 2. **One group per Stripe event.** The command's aggregate id is the Stripe event id, so one event
-   that keeps failing holds up no other; when its retries run out it is dead-lettered and stays visible
-   to operators, instead of blocking its group.
+   that keeps failing holds up no other. When its retries run out the job blocks its own group and
+   stays until an operator retries it; it is never dead-lettered, because the job is the only copy
+   (`dev/docs/ARCHITECTURE.md` §9, `dev/docs/runbooks/group-queue-blocked-groups.md`).
 3. **No processed-event table.** The licence purchase claim covers repeats of a checkout; every other
    handler keeps the idempotency it had when it ran in the request (credit purchases by session id,
    renewals by invoice, subscription sync by state). New code adds no per-event delivery table
@@ -44,7 +45,9 @@
    kept key again and reads `license_already_registered` as already recorded; any other registry
    failure keeps today's rule: reported, and the mail still goes out (`license-purchase.service.ts`).
 5. **Only a paid session mints.** `payment_status` must be `paid`; `checkout.session.async_payment_succeeded`
-   takes the same path, so a delayed payment still gets its licence once it settles.
+   takes the same path, so a delayed payment still gets its licence once it settles. A session with
+   `no_payment_required` (nothing to pay) mints nothing either and logs at warn with its own message,
+   so an operator can issue that licence by hand.
 6. **A mode mismatch is refused.** An event whose `livemode` differs from the secret key's mode
    (`rules/stripe-mode.rules.ts`, no key reads as live) is answered 400 and logged at warn.
 7. **Refusals log at warn.** A missing signature, a failed verification and a mode mismatch are
@@ -64,20 +67,22 @@
 
 ## Invariants
 
-| invariant                                         | how                                                       | test anchor                                           |
-| ------------------------------------------------- | --------------------------------------------------------- | ----------------------------------------------------- |
-| one checkout session, one licence in the registry | claim by session id; registry write after the key is kept | `license-purchase.service.unit.test.ts`               |
-| an unpaid session mints nothing                   | `payment_status` check before the claim                   | same                                                  |
-| the reply never waits on handling                 | receipt only sends the command                            | `billing-stripe-webhook-receipt.service.unit.test.ts` |
-| a handler failure is retried                      | command handler throws on an error result                 | `stripe-webhook.pipeline.unit.test.ts`                |
+| invariant                                         | how                                                       | test anchor                                |
+| ------------------------------------------------- | --------------------------------------------------------- | ------------------------------------------ |
+| one checkout session, one licence in the registry | claim by session id; registry write after the key is kept | `license-purchase.service.unit.test.ts`    |
+| an unpaid session mints nothing                   | `payment_status` check before the claim                   | same                                       |
+| the reply never waits on handling                 | receipt only sends the command                            | `billing-stripe-webhook.rest.unit.test.ts` |
+| a handler failure is retried                      | command handler throws on an error result                 | `stripe-webhook.pipeline.unit.test.ts`     |
 
 ## Assumptions
 
-| assumption                                                          | what breaks if false                                                      |
-| ------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| the worker composes billing with the same Stripe secrets as the api | queued events fail and dead-letter                                        |
-| Stripe event payloads fit the queue's job size                      | large events fail to enqueue; the callback answers 500 and Stripe retries |
-| a crash between mail and mark-delivered is rare                     | the same key is mailed again (never a second licence)                     |
+| assumption                                                                          | what breaks if false                                                      |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| the worker composes billing with the same Stripe secrets as the api                 | queued events fail and block their groups                                 |
+| the worker has `STRIPE_LICENSE_PAYMENT_LINK_ID` and `LANGWATCH_LICENSE_PRIVATE_KEY` | a licence checkout is not recognised, or signing fails and blocks         |
+| the Stripe endpoint sends `checkout.session.async_payment_succeeded`                | a delayed payment never gets its licence                                  |
+| Stripe event payloads fit the queue's job size                                      | large events fail to enqueue; the callback answers 500 and Stripe retries |
+| a crash between mail and mark-delivered is rare                                     | the same key is mailed again (never a second licence)                     |
 
 ## Gates
 
@@ -96,15 +101,17 @@ the repository's doc comment says so.
 
 - Inbox table of received events: a new table where the claim already covers the purchase.
 - Queue dedup by event id for days: the claim covers repeats, and a long dedup would also swallow a
-  redelivery after the job was dead-lettered.
+  redelivery an operator asks Stripe for.
 - Fetching the event from Stripe by id in the worker: an extra API call and a paymentsim change for
   data the verified delivery already holds.
 
 ## Consequences
 
 - Positive: Stripe gets its answer in milliseconds; a licence checkout mints once.
-- Negative: an event that fails all its retries is no longer retried by Stripe; it is kept in the
-  dead-letter set for seven days (`DLQ_TTL_SECONDS`), where operators can see it.
+- Negative: an event that fails all its retries is no longer retried by Stripe; it blocks its own
+  group until an operator retries it from Ops.
+- Negative: a checkout handled before this change has no claim, so resending its event by hand can
+  still mint a second licence.
 - Neutral: handlers run in the worker, so their logs move there.
 
 ## Revisions
@@ -115,3 +122,8 @@ the repository's doc comment says so.
   write would be refused by the registry and never mail; a re-record of the kept key now reads
   `license_already_registered` as done. Kept as before, not reopened: a first registry write that fails
   is reported and the licence is still mailed (the existing rule; follow-up if it should retry instead).
+- v2, 2026-12-29: review round on PR #11480. Spent retries now block the event's group
+  instead of dead-lettering (ARCHITECTURE.md §9 and the blocked-groups runbook decide it; the earlier
+  dead-letter choice had no precedent). `no_payment_required` gets its own warn. Rollout assumptions
+  for the worker's settings and the async payment event added. Not changed: subscription events stay
+  unordered, as Stripe delivers them; that predates this change.

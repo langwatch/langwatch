@@ -49,7 +49,7 @@ type WebhookService = {
   /**
    * Dispatches a verified Stripe event to the right handler. Transport-agnostic
    * so it's reusable from workers, replays, and tests. Unexpected throws
-   * return a 500 so Stripe retries with backoff.
+   * return a 500, so the queued command retries it.
    */
   handleEvent(event: Stripe.Event): Promise<HandleEventResult>;
 

@@ -66,7 +66,7 @@ export class ProcessStripeEventCommandHandler implements CommandHandler<
 
   /** One group per Stripe event: an event that keeps failing holds up no other. */
   static getAggregateId(payload: ProcessStripeEventCommandData): string {
-    return payload.stripeEventId;
+    return payload.event.id;
   }
 
   async handle(command: Command<ProcessStripeEventCommandData>): Promise<never[]> {
@@ -93,9 +93,8 @@ function buildStripeWebhookPipeline(deps: {
     .withCommandInstance({
       name: "processStripeEvent",
       handlerClass: ProcessStripeEventCommandHandler,
+      // Spent retries block the event's own group (ARCHITECTURE.md §9): the job is the only copy.
       instance: ProcessStripeEventCommandHandler.create(deps),
-      // Retries exhausted: kept for operators instead of blocking the event's group.
-      options: { onExhausted: "dead-letter" },
     })
     .build();
 }

@@ -173,6 +173,13 @@ export class LicensePurchaseService {
     checkoutSession: PurchasedCheckout;
     stripeSubscriptions: CheckoutLineItems;
   }): Promise<LicensePurchaseOutcome> {
+    if (checkoutSession.payment_status === "no_payment_required") {
+      logger.warn(
+        { checkoutSessionId: checkoutSession.id },
+        "[licensePurchaseHandler] Checkout needed no payment; no licence minted, issue it by hand",
+      );
+      return "not_paid";
+    }
     if (checkoutSession.payment_status !== "paid") {
       logger.info(
         { checkoutSessionId: checkoutSession.id, paymentStatus: checkoutSession.payment_status },

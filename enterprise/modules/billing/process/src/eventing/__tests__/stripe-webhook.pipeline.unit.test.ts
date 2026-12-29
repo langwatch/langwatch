@@ -4,13 +4,16 @@
  */
 import { PLATFORM_TENANT_ID } from "@langwatch/authz-contract";
 import type { HandleEventResult } from "@langwatch/enterprise-billing-contract";
-import { createTenantId } from "@langwatch/eventing";
+import { createTenantId, type EventingSetup } from "@langwatch/eventing";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type Stripe from "stripe";
 import { describe, expect, it, vi } from "vitest";
 
+import type { BillingModule } from "../../app/billing.app.ts";
+import type { BillingRepositories } from "../../repositories/billing.repositories.ts";
 import {
   ProcessStripeEventCommandHandler,
+  stripeWebhookEventing,
   type ProcessStripeEventCommandData,
 } from "../stripe-webhook.pipeline.ts";
 
@@ -86,6 +89,47 @@ describe("given a queued Stripe event", () => {
       expect(Object.getPrototypeOf(failure)).toBe(Error.prototype);
       expect(failure).not.toHaveProperty("retryable");
       expect(process).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("when its handling fails once and the queue runs it again", () => {
+    /** @scenario "A queued Stripe event whose handling fails is retried by the queue" */
+    it("handles the event on the second run", async () => {
+      const results: HandleEventResult[] = [
+        { status: "error", httpStatus: 500, message: "Webhook processing error" },
+        { status: "ok" },
+      ];
+      const process = vi.fn(
+        async (): Promise<HandleEventResult> => results.shift() ?? { status: "ok" },
+      );
+      const handler = ProcessStripeEventCommandHandler.create({ process });
+      const queued = command({
+        tenantId: PLATFORM_TENANT_ID,
+        stripeEventId: EVENT.id,
+        event: EVENT,
+      });
+
+      await expect(handler.handle(queued)).rejects.toBeInstanceOf(Error);
+      await expect(handler.handle(queued)).resolves.toEqual([]);
+      expect(process).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe("when the pipeline registers the command", () => {
+    /** @scenario "A Stripe event that runs out of retries blocks only its own group" */
+    it("leaves a spent job blocking its group instead of dead-lettering it", () => {
+      const pipeline = stripeWebhookEventing.build(
+        createApiFixture<EventingSetup<BillingRepositories, BillingModule>>({
+          app: createApiFixture<BillingModule>({}),
+        }),
+      );
+
+      const names = pipeline.commands.map(({ definition }) => definition.name);
+      const exhausted = pipeline.commands.map(({ definition }) => definition.options?.onExhausted);
+
+      expect(names).toEqual(["processStripeEvent"]);
+      // No option is the queue's block; anything but block or none would drop the only copy.
+      expect([[undefined], ["block"]]).toContainEqual(exhausted);
     });
   });
 });
