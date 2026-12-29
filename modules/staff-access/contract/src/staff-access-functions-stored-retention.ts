@@ -74,15 +74,15 @@ export const STAFF_ACCESS_STORED_RETENTION_FUNCTIONS = {
     answers:
       "For each project and table, on whichever ClickHouse server it is stored: the days its rows " +
       "are stamped to be kept, the days its setting asks for, how many rows, how many are past " +
-      "their date, the oldest stored day, the days already gone that the setting still keeps " +
-      "(against the usage meter, 13 months back) and at most how many days are missing. Days, " +
+      "their date, the oldest stored day, the metered days the setting still keeps that hold " +
+      "no row (13 months back; days to check, not proof of a loss) and at most how many days are missing. Days, " +
       "dates and counts only. Each call counts one page of projects and answers their matching " +
       "tables, so a page can be short or empty; read on while nextCursor is set, and total " +
       "counts this page.",
     input: z
       .object({
         /**
-         * `shorter`, the default: rows on fewer days than the setting, or days already gone.
+         * `shorter`, the default: rows on fewer days than the setting, or metered days without one.
          * `longer`: rows on more days. `different`: either. `all`: every table.
          */
         show: z.enum(["shorter", "longer", "different", "all"]).optional(),

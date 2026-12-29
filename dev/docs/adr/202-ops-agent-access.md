@@ -644,7 +644,8 @@ the two differ without reading the servers directly.
   in the oldest ones.
 - `maxMissingDays` is an upper bound: a project that sent nothing on those days lost nothing. It counts
   from the project's creation when that is later than the first day the setting covers.
-- `gone` is a lower bound: a day that kept one row counts as kept, and only the trace, span, evaluation,
+- `gone` names days to check, not proof: a day that kept one row counts as kept, a day whose events all
+  started two days or more before they arrived counts as gone, and only the trace, span, evaluation,
   scenario run and experiment run tables are followed. It reads the setting as it is now, so days
   that rightly left under an earlier, shorter setting count too, as do days whose traces were deleted
   on request or sent with an older date. A self-hosted install has no meter, so it answers no gone day.
