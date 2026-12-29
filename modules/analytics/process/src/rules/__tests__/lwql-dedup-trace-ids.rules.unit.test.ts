@@ -352,6 +352,24 @@ describe("given a pass statement over a twin-able view", () => {
     ],
   ];
 
+  describe("when the statement declares a WITH name", () => {
+    const READ = "SELECT TraceId FROM traces";
+
+    /** @scenario "A WITH name is matched exactly as written" */
+    it("reads the twin, matching the WITH name exactly as written", () => {
+      expect(send(`WITH TRACES AS (SELECT 1 AS n) ${READ}`)).toBe(
+        `WITH TRACES AS (SELECT 1 AS n) SELECT TraceId FROM ${TWIN} AS traces`,
+      );
+    });
+
+    /** @scenario "A WITH name is matched exactly as written" */
+    it("sends the read as written beside a WITH name spelt exactly like the view", () => {
+      const sql = `WITH traces AS (SELECT 1 AS n) ${READ}`;
+
+      expect(send(sql)).toBe(sql);
+    });
+  });
+
   describe("when cutting the view could change a row the pass reads", () => {
     /** @scenario "A pass statement the cut could change reads the view as written" */
     it.each(AS_WRITTEN)("sends %s as written", (_shape, sql) => {

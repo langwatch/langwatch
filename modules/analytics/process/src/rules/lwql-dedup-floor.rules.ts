@@ -156,6 +156,7 @@ const COLUMN_SETS = ["QualifiedAsterisk", "QualifiedColumnsRegexpMatcher"];
 export type FloorStatementFacts = {
   readonly sql: string;
   readonly database: string;
+  /** Exactly as written: ClickHouse matches a `WITH` name in its exact letter case. */
   readonly withNames: ReadonlySet<string>;
   readonly aliases: ReadonlySet<string>;
   /** Lower-cased `database.table` of every `database.table.column` or `database.table.*`. */
@@ -289,7 +290,7 @@ function isNameKeptOffTwin({
   alias: string | undefined;
   facts: FloorStatementFacts;
 }): boolean {
-  if (written === undefined) return facts.withNames.has(name.toLowerCase());
+  if (written === undefined) return facts.withNames.has(name);
   // `db.view.column` would not resolve against the floored call, whose alias is the bare name.
   return alias === undefined && facts.qualifiedColumnOwners.has(`${written}.${name}`.toLowerCase());
 }
@@ -412,7 +413,7 @@ export function floorStatementFacts({
     ),
     withNames: new Set(
       collectNodes(statements, (node) => node.type === "WithElement").flatMap(({ name }) =>
-        typeof name === "string" ? [name.trim().toLowerCase()] : [],
+        typeof name === "string" ? [name] : [],
       ),
     ),
     aliases: new Set(

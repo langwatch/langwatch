@@ -195,6 +195,26 @@ describe("LangWatchQLService.executePass", () => {
       expect(executor.requests).toEqual([]);
     });
 
+    /** @scenario "A set membership test names its set with a subquery" */
+    it("refuses a set test over a view name, reaching no database", async () => {
+      const executor = new RecordingExecutor();
+
+      const refusal = await refusalOf(
+        serviceOver(executor).executePass({
+          project: PROJECT,
+          protections: { catalogue: EVERY_CATALOGUE_PERMISSION },
+          sql: "SELECT count() FROM analytics.spans WHERE TraceId IN analytics.traces",
+          pass: { kind: "count", limit: 10 },
+          isInstantEvalsEnabled: true,
+        }),
+      );
+
+      expect(HandledError.isHandled(refusal) && refusal.meta).toMatchObject({
+        violations: [{ code: "IN_TABLE_OPERAND" }],
+      });
+      expect(executor.requests).toEqual([]);
+    });
+
     /** @scenario "A pass re-validates its statement with the full policy" */
     it("refuses a caller's own wrapper holding eval in a subquery, reaching no database", async () => {
       const executor = new RecordingExecutor();
