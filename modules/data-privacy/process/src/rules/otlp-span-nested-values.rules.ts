@@ -56,6 +56,26 @@ export function nestedValueOf(
   return { texts: refs.flatMap((ref) => leafText(ref, attribute.key)), tooDeep };
 }
 
+/** Replaces each part past the depth limit with the secret marker, so none is stored unscanned. */
+export function maskTooDeep(tooDeep: readonly OtlpTooDeepRef[]): void {
+  for (const { owner, key } of tooDeep) {
+    owner[key] = null;
+    owner.stringValue = SECRETS_REDACTION_MARKER;
+  }
+}
+
+/** A name check that judges each name once per value. */
+function judgedOnce(judge: (name: string) => boolean): (name: string) => boolean {
+  const judged = new Map<string, boolean>();
+  return (name) => {
+    const known = judged.get(name);
+    if (known !== undefined) return known;
+    const verdict = judge(name);
+    judged.set(name, verdict);
+    return verdict;
+  };
+}
+
 /**
  * The in-process floor over a list or object value, in place: each text by a text attribute's
  * rules, under its entry's name. A secret attribute or entry name masks all of it below, and a
@@ -79,12 +99,9 @@ export async function redactNestedValueNative({
     attribute.value = { stringValue: SECRETS_REDACTION_MARKER };
     return;
   }
-  const isSecretName = (name: string) => masksAttributeWhole({ key: name, policy });
+  const isSecretName = judgedOnce((name) => masksAttributeWhole({ key: name, policy }));
   const { texts, tooDeep } = nestedValueOf(attribute, isSecretName);
-  for (const { owner, key } of tooDeep) {
-    owner[key] = null;
-    owner.stringValue = SECRETS_REDACTION_MARKER;
-  }
+  maskTooDeep(tooDeep);
   for (const [index, nested] of texts.entries()) {
     if (index > 0 && index % TEXTS_PER_TURN === 0) await nextTurn();
     const { text } = await redactAttributeInTurns({

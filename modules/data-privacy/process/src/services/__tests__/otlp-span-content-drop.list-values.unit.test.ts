@@ -200,6 +200,50 @@ describe("given a policy dropping system and tool content", () => {
   });
 
   /** @scenario "A conversation sent as a list loses the turns it loses as JSON text" */
+  it("reads every entry of a name a message repeats", () => {
+    const entry = (key: string, value: OtlpAnyValue): OtlpKeyValue => ({ key, value });
+    const message = (...values: OtlpKeyValue[]): OtlpAnyValue => ({ kvlistValue: { values } });
+    const user = message(
+      entry("role", { stringValue: "user" }),
+      entry("content", { stringValue: "hi" }),
+    );
+    const span = spanWith([
+      {
+        key: KEY,
+        value: {
+          kvlistValue: {
+            values: [
+              entry("value", { stringValue: "not a list" }),
+              entry("value", {
+                arrayValue: {
+                  values: [
+                    message(
+                      entry("role", { stringValue: "user" }),
+                      entry("role", { stringValue: "system" }),
+                    ),
+                    message(
+                      entry("role", { stringValue: "assistant" }),
+                      entry("tool_calls", {}),
+                      entry("tool_calls", asOtlp([{ id: "c1" }])),
+                    ),
+                    user,
+                  ],
+                },
+              }),
+            ],
+          },
+        },
+      },
+    ]);
+
+    const result = drop().stripSpanContent({ span, policy });
+
+    expect(result.droppedCount).toBe(2);
+    expect(JSON.stringify(valueOf(span))).not.toContain("system");
+    expect(JSON.stringify(valueOf(span))).not.toContain("c1");
+  });
+
+  /** @scenario "A conversation sent as a list loses the turns it loses as JSON text" */
   it("leaves a list under a key that holds no conversation as sent", () => {
     const sent = asOtlp([{ role: "system", content: "not a conversation key" }]);
     const span = spanWith([{ key: "acme.notes", value: structuredClone(sent) }]);

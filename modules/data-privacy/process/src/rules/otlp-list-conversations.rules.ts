@@ -3,11 +3,11 @@ import type { OtlpAnyValue, OtlpKeyValue, OtlpSpan } from "@langwatch/otlp/trace
 
 import { spanAttributeSetsOf } from "./otlp-span-strings.rules.ts";
 
-const NO_VALUE: OtlpAnyValue = {};
-
-/** A message's own entry of that name; an empty value when the message has none. */
-function entryOf(message: OtlpAnyValue, key: string): OtlpAnyValue {
-  return message.kvlistValue?.values.find((entry) => entry.key === key)?.value ?? NO_VALUE;
+/** Every value a message's entries of that name hold; a sender may repeat a name. */
+function entriesOf(message: OtlpAnyValue, key: string): OtlpAnyValue[] {
+  return (message.kvlistValue?.values ?? [])
+    .filter((entry) => entry.key === key)
+    .map(({ value }) => value);
 }
 
 /** Whether a value holds anything, as JSON `!= null` reads the same field as text. */
@@ -17,8 +17,8 @@ function isSet(value: OtlpAnyValue): boolean {
 
 /** A conversation sent as an OTLP list of message objects, read as the JSON text rule reads it. */
 const LIST_MESSAGE_FORM: ChatMessageForm<OtlpAnyValue> = {
-  roleOf: (message) => entryOf(message, "role").stringValue,
-  hasToolCalls: (message) => isSet(entryOf(message, "tool_calls")),
+  rolesOf: (message) => entriesOf(message, "role").map(({ stringValue }) => stringValue),
+  hasToolCalls: (message) => entriesOf(message, "tool_calls").some(isSet),
   withoutToolCalls: (message) => ({
     ...message,
     kvlistValue: {
@@ -50,7 +50,7 @@ function stripMessageList({
   return removed;
 }
 
-/** Strips both places a conversation can sit: the value as a list, and its `value` entry. */
+/** Strips every place a conversation can sit: the value as a list, and each `value` entry. */
 function stripListConversation({
   value,
   roles,
@@ -60,11 +60,12 @@ function stripListConversation({
   roles: ReadonlySet<string>;
   stripToolCalls: boolean;
 }): number {
-  const outer = value.arrayValue ?? NO_MESSAGES;
-  const wrapped = entryOf(value, "value").arrayValue ?? NO_MESSAGES;
-  return (
-    stripMessageList({ list: outer, roles, stripToolCalls }) +
-    stripMessageList({ list: wrapped, roles, stripToolCalls })
+  const lists = [value, ...entriesOf(value, "value")].map(
+    ({ arrayValue }) => arrayValue ?? NO_MESSAGES,
+  );
+  return lists.reduce(
+    (removed, list) => removed + stripMessageList({ list, roles, stripToolCalls }),
+    0,
   );
 }
 

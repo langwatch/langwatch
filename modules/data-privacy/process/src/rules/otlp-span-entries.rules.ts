@@ -6,7 +6,7 @@ import type {
 } from "@langwatch/otlp/trace-request";
 import { reservesModelOrToolName } from "@langwatch/redaction/pii";
 
-import { nestedValueOf } from "./otlp-span-nested-values.rules.ts";
+import { maskTooDeep, nestedValueOf } from "./otlp-span-nested-values.rules.ts";
 import { spanAttributeSetsOf } from "./otlp-span-strings.rules.ts";
 import { isHeldOut } from "./pii-held-out.rules.ts";
 import { type PiiModelScope, type ScopedText, scopedTextOf } from "./pii-model-scope.rules.ts";
@@ -96,11 +96,22 @@ function attributeEntriesOf({
   return attributes.flatMap((attribute) => [
     ...textEntryOf({ key: attribute.key, owner: attribute.value, reading }),
     ...(reading.readsNested && sendsNestedTexts({ key: attribute.key, scope: reading.scope })
-      ? nestedValueOf(attribute).texts.flatMap(({ owner, name }) =>
-          textEntryOf({ key: name, owner, reading }),
-        )
+      ? nestedEntriesOf({ attribute, reading })
       : []),
   ]);
+}
+
+/** The texts inside a list or object for the model; a part past the depth limit is masked. */
+function nestedEntriesOf({
+  attribute,
+  reading,
+}: {
+  attribute: OtlpKeyValue;
+  reading: Reading;
+}): StringEntry[] {
+  const { texts, tooDeep } = nestedValueOf(attribute);
+  maskTooDeep(tooDeep);
+  return texts.flatMap(({ owner, name }) => textEntryOf({ key: name, owner, reading }));
 }
 
 /**

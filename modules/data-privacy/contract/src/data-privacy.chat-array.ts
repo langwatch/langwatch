@@ -4,7 +4,8 @@ function isChatMessage(value: unknown): value is Record<string, unknown> {
 
 /** How one form of a conversation (JSON text, OTLP list) reads and edits a message. */
 export type ChatMessageForm<M> = Readonly<{
-  roleOf: (message: M) => unknown;
+  /** Every role the message states; a sender may repeat the entry. */
+  rolesOf: (message: M) => readonly unknown[];
   hasToolCalls: (message: M) => boolean;
   withoutToolCalls: (message: M) => M;
 }>;
@@ -24,8 +25,10 @@ export function stripChatMessages<M>({
   let removed = 0;
   const next: M[] = [];
   for (const message of messages) {
-    const role = form.roleOf(message);
-    if (typeof role === "string" && roles.has(role)) {
+    const isDroppedRole = form
+      .rolesOf(message)
+      .some((role) => typeof role === "string" && roles.has(role));
+    if (isDroppedRole) {
       removed++;
       continue;
     }
@@ -42,7 +45,7 @@ export function stripChatMessages<M>({
 }
 
 const JSON_MESSAGE_FORM: ChatMessageForm<unknown> = {
-  roleOf: (message) => (isChatMessage(message) ? message.role : undefined),
+  rolesOf: (message) => (isChatMessage(message) ? [message.role] : []),
   hasToolCalls: (message) => isChatMessage(message) && message.tool_calls != null,
   withoutToolCalls: (message) => {
     if (!isChatMessage(message)) return message;

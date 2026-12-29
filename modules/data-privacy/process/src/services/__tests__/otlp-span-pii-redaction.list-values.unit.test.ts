@@ -10,6 +10,7 @@ import type {
   OtlpResource,
   OtlpSpan,
 } from "@langwatch/otlp/trace-request";
+import { SECRETS_REDACTION_MARKER } from "@langwatch/redaction";
 import { describe, expect, it, vi } from "vitest";
 
 import { DataPrivacyResolutionFake } from "../../app/__tests__/data-privacy.fixture.ts";
@@ -23,20 +24,27 @@ const KEY = "sk-proj-AAAAAAAAAAAAAAAAAAAAAAAA";
 
 const cat = () => ({ disposition: "capture" as const, audience: { ...EMPTY_AUDIENCE } });
 
-function policyAt(
-  level: "disabled" | "essential" | "strict",
-  skipCategories: ("system" | "tools")[] = [],
-): ResolvedDataPrivacy {
+/** "names-only" is a Custom rule that ticks names alone, with secrets redaction off. */
+type Level = "disabled" | "essential" | "strict" | "names-only";
+
+function policyAt(level: Level, skipCategories: ("system" | "tools")[] = []): ResolvedDataPrivacy {
+  const pii =
+    level === "names-only"
+      ? { level: "custom" as const, entities: ["PERSON"], exceptPatterns: [], skipCategories }
+      : { level, entities: [], exceptPatterns: [], skipCategories };
   return {
     categories: { input: cat(), output: cat(), system: cat(), tools: cat() },
-    pii: { level, entities: [], exceptPatterns: [], skipCategories },
-    secrets: { enabled: level !== "disabled", customPatterns: ["ACME-[0-9]{4}"] },
+    pii,
+    secrets: {
+      enabled: level !== "disabled" && level !== "names-only",
+      customPatterns: ["ACME-[0-9]{4}"],
+    },
     customAttributes: [],
   };
 }
 
 function makeService(
-  level: "disabled" | "essential" | "strict",
+  level: Level,
   skipCategories: ("system" | "tools")[] = [],
   isPolicyReadable = true,
 ) {
@@ -93,7 +101,7 @@ async function redact({
 }: {
   span: OtlpSpan;
   resource?: OtlpResource | null;
-  level?: "disabled" | "essential" | "strict";
+  level?: Level;
   skipCategories?: ("system" | "tools")[];
 }) {
   const { service, sent } = makeService(level, skipCategories);
@@ -333,6 +341,21 @@ describe("given the strict level", () => {
     expect(valueOf(span.attributes, "gen_ai.input.messages")).toEqual(
       list(object({ role: text("user"), content: text("[PERSON] at [EMAIL_ADDRESS]") })),
     );
+  });
+});
+
+describe("given a Custom rule that only ticks names, with secrets redaction off", () => {
+  /** @scenario "A value nested too deep to walk is masked, never stored or sent unscanned" */
+  it("masks a part past the depth limit while the model reads the texts above it", async () => {
+    let deep: OtlpAnyValue = object({ mail: text(EMAIL) });
+    for (let depth = 0; depth < 70; depth++) deep = list(deep);
+    const span = spanWith([{ key: "acme.request", value: list(text("Ana Silva"), deep) }]);
+
+    const { sent } = await redact({ span, level: "names-only" });
+
+    expect(sent()).toContain("Ana Silva");
+    expect(JSON.stringify(span.attributes)).not.toContain(EMAIL);
+    expect(JSON.stringify(span.attributes)).toContain(SECRETS_REDACTION_MARKER);
   });
 });
 
