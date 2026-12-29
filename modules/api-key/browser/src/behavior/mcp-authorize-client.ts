@@ -4,10 +4,13 @@
  * verbatim rather than a translation.
  */
 
+import { readHandledError } from "@langwatch/handled-error/read-handled-error";
+
 import type { McpAuthorizeAnswer, McpAuthorizeRequest } from "../model/authorize-host.ts";
 
 type ApprovedBody = { redirect: string };
-type RefusedBody = { error: string; error_description?: string };
+/** The RFC 6749 fields, or the root error body with one of our own codes. */
+type RefusedBody = { error: string; error_description?: string; code?: string };
 
 export async function authorizeMcpClient(
   request: McpAuthorizeRequest,
@@ -33,6 +36,7 @@ export async function authorizeMcpClient(
       ok: false,
       error: body.error ?? "request_failed",
       error_description: body.error_description,
+      ...(body.code && readHandledError(body) ? { refusal: body } : {}),
     };
   }
   const body = (await response.json()) as ApprovedBody;

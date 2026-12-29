@@ -16,7 +16,10 @@ export const generatedScenarioSchema = z.object({
  */
 export type GeneratedScenario = z.infer<typeof generatedScenarioSchema>;
 
-/** Serialized HandledError shape the generate endpoint attaches to handled failures */
+/**
+ * A handled failure: the endpoint attaches it as `domainError`, and a refusal at the door, which
+ * runs before the endpoint, is the body itself.
+ */
 const serializedHandledErrorSchema = z.object({
   code: z.string(),
   meta: z.record(z.string(), z.unknown()).optional(),
@@ -74,7 +77,7 @@ export async function generateScenarioWithAI(
   }
 
   if (!response.ok) {
-    const handled = serializedHandledErrorSchema.safeParse(payload.domainError);
+    const handled = serializedHandledErrorSchema.safeParse(payload.domainError ?? payload);
     if (handled.success) {
       throw new ScenarioGenerationError(
         payload.error || "Failed to generate scenario",

@@ -1,6 +1,6 @@
 /**
  * The "account under review" refusal is read by a person as one message: the description and the
- * tips that add to it. It once said "keeps working" twice.
+ * tips that add to it. An API or CLI caller reads the tips alone.
  * @see specs/auth/sign-up-screening.feature
  * @see specs/features/handled-error-presentation.feature
  */
@@ -55,6 +55,16 @@ describe("given an account held for review", () => {
       .map((clause) => clause.trim())
       .filter(Boolean);
     expect(new Set(clauses).size).toBe(clauses.length);
-    expect(message.match(/keeps? working/gi) ?? []).toHaveLength(1);
+    expect(message.match(/set things up|setting up/gi) ?? []).toHaveLength(1);
+    expect(tips).toEqual([
+      "Models, API keys, provider credentials and outbound URLs unlock once the account is accepted",
+    ]);
+  });
+
+  /** @scenario An account under review reads as one clean message */
+  it("still tells an API or CLI caller what works meanwhile", () => {
+    expect(remediation("account_under_review").tips).toContain(
+      "You can look around and set things up in the meantime",
+    );
   });
 });

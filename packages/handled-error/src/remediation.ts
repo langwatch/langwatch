@@ -1938,7 +1938,8 @@ const registry = {
   account_under_review: {
     tips: [
       "Models, API keys, provider credentials and outbound URLs unlock once the account is accepted",
-      "Wait for the review to finish, then try again; reading and setting up keep working meanwhile",
+      // Said by the message a person reads too, which drops it there; an API caller reads it here.
+      "You can look around and set things up in the meantime",
     ],
   },
   banned_email_domain_invalid: {

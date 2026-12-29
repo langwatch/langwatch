@@ -30,6 +30,8 @@ export type McpAuthorizeAnswer = {
   readonly redirect?: string;
   readonly error?: string;
   readonly error_description?: string;
+  /** The body of a refusal that carries one of our own codes, for the registry to word. */
+  readonly refusal?: unknown;
 };
 
 export type McpAuthorizeRequest = {

@@ -45,6 +45,7 @@ import {
   checkEvaluatorRequiredFields,
   evaluatePreconditions,
 } from "../../../model/evaluations/preconditions.ts";
+import { runFailureText } from "../../../model/evaluations/run-failure-text.ts";
 import { FilterToggle } from "../analytics/filters/filter-toggle.tsx";
 import { useFilterParams } from "../analytics/use-filter-params.ts";
 import type { CheckConfigFormData } from "./check-config-form.tsx";
@@ -202,7 +203,7 @@ export function TryItOut({
             [runningState.nextTraceId]: {
               status: "error",
               error_type: typeof err,
-              details: err.message,
+              details: runFailureText({ error: err }),
               traceback: [],
             },
           }));

@@ -3,6 +3,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { classifyGenerationError } from "../behavior/scenarios/classify-generation-error.ts";
 import {
   type GeneratedScenario,
   generateScenarioWithAI,
@@ -112,6 +113,29 @@ describe("generateScenarioWithAI()", () => {
       );
 
       expect((error as Error).message).toContain("502");
+    });
+  });
+
+  describe("when the door refuses before the endpoint runs", () => {
+    /** @scenario "Every screen a held person can be refused on shows the held message" */
+    it("words an account under review from the refusal's own body", async () => {
+      const refusal = {
+        type: "invalid_request_error",
+        code: "account_under_review",
+        message: "account_under_review",
+        retryable: false,
+        meta: { deployment: "self_hosted" },
+      };
+      vi.mocked(global.fetch).mockResolvedValue(Response.json(refusal, { status: 403 }));
+
+      const error = await generateScenarioWithAI("test prompt", "project-123", null).catch(
+        (failure: unknown) => failure,
+      );
+
+      const shown = classifyGenerationError(error);
+      expect(shown.title).toBe("We're checking your account");
+      expect(shown.copy).toContain("Ask your administrator");
+      expect(shown.copy).not.toContain("account_under_review");
     });
   });
 
