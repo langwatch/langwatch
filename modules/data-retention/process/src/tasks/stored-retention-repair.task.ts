@@ -37,20 +37,11 @@ export class StoredRetentionRepairTask extends Task {
   async run({ args, signal }: { args: readonly string[]; signal: AbortSignal }): Promise<void> {
     const input = repairArguments(args);
     const report = await this.repairs.repairStoredRetention({ ...input, signal });
-    const { partitions, ...summary } = report;
-    logger.info(
-      {
-        ...summary,
-        clickhouseServer: input.organizationId ?? "shared",
-        partitions: partitions.length,
-        shortRows: totalOf(partitions.map((each) => each.shortRows)),
-        leftRows: totalOf(partitions.map((each) => each.leftRows)),
-        rewriteBytes: totalOf(partitions.map((each) => each.rewriteBytes)),
-      },
-      report.applied ? "Stored retention repaired" : "Stored retention repair planned",
-    );
     if (report.applied) logger.warn(RULES_NOTE);
-    const short = report.applied ? partitions.filter(({ leftRows }) => leftRows > 0) : [];
+    if (report.whyNotChecked !== null) {
+      throw new Error(`--apply would be refused: ${report.whyNotChecked}`);
+    }
+    const short = report.applied ? report.partitions.filter(({ leftRows }) => leftRows > 0) : [];
     const unfinished = [
       ...named({ partitions: report.unread, what: "were not read" }),
       ...named({ partitions: short, what: "still hold short rows" }),
@@ -98,6 +89,3 @@ function named({ partitions, what }: { partitions: readonly Partition[]; what: s
   const names = partitions.map(({ table, partitionId }) => `${table} ${partitionId}`);
   return [`${names.length} partitions ${what}: ${names.join(", ")}`];
 }
-
-const totalOf = (values: readonly number[]): number =>
-  values.reduce((total, value) => total + value, 0);

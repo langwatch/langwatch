@@ -5,11 +5,13 @@ import type {
   RepairPartRows,
   RepairTable,
   RepairUpdate,
+  RepairUpdateLog,
   StoredRetentionRepairRepository,
 } from "../stored-retention-repair.repository.ts";
 import { StoredRetentionReadOverLimitError } from "../stored-retention.repository.ts";
 
 const GIB = 1024 ** 3;
+const ONE_BLOCK = { first: 1, last: 1 };
 
 /** Rows a test stores in one part, which share a project, a kind and their days. */
 export type MemoryRepairRows = RepairPartRows & Readonly<{ table: string; partitionId: string }>;
@@ -39,6 +41,11 @@ export class MemoryStoredRetentionRepairRepository implements StoredRetentionRep
   /** Runs when an update is sent, before it changes a row. */
   onRaise: (input: { table: string; partitionId: string }) => void = () => undefined;
   indexKeptForever = 0;
+  isPartLogReadable = true;
+  mayFlushPartLogs = true;
+  isUpdateLogged = true;
+  /** Rows every update drops. */
+  lostRows = 0;
   readonly raised: { table: string; partitionId: string }[] = [];
   /** Organizations with a server of their own; tests add them. */
   readonly ownServers = new Map<string, MemoryStoredRetentionRepairRepository>();
@@ -84,6 +91,10 @@ export class MemoryStoredRetentionRepairRepository implements StoredRetentionRep
     return distinct(this.#rowsOf(input).map(({ part }) => part)).map((part) => ({
       part,
       rewriteBytes: this.partBytes,
+      rows: this.#rowsOf(input)
+        .filter((row) => row.part === part)
+        .reduce((total, { rows }) => total + rows, 0),
+      blocks: ONE_BLOCK,
     }));
   }
 
@@ -122,6 +133,26 @@ export class MemoryStoredRetentionRepairRepository implements StoredRetentionRep
 
   async findUpdate(): Promise<RepairUpdate> {
     return { isDone: this.isUpdateDone && this.failReason === null, failReason: this.failReason };
+  }
+
+  async countPartLogs(): Promise<{ replicas: number; readable: number }> {
+    return { replicas: 1, readable: this.isPartLogReadable ? 1 : 0 };
+  }
+
+  async flushPartLogs(): Promise<void> {
+    if (!this.mayFlushPartLogs) throw new Error("Not enough privileges");
+  }
+
+  async findUpdateLog(partition: { table: string; partitionId: string }): Promise<RepairUpdateLog> {
+    const entries = (await this.findParts(partition)).flatMap(({ part, rows, blocks }) => {
+      const stored = { replica: "replica-1", part, source: "", blocks, readRows: 0, rows };
+      const written = { ...stored, part: `${part}_1`, source: part, readRows: rows };
+      return [
+        { ...stored, version: 0, isMutation: false },
+        { ...written, version: 1, isMutation: true, rows: rows - this.lostRows },
+      ];
+    });
+    return { version: 1, replicas: 1, entries: this.isUpdateLogged ? entries : [] };
   }
 
   #rowsOf({ table, partitionId }: { table: string; partitionId: string }): MemoryRepairRows[] {

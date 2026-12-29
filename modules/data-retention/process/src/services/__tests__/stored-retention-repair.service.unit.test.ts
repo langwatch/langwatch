@@ -80,6 +80,7 @@ describe("given rows on 49 days of a project that keeps its traces for 371 days"
 
       await expect(run({ apply: false })).resolves.toEqual({
         applied: false,
+        whyNotChecked: null,
         tablesWithDeleteRule: ["stored_spans"],
         partitions: [
           {
@@ -164,15 +165,100 @@ describe("given rows on 49 days of a project that keeps its traces for 371 days"
   describe("when a delete rule is put back while an update runs", () => {
     /** @scenario "A delete rule put back during an update fails the run" */
     it.each([
-      ["still runs", false],
-      ["has ended by then", true],
-    ])("stops and says rows may be gone, when the update %s", async (_when, isDone) => {
-      const { repository, run } = harness();
-      repository.isUpdateDone = isDone;
+      ["kept every row", true, 0, "lost no row. The table got a delete rule"],
+      ["lost rows", true, 4, "lost 4 rows: 10 before, 6 after"],
+      ["still runs at the time limit", false, 0, "and the table got a delete rule meanwhile"],
+    ])("stops and says so, when the update %s", async (_when, isDone, lostRows, message) => {
+      const { repository, run } = harness({ rows: [stored(), stored({ partitionId: "202641" })] });
+      Object.assign(repository, { isUpdateDone: isDone, lostRows });
       repository.onRaise = () => repository.tablesWithDeleteRule.add("stored_spans");
 
-      await expect(run()).rejects.toThrow("so rows past their date may be gone");
+      await expect(run(isDone ? {} : { maxMinutes: 0.0005 })).rejects.toThrow(message);
       expect(repository.raised).toHaveLength(1);
+    });
+  });
+
+  describe("when an update cannot be checked for lost rows", () => {
+    const unlogged = (repository: MemoryStoredRetentionRepairRepository) => {
+      repository.isUpdateLogged = false;
+    };
+    const unreadable = (repository: MemoryStoredRetentionRepairRepository) => {
+      vi.spyOn(repository, "findUpdateLog").mockRejectedValue(new Error("made up reason"));
+    };
+
+    /** @scenario "An update that could not be checked for lost rows fails the run" */
+    it.each([
+      ["no replica logged it", unlogged, "0 of 1 replicas logged the update"],
+      ["the log cannot be read", unreadable, "made up reason"],
+    ])("fails and says so, when %s", async (_when, break_, reason) => {
+      const { repository, run, lines } = harness({ rows: [stored(), stored({ table: "b" })] });
+      break_(repository);
+
+      await expect(run()).rejects.toThrow(`was not checked for lost rows: ${reason}`);
+      expect(repository.raised).toHaveLength(1);
+      expect(lines.findLine("warn", "NOT complete")).toMatchObject({
+        uncheckedUpdates: 1,
+        isComplete: false,
+        unfinishedTables: ["b", "stored_spans"],
+      });
+    });
+  });
+
+  describe("when the part log is not readable on every replica", () => {
+    /** @scenario "The plan says whether lost rows could be seen" */
+    it("answers the plan with the reason, and refuses --apply before it writes", async () => {
+      const { repository, run, lines } = harness();
+      repository.isPartLogReadable = false;
+
+      const report = await run({ apply: false });
+
+      const reason = "system.part_log has entries on 0 of 1 replicas";
+      expect(report).toMatchObject({ whyNotChecked: reason, partitions: [{ shortRows: 10 }] });
+      expect(lines.findLine("warn", "--apply would be refused")).toBeDefined();
+      await expect(runTask(report)).rejects.toThrow(`--apply would be refused: ${reason}`);
+      await expect(run()).rejects.toThrow(reason);
+      expect(repository.raised).toEqual([]);
+    });
+  });
+
+  describe("when the user may not flush the part log", () => {
+    it("asks once, then waits for the servers to write it", async () => {
+      const { repository, run } = harness({ rows: [stored(), stored({ partitionId: "202641" })] });
+      repository.mayFlushPartLogs = false;
+      const flush = vi.spyOn(repository, "flushPartLogs");
+
+      await expect(run()).resolves.toMatchObject({ partitions: [{ leftRows: 0 }, {}] });
+      expect(flush).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("when a repair ends or stops", () => {
+    /** @scenario "The last log lines are enough to judge a run" */
+    it("logs one result per table and one in all", async () => {
+      const { repository, run, lines } = harness({
+        rows: [stored(), stored({ table: "trace_labels" }), stored({ projectId: NO_ROW, rows: 7 })],
+      });
+
+      await run();
+      for (const table of ["stored_spans", "trace_labels"]) {
+        expect(lines).toContainEqual(
+          expect.objectContaining({ table, shortRowsLeft: 0, lostRows: 0, updates: 1 }),
+        );
+      }
+      expect(lines.findLine("info", "complete: 0 short rows left, 0 rows lost")).toMatchObject({
+        updates: 2,
+        uncheckedUpdates: 0,
+        isComplete: true,
+        skippedProjects: { [NO_ROW]: 7 },
+        clickhouseServer: "shared",
+      });
+
+      repository.rows = [stored(), stored({ table: "trace_labels" })];
+      repository.lostRows = 3;
+      await expect(run()).rejects.toThrow("lost 3 rows: 10 before, 7 after");
+      expect(lines.findLine("warn", "NOT complete: 0 short rows left, 3 rows lost")).toMatchObject({
+        unfinishedTables: ["stored_spans", "trace_labels"],
+      });
     });
   });
 
@@ -199,7 +285,7 @@ describe("given rows on 49 days of a project that keeps its traces for 371 days"
       expect(error).toMatchObject({
         cause: failure,
         message: expect.stringContaining(
-          `${String(sent?.updateId)} of stored_spans partition 202640: made up reason. It may still run`,
+          `${String(sent?.updateId)} of stored_spans partition 202640: made up reason. It was not checked for lost rows. It may still run`,
         ),
       });
     });
@@ -318,8 +404,8 @@ describe("given a partition with more rows than one read may take", () => {
       const { repository, run } = harness({ rows: large });
       repository.rowLimit = 10;
       vi.spyOn(repository, "findParts").mockResolvedValueOnce([
-        { part: "part-1", rewriteBytes: GIB },
-        { part: "merged-away", rewriteBytes: GIB },
+        { part: "part-1", rewriteBytes: GIB, rows: 10, blocks: { first: 1, last: 1 } },
+        { part: "merged-away", rewriteBytes: GIB, rows: 10, blocks: { first: 1, last: 1 } },
       ]);
 
       await expect(run()).resolves.toMatchObject({

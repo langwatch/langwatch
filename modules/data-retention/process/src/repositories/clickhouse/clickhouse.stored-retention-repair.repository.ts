@@ -14,12 +14,14 @@ import { isIdIndex } from "../../rules/stored-retention-count.rules.ts";
 import { isReadOverLimit } from "../../rules/stored-retention-limit.rules.ts";
 import type { ClickHouseTarget } from "../retroactive-retention.repository.ts";
 import type {
+  PartBlocks,
   RepairDisk,
   RepairPart,
   RepairPartRows,
   RepairRaise,
   RepairTable,
   RepairUpdate,
+  RepairUpdateLog,
   StoredRetentionRepairRepository,
 } from "../stored-retention-repair.repository.ts";
 import { StoredRetentionReadOverLimitError } from "../stored-retention.repository.ts";
@@ -49,7 +51,33 @@ const partRowsSchema = z.array(
     rows: z.coerce.number(),
   }),
 );
-const partsSchema = z.array(z.object({ part: z.string(), rewriteBytes: z.coerce.number() }));
+const partsSchema = z.array(
+  z.object({
+    part: z.string(),
+    rewriteBytes: z.coerce.number(),
+    rows: z.coerce.number(),
+    firstBlock: z.coerce.number(),
+    lastBlock: z.coerce.number(),
+  }),
+);
+const partLogRowsSchema = z.array(z.object({ readable: z.coerce.number() }));
+const updateVersionSchema = z.array(
+  z.object({ version: z.coerce.number(), sentAt: z.coerce.number() }),
+);
+const updateEntriesSchema = z.array(
+  z.object({
+    replica: z.string(),
+    part: z.string(),
+    isMutation: z.coerce.number(),
+    source: z.string(),
+    readRows: z.coerce.number(),
+    rows: z.coerce.number(),
+  }),
+);
+/** `<partition>_<first block>_<last block>_<level>`, and the last update's version if any. */
+const PART_NAME = /_(\d+)_(\d+)_\d+(?:_(\d+))?$/;
+/** Replicas' clocks may differ by this much. */
+const CLOCK_SECONDS = 300;
 const diskRowsSchema = z.array(
   z.object({
     host: z.string(),
@@ -204,7 +232,9 @@ export class ClickHouseStoredRetentionRepairRepository implements StoredRetentio
       table: "system.parts",
       sql: `
         SELECT parts.name AS part,
-          if(parts.part_type = 'Wide', days.bytes, parts.bytes_on_disk) AS rewriteBytes
+          if(parts.part_type = 'Wide', days.bytes, parts.bytes_on_disk) AS rewriteBytes,
+          parts.rows AS rows,
+          parts.min_block_number AS firstBlock, parts.max_block_number AS lastBlock
         FROM system.parts AS parts
         LEFT JOIN (
           SELECT name, any(column_bytes_on_disk) AS bytes
@@ -218,7 +248,10 @@ export class ClickHouseStoredRetentionRepairRepository implements StoredRetentio
       `,
       params: { table, partitionId },
     });
-    return partsSchema.parse(rows);
+    return partsSchema.parse(rows).map(({ firstBlock, lastBlock, ...part }) => ({
+      ...part,
+      blocks: { first: firstBlock, last: lastBlock },
+    }));
   }
 
   async findDisks(): Promise<RepairDisk[]> {
@@ -322,6 +355,85 @@ export class ClickHouseStoredRetentionRepairRepository implements StoredRetentio
     return { isDone, failReason: isDone || found.failReason === "" ? null : found.failReason };
   }
 
+  async countPartLogs(): Promise<{ replicas: number; readable: number }> {
+    const replicas = await this.#findReplicas();
+    const rows = await this.#read({
+      table: "system.part_log",
+      sql: `
+        SELECT toUInt32(uniqExact(hostName(), tcpPort())) AS readable
+        FROM ${everyReplicaOf({ replicas, table: "system.part_log" })}
+        WHERE event_date >= today() - 1
+      `,
+    });
+    const readable = partLogRowsSchema.parse(rows)[0]?.readable ?? 0;
+    return { replicas: replicas.count, readable };
+  }
+
+  async flushPartLogs(): Promise<void> {
+    const replicas = await this.#findReplicas();
+    const everywhere = replicas.cluster === null ? "" : `ON CLUSTER ${quoted(replicas.cluster)} `;
+    await this.clickhouse.command({
+      tenantId: "",
+      ...this.target,
+      table: "system.part_log",
+      kind: "write",
+      sql: `SYSTEM FLUSH LOGS ${everywhere}part_log`,
+      settings: { distributed_ddl_task_timeout: 30 },
+      // It names no table of a tenant.
+      SKIP_TENANT_CHECK: true,
+    });
+  }
+
+  async findUpdateLog({
+    table,
+    partitionId,
+    updateId,
+  }: {
+    table: string;
+    partitionId: string;
+    updateId: string;
+  }): Promise<RepairUpdateLog> {
+    const replicas = await this.#findReplicas();
+    // A table without replicas numbers its updates for all partitions at once, under no name.
+    const [update] = updateVersionSchema.parse(
+      await this.#read({
+        table: "system.mutations",
+        sql: `
+          SELECT max(number) AS version, toUnixTimestamp(min(create_time)) AS sentAt
+          FROM ${everyReplicaOf({ replicas, table: "system.mutations" })}
+          ARRAY JOIN block_numbers.partition_id AS partitionId, block_numbers.number AS number
+          WHERE database = ${THIS_DATABASE} AND table = {table:String}
+            AND position(command, {updateId:String}) > 0
+            AND partitionId IN ('', {partitionId:String})
+        `,
+        params: { table, updateId, partitionId },
+      }),
+    );
+    if (!update?.version) return { version: 0, replicas: replicas.count, entries: [] };
+    // A cluster may list a server twice, hence DISTINCT.
+    const rows = await this.#read({
+      table: "system.part_log",
+      sql: `
+        SELECT DISTINCT concat(hostName(), ':', toString(tcpPort())) AS replica,
+          part_name AS part, event_type = 'MutatePart' AS isMutation,
+          if(event_type = 'MutatePart', merged_from[1], '') AS source,
+          read_rows AS readRows, rows
+        FROM ${everyReplicaOf({ replicas, table: "system.part_log" })}
+        WHERE event_date >= toDate({since:UInt32}) AND event_time >= toDateTime({since:UInt32})
+          AND database = ${THIS_DATABASE} AND table = {table:String}
+          AND partition_id = {partitionId:String}
+          AND event_type IN ('NewPart', 'MutatePart', 'DownloadPart', 'MergeParts') AND error = 0
+      `,
+      params: { table, partitionId, since: update.sentAt - CLOCK_SECONDS },
+    });
+    const entries = updateEntriesSchema.parse(rows).map(({ isMutation, ...entry }) => ({
+      ...entry,
+      ...partOfName(entry.part),
+      isMutation: isMutation === 1,
+    }));
+    return { version: update.version, replicas: replicas.count, entries };
+  }
+
   /** The days a row is raised to, its own when no raise names it, and which rows one names. */
   #raisedDays({ table, raises }: { table: string; raises: readonly RepairRaise[] }): {
     days: string;
@@ -415,6 +527,15 @@ export class ClickHouseStoredRetentionRepairRepository implements StoredRetentio
 /** A read of each replica's own answer; one that is away fails it. */
 function everyReplicaOf({ replicas, table }: { replicas: Replicas; table: string }): string {
   if (replicas.cluster === null) return table;
-  const name = replicas.cluster.replaceAll("\\", "\\\\").replaceAll("'", "\\'");
-  return `clusterAllReplicas('${name}', ${table})`;
+  return `clusterAllReplicas(${quoted(replicas.cluster)}, ${table})`;
+}
+
+const quoted = (name: string): string =>
+  `'${name.replaceAll("\\", "\\\\").replaceAll("'", "\\'")}'`;
+
+/** A part no update reached yet has no version, which is 0 here. */
+function partOfName(name: string): { blocks: PartBlocks; version: number } {
+  const [, first, last, version] = PART_NAME.exec(name) ?? [];
+  if (first === undefined) throw new Error(`The part name ${name} is not one ClickHouse gives`);
+  return { blocks: { first: Number(first), last: Number(last) }, version: Number(version ?? 0) };
 }

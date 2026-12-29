@@ -141,9 +141,52 @@ Feature: An operator puts stored rows on their project's retention without losin
   @unit
   Scenario: A delete rule put back during an update fails the run
     Given a table's delete rule is put back while an update of it runs
-    When the repair waits for that update
-    Then it stops and says that rows past their date may be gone
-    And it does so too when the update has ended by then
+    When the update is done
+    Then the run stops and says whether the update lost rows
+    And it does so too when the update still runs at the time limit
+
+  # The part log holds, for each part an update wrote, the rows it read and the rows it kept.
+  @integration
+  Scenario: Rows an update drops are counted, and the repair stops at once
+    Given a table's delete rule is put back after the last look for one and before the update runs
+    And the partition holds rows past their date that the update does not raise
+    When the update is done
+    Then the run fails with the table, the partition, and the rows before and after
+    And no other partition is updated
+    And the result line gives the number of lost rows
+
+  @integration
+  Scenario: A part the update does not touch is not taken for a loss
+    Given a partition has a part with short rows and a part without one
+    When the repair is applied
+    Then both parts are checked and no row is reported as lost
+
+  @unit
+  Scenario: An update that could not be checked for lost rows fails the run
+    Given an update is done
+    When a part of it is in no replica's part log, or the log cannot be read
+    Then the run fails and says that the update was not checked
+    And the result line never says that the repair is complete
+
+  @unit
+  Scenario: Every replica has to tell about an update
+    Given a table has several replicas
+    When one of them wrote the new part and another fetched it
+    Then the update counts as checked
+    And it does not while a replica has logged nothing, or none has written the part itself
+
+  @unit
+  Scenario: The plan says whether lost rows could be seen
+    Given the part log of a replica cannot be read or has no entry
+    When the repair runs without --apply
+    Then the plan is answered, and it says that --apply would be refused and why
+    And --apply is refused before anything is written
+
+  @unit
+  Scenario: The last log lines are enough to judge a run
+    When a repair ends, or stops
+    Then one line per table gives its short rows left and its lost rows
+    And one last line gives both in all, the projects left out, and whether the repair is complete
 
   @unit
   Scenario: A run that stops waiting names the update that may still run

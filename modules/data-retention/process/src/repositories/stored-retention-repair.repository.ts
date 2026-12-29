@@ -24,6 +24,33 @@ export type RepairPart = Readonly<{
   part: string;
   /** What an update writes for this part: all of a compact one, the days' column of a wide one. */
   rewriteBytes: number;
+  rows: number;
+  blocks: PartBlocks;
+}>;
+
+/** The inserted blocks a part holds: a merged part holds those of its sources. */
+export type PartBlocks = Readonly<{ first: number; last: number }>;
+
+/** A part one replica wrote in an update, or got finished from another. */
+export type RepairUpdateEntry = Readonly<{
+  replica: string;
+  part: string;
+  blocks: PartBlocks;
+  /** The last update the part holds. */
+  version: number;
+  /** Written by an update on this replica. */
+  isMutation: boolean;
+  /** The part an update made this one from; empty for others. */
+  source: string;
+  readRows: number;
+  rows: number;
+}>;
+
+export type RepairUpdateLog = Readonly<{
+  /** What the update's own parts have as their version; 0 when the update is not listed. */
+  version: number;
+  replicas: number;
+  entries: readonly RepairUpdateEntry[];
 }>;
 
 export type RepairDisk = Readonly<{
@@ -80,4 +107,10 @@ export interface StoredRetentionRepairRepository {
    */
   startKeepingIndexForever(input: { updateId: string }): Promise<void>;
   findUpdate(input: { table: string; updateId: string }): Promise<RepairUpdate>;
+  /** The replicas that logged a part of any table since yesterday, and how many there are. */
+  countPartLogs(): Promise<{ replicas: number; readable: number }>;
+  /** Asks every replica to write its part log now; throws where the user may not. */
+  flushPartLogs(): Promise<void>;
+  /** What the replicas logged about the partition's parts since the update was sent. */
+  findUpdateLog(input: Partition & { updateId: string }): Promise<RepairUpdateLog>;
 }

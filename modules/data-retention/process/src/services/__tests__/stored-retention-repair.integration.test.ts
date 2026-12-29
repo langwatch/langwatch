@@ -8,6 +8,7 @@ import type { ClickHouseQueryClient } from "@langwatch/clickhouse-client";
 import { routedTestQueryClient } from "@langwatch/clickhouse-client/testing";
 import type { ResolvedRetention } from "@langwatch/data-retention-contract";
 import { INDEFINITE_EVENT_TYPES } from "@langwatch/data-retention-contract/event-log-retention-policy";
+import { createTestLogger } from "@langwatch/test-harness";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import {
@@ -112,20 +113,25 @@ describe.skipIf(!scratchClickHouseUrl)("repairing stored retention over ClickHou
   const repair = ({
     apply = true,
     queryClient = clickhouse.queryClient,
-    ...input
-  }: Partial<StoredRetentionRepairInput> & { queryClient?: ClickHouseQueryClient } = {}) => {
-    const stored = withRoom(
+    stored = withRoom(
       ClickHouseStoredRetentionRepairRepository.create({ clickhouse: queryClient }),
-    );
-    return StoredRetentionRepairService.create({
+    ),
+    logger,
+    ...input
+  }: Partial<StoredRetentionRepairInput> & {
+    queryClient?: ClickHouseQueryClient;
+    stored?: ClickHouseStoredRetentionRepairRepository;
+    logger?: ReturnType<typeof createTestLogger>["logger"];
+  } = {}) =>
+    StoredRetentionRepairService.create({
       stored,
+      ...(logger === undefined ? {} : { logger }),
       projects: {
         getResolvedForProjects: async ({ projectIds }) =>
           new Map([...SETTINGS].filter(([projectId]) => projectIds.includes(projectId))),
       },
       hold: { isSwitchedOn: async () => true },
     }).run({ apply, signal: new AbortController().signal, ...input });
-  };
   const traceDays = () =>
     read("SELECT TenantId, TraceId, _retention_days FROM trace_summaries ORDER BY ALL");
 
@@ -171,6 +177,58 @@ describe.skipIf(!scratchClickHouseUrl)("repairing stored retention over ClickHou
         partitions: [{ shortRows: 3, leftRows: 3 }],
       });
       expect(await traceDays()).toEqual(before);
+    });
+  });
+
+  describe("given a delete rule is put back after the last look for one and before the update runs", () => {
+    /** @scenario "Rows an update drops are counted, and the repair stops at once" */
+    it("fails with the rows before and after, and updates no other partition", async () => {
+      const { logger, lines } = createTestLogger();
+      await insert("trace_summaries", [
+        ...Array.from({ length: 18 }, (_, at) => trace(LONG, `raised-${at}`, 49, 100)),
+        ...Array.from({ length: 2 }, (_, at) => trace(SHORT, `overdue-${at}`, 49, 100)),
+      ]);
+      await insert("trace_summaries", [trace(LONG, "later", 49, 5)]);
+      const stored = withRoom(
+        ClickHouseStoredRetentionRepairRepository.create({ clickhouse: clickhouse.queryClient }),
+      );
+      const send = stored.startRaise.bind(stored);
+      const command = (query: string) => clickhouse.scoped.command({ query });
+      stored.startRaise = async (input) => {
+        await command(
+          `ALTER TABLE trace_summaries MODIFY ${DELETE_RULE} SETTINGS materialize_ttl_after_modify = 0`,
+        );
+        await send(input);
+      };
+
+      await expect(repair({ stored, logger, tables: ["trace_summaries"] })).rejects.toThrow(
+        "lost 2 rows: 20 before, 18 after in the parts concerned. The table got a delete rule",
+      );
+      await command("ALTER TABLE trace_summaries REMOVE TTL");
+
+      expect(await traceDays()).toContainEqual([LONG, "later", 49]);
+      expect(lines.findLine("warn", "NOT complete: 0 short rows left, 2 rows lost")).toMatchObject({
+        lostRows: 2,
+        updates: 1,
+        unfinishedTables: expect.arrayContaining(["trace_summaries"]),
+      });
+    });
+  });
+
+  describe("given a partition has a part with short rows and a part without one", () => {
+    /** @scenario "A part the update does not touch is not taken for a loss" */
+    it("checks both parts and reports no loss", async () => {
+      const { logger, lines } = createTestLogger();
+      await insert("trace_summaries", [trace(LONG, "below", 49)]);
+      await insert("trace_summaries", [trace(LONG, "on", 371), trace(LONG, "forever", 0)]);
+
+      await repair({ logger });
+
+      expect(await traceDays()).toHaveLength(3);
+      expect(lines.findLine("info", "complete: 0 short rows left, 0 rows lost")).toMatchObject({
+        uncheckedUpdates: 0,
+        isComplete: true,
+      });
     });
   });
 
@@ -294,6 +352,10 @@ describe.skipIf(!scratchClickHouseUrl)("repairing stored retention over ClickHou
         ["kept", 65_535],
         ["other", 371],
       ]);
+      // Its last update reads the event log again, and changes no part.
+      await expect(repair({ tables: ["event_log_id_index"] })).resolves.toMatchObject({
+        partitions: [],
+      });
     });
   });
 
