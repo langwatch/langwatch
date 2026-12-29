@@ -31,7 +31,7 @@ func ContainerAddressProblems(root string) ([]string, error) {
 				continue
 			}
 			problems = append(problems, fmt.Sprintf(
-				"%s job %q runs the package suites without an earlier step that always runs `%s` and nothing else, so a removed container fails a browser suite",
+				"%s job %q runs the package suites without an earlier step that always runs %#q and nothing else, so a removed container fails a browser suite",
 				w.Path, name, noContainerIPv6))
 		}
 	}
