@@ -45,7 +45,7 @@ Feature: Evaluator management
       | Exact Match         |
       | Contains            |
       | Levenshtein Distance|
-      | Semantic Similarity |
+      | LLM Factual Match   |
 
   # ============================================================================
   # Evaluator CRUD - Create
@@ -227,7 +227,7 @@ Feature: Evaluator management
 
   Scenario: EvaluatorTypeSelectorDrawer shows evaluators in category
     Given the EvaluatorTypeSelectorDrawer is open for "Expected Answer"
-    Then I see evaluators like "Exact Match", "Contains", "Semantic Similarity"
+    Then I see evaluators like "Exact Match", "Contains", "LLM Factual Match"
     And each evaluator shows its name and brief description
 
   Scenario: Select evaluator type opens editor

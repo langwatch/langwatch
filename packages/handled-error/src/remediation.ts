@@ -1331,8 +1331,8 @@ const registry = {
 
   pii_financing_not_chargeable: {
     tips: [
-      "LangWatch contacts the organization to set up charging; support@langwatch.ai answers sooner",
-      "The PII settings were not changed and still apply",
+      "Your PII settings were not changed and still apply",
+      "We will contact you to set it up, or write to support@langwatch.ai",
     ],
   },
 

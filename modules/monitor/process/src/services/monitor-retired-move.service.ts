@@ -3,6 +3,7 @@ import {
   type EvaluatorApi,
   type EvaluatorEngineMoveItem,
   isRetiredEvaluatorType,
+  readRetiredEvaluator,
 } from "@langwatch/evaluator-contract";
 import type { MonitorMoveReport, MonitorWithEvaluator } from "@langwatch/monitor-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -23,14 +24,16 @@ type MonitorRetiredMoveDeps = Readonly<{
 type RetiredMoveReport = {
   held: MonitorMoveReport["held"][number][];
   evaluators: EvaluatorEngineMoveItem[];
+  /** Monitors switched off: the service their check needs was never set up (ADR-288). */
+  switchedOff: string[];
   /** Monitors saved while their check type was written; the next pass writes it. */
   changedDuringMove: string[];
 };
 
 /**
  * Moves an organization's evaluators of a retired id onto the judge it means (ADR-286), reading
- * the parameters of the monitors that run them, and names that judge on those monitors. It leaves
- * their queries alone. Level-triggered: a second pass finds nothing to move.
+ * the parameters of the monitors that run them, and names that judge on those monitors, or switches
+ * off one that never judged. Their queries stay. A second pass finds nothing to move.
  * @see modules/evaluator/specs/retired-evaluators.feature
  */
 export class MonitorRetiredMoveService {
@@ -48,7 +51,12 @@ export class MonitorRetiredMoveService {
     signal?: AbortSignal;
   }): Promise<TenantMigrationOutcome> {
     const projectIds = await this.deps.projects.listIdsByOrganization({ organizationId });
-    const report: RetiredMoveReport = { held: [], evaluators: [], changedDuringMove: [] };
+    const report: RetiredMoveReport = {
+      held: [],
+      evaluators: [],
+      switchedOff: [],
+      changedDuringMove: [],
+    };
     for (const projectId of projectIds.toSorted()) {
       if (signal?.aborted) {
         return { status: "migrated", heldReason: "pending", report: { ...report, aborted: true } };
@@ -76,22 +84,65 @@ export class MonitorRetiredMoveService {
       dryRun: false,
     });
     report.evaluators.push(...items);
+    const neverJudged = new Set(
+      items.flatMap(({ evaluatorId, reason }) => (reason === "never_judged" ? [evaluatorId] : [])),
+    );
     for (const monitor of monitors) {
-      if (!(await this.namesItsJudge(monitor))) report.changedDuringMove.push(monitor.id);
+      const isUnjudged = neverJudged.has(monitor.evaluatorId ?? "");
+      if (!isUnjudged && !isRetiredEvaluatorType(monitor.checkType)) continue;
+      const runs = await this.evaluatorTypeRunBy(monitor);
+      const isWritten =
+        isUnjudged && needsService(runs)
+          ? await this.switchesOff({ monitor, report })
+          : await this.namesItsJudge({ monitor, judge: runs });
+      if (!isWritten) report.changedDuringMove.push(monitor.id);
     }
   }
 
-  /** Writes the check type of the version the monitor runs; false when it changed meanwhile. */
-  private async namesItsJudge(monitor: MonitorWithEvaluator): Promise<boolean> {
-    const { id, projectId, evaluatorId, checkType, evaluatorLabel } = monitor;
-    if (!evaluatorId || !isRetiredEvaluatorType(checkType)) return true;
+  /** An online evaluation that never judged anything is off; false when it changed meanwhile. */
+  private async switchesOff({
+    monitor,
+    report,
+  }: {
+    monitor: MonitorWithEvaluator;
+    report: RetiredMoveReport;
+  }): Promise<boolean> {
+    const { id, projectId, checkType, enabled } = monitor;
+    if (!enabled) return true;
+    const isWritten = await this.deps.repository.recordMove({
+      id,
+      projectId,
+      revision: fromDate(monitor.updatedAt),
+      readCheckType: checkType,
+      checkType,
+      switchOff: true,
+    });
+    if (isWritten) report.switchedOff.push(id);
+    return isWritten;
+  }
+
+  /** The evaluator type of the version the monitor runs, at its label or the latest. */
+  private async evaluatorTypeRunBy(monitor: MonitorWithEvaluator): Promise<string> {
+    const { projectId, evaluatorId, checkType, evaluatorLabel } = monitor;
+    if (!evaluatorId) return checkType;
     const evaluator = await this.deps.evaluators.findById({ id: evaluatorId, projectId });
-    if (!evaluator) return true;
+    if (!evaluator) return checkType;
     const version = await this.deps.evaluators.atLabelOrLatest({
       evaluator,
       label: evaluatorLabel ?? null,
     });
-    const judge = evaluatorTypeOr({ version, fallback: checkType });
+    return evaluatorTypeOr({ version, fallback: checkType });
+  }
+
+  /** Writes the check type of the version the monitor runs; false when it changed meanwhile. */
+  private async namesItsJudge({
+    monitor,
+    judge,
+  }: {
+    monitor: MonitorWithEvaluator;
+    judge: string;
+  }): Promise<boolean> {
+    const { id, projectId, checkType } = monitor;
     if (judge === checkType) return true;
     return this.deps.repository.recordMove({
       id,
@@ -101,6 +152,12 @@ export class MonitorRetiredMoveService {
       checkType: judge,
     });
   }
+}
+
+/** Whether the id is of a retired check that judged only where its service was set up. */
+function needsService(evaluatorType: string): boolean {
+  const reading = readRetiredEvaluator({ evaluatorType, settings: undefined });
+  return reading.kind === "retired" && reading.neededService !== undefined;
 }
 
 /** Finalized once nothing waits; a wait that ends on its own settles with its reasons reported. */

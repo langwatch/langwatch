@@ -591,7 +591,6 @@ const LEGACY_INERT: string[] = [
   "specs/otlp/canonical-log-ingestion.feature",
   "specs/projects/project-list-refresh.feature",
   "specs/prompts/custom-prompt-tags.feature",
-  "specs/prompts/liquid-template-support.feature",
   "specs/prompts/open-existing-prompt-from-trace.feature",
   "specs/prompts/open-trace-in-playground.feature",
   "specs/prompts/prompt-selection-drawer.feature",

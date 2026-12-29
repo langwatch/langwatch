@@ -11,6 +11,7 @@ import {
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 
+import { executionProviders } from "../../__tests__/support/evaluator-over-memory.test-fakes.ts";
 import { MemoryEvaluatorRepository } from "../../repositories/memory/memory.evaluator.repository.ts";
 import { EvaluatorEngineMoveService } from "../evaluator-engine-move.service.ts";
 
@@ -26,6 +27,8 @@ export function setup({
   piiAccess = { kind: "available" },
   decisionModels = [],
   column = { kind: "langwatch" },
+  azureSafety = false,
+  isOpenAiKeySet = false,
   projectModel = PROJECT_MODEL,
   projectModelRuns = true,
 }: {
@@ -38,6 +41,9 @@ export function setup({
   decisionModels?: string[];
   /** What the project's Instant Evals run on. */
   column?: DecisionModelResolution;
+  /** Whether the projects have their Azure Safety keys. */
+  azureSafety?: boolean;
+  isOpenAiKeySet?: boolean;
   /** The project's normal evaluator model, or null where it has none. */
   projectModel?: string | null;
   /** Whether a provider that is on can run that model. */
@@ -61,6 +67,7 @@ export function setup({
       resolveDecisionModel: async () => column,
       listDecisionModelsForProject: async () =>
         decisionModels.map((value) => ({ value, label: value })),
+      getExecutionProviders: async () => executionProviders({ azureSafety }),
       resolveModelForFeature: async ({ projectId: askedFor, featureKey }) => {
         const role = "DEFAULT" as const;
         const displayName = "New evaluator model";
@@ -90,6 +97,7 @@ export function setup({
         typeof flag === "function" ? flag(target.kind === "project" ? target.projectId : "") : flag,
     }),
     isSaas,
+    isOpenAiKeySet,
   });
   const create = ({
     id,

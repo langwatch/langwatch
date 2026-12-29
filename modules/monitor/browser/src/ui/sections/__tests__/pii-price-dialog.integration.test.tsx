@@ -193,6 +193,16 @@ describe("given an organization where no admin has accepted the price", () => {
     await waitFor(() => expect(reads.run).toHaveBeenCalledExactlyOnceWith({}));
   });
 
+  /** @scenario "An admin accepts the price for the organization where a check is switched on" */
+  it("names the maximum in euros to an organization that pays in euros", async () => {
+    reads.detected = { data: { currency: "EUR" } };
+    await turnOn({ isAdmin: true });
+
+    expect(await screen.findByTestId("pii-price-dialog")).toHaveTextContent(
+      `${EUROS} From now on your organization pays for its PII checks: online evaluations, gateway guardrails and API calls. Checks pause for the month at about €85.`,
+    );
+  });
+
   /** @scenario "The page shows an accepted price before it reads the terms again" */
   it("holds the terms as accepted without waiting for them to be read again", async () => {
     const user = await turnOn({ isAdmin: true });
@@ -236,6 +246,20 @@ describe("given an organization where no admin has accepted the price", () => {
     await waitFor(() => expect(user.host.failures).toMatchObject([{ error: refusal }]));
     expect(reads.run).not.toHaveBeenCalled();
     expect(screen.getByTestId("pii-price-dialog")).toBeInTheDocument();
+  });
+
+  /** @scenario "A price that no bill can charge closes the dialog" */
+  it("says why and closes when no bill can charge the organization", async () => {
+    const refusal = {
+      data: { error: { code: "pii_financing_not_chargeable", httpStatus: 409, meta: {} } },
+    };
+    reads.accept.mockRejectedValue(refusal);
+    const user = await turnOn({ isAdmin: true });
+    await user.click(await screen.findByRole("button", { name: "Switch on" }));
+
+    await waitFor(() => expect(screen.queryByTestId("pii-price-dialog")).toBeNull());
+    expect(user.host.failures).toMatchObject([{ error: refusal }]);
+    expect(reads.run).not.toHaveBeenCalled();
   });
 
   /** @scenario "A member who may not accept the price is told to ask an admin" */

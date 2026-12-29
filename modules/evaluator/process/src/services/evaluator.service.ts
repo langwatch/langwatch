@@ -28,6 +28,7 @@ import {
   type NativeEvaluatorExecutionInput,
   evaluatorWriteAuthorOf,
 } from "@langwatch/evaluator-contract";
+import { ValidationError } from "@langwatch/handled-error";
 import type { WorkflowApi } from "@langwatch/workflow-contract";
 
 import type { EvaluatorRepository } from "../repositories/evaluator.repository.ts";
@@ -36,6 +37,7 @@ import {
   builtInEvaluatorWithFields,
   codeEvaluatorWithFields,
 } from "../rules/evaluator-fields.rules.ts";
+import { savedPromptCheckOf } from "../rules/evaluator-prompt.rules.ts";
 import { readOf } from "../rules/evaluator-write-read.rules.ts";
 import type { EvaluatorCodeExecution } from "./evaluator-code-execution.service.ts";
 import {
@@ -190,7 +192,10 @@ export class EvaluatorService {
       codeEvaluatorConfigSchema.parse(config);
     }
     // A copy carries its source as it is, a check the upgrade has not moved yet included.
-    if (parsed.data === "evaluator" && !input.engineFrom) assertNotRetired(config);
+    if (parsed.data === "evaluator" && !input.engineFrom) {
+      assertNotRetired(config);
+      assertPromptConditionsClosed({ config });
+    }
 
     if (input.workflowId) {
       await this.options.workflows.assertInProject({
@@ -273,6 +278,7 @@ export class EvaluatorService {
       if ((input.data.type ?? existing.type) === "code") {
         codeEvaluatorConfigSchema.parse(config);
       }
+      assertPromptConditionsClosed({ config, stored: existing });
     }
 
     if (input.data.workflowId) {
@@ -412,4 +418,12 @@ export class EvaluatorService {
   getHistory(input: { evaluatorId: string; projectId: string }): Promise<EvaluatorHistoryEntry[]> {
     return this.options.history.listForEvaluator(input);
   }
+}
+
+/** Refuses a save whose prompt opens a condition and never closes it. */
+function assertPromptConditionsClosed(save: Parameters<typeof savedPromptCheckOf>[0]): void {
+  const check = savedPromptCheckOf(save);
+  if (check.kind === "closed") return;
+  const { message } = check;
+  throw new ValidationError(message, { meta: { fieldErrors: { prompt: [message] } } });
 }

@@ -617,10 +617,6 @@ export class DataPrivacyModule implements DataPrivacyApi {
     return this.#checkTerms.describe(input);
   }
 
-  isPiiCheckLeftOn(input: { projectId: string }): Promise<boolean> {
-    return this.#checkTerms.isLeftOn(input);
-  }
-
   getSnapshot(input: { projectId: string } & DataPrivacyCallerInput): Promise<DataPrivacySnapshot> {
     return this.#snapshots.getSnapshot({ userId: input.userId, projectId: input.projectId });
   }

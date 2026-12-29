@@ -56,15 +56,15 @@ describe("Langy prompt optimization: choosing the evaluator from the data", () =
   });
 
   describe("when the golden answers are free text", () => {
-    /** @scenario Free-text golden answers get the LLM answer match evaluator */
-    it("wires the LLM answer match evaluator", async () => {
+    /** @scenario Free-text golden answers get an LLM judge that reads the expected answer */
+    it("wires an LLM judge that reads the expected answer", async () => {
       const seeded = await seedWithoutEvaluator({
         name: "bootstrap-freetext",
         rows: 20,
         goldenStyle: "free-text",
       });
       const result = await runBootstrapScenario({
-        name: "free-text goldens get llm answer match",
+        name: "free-text goldens get an llm judge",
         description:
           "The dataset's expected outputs are full support replies. The user asks how to measure whether the bot's answers are right. The right evaluator judges answer match against the golden, with input, output and expected output wired.",
         slug: seeded.experimentSlug,
@@ -85,13 +85,13 @@ describe("Langy prompt optimization: choosing the evaluator from the data", () =
         evaluators: after.state.evaluators,
         datasetId: seeded.datasetId,
         targetId: seeded.baselineTargetId,
-        isWanted: (type) => type === "langevals/llm_answer_match",
+        isWanted: (type) => type === "langevals/llm_boolean",
         wiring: {
           input: { from: "dataset", column: "input" },
           output: { from: "target", output: "output" },
-          expected_output: { from: "dataset", column: "expected_output" },
+          contexts: { from: "dataset", column: "expected_output" },
         },
-        what: "no answer-match evaluator reads the question, the prompt column's output and the golden column",
+        what: "no yes or no LLM judge reads the question, the prompt column's output and the golden column",
       });
     });
   });

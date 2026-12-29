@@ -94,6 +94,27 @@ async function switchOnPii({
   }
 }
 
+/** The previous release recorded no engine; a save now does, and the move would find it moved. */
+async function clearRecordedEngines({
+  databaseUrl,
+  projectId,
+}: {
+  databaseUrl: string;
+  projectId: string;
+}): Promise<void> {
+  const prisma = new PrismaClient({
+    adapter: PrismaDriverAdapterService.create().create(databaseUrl).adapter,
+  });
+  try {
+    await prisma.$executeRaw`UPDATE "Evaluator" SET engine = NULL WHERE "projectId" = ${projectId}`;
+    await prisma.$executeRaw`
+      UPDATE "EvaluatorVersion" SET engine = NULL WHERE "projectId" = ${projectId}
+    `;
+  } finally {
+    await prisma.$disconnect();
+  }
+}
+
 /** An online language check as an earlier release stored it: this release refuses a new one. */
 export async function seedLanguageCheck({
   application,
@@ -275,6 +296,7 @@ export async function seedPreviousRelease({
       parameters: { check_for: "output_matches_language", expected_language: "FR" },
     }),
   };
+  await clearRecordedEngines({ databaseUrl, projectId: project.id });
   return { organizationId: organization.id, projectId: project.id, types, languageChecks };
 }
 

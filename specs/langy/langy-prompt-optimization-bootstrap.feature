@@ -29,10 +29,10 @@ Feature: Langy bootstraps a workbench that is missing pieces
     Then it adds exact match wired to the golden column
 
   @e2e
-  Scenario: Free-text golden answers get the LLM answer match evaluator
+  Scenario: Free-text golden answers get an LLM judge that reads the expected answer
     Given a dataset whose expected outputs are free text
     When Langy picks an evaluator
-    Then it adds the LLM answer match evaluator with input, output and expected output wired
+    Then it adds a yes or no LLM judge with the input, the output and the expected answer wired
 
   @e2e
   Scenario: A contexts column gets faithfulness with contexts wired

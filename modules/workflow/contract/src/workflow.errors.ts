@@ -105,6 +105,14 @@ export class WorkflowEngineNotConfiguredError extends Error {
   }
 }
 
+/** Whether a run threw because this server has no engine: it names none, or an unknown host. */
+export function isWorkflowEngineMissing(error: unknown): boolean {
+  if (error instanceof WorkflowEngineNotConfiguredError) return true;
+  if (!(error instanceof Error) || error.message !== "fetch failed") return false;
+  const { cause } = error;
+  return cause instanceof Error && "code" in cause && cause.code === "ENOTFOUND";
+}
+
 /** The execution engine did not answer a synchronous dispatch before its deadline. */
 export class WorkflowExecutionTimedOutError extends HandledError {
   declare readonly code: "workflow_execution_timed_out";

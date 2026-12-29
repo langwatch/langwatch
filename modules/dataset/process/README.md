@@ -1095,16 +1095,17 @@ Declared at `src/eventing/dataset-normalization.pipeline.ts:33`. Events: `datase
 
 ### Pipeline `dataset_versions` (aggregate `dataset_history`)
 
-Declared at `src/eventing/dataset-versions.pipeline.ts:79`. Events: `datasetContentEditedEventSchema`, `datasetVersionSavedEventSchema`, `datasetVersionRestoredEventSchema`.
+Declared at `src/eventing/dataset-versions.pipeline.ts:82`. Events: `datasetContentEditedEventSchema`, `datasetVersionSavedEventSchema`, `datasetVersionRestoredEventSchema`.
 
 | Kind            | Name                           | Handles                                                                                            | Declared at                                     |
 | --------------- | ------------------------------ | -------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
-| command         | `recordDatasetContentEdit`     | –                                                                                                  | `src/eventing/dataset-versions.pipeline.ts:88`  |
-| command         | `recordDatasetVersionSaved`    | –                                                                                                  | `src/eventing/dataset-versions.pipeline.ts:89`  |
-| command         | `recordDatasetVersionRestored` | –                                                                                                  | `src/eventing/dataset-versions.pipeline.ts:90`  |
-| process manager | `datasetAutosave`              | intents `snapshot` (outbox)                                                                        | `src/eventing/dataset-versions.pipeline.ts:91`  |
-| process manager | `datasetVersionRetention`      | every 6 h (`DATASET_VERSION_RETENTION_INTERVAL_MS = 6 * 60 * 60 * 1000`); intents `sweep` (outbox) | `src/eventing/dataset-versions.pipeline.ts:101` |
-| peer subscriber | `datasetVersionUserErased`     | `lw.identity.user_erased` from [identity](../../identity/README.md)                                | `src/eventing/dataset-versions.pipeline.ts:111` |
+| command         | `recordDatasetContentEdit`     | –                                                                                                  | `src/eventing/dataset-versions.pipeline.ts:92`  |
+| command         | `recordDatasetVersionSaved`    | –                                                                                                  | `src/eventing/dataset-versions.pipeline.ts:93`  |
+| command         | `recordDatasetVersionRestored` | –                                                                                                  | `src/eventing/dataset-versions.pipeline.ts:94`  |
+| process manager | `datasetAutosave`              | intents `snapshot` (outbox)                                                                        | `src/eventing/dataset-versions.pipeline.ts:95`  |
+| process manager | `datasetVersionRetention`      | every 6 h (`DATASET_VERSION_RETENTION_INTERVAL_MS = 6 * 60 * 60 * 1000`); intents `sweep` (outbox) | `src/eventing/dataset-versions.pipeline.ts:105` |
+| peer subscriber | `datasetVersionUserErased`     | `lw.identity.user_erased` from [identity](../../identity/README.md)                                | `src/eventing/dataset-versions.pipeline.ts:115` |
+| retention       | `≈ work.retention`             | –                                                                                                  | `src/eventing/dataset-versions.pipeline.ts:91`  |
 
 ## Configuration
 

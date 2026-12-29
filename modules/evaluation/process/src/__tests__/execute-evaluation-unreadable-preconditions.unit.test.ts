@@ -20,7 +20,7 @@ function run(preconditions: unknown[]) {
     monitor: buildMonitor({
       id: "mon_preconditions",
       projectId: PROJECT,
-      checkType: "openai/moderation",
+      checkType: "presidio/pii_detection",
       sample: 1,
       preconditions,
     }),
@@ -30,7 +30,7 @@ function run(preconditions: unknown[]) {
       tenantId: PROJECT,
       evaluationId: "eval_preconditions",
       evaluatorId: "mon_preconditions",
-      evaluatorType: "openai/moderation",
+      evaluatorType: "presidio/pii_detection",
       evaluatorName: "Moderation",
       traceId: "trace_preconditions",
       isGuardrail: false,

@@ -56,6 +56,8 @@ export type PreparedEvaluation = {
   /** How the resolved version judges (ADR-234); null when its legacy type is unknown. */
   engine: EvaluatorEngine | null;
   settings: Record<string, unknown> | null | undefined;
+  /** The settings of a retired id as they were saved: its run reads its judge from them again. */
+  savedSettings?: Record<string, unknown> | null | undefined;
   source: EvaluatorSettingsSource;
   /** The variables the micro-batch's statement selected; absent, the mappings build the data. */
   variables?: Readonly<Record<string, unknown>>;
@@ -360,6 +362,7 @@ export class EvaluationExecutionPreparationService {
         ...resolvedVersion,
         engine: retired.engine,
         settings: { ...resolved.settings, ...retired.settings },
+        savedSettings: resolved.settings,
         source: resolved.source,
         ...(isHistorical ? { isHistorical } : {}),
       };
