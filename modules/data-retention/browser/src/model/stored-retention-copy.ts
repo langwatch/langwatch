@@ -36,7 +36,7 @@ export function storedPastRetentionTotal(counted: StoredPastRetention): number {
 
 /**
  * "1,234 traces older than 90 days and 3 experiment runs older than 90 days will be deleted
- * within a day, across 2 projects." A category with nothing to delete is left out.
+ * in the background, across 2 projects." A category with nothing to delete is left out.
  */
 export function storedRetentionPrompt({
   counted,
@@ -44,7 +44,7 @@ export function storedRetentionPrompt({
   counted: StoredPastRetention | null;
 }): string {
   if (counted === null) {
-    return "We couldn't count the stored data. Traces, scenario runs and experiment runs older than their new period will be deleted within a day.";
+    return "We couldn't count the stored data. Traces, scenario runs and experiment runs older than their new period will be deleted in the background.";
   }
   const parts = retentionCategories
     .filter((category) => counted[category].rows > 0)
@@ -55,7 +55,7 @@ export function storedRetentionPrompt({
       return `${itemsOf({ category, rows })} older than ${age}`;
     });
   const projects = `${count.format(counted.projectCount)} ${counted.projectCount === 1 ? "project" : "projects"}`;
-  return `${listed(parts)} will be deleted within a day, across ${projects}.`;
+  return `${listed(parts)} will be deleted in the background, across ${projects}.`;
 }
 
 /** "1,234 traces and 3 experiment runs still use the old period" */

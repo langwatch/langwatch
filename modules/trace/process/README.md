@@ -1897,7 +1897,7 @@ type Output = z.infer<typeof traceErasureFiledSchema>; // ../contract/src/trace.
 interface Input {
   organizationId: string;
 }
-type Output = z.infer<typeof erasureRequestListSchema>; // ../contract/src/trace.ts:270
+type Output = z.infer<typeof erasureRequestListSchema>; // ../contract/src/trace.ts:274
 
 // traceRemoval.getErasureRequest
 // Input: erasureRequestInputSchema, ../contract/src/trace.ts:222
@@ -1905,7 +1905,7 @@ interface Input {
   organizationId: string;
   requestId: string;
 }
-type Output = z.infer<typeof erasureRequestDetailSchema>; // ../contract/src/trace.ts:300
+type Output = z.infer<typeof erasureRequestDetailSchema>; // ../contract/src/trace.ts:304
 
 // traceRemoval.retryErasure
 type Input = z.infer<typeof erasureRequestInputSchema>; // ../contract/src/trace.ts:222
@@ -1916,12 +1916,12 @@ interface Output {
 }
 
 // traceRemoval.removalState
-// Input: traceRemovalStateInputSchema, ../contract/src/trace.ts:311
+// Input: traceRemovalStateInputSchema, ../contract/src/trace.ts:315
 interface Input {
   projectId: string;
   traceId: string;
 }
-// Output: traceRemovalStateSchema, ../contract/src/trace.ts:323
+// Output: traceRemovalStateSchema, ../contract/src/trace.ts:327
 interface Output {
   state: "visible" | "archived" | "deleted";
   removedAt: number | null;

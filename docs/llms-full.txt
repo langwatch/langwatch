@@ -6906,7 +6906,13 @@ curl https://gateway.langwatch.ai/v1/decisions \
       ]
     }
   ],
-  "usage": { "input_tokens": 612, "output_tokens": 0, "cost_usd": 0.0000437 }
+  "usage": {
+    "input_tokens": 612,
+    "output_tokens": 0,
+    "cost_usd": 0.0000437,
+    "escalated": false,
+    "fallback": false
+  }
 }
 ```
 
@@ -6914,12 +6920,13 @@ How it differs from an OpenAI model:
 
 - **Questions:** `predicate` and `choice`. A `choice` value may be a string, a number or a boolean and comes back as you typed it; two values that read the same as text (`true` and `"true"`, `1` and `"1"`) are refused. `score` questions are refused with `400 operation_unsupported`.
 - **Answers:** no `confidence`. A question the model could not settle comes back as `{ "type": "refusal", "name": ... }`.
-- **Usage:** `usage.cost_usd` is what the call was charged. There is no `input_tokens_details`.
+- **Usage:** `usage.cost_usd` is what the call was charged. There is no `input_tokens_details`. `usage.escalated` is `true` when an LLM wrote an answer you got back, and `usage.fallback` is `true` when a step did not answer and a backup did. Both come on a `200` only.
+- **Route header:** `X-Langwatch-Route` says how the call was answered. On Instant it is `decision` when no LLM answered, `escalated` when an LLM answered, and `fallback` when a backup answered. On Evals it is `llm`.
 - **Evals:** `langwatch/evals-preview` takes at most 20 questions per call.
 - **Refused before any charge** (`400`): a field the route does not take (`unsupported_parameter`, naming the field), `safety_identifier` or an `X-LangWatch-End-User-Id` or `X-Litellm-End-User-Id` header (`unsupported_parameter`: LangWatch models do not attribute calls to an end user yet), `"stream": true` (`operation_unsupported`; `false` is accepted), and any other LangWatch model (`model_not_allowed`).
 - **Switched off for your organization** (`403`, not charged): `hosted_models_disabled` when LangWatch switched its Instant, Evals and Judge models off for it, and `hosted_model_restricted` when it is kept on `langwatch/instant-preview` and that model cannot answer the call. Use a model of your own, or contact support@langwatch.ai.
 - **Routed Instant:** where LangWatch has turned it on for your organization, a call on Instant whose questions are all predicates, at most 20 of them, may be checked more than once. A call with a `choice`, or more than 20 questions, is answered as a single call.
-- **The answer to a routed Instant call:** the response has the same fields. `usage.input_tokens` sums every check, so it can be more than the text's own tokens, and `usage.cost_usd` is what the call was charged. A `probability` that was checked again is `0` or `1`.
+- **The answer to a routed Instant call:** the response has the same fields. An escalated or fallback answer is usually slower and dearer, and bills output tokens. `usage.input_tokens` sums every check, so it can be more than the text's own tokens, and `usage.cost_usd` is what the call was charged. A `probability` that was checked again is `0` or `1`.
 - **A call that could not finish:** when Evals or a routed Instant call was stopped after it had paid for some of its work, the answer is `422 model_call_incomplete` with what was charged in `usage.cost_usd`. The message says so when a model that did not answer in time may still be charged on top.
 - **A `503 hosted_service_unavailable`:** when the message says the call was not charged, it can be retried. When it says the models "did not answer in time", the call may already have been charged, or may be once they finish. That can take a few minutes, so an empty Usage right after the call does not rule a charge out. A retry is charged on its own.
 - **Spend:** the call is charged on the key's project, as a LangWatch models call. A model that answers after LangWatch stopped waiting for it may be charged as [a separate entry](/ai-gateway/langwatch-models#prices-and-credits). A virtual key with [LangWatch models switched on](/ai-gateway/virtual-keys#langwatch-models) calls them too, and the price also counts against that key's budget.
@@ -9256,13 +9263,21 @@ X-Langwatch-Route: decision
       "probabilities": { "billing": 0.04, "shipping": 0.93, "other": 0.03 }
     }
   ],
-  "usage": { "input_tokens": 1000, "output_tokens": 0, "cost_usd": 0.0000546 }
+  "usage": {
+    "input_tokens": 1000,
+    "output_tokens": 0,
+    "cost_usd": 0.0000546,
+    "escalated": false,
+    "fallback": false
+  }
 }
 ```
 
 `verdicts` holds an entry for each question the model answered, in the order asked, each with the question's `id`. A question the model left unanswered has no entry and the call is still `200`, so match verdicts to questions by `id` and do not index by position. `model` is the model's own id, also when you sent its older name. `usage.cost_usd` is what this call was charged, in US dollars.
 
-`X-Langwatch-Route` names the route of the model you called: `decision` for Instant, `llm` for Evals.
+`usage.escalated` is `true` when an LLM wrote an answer you got back, and `usage.fallback` is `true` when a step did not answer and a backup did. Either one usually means a slower call that also bills output tokens. They come on a `200` only. On Evals an LLM always answers, so the route stays `llm` and only `usage.fallback` tells you more.
+
+`X-Langwatch-Route` says how the call was answered. On Instant: `decision` when no LLM answered, `escalated` when an LLM answered, `fallback` when a backup answered. An unsure question passed to an LLM that then failed keeps its decision, so it reads `decision`. On Evals: `llm`.
 
 ### What a call is charged
 
@@ -12985,13 +13000,18 @@ Content-Type: application/json
   "error": {
     "type": "guardrail_blocked",
     "code": "guardrail_blocked",
-    "message": "<the evaluator's reason>",
+    "message": "Guardrail \"No secrets\" blocked the answer",
     "fault": "customer"
   }
 }
 ```
 
-The message is the evaluator's own reason when it returns one, otherwise `<guardrail name> did not pass`. An evaluator's reason can quote the input that failed, so the message can contain the prompt text. The response also carries `X-LangWatch-Handled-Error: guardrail_blocked`; there is no other guardrail header, and an allowed request carries no header that says a guardrail ran. Read the exact wire shape and the other codes on [API Reference, Errors](/ai-gateway/api/errors).
+The message depends on what the guardrail checked:
+
+- **The answer.** The message names the guardrail and says that it blocked the answer. It never has the evaluator's own reason, because a reason can quote the answer.
+- **The request.** The message is the evaluator's own reason when it returns one, otherwise `<guardrail name> did not pass`. A reason can quote the prompt text.
+
+The response also carries `X-LangWatch-Handled-Error: guardrail_blocked`; there is no other guardrail header, and an allowed request carries no header that says a guardrail ran. Read the exact wire shape and the other codes on [API Reference, Errors](/ai-gateway/api/errors).
 
 ## Requests that skip guardrails
 
@@ -13156,7 +13176,13 @@ The answer holds a verdict for each question the model answered, and what the ca
 {
   "model": "langwatch/instant-preview",
   "verdicts": [{ "id": "resolved", "probability": 0.92 }],
-  "usage": { "input_tokens": 31, "output_tokens": 0, "cost_usd": 0.0000017 }
+  "usage": {
+    "input_tokens": 31,
+    "output_tokens": 0,
+    "cost_usd": 0.0000017,
+    "escalated": false,
+    "fallback": false
+  }
 }
 ```
 
@@ -13192,6 +13218,8 @@ answer = client.chat.completions.create(
 ```
 
 System and developer messages are the instructions; every other message is the conversation being judged. A schema one decision can answer, such as a yes or no or a choice, is answered by a decision; on Evals and Judge an unsure decision can be passed to an LLM. Any other schema is written by an LLM on Evals and Judge; Instant refuses it with `400 schema_needs_llm`. The `x-langwatch-route` header says which answered: `decision` or `llm`.
+
+These are the chat and Responses values; [System One](/ai-gateway/api/systemone) and [Decisions](/ai-gateway/api/decisions) on Instant answer `decision`, `escalated` or `fallback`.
 
 The answer is checked against your schema before it is sent, with two limits: a `pattern` is passed to the model but not checked, and `format` is not checked. A schema with `patternProperties` is refused with `400 schema_unusable`. Check those constraints yourself if you rely on them.
 
@@ -17799,6 +17827,8 @@ Read `error.type` to decide what to do next. A provider failure is worth a retry
 ### When the provider's stream ends too early
 
 A provider stream that closes before its final event (a chat chunk with a `finish_reason`, `response.completed`, `response.incomplete`, `response.failed`, or `message_stop`) is not a whole answer. The gateway ends the caller's stream with an `event: error` frame whose message is `the provider's stream ended before its final event`, and records the call as failed with the tokens the provider reported so far.
+
+The stream ends as soon as the provider's body ends, whether the provider then closes the connection or keeps it open for its next request. A body the provider stops before the length it stated also ends with this error. A whole answer that sends no `data: [DONE]` ends as a success when its body ends.
 
 A chat stream counts as whole only when a chunk carries a `finish_reason`: a `data: [DONE]` line alone does not make it whole, so a server that never sends a `finish_reason` gets an error at the end of every stream.
 
@@ -75334,7 +75364,7 @@ Content has four categories: **Input**, **Output**, **System instructions** and 
 
 **Dropped** applies on every ingestion path: OTLP, the REST collector, the LangWatch AI Gateway, ingestion keys and coding agent logs. It removes the input, output, system and tool call attributes from the span, its events and its links, and strips the matching roles from chat message arrays. A dropped span keeps its tokens, cost, model, latency, ids, names and status, and carries the marker `langwatch.privacy.dropped` so the trace view can explain the gap.
 
-Log records from coding agents, GenAI message events and Spring AI prompt logs lose the same content before they are stored: prompts, answers, system prompts, tool runs and the raw request and response bodies. The record keeps its counts, cost and model, and carries the same marker.
+Log records from coding agents, GenAI message events and Spring AI prompt logs lose the same content before they are stored: prompts, answers, system prompts, tool runs and the raw request and response bodies. The record keeps its counts, cost and model, and carries the same marker. A Spring AI prompt log holds the system message beside the prompt, so it is removed whole when Input or System instructions is dropped.
 
 A raw body that has to be cut but cannot be parsed is removed whole. An ordinary application log line keeps its message and its plain `input` and `output` fields, so use a **Dropped** custom attribute for text your own logs carry.
 

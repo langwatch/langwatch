@@ -179,7 +179,7 @@ export async function applyStoredRetention({
     notices.failed({ error: failure.error, fallbackTitle: "Couldn't apply the new period" });
     return { success: false };
   }
-  notices.succeeded({ title: "Stored data past the new period will be deleted within a day" });
+  notices.succeeded({ title: "Stored data past the new period will be deleted in the background" });
   return { success: true };
 }
 

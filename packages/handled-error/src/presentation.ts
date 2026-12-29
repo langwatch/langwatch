@@ -570,6 +570,11 @@ const presentations = {
     describe: () =>
       "This project hides captured input or output from you, or restricts this attribute to an audience you are not in. Search, filter or group by another field, or ask a project admin for access.",
   },
+  trace_edit_changed_meanwhile: {
+    title: "Someone else changed this correction",
+    describe: () =>
+      "They saved it while you were saving, so nothing of yours was saved. Your change is still here: press Save again.",
+  },
   trace_edit_hidden_value_unclear: {
     title: "Some values are hidden",
     describe: (error) => {

@@ -312,6 +312,26 @@ export class WorkbenchProtectionsService {
   }
 
   /**
+   * The whole project with no rule applied, for a statement whose text is LangWatch's own and
+   * whose rows only a worker reads. The privacy policy is not asked, so it cannot stop one.
+   */
+  async resolveSystemStatementProtections(input: {
+    projectId: string;
+  }): Promise<LangWatchQLProtections> {
+    const catalogue = await this.catalogueFor({
+      principal: { type: "project" },
+      scope: await this.projectScope(input.projectId),
+    });
+    return {
+      canSeeCosts: holdsCostView(catalogue),
+      canSeeCapturedInput: true,
+      canSeeCapturedOutput: true,
+      contentCategories: { tools: { canSee: true } },
+      catalogue,
+    };
+  }
+
+  /**
    * One permission, asked of the CREDENTIAL rather than of whoever holds it. Asking is no look
    * inside a personal project (ADR-272): whoever then reads records it.
    */

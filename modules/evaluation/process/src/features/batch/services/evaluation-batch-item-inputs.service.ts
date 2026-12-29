@@ -1,13 +1,27 @@
-import type { AnalyticsApi, LangWatchQLProtections } from "@langwatch/analytics-contract";
-import { readsConversationsView, type MonitorApi } from "@langwatch/monitor-contract";
+import {
+  classifyLangWatchQLRunRefusal,
+  type AnalyticsApi,
+  type LangWatchQLProtections,
+} from "@langwatch/analytics-contract";
+import {
+  readsConversationsView,
+  type MonitorApi,
+  type MonitorMatchPlan,
+  type MonitorWithEvaluator,
+} from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
 
+import type { EvaluationBatchWindowRepository } from "../../../repositories/evaluation-batch-window.repository.ts";
 import {
   storedInputsKindOf,
   type BatchItemInputsSource,
 } from "../../../rules/evaluation-batch-inputs.rules.ts";
-import { batchTimeWindowOf } from "../../../rules/evaluation-batch.rules.ts";
+import {
+  batchItemIsSystemCreated,
+  batchTimeWindowOf,
+} from "../../../rules/evaluation-batch.rules.ts";
 import { draftVariablesOf } from "../../../rules/evaluation-draft-test.rules.ts";
+import { topicTraceReadOf } from "../../../rules/evaluation-topic-clustering.rules.ts";
 import type { EvaluationInputsOffloadService } from "../../execution/services/evaluation-inputs-offload.service.ts";
 import { EvaluationBatchPageService } from "./evaluation-batch-page.service.ts";
 
@@ -28,6 +42,8 @@ type EvaluationBatchItemInputsDeps = Readonly<{
   /** How every other stored inputs payload resolves: inline, or the stored object. */
   stored: InputResolution;
   monitors: Pick<MonitorApi, "findById">;
+  /** What the item's window counted, which tells the statement it was read with. */
+  windows: Pick<EvaluationBatchWindowRepository, "findUnits">;
   analytics: Pick<
     AnalyticsApi,
     | "resolveApiKeyRunCaller"
@@ -114,7 +130,11 @@ export class EvaluationBatchItemInputsService implements StoredInputsResolution 
     if (!monitor?.query || !monitor.matchPlan || monitor.matchPlan.variables.length === 0) {
       return undefined;
     }
-    const sql = monitor.query;
+    const { query: sql, plan } = await this.windowReadOf({
+      monitor,
+      source,
+      saved: { query: monitor.query, plan: monitor.matchPlan },
+    });
     const byConversation = readsConversationsView(sql);
     if (byConversation && source.conversationId === null) return undefined;
     const [project, protections] = await Promise.all([
@@ -122,12 +142,8 @@ export class EvaluationBatchItemInputsService implements StoredInputsResolution 
       protectionsOf(),
     ]);
     const passCaller = { project, protections, isInstantEvalsEnabled: false as const };
-    const calls = this.deps.analytics.validateLangWatchQL({
-      projectId: tenantId,
-      protections,
-      sql,
-      isInstantEvalsEnabled: false,
-    }).appFunctions;
+    const calls = this.callsOf({ monitor, sql, protections });
+    if (calls === "withheld") return undefined;
     const rows = await this.pages.readItemRows({
       admit: () => this.deps.analytics.assertLangWatchQLWithinBounds({ projectId: tenantId }),
       passCaller,
@@ -139,6 +155,53 @@ export class EvaluationBatchItemInputsService implements StoredInputsResolution 
     });
     const [row] = rows;
     if (!row) return undefined;
-    return draftVariablesOf({ row, plan: monitor.matchPlan });
+    return draftVariablesOf({ row, plan });
+  }
+
+  /**
+   * The statement the item's window was read with: the saved one, or LangWatch's own for a window
+   * of its topic evaluation that counted traces, as a rule restricted the saved one then (ADR-266).
+   */
+  private async windowReadOf({
+    monitor,
+    source: { periodEndMs },
+    saved,
+  }: {
+    monitor: MonitorWithEvaluator;
+    source: BatchItemInputsSource;
+    saved: { query: string; plan: MonitorMatchPlan };
+  }): Promise<{ query: string; plan: MonitorMatchPlan }> {
+    if (!batchItemIsSystemCreated(monitor)) return saved;
+    const [window] = await this.deps.windows.findUnits({
+      projectId: monitor.projectId,
+      monitorIds: [monitor.id],
+      afterMs: periodEndMs - 1,
+      untilMs: periodEndMs,
+    });
+    return window?.byConversation === false ? topicTraceReadOf(saved.plan) : saved;
+  }
+
+  /**
+   * The statement's hydrated calls. A rule that withholds what a topic evaluation LangWatch made
+   * reads is an answer, not a failure: its item then has no inputs to give, and no retry finds any.
+   */
+  private callsOf({
+    monitor,
+    sql,
+    protections,
+  }: {
+    monitor: MonitorWithEvaluator;
+    sql: string;
+    protections: LangWatchQLProtections;
+  }): ReturnType<AnalyticsApi["validateLangWatchQL"]>["appFunctions"] | "withheld" {
+    const { projectId } = monitor;
+    try {
+      const statement = { projectId, protections, sql, isInstantEvalsEnabled: false };
+      return this.deps.analytics.validateLangWatchQL(statement).appFunctions;
+    } catch (error) {
+      if (!batchItemIsSystemCreated(monitor)) throw error;
+      if (classifyLangWatchQLRunRefusal({ error, protections }).kind !== "withheld") throw error;
+      return "withheld";
+    }
   }
 }

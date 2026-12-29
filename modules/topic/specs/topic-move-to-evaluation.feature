@@ -393,6 +393,11 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
     Then the project is held with the refusal as its reason
     And no default topic evaluation is marked
 
+  @unit
+  Scenario: The move writes the statements every topic evaluation of LangWatch's reads
+    When the step picks the statement of a trace-level or a conversation-level topic evaluation
+    Then it is the one the topic contract holds, which the evaluation's windows read again
+
   @integration
   Scenario: The default topic evaluation and the move's progress are kept per project
     When the move marks a project's default topic evaluation and saves backfill progress

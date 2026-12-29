@@ -4,6 +4,7 @@ import {
   encodeSpanIOFromEditedText,
   parseTraceEditOverlayPatch,
   patchHasAnyEdit,
+  TraceEditChangedMeanwhileError,
   type TraceEditOverlayDto,
   type TraceEditOverlayPatch,
   type TraceEditSpanPatch,
@@ -295,6 +296,31 @@ export class TraceEditOverlayService {
 
   async delete({ projectId, traceId }: { projectId: string; traceId: string }): Promise<void> {
     await this.repository.delete({ projectId, traceId });
+  }
+
+  /**
+   * Removes a correction as it was read; refused when someone else saved it since. One already
+   * gone is what the caller asked for, so it succeeds without removing anything.
+   */
+  async deleteAsRead({
+    projectId,
+    overlay,
+  }: {
+    projectId: string;
+    overlay: TraceEditOverlayDto;
+  }): Promise<void> {
+    const removed = await this.repository.deleteIfUnchanged({
+      projectId,
+      traceId: overlay.traceId,
+      updatedAt: overlay.updatedAt,
+    });
+    if (removed) return;
+
+    const current = await this.repository.findByProjectAndTrace({
+      projectId,
+      traceId: overlay.traceId,
+    });
+    if (current) throw new TraceEditChangedMeanwhileError();
   }
 
   /**

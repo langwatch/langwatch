@@ -209,6 +209,7 @@ export class InstantEvalJudgeBackendSendService {
       isTextTruncated: textFitting !== undefined,
       ...(textFitting ? { textFitting } : {}),
       limiterWaitMs: 0,
+      ...(isTimedOut ? { isTimedOut } : {}),
     };
   }
 

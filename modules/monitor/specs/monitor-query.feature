@@ -159,6 +159,20 @@ Feature: An online evaluation is defined by a LangWatchQL query
     And it says a project admin can change the rule in Settings > Data privacy
 
   @unit
+  Scenario: A query LangWatch wrote is saved again under a privacy rule that restricts it
+    Given the topic evaluation LangWatch made, or a conversation evaluation the upgrade moved
+    And a rule that restricts what its query reads from the project
+    When it is created by LangWatch, or a member renames it or saves it again with its query as it is
+    Then it is saved
+
+  @unit
+  Scenario: The same query written by a member is judged by the project's own rules
+    Given a rule that restricts what LangWatch's own query reads from the project
+    When a member sends exactly that query in a new online evaluation, a draft, or a repurposed one
+    Then it is refused with what the query may not read
+    And an end condition that reads restricted content is refused beside LangWatch's own query too
+
+  @unit
   Scenario: A page without the query on screen still says why a save was refused
     When a monitor is refused for its query
     Then the notice shows the first reason, not only "Some of the values aren't valid."

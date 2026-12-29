@@ -382,6 +382,8 @@ export type InstantEvalJudgeLeg =
       /** What cutting the text cost; present only when `isTextTruncated`. */
       textFitting?: InstantEvalTextFitting;
       limiterWaitMs: number;
+      /** It answered some questions and ran out of time on the rest. */
+      isTimedOut?: true;
     }>
   | Readonly<{
       outcome: "failed";

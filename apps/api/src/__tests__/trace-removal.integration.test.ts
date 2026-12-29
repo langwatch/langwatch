@@ -514,6 +514,8 @@ describe.skipIf(!liveStoresConfigured)("removing traces on the served api", () =
         expect(record).toMatchObject({
           reference: "DSR-2291",
           traceCount: 5,
+          filedTraceCount: 5,
+          erasedTraceCount: 5,
           progressPercent: 100,
           subject: { kind: "user_id", userId, source: "settings" },
           requestedBy: { id: ana.userId },
