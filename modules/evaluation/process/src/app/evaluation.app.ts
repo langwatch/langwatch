@@ -784,6 +784,14 @@ export class EvaluationModule implements EvaluationApiContract {
       azureSafety,
       environment,
     });
+    const llmJudge = EvaluationLlmJudgeService.create({
+      models: dependencies.modelProviders,
+      flags: dependencies.featureFlags,
+      projects: dependencies.projects,
+      evaluators: dependencies.evaluators,
+      media,
+      stableBlocks: monitorErrorRates,
+    });
     const execution = EvaluationExecutionService.create({
       media,
       traces: dependencies.traces,
@@ -822,14 +830,7 @@ export class EvaluationModule implements EvaluationApiContract {
         models: dependencies.modelProviders,
         evaluators: dependencies.evaluators,
       }),
-      llmJudge: EvaluationLlmJudgeService.create({
-        models: dependencies.modelProviders,
-        flags: dependencies.featureFlags,
-        projects: dependencies.projects,
-        evaluators: dependencies.evaluators,
-        media,
-        stableBlocks: monitorErrorRates,
-      }),
+      llmJudge,
       editorFlag,
     });
     const runner = EvaluationVerdictRunService.create({ execution });
@@ -885,6 +886,7 @@ export class EvaluationModule implements EvaluationApiContract {
       retiredJudges: EvaluationRetiredEvaluatorService.create({
         decisionModels: dependencies.modelProviders,
         projectModels: models,
+        llmJudge,
         modelEnvResolver,
         isSaas: config.isSaas,
       }),
