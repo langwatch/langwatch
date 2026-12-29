@@ -79,6 +79,38 @@ function behavesAsAFounderStore(store: () => Store, namespace: string) {
     ).resolves.toBe(0);
   });
 
+  /** @scenario "The organization's keys stay held when its held founder leaves" */
+  it("records the earliest member before they are removed", async () => {
+    const { repository, user, older } = store();
+    const [first, second] = [await user("removed"), await user("stayed")];
+    const organizationId = `org_${namespace}_removed`;
+    await older({
+      id: organizationId,
+      members: [
+        { userId: first, joined: FIRST },
+        { userId: second, joined: LATER },
+      ],
+    });
+
+    await repository.deleteMember({ organizationId, userId: first });
+
+    await expect(repository.findMemberUserIds({ organizationId })).resolves.toEqual([second]);
+    await expect(repository.findFounderUserId({ organizationId })).resolves.toBe(first);
+  });
+
+  /** @scenario "An organization with no founder recorded keeps its earliest member as its founder" */
+  it("counts no organization without a member, on a dry run or live", async () => {
+    const { repository, older } = store();
+    const id = `org_${namespace}_bare`;
+    await older({ id, members: [] });
+
+    for (const dryRun of [true, false]) {
+      await expect(
+        repository.recordFoundersPage({ afterOrganizationId: id.slice(0, -1), limit: 1, dryRun }),
+      ).resolves.toEqual({ lastOrganizationId: id, organizations: 1, recorded: 0 });
+    }
+  });
+
   /** @scenario "An organization with no founder recorded keeps its earliest member as its founder" */
   it("answers nobody for an organization with no member or one that is not there", async () => {
     const { repository, older } = store();
@@ -207,6 +239,8 @@ describe.skipIf(!DB_URL)("PrismaOrganizationMembershipRepository's founders", ()
         select: { id: true },
       });
       for (const { id } of organizations) {
+        // Founding and removing a member each append a seat change, which nothing cascades to.
+        await prisma.processManagerOutbox.deleteMany({ where: { projectId: id } });
         await prisma.organizationUser.deleteMany({ where: { organizationId: id } });
         await prisma.team.deleteMany({ where: { organizationId: id } });
         await prisma.organization.delete({ where: { id } });

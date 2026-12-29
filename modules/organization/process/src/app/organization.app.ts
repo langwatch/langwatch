@@ -265,6 +265,7 @@ import { OrganizationAuditLogPrivacyService } from "../services/organization-aud
 import { OrganizationConfirmedMemberService } from "../services/organization-confirmed-member.service.ts";
 import { OrganizationDirectoryService } from "../services/organization-directory.service.ts";
 import type { OrganizationDirectory } from "../services/organization-directory.service.ts";
+import { OrganizationFounderService } from "../services/organization-founder.service.ts";
 import { OrganizationGrantCeilingService } from "../services/organization-grant-ceiling.service.ts";
 import { OrganizationInitializationService } from "../services/organization-initialization.service.ts";
 import { OrganizationJoinRequestsService } from "../services/organization-join-requests.service.ts";
@@ -517,6 +518,7 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
 
     application.#infrastructure = infrastructure;
     application.#signUpMemberships = SignUpMembershipService.create(membershipRepository);
+    application.#founders = OrganizationFounderService.create(membershipRepository);
     application.#signUpCards = signUpCards;
     application.#signUpAccounts = setup.dependencies.users;
     application.#licenseLimits = LicenseLimitService.create({
@@ -1034,6 +1036,7 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
   #seatPeak!: SeatPeakService;
   #seatPeakCorrections!: SeatPeakCorrectionService;
   #signUpMemberships!: SignUpMembershipService;
+  #founders!: OrganizationFounderService;
   /** Who may sign up and found an organization; absent only in a test's app, which is open. */
   #signUpPolicy: SignUpPolicyService | null = null;
   /** One screening per sign-up (ADR-223); absent only in a test's app, which screens nobody. */
@@ -2657,7 +2660,7 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     limit: number;
     dryRun: boolean;
   }): Promise<{ lastOrganizationId: string | null; organizations: number; recorded: number }> {
-    return this.#dependencies.membership.recordFoundersPage(input);
+    return this.#founders.recordFoundersPage(input);
   }
 
   /**

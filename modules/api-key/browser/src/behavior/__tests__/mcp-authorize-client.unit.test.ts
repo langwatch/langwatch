@@ -40,8 +40,11 @@ describe("authorizeMcpClient()", () => {
     expect(explainAnyError(answer.refusal).title).toBe("We're checking your account");
   });
 
-  it("keeps an OAuth refusal's own words, with no refusal to look up", async () => {
-    answering({ error: "invalid_request", error_description: "Bad PKCE" }, 400);
+  it.each([
+    ["alone", {}],
+    ["beside a code", { code: "project_not_eligible" }],
+  ])("keeps an OAuth refusal's own words, with no refusal to look up: %s", async (_case, more) => {
+    answering({ error: "invalid_request", error_description: "Bad PKCE", ...more }, 400);
 
     await expect(authorizeMcpClient(REQUEST)).resolves.toEqual({
       ok: false,

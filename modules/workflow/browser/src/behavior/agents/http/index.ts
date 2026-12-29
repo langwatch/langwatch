@@ -75,7 +75,7 @@ export function useHttpTest({
     } catch (error) {
       // A refusal with a code is worded by the test panel, from the registry.
       const refusal = readHandledError(error);
-      if (refusal) return { success: false, errorCode: refusal.code };
+      if (refusal) return { success: false, errorCode: refusal.code, errorMeta: refusal.meta };
       return {
         success: false,
         error: error instanceof Error ? error.message : "Test request failed",

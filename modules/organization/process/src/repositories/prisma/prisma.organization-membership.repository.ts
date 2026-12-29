@@ -1851,7 +1851,10 @@ export class PrismaOrganizationMembershipRepository implements OrganizationMembe
       lastOrganizationId: page.at(-1)?.id ?? null,
       organizations: page.length,
       recorded: dryRun
-        ? missing.length
+        ? // As the update does: an organization with no member has nobody to record.
+          await this.prisma.organization.count({
+            where: { id: { in: missing }, members: { some: {} } },
+          })
         : await this.recordMissingFounders({ organizationIds: missing }),
     };
   }
@@ -2337,6 +2340,8 @@ export class PrismaOrganizationMembershipRepository implements OrganizationMembe
     }
 
     await this.assertRemovalKeepsAnActiveAdmin({ organizationId, member });
+    // Read from the members left otherwise, so it is recorded while this one still counts.
+    await this.recordMissingFounders({ organizationIds: [organizationId] });
 
     // The seat goes before the grants, so the revocation's epoch bump is the last
     // write and no check can cache access the removal is about to take away. A

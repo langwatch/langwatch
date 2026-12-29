@@ -36,15 +36,20 @@ afterEach(() => mutateAsync.mockReset());
 
 describe("useHttpTest()", () => {
   /** @scenario "Every screen a held person can be refused on shows the held message" */
-  it("answers with a refusal's code, for the panel to word", async () => {
+  it("answers with a refusal's code and what came with it, for the panel to word", async () => {
     const code = "account_under_review";
+    const meta = { deployment: "self_hosted" };
     mutateAsync.mockRejectedValue(
       Object.assign(new Error(code), {
-        data: { error: { code, meta: {}, httpStatus: 403 } },
+        data: { error: { code, meta, httpStatus: 403 } },
       }),
     );
 
-    await expect(test()).resolves.toEqual({ success: false, errorCode: code });
+    await expect(test()).resolves.toEqual({
+      success: false,
+      errorCode: code,
+      errorMeta: meta,
+    });
   });
 
   it("keeps the message of a failure that carries no code", async () => {

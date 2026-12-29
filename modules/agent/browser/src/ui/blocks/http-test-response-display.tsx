@@ -28,6 +28,7 @@ function TestFailure({
 }) {
   const explanation = explainError?.({
     errorCode: result.errorCode,
+    errorMeta: result.errorMeta,
     error: result.error,
   }) ?? {
     title: "The request failed",

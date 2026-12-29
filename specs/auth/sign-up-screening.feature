@@ -334,6 +334,7 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     And recording which account the sign-up made failed
     When the account reaches a gated door, or its founder creates a company, a day later and the decision model now answers "allow"
     Then the account is still held, on its sign-up's own screening, and no second screening of it is recorded
+    And it stays held after its sign-up's attempt is swept
     And once staff accept it, or once it holds a paid seat, it is not held
 
   @unit
@@ -697,6 +698,7 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     Then the member who joined first is recorded as the founder, disabled or not
     And a founder already recorded is never replaced
     And the step resumes after the last page it saved, and a dry run records nothing
+    And the earliest member is recorded before they are removed, and an organization without members counts for nothing
 
   @unit
   Scenario: A key with no person behind it waits until the founder and the maker are screened

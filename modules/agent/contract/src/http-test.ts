@@ -16,6 +16,8 @@ export type HttpTestResult = {
   error?: string;
   /** The engine's stable failure code, which names the copy for it. */
   errorCode?: string;
+  /** What the server sent with a refusal, which its copy may read. */
+  errorMeta?: Record<string, unknown>;
   status?: number;
   statusText?: string;
   duration?: number;
@@ -26,7 +28,11 @@ export type HttpTestResult = {
   warnings?: string[];
 };
 
-export type HttpTestErrorExplanation = (input: { errorCode?: string; error?: string }) => {
+export type HttpTestErrorExplanation = (input: {
+  errorCode?: string;
+  errorMeta?: Record<string, unknown>;
+  error?: string;
+}) => {
   title: string;
   description?: string;
 };

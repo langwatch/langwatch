@@ -556,4 +556,5 @@ userId, operatorId }` and `SignUpScreeningSwitchedOff { screeningId, userId }`, 
   recorded answers for the founder alone. Erasing an account deletes its review, which ends its hold.
   A hold for a missing answer (v26) also survives the `existing` and `company` checks when its link to
   the account was never written, and an address invited since is screened again at the next sign-up.
+  The review is written before that link, so a failed link still leaves the hold past the 90-day sweep.
   Rejected: every member holds the keys (one held person stops a whole team). Amends decision 3, v10 and v26.

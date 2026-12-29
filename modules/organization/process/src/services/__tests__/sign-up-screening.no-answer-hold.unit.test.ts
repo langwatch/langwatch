@@ -185,6 +185,23 @@ describe("a decision model that could not answer", () => {
     });
   });
 
+  describe("when recording which account the sign-up made fails", () => {
+    /** @scenario "A hold for a missing answer outlives a link to the account that was never written" */
+    it("keeps the hold after the attempt is swept", async () => {
+      h.attempts.linkUser = async () => {
+        throw new Error("the attempt store is unreachable");
+      };
+      await h.signUp({ email: EMAIL, userId: "user_sam", ...ENFORCED });
+      expect(h.reported).toHaveLength(1);
+
+      h.clock = h.clock.add({ hours: 91 * 24 });
+      await expect(h.screening(ENFORCED).sweep()).resolves.toBe(1);
+
+      await expect(h.hold(ENFORCED).isUnderReview({ userId: "user_sam" })).resolves.toBe(true);
+      expect(h.screened).toHaveLength(1);
+    });
+  });
+
   describe("when the held address signs up again within the reuse window", () => {
     /** @scenario "An invitation sent after a missing answer lets the same sign-up through" */
     it("answers from the same screening, and screens again only once the address is invited", async () => {

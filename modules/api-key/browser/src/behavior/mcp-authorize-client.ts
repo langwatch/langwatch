@@ -36,7 +36,8 @@ export async function authorizeMcpClient(
       ok: false,
       error: body.error ?? "request_failed",
       error_description: body.error_description,
-      ...(body.code && readHandledError(body) ? { refusal: body } : {}),
+      // An OAuth body names its reason in `error`, whatever code comes with it.
+      ...(body.code && readHandledError(body)?.code === body.code ? { refusal: body } : {}),
     };
   }
   const body = (await response.json()) as ApprovedBody;

@@ -496,7 +496,13 @@ export class MemoryOrganizationMembershipRepository implements OrganizationMembe
       .filter((row) => afterOrganizationId === null || row.id > afterOrganizationId)
       .toSorted((a, b) => (a.id < b.id ? -1 : 1))
       .slice(0, limit);
-    const missing = page.filter((row) => !row.foundedByUserId).map((row) => row.id);
+    const missing = page
+      .filter(
+        (row) =>
+          !row.foundedByUserId &&
+          this.memory.organizationUsers.some((member) => member.organizationId === row.id),
+      )
+      .map((row) => row.id);
     return {
       lastOrganizationId: page.at(-1)?.id ?? null,
       organizations: page.length,
@@ -874,6 +880,7 @@ export class MemoryOrganizationMembershipRepository implements OrganizationMembe
     const row = this.membershipRow({ organizationId, userId });
     if (!row) throw new MemberNotFoundError(userId);
     await this.assertRemovalKeepsAnActiveAdmin({ organizationId, member: row });
+    await this.recordMissingFounders({ organizationIds: [organizationId] });
     const heldFullSeat = await this.holdsFullSeat({ organizationId, userId });
     if (input.seatHold) this.putSeatHold(input.seatHold);
 
