@@ -1,7 +1,7 @@
 /**
  * @vitest-environment node
- * The drift check's clock, its per-organization requests, the windows it samples and how a
- * failing read or send is contained.
+ * The drift check's clock, its per-organization requests, what it calls drift and how a failing
+ * read or send is contained.
  * @see modules/data-retention/specs/retention-drift-check.feature
  */
 import type { ResolvedRetention } from "@langwatch/data-retention-contract";
@@ -21,14 +21,12 @@ import {
   retentionDriftWake,
 } from "../../eventing/retention-drift.process.ts";
 import { MemoryRetroactiveRetentionRepository } from "../../repositories/memory/memory.retroactive-retention.repository.ts";
+import { MemoryStoredRetentionRepository } from "../../repositories/memory/memory.stored-retention.repository.ts";
 import type { RetentionApplyStatusRepository } from "../../repositories/retention-apply-status.repository.ts";
-import {
-  RETENTION_DRIFT_WINDOW_MS,
-  retentionDriftWindows,
-} from "../../rules/retention-drift.rules.ts";
 import type { ScopeApplyRecord } from "../../rules/stored-apply-status.rules.ts";
 import { RetentionDriftCheckService } from "../retention-drift-check.service.ts";
 import { RetentionDriftRequestService } from "../retention-drift-request.service.ts";
+import { StoredRetentionCountService } from "../stored-retention-count.service.ts";
 
 const AT = Date.UTC(2026, 10, 22, 4);
 const DAY_MS = 86_400_000;
@@ -48,25 +46,51 @@ const TEAM = { scopeType: "TEAM" as const, scopeId: "team-1" };
 const BEFORE = AT - 10 * DAY_MS;
 const SAVED = AT - 5 * DAY_MS;
 
+const MAIN_TABLES: ReadonlyMap<string, string> = new Map([
+  ["traces", "trace_summaries"],
+  ["scenarios", "simulation_runs"],
+  ["experiments", "experiment_runs"],
+]);
+
 function harness({
   organizationIds = ["organization-1"],
   records = [] as ScopeApplyRecord[] | "unreadable",
   heldProjectIds = [] as string[],
 } = {}) {
-  const stamps = MemoryRetroactiveRetentionRepository.create();
+  const stored = MemoryStoredRetentionRepository.create({ now: () => AT });
+  /** Stores rows of `project/category`, older than a day, with the given stamps. */
+  const stamps = {
+    set: (key: string, held: { retentionDays: number; rows: number }[]) => {
+      const [projectId = "", category = ""] = key.split("/");
+      const table = MAIN_TABLES.get(category) ?? "";
+      for (const { retentionDays, rows } of held) {
+        for (let row = 0; row < rows; row += 1) {
+          stored.rows.push({ projectId, table, ageDays: 200, retentionDays });
+        }
+      }
+    },
+  };
   const { logger, lines } = createTestLogger();
   const drifts = recordingCounter();
   const requests = RetentionDriftRequestService.create({
     policies: { findOrganizationIdsWithRules: async () => organizationIds },
     logger,
   });
+  const projects = {
+    findScopeProjectIds: async () => ["project-1", "project-2"],
+    getResolvedForProjects: async ({ projectIds }: { projectIds: readonly string[] }) =>
+      new Map(projectIds.map((projectId) => [projectId, resolved(91)])),
+  };
   const service = RetentionDriftCheckService.create({
-    projects: {
-      findScopeProjectIds: async () => ["project-1", "project-2"],
-      getResolvedForProjects: async ({ projectIds }) =>
-        new Map(projectIds.map((projectId) => [projectId, resolved(91)])),
-    },
-    stamps,
+    projects,
+    stored: StoredRetentionCountService.create({
+      meter: { countBillableDays: async () => [] },
+      stored,
+      targets: MemoryRetroactiveRetentionRepository.create(),
+      projects,
+      placements: { findProjectPlacements: async () => [] },
+      logger,
+    }),
     applyStatus: createApiFixture<RetentionApplyStatusRepository>(
       {
         findForOrganization: async () => {
@@ -92,7 +116,7 @@ function harness({
     logger,
     drifts,
   });
-  return { service, requests, stamps, lines, drifts };
+  return { service, requests, stamps, stored, lines, drifts };
 }
 
 describe("the drift check's daily wake", () => {
@@ -169,27 +193,15 @@ describe("the drift check's daily wake", () => {
   });
 });
 
-describe("the windows the check samples", () => {
-  /** @scenario "The windows sampled are a few short slices spread over the stored age" */
-  it("chooses at most ten one-hour windows, none newer than a day", () => {
-    const windows = retentionDriftWindows({ nowMs: AT });
-    expect(windows.length).toBeLessThanOrEqual(10);
-    expect(windows.every(({ fromMs, toMs }) => toMs - fromMs === RETENTION_DRIFT_WINDOW_MS)).toBe(
-      true,
-    );
-    expect(windows.every(({ toMs }) => toMs <= AT - DAY_MS)).toBe(true);
-  });
-});
-
 describe("an organization's check", () => {
   describe("when one project's stored traces carry another period", () => {
     it("reports that project alone, on the metric and in the log", async () => {
       const { service, stamps, lines, drifts } = harness();
-      stamps.sampledStamps.set("project-1/traces", [
+      stamps.set("project-1/traces", [
         { retentionDays: 91, rows: 4 },
         { retentionDays: 30, rows: 2 },
       ]);
-      stamps.sampledStamps.set("project-2/traces", [{ retentionDays: 91, rows: 5 }]);
+      stamps.set("project-2/traces", [{ retentionDays: 91, rows: 5 }]);
 
       await expect(service.check({ organizationId: "organization-1", at: AT })).resolves.toEqual([
         {
@@ -219,7 +231,7 @@ describe("an organization's check", () => {
     /** @scenario "Rows kept longer after a shorter save that was not applied are deferred" */
     it("records rows kept longer as deferred, counted apart and warned, not an error", async () => {
       const { service, stamps, lines, drifts } = harness({ records: [deferredSave] });
-      stamps.sampledStamps.set("project-1/traces", [{ retentionDays: 371, rows: 3 }]);
+      stamps.set("project-1/traces", [{ retentionDays: 371, rows: 3 }]);
 
       await expect(service.check({ organizationId: "organization-1", at: AT })).resolves.toEqual([
         expect.objectContaining({ projectId: "project-1", category: "traces", kind: "deferred" }),
@@ -235,7 +247,7 @@ describe("an organization's check", () => {
     /** @scenario "Rows kept shorter than the setting are unexpected even under a deferred save" */
     it("records rows kept shorter as unexpected and logs an error", async () => {
       const { service, stamps, lines } = harness({ records: [deferredSave] });
-      stamps.sampledStamps.set("project-1/traces", [
+      stamps.set("project-1/traces", [
         { retentionDays: 371, rows: 3 },
         { retentionDays: 30, rows: 1 },
       ]);
@@ -263,8 +275,8 @@ describe("an organization's check", () => {
           },
         ],
       });
-      stamps.sampledStamps.set("project-1/traces", [{ retentionDays: 371, rows: 3 }]);
-      stamps.sampledStamps.set("project-1/experiments", [{ retentionDays: 182, rows: 2 }]);
+      stamps.set("project-1/traces", [{ retentionDays: 371, rows: 3 }]);
+      stamps.set("project-1/experiments", [{ retentionDays: 182, rows: 2 }]);
 
       const drifted = await service.check({ organizationId: "organization-1", at: AT });
       expect(drifted.map(({ category, kind }) => ({ category, kind }))).toEqual([
@@ -278,8 +290,8 @@ describe("an organization's check", () => {
     /** @scenario "Rows kept shorter while rewrites are held are deferred" */
     it("records the held project as deferred and the other as unexpected", async () => {
       const { service, stamps, lines } = harness({ heldProjectIds: ["project-1"] });
-      stamps.sampledStamps.set("project-1/traces", [{ retentionDays: 49, rows: 3 }]);
-      stamps.sampledStamps.set("project-2/traces", [{ retentionDays: 49, rows: 3 }]);
+      stamps.set("project-1/traces", [{ retentionDays: 49, rows: 3 }]);
+      stamps.set("project-2/traces", [{ retentionDays: 49, rows: 3 }]);
 
       const drifted = await service.check({ organizationId: "organization-1", at: AT });
       expect(drifted.map(({ projectId, kind }) => ({ projectId, kind }))).toEqual([
@@ -307,7 +319,7 @@ describe("an organization's check", () => {
           },
         ],
       });
-      stamps.sampledStamps.set("project-1/traces", [{ retentionDays: 371, rows: 3 }]);
+      stamps.set("project-1/traces", [{ retentionDays: 371, rows: 3 }]);
 
       await expect(service.check({ organizationId: "organization-1", at: AT })).resolves.toEqual([
         expect.objectContaining({ projectId: "project-1", kind: "unexpected" }),
@@ -331,8 +343,8 @@ describe("an organization's check", () => {
           { ...ORGANIZATION, changedAt: null, appliedAt: BEFORE },
         ],
       });
-      stamps.sampledStamps.set("project-1/traces", [{ retentionDays: 371, rows: 3 }]);
-      stamps.sampledStamps.set("project-2/traces", [{ retentionDays: 371, rows: 3 }]);
+      stamps.set("project-1/traces", [{ retentionDays: 371, rows: 3 }]);
+      stamps.set("project-2/traces", [{ retentionDays: 371, rows: 3 }]);
 
       const drifted = await service.check({ organizationId: "organization-1", at: AT });
       expect(drifted.map(({ projectId, kind }) => ({ projectId, kind }))).toEqual([
@@ -346,7 +358,7 @@ describe("an organization's check", () => {
     /** @scenario "An apply status that cannot be read leaves every drift unexpected" */
     it("records the drift as unexpected and logs the failure", async () => {
       const { service, stamps, lines } = harness({ records: "unreadable" });
-      stamps.sampledStamps.set("project-1/traces", [{ retentionDays: 371, rows: 3 }]);
+      stamps.set("project-1/traces", [{ retentionDays: 371, rows: 3 }]);
 
       await expect(service.check({ organizationId: "organization-1", at: AT })).resolves.toEqual([
         expect.objectContaining({ projectId: "project-1", kind: "unexpected" }),
@@ -357,16 +369,19 @@ describe("an organization's check", () => {
     });
   });
 
-  describe("when reading one project's stored rows fails", () => {
-    /** @scenario "A project whose rows cannot be read is skipped and the rest are checked" */
-    it("still checks the other project and logs the failure", async () => {
-      const { service, stamps, lines } = harness();
-      stamps.refuseSampleFor.add("project-1");
-      stamps.sampledStamps.set("project-2/scenarios", [{ retentionDays: 7, rows: 1 }]);
+  describe("when reading one table fails", () => {
+    /** @scenario "A table that cannot be read is skipped and the rest are checked" */
+    it("still checks the other tables and logs the failure", async () => {
+      const { service, stamps, stored, lines } = harness();
+      stamps.set("project-1/traces", [{ retentionDays: 7, rows: 1 }]);
+      stored.refuseTables.add("trace_summaries");
+      stamps.set("project-2/scenarios", [{ retentionDays: 7, rows: 1 }]);
 
       const drifted = await service.check({ organizationId: "organization-1", at: AT });
       expect(drifted).toEqual([expect.objectContaining({ projectId: "project-2" })]);
-      expect(lines.findLine("warn", "could not read")).toMatchObject({ projectId: "project-1" });
+      expect(lines.findLine("warn", "could not read stored rows")).toMatchObject({
+        table: "trace_summaries",
+      });
     });
   });
 });

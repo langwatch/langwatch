@@ -2,9 +2,11 @@ Feature: A daily check flags stored rows on a period other than the setting
 
   Every stored row carries its own retention, stamped when it was written. A
   changed period that was never applied leaves old rows on the old stamp, and
-  ClickHouse deletes them on that stamp. Once a day the worker samples each
-  project's stored rows in a few one-hour windows, never the whole table, and
-  compares the stamps with the period the project resolves to now. A project
+  ClickHouse deletes them on that stamp. Once a day the worker counts the stamps
+  of every row each project stores, in every table on the retention table list,
+  and compares them with the period the project resolves to now. It reads the
+  stamp and the time of a row, never what the row holds. Rows newer than a day
+  are left out, so a save made while the check runs is not mistaken for drift. A project
   whose rows differ is recorded as a retention_drift_detected fact, counted on
   the langwatch_data_retention_drift_projects_total metric and logged, so the
   team sees the gap before a customer does. A drift where the rows are kept
@@ -41,36 +43,50 @@ Feature: A daily check flags stored rows on a period other than the setting
     When the drift check wakes
     Then the sweep still resolves
 
-  @unit
-  Scenario: The windows sampled are a few short slices spread over the stored age
-    When the windows to sample are chosen
-    Then each window is one hour long and none is newer than a day
-    And there are at most ten of them
-
   @integration
   Scenario: Stored rows on another period are flagged
     Given a project resolves to 91 days for traces
-    And stored traces in a sampled window are stamped for 30 days
+    And stored traces are stamped for 30 days
     When the drift check runs for the organization
     Then a retention_drift_detected fact names the project, traces, 91 days expected and 30 days found, as unexpected
     And the drift metric and an error log name the project
 
   @integration
   Scenario: Stored rows on the current period are not flagged
-    Given every sampled stored trace is stamped for the period the project resolves to
+    Given every stored trace is stamped for the period the project resolves to
     When the drift check runs for the organization
     Then no drift is recorded
 
   @integration
-  Scenario: A row outside the sampled windows is not read
-    Given a stored trace stamped for 30 days outside every sampled window
+  Scenario: Every stored age is read
+    Given a project's only trace on another period is 250 days old
     When the drift check runs for the organization
-    Then no drift is recorded
+    Then that project is flagged
+
+  @integration
+  Scenario: Every table of a category is read
+    Given a project's trace summaries are on the current period
+    And its stored spans are stamped for fewer days
+    When the drift check runs for the organization
+    Then the project is flagged for traces
+    And the log names the table and its row count
+
+  @integration
+  Scenario: Rows newer than a day are left out
+    Given a project's only trace on another period was stored an hour ago
+    When the drift check runs for the organization
+    Then no drift is recorded for that project
+
+  @integration
+  Scenario: Events that are never deleted are not compared with a period
+    Given the event log holds events of a kind that is kept forever
+    When the drift check runs for the organization
+    Then no drift is recorded for them
 
   @unit
   Scenario: Rows kept longer after a shorter save that was not applied are deferred
     Given the organization saved a shorter period for traces and did not apply it
-    And a project's sampled traces are stamped for the longer period it had before
+    And a project's traces are stamped for the longer period it had before
     When the drift check runs for the organization
     Then the drift is recorded as deferred
     And the metric counts it with kind deferred
@@ -79,7 +95,7 @@ Feature: A daily check flags stored rows on a period other than the setting
   @unit
   Scenario: Drift in a category that was not shortened stays unexpected
     Given the organization saved a shorter period for traces only and did not apply it
-    And a project's sampled experiment runs are stamped for more days than it resolves to
+    And a project's experiment runs are stamped for more days than it resolves to
     When the drift check runs for the organization
     Then the traces drift is recorded as deferred
     And the experiment runs drift is recorded as unexpected
@@ -87,14 +103,14 @@ Feature: A daily check flags stored rows on a period other than the setting
   @unit
   Scenario: Rows kept shorter than the setting are unexpected even under a deferred save
     Given the organization saved a shorter period for traces and did not apply it
-    And a project's sampled traces are stamped for fewer days than it resolves to
+    And a project's traces are stamped for fewer days than it resolves to
     When the drift check runs for the organization
     Then the drift is recorded as unexpected and logged as an error
 
   @unit
   Scenario: Rows kept shorter while rewrites are held are deferred
     Given an operator holds the rewrites of stored data for one of two projects
-    And both projects' sampled traces are stamped for fewer days than they resolve to
+    And both projects' traces are stamped for fewer days than they resolve to
     When the drift check runs for the organization
     Then the held project's drift is recorded as deferred and logged as a warning
     And the other project's drift is recorded as unexpected and logged as an error
@@ -102,7 +118,7 @@ Feature: A daily check flags stored rows on a period other than the setting
   @unit
   Scenario: Rows kept longer after the shorter save was applied are unexpected
     Given the organization saved a shorter period for traces and applied it afterwards
-    And a project's sampled traces are still stamped for the longer period
+    And a project's traces are still stamped for the longer period
     When the drift check runs for the organization
     Then the drift is recorded as unexpected and logged as an error
 
@@ -123,14 +139,14 @@ Feature: A daily check flags stored rows on a period other than the setting
   @integration
   Scenario: A deferred drift over stored rows is recorded apart from an unexpected one
     Given a project resolves to 91 days for traces under a shorter save that was not applied
-    And stored traces in a sampled window are stamped for 371 days
+    And stored traces are stamped for 371 days
     When the drift check runs for the organization
     Then the retention_drift_detected fact names that project's drift as deferred
     And the metric counts it with kind deferred
 
   @unit
-  Scenario: A project whose rows cannot be read is skipped and the rest are checked
-    Given reading one project's stored rows fails
+  Scenario: A table that cannot be read is skipped and the rest are checked
+    Given reading one table fails
     When the drift check runs for the organization
-    Then the other project is still checked
+    Then the other tables are still checked
     And the failure is logged

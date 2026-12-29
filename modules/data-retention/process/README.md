@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 The callable server boundary for retention policy, pins, and metering.
 
-Peers call these through the token, declared at `../contract/src/data-retention.api.ts:34`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/data-retention.api.ts:35`; nothing else in this package is public.
 
 #### `getPlatformDefaultRetentionDays`
 
@@ -110,6 +110,14 @@ Raises one ClickHouse target's id index rows to each tenant's current retention,
 
 ```typescript
 raiseIdIndexRetention(input: IdIndexRetentionRaiseInput): Promise<{ tables: string[] }>;
+```
+
+#### `countStoredRetention`
+
+Each named project's stored rows per table and stamped days, beside its setting now. Reads every partition of every table with a retention column, so it takes a bounded set of projects.
+
+```typescript
+countStoredRetention(input: { projectIds: readonly string[] }): Promise<StoredRetentionReport>;
 ```
 
 #### `getTotalStorageBytes`

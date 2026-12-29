@@ -1,0 +1,241 @@
+/**
+ * @vitest-environment node
+ * Counting stored stamps over a live ClickHouse: which tables are found, the time each is aged by,
+ * and what is compared with which setting. Runs on a scratch database.
+ * @see modules/data-retention/specs/stored-retention-count.feature
+ */
+import type { StoredRetentionReport } from "@langwatch/data-retention-contract";
+import { INDEFINITE_EVENT_TYPES } from "@langwatch/data-retention-contract/event-log-retention-policy";
+import { generate } from "@langwatch/ksuid";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import {
+  createScratchClickHouse,
+  scratchClickHouseUrl,
+  type ScratchClickHouse,
+} from "../../__tests__/support/clickhouse-scratch.fixture.ts";
+import { ClickHouseStoredRetentionRepository } from "../../repositories/clickhouse/clickhouse.stored-retention.repository.ts";
+import { MemoryRetroactiveRetentionRepository } from "../../repositories/memory/memory.retroactive-retention.repository.ts";
+import { StoredRetentionCountService } from "../stored-retention-count.service.ts";
+
+const DAY_MS = 86_400_000;
+const NOW = Date.now();
+const run = generate("test").toString();
+const PROJECT = `project-counted-${run}`;
+const OTHER = `project-other-${run}`;
+const SETTING = { traces: 371, scenarios: 91, experiments: 182 };
+
+const at = (ageDays: number) => new Date(NOW - ageDays * DAY_MS).toISOString();
+const dayOf = (ageDays: number) => at(ageDays).slice(0, 10);
+const deleteRule = (time: string) =>
+  `TTL IF(_retention_days > 0, ${time} + toIntervalDay(_retention_days), toDateTime('2106-01-01')) DELETE`;
+
+const TABLES = [
+  {
+    table: "trace_summaries",
+    columns: "OccurredAt DateTime64(3, 'UTC')",
+    storage: `PARTITION BY toYearWeek(OccurredAt) ORDER BY TenantId ${deleteRule("toDateTime(OccurredAt)")}`,
+  },
+  {
+    table: "event_log",
+    columns: "AggregateType String, AggregateId String, EventType String, EventTimestamp UInt64",
+    storage:
+      "PARTITION BY toYearWeek(toDateTime64(EventTimestamp / 1000, 3), 2) ORDER BY TenantId " +
+      deleteRule("toDateTime(EventTimestamp / 1000)"),
+  },
+  {
+    // In no retention list, and with no rule that deletes by the stamp.
+    table: "made_up_sessions",
+    columns: "StartedAt DateTime64(3, 'UTC')",
+    storage: "PARTITION BY toYearWeek(StartedAt) ORDER BY TenantId",
+  },
+] as const;
+
+describe.skipIf(!scratchClickHouseUrl)("counting stored retention over ClickHouse", () => {
+  let clickhouse: ScratchClickHouse;
+  let report: StoredRetentionReport;
+
+  beforeAll(async () => {
+    clickhouse = await createScratchClickHouse({
+      url: scratchClickHouseUrl ?? "",
+      prefix: "test_stored_retention",
+    });
+    const { scoped, queryClient } = clickhouse;
+    for (const { table, columns, storage } of TABLES) {
+      await scoped.command({
+        query: `CREATE TABLE ${table} (TenantId String, ${columns}, _retention_days UInt16) ENGINE = MergeTree ${storage}`,
+      });
+      // This table alone: rows past their date must still be stored when they are counted.
+      if (table !== "made_up_sessions") {
+        await scoped.command({ query: `SYSTEM STOP TTL MERGES ${table}` });
+      }
+    }
+    await scoped.command({ query: "CREATE TABLE no_stamp (TenantId String) ENGINE = Memory" });
+
+    const insert = (table: string, values: Record<string, unknown>[]) =>
+      scoped.insert({
+        table,
+        format: "JSONEachRow",
+        clickhouse_settings: { date_time_input_format: "best_effort" },
+        values: values.map((value) => ({ TenantId: PROJECT, ...value })),
+      });
+    await insert("trace_summaries", [
+      { OccurredAt: at(300), _retention_days: 308 },
+      { OccurredAt: at(20), _retention_days: 308 },
+      { OccurredAt: at(5), _retention_days: 371 },
+      { OccurredAt: at(40), _retention_days: 30 },
+      { OccurredAt: at(330), _retention_days: 0 },
+      { TenantId: OTHER, OccurredAt: at(12), _retention_days: 7 },
+    ]);
+    const event = (fields: Record<string, unknown>) => ({
+      AggregateId: "aggregate-1",
+      EventType: "made_up",
+      EventTimestamp: NOW - 10 * DAY_MS,
+      ...fields,
+    });
+    await insert("event_log", [
+      event({ AggregateType: "trace", _retention_days: 371 }),
+      event({ AggregateType: "simulation_run", _retention_days: 49 }),
+      event({ AggregateType: "trace", EventType: INDEFINITE_EVENT_TYPES[0], _retention_days: 49 }),
+      event({ AggregateType: "made_up_kind", _retention_days: 0 }),
+    ]);
+    await insert("made_up_sessions", [{ StartedAt: at(60), _retention_days: 49 }]);
+
+    const service = StoredRetentionCountService.create({
+      stored: ClickHouseStoredRetentionRepository.create({ clickhouse: queryClient }),
+      targets: MemoryRetroactiveRetentionRepository.create(),
+      projects: {
+        getResolvedForProjects: async ({ projectIds }) =>
+          new Map(projectIds.map((projectId) => [projectId, SETTING])),
+      },
+      placements: {
+        findProjectPlacements: async ({ projectIds }) =>
+          projectIds.map((projectId) => ({ projectId, organizationId: "org-1", teamId: "team-1" })),
+      },
+      meter: {
+        countBillableDays: async () =>
+          [330, 200, 20].map((ageDays) => ({
+            projectId: PROJECT,
+            category: "spans" as const,
+            day: dayOf(ageDays),
+            count: 3,
+          })),
+      },
+      now: () => NOW,
+    });
+    report = await service.count({ projectIds: [PROJECT] });
+  }, 120_000);
+
+  afterAll(async () => {
+    await clickhouse?.drop();
+  });
+
+  const countOf = (table: string) => report.counts.filter((count) => count.table === table);
+
+  /** @scenario "Every stored stamp is counted beside the project's setting" */
+  it("counts each stamp of a table beside the setting", () => {
+    expect(countOf("trace_summaries")).toEqual([
+      expect.objectContaining({
+        settingDays: 371,
+        oldestDay: dayOf(330),
+        hasDeleteRule: true,
+        isListed: true,
+      }),
+    ]);
+    const stamps = countOf("trace_summaries")[0]?.stamps ?? [];
+    expect(stamps.map((stamp) => [stamp.retentionDays, stamp.rows, stamp.keepsShorter])).toEqual([
+      [0, 1, false],
+      [30, 1, true],
+      [308, 2, true],
+      [371, 1, false],
+    ]);
+  });
+
+  /** @scenario "Days with metered events and no stored row are answered as gone" */
+  it("answers the metered day trace_summaries holds no row of", () => {
+    expect(countOf("trace_summaries")[0]?.gone).toEqual({
+      meteredDays: 3,
+      goneDays: 1,
+      goneEvents: 3,
+      firstGoneDay: dayOf(200),
+      lastGoneDay: dayOf(200),
+    });
+    expect(countOf("made_up_sessions")[0]?.gone).toBeNull();
+  });
+
+  /** @scenario "Rows already past their date are counted apart" */
+  it("counts the rows past their date, and never one kept forever", () => {
+    const stamps = countOf("trace_summaries")[0]?.stamps ?? [];
+    expect(stamps.map((stamp) => [stamp.retentionDays, stamp.pastDateRows])).toEqual([
+      [0, 0],
+      [30, 1],
+      [308, 0],
+      [371, 0],
+    ]);
+  });
+
+  /** @scenario "The event log is counted per category" */
+  it("compares each kind of event with its own setting", () => {
+    const kinds = countOf("event_log").map((count) => ({
+      retentionClass: count.retentionClass,
+      settingDays: count.settingDays,
+      oldestDay: count.oldestDay,
+      stamps: count.stamps.map((stamp) => [stamp.retentionDays, stamp.keepsShorter]),
+    }));
+    expect(kinds).toHaveLength(3);
+    expect(kinds).toEqual(
+      expect.arrayContaining([
+        {
+          retentionClass: "traces",
+          settingDays: 371,
+          oldestDay: dayOf(10),
+          stamps: [[371, false]],
+        },
+        {
+          retentionClass: "scenarios",
+          settingDays: 91,
+          oldestDay: dayOf(10),
+          stamps: [[49, true]],
+        },
+        {
+          retentionClass: "forever",
+          settingDays: 0,
+          oldestDay: dayOf(10),
+          stamps: [
+            [0, false],
+            [49, true],
+          ],
+        },
+      ]),
+    );
+  });
+
+  /** @scenario "A table in no retention list is counted and marked" */
+  it("compares a table no list names with the traces setting", () => {
+    expect(countOf("made_up_sessions")).toEqual([
+      expect.objectContaining({ retentionClass: "traces", settingDays: 371, isListed: false }),
+    ]);
+  });
+
+  /** @scenario "A table without its delete rule is counted and marked" */
+  it("ages a table without a delete rule by its partitions", () => {
+    expect(countOf("made_up_sessions")).toEqual([
+      expect.objectContaining({
+        hasDeleteRule: false,
+        oldestDay: dayOf(60),
+        stamps: [
+          { retentionDays: 49, rows: 1, pastDateRows: 1, keepsShorter: true, keepsLonger: false },
+        ],
+      }),
+    ]);
+  });
+
+  /** @scenario "Another project's rows are not counted" */
+  it("counts only the asked project's rows", () => {
+    expect(report.unread).toEqual([]);
+    expect(report.counts.every((count) => count.projectId === PROJECT)).toBe(true);
+    expect(
+      report.counts.flatMap((count) => count.stamps).map((stamp) => stamp.retentionDays),
+    ).not.toContain(7);
+  });
+});

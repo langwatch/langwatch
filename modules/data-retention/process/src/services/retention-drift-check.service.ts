@@ -10,25 +10,29 @@ import { type CounterHandle, counter } from "@langwatch/observability/metrics";
 import type { DataRetentionDirectoryReader } from "../app/data-retention.app.ts";
 import type { RetentionDrift } from "../eventing/retention-drift.events.ts";
 import type { RetentionApplyStatusRepository } from "../repositories/retention-apply-status.repository.ts";
-import type { RetroactiveRetentionRepository } from "../repositories/retroactive-retention.repository.ts";
 import {
+  driftedRowsByTable,
   driftedStamps,
   retentionDriftKind,
-  retentionDriftWindows,
 } from "../rules/retention-drift.rules.ts";
 import {
   hasDeferredShortening,
   type ScopeApplyRecord,
 } from "../rules/stored-apply-status.rules.ts";
+import { groupedBy } from "../rules/stored-retention-count.rules.ts";
 import type { DataRetentionService } from "./data-retention.service.ts";
+import type { StoredRetentionCountService } from "./stored-retention-count.service.ts";
 import type { StoredRetentionHoldService } from "./stored-retention-hold.service.ts";
+
+/** Rows newer than a day are left out: a save made during the check is not drift. */
+const SETTLED_AFTER_MS = 86_400_000;
 
 export const RETENTION_DRIFT_METRIC_NAME = "langwatch_data_retention_drift_projects_total";
 
 type Options = Readonly<{
   /** Archived projects included: their stored rows are still kept on their stamps. */
   projects: Pick<DataRetentionService, "findScopeProjectIds" | "getResolvedForProjects">;
-  stamps: Pick<RetroactiveRetentionRepository, "sampleStoredRetention">;
+  stored: Pick<StoredRetentionCountService, "readStamps">;
   applyStatus: Pick<RetentionApplyStatusRepository, "findForOrganization">;
   directory: Pick<DataRetentionDirectoryReader, "findOrganizationDirectory">;
   hold: Pick<StoredRetentionHoldService, "isHeld">;
@@ -54,11 +58,11 @@ export class RetentionDriftCheckService {
       counter({
         name: RETENTION_DRIFT_METRIC_NAME,
         description:
-          "Projects whose sampled stored rows carry a retention other than their current setting",
+          "Projects whose stored rows carry a retention other than their current setting",
       });
   }
 
-  /** Every project and category of the organization, sampled; a project that fails is skipped. */
+  /** Every stored row of the organization's projects; a table that cannot be read is skipped. */
   async check({
     organizationId,
     at,
@@ -66,46 +70,68 @@ export class RetentionDriftCheckService {
     organizationId: string;
     at: number;
   }): Promise<RetentionDrift[]> {
-    const { projects, stamps } = this.options;
+    const { projects, stored } = this.options;
     const projectIds = await projects.findScopeProjectIds({
       organizationId,
       scope: { scopeType: "ORGANIZATION", scopeId: organizationId },
     });
     const resolved = await projects.getResolvedForProjects({ projectIds });
     const deferred = await this.deferredLookup({ organizationId });
-    const windows = retentionDriftWindows({ nowMs: at });
+    const { stamps, unread } = await stored.readStamps({
+      projectIds: [...resolved.keys()],
+      nowMs: at,
+      storedBeforeMs: at - SETTLED_AFTER_MS,
+      listedOnly: true,
+    });
+    for (const { table, projectIds: skipped } of unread) {
+      this.logger.warn(
+        { organizationId, table, projectId: skipped[0], projects: skipped.length },
+        "Retention drift check could not read stored rows",
+      );
+    }
+    const stampsOf = groupedBy(stamps, (each) => `${each.projectId}/${each.retentionClass}`);
     const drifted: RetentionDrift[] = [];
     for (const [projectId, retention] of resolved) {
       for (const category of retentionCategories) {
+        const own = stampsOf.get(`${projectId}/${category}`) ?? [];
         const expectedDays = retention[category];
-        try {
-          const found = driftedStamps({
-            expectedDays,
-            stamps: await stamps.sampleStoredRetention({ projectId, category, windows }),
-          });
-          if (found.length === 0) continue;
-          const kind = retentionDriftKind({
-            expectedDays,
-            found,
-            deferredShortening: deferred({ projectId, category }),
-            rewritesHeld: await this.options.hold.isHeld({ projectId }),
-          });
-          drifted.push({ projectId, category, expectedDays, found, kind });
-        } catch (error) {
-          this.logger.warn(
-            {
-              organizationId,
-              projectId,
-              category,
-              error,
-            },
-            "Retention drift check could not read a project's stored rows",
-          );
-        }
+        const found = driftedStamps({ expectedDays, stamps: own });
+        if (found.length === 0) continue;
+        const kind = retentionDriftKind({
+          expectedDays,
+          found,
+          deferredShortening: deferred({ projectId, category }),
+          rewritesHeld: await this.isHeld({ organizationId, projectId }),
+        });
+        const drift = { projectId, category, expectedDays, found, kind };
+        drifted.push(drift);
+        this.report({
+          organizationId,
+          drift,
+          tables: driftedRowsByTable({ expectedDays, stamps: own }),
+        });
       }
     }
-    for (const drift of drifted) this.report({ organizationId, drift });
     return drifted;
+  }
+
+  /** A hold that cannot be asked excuses nothing, so the drift stays an error. */
+  private async isHeld({
+    organizationId,
+    projectId,
+  }: {
+    organizationId: string;
+    projectId: string;
+  }): Promise<boolean> {
+    try {
+      return await this.options.hold.isHeld({ projectId });
+    } catch (error) {
+      this.logger.warn(
+        { organizationId, projectId, error },
+        "Retention drift check could not ask whether rewrites are held",
+      );
+      return false;
+    }
   }
 
   /** An apply status that cannot be read marks nothing deferred, so every drift stays an error. */
@@ -134,7 +160,15 @@ export class RetentionDriftCheckService {
       hasDeferredShortening({ organizationId, projectId, category, records, teamOfProject });
   }
 
-  private report({ organizationId, drift }: { organizationId: string; drift: RetentionDrift }) {
+  private report({
+    organizationId,
+    drift,
+    tables,
+  }: {
+    organizationId: string;
+    drift: RetentionDrift;
+    tables: Readonly<Record<string, number>>;
+  }) {
     this.drifts.inc({ category: drift.category, kind: drift.kind }, 1);
     const fields = {
       organizationId,
@@ -143,6 +177,7 @@ export class RetentionDriftCheckService {
       kind: drift.kind,
       expected_days: drift.expectedDays,
       found: drift.found,
+      tables,
     };
     if (drift.kind === "deferred") {
       this.logger.warn(

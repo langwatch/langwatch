@@ -305,6 +305,23 @@ export class EventLogRetention {
     return rows.length > 0;
   }
 
+  /** A SQL expression naming each event log row's class: a category, or the indefinite class. */
+  retentionClassSql(): string {
+    const { categories, indefiniteClass } = this.classification;
+    const kept = this.indefiniteEventTypeTerms();
+    const branches = [
+      ...(kept.length === 0 ? [] : [`(${kept.join(" OR ")}), ${sqlString(indefiniteClass)}`]),
+      ...categories.flatMap((category) => {
+        const own = this.aggregateTypesWhere((candidate) => candidate === category);
+        return own.length === 0
+          ? []
+          : [`AggregateType IN (${sqlList(own)}), ${sqlString(category)}`];
+      }),
+    ];
+    if (branches.length === 0) return sqlString(indefiniteClass);
+    return `multiIf(${branches.join(", ")}, ${sqlString(indefiniteClass)})`;
+  }
+
   private assertCategory(category: string): void {
     if (!this.classification.categories.includes(category)) {
       throw new ConfigurationError(

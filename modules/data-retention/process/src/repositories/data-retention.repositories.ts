@@ -7,6 +7,7 @@ import type { RetentionApplyStatusRepository } from "./retention-apply-status.re
 import type { RetroactiveRetentionRepository } from "./retroactive-retention.repository.ts";
 import type { StorageMeterCacheRepository } from "./storage-meter-cache.repository.ts";
 import type { StorageMeterRepository } from "./storage-meter.repository.ts";
+import type { StoredRetentionRepository } from "./stored-retention.repository.ts";
 
 export interface DataRetentionRepositories {
   readonly policies: DataRetentionRepository;
@@ -17,6 +18,8 @@ export interface DataRetentionRepositories {
   readonly projectScopes: DataRetentionProjectScopeRepository;
   /** The rewrite of rows already captured, when a retention change applies to them. */
   readonly retroactive: RetroactiveRetentionRepository;
+  /** The retention stamps rows were stored with, per table. */
+  readonly storedRetention: StoredRetentionRepository;
   /** The bytes a tenant holds, as the storage card and the plan meter read them. */
   readonly storageMeter: StorageMeterRepository;
   /** Resolved retention per project, shared across processes. */

@@ -13,7 +13,7 @@ import {
 } from "./retention-drift.events.ts";
 
 /**
- * Checks one organization's sampled stored rows against its current periods and records the
+ * Checks one organization's stored rows against its current periods and records the
  * projects that drifted, keyed by the wake, so a retried check records the day once.
  */
 export class CheckRetentionDriftCommand implements CommandHandler<

@@ -24,6 +24,7 @@ import {
   type ScopeAssignment,
   type StorageMeterTenantInput,
   type StoredPastRetention,
+  type StoredRetentionReport,
   type StorageMeterTenantsInput,
   type UnpinTraceInput,
 } from "@langwatch/data-retention-contract";
@@ -86,6 +87,7 @@ import { SeatRetentionPolicyService } from "../services/seat-retention-policy.se
 import { StorageMeterScopeService } from "../services/storage-meter-scope.service.ts";
 import { StorageMeterService } from "../services/storage-meter.service.ts";
 import { StoredPastRetentionService } from "../services/stored-past-retention.service.ts";
+import { StoredRetentionCountService } from "../services/stored-retention-count.service.ts";
 import { StoredRetentionHoldService } from "../services/stored-retention-hold.service.ts";
 import {
   type DataRetentionFactSenders,
@@ -161,6 +163,7 @@ export class DataRetentionModule implements DataRetentionApiContract {
   readonly #retention: DataRetentionService;
   readonly #storedRetention: StoredRetentionWriteService;
   readonly #rewriteHold: StoredRetentionHoldService;
+  readonly #storedCount: StoredRetentionCountService;
   readonly #policy: DataRetentionPolicyService;
   readonly #snapshots: DataRetentionSnapshotService;
   readonly #scopeMeter: StorageMeterScopeService;
@@ -179,6 +182,7 @@ export class DataRetentionModule implements DataRetentionApiContract {
     retention: DataRetentionService;
     storedRetention: StoredRetentionWriteService;
     rewriteHold: StoredRetentionHoldService;
+    storedCount: StoredRetentionCountService;
     policy: DataRetentionPolicyService;
     snapshots: DataRetentionSnapshotService;
     scopeMeter: StorageMeterScopeService;
@@ -196,6 +200,7 @@ export class DataRetentionModule implements DataRetentionApiContract {
     this.#retention = services.retention;
     this.#storedRetention = services.storedRetention;
     this.#rewriteHold = services.rewriteHold;
+    this.#storedCount = services.storedCount;
     this.#policy = services.policy;
     this.#snapshots = services.snapshots;
     this.#scopeMeter = services.scopeMeter;
@@ -249,11 +254,19 @@ export class DataRetentionModule implements DataRetentionApiContract {
       featureFlags: dependencies.featureFlags,
       targets: repositories.retroactive,
     });
+    const storedCount = StoredRetentionCountService.create({
+      stored: repositories.storedRetention,
+      targets: repositories.retroactive,
+      projects: retention,
+      placements: repositories.projectScopes,
+      meter: dependencies.entitlement,
+    });
 
     return new DataRetentionModule({
       retention,
       storedRetention: StoredRetentionWriteService.create({ retention }),
       rewriteHold,
+      storedCount,
       policy,
       snapshots: DataRetentionSnapshotService.create({
         retention,
@@ -289,7 +302,7 @@ export class DataRetentionModule implements DataRetentionApiContract {
       applyStatus: repositories.applyStatus,
       driftCheck: RetentionDriftCheckService.create({
         projects: retention,
-        stamps: repositories.retroactive,
+        stored: storedCount,
         applyStatus: repositories.applyStatus,
         directory: repositories.directory,
         hold: rewriteHold,
@@ -478,6 +491,10 @@ export class DataRetentionModule implements DataRetentionApiContract {
 
   raiseIdIndexRetention(input: IdIndexRetentionRaiseInput): Promise<{ tables: string[] }> {
     return this.#retention.raiseIdIndexRetention(input);
+  }
+
+  countStoredRetention(input: { projectIds: readonly string[] }): Promise<StoredRetentionReport> {
+    return this.#storedCount.count(input);
   }
 
   getTotalStorageBytes(input: StorageMeterTenantInput): Promise<number> {
