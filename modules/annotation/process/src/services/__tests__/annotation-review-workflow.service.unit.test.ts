@@ -1,4 +1,5 @@
 import { AnnotationNotFoundError } from "@langwatch/annotation-contract";
+import type { TraceSuggestionOutcome } from "@langwatch/trace-contract";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -26,7 +27,9 @@ const createInput = {
 function harness() {
   const repositories = MemoryAnnotationRepositories.create();
   const traces = createAnnotationTestTraces();
-  const writeSuggestion = vi.fn(async () => undefined);
+  const writeSuggestion = vi.fn(async (): Promise<TraceSuggestionOutcome> => ({
+    outcome: "written",
+  }));
   const recordAnnotation = vi.fn(async () => undefined);
   const removeAnnotation = vi.fn(async () => undefined);
   traces.writeSuggestion = writeSuggestion;

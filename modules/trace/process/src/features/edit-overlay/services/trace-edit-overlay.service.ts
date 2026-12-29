@@ -1,4 +1,5 @@
 import { ValidationError } from "@langwatch/handled-error";
+import type { Instant } from "@langwatch/time";
 import {
   emptyTraceEditOverlayPatch,
   encodeSpanIOFromEditedText,
@@ -21,6 +22,22 @@ import {
  * hold a captured value a reviewer reads and can rewrite as text.
  */
 type TraceEditIOField = "input" | "output";
+
+/**
+ * The version a caller read before deciding on a write: its `updatedAt`, or null when it read
+ * none. A write given one is refused when the correction was saved again since.
+ */
+type AsRead = Readonly<{ asRead?: Instant | null }>;
+
+/**
+ * What is stored for a trace, with the version a write is checked against. `isUnreadable`: a
+ * correction is stored that this build cannot interpret, so `overlay` is null.
+ */
+export type TraceEditStored = Readonly<{
+  overlay: TraceEditOverlayDto | null;
+  asRead: Instant | null;
+  isUnreadable: boolean;
+}>;
 
 /**
  * What taking a corrected field back off did: nothing to take off, the whole correction gone,
@@ -48,24 +65,38 @@ export class TraceEditOverlayService {
     return new TraceEditOverlayService(repository);
   }
 
-  async findByTraceId({
+  async findByTraceId(target: {
+    projectId: string;
+    traceId: string;
+  }): Promise<TraceEditOverlayDto | null> {
+    const { overlay } = await this.readStored(target);
+
+    return overlay;
+  }
+
+  /** The stored correction as a write must read it: one that no longer parses is still there. */
+  async readStored({
     projectId,
     traceId,
   }: {
     projectId: string;
     traceId: string;
-  }): Promise<TraceEditOverlayDto | null> {
+  }): Promise<TraceEditStored> {
     const row = await this.repository.findByProjectAndTrace({
       projectId,
       traceId,
     });
     if (!row) {
-      return null;
+      return { overlay: null, asRead: null, isUnreadable: false };
     }
 
     const patch = parseTraceEditOverlayPatch(row.patch);
 
-    return patch ? toDto({ row, patch }) : null;
+    return {
+      overlay: patch ? toDto({ row, patch }) : null,
+      asRead: row.updatedAt,
+      isUnreadable: patch === null,
+    };
   }
 
   /**
@@ -99,12 +130,13 @@ export class TraceEditOverlayService {
     traceId,
     patch,
     userId,
+    asRead,
   }: {
     projectId: string;
     traceId: string;
     patch: unknown;
     userId: string | null;
-  }): Promise<TraceEditOverlayDto> {
+  } & AsRead): Promise<TraceEditOverlayDto> {
     const parsed = traceEditOverlayPatchSchema.safeParse(patch);
     if (!parsed.success) {
       throw ValidationError.fromZodError(parsed.error);
@@ -120,12 +152,11 @@ export class TraceEditOverlayService {
       throw new ValidationError("A trace correction can name each span only once.");
     }
 
-    const row = await this.repository.upsert({
-      projectId,
-      traceId,
-      patch: parsed.data,
-      userId,
-    });
+    const write = { projectId, traceId, patch: parsed.data, userId };
+    const row =
+      asRead === undefined
+        ? await this.repository.upsert(write)
+        : await this.repository.upsertIfUnchanged({ ...write, updatedAt: asRead });
 
     return toDto({ row, patch: parsed.data });
   }
@@ -141,6 +172,7 @@ export class TraceEditOverlayService {
     field,
     value,
     userId,
+    asRead,
     check,
   }: {
     projectId: string;
@@ -149,7 +181,7 @@ export class TraceEditOverlayService {
     value: string;
     userId: string | null;
     check?: TraceEditCheck;
-  }): Promise<TraceEditOverlayDto> {
+  } & AsRead): Promise<TraceEditOverlayDto> {
     const current = await this.currentPatch({ projectId, traceId });
 
     const merged: TraceEditOverlayPatch = {
@@ -158,7 +190,7 @@ export class TraceEditOverlayService {
     };
     if (patchHasAnyEdit(current)) await check?.({ stored: current, next: merged });
 
-    return this.upsert({ projectId, traceId, patch: merged, userId });
+    return this.upsert({ projectId, traceId, patch: merged, userId, asRead });
   }
 
   /**
@@ -171,6 +203,7 @@ export class TraceEditOverlayService {
     traceId,
     field,
     userId,
+    asRead,
     check,
   }: {
     projectId: string;
@@ -178,7 +211,7 @@ export class TraceEditOverlayService {
     field: TraceEditIOField;
     userId: string | null;
     check?: TraceEditCheck;
-  }): Promise<TraceEditRemoval> {
+  } & AsRead): Promise<TraceEditRemoval> {
     const existing = await this.repository.findByProjectAndTrace({
       projectId,
       traceId,
@@ -202,7 +235,7 @@ export class TraceEditOverlayService {
     };
 
     if (!patchHasAnyEdit(next)) {
-      await this.repository.delete({ projectId, traceId });
+      await this.clear({ projectId, traceId, asRead });
 
       return { outcome: "cleared" };
     }
@@ -210,7 +243,7 @@ export class TraceEditOverlayService {
 
     return {
       outcome: "updated",
-      overlay: await this.upsert({ projectId, traceId, patch: next, userId }),
+      overlay: await this.upsert({ projectId, traceId, patch: next, userId, asRead }),
     };
   }
 
@@ -226,6 +259,7 @@ export class TraceEditOverlayService {
     field,
     text,
     userId,
+    asRead,
     check,
   }: {
     projectId: string;
@@ -235,7 +269,7 @@ export class TraceEditOverlayService {
     text: string;
     userId: string | null;
     check?: TraceEditCheck;
-  }): Promise<TraceEditOverlayDto> {
+  } & AsRead): Promise<TraceEditOverlayDto> {
     const current = await this.currentPatch({ projectId, traceId });
     const existingSpan = current.spans.find((span) => span.spanId === spanId);
 
@@ -254,7 +288,7 @@ export class TraceEditOverlayService {
     };
     if (patchHasAnyEdit(current)) await check?.({ stored: current, next: merged });
 
-    return this.upsert({ projectId, traceId, patch: merged, userId });
+    return this.upsert({ projectId, traceId, patch: merged, userId, asRead });
   }
 
   /**
@@ -268,6 +302,7 @@ export class TraceEditOverlayService {
     spanId,
     field,
     userId,
+    asRead,
     check,
   }: {
     projectId: string;
@@ -276,7 +311,7 @@ export class TraceEditOverlayService {
     field: TraceEditIOField;
     userId: string | null;
     check?: TraceEditCheck;
-  }): Promise<TraceEditRemoval> {
+  } & AsRead): Promise<TraceEditRemoval> {
     const existing = await this.repository.findByProjectAndTrace({
       projectId,
       traceId,
@@ -305,7 +340,7 @@ export class TraceEditOverlayService {
     };
 
     if (!patchHasAnyEdit(next)) {
-      await this.repository.delete({ projectId, traceId });
+      await this.clear({ projectId, traceId, asRead });
 
       return { outcome: "cleared" };
     }
@@ -313,7 +348,7 @@ export class TraceEditOverlayService {
 
     return {
       outcome: "updated",
-      overlay: await this.upsert({ projectId, traceId, patch: next, userId }),
+      overlay: await this.upsert({ projectId, traceId, patch: next, userId, asRead }),
     };
   }
 
@@ -330,7 +365,7 @@ export class TraceEditOverlayService {
     overlay,
   }: {
     projectId: string;
-    overlay: TraceEditOverlayDto;
+    overlay: Pick<TraceEditOverlayDto, "traceId" | "updatedAt">;
   }): Promise<void> {
     const removed = await this.repository.deleteIfUnchanged({
       projectId,
@@ -344,6 +379,21 @@ export class TraceEditOverlayService {
       traceId: overlay.traceId,
     });
     if (current) throw new TraceEditChangedMeanwhileError();
+  }
+
+  /** Removes the row a withdrawn field left empty, only as it was read when that is given. */
+  private async clear({
+    projectId,
+    traceId,
+    asRead,
+  }: { projectId: string; traceId: string } & AsRead): Promise<void> {
+    if (asRead === undefined) {
+      await this.repository.delete({ projectId, traceId });
+      return;
+    }
+
+    if (asRead === null) throw new TraceEditChangedMeanwhileError();
+    await this.deleteAsRead({ projectId, overlay: { traceId, updatedAt: asRead } });
   }
 
   /**

@@ -197,6 +197,12 @@ export type TraceSuggestionTarget =
   | Readonly<{ kind: "trace"; field: "input" | "output" }>
   | Readonly<{ kind: "span"; spanId: string; field: "input" | "output" }>;
 
+/**
+ * Nothing was written unless `written`. `withheld`: it would change a value hidden from the author;
+ * `changed`: someone else kept saving the correction meanwhile.
+ */
+export type TraceSuggestionOutcome = Readonly<{ outcome: "written" | "withheld" | "changed" }>;
+
 /** The durable marker projected onto a trace when an annotation is added or removed. */
 export type TraceAnnotationMarker = Readonly<{
   tenantId: string;
@@ -506,6 +512,12 @@ export interface TraceApi
     patch: TraceEditOverlayPatch;
     viewerUserId: string;
   }): Promise<TraceEditOverlayDto>;
+  /** Removes the correction; refused while any of it is hidden from the viewer. */
+  deleteTraceEditOverlayAsViewer(input: {
+    projectId: string;
+    traceId: string;
+    viewerUserId: string;
+  }): Promise<void>;
   readTracesWithSpans(input: {
     projectId: string;
     traceIds: string[];
@@ -644,13 +656,14 @@ export interface TraceApi
     projectId: string;
     traceIds: readonly string[];
   }): Promise<readonly Trace[]>;
+  /** Writes or, with an empty text, takes back a suggested correction its author may see. */
   writeSuggestion(input: {
     projectId: string;
     traceId: string;
     target: TraceSuggestionTarget;
     text: string;
     userId: string;
-  }): Promise<void>;
+  }): Promise<TraceSuggestionOutcome>;
   recordAnnotation(input: TraceAnnotationMarker): Promise<void>;
   removeAnnotation(input: TraceAnnotationMarker): Promise<void>;
   isCodingAgentShapedSpan(span: Span): boolean;
@@ -1108,11 +1121,6 @@ export interface TraceApi
     projectId: string;
     traceId: string;
   }): Promise<TraceEditOverlayDto | null>;
-  saveTraceEditOverlay(
-    input: { projectId: string; traceId: string; patch: TraceEditOverlayPatch },
-    by: { id: string },
-  ): Promise<TraceEditOverlayDto>;
-  deleteTraceEditOverlay(input: { projectId: string; traceId: string }): Promise<void>;
   /** With a proof, the trace member's runs, content gated for the viewer (ADR-177 block F). */
   readEvaluationRuns(
     input:

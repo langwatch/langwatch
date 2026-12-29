@@ -1044,6 +1044,7 @@ export class EvaluationModule implements EvaluationApiContract {
         inputResolution: EvaluationBatchItemInputsService.create({
           stored: inputs,
           monitors: dependencies.monitors,
+          windows: repositories.batchWindows,
           analytics: dependencies.analytics,
         }),
         environment,

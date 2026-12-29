@@ -109,7 +109,7 @@ export class LangWatchQLExecutionService {
     ...run
   }: LangWatchQLExecutionInput): Promise<LangWatchQLQueryResult> {
     const { database, validation, granularity, memberWindows, keyedFloor = false } = run;
-    const execution = await this.runRestricted({ ...run, projects, keyedFloor }).catch(
+    const execution = await this.runRestricted({ ...run, projects, protections, keyedFloor }).catch(
       (error: unknown) => {
         throw this.withReads({ error, validation, database, keyedFloor, protections });
       },
@@ -193,6 +193,7 @@ export class LangWatchQLExecutionService {
     executor,
     database,
     projects,
+    protections,
     sql,
     validation,
     granularity,
@@ -200,7 +201,7 @@ export class LangWatchQLExecutionService {
     memberWindows,
     timeWindow,
     keyedFloor,
-  }: Omit<LangWatchQLExecutionInput, "protections" | "signal" | "telemetry" | "keyedFloor"> & {
+  }: Omit<LangWatchQLExecutionInput, "signal" | "telemetry" | "keyedFloor"> & {
     keyedFloor: LangWatchQLKeyedFloorGate;
   }): Promise<LangWatchQLExecutionResult> {
     const { views, limits } = this.deps;
@@ -218,6 +219,7 @@ export class LangWatchQLExecutionService {
       ...(timeWindow ? { timeWindow } : {}),
       ...(memberWindows ? { memberWindows } : {}),
       projectIds: projects.map((project) => project.id),
+      hiddenAttributes: protections.hiddenAttributes,
     });
     const request = {
       sql: scoped,

@@ -158,6 +158,17 @@ const STANDARD_RESOURCE_PREFIXES = [
   "webengine.",
 ] as const;
 
+/** The trace attributes the tables fill from an attribute of another name. */
+export function renamedTraceAttributes(): string[] {
+  return [
+    ...[...RESOURCE_ATTR_MAPPINGS, ...SPAN_ATTR_MAPPINGS]
+      .filter(([source, dest]) => source !== dest)
+      .map(([, dest]) => dest),
+    ...RESOURCE_ATTR_CANONICAL_MAPPINGS.map(({ dest }) => dest),
+    ATTR_KEYS.LANGWATCH_LABELS,
+  ];
+}
+
 /**
  * Every stored attribute `extractTraceSpanAttributes` may fill one trace attribute from, read off
  * the tables it extracts by, so a rule on a stored name also covers the trace attribute it feeds.

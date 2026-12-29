@@ -281,6 +281,11 @@ export type LangWatchQLProtections = Readonly<{
    * as on span reads, so a producer must name `tools` with `canSee: false` to restrict it.
    */
   contentCategories?: LangWatchQLContentCategories | null;
+  /**
+   * The custom attributes a data-privacy rule hides from this caller, as the rules' own patterns
+   * (`*` matches any run of characters). Absent when none is hidden.
+   */
+  hiddenAttributes?: readonly string[];
   catalogue: LangWatchQLCatalogueAccess;
   /** The privacy policy could not be read, so content is hidden for now, not by a rule. */
   isContentPolicyUnreadable?: boolean;

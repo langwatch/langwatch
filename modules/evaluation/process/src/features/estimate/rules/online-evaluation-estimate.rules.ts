@@ -302,6 +302,7 @@ export function protectionsFingerprint(protections: LangWatchQLProtections): str
     protections.contentCategories?.tools?.canSee !== false,
     protections.contentCategories?.restricted?.canSee !== false,
     [...protections.catalogue.permissions].toSorted(),
+    [...(protections.hiddenAttributes ?? [])].toSorted(),
   ]);
 }
 

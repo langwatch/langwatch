@@ -39,7 +39,7 @@ import {
   annotationApiQueueWalkStepInputSchema,
   annotationApiUpdateInputSchema,
 } from "./annotation-trpc.schemas.ts";
-import { annotationSchema } from "./annotation.schemas.ts";
+import { annotationReviewSavedSchema, annotationSchema } from "./annotation.schemas.ts";
 
 /** A badge count, for the reviewer's own work and for the Inbox. */
 const annotationCountSchemaDefinition = z.object({ count: z.number() });
@@ -60,11 +60,11 @@ export const annotationQueuedTracesSchema: AnnotationQueuedTracesSchema =
 export const annotationTrpc = defineTrpcContract("annotation")
   .mutation("create")
   .withInput(annotationApiCreateInputSchema)
-  .withOutput(annotationSchema)
+  .withOutput(annotationReviewSavedSchema)
 
   .mutation("updateByTraceId")
   .withInput(annotationApiUpdateInputSchema)
-  .withOutput(annotationSchema)
+  .withOutput(annotationReviewSavedSchema)
 
   /** Reads every comment on a trace unless the caller asks for trace-only comments. */
   .query("getByTraceId")

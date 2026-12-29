@@ -9,7 +9,7 @@ import type {
   EvaluationMonitorQueryRefusedEventData,
   ExecuteEvaluationCommandData,
 } from "@langwatch/evaluation-contract";
-import type { MonitorApi } from "@langwatch/monitor-contract";
+import { MONITOR_MOVED_CONVERSATION_QUERY, type MonitorApi } from "@langwatch/monitor-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { TraceApi } from "@langwatch/trace-contract";
@@ -109,6 +109,8 @@ async function refusedProject({
     monitor,
     protections: HIDDEN,
     refusesShape: false,
+    /** Stands for a rule on the attribute the conversation id is copied from. */
+    hidesConversationId: false,
     now: FIRST_TICK,
     isRecordable: true,
   };
@@ -147,9 +149,14 @@ async function refusedProject({
     analytics: createApiFixture<AnalyticsApi>({
       resolveApiKeyRunCaller: async ({ projectId }) => ({ id: projectId, lwqlKey: "key" }),
       resolveSavedBackgroundQueryProtections: async () => state.protections,
+      resolveSystemStatementProtections: async () => VISIBLE,
       assertLangWatchQLWithinBounds: async () => undefined,
       validateLangWatchQL: ({ sql, protections }) => {
         if (state.refusesShape) throw refusalOf();
+        const isSystem = protections === VISIBLE;
+        if (state.hidesConversationId && !isSystem && sql.includes("ConversationId")) {
+          throw refusalOf(["attributes"]);
+        }
         if (sql.includes("CapturedOutput") && !protections.canSeeCapturedOutput) {
           throw refusalOf(["output"]);
         }
@@ -387,5 +394,53 @@ describe("a conversation's end check that reads hidden output", () => {
     await tick();
 
     expect(reported.map(({ gates }) => gates)).toEqual([["output"]]);
+  });
+});
+
+describe("a conversation-level evaluation under a rule that restricts the conversation id", () => {
+  const conversationsReading = (query: string) =>
+    monitorReading({
+      level: "thread",
+      query,
+      matchPlan: {
+        version: 2,
+        mode: "conversation_end",
+        conditions: [],
+        end: null,
+        reads: [],
+        dependsOn: [],
+        variables: [],
+      },
+      endRule: { onEndedAttribute: false, quietMinutes: 30, alsoEndsWhen: null },
+    });
+
+  /** @scenario "The conversation statement the upgrade wrote keeps running under a privacy rule" */
+  it("judges an ended conversation on the statement the upgrade wrote", async () => {
+    const { state, tick, reported, judged } = await refusedProject({
+      conversation: { stage: "ended" },
+      monitor: conversationsReading(MONITOR_MOVED_CONVERSATION_QUERY),
+    });
+    state.hidesConversationId = true;
+
+    await tick();
+    await tick();
+
+    expect(judged).toEqual(["trace-1"]);
+    expect(reported).toEqual([]);
+  });
+
+  /** @scenario "The conversation statement the upgrade wrote keeps running under a privacy rule" */
+  it("reports any other statement that names the conversation id", async () => {
+    const { state, tick, reported, judged } = await refusedProject({
+      conversation: { stage: "ended" },
+      monitor: conversationsReading(`${MONITOR_MOVED_CONVERSATION_QUERY} WHERE 1 = 1`),
+    });
+    state.hidesConversationId = true;
+
+    await tick();
+    await tick();
+
+    expect(judged).toEqual([]);
+    expect(reported.map(({ gates }) => gates)).toEqual([["attributes"]]);
   });
 });

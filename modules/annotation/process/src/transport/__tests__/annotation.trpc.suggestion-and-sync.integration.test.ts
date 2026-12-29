@@ -21,6 +21,7 @@ import {
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
 import { cleanupTestRows } from "@langwatch/test-harness/prisma";
 import { trpcTestMembers } from "@langwatch/test-harness/trpc-members";
+import type { TraceSuggestionOutcome } from "@langwatch/trace-contract";
 import { initTRPC } from "@trpc/server";
 import { nanoid } from "nanoid";
 import { afterAll, describe, expect, it, vi } from "vitest";
@@ -73,7 +74,9 @@ function callerFor(app: AnnotationApi) {
 }
 
 describe.skipIf(!databaseUrl)("annotation.create suggestion carry-over and trace sync", () => {
-  const mockWriteTraceSuggestion = vi.fn(async () => undefined);
+  const mockWriteTraceSuggestion = vi.fn(async (): Promise<TraceSuggestionOutcome> => ({
+    outcome: "written",
+  }));
   const mockRecordAnnotationOnTrace = vi.fn(async () => undefined);
   const mockRemoveAnnotationFromTrace = vi.fn(async () => undefined);
   const mockLoadTraces = vi.fn(async () => []);

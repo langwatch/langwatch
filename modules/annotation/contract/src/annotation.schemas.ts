@@ -55,6 +55,38 @@ export interface AnnotationSchema extends Named<typeof annotationSchemaDefinitio
 export const annotationSchema: AnnotationSchema = annotationSchemaDefinition;
 export type Annotation = z.infer<typeof annotationSchema>;
 
+/** Why a save left its suggestion out. It never holds the value hidden from the author. */
+const annotationSuggestionNoticeSchemaDefinition = z
+  .object({
+    code: z.enum([
+      "suggestion_not_saved_over_hidden_value",
+      "suggestion_not_saved_correction_changed",
+    ]),
+    field: z.enum(["input", "output"]),
+    message: z.string(),
+  })
+  .strict();
+export interface AnnotationSuggestionNoticeSchema extends Named<
+  typeof annotationSuggestionNoticeSchemaDefinition
+> {}
+export const annotationSuggestionNoticeSchema: AnnotationSuggestionNoticeSchema =
+  annotationSuggestionNoticeSchemaDefinition;
+export type AnnotationSuggestionNotice = z.infer<typeof annotationSuggestionNoticeSchema>;
+
+/** What a reviewer's save answers, with a notice when its suggestion was left out. */
+const annotationReviewSavedSchemaDefinition = z
+  .object({
+    ...annotationSchema.shape,
+    suggestionNotice: annotationSuggestionNoticeSchema.optional(),
+  })
+  .strict();
+export interface AnnotationReviewSavedSchema extends Named<
+  typeof annotationReviewSavedSchemaDefinition
+> {}
+export const annotationReviewSavedSchema: AnnotationReviewSavedSchema =
+  annotationReviewSavedSchemaDefinition;
+export type AnnotationReviewSaved = z.infer<typeof annotationReviewSavedSchema>;
+
 const createAnnotationInputSchemaDefinition = z
   .object({
     ...annotationIdentitySchema.shape,

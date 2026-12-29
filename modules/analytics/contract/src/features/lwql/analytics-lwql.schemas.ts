@@ -42,6 +42,7 @@ export const langWatchQLProtectionsSchema: z.ZodType<LangWatchQLProtections> = z
       .strict()
       .nullable()
       .optional(),
+    hiddenAttributes: z.array(z.string()).readonly().optional(),
     catalogue: z.object({ permissions: z.array(authzPermissionSchema).readonly() }).strict(),
     isContentPolicyUnreadable: z.boolean().optional(),
   })

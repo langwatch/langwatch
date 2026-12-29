@@ -21,6 +21,19 @@ Scenario: A failed group membership read hides group-restricted trace content
   When they open a trace on that project
   Then the trace input is hidden from them
 
+@unit
+Scenario: A custom attribute restricted to a group is visible to a member of that group
+  Given a rule restricts a custom attribute on a project to the "security" group
+  When a member of the "security" group opens a trace on that project
+  Then the attribute's value is shown to them
+  And an attribute restricted to "Admins" is still hidden from them
+
+@unit
+Scenario: A custom attribute restricted to a group is hidden from a member outside it
+  Given a rule restricts a custom attribute on a project to the "security" group
+  When a member of no such group opens a trace on that project
+  Then the attribute is hidden from them, and the drawer names who may see it
+
   @unit
   Scenario: A project-bound access token reads trace costs as its person
     Given a person's project-bound access token, which has no key row
@@ -843,16 +856,19 @@ Scenario: A failed group membership read hides group-restricted trace content
   @unit
   Scenario: A save changing a hidden corrected output beside a copy of it is refused
     Given a stored correction holding an output "dave" may not read, and a copy of it in another attribute
-    When "dave" saves the correction with that output changed or removed and the copy's placeholder unchanged
-    Then the save is refused, naming the field that holds the copy, and the stored correction is unchanged
-    And a changed output that nothing else repeats is stored
+    When "dave" saves the correction with that output changed and the copy's placeholder unchanged
+    Then the save is refused, naming the field that holds the output, and the stored correction is unchanged
+    And so is a save changing an output that nothing else repeats
+    And a save leaving that output out keeps it as stored
     And a saver who can see everything changes or removes the output as before
 
   @unit
-  Scenario: A suggestion changing a hidden corrected output beside a copy of it is refused
+  Scenario: A suggestion changing a hidden corrected output beside a copy of it is withheld
     Given a stored correction of a span's or the trace's output "dave" may not read, and a copy of it in an attribute
     When "dave" replaces or withdraws that corrected output through a suggestion
-    Then the suggestion is refused, naming the field that holds the copy, and the stored correction is unchanged
+    Then nothing is written, the answer says it was withheld, and the stored correction is unchanged
+    And so is a suggestion on a corrected input that repeats an output "dave" may not read
+    And his next read shows only placeholders for that text
     And a suggestion from an author who can see everything is stored
 
   @unit
@@ -1167,6 +1183,13 @@ Scenario: A failed group membership read hides group-restricted trace content
     And a project that restricts that attribute by its stored name or a wildcard
     When a trace's text is prepared for a message whose reader is unknown
     Then that metadata field is redacted
+
+  @unit
+  Scenario: A trace leaves out a field copied from a restricted attribute
+    Given a trace whose user, conversation, service and models come from its attributes
+    And a rule that restricts one of those attributes to an audience the viewer is not in
+    When the viewer opens the trace or sees it in the list
+    Then the field copied from that attribute is empty and the others are shown
 
   @unit
   Scenario: Trace text for an unknown reader hides the thread a restricted session names

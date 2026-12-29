@@ -18,19 +18,23 @@ import {
 import type { AuthzApi, AuthzScopeRef } from "@langwatch/authz-contract";
 import {
   askViewerRolePermissions,
+  compileAttributePattern,
   isContentVisible,
   isContentVisibleToKey,
   isContentVisibleToPublic,
   needsOwnerFact,
   needsRoleEverywhere,
   ownsEveryGovernedProject,
+  restrictedAttributeRules,
   viewerFactsFrom,
   type ContentCategory,
   type DataPrivacyApi,
+  type EffectiveRestriction,
   type ResolvedDataPrivacy,
 } from "@langwatch/data-privacy-contract";
 import { createLogger, type Logger } from "@langwatch/observability";
 import type { Project, ProjectApi } from "@langwatch/project-contract";
+import { attributePatternsCovered } from "@langwatch/trace-contract";
 
 import { LWQL_CATALOG } from "../rules/lwql-view-catalog.rules.ts";
 import {
@@ -51,9 +55,51 @@ const UNREADABLE_POLICY_CATEGORIES = {
   restricted: { canSee: false },
 } as const;
 
-/** Whether no rule restricts a custom attribute: the trace reads hide one from every viewer. */
-function showsEveryAttribute(policy: ResolvedDataPrivacy): boolean {
-  return !policy.customAttributes.some((rule) => rule.disposition === "restrict");
+/** What the policy may hide from a LangWatchQL caller: its content gates, each attribute rule. */
+function restrictionsOf(policy: ResolvedDataPrivacy): EffectiveRestriction[] {
+  const { input, output, system, tools } = policy.categories;
+  return [input, output, system, tools, ...restrictedAttributeRules(policy)];
+}
+
+/** Every attribute, for a caller whose policy could not be read. */
+const EVERY_ATTRIBUTE = ["*"];
+
+/** The custom attributes the policy restricts from a reader, absent when it hides none. */
+function hiddenAttributesOf({
+  policy,
+  canSee,
+}: {
+  policy: ResolvedDataPrivacy;
+  canSee: (restriction: EffectiveRestriction) => boolean;
+}): Pick<LangWatchQLProtections, "hiddenAttributes"> {
+  const hidden = restrictedAttributeRules(policy).filter((rule) => !canSee(rule));
+  const patterns = hidden.flatMap(({ pattern }) =>
+    attributePatternsCovered({ pattern, compile: compileAttributePattern }),
+  );
+  return hidden.length === 0 ? {} : { hiddenAttributes: [...new Set(patterns)] };
+}
+
+/**
+ * What the policy shows a reader beyond input and output. `restricted` follows the attributes
+ * hidden from this very reader, so the two gates on a correction's patch always agree.
+ */
+function beyondInputAndOutput({
+  policy,
+  canSee,
+}: {
+  policy: ResolvedDataPrivacy;
+  canSee: (restriction: EffectiveRestriction) => boolean;
+}): Pick<LangWatchQLProtections, "contentCategories" | "hiddenAttributes"> {
+  const { system, tools } = policy.categories;
+  const hidden = hiddenAttributesOf({ policy, canSee });
+  const seesRestricted = canSee(system) && hidden.hiddenAttributes === undefined;
+  return {
+    contentCategories: {
+      tools: { canSee: canSee(tools) },
+      restricted: { canSee: seesRestricted },
+    },
+    ...hidden,
+  };
 }
 
 const logger: Pick<Logger, "error"> = createLogger("langwatch:analytics:workbench-protections");
@@ -135,16 +181,12 @@ export class WorkbenchProtectionsService {
         canSeeCapturedInput: false,
         canSeeCapturedOutput: false,
         contentCategories: UNREADABLE_POLICY_CATEGORIES,
+        hiddenAttributes: EVERY_ATTRIBUTE,
         catalogue,
       };
     }
 
-    const restrictions = [
-      policy.categories.input,
-      policy.categories.output,
-      policy.categories.tools,
-      policy.categories.system,
-    ];
+    const restrictions = restrictionsOf(policy);
     const others = policyProjectIds.filter((id) => id !== projectId);
     const [heldElsewhere, isProjectOwner, groupIds] = await Promise.all([
       restrictions.some(needsRoleEverywhere) ? Promise.all(others.map(askAt)) : Promise.resolve([]),
@@ -154,17 +196,14 @@ export class WorkbenchProtectionsService {
       this.groupIdsFor({ policy, userId, scope }),
     ]);
     const viewer = viewerFactsFrom({ held, heldElsewhere, isProjectOwner, groupIds });
-    const visible = (category: ContentCategory): boolean =>
-      isContentVisible(policy.categories[category], viewer);
+    const canSee = (restriction: EffectiveRestriction) => isContentVisible(restriction, viewer);
+    const visible = (category: ContentCategory) => canSee(policy.categories[category]);
 
     return {
       canSeeCosts,
       canSeeCapturedInput: visible("input"),
       canSeeCapturedOutput: visible("output"),
-      contentCategories: {
-        tools: { canSee: visible("tools") },
-        restricted: { canSee: visible("system") && showsEveryAttribute(policy) },
-      },
+      ...beyondInputAndOutput({ policy, canSee }),
       catalogue,
     };
   }
@@ -299,6 +338,26 @@ export class WorkbenchProtectionsService {
   }
 
   /**
+   * The whole project with no rule applied, for a statement whose text is LangWatch's own and
+   * whose rows only a worker reads. The privacy policy is not asked, so it cannot stop one.
+   */
+  async resolveSystemStatementProtections(input: {
+    projectId: string;
+  }): Promise<LangWatchQLProtections> {
+    const catalogue = await this.catalogueFor({
+      principal: { type: "project" },
+      scope: await this.projectScope(input.projectId),
+    });
+    return {
+      canSeeCosts: holdsCostView(catalogue),
+      canSeeCapturedInput: true,
+      canSeeCapturedOutput: true,
+      contentCategories: { tools: { canSee: true } },
+      catalogue,
+    };
+  }
+
+  /**
    * One permission, asked of the CREDENTIAL rather than of whoever holds it. Asking is no look
    * inside a personal project (ADR-272): whoever then reads records it.
    */
@@ -350,23 +409,22 @@ export class WorkbenchProtectionsService {
         canSeeCapturedInput: false,
         canSeeCapturedOutput: false,
         contentCategories: UNREADABLE_POLICY_CATEGORIES,
+        hiddenAttributes: EVERY_ATTRIBUTE,
         catalogue,
         isContentPolicyUnreadable: true,
       };
     }
 
-    const canSee = (category: ContentCategory) =>
+    const canSee = (restriction: EffectiveRestriction) =>
       apiKeyId === undefined
-        ? isContentVisibleToPublic(policy.categories[category])
-        : isContentVisibleToKey(policy.categories[category], { apiKeyId });
+        ? isContentVisibleToPublic(restriction)
+        : isContentVisibleToKey(restriction, { apiKeyId });
+    const { input, output } = policy.categories;
     return {
       canSeeCosts,
-      canSeeCapturedInput: canSee("input"),
-      canSeeCapturedOutput: canSee("output"),
-      contentCategories: {
-        tools: { canSee: canSee("tools") },
-        restricted: { canSee: canSee("system") && showsEveryAttribute(policy) },
-      },
+      canSeeCapturedInput: canSee(input),
+      canSeeCapturedOutput: canSee(output),
+      ...beyondInputAndOutput({ policy, canSee }),
       catalogue,
     };
   }
@@ -414,7 +472,7 @@ export class WorkbenchProtectionsService {
   }
 
   /**
-   * The member's groups in the organization, read only when a content audience names a group.
+   * The member's groups in the organization, read only when a rule's audience names a group.
    * Fail-closed: a read that throws answers no groups, which can only narrow what they see.
    */
   private async groupIdsFor({
@@ -426,10 +484,7 @@ export class WorkbenchProtectionsService {
     userId: string;
     scope: ProjectScope;
   }): Promise<string[]> {
-    const categories = Object.values(policy.categories);
-    if (categories.every((category) => category.audience.groupIds.length === 0)) {
-      return [];
-    }
+    if (restrictionsOf(policy).every(({ audience }) => audience.groupIds.length === 0)) return [];
     try {
       const breakdown = await this.dependencies.authz.getAccessBreakdown({
         organizationId: scope.organizationId,

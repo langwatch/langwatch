@@ -486,6 +486,7 @@ describe("resolveMemberProtections", () => {
         canSeeCapturedOutput: false,
         catalogue: EVERY_CATALOGUE_PERMISSION,
         contentCategories: { tools: { canSee: false }, restricted: { canSee: false } },
+        hiddenAttributes: ["*"],
       });
     });
   });
@@ -661,6 +662,93 @@ describe("given a policy that restricts only the tools content category", () => 
   });
 });
 
+describe("given rules that restrict custom attributes", () => {
+  const rule = (pattern: string, audience: Partial<typeof EMPTY_AUDIENCE>) => ({
+    pattern,
+    disposition: "restrict" as const,
+    audience: { ...EMPTY_AUDIENCE, ...audience },
+  });
+  const policy: dataPrivacyContractModule.ResolvedDataPrivacy = {
+    ...PLATFORM_DEFAULT_DATA_PRIVACY,
+    customAttributes: [
+      rule("for.admins", { admins: true }),
+      rule("for.owner", { projectOwner: true }),
+      rule("for.group", { groupIds: ["group-a"] }),
+    ],
+  };
+  const member = { userId: "user-1", projectId: "project-1" };
+  const hiddenFrom = async ({
+    role,
+    groupIds = [],
+    ownerUserId = null,
+  }: {
+    role: "admin" | "member";
+    groupIds?: readonly string[];
+    ownerUserId?: string | null;
+  }) => {
+    const { authz } = authzGranting({
+      grants: ({ permission }) => builtinRoleGrants({ role, permission }),
+      groupIds,
+    });
+    const { dataPrivacy } = dataPrivacyResolving(async () => policy);
+    const project = { ...projectWith({ id: "project-1", lwqlKey: "key" }), ownerUserId };
+    const { projects } = projectsWith(project);
+    const resolved = await serviceOver({ authz, dataPrivacy, projects }).resolveMemberProtections(
+      member,
+    );
+    return resolved.hiddenAttributes;
+  };
+
+  /** @scenario "A member's restricted attributes follow their role, ownership and groups" */
+  it("holds each member back from the attributes whose audience does not name them", async () => {
+    expect(await hiddenFrom({ role: "member" })).toEqual(["for.admins", "for.owner", "for.group"]);
+    expect(await hiddenFrom({ role: "admin" })).toEqual(["for.owner", "for.group"]);
+    expect(await hiddenFrom({ role: "member", groupIds: ["group-a"] })).toEqual([
+      "for.admins",
+      "for.owner",
+    ]);
+    expect(await hiddenFrom({ role: "member", ownerUserId: "user-1" })).toEqual([
+      "for.admins",
+      "for.group",
+    ]);
+  });
+
+  /** @scenario "A correction's patch asks for everything it can hold" */
+  it("shows restricted content only to a member no attribute is hidden from", async () => {
+    const forAdmins = { ...policy, customAttributes: [rule("for.admins", { admins: true })] };
+    const restrictedFor = async (role: "admin" | "member") => {
+      const { authz } = authzGranting({
+        grants: ({ permission }) => builtinRoleGrants({ role, permission }),
+      });
+      const { dataPrivacy } = dataPrivacyResolving(async () => forAdmins);
+      const service = serviceOver({ authz, dataPrivacy });
+      return (await service.resolveMemberProtections(member)).contentCategories?.restricted;
+    };
+
+    expect(await restrictedFor("admin")).toEqual({ canSee: true });
+    expect(await restrictedFor("member")).toEqual({ canSee: false });
+  });
+
+  /** @scenario "Every attribute is withheld when the policy cannot be read" */
+  it("withholds every attribute from a member and a key when the policy cannot be read", async () => {
+    const { authz } = authzAnswering(true);
+    const { dataPrivacy } = dataPrivacyResolving(async () => {
+      throw new Error("the policy store is away");
+    });
+    const service = serviceOver({ authz, dataPrivacy });
+
+    expect(await service.resolveMemberProtections(member)).toMatchObject({
+      hiddenAttributes: ["*"],
+    });
+    expect(
+      await service.resolveApiKeyProtections({
+        projectId: "project-1",
+        credential: API_KEY_CREDENTIAL,
+      }),
+    ).toMatchObject({ hiddenAttributes: ["*"] });
+  });
+});
+
 describe("resolveRunCaller", () => {
   describe("given a project that no longer exists", () => {
     /** @scenario "A run-caller resolution for a missing project refuses rather than running as no one" */
@@ -821,6 +909,7 @@ describe("resolveApiKeyProtections", () => {
         canSeeCapturedOutput: false,
         catalogue: EVERY_CATALOGUE_PERMISSION,
         contentCategories: { tools: { canSee: false }, restricted: { canSee: false } },
+        hiddenAttributes: ["*"],
         isContentPolicyUnreadable: true,
       });
     });
@@ -989,6 +1078,7 @@ describe("given a job judging a project's own rows", () => {
         canSeeCapturedOutput: false,
         catalogue: EVERY_CATALOGUE_PERMISSION,
         contentCategories: { tools: { canSee: false }, restricted: { canSee: false } },
+        hiddenAttributes: ["*"],
         isContentPolicyUnreadable: true,
       });
     });

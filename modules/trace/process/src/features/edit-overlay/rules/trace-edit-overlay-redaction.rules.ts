@@ -100,7 +100,7 @@ function deniedCategoriesFor({
  * Looks inside serialised text as the trace read parses it, each text once. Anything nested deeper
  * than that read goes counts as holding one.
  */
-function holdsSystemMessage({ node, depth }: { node: unknown; depth: number }): boolean {
+export function holdsSystemMessage({ node, depth }: { node: unknown; depth: number }): boolean {
   if (depth > MAX_DEPTH) return true;
   const holdsOne = (child: unknown) => holdsSystemMessage({ node: child, depth: depth + 1 });
   if (typeof node === "string") {
@@ -448,6 +448,9 @@ type PatchView = {
   capturedText?: ReadonlySet<string>;
 };
 
+/** How one viewer reads a trace's correction, whichever correction it is asked of. */
+export type TraceEditView = Omit<PatchView, "patch">;
+
 /**
  * Refuses a correction that would show its saver what the stored one hides from them: a copy whose
  * hidden input or output was changed or taken off, or a field hidden only by the span's old type.
@@ -487,7 +490,7 @@ export function withHiddenTextKept(change: StoredChange): TraceEditOverlayPatch 
 type StoredChange = {
   next: TraceEditOverlayPatch;
   stored: TraceEditOverlayPatch | null | undefined;
-  view: Omit<PatchView, "patch">;
+  view: TraceEditView;
 };
 
 function indexBySpanId(patch: TraceEditOverlayPatch): Map<string, TraceEditSpanPatch> {
@@ -533,7 +536,7 @@ function showsTextLeftOut({
   span: TraceEditSpanPatch;
   storedSpan: TraceEditSpanPatch;
   next: TraceEditOverlayPatch;
-  view: StoredChange["view"];
+  view: TraceEditView;
 }): boolean {
   const isDeniedByCategory = deniedCategoriesFor(view);
   const hiddenIn = (patch: TraceEditSpanPatch) =>
@@ -568,7 +571,7 @@ function findFieldShowingText({
   texts,
 }: {
   next: TraceEditOverlayPatch;
-  view: StoredChange["view"];
+  view: TraceEditView;
   texts: readonly string[];
 }): TraceEditSpanField | TraceEditTraceField | undefined {
   if (texts.length === 0) return void 0;
