@@ -40,7 +40,8 @@ export function firstMeteredDay({ nowMs }: { nowMs: number }): string {
 
 /**
  * Today and the setting's last day are left out: rows are still arriving or rightly expiring. A
- * row of the day before counts as the day's, as an event is metered when it arrives.
+ * row of the day before counts as the day's, as an event is metered when it arrives. A day whose
+ * events all started earlier still reads as gone: a gone day is one to check, not proof.
  */
 export function goneDaysOf({
   metered,

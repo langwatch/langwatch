@@ -39,6 +39,28 @@ describe("the time a table's rows expire by", () => {
     });
   });
 
+  it("names the time of a rule that gives every row the same period", () => {
+    const engineFull =
+      "AggregatingMergeTree ORDER BY (TenantId, RequestId) TTL if(TenantId = '', " +
+      "toDateTime('2106-01-01'), (toDateTime(ToAt) + toIntervalMonth(13)) + toIntervalDay(7)) " +
+      "SETTINGS index_granularity = 8192";
+    expect(storedRetentionTimeOf({ engineFull, partitionKey: "" })).toEqual({
+      time: "toDateTime(ToAt)",
+      hasDeleteRule: true,
+      graceDays: 0,
+    });
+  });
+
+  it("does not take a rule that only moves rows for a delete rule", () => {
+    const engineFull =
+      "MergeTree ORDER BY TenantId TTL toDateTime(StartedAt) + toIntervalDay(30) TO VOLUME 'cold'";
+    expect(storedRetentionTimeOf({ engineFull, partitionKey: "" })).toEqual({
+      time: null,
+      hasDeleteRule: false,
+      graceDays: 0,
+    });
+  });
+
   it.each([
     { partitionKey: "toYearWeek(StartedAt)", time: "StartedAt" },
     {

@@ -18,7 +18,10 @@ export type StoredRetentionStampCount = Readonly<{
 export type StoredRetentionGone = Readonly<{
   /** Days inside the setting with metered events, today left out. */
   meteredDays: number;
-  /** Those of them the table holds no row of: their data left too early. */
+  /**
+   * Those of them the table holds no row of, nor of the day before. A day whose events all started
+   * two days or more before they arrived is counted too, though its rows may still be stored.
+   */
   goneDays: number;
   /** The events metered on the gone days. */
   goneEvents: number;

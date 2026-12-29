@@ -4,6 +4,8 @@
  * Spec: modules/data-retention/specs/stored-retention-count.feature
  */
 const DELETE_RULE_TAIL = /\s*\+\s*toIntervalDay\(_retention_days(?:\s*\+\s*(\d+))?\)/;
+/** A rule that gives every row the same period; one that only moves rows deletes none. */
+const FIXED_RULE_TAIL = /\s*\+\s*toInterval\w+\(\d+\)(?!\)*\s+(?:TO|RECOMPRESS|GROUP)\b)/;
 const PARTITION_FUNCTION =
   /\bto(?:YearWeek|YYYYMM|YYYYMMDD|Monday|StartOfWeek|StartOfMonth|Date)\(/;
 /** Column names, calls and literals; anything else is not put back into a statement. */
@@ -25,7 +27,7 @@ export function storedRetentionTimeOf({
   engineFull: string;
   partitionKey: string;
 }): StoredRetentionTime {
-  const rule = DELETE_RULE_TAIL.exec(engineFull);
+  const rule = DELETE_RULE_TAIL.exec(engineFull) ?? FIXED_RULE_TAIL.exec(engineFull);
   const ruleTime = rule === null ? "" : operandEndingAt({ sql: engineFull, end: rule.index });
   const graceDays = Number(rule?.[1] ?? 0);
   if (isPlain(ruleTime)) return { time: ruleTime.trim(), hasDeleteRule: true, graceDays };

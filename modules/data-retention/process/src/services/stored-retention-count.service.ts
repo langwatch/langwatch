@@ -4,9 +4,6 @@
  * Spec: modules/data-retention/specs/stored-retention-count.feature
  */
 import type {
-  ResolvedRetention,
-  StoredRetentionClass,
-  StoredRetentionCount,
   StoredRetentionReport,
   StoredRetentionUnread,
 } from "@langwatch/data-retention-contract";
@@ -24,24 +21,20 @@ import type {
 } from "../repositories/retroactive-retention.repository.ts";
 import type {
   StoredRetentionRepository,
-  StoredRetentionStampRow,
   StoredRetentionTable,
 } from "../repositories/stored-retention.repository.ts";
-import { keepsLonger } from "../rules/retention-period.rules.ts";
 import {
-  firstPossibleDays,
   groupedBy,
   isIdIndex,
-  maxMissingDaysOf,
   retentionClassOfTable,
-  settingDaysOf,
 } from "../rules/stored-retention-count.rules.ts";
+import { firstMeteredDay, METERED_TABLES } from "../rules/stored-retention-gone.rules.ts";
 import {
-  firstMeteredDay,
-  goneDaysOf,
-  METERED_TABLES,
-  meteredKindOf,
-} from "../rules/stored-retention-gone.rules.ts";
+  countOf,
+  type Measured,
+  type StampGroup,
+  type StoredRetentionStamps,
+} from "../rules/stored-retention-report.rules.ts";
 import type { DataRetentionService } from "./data-retention.service.ts";
 
 /** Bounds the ids one statement names. */
@@ -62,15 +55,6 @@ type Options = Readonly<{
   logger?: Pick<Logger, "warn">;
 }>;
 
-/** One stamp of one project in one table, with the setting it follows named. */
-export type StoredRetentionStamps = Omit<StoredRetentionStampRow, "retentionClass"> &
-  Readonly<{
-    table: string;
-    retentionClass: StoredRetentionClass;
-    isListed: boolean;
-    hasDeleteRule: boolean;
-  }>;
-
 /** One table read for these projects, whether or not it holds a row of theirs. */
 type TableRead = Readonly<{ table: string; hasDeleteRule: boolean; projectIds: string[] }>;
 type StampsRead = {
@@ -78,19 +62,6 @@ type StampsRead = {
   tables: TableRead[];
   unread: StoredRetentionUnread[];
 };
-/** One project's stamps in one table that follow one setting. */
-type StampGroup = Pick<
-  StoredRetentionStamps,
-  "projectId" | "table" | "retentionClass" | "isListed" | "hasDeleteRule"
-> &
-  Readonly<{ stamps: readonly StoredRetentionStamps[] }>;
-type Measured = Readonly<{
-  resolved: ReadonlyMap<string, ResolvedRetention>;
-  createdAt: ReadonlyMap<string, number | undefined>;
-  /** By project; one the meter could not be read for is absent. */
-  metered: ReadonlyMap<string, readonly BillableDayCount[]>;
-  nowMs: number;
-}>;
 type ReadInput = Readonly<{
   projectIds: readonly string[];
   nowMs: number;
@@ -301,60 +272,4 @@ export class StoredRetentionCountService {
       "Stored retention could not be read",
     );
   }
-}
-
-/** One group beside its project's setting. */
-function countOf({
-  group: { stamps, projectId, table, retentionClass, isListed, hasDeleteRule },
-  measured: { resolved, createdAt, metered, nowMs },
-}: {
-  group: StampGroup;
-  measured: Measured;
-}): StoredRetentionCount {
-  const retention = resolved.get(projectId);
-  if (!retention) throw new Error("Stored stamps were read for a project with no setting");
-  const settingDays = settingDaysOf({ retentionClass, resolved: retention });
-  const oldestDay =
-    stamps
-      .flatMap((each) => (each.oldestDay === null ? [] : [each.oldestDay]))
-      .toSorted()
-      .at(0) ?? null;
-  const firstDays = firstPossibleDays({
-    settingDays,
-    createdAtMs: createdAt.get(projectId),
-    nowMs,
-  });
-  const kind = meteredKindOf(table);
-  const days = metered.get(projectId)?.filter((each) => each.category === kind);
-  return {
-    projectId,
-    table,
-    retentionClass,
-    settingDays,
-    oldestDay,
-    maxMissingDays:
-      oldestDay === null || firstDays.length === 0
-        ? null
-        : maxMissingDaysOf({ oldestDay, firstDays }),
-    gone:
-      kind === "not_metered" || !days
-        ? null
-        : goneDaysOf({
-            metered: days,
-            storedDays: new Set(stamps.flatMap((each) => each.storedDays ?? [])),
-            settingDays,
-            nowMs,
-          }),
-    hasDeleteRule,
-    isListed,
-    stamps: stamps
-      .map(({ retentionDays, rows, pastDateRows }) => ({
-        retentionDays,
-        rows,
-        pastDateRows,
-        keepsShorter: keepsLonger({ days: settingDays, thanDays: retentionDays }),
-        keepsLonger: keepsLonger({ days: retentionDays, thanDays: settingDays }),
-      }))
-      .toSorted((left, right) => left.retentionDays - right.retentionDays),
-  };
 }

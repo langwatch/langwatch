@@ -85,7 +85,9 @@ Feature: Stored retention is counted per project and table
     When its stored retention is counted
     Then no day is answered as missing
 
-  # The usage meter keeps the day of every billed event for 13 months, on LangWatch Cloud.
+  # The usage meter keeps the day of every billed event for 13 months, on LangWatch Cloud. It is the
+  # day the event arrived, and a row's day is the day it started. So a day whose events all started
+  # two days or more earlier reads as gone while its rows are stored: check it before acting on it.
   @unit @integration
   Scenario: Days with metered events and no stored row are answered as gone
     Given the usage meter counted a project's events on a day its setting still keeps

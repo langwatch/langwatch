@@ -199,6 +199,24 @@ describe("given the usage meter counted events on days the table holds no row of
   });
 });
 
+describe("given the rows are an id index's", () => {
+  it("counts a row as past its date after the index's own wait, and its forever stamp as 0", async () => {
+    const { service } = harness({
+      rows: [33, 38]
+        .map((ageDays) => row({ table: "stored_spans_id_index", ageDays, retentionDays: 30 }))
+        .concat(row({ table: "stored_spans_id_index", retentionDays: 65_535 })),
+    });
+
+    const { counts } = await service.count({ projectIds: [PROJECT] });
+    expect(
+      counts[0]?.stamps.map((stamp) => [stamp.retentionDays, stamp.rows, stamp.pastDateRows]),
+    ).toEqual([
+      [0, 1, 0],
+      [30, 2, 1],
+    ]);
+  });
+});
+
 describe("given rows are stamped with more days than the setting", () => {
   /** @scenario "Every stored stamp is counted beside the project's setting" */
   it("marks the stamp as longer, and one kept forever too", async () => {

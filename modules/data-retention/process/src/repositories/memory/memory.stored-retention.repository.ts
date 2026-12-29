@@ -1,5 +1,7 @@
+import { INDEFINITE_RETENTION_DAYS } from "@langwatch/data-retention-contract";
 import { nowEpochMs, Temporal } from "@langwatch/time";
 
+import { isIdIndex } from "../../rules/stored-retention-count.rules.ts";
 import type {
   StoredRetentionRepository,
   StoredRetentionStampRow,
@@ -8,6 +10,10 @@ import type {
 
 const DAY_MS = 86_400_000;
 const SHARED = "";
+/** How an id index stamps a row kept forever. */
+const ID_INDEX_KEPT_FOREVER_DAYS = 65_535;
+/** The days every id index's delete rule waits past a row's own. */
+const ID_INDEX_GRACE_DAYS = 7;
 
 /** One stored row as a test puts it: how old it is, and the days it was stamped with. */
 export type MemoryStoredRow = Readonly<{
@@ -46,12 +52,17 @@ export class MemoryStoredRetentionRepository implements StoredRetentionRepositor
     const held = this.rows.filter((row) => serverOf(row) === serverOf(target));
     return [...new Set(held.map((row) => row.table))]
       .toSorted((left, right) => left.localeCompare(right))
-      .map((table) => ({ table, time: "OccurredAt", hasDeleteRule: true, graceDays: 0 }));
+      .map((table) => ({
+        table,
+        time: "OccurredAt",
+        hasDeleteRule: true,
+        graceDays: isIdIndex(table) ? ID_INDEX_GRACE_DAYS : 0,
+      }));
   }
 
   async countStamps({
     target,
-    table: { table },
+    table: { table, graceDays },
     projectIds,
     nowMs,
     storedBeforeMs,
@@ -66,14 +77,15 @@ export class MemoryStoredRetentionRepository implements StoredRetentionRepositor
       .filter(({ storedAt }) => storedBeforeMs === undefined || storedAt < storedBeforeMs);
     for (const { row, storedAt } of read) {
       const retentionClass = row.retentionClass ?? null;
-      const key = [row.projectId, retentionClass, row.retentionDays].join("/");
+      const retentionDays = stampOf(row);
+      const key = [row.projectId, retentionClass, retentionDays].join("/");
       const day = Temporal.Instant.fromEpochMilliseconds(storedAt).toString().slice(0, 10);
       const group = groups.get(key);
-      const isPast = row.retentionDays > 0 && storedAt + row.retentionDays * DAY_MS < nowMs;
+      const isPast = retentionDays > 0 && storedAt + (retentionDays + graceDays) * DAY_MS < nowMs;
       groups.set(key, {
         projectId: row.projectId,
         retentionClass,
-        retentionDays: row.retentionDays,
+        retentionDays,
         rows: (group?.rows ?? 0) + 1,
         pastDateRows: (group?.pastDateRows ?? 0) + (isPast ? 1 : 0),
         ...(withDays
@@ -84,6 +96,12 @@ export class MemoryStoredRetentionRepository implements StoredRetentionRepositor
     }
     return [...groups.values()];
   }
+}
+
+/** An id index stamps a row kept forever with its own number. */
+function stampOf({ table, retentionDays }: MemoryStoredRow): number {
+  const isForever = isIdIndex(table) && retentionDays === ID_INDEX_KEPT_FOREVER_DAYS;
+  return isForever ? INDEFINITE_RETENTION_DAYS : retentionDays;
 }
 
 function serverOf({ organizationId }: { organizationId?: string }): string {
