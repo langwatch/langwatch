@@ -614,3 +614,39 @@ it, without reading any of it.
 - A kind that cannot be read answers null and its project counts in `projectsUnread`. A project with
   more than 5,000 groups of logs or metrics is one of those, as a cut sum would be wrong.
 - Each dropping project costs three queries; a call checks 500 organizations.
+
+## Amendment 2026-12-29: how long stored rows are kept, beside the setting
+
+### Context
+
+Every stored row carries the days it is kept, stamped when it was written, and ClickHouse deletes it
+on that stamp. A project's setting can say something else, and staff could not count the rows where
+the two differ without reading the servers directly.
+
+### Decision
+
+- **`platform.stored_retention`** answers, per project and table, the days its rows are stamped with,
+  the days the setting asks for, row counts, how many rows are past their date and the oldest stored
+  day. By default it answers only the tables that hold rows on fewer days than the setting or lost
+  days already; `show` asks for rows on more days, every difference, or every table.
+- **`gone` names what already left too early:** the days inside the setting on which the usage meter
+  (`billable_events`, 13 months) counted events of the table's kind and the table holds no row.
+- **data-retention counts**, on whichever ClickHouse server holds the project. It asks the server
+  which tables have a retention column, so a table missing from the retention table list is counted
+  too, and marked, as is a table without a rule that deletes by the stamp.
+- **A page of projects per call:** 100 by default, at most 200, archived projects included. A read is
+  one table for at most 100 projects, three at a time, on four threads and at most 45 seconds.
+- **Days, dates and counts only:** no text and no row id. A project id can contain the project's name.
+
+### Consequences
+
+- Every partition of every table is read for the asked projects, because the rows about to expire sit
+  in the oldest ones.
+- `maxMissingDays` is an upper bound: a project that sent nothing on those days lost nothing. It counts
+  from the project's creation when that is later than the first day the setting covers.
+- `gone` is a lower bound: a day that kept one row counts as kept, and only the trace, span, evaluation,
+  scenario run and experiment run tables are followed. It reads the setting as it is now, so days
+  that rightly left under an earlier, shorter setting count too, as do days whose traces were deleted
+  on request or sent with an older date. A self-hosted install has no meter, so it answers no gone day.
+- Rows of a project whose record is gone are not counted: no setting is left to compare them with.
+- The id index tables are left out. A table that could not be read is named in `unread`.
