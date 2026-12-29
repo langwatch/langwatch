@@ -50,7 +50,7 @@ function appFor(protections: Protections) {
         {
           getTraceEventRollupsByTraceIds: async () => ({
             "trace-1": {
-              names: [{ name: "refund_asked", count: 2 }],
+              names: [{ name: "refund_asked", count: 2, firstTimestamp: 1 }],
               totalCount: 2,
               distinctCount: 1,
             },
@@ -142,7 +142,7 @@ describe("given a rule on the type of an event", () => {
       "trace-1": { names: [], totalCount: 2, distinctCount: 0 },
     });
     await expect(eventsUnder("acme.*")).resolves.toMatchObject({
-      "trace-1": { names: [{ name: "refund_asked", count: 2 }] },
+      "trace-1": { names: [{ name: "refund_asked", count: 2, firstTimestamp: 1 }] },
     });
   });
 });

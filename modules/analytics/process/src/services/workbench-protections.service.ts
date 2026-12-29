@@ -98,12 +98,13 @@ export class WorkbenchProtectionsService {
           recordsLook: input.recordsLook,
         }),
       );
-    const [catalogue, held, policy] = await Promise.all([
+    const [catalogue, held, policyRead] = await Promise.all([
       this.project.catalogueFor({ principal: { type: "user", id: userId }, scope }),
       askAt(projectId),
-      this.project.policyFor(policyProjectIds),
+      this.project.readPolicy(policyProjectIds),
     ]);
-    if (!policy) return protectionsWithoutPolicy({ catalogue });
+    if (policyRead.status === "unreadable") return protectionsWithoutPolicy({ catalogue });
+    const { policy } = policyRead;
 
     const restrictions = restrictionsOf(policy);
     const others = policyProjectIds.filter((id) => id !== projectId);

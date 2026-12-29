@@ -2,7 +2,11 @@
  * Which attributes a chart is grouped, filtered or measured by, and what a feedback keeps.
  * @see specs/lwql/restricted-attributes.feature
  */
-import { analyticsChartGroupSchema, type AnalyticsSeries } from "@langwatch/analytics-contract";
+import {
+  analyticsChartGroupSchema,
+  type AnalyticsSeries,
+  type LangWatchQLProtections,
+} from "@langwatch/analytics-contract";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -122,24 +126,18 @@ describe("a metric taken from an attribute", () => {
 });
 
 describe("canReadDocuments", () => {
-  const open = {
-    canSeeCosts: true,
-    canSeePii: true,
+  const open: LangWatchQLProtections = {
     canSeeCapturedInput: true,
     canSeeCapturedOutput: true,
+    catalogue: { permissions: [] },
   };
-  const hidden = { canSee: false, restrictVisibleTo: "Admins" };
-  const shown = { canSee: true, restrictVisibleTo: null };
 
   /** @scenario "The documents an app used are refused when a rule hides them" */
-  it.each([
+  it.each<[string, Partial<LangWatchQLProtections>]>([
     ["captured input", { canSeeCapturedInput: false }],
     ["captured output", { canSeeCapturedOutput: false }],
     ["the documents' attribute", { hiddenAttributes: ["langwatch.rag.*"] }],
-    [
-      "tool calls",
-      { contentCategories: { input: shown, output: shown, system: shown, tools: hidden } },
-    ],
+    ["tool calls", { contentCategories: { tools: { canSee: false } } }],
   ])("shows no document under a rule on %s", (_, rule) => {
     expect(canReadDocuments({ ...open, ...rule })).toBe(false);
     expect(canReadDocuments({ ...open, hiddenAttributes: ["acme.*"] })).toBe(true);

@@ -29,6 +29,11 @@ import {
   type LwqlCataloguePrincipal,
 } from "./langwatch-ql-catalog-access.service.ts";
 
+/** The policy of the projects a read spans, or that it could not be read. */
+export type PolicyRead =
+  | Readonly<{ status: "read"; policy: ResolvedDataPrivacy }>
+  | Readonly<{ status: "unreadable" }>;
+
 export type ProjectScope = Extract<AuthzScopeRef, { type: "project" }>;
 
 const logger: Pick<Logger, "error"> = createLogger("langwatch:analytics:project-protections");
@@ -94,7 +99,7 @@ export class ProjectProtectionsService {
     };
   }
 
-  /** Content as the public sees it, or as this key does when a rule's audience names it (ADR-208). */
+  /** Content as the public sees it, or as a key does that a rule's audience names (ADR-208). */
   async publicProtections({
     projectIds,
     catalogue,
@@ -104,15 +109,15 @@ export class ProjectProtectionsService {
     catalogue: LangWatchQLCatalogueAccess;
     apiKeyId?: string;
   }): Promise<LangWatchQLProtections> {
-    const policy = await this.policyFor(projectIds);
-    if (!policy) {
+    const read = await this.readPolicy(projectIds);
+    if (read.status === "unreadable") {
       return { ...protectionsWithoutPolicy({ catalogue }), isContentPolicyUnreadable: true };
     }
     const canSee = (restriction: EffectiveRestriction) =>
       apiKeyId === undefined
         ? isContentVisibleToPublic(restriction)
         : isContentVisibleToKey(restriction, { apiKeyId });
-    return protectionsUnderPolicy({ policy, canSee, catalogue });
+    return protectionsUnderPolicy({ policy: read.policy, canSee, catalogue });
   }
 
   /** The whole LangWatchQL catalogue, resolved for this principal at this project. */
@@ -136,24 +141,24 @@ export class ProjectProtectionsService {
   }
 
   /**
-   * One project's policy, or the strictest across several (an aggregate and its members); none
-   * when resolution failed, which hides captured content.
+   * One project's policy, or the strictest across several (an aggregate and its members). A
+   * policy that cannot be read hides captured content.
    */
-  async policyFor(projectIds: readonly string[]): Promise<ResolvedDataPrivacy | undefined> {
+  async readPolicy(projectIds: readonly string[]): Promise<PolicyRead> {
     const [projectId] = projectIds;
+    const { dataPrivacy } = this.dependencies;
     try {
       if (projectIds.length > 1) {
-        return await this.dependencies.dataPrivacy.getResolvedForProjects({ projectIds });
+        return { status: "read", policy: await dataPrivacy.getResolvedForProjects({ projectIds }) };
       }
-      return projectId === undefined
-        ? undefined
-        : await this.dependencies.dataPrivacy.getResolvedForProject({ projectId });
+      if (projectId === undefined) return { status: "unreadable" };
+      return { status: "read", policy: await dataPrivacy.getResolvedForProject({ projectId }) };
     } catch (error) {
       logger.error(
         { error, projectIds },
         "data-privacy policy resolution failed; hiding captured content (fail-closed)",
       );
-      return undefined;
+      return { status: "unreadable" };
     }
   }
 }

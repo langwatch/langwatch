@@ -71,7 +71,7 @@ const github = (pullRequests: typeof PULL_REQUESTS) =>
 /** The viewer may read traces and costs of the one project of the organization. */
 const allowed: Partial<AuthzApi> = {
   canBatchPermissionsByIds: async ({ permissions }) => ({
-    organization: false,
+    organizationRole: null,
     byPermission: new Map(
       permissions.map((permission) => [
         permission,

@@ -4,7 +4,6 @@
  * @see modules/trace/specs/trace-viewer-protection.feature
  */
 import { createAttributeNameMatcher } from "@langwatch/data-privacy-contract";
-import type { HandledError } from "@langwatch/handled-error";
 import {
   type CustomersAndLabelsResult,
   type DistinctFieldNamesResult,
@@ -99,17 +98,16 @@ export function restrictedFieldMatcher(protections: AttributeRules): (field: str
   return (field) => (FIELD_ATTRIBUTES.get(field) ?? []).some(isRestricted);
 }
 
-/** The refusal of a restricted field: by a rule, or for now while the rules cannot be read. */
-export function withheldValues({
+/** Refuses a restricted field: by a rule, or for now while the rules cannot be read. */
+export function refuseWithheldValues({
   field,
   protections,
 }: {
   field: string;
   protections: Pick<Protections, "policyUnresolved">;
-}): HandledError {
-  return protections.policyUnresolved
-    ? new DataPrivacyRulesUnavailableError()
-    : new TraceAttributeValuesWithheldError(field);
+}): never {
+  if (protections.policyUnresolved) throw new DataPrivacyRulesUnavailableError();
+  throw new TraceAttributeValuesWithheldError(field);
 }
 
 /**
@@ -165,20 +163,20 @@ export function refuseRestrictedFilters({
   };
   const grouped = GROUP_FIELDS.get(query.groupBy ?? "");
   if (query.groupBy && grouped && isRestricted(grouped)) {
-    throw withheldValues({ field: query.groupBy, protections: rules });
+    refuseWithheldValues({ field: query.groupBy, protections: rules });
   }
   const refused = filterAttributeReads(query.filters).find(({ attribute, value }) => {
     if (isRestricted(attribute)) return true;
     return value !== undefined && holdsRestricted(attribute, value);
   });
-  if (refused) throw withheldValues({ field: refused.field, protections: rules });
+  if (refused) refuseWithheldValues({ field: refused.field, protections: rules });
 }
 
 /** Refuses a read that finds or lists traces by their conversation, when a rule hides it. */
 export function refuseRestrictedConversation(protections: unknown): void {
   const rules = attributeRulesOf(protections);
   if (restrictedAttributeMatcher(rules)(CONVERSATION_ATTRIBUTE)) {
-    throw withheldValues({ field: "conversation", protections: rules });
+    refuseWithheldValues({ field: "conversation", protections: rules });
   }
 }
 

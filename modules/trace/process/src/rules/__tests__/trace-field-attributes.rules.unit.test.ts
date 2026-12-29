@@ -162,7 +162,11 @@ describe("given a rule on the type a tracked event is named by", () => {
   /** @scenario "A tracked event's name is hidden by a rule on its type" */
   it("counts a trace's events without naming them", () => {
     const rollups = {
-      "trace-1": { totalCount: 3, distinctCount: 2, names: [{ name: "refund_asked", count: 2 }] },
+      "trace-1": {
+        totalCount: 3,
+        distinctCount: 2,
+        names: [{ name: "refund_asked", count: 2, firstTimestamp: 1 }],
+      },
     };
 
     expect(visibleEventRollups({ rollups, protections })).toEqual({

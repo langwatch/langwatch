@@ -23,7 +23,7 @@ import type { FacetCatalog, FacetTable } from "#features/facet/rules/trace-facet
 import { hiddenCategoryAudience } from "../../../rules/trace-attribute-redaction.rules.ts";
 import {
   restrictedAttributeMatcher,
-  withheldValues,
+  refuseWithheldValues,
   restrictedFieldMatcher,
 } from "../../../rules/trace-field-attributes.rules.ts";
 import {
@@ -89,7 +89,7 @@ function mayReadAttributeValues({
 type FacetTopValues = CategoricalFacetDescriptor["topValues"];
 type FacetTopKeys = DynamicKeysFacetDescriptor["topKeys"];
 
-/** A facet of attribute names without the ones a rule hides, and a total that leaves those out. */
+/** A facet of attribute names without the listed ones a rule hides, and a total without them. */
 function withoutRestrictedNames<F extends { topKeys?: FacetTopKeys; totalDistinct?: number }>({
   facet,
   protections,
@@ -203,7 +203,7 @@ export class TraceFacetValuesService {
       if (normalized.length > prefix.length) {
         const key = normalized.slice(prefix.length);
         if (!mayReadAttributeValues({ key, prefix, protections })) {
-          throw withheldValues({ field: trimmed, protections });
+          refuseWithheldValues({ field: trimmed, protections });
         }
         return normalized;
       }
@@ -216,7 +216,7 @@ export class TraceFacetValuesService {
 
     if (drillableKeys.includes(normalized)) {
       if (TraceFacetValuesService.withholdsFacetValues({ facetKey: normalized, protections })) {
-        throw withheldValues({ field: trimmed, protections });
+        refuseWithheldValues({ field: trimmed, protections });
       }
       return normalized;
     }
@@ -256,7 +256,7 @@ export class TraceFacetValuesService {
     return toolsHidden && TOOL_TEXT_FACET_KEYS.has(facetKey);
   }
 
-  /** One facet's page of values; a facet of attribute names is listed without those a rule hides. */
+  /** One facet's page of values; a facet of attribute names leaves out those a rule hides. */
   static visibleFacetValues({
     facetKey,
     result,

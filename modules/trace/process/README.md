@@ -244,7 +244,7 @@ readConversationContextForViewer(input: { projectId: string; conversationId: str
 ADR-201 §7: the reader's trace ids under its proof, then the owner's spans under its own.
 
 ```typescript
-previewBraid(input: { ownerAuthorization: Authorization; readerAuthorization: Authorization; where?: string | undefined; fromMs: number; /** The braid being edited, which the draft replaces in the count; absent for a new braid. */ braidId?: string | undefined; }): Promise<BraidPreview>;
+previewBraid(input: { /** Who is looking: nothing a data-privacy rule hides from them is answered. */ viewerUserId: string; ownerAuthorization: Authorization; readerAuthorization: Authorization; where?: string | undefined; fromMs: number; /** The braid being edited, which the draft replaces in the count; absent for a new braid. */ braidId?: string | undefined; }): Promise<BraidPreview>;
 ```
 
 #### `readBraidAttributeKeys`
@@ -252,7 +252,7 @@ previewBraid(input: { ownerAuthorization: Authorization; readerAuthorization: Au
 The owner's span attribute keys over the last 7 days, most frequent first.
 
 ```typescript
-readBraidAttributeKeys(input: { authorization: Authorization }): Promise<BraidAttributeKeys>;
+readBraidAttributeKeys(input: { viewerUserId: string; authorization: Authorization; }): Promise<BraidAttributeKeys>;
 ```
 
 #### `readBraidActivity`
@@ -268,7 +268,7 @@ readBraidActivity(input: { projectId: string; authorization: Authorization; brai
 One reader trace, the owner's spans marked by the pair's live braids and the draft.
 
 ```typescript
-readBraidTestTrace(input: { ownerAuthorization: Authorization; readerAuthorization: Authorization; where?: string | undefined; fromMs: number; traceId: string; /** The braid being edited, which the draft replaces; absent for a new braid. */ braidId?: string | undefined; }): Promise<BraidTestTrace>;
+readBraidTestTrace(input: { viewerUserId: string; ownerAuthorization: Authorization; readerAuthorization: Authorization; where?: string | undefined; fromMs: number; traceId: string; /** The braid being edited, which the draft replaces; absent for a new braid. */ braidId?: string | undefined; }): Promise<BraidTestTrace>;
 ```
 
 #### `readSpanDetailForViewer`
@@ -714,7 +714,7 @@ readTraceEvents(input: { authorization: Authorization; traceId: string; occurred
 #### `readTraceEventRollups`
 
 ```typescript
-readTraceEventRollups(input: { authorization: Authorization; traceIds: string[]; timeRange: { from: number; to: number }; }): Promise<Record<string, TraceEventRollup>>;
+readTraceEventRollups(input: { authorization: Authorization; projectId: string; viewerUserId: string; traceIds: string[]; timeRange: { from: number; to: number }; }): Promise<Record<string, TraceEventRollup>>;
 ```
 
 #### `readSpanTreePage`

@@ -1,8 +1,5 @@
 import {
-  braidConditionTermsOf,
   isSpanBraidGrant,
-  narrowAuthorization,
-  ownProjectIdReadBy,
   withoutSpanBraids,
   type Authorization,
   type CompiledWhere,
@@ -26,17 +23,21 @@ import {
   type SpanTreeNode,
 } from "@langwatch/trace-contract";
 
-import {
-  restrictedAttributeMatcher,
-  withheldValues,
-} from "../../../rules/trace-field-attributes.rules.ts";
-import { withoutRestrictedCopies } from "../../../rules/trace-read-mappers.rules.ts";
+import { restrictedAttributeMatcher } from "../../../rules/trace-field-attributes.rules.ts";
 import {
   NO_BRAID_TRACE_COUNTS,
   type BraidActivityRead,
   type BraidWindowRead,
 } from "../repositories/trace-braid-reads.repository.ts";
 import { heldTraceIdsOf, readerHoldsTrace } from "../rules/braid-held-trace.rules.ts";
+import {
+  type BraidSide,
+  heldFromOf,
+  holdsVerified,
+  nodeOf,
+  ownOf,
+  refuseRestrictedCondition,
+} from "../rules/braid-preview-side.rules.ts";
 import type { AuditedTraceBraidReads } from "./trace-braid-audited-span-read.service.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -65,8 +66,6 @@ export type BraidViewerProtections = (input: {
 
 type BraidViewer = Readonly<{ reader: Protections; owner: Protections }>;
 
-type Own = { projectId: string; authorization: Authorization };
-
 type BraidPreviewInput = {
   viewerUserId: string;
   ownerAuthorization: Authorization;
@@ -82,15 +81,6 @@ type BraidActivityInput = {
   authorization: Authorization;
   braidIds: readonly string[];
 };
-
-/** One proof's own project, and the proof narrowed to it, never widened. */
-function ownOf(authorization: Authorization): Own {
-  const projectId = ownProjectIdReadBy(authorization);
-  return {
-    projectId,
-    authorization: narrowAuthorization({ authorization, projectId }),
-  };
-}
 
 const OVERLOAD_TYPES = ["MEMORY_LIMIT_EXCEEDED", "TIMEOUT_EXCEEDED"];
 
@@ -130,7 +120,7 @@ function liveBraidsOf({
   ownerProjectId,
   replacedBraidId,
 }: {
-  reader: Own;
+  reader: BraidSide;
   ownerProjectId: string;
   replacedBraidId: string | undefined;
 }): BraidWindowRead[] {
@@ -143,26 +133,6 @@ function liveBraidsOf({
       fromMs: grant.condition?.from ?? 0,
       untilMs: grant.condition?.until ?? null,
     }));
-}
-
-/**
- * The live fence's link floor (ADR-201 §3, `heldTraceOf`): spans on either side link only from
- * the earliest window of every braid into the reader, any owner's, the draft replacing the edited.
- */
-function heldFromOf({
-  reader,
-  replacedBraidId,
-  draftFromMs,
-}: {
-  reader: Own;
-  replacedBraidId: string | undefined;
-  draftFromMs: number;
-}): number {
-  const froms = reader.authorization.grants
-    .filter((grant) => isSpanBraidGrant(grant))
-    .filter((grant) => replacedBraidId === undefined || !grant.via.includes(replacedBraidId))
-    .map((grant) => grant.condition?.from ?? 0);
-  return Math.min(draftFromMs, ...froms);
 }
 
 /** A refused condition's preview: the refusal, and nothing counted. */
@@ -182,51 +152,6 @@ function refusedPreviewOf({
     unsignedHidden: null,
     example: null,
   };
-}
-
-/** Refuses a condition on an attribute the viewer may not read: its counts would answer by it. */
-function refuseRestrictedCondition({
-  compiledWhere,
-  protections,
-}: {
-  compiledWhere: CompiledWhere | undefined;
-  protections: Protections;
-}): void {
-  if (!compiledWhere) return;
-  const isRestricted = restrictedAttributeMatcher(protections);
-  for (const term of braidConditionTermsOf(compiledWhere.tree)) {
-    if ("key" in term && isRestricted(term.key)) {
-      throw withheldValues({ field: term.key, protections });
-    }
-  }
-}
-
-const holdsVerified = (compiledWhere: CompiledWhere | undefined): boolean =>
-  compiledWhere !== undefined &&
-  braidConditionTermsOf(compiledWhere.tree).some((term) => term.kind === "verified");
-
-/** A tree node as the viewer may read it, without its spend: the dialog shows no cost. */
-function nodeOf({
-  node,
-  protections,
-}: {
-  node: SpanTreeNode;
-  protections: Protections;
-}): SpanTreeNode {
-  const row = {
-    spanId: node.spanId,
-    parentSpanId: node.parentSpanId,
-    name: node.name,
-    type: node.type,
-    startTimeMs: node.startTimeMs,
-    endTimeMs: node.endTimeMs,
-    durationMs: node.durationMs,
-    status: node.status,
-    model: node.model,
-    toolName: node.toolName ?? null,
-    updatedAtMs: node.updatedAtMs ?? null,
-  };
-  return withoutRestrictedCopies({ row, protections });
 }
 
 /**
@@ -297,11 +222,8 @@ export class TraceBraidPreviewService {
     });
     const compiled = compileBraidCondition({ text: input.where ?? "" });
     if (!compiled.ok) return refusedPreviewOf({ refusal: compiled, liveBraids: live.length });
-    const viewer = await this.#viewerOf({ userId: input.viewerUserId, reader, owner });
-    refuseRestrictedCondition({
-      compiledWhere: compiled.compiledWhere,
-      protections: viewer.owner,
-    });
+    const { compiledWhere } = compiled;
+    const viewer = await this.#viewerOf({ input, reader, owner, compiledWhere });
     const sinceMs = this.#now() - BRAID_PREVIEW_WINDOW_MS;
     const found = await this.#reads.findReaderTraceIds({
       authorization: reader.authorization,
@@ -322,7 +244,7 @@ export class TraceBraidPreviewService {
     });
     const capped = found.length > BRAID_PREVIEW_TRACE_CAP || held.capped;
     const draft: BraidWindowRead = {
-      compiledWhere: compiled.compiledWhere,
+      compiledWhere,
       readerProjectId: reader.projectId,
       fromMs: input.fromMs,
       untilMs: null,
@@ -362,7 +284,7 @@ export class TraceBraidPreviewService {
       traces: tracesOf(counts.shown),
       spans: counts.shown.spans,
       live: { braids: live.length, traces: tracesOf(counts.live), spans: counts.live.spans },
-      unsignedHidden: holdsVerified(compiled.compiledWhere) ? counts.unsigned : null,
+      unsignedHidden: holdsVerified(compiledWhere) ? counts.unsigned : null,
       example:
         exampleTraceId === null || exampleNodes === null
           ? null
@@ -439,18 +361,15 @@ export class TraceBraidPreviewService {
     await this.#braids.assertBraidsReleased({ projectId: owner.projectId });
     const compiled = compileBraidCondition({ text: input.where ?? "" });
     if (!compiled.ok) throw new BraidConditionRefusedError({ refusal: compiled });
-    const viewer = await this.#viewerOf({ userId: input.viewerUserId, reader, owner });
-    refuseRestrictedCondition({
-      compiledWhere: compiled.compiledWhere,
-      protections: viewer.owner,
-    });
+    const { compiledWhere } = compiled;
+    const viewer = await this.#viewerOf({ input, reader, owner, compiledWhere });
     const live = liveBraidsOf({
       reader,
       ownerProjectId: owner.projectId,
       replacedBraidId: input.braidId,
     });
     const draft: BraidWindowRead = {
-      compiledWhere: compiled.compiledWhere,
+      compiledWhere,
       readerProjectId: reader.projectId,
       fromMs: input.fromMs,
       untilMs: null,
@@ -466,11 +385,23 @@ export class TraceBraidPreviewService {
     return nodes === null ? { found: false, nodes: [] } : { found: true, nodes };
   }
 
-  /** What the one looking may see of each side of the pair. */
-  async #viewerOf(input: { userId: string; reader: Own; owner: Own }): Promise<BraidViewer> {
-    const seenOf = ({ projectId }: Own) => this.#protectionsOf({ projectId, userId: input.userId });
-    const [reader, owner] = await Promise.all([seenOf(input.reader), seenOf(input.owner)]);
-    return { reader, owner };
+  /** What the one looking may see of each side of the pair, once their condition is allowed. */
+  async #viewerOf({
+    input,
+    reader,
+    owner,
+    compiledWhere,
+  }: {
+    input: { viewerUserId: string };
+    reader: BraidSide;
+    owner: BraidSide;
+    compiledWhere: CompiledWhere | undefined;
+  }): Promise<BraidViewer> {
+    const seenOf = ({ projectId }: BraidSide) =>
+      this.#protectionsOf({ projectId, userId: input.viewerUserId });
+    const [ofReader, ofOwner] = await Promise.all([seenOf(reader), seenOf(owner)]);
+    refuseRestrictedCondition({ compiledWhere, protections: ofOwner });
+    return { reader: ofReader, owner: ofOwner };
   }
 
   /**
@@ -478,13 +409,13 @@ export class TraceBraidPreviewService {
    * against the other side's own spans under its own proof, both from the fence's link floor.
    */
   async #heldTraceIds(input: {
-    reader: Own;
-    owner: Own;
+    reader: BraidSide;
+    owner: BraidSide;
     traceIds: readonly string[];
     sinceMs: number;
   }): Promise<{ traceIds: string[]; capped: boolean }> {
     if (input.traceIds.length === 0) return { traceIds: [], capped: false };
-    const parentsOf = (side: Own) =>
+    const parentsOf = (side: BraidSide) =>
       this.#reads.findOutsideParents({
         authorization: side.authorization,
         traceIds: input.traceIds,
@@ -515,8 +446,8 @@ export class TraceBraidPreviewService {
 
   /** The reader's own spans, then the owner's in that trace marked; null if the reader has none. */
   async #asReaderSees(input: {
-    reader: Own;
-    owner: Own;
+    reader: BraidSide;
+    owner: BraidSide;
     viewer: BraidViewer;
     traceId: string;
     braids: readonly BraidWindowRead[];

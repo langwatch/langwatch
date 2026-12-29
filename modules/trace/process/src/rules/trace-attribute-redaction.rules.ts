@@ -32,21 +32,22 @@ export function redactedPlaceholder(visibleTo: string): string {
 }
 
 /** Node's raw JSON values, which the compiler's own library does not type yet. */
-type RawJson = Readonly<{
-  parse: (
-    text: string,
-    reviver: (key: string, value: unknown, context: { source?: string }) => unknown,
-  ) => unknown;
-  rawJSON: (text: string) => unknown;
-  isRawJSON: (value: unknown) => boolean;
-}>;
-const rawJson = JSON as unknown as RawJson;
+declare global {
+  interface JSON {
+    parse(
+      text: string,
+      reviver: (key: string, value: unknown, context: { source?: string }) => unknown,
+    ): unknown;
+    rawJSON(text: string): unknown;
+    isRawJSON(value: unknown): boolean;
+  }
+}
 
 /** The value a JSON text holds, each number it cannot represent exactly kept as written. */
 function parseJsonExactly(text: string): unknown {
-  return rawJson.parse(text, (_key, value, { source }) =>
+  return JSON.parse(text, (_key, value, { source }) =>
     typeof value === "number" && source !== undefined && String(value) !== source
-      ? rawJson.rawJSON(source)
+      ? JSON.rawJSON(source)
       : value,
   );
 }
@@ -56,7 +57,7 @@ export function isPlainObject(value: unknown): value is Record<string, unknown> 
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return false;
   }
-  if (rawJson.isRawJSON(value)) return false;
+  if (JSON.isRawJSON(value)) return false;
 
   // Span params are unflattened into bare records, which may carry a null
   // prototype; class instances (Date, Map, ...) stay leaves.
