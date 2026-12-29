@@ -10,6 +10,7 @@ import (
 	"github.com/langwatch/langwatch/pkg/clog"
 	"github.com/langwatch/langwatch/pkg/customertracebridge"
 	"github.com/langwatch/langwatch/pkg/herr"
+	"github.com/langwatch/langwatch/pkg/httpmiddleware"
 	"github.com/langwatch/langwatch/services/aigateway/app"
 	"github.com/langwatch/langwatch/services/aigateway/domain"
 )
@@ -49,10 +50,29 @@ func AuthMiddleware(resolver app.AuthResolver) func(http.Handler) http.Handler {
 				TeamID:         bundle.TeamID,
 				OrganizationID: bundle.OrganizationID,
 			})
+			// The access log is written from the context above this one, so the
+			// caller has to be handed to it.
+			httpmiddleware.AddAccessLogFields(ctx, callerFields(bundle)...)
 
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
+}
+
+// callerFields names who a request was made for. An id the bundle does not hold
+// is left out: a key can belong to an organization and to no project.
+func callerFields(bundle *domain.Bundle) []zap.Field {
+	fields := make([]zap.Field, 0, 3)
+	for _, id := range []struct{ name, value string }{
+		{"virtual_key_id", bundle.VirtualKeyID},
+		{clog.FieldProjectID, bundle.ProjectID},
+		{clog.FieldOrganizationID, bundle.OrganizationID},
+	} {
+		if id.value != "" {
+			fields = append(fields, zap.String(id.name, id.value))
+		}
+	}
+	return fields
 }
 
 // TraceRegistryMiddleware registers the project's OTLP endpoint after auth
