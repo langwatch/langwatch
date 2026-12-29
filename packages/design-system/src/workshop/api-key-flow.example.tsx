@@ -93,7 +93,7 @@ export interface ApiKeyFlowStart {
 }
 
 const TODAY = "11 Oct 2026";
-const DOCS = "https://docs.langwatch.ai/api-reference/introduction";
+const DOCS = "https://langwatch.ai/docs/api-reference/introduction";
 const ENDPOINT = "https://app.langwatch.ai";
 const COPIED_MS = 2000;
 

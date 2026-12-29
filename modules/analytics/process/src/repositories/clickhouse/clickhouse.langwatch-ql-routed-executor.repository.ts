@@ -5,11 +5,14 @@
  */
 import { LangWatchQLUnavailableError } from "@langwatch/analytics-contract";
 import {
+  type ClickHouseServerKind,
   PrivateRouteUnavailableError,
+  ServerKindUnreadableError,
   type TenantRoute,
   TenantScopeError,
 } from "@langwatch/clickhouse-client";
 
+import { privateTenantSettingOf } from "../../rules/lwql-managed-server.rules.ts";
 import type { LwqlKeyMapModeResult } from "../../rules/lwql-private-key-map-mode.rules.ts";
 import type {
   LwqlPrivateReader,
@@ -28,6 +31,8 @@ import {
   type LangWatchQLTenantRouting,
   PLAIN_CAPABILITY_DOMAIN,
 } from "../langwatch-ql-executor.repository.ts";
+import type { LwqlLocalKeyMapRuns } from "../langwatch-ql-local-key-map.repository.ts";
+import { isClickHouseKeyMapIncompleteError } from "./clickhouse.query-error-translation.mapper.ts";
 
 /** Builds the executor for one ClickHouse, dialled as the given connection. */
 export type LangWatchQLExecutorFactory = (input: {
@@ -56,16 +61,18 @@ function refused(reason: string): LangWatchQLUnavailableError {
 
 /**
  * The route's server and database from its URL, the login from the organization's derived reader;
- * the URL's own user and password are never read. The tenant setting's name is the shared one.
+ * the URL's own user and password are never read. The tenant setting is the one that server takes.
  * A bad scheme, no database, a reserved or non-identifier one, or no reader is refused unnamed.
  */
 function privateConnectionOf({
   shared,
   url,
   reader,
+  serverKind,
 }: {
   shared: LangWatchQLConnection;
   url: string;
+  serverKind: ClickHouseServerKind;
   reader: LwqlPrivateReader | null;
 }): LangWatchQLConnection {
   const read = readPrivateRoute({ url });
@@ -77,34 +84,52 @@ function privateConnectionOf({
     username: reader.username,
     password: reader.password,
     database: read.route.database,
-    tenantSetting: shared.tenantSetting,
+    tenantSetting: privateTenantSettingOf({ shared: shared.tenantSetting, serverKind }),
   };
 }
 
 /** How an organisation's own server gets its key map; postgres mode where nothing is read. */
 export type LwqlKeyMapModeOf = (input: { organizationId: string }) => LwqlKeyMapModeResult;
 
+/** An organisation's server kind; throws ServerKindUnreadableError where its variable is wrong. */
+export type LwqlServerKindOf = (input: { organizationId: string }) => ClickHouseServerKind;
+
 const POSTGRES_MODE: LwqlKeyMapModeResult = { kind: "mode", mode: "postgres" };
 
-/** A private placement: its capability domain, and whether its runs carry the key-map check. */
+/** A private placement: its capability domain, and the key rows its runs are checked against. */
 interface PrivatePlacement {
   readonly capabilityDomain: LangWatchQLCapabilityDomain;
-  readonly checksKeyMap: boolean;
+  /** `none` where the key map is PostgreSQL itself, which has no row to be missing. */
+  readonly keyRows: "none" | "pushed" | "local";
+}
+
+/** The key-map check's own refusal, as the executor reports it. */
+function isKeyMapUncovered(error: unknown): boolean {
+  return (
+    error instanceof LangWatchQLUnavailableError &&
+    error.reasons.some((reason) => isClickHouseKeyMapIncompleteError(reason))
+  );
 }
 
 /** One mode read decides both halves, so the hashes and the check can never disagree. */
 function privatePlacementOf({
   organizationId,
   mode,
+  serverKind,
 }: {
   organizationId: string;
   mode: LwqlKeyMapModeResult;
+  serverKind: ClickHouseServerKind;
 }): PrivatePlacement {
   if (mode.kind === "refused") throw refused("key map mode unreadable");
   if (mode.mode === "postgres") {
-    return { capabilityDomain: PLAIN_CAPABILITY_DOMAIN, checksKeyMap: false };
+    return { capabilityDomain: PLAIN_CAPABILITY_DOMAIN, keyRows: "none" };
   }
-  return { capabilityDomain: { kind: "organisation", organizationId }, checksKeyMap: true };
+  if (mode.mode === "local") {
+    if (serverKind !== "managed") throw refused("a local key map needs a managed server");
+    return { capabilityDomain: PLAIN_CAPABILITY_DOMAIN, keyRows: "local" };
+  }
+  return { capabilityDomain: { kind: "organisation", organizationId }, keyRows: "pushed" };
 }
 
 /** An organization's executor, and the statements running on it right now. */
@@ -150,6 +175,8 @@ export class RoutedLangWatchQLExecutorRepository implements LangWatchQLRouter {
     createExecutor,
     privateReader = null,
     keyMapModeOf = () => POSTGRES_MODE,
+    serverKindOf = () => "self-run",
+    localKeyMap = null,
     maxPrivateExecutors = DEFAULT_MAX_PRIVATE_EXECUTORS,
   }: {
     connection: LangWatchQLConnection;
@@ -159,6 +186,10 @@ export class RoutedLangWatchQLExecutorRepository implements LangWatchQLRouter {
     privateReader?: LwqlPrivateReaderOf | null;
     /** An organisation's key map mode; every organisation is postgres mode where absent. */
     keyMapModeOf?: LwqlKeyMapModeOf;
+    /** An organisation's server kind; every private server is self-run where absent. */
+    serverKindOf?: LwqlServerKindOf;
+    /** Copies the key rows a run on a local key map lacks; without it such a run is refused. */
+    localKeyMap?: LwqlLocalKeyMapRuns | null;
     maxPrivateExecutors?: number;
   }): RoutedLangWatchQLExecutorRepository {
     return new RoutedLangWatchQLExecutorRepository({
@@ -167,6 +198,8 @@ export class RoutedLangWatchQLExecutorRepository implements LangWatchQLRouter {
       createExecutor,
       privateReader,
       keyMapModeOf,
+      serverKindOf,
+      localKeyMap,
       maxPrivateExecutors,
       sharedExecutor: createExecutor({ connection, target: "shared" }),
     });
@@ -177,6 +210,8 @@ export class RoutedLangWatchQLExecutorRepository implements LangWatchQLRouter {
   private readonly createExecutor: LangWatchQLExecutorFactory;
   private readonly privateReader: LwqlPrivateReaderOf | null;
   private readonly keyMapModeOf: LwqlKeyMapModeOf;
+  private readonly serverKindOf: LwqlServerKindOf;
+  private readonly localKeyMap: LwqlLocalKeyMapRuns | null;
   private readonly sharedExecutor: LangWatchQLExecutorRepository;
   private readonly maxPrivateExecutors: number;
 
@@ -186,6 +221,8 @@ export class RoutedLangWatchQLExecutorRepository implements LangWatchQLRouter {
     createExecutor,
     privateReader,
     keyMapModeOf,
+    serverKindOf,
+    localKeyMap,
     sharedExecutor,
     maxPrivateExecutors,
   }: {
@@ -194,6 +231,8 @@ export class RoutedLangWatchQLExecutorRepository implements LangWatchQLRouter {
     createExecutor: LangWatchQLExecutorFactory;
     privateReader: LwqlPrivateReaderOf | null;
     keyMapModeOf: LwqlKeyMapModeOf;
+    serverKindOf: LwqlServerKindOf;
+    localKeyMap: LwqlLocalKeyMapRuns | null;
     sharedExecutor: LangWatchQLExecutorRepository;
     maxPrivateExecutors: number;
   }) {
@@ -202,6 +241,8 @@ export class RoutedLangWatchQLExecutorRepository implements LangWatchQLRouter {
     this.createExecutor = createExecutor;
     this.privateReader = privateReader;
     this.keyMapModeOf = keyMapModeOf;
+    this.serverKindOf = serverKindOf;
+    this.localKeyMap = localKeyMap;
     this.sharedExecutor = sharedExecutor;
     if (!Number.isInteger(maxPrivateExecutors) || maxPrivateExecutors < 1) {
       throw new RangeError("maxPrivateExecutors must be a positive integer");
@@ -211,7 +252,7 @@ export class RoutedLangWatchQLExecutorRepository implements LangWatchQLRouter {
 
   /**
    * Asks the route once; the executor returned never asks again, names its own database and
-   * placement's capability domain, and adds the key-map check to every run on a pushed server.
+   * placement's capability domain, and adds the key-map check where the server holds key rows.
    */
   async resolveRoute({ tenantIds }: { tenantIds: readonly string[] }): Promise<LangWatchQLRoute> {
     const shared = { executor: this.sharedExecutor, capabilityDomain: PLAIN_CAPABILITY_DOMAIN };
@@ -220,25 +261,40 @@ export class RoutedLangWatchQLExecutorRepository implements LangWatchQLRouter {
     const route = await this.routeOrRefuse(tenantIds);
     if (route.kind === "shared") return shared;
 
-    const { organizationId } = route;
+    const { organizationId, url } = route;
+    const serverKind = this.serverKindOrRefuse(organizationId);
     const connection = privateConnectionOf({
       shared: this.connection,
-      url: route.url,
+      url,
       reader: this.privateReader?.({ organizationId }) ?? null,
+      serverKind,
     });
-    const { capabilityDomain, checksKeyMap } = privatePlacementOf({
+    const { capabilityDomain, keyRows } = privatePlacementOf({
       organizationId,
       mode: this.keyMapModeOf({ organizationId }),
+      serverKind,
     });
     const executor = new PrivateRouteExecutor({
-      run: (request) =>
-        this.runPrivate({
+      run: (request) => {
+        if (keyRows === "none") return this.runPrivate({ organizationId, connection, request });
+        const { projectIds } = request;
+        const isLocalCopy = keyRows === "local";
+        const send = () =>
+          this.runPrivate({
+            organizationId,
+            connection,
+            request: { ...request, keyMapGuard: { projectIds, isLocalCopy } },
+          });
+        if (!isLocalCopy || this.localKeyMap === null) return send();
+        return this.localKeyMap.run({
           organizationId,
-          connection,
-          request: checksKeyMap
-            ? { ...request, keyMapGuard: { projectIds: request.projectIds } }
-            : request,
-        }),
+          url,
+          database: connection.database,
+          projectIds,
+          send,
+          isUncovered: isKeyMapUncovered,
+        });
+      },
     });
     return { executor, database: connection.database, capabilityDomain };
   }
@@ -303,6 +359,15 @@ export class RoutedLangWatchQLExecutorRepository implements LangWatchQLRouter {
       (result): result is PromiseRejectedResult => result.status === "rejected",
     );
     if (failure !== undefined) throw failure.reason;
+  }
+
+  private serverKindOrRefuse(organizationId: string): ClickHouseServerKind {
+    try {
+      return this.serverKindOf({ organizationId });
+    } catch (error) {
+      if (!(error instanceof ServerKindUnreadableError)) throw error;
+      throw refused("server kind unreadable");
+    }
   }
 
   private async routeOrRefuse(tenantIds: readonly string[]): Promise<TenantRoute> {

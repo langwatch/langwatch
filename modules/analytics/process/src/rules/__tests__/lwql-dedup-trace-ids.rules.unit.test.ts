@@ -192,6 +192,8 @@ describe("given a pass statement over a twin-able view", () => {
   });
 
   const WINDOW = "(TenantId = 'p1' AND OccurredAt >= fromUnixTimestamp64Milli(toInt64(5)))";
+  const WITHHELD =
+    "REPLACE(mapFilter((k, v) -> NOT match(k, '^(?:acme)(?:\\\\.|$)'), Attributes) AS Attributes)";
   const WINDOWED: readonly (readonly [string, string, string])[] = [
     [
       "a bare view",
@@ -202,6 +204,16 @@ describe("given a pass statement over a twin-able view", () => {
       "an aliased view",
       `SELECT t.TraceId FROM (SELECT * FROM traces WHERE ${WINDOW}) AS t`,
       `SELECT t.TraceId FROM (SELECT * FROM ${TWIN} AS traces WHERE ${WINDOW}) AS t`,
+    ],
+    [
+      "a view read without its restricted attributes",
+      `SELECT TraceId, Attributes FROM (SELECT * ${WITHHELD} FROM traces WHERE ${WINDOW}) AS traces`,
+      `SELECT TraceId, Attributes FROM (SELECT * ${WITHHELD} FROM ${TWIN} AS traces WHERE ${WINDOW}) AS traces`,
+    ],
+    [
+      "an aliased view read whole without its restricted attributes",
+      `SELECT t.TraceId, t.Attributes FROM (SELECT * ${WITHHELD} FROM traces) AS t`,
+      `SELECT t.TraceId, t.Attributes FROM (SELECT * ${WITHHELD} FROM ${TWIN} AS traces) AS t`,
     ],
     [
       "a database-qualified view",
@@ -231,6 +243,8 @@ describe("given a pass statement over a twin-able view", () => {
       "SELECT * FROM traces",
       "SELECT TraceId FROM traces WHERE SpanCount > 1",
       "SELECT * REPLACE ('fixed' AS TraceId) FROM traces",
+      "SELECT * REPLACE ('fixed' AS TraceId) FROM traces WHERE SpanCount > 1",
+      "SELECT * EXCEPT (TraceId) FROM traces WHERE SpanCount > 1",
       "SELECT * FROM traces WHERE SpanCount > 1 ORDER BY OccurredAt",
       "SELECT * FROM traces WHERE SpanCount > 1 LIMIT 5",
       "SELECT * FROM traces LIMIT 1 BY TraceName",

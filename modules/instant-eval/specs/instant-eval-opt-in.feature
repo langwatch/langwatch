@@ -388,7 +388,8 @@ Feature: An organization switches Instant Evals on itself, once it has read wher
       Given an organization with LangWatch's hosted model switched off
       And an LLM judge on Instant Evals in a project whose column is LangWatch Instant (preview)
       When the evaluation runs
-      Then it is an error saying no decision model is set up, and the judge is never called
+      Then it is an error saying LangWatch's hosted models are switched off, and the judge is never called
+      And the shown text says to contact LangWatch or use an own model, never to look in Model Providers
       And the judge router flag is never read
 
   Rule: The checkup reads a self-hosted organization's judge access from the same decision the popover uses

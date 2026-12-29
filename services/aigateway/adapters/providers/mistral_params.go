@@ -50,10 +50,15 @@ func (c mistralChat) withOwnParams(ctx context.Context, wire []byte) (body []byt
 }
 
 // namesMistralAPI is true for a base URL on one of Mistral's own hosts, such as
-// api.mistral.ai. Any other server gets the caller's output limit as sent.
+// api.mistral.ai, also written with the trailing dot of a full DNS name. Any
+// other server gets the caller's output limit as sent.
 func namesMistralAPI(baseURL string) bool {
 	parsed, err := url.Parse(baseURL)
-	return err == nil && strings.HasSuffix("."+strings.ToLower(parsed.Hostname()), ".mistral.ai")
+	if err != nil {
+		return false
+	}
+	host := strings.TrimSuffix(strings.ToLower(parsed.Hostname()), ".")
+	return strings.HasSuffix("."+host, ".mistral.ai")
 }
 
 // withMistralLimit sends OpenAI's output limit under the only name Mistral

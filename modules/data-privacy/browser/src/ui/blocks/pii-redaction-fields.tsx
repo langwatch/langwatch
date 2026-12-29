@@ -25,18 +25,26 @@ import {
   STRICT_ADDED_PII_SUMMARY,
 } from "../../model/pii-entity-labels.ts";
 import {
+  NAMES_AWAIT_ADMIN_NOTE,
   type PiiRedactionModelOffer,
+  RULE_BASED_LIMIT,
   STRICT_AWAITS_ADMIN_NOTE,
 } from "../../model/pii-redaction-level-offer.ts";
 import { PatternListField } from "../elements/pattern-list-field.tsx";
 import { PiiEntityToggleGroup } from "../elements/pii-entity-toggle-group.tsx";
+import { PiiReadAroundNote } from "../elements/pii-read-around-note.tsx";
 import { StrictRuleBasedNote } from "../elements/strict-rule-based-note.tsx";
 import { PiiModelScopeFields } from "./pii-model-scope-fields.tsx";
 import { PiiRedactionLevelDetail } from "./pii-redaction-level-detail.tsx";
 
 type PiiFields = Pick<
   RuleFormState,
-  "piiChoice" | "piiEntities" | "piiExceptPatterns" | "piiFields" | "piiSkipCategories"
+  | "piiChoice"
+  | "piiEntities"
+  | "piiExceptPatterns"
+  | "piiFields"
+  | "piiSkipCategories"
+  | "piiReadAround"
 >;
 
 const piiChoiceCollection = createListCollection<{
@@ -56,6 +64,9 @@ const piiChoiceCollection = createListCollection<{
     { value: "custom", label: "Custom", description: "Choose exactly what to redact." },
   ],
 });
+
+/** What the rule-based detector finds by the shape of a word, not by a pattern. */
+const NAME_ENTITIES = ["PERSON", "LOCATION"];
 
 function HelpTip({ content }: { content: string }) {
   return (
@@ -100,6 +111,7 @@ export function PiiRedactionFields({
     });
 
   const effectiveLevel = form.piiChoice === "inherit" ? inheritedLevel : form.piiChoice;
+  const readsAroundPatterns = form.piiChoice === "strict" && form.piiReadAround?.mode === "redact";
 
   return (
     <VStack gap={2} align="stretch">
@@ -148,7 +160,11 @@ export function PiiRedactionFields({
         </Text>
       )}
       {piiRedactionModelOffer?.kind === "model" && (
-        <PiiRedactionLevelDetail level={effectiveLevel} model={piiRedactionModelOffer} />
+        <PiiRedactionLevelDetail
+          level={effectiveLevel}
+          model={piiRedactionModelOffer}
+          readsAroundPatterns={form.piiChoice === "strict" ? readsAroundPatterns : undefined}
+        />
       )}
       {piiRedactionModelOffer?.kind === "rule-based" && effectiveLevel === "strict" && (
         <StrictRuleBasedNote offer={piiRedactionModelOffer} />
@@ -176,14 +192,25 @@ export function PiiRedactionFields({
             selected={form.piiEntities}
             onToggle={toggleEntity}
           />
+          {NAME_ENTITIES.some((entity) => form.piiEntities.includes(entity)) && (
+            <Text fontSize="xs" color="fg.muted">
+              {piiRedactionModelOffer?.kind === "model" && piiRedactionModelAwaitsAcceptance
+                ? `${NAMES_AWAIT_ADMIN_NOTE} ${RULE_BASED_LIMIT}`
+                : RULE_BASED_LIMIT}
+            </Text>
+          )}
         </VStack>
       )}
       {scopesPiiModel(form.piiChoice) && (
         <PiiModelScopeFields
           form={form}
           level={form.piiChoice === "custom" ? "custom" : "strict"}
+          readsAroundPatterns={readsAroundPatterns}
           onChange={onChange}
         />
+      )}
+      {form.piiChoice === "strict" && form.piiReadAround && (
+        <PiiReadAroundNote readAround={form.piiReadAround} />
       )}
       {form.piiChoice !== "inherit" && form.piiChoice !== "disabled" && (
         <PiiExceptions

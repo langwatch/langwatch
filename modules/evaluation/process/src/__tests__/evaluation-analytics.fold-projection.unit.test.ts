@@ -1,3 +1,4 @@
+import { createTenantId, FoldProjectionExecutor } from "@langwatch/eventing";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -171,6 +172,54 @@ describe("evaluationAnalytics fold projection — slim row derivation", () => {
       expect(row.status).toBe("error");
       expect(row.passed).toBeNull();
       expect(row.score).toBeNull();
+    });
+  });
+
+  describe("given an evaluation reported again while its first report is still cached", () => {
+    const idempotencyKey = "proj-eval:eval-1:reported";
+    const reportOf = ({ passed }: { passed: boolean }) => ({
+      ...createEvaluationReportedEvent({
+        status: "processed",
+        passed,
+        score: passed ? 1 : 0,
+        occurredAt: passed ? 1_200_000 : 1_100_000,
+      }),
+      id: passed ? "evt-b" : "evt-a",
+      idempotencyKey,
+    });
+
+    /** The row stored once `reported` is folded over a cached row that holds `held`. */
+    const storedRow = async (input: { held: boolean; reported: boolean }) => {
+      const cached = makeFold().apply(makeFold().init(), reportOf({ passed: input.held }));
+      const stored: EvaluationAnalyticsData[] = [];
+      const fold = EvaluationAnalyticsFoldProjection.create({
+        store: {
+          store: async (state) => {
+            stored.push(state);
+          },
+          get: async () => ({ kind: "folded" as const, state: cached }),
+          getWithApplied: async () => ({ state: cached, appliedEventIds: [idempotencyKey] }),
+        },
+      });
+      await new FoldProjectionExecutor().execute(fold, reportOf({ passed: input.reported }), {
+        aggregateId: "eval-1",
+        tenantId: createTenantId(TENANT),
+      });
+      return stored;
+    };
+
+    /** @scenario "The analytics row of an evaluation reported again holds its latest result" */
+    it("stores the latest result", async () => {
+      expect(await storedRow({ held: false, reported: true })).toEqual([
+        expect.objectContaining({ passed: true, score: 1 }),
+      ]);
+    });
+
+    /** @scenario "A report that arrives after the report that replaced it changes nothing" */
+    it("keeps the latest result when the older report arrives after it", async () => {
+      expect(await storedRow({ held: true, reported: false })).toEqual([
+        expect.objectContaining({ passed: true, score: 1 }),
+      ]);
     });
   });
 

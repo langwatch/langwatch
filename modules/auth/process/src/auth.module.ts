@@ -62,6 +62,7 @@ export const authProcessModule: PublishedProcessModule<"auth", AuthApi, AuthServ
           entitlements: dependencies.entitlements,
           auditLog: dependencies.auditLog,
           featureFlags: dependencies.featureFlags,
+          selfHosted: app.isSelfHosted(),
         }).door(),
       ),
     ]);

@@ -3,16 +3,22 @@
  * setForScope. Spec: modules/data-privacy/specs/pii-redaction-level-picker.feature
  */
 
-import type { DataPrivacySnapshot, PiiLevel } from "@langwatch/data-privacy-contract";
+import {
+  type DataPrivacySnapshot,
+  hidesNames,
+  type PiiLevel,
+} from "@langwatch/data-privacy-contract";
 import { Banner, BannerAction } from "@langwatch/design-system/banner";
 import { ConfirmDialog } from "@langwatch/design-system/confirm-dialog";
 import { addCreditsFromDataPrivacyAddress } from "@langwatch/enterprise-billing-client";
 import { useEffect, useEffectEvent, useState } from "react";
 
 import { type InFlight, useInFlight } from "../../behavior/use-in-flight.ts";
+import type { PiiFinancingConsent } from "../../behavior/use-pii-financing-consent.ts";
 import type { AcceptPiiRedactionModel } from "../../behavior/use-pii-redaction-model-acceptance.ts";
 import { usePrivacyRuleWrites } from "../../behavior/use-privacy-rule-writes.ts";
 import type { DataPrivacyHostApi } from "../../model/data-privacy-host.ts";
+import { namesBackNote } from "../../model/names-stop-hidden.ts";
 import {
   awaitsAcceptance,
   levelChangeStep,
@@ -47,6 +53,7 @@ async function saveOrganizationLevel({
   show,
   drop,
   onSaved,
+  tellRefused,
   host,
 }: {
   level: OrganizationPiiLevel;
@@ -55,6 +62,8 @@ async function saveOrganizationLevel({
   show: () => void;
   drop: () => void;
   onSaved: () => void;
+  /** Tells an acceptance no bill can charge in its own words; false for any other failure. */
+  tellRefused: (error: unknown) => boolean;
   host: DataPrivacyHostApi;
 }): Promise<void> {
   show();
@@ -66,6 +75,7 @@ async function saveOrganizationLevel({
     });
   } catch (error) {
     drop();
+    if (tellRefused(error)) return;
     host.failed({ error, fallbackTitle: "Couldn't change the organization's PII level" });
   }
 }
@@ -253,12 +263,14 @@ function stepOfChoice({
   model,
   acceptance,
   credits,
+  leavingNote,
 }: {
   choice: Asking;
   from: PiiLevel;
   model: PiiRedactionModel;
   acceptance: ModelAcceptance;
   credits: PrivacyStrictCredits;
+  leavingNote: string | null;
 }): PiiLevelStep {
   if (choice.kind === "switch") return switchToModelStep(model);
   return levelChangeStep({
@@ -267,6 +279,7 @@ function stepOfChoice({
     model,
     acceptance,
     credits,
+    leavingNote,
     afterPayment: choice.afterPayment === true,
   });
 }
@@ -309,6 +322,7 @@ function useApplyWaitingChoice({
   model,
   acceptance,
   credits,
+  leavingNote,
   ready,
   apply,
 }: {
@@ -317,12 +331,13 @@ function useApplyWaitingChoice({
   model: PiiRedactionModel;
   acceptance: ModelAcceptance;
   credits: PrivacyStrictCredits;
+  leavingNote: string | null;
   ready: boolean;
   apply: (choice: Asking) => void;
 }) {
   const kind =
     asking && from !== undefined
-      ? stepOfChoice({ choice: asking, from, model, acceptance, credits }).kind
+      ? stepOfChoice({ choice: asking, from, model, acceptance, credits, leavingNote }).kind
       : null;
   const run = useEffectEvent(() => {
     if (asking && ready) apply(asking);
@@ -352,6 +367,7 @@ export function OrganizationPiiLevelSection({
   host,
   anchor,
   snapshot,
+  paidPii,
   onSaved,
 }: {
   /** Strict's model: its price in the subscription's currency, or why it is included. */
@@ -363,6 +379,8 @@ export function OrganizationPiiLevelSection({
   host: DataPrivacyHostApi;
   anchor: PrivacyAnchor;
   snapshot: DataPrivacySnapshot;
+  /** Asked before a PII change that ends LangWatch paying for the organization's redaction. */
+  paidPii: PiiFinancingConsent;
   onSaved: () => void;
 }) {
   const writes = usePrivacyRuleWrites(anchor);
@@ -376,12 +394,16 @@ export function OrganizationPiiLevelSection({
   const ready = !!organizationId && !!snapshot.effectiveOrganization;
   const credits = host.strictCredits();
   const cancelledCheckout = host.route().query[CREDITS_QUERY_KEY] === "cancelled";
+  const leavingNote = hidesNames(snapshot.effectiveOrganization?.pii)
+    ? namesBackNote({ offer: model, acceptance, credits, isOnFreePlan: host.isOnFreePlan() })
+    : null;
   useApplyWaitingChoice({
     asking,
     from: snapshot.effectiveOrganization?.pii.level,
     model,
     acceptance,
     credits,
+    leavingNote,
     ready,
     apply: (choice) => {
       setAsking(null);
@@ -397,7 +419,7 @@ export function OrganizationPiiLevelSection({
   const shown = picked && picked.over === stored ? picked.level : stored;
   const ownRule = organizationRule({ rules: snapshot.rules, organizationId });
   const stepOf = (choice: Asking) =>
-    stepOfChoice({ choice, from: storedPii.level, model, acceptance, credits });
+    stepOfChoice({ choice, from: storedPii.level, model, acceptance, credits, leavingNote });
   // Read live: a choice waiting for the price asks with it once the plan answers.
   const step = asking ? stepOf(asking) : null;
   const confirmation = piiLevelStepDialog(step);
@@ -409,21 +431,25 @@ export function OrganizationPiiLevelSection({
     if (next === "wait") void readPrice();
   };
 
-  const save = (level: OrganizationPiiLevel, successTitle?: string) =>
-    saveOrganizationLevel({
+  const save = async (level: OrganizationPiiLevel, successTitle?: string) => {
+    const change = {
+      scope: { scopeType: "ORGANIZATION" as const, scopeId: organizationId },
+      personalOnly: false,
+      config: withOrganizationPiiLevel({ config: ownRule?.config ?? {}, level }),
+    };
+    const paid = await paidPii.ask([change]);
+    if (paid === "cancelled") return;
+    await saveOrganizationLevel({
       level,
       successTitle,
-      write: () =>
-        writes.save({
-          scope: { scopeType: "ORGANIZATION", scopeId: organizationId },
-          personalOnly: false,
-          config: withOrganizationPiiLevel({ config: ownRule?.config ?? {}, level }),
-        }),
+      write: () => writes.save({ ...change, ...(paid === "accepted" && { acceptPaidPii: true }) }),
       show: () => optimistic.show({ organizationId, level, over: stored }),
       drop: () => optimistic.drop(organizationId),
       onSaved,
+      tellRefused: paidPii.tellRefused,
       host,
     });
+  };
   // A choice with nothing to ask: a level saves; the switch has nothing to record.
   const settle = (choice: Asking) => {
     if (choice.kind === "level") void save(choice.level);

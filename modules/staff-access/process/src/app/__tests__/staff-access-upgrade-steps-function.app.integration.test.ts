@@ -52,6 +52,7 @@ const stoppedSweep = stepOf({
     rowsSeen: 1200,
     rowsRewritten: 40,
     keptRows: [{ tenantId: ACME_PROJECT, key: "kept_row_of_jane" }],
+    keptByTenant: [{ tenantId: ACME_PROJECT, rows: 1 }],
     tenantsSkipped: 1,
     skippedTenants: [GLOBEX_PROJECT],
     pendingErasureCheck: null,
@@ -124,6 +125,7 @@ describe("upgrade.steps", () => {
       rowsSeen: 1200,
       rowsRewritten: 40,
       keptRows: 1,
+      keptByTenant: 1,
       tenantsSkipped: 1,
       skippedTenants: 1,
       unroutableErasureChecks: 1,
@@ -210,6 +212,13 @@ describe("upgrade.steps", () => {
     });
     expect(tenantsOf(stoppedSweep.id)?.items).toEqual([
       { ...unnamed, tenantId: ACME_PROJECT, organizationId: ACME.id, state: "current" },
+      {
+        ...unnamed,
+        tenantId: ACME_PROJECT,
+        organizationId: ACME.id,
+        state: "kept",
+        counts: { rows: 1 },
+      },
       {
         ...unnamed,
         tenantId: GLOBEX_PROJECT,

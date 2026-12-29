@@ -1,4 +1,8 @@
-import { type EvaluatorModelCount, evaluatorModelsOf } from "@langwatch/evaluator-contract";
+import {
+  type EvaluatorModelCount,
+  type EvaluatorModelUse,
+  evaluatorModelsOf,
+} from "@langwatch/evaluator-contract";
 
 /**
  * Evaluators whose settings name one of the models, counted per model and project. An evaluator
@@ -21,4 +25,44 @@ export function countEvaluatorsByModel({
     }
   }
   return [...found.values()].map(({ ids, ...count }) => ({ ...count, evaluators: ids.size }));
+}
+
+export type EvaluatorVersionRow = {
+  id: string;
+  projectId: string;
+  type: string;
+  config: unknown;
+  /** The label that points to this version; null for the evaluator's latest settings. */
+  label: string | null;
+};
+
+/** Each evaluator and model it is saved on, with the labels that run the model and the others. */
+export function findEvaluatorModelUses({
+  rows,
+  models,
+}: {
+  rows: readonly EvaluatorVersionRow[];
+  models: readonly string[];
+}): EvaluatorModelUse[] {
+  const byEvaluator = new Map<string, EvaluatorVersionRow[]>();
+  for (const row of rows) byEvaluator.set(row.id, [...(byEvaluator.get(row.id) ?? []), row]);
+  return [...byEvaluator].flatMap(([evaluatorId, versions]) =>
+    models.flatMap((model) => {
+      const isOnModel = (row: EvaluatorVersionRow) => evaluatorModelsOf(row).includes(model);
+      const on = versions.filter(isOnModel);
+      const [first] = on;
+      if (!first) return [];
+      const labelsOf = (found: EvaluatorVersionRow[]) => found.flatMap(({ label }) => label ?? []);
+      return [
+        {
+          model,
+          projectId: first.projectId,
+          evaluatorId,
+          isLatest: on.some(({ label }) => label === null),
+          labels: labelsOf(on),
+          otherLabels: labelsOf(versions.filter((row) => !isOnModel(row))),
+        },
+      ];
+    }),
+  );
 }

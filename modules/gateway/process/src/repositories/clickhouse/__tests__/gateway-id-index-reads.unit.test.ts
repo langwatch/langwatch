@@ -127,13 +127,22 @@ describe("gateway lookups by request id with the id index", () => {
       expect(gateway.queries[0]?.sql).not.toContain("OccurredAt >=");
     });
 
-    it("probes the recent weeks once for a request the index has never seen", async () => {
+    /** @scenario "a read of ids that are mostly new checks a miss by key before it reads" */
+    it("asks the recent weeks by key alone for a request the index has never seen", async () => {
       const gateway = await gatewayOver({ rows: [], index: { n: 0 } });
 
-      await gateway.spend.findForFold({ tenantId: "project-1", gatewayRequestId: "req-1" });
+      const state = await gateway.spend.findForFold({
+        tenantId: "project-1",
+        gatewayRequestId: "req-1",
+      });
 
+      expect(state).toBeNull();
       expect(gateway.queries).toHaveLength(1);
-      expect(spanOf(gateway.queries[0])).toBeLessThan(40 * DAY_MS);
+      const [check] = gateway.queries;
+      expect(check?.sql).toContain("SELECT 1 AS held FROM gateway_spend WHERE TenantId =");
+      expect(
+        Number(check?.params?.idIndexToMs) - Number(check?.params?.idIndexFromMs),
+      ).toBeLessThan(40 * DAY_MS);
     });
   });
 

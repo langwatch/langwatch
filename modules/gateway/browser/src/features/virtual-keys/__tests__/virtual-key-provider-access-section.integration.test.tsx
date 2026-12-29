@@ -125,6 +125,36 @@ describe("VirtualKeyProviderAccessSection", () => {
     });
   });
 
+  describe("given a Mistral provider listing names Mistral's API does not serve", () => {
+    const mistral = {
+      ...orgProvider,
+      provider: "mistral",
+      models: ["mistral-5-nano", "mistral-nemo", "devstral-2512"],
+    };
+    const openModels = () =>
+      userEvent.click(screen.getByTestId(`vk-provider-${ORG_PROVIDER_ID}-models-toggle`));
+
+    /** @scenario A key's model limits offer only names the provider serves, keeping ticked ones */
+    it("leaves out a renamed and a retired name, unless the key is already limited to it", async () => {
+      render(<Harness initial={ALL_PROVIDERS} providers={[mistral]} />);
+      await openModels();
+
+      expect(screen.getByTestId("vk-model-mistral/mistral-5-nano")).toBeInTheDocument();
+      expect(screen.queryByTestId("vk-model-mistral/mistral-nemo")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("vk-model-mistral/devstral-2512")).not.toBeInTheDocument();
+      cleanup();
+
+      render(
+        <Harness
+          initial={{ ...ALL_PROVIDERS, modelsAllowed: ["mistral/mistral-nemo"] }}
+          providers={[mistral]}
+        />,
+      );
+      await openModels();
+      expect(screen.getByRole("checkbox", { name: "mistral-nemo" })).toBeChecked();
+    });
+  });
+
   describe("given the master 'All providers' checkbox", () => {
     describe("when the box is unchecked", () => {
       /** @scenario Unchecking All providers clears the selection */

@@ -241,6 +241,33 @@ describe("an upcast declared on the owning pipeline", () => {
       await eventSourcing.close();
     });
 
+    /** @scenario "An upcast that throws is logged by the type of its error" */
+    it("names the upcast in our own sentence and keeps the error as the cause", () => {
+      const cause = new Error("cannot read zq7marka");
+      const { upcasts } = entitlementPipeline({
+        upcasts: {
+          events: [
+            {
+              from: { type: STORED },
+              to: CURRENT,
+              data: () => {
+                throw cause;
+              },
+            },
+          ],
+        },
+      });
+      const upcaster = EventUpcaster.of(upcasts);
+
+      expect(() => upcaster.apply(stored({ id: "e4" }))).toThrow(
+        expect.objectContaining({
+          name: "ValidationError",
+          reason: expect.not.stringContaining("zq7marka"),
+          cause,
+        }),
+      );
+    });
+
     /** @scenario "A stored type no upcast names is retried as undeclared" */
     it("retries a type neither declared nor upcast, naming it", async () => {
       const eventSourcing = runtimeWith(vi.fn());
@@ -302,6 +329,44 @@ describe("an upcast declared on the owning pipeline", () => {
         ["e0", CURRENT, "entitlement_organization"],
         ["e1", CURRENT, "entitlement_organization"],
         ["e2", CURRENT, "entitlement_organization"],
+      ]);
+    });
+
+    it("answers a key's first holder from the former aggregate type when it came first", async () => {
+      const store = EventStoreMemory.createForTesting();
+      const context = { tenantId: TENANT };
+      const former = { ...stored({ id: "e0", createdAt: 1 }), idempotencyKey: "key-1" };
+      const later = {
+        ...stored({
+          id: "e1",
+          type: CURRENT,
+          aggregateType: "entitlement_organization",
+          createdAt: 2,
+        }),
+        idempotencyKey: "key-1",
+      };
+      await store.storeEvents([former], context, "usage_organization");
+      await store.storeEvents([later], context, "entitlement_organization");
+      const definition = entitlementPipeline();
+      const upcasting = upcastEventStore({
+        store,
+        upcaster: EventUpcaster.of(definition.upcasts),
+        parseEvent: definition.parseEvent,
+      });
+
+      const holders = await upcasting.findFirstKeyHolders?.({
+        context,
+        aggregateType: "entitlement_organization",
+        events: [later],
+      });
+
+      expect(holders).toEqual([
+        {
+          aggregateId: "organization-1",
+          idempotencyKey: "key-1",
+          eventId: "e0",
+          eventTimestamp: 1,
+        },
       ]);
     });
 

@@ -23,6 +23,7 @@ import type {
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
+import { taughtJudge } from "../../../../__tests__/support/evaluation-draft-examples.fixtures.ts";
 import { MemoryEvaluationTopicsChannel } from "../../../../channels/memory/memory.evaluation-topics.channel.ts";
 import {
   storedAgreementOf,
@@ -202,6 +203,7 @@ function harness({
       neverAnswers === "protections" ? pending() : Promise.resolve({ canSeeCosts } as never),
   };
   const tests = EvaluationDraftTestService.create({
+    examples: taughtJudge().examples,
     flag: { isOn: async () => true },
     monitors,
     analytics,
@@ -215,9 +217,12 @@ function harness({
       readInputs: async ({ traceId, mappings }) => {
         mappedReads.push({ traceId, mappings });
         const data = { type: "default" as const, data: { input: `mapped ${traceId}` } };
-        return { kind: "built", data, droppedCategories: [], systemInstructions: "" };
+        const lost = { droppedCategories: [], systemInstructions: "", traceMedia: {} };
+        return { kind: "built", data, ...lost };
       },
+      readTraceMedia: async () => ({}),
     },
+    preconditions: { pick: async () => ({ ids: [], checked: 0 }) },
     costs: { recordEntry: async (entry) => ({ id: entry.id }) },
     topics: MemoryEvaluationTopicsChannel.create(),
     traces: protections,

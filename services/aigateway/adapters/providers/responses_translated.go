@@ -312,10 +312,14 @@ func (r *BifrostRouter) dispatchResponsesTranslatedStream(ctx context.Context, c
 	}
 	ch, berr := r.bf.ResponsesStreamRequest(bfCtx, bfReq)
 	if berr != nil {
-		return nil, errFromBifrost(ctx, berr, bifrostResponseHeaders(bfCtx))
+		return nil, openError(ctx, berr, bifrostResponseHeaders(bfCtx))
+	}
+	if err := emptyStream(ch); err != nil {
+		return nil, err
 	}
 	it := newTranslatedResponsesIterator(ch, call.model)
 	it.wantsUsage = call.provider == bfschemas.Bedrock
+	it.gemini = isGemini(call.cred, call.model)
 	it.asked = asked.responsesStream()
 	return it, nil
 }

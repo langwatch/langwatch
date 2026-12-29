@@ -96,6 +96,14 @@ The `X_LITELLM_*` (or `X_LITELLM_EMBEDDINGS_*`) block an evaluator calls `model`
 prepareEvaluatorModelEnv(input: ModelProviderEvaluatorModelEnvInput): Promise<ModelProviderEvaluatorModelEnv>;
 ```
 
+#### `assertEvaluatorModelEnabled`
+
+Throws the `EvaluatorConfigError` `prepareEvaluatorModelEnv` throws for a judge `model` whose provider is unconfigured, disabled or does not serve it.
+
+```typescript
+assertEvaluatorModelEnabled(input: { projectId: string; model: string }): Promise<void>;
+```
+
 #### `generateStructured`
 
 Resolves a feature's configured model and returns schema-validated structured data.
@@ -267,7 +275,7 @@ resolveDecisionModel(input: { projectId: string; model?: string; }): Promise<Dec
 The decision models this project may be offered, hosted first; see `resolveDecisionModel`.
 
 ```typescript
-listDecisionModelsForProject(input: { projectId: string }): Promise<readonly BuiltInModel[]>;
+listDecisionModelsForProject(input: { projectId: string; }): Promise<readonly DecisionModelChoice[]>;
 ```
 
 #### `listDecisionModelsForScopes`
@@ -825,10 +833,11 @@ type Input = z.infer<typeof modelProviderProjectTrpcInputSchema>; // ../contract
 
 // modelProvider.listDecisionModelsForProject
 type Input = z.infer<typeof modelProviderProjectTrpcInputSchema>; // ../contract/src/model-provider.trpc-schemas.ts:68
-// Output: inline, ../contract/src/model-provider.trpc.ts:69
+// Output: inline, ../contract/src/model-provider.trpc.ts:70
 type Output = {
   value: string;
   label: string;
+  onlyIfPicked?: true;
 }[];
 
 // modelProvider.listDecisionModelsForScopes
@@ -840,7 +849,7 @@ interface Input {
     scopeId: string;
   }[];
 }
-// Output: inline, ../contract/src/model-provider.trpc.ts:77
+// Output: inline, ../contract/src/model-provider.trpc.ts:85
 type Output = {
   value: string;
   label: string;
@@ -851,7 +860,7 @@ type Output = {
 interface Input {
   organizationId: string;
 }
-// Output: z.array(modelProviderListEntrySchema) (inline, ../contract/src/model-provider.trpc.ts:82)
+// Output: z.array(modelProviderListEntrySchema) (inline, ../contract/src/model-provider.trpc.ts:90)
 
 // modelProvider.update
 type Input = z.infer<typeof modelProviderUpdateTrpcInputSchema>; // ../contract/src/model-provider.trpc-schemas.ts:141
@@ -979,7 +988,7 @@ interface Input {
   projectId: string;
   featureKey: string;
 }
-// Output: inline, ../contract/src/model-provider.trpc.ts:134
+// Output: inline, ../contract/src/model-provider.trpc.ts:142
 type Output = {
   model: string;
   source: "feature_override" | "role_default" | "inferred";
@@ -1206,8 +1215,8 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                                         | Environment variable                           | Declared at                                   |
 | ------ | -------------------------------------------- | ---------------------------------------------- | --------------------------------------------- |
-| secret | `...ModelProviderModule.platformCredentials` | ≈ `...ModelProviderModule.platformCredentials` | `src/app/model-provider.app.ts:336`           |
-| secret | `...ModelProviderModule.operationalSecrets`  | ≈ `...ModelProviderModule.operationalSecrets`  | `src/app/model-provider.app.ts:337`           |
+| secret | `...ModelProviderModule.platformCredentials` | ≈ `...ModelProviderModule.platformCredentials` | `src/app/model-provider.app.ts:337`           |
+| secret | `...ModelProviderModule.operationalSecrets`  | ≈ `...ModelProviderModule.operationalSecrets`  | `src/app/model-provider.app.ts:338`           |
 | config | `blockLocalHttpCalls`                        | `BLOCK_LOCAL_HTTP_CALLS`                       | `../contract/src/model-provider.config.ts:32` |
 | config | `allowedProxyHosts`                          | `ALLOWED_PROXY_HOSTS`                          | `../contract/src/model-provider.config.ts:33` |
 | config | `defaultModel`                               | `LANGWATCH_DEFAULT_MODEL`                      | `../contract/src/model-provider.config.ts:34` |

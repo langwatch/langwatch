@@ -5,6 +5,12 @@ import type { TraceErasureRequestState } from "../rules/trace-erasure-request.ru
 /** One folded request, with the id of the last event it applied (the row's version). */
 export type TraceErasureRequestRecord = TraceErasureRequestState & { lastAppliedEventId: string };
 
+/** A request every owner finished, as a repeat of it needs it. */
+export type FinishedTraceErasure = Pick<
+  TraceErasureRequestState,
+  "requestId" | "organizationId" | "requestedByUserId" | "reference" | "source" | "projectIds"
+>;
+
 /** What a service reads of the requests; only the projection writes them. */
 export interface TraceErasureRequestReader {
   /** Newest first. */
@@ -17,6 +23,12 @@ export interface TraceErasureRequestReader {
     organizationId: string;
     requestId: string;
   }): Promise<TraceErasureRequestRecord | null>;
+
+  /** Every request of the organization that is done. */
+  findFinished(params: { organizationId: string }): Promise<FinishedTraceErasure[]>;
+
+  /** Every request of the organization that reads failed, oldest first. */
+  findFailed(params: { organizationId: string }): Promise<TraceErasureRequestRecord[]>;
 }
 
 /** The `trace_erasure` aggregate's Postgres projection rows (`TraceErasureRequest`). */
@@ -38,4 +50,8 @@ export abstract class TraceErasureRequestRepository implements TraceErasureReque
     organizationId: string;
     requestId: string;
   }): Promise<TraceErasureRequestRecord | null>;
+
+  abstract findFinished(params: { organizationId: string }): Promise<FinishedTraceErasure[]>;
+
+  abstract findFailed(params: { organizationId: string }): Promise<TraceErasureRequestRecord[]>;
 }

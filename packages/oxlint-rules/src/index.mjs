@@ -38,6 +38,7 @@ import { idempotencyKeyIsStableRule } from "./rules/idempotency-key-is-stable.ru
 import { ingestionSourceStatusLiteralRule } from "./rules/ingestion-source-status-literal.rule.mjs";
 import { jsxFromHookRule } from "./rules/jsx-from-hook.rule.mjs";
 import { legacyMonolithPathRule } from "./rules/legacy-monolith-path.rule.mjs";
+import { loggedErrorIsTheObjectRule } from "./rules/logged-error-is-the-object.rule.mjs";
 import { moduleClassesRule } from "./rules/module-classes.rule.mjs";
 import { moduleLayersRule } from "./rules/module-layers.rule.mjs";
 import { namespaceClassRule } from "./rules/namespace-class.rule.mjs";
@@ -146,6 +147,7 @@ const HOUSE_RULES = [
   noAmbientContextRule,
   requestDeliveryFromAnIntentRule,
   noInlineDynamicImportRule,
+  loggedErrorIsTheObjectRule,
   noLoggerSpyRule,
   noPortVocabularyRule,
   noPrototypeStubRule,
@@ -253,6 +255,7 @@ export {
   noAmbientContextRule,
   requestDeliveryFromAnIntentRule,
   noInlineDynamicImportRule,
+  loggedErrorIsTheObjectRule,
   noLoggerSpyRule,
   noPortVocabularyRule,
   noPrototypeStubRule,

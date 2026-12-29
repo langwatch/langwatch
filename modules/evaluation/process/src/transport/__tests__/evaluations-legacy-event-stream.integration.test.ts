@@ -4,7 +4,8 @@
  * process installs it. Only the outbound langevals call and the peers' stores are stood in.
  */
 import { AnalyticsApi } from "@langwatch/analytics-contract";
-import { createRestRuntime } from "@langwatch/api/rest";
+import { AnnotationApi } from "@langwatch/annotation-contract";
+import { bindMiddlewareContext, createRestRuntime } from "@langwatch/api/rest";
 import { AuthzApi } from "@langwatch/authz-contract";
 import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import { DataRetentionApi } from "@langwatch/data-retention-contract";
@@ -26,9 +27,11 @@ import { bootInstalledProcess } from "@langwatch/process";
 import { memoryStores } from "@langwatch/process-stores";
 import { testPeer } from "@langwatch/process/testing";
 import { ProjectApi } from "@langwatch/project-contract";
+import { StoredObjectApi } from "@langwatch/stored-object-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
 import { TraceApi } from "@langwatch/trace-contract";
+import { UserApi } from "@langwatch/user-contract";
 import { WorkflowApi } from "@langwatch/workflow-contract";
 import { type Span, type SpanProcessor, TracerProvider } from "@opentelemetry/sdk-trace";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -39,7 +42,7 @@ import {
   installableEvaluation,
 } from "../../app/__tests__/evaluation.fixture.ts";
 import { MemoryLangevalsChannel } from "../../channels/memory/memory.langevals.channel.ts";
-import { evaluationsLegacyRest } from "../evaluations-legacy.rest.ts";
+import { evaluationsLegacyRest, guardrailCallCredential } from "../evaluations-legacy.rest.ts";
 
 const PROJECT_ID = "project-1";
 const RESULT_PREFIX = "event: result\ndata: ";
@@ -101,6 +104,8 @@ async function bootEvaluation({
       testPeer({ token: TraceApi, instance: createApiFixture<TraceApi>() }),
       testPeer({ token: DataPrivacyApi, instance: createApiFixture<DataPrivacyApi>() }),
       testPeer({ token: EntitlementApi, instance: createApiFixture<EntitlementApi>() }),
+      testPeer({ token: AnnotationApi, instance: createApiFixture<AnnotationApi>() }),
+      testPeer({ token: UserApi, instance: createApiFixture<UserApi>() }),
       testPeer({
         token: ModelProviderApi,
         instance: createApiFixture<ModelProviderApi>({
@@ -115,6 +120,7 @@ async function bootEvaluation({
       }),
       testPeer({ token: MonitorApi, instance: monitor }),
       testPeer({ token: DatasetApi, instance: createApiFixture<DatasetApi>() }),
+      testPeer({ token: StoredObjectApi, instance: createApiFixture<StoredObjectApi>() }),
       testPeer({
         token: InstantEvalJudgeApi,
         instance: createApiFixture<InstantEvalJudgeApi>(),
@@ -143,12 +149,16 @@ async function bootEvaluation({
   const door = createRestRuntime({
     authorization: restTestAuthorization(),
     identity: {
+      authorize: () => ({ permitted: true }) as never,
       authenticate: () => ({
         actor: { type: "user", id: "user-1" },
         scope: { tier: "project", id: PROJECT_ID },
       }),
     },
   }).mount(evaluationsLegacyRest.router(), {
+    middlewareContext: [
+      bindMiddlewareContext(guardrailCallCredential, () => ({ principal: null })),
+    ],
     app: () => evaluation,
     onError: (error, context) => context.json({ error: String(error) }, 500),
   });
@@ -158,10 +168,10 @@ async function bootEvaluation({
 
 function evaluateStreamed(door: Awaited<ReturnType<typeof bootEvaluation>>["door"]) {
   return door.fetch(
-    new Request("http://api.test/api/evaluations/langevals/exact_match/evaluate", {
+    new Request("http://api.test/api/evaluations/openai/moderation/evaluate", {
       method: "POST",
       headers: { "content-type": "application/json", accept: "text/event-stream" },
-      body: JSON.stringify({ data: { output: "hello", expected_output: "hello" }, settings: {} }),
+      body: JSON.stringify({ data: { output: "hello" }, settings: {} }),
     }),
   );
 }

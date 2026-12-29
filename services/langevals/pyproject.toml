@@ -1,6 +1,6 @@
 [project]
 name = "langevals"
-version = "3.2.0"
+version = "3.3.0"
 description = "A platform to evaluate LLM outputs using various evaluators."
 authors = [{ name = "Rogerio Chaves", email = "rogerio@langwatch.ai" }]
 license = { text = "MIT" }
@@ -26,14 +26,12 @@ dependencies = [
 azure = ["langevals-azure"]
 openai = ["langevals-openai"]
 ragas = ["langevals-ragas"]
-lingua = ["langevals-lingua"]
 langevals = ["langevals-langevals"]
 presidio = ["langevals-presidio"]
 topic_clustering = ["langevals-topic_clustering"]
 all = [
   "langevals-azure",
   "langevals-langevals",
-  "langevals-lingua",
   "langevals-ragas",
   "langevals-presidio",
   "langevals-openai",
@@ -67,21 +65,14 @@ packages = ["langevals"]
 
 [tool.uv]
 exclude-newer = "7 days"
-# Temporary security exception: litellm 1.112.9 fixes GHSA-6g5v-v6mm-qqfv
-# (CVSS 9.9) plus GHSA-9wxp-g93x-vmcv, GHSA-p8hg-wgxh-3m7x and GHSA-w3rf-r5cc-8jcg;
-# it was published 2026-12-18T03:44Z, inside the 7-day window above. It is
-# admitted up to a fixed date, and the litellm override below caps it under
-# 1.113, so no newer litellm slips in (dev/docs/best_practices/dependency-age-gates.md).
-# temporary security exception, remove after 2026-12-25 (and the <1.113 cap with it)
-exclude-newer-package = { litellm = "2026-12-18T04:00:00Z", urllib3 = false }
 # uv 0.9.25+ supports the exclude-newer-package emergency exceptions (dev/docs/best_practices/dependency-age-gates.md).
 required-version = ">=0.9.25"
 # langchain-community is archived and will never fix CVE-2026-72848. ragas declares it
 # but only imports it inside try/except, so it is left out of the resolution.
 exclude-dependencies = ["langchain-community"]
 override-dependencies = [
-  # Security floor: fastapi 0.157.0 fixes GHSA-f56c-v883-vx8r.
-  "fastapi>=0.157.0",
+  # Security floor: fastapi 0.163.2 fixes GHSA-f56c-v883-vx8r.
+  "fastapi>=0.163.2",
   # The langchain family is on the 1.x line, where the advisories affecting it
   # are fixed. Each floor is the highest first-patched version across the
   # advisories for that package.
@@ -90,8 +81,9 @@ override-dependencies = [
   "langchain-openai>=1.1.14",
   "langchain-text-splitters>=1.1.2",
   # security: GHSA-f4xh-w4cj-qxq8 — LangSmith SDK TracingMiddleware arbitrary
-  # server-side file read; patched in 0.8.18.
-  "langsmith>=0.8.18",
+  # server-side file read; patched in 0.8.18. 0.16.11 dropped orjson, which has
+  # no release fixing CVE-2026-120506, CVE-2026-111182 and CVE-2026-111189.
+  "langsmith>=0.16.12",
   # strawberry-graphql: the highest fix across its advisories is 0.338.0
   # (GHSA-xh55-3p42-7v2h). graphql-core: CVE-2026-134795, fixed in 3.3.2 on the
   # 3.3 line strawberry 0.338 needs. Nothing here pulls either today; the floors
@@ -118,7 +110,8 @@ override-dependencies = [
   # GHSA-wpm4-hgr2-xjwr and GHSA-w4c7-34wj-hqm8 fixed in 1.110.0, then
   # GHSA-mr5r-2ffj-28wp fixed in 1.112.2, then GHSA-6g5v-v6mm-qqfv (CVSS 9.9),
   # GHSA-9wxp-g93x-vmcv, GHSA-p8hg-wgxh-3m7x and GHSA-w3rf-r5cc-8jcg fixed in
-  # 1.112.9. The <1.113 cap goes with the release-age exception after 2026-12-25.
+  # 1.112.9. The <1.113 cap keeps out 1.113.0-1.113.6 and 1.114.0, which
+  # GHSA-6g5v-v6mm-qqfv covers as well.
   "litellm>=1.112.9,<1.113",
   # Pillow: heap overflow / DoS across several decoders, then 28 advisories
   # covering <13.0.0, three of them critical.
@@ -148,8 +141,9 @@ override-dependencies = [
   # torch: deserialization advisory in torch.load.
   "torch>=2.13.0",
   # tornado: HTTP header, multipart and chunked body advisories (#3331-#3333),
-  # then the triple-slash open redirect covering <=6.6.0 (GHSA-5cjw-f85j-cv6r).
-  "tornado>=6.6.1",
+  # then the triple-slash open redirect covering <=6.6.0 (GHSA-5cjw-f85j-cv6r),
+  # then CVE-2026-156148 and 4 more covering <6.6.2.
+  "tornado>=6.6.2",
   # httpx2: two advisories fixed in 2.11.0 and one in 2.12.0.
   "httpx2>=2.12.0",
   #
@@ -168,7 +162,7 @@ constraint-dependencies = [
   "datasets>=5.0.1", # datasets advisory covering <5.0.1; 4.x also caps fsspec below its fix
   "mako>=1.4.2", # Mako advisory covering <=1.4.1
   "multidict>=6.9.1", # multidict advisory covering 6.7.0-6.9.0
-  "langgraph-sdk>=0.4.6", # langgraph-sdk advisories covering <=0.4.3 and 0.4.0-0.4.5 (#3301)
+  "langgraph-sdk>=0.4.17", # langgraph-sdk advisories covering <=0.4.3 and 0.4.0-0.4.5 (#3301); 0.4.16 dropped orjson (CVE-2026-120506)
   "langgraph>=1.2.14", # LangGraph SDK v3 streaming identifiers advisory (#3302)
   "langgraph-checkpoint>=4.4.1", # GHSA-p437-qqcj-92cc covering 4.0.1-4.4.0
   "joserfc>=1.7.7", # joserfc advisories covering <1.7.5 (high) and <1.7.6, then JWE recipients and compact JWS size (#3364, #3365)
@@ -183,6 +177,9 @@ constraint-dependencies = [
   "websockets>=17.4", # GHSA-6m5v-9gmr-5665 covering <17.4
   "pydantic>=2.14.2", # CVE-2026-133424, CVE-2026-133426, CVE-2026-133428 and CVE-2026-133429, fixed in 2.14.0 and 2.14.2
   "pyyaml>=6.0.5", # CVE-2026-142207 covering <=6.0.4
+  "starlette>=1.11.2,<2", # CVE-2026-155725, CVE-2026-155940, CVE-2026-156195 and CVE-2026-152758, fixed by 1.11.2
+  "transformers>=5.25.0", # CVE-2026-145808 covering <5.25.0
+  "pyarrow<26", # pyarrow 26 needs numpy 2; the lock is on numpy 1.26
 ]
 
 [tool.uv.workspace]
@@ -193,7 +190,6 @@ langevals-core = { workspace = true }
 langevals-azure = { workspace = true }
 langevals-openai = { workspace = true }
 langevals-ragas = { workspace = true }
-langevals-lingua = { workspace = true }
 langevals-langevals = { workspace = true }
 langevals-presidio = { workspace = true }
 langevals-topic_clustering = { workspace = true }

@@ -4,7 +4,7 @@
  * narrowed mode union, not `PublicAppConfig`, so this package gains no config dependency.
  */
 
-const PRODUCTION_DOCS_URL = "https://docs.langwatch.ai";
+const PRODUCTION_DOCS_URL = "https://langwatch.ai/docs";
 const LOCAL_DOCS_URL = "http://localhost:3000";
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "0.0.0.0"]);

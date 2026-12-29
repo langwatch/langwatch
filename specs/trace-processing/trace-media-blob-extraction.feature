@@ -114,6 +114,14 @@ Feature: Trace media blob extraction at the ingestion edge
     Then the reference is kept whole, whatever shape the project id has
     And a key-shaped value beside it is still redacted
 
+  @unit
+  Scenario: A stored media reference with a file name survives secret redaction
+    Given the project's PII redaction level is essential, which redacts secrets
+    And a span holds a "/api/files/<projectId>/<storedObjectId>/<file name>" reference
+    When the worker redacts the span's text
+    Then the reference is kept whole, whatever shape the project id has
+    And a key-shaped value beside it, in its query string, as its file name or as part of the file name is still redacted
+
   # ===========================================================================
   # Track 1 — extraction shapes
   # ===========================================================================

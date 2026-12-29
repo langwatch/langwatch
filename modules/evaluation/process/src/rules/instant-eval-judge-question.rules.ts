@@ -4,13 +4,17 @@
  * @see modules/instant-eval/specs/instant-eval-judge-model.feature
  */
 
-import type { Evaluators } from "@langwatch/evaluator-contract";
+import type { EvaluatorJudgeEngine, Evaluators } from "@langwatch/evaluator-contract";
 import {
+  estimateJudgedTextTokens,
   INSTANT_EVAL_CLASSIFIER_LIMITS,
   type InstantEvalClassifierLimits,
   type InstantEvalQuestion,
+  type InstantEvalTextFitting,
 } from "@langwatch/instant-eval-judge-contract";
 import { cutToEstimatedTokensKeepingEnds } from "@langwatch/trace-contract";
+
+import { decisionExamplesTextOf } from "./evaluation-judge-examples.rules.ts";
 
 /** The one question a judge call asks; its verdict is read back by this id. */
 export const INSTANT_EVAL_JUDGE_QUESTION_ID = "judge";
@@ -73,6 +77,11 @@ type InstantEvalJudgeRequest =
       /** Every question the request asks: the verdict question first, then any extra ones. */
       readonly questions: readonly InstantEvalQuestion[];
       readonly text: string;
+      /**
+       * Set when a section was cut to fit the questions' room: the text's size before and after,
+       * in the judge's estimated tokens. The judge sees only the cut text, so it cannot tell.
+       */
+      readonly fitting?: InstantEvalTextFitting;
     }
   | { readonly kind: "nothing_to_judge" }
   /** The questions leave no room for any text: judging would read nothing. */
@@ -85,21 +94,31 @@ export function buildInstantEvalJudgeRequest({
   judge,
   inputs,
   extraQuestions = [],
+  examplesOf,
   limits = INSTANT_EVAL_CLASSIFIER_LIMITS,
 }: {
   judge: InstantEvalJudge;
   inputs: InstantEvalJudgeInputs;
   /** Asked in the same request after the verdict question (ADR-240). */
   extraQuestions?: readonly InstantEvalQuestion[];
+  /** The judge whose corrected results the verdict question carries (ADR-283). */
+  examplesOf?: EvaluatorJudgeEngine | undefined;
   limits?: InstantEvalClassifierLimits;
 }): InstantEvalJudgeRequest {
   const sections = sectionsOf(inputs);
   if (sections.length === 0) return { kind: "nothing_to_judge" };
-  const question = questionOf({ judge, named: inputs.named ?? [] });
+  const examples = examplesOf ? examplesTextOf({ engine: examplesOf, judge, limits }) : "";
+  const question = instantEvalVerdictQuestionOf({ judge, named: inputs.named ?? [], examples });
   const questions = [question, ...extraQuestions];
   const roomBytes = instantEvalJudgeTextRoomBytes({ questions, limits });
   if (roomBytes === 0) return { kind: "no_room_for_text" };
-  return { kind: "ask", question, questions, text: fitSections({ sections, roomBytes }) };
+  const { text, isCut } = fitSections({ sections, roomBytes });
+  if (!isCut) return { kind: "ask", question, questions, text };
+  const fitting: InstantEvalTextFitting = {
+    originalTokens: estimateJudgedTextTokens({ text: joinSections(sections), limits }),
+    fittedTokens: estimateJudgedTextTokens({ text, limits }),
+  };
+  return { kind: "ask", question, questions, text, fitting };
 }
 
 /**
@@ -135,15 +154,53 @@ export function scoreOnJudgeRange({
   return isFractionScale({ min, max }) || !isWholeRange({ min, max }) ? mapped : Math.round(mapped);
 }
 
-function questionOf({
+/** A score on the judge's own range as the scale it is asked on, the inverse of the above. */
+function askedScoreOf({
+  score,
+  range,
+}: {
+  score: number;
+  range: InstantEvalJudgeScoreRange;
+}): number {
+  const { min, max } = rangeOf(range);
+  if (isAskedDirectly({ min, max }) || max <= min) return score;
+  const share = Math.min(1, Math.max(0, (score - min) / (max - min)));
+  return Math.round(TEN_LEVELS.min + share * (TEN_LEVELS.max - TEN_LEVELS.min));
+}
+
+function examplesTextOf({
+  engine,
+  judge,
+  limits,
+}: {
+  engine: EvaluatorJudgeEngine;
+  judge: InstantEvalJudge;
+  limits: InstantEvalClassifierLimits;
+}): string {
+  return decisionExamplesTextOf({
+    engine,
+    roomBytes: limits.stateTokens * limits.fitBytesPerInputToken,
+    askedScoreOf: (score) =>
+      judge.evaluatorType === "langevals/llm_score"
+        ? askedScoreOf({ score, range: judge.settings })
+        : score,
+  });
+}
+
+/** The verdict question a judge's settings ask, over the named inputs its text carries. */
+export function instantEvalVerdictQuestionOf({
   judge,
   named,
+  examples = "",
 }: {
   judge: InstantEvalJudge;
   named: readonly InstantEvalNamedInput[];
+  /** The judge's corrected results, written after its prompt (ADR-283). */
+  examples?: string;
 }): InstantEvalQuestion {
   const id = INSTANT_EVAL_JUDGE_QUESTION_ID;
-  const instructions = pointedAtSections({ prompt: judge.settings.prompt, named });
+  const asked = pointedAtSections({ prompt: judge.settings.prompt, named });
+  const instructions = examples ? `${asked}\n\n${examples}` : asked;
   switch (judge.evaluatorType) {
     case "langevals/llm_boolean":
       return { id, kind: "boolean", instructions, criteria: BOOLEAN_CRITERIA };
@@ -230,8 +287,11 @@ const SECTION_SEPARATOR = "\n\n";
  * Shares the room fairly, smallest section first: a section under its share stays whole and
  * leaves the rest to the others, so a long input never pushes out a short output.
  */
-function fitSections({ sections, roomBytes }: { sections: Section[]; roomBytes: number }): string {
-  const headers = sections.map(({ label }) => `# ${label}\n`);
+function fitSections({ sections, roomBytes }: { sections: Section[]; roomBytes: number }): {
+  text: string;
+  isCut: boolean;
+} {
+  const headers = sections.map(headerOf);
   const overhead =
     headers.reduce((sum, header) => sum + byteLength(header), 0) +
     byteLength(SECTION_SEPARATOR) * (sections.length - 1);
@@ -248,16 +308,28 @@ function fitSections({ sections, roomBytes }: { sections: Section[]; roomBytes: 
     remaining -= given;
   });
 
-  return sections
+  let isCut = false;
+  const text = sections
     .map((section, index) => {
       const body = cutToEstimatedTokensKeepingEnds({
         text: section.body,
         maxTokens: allowance.get(index) ?? 0,
         bytesPerToken: 1,
       });
+      if (body !== section.body) isCut = true;
       return `${headers[index]}${body}`;
     })
     .join(SECTION_SEPARATOR);
+  return { text, isCut };
+}
+
+/** The sections whole, as they would read with room for all of them. */
+function joinSections(sections: Section[]): string {
+  return sections.map((section) => `${headerOf(section)}${section.body}`).join(SECTION_SEPARATOR);
+}
+
+function headerOf({ label }: Section): string {
+  return `# ${label}\n`;
 }
 
 function byteLength(text: string): number {

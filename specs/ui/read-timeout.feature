@@ -24,3 +24,9 @@ Feature: A read the API never answers gives up and is tried again
     Given a write the API has not answered yet
     When 45 seconds pass
     Then the write is still waiting, since the server may still apply it
+
+  @unit
+  Scenario: A read sent as a POST gives up as any read does
+    Given a read whose input goes in the body of a POST
+    When 45 seconds pass without an answer
+    Then the read fails as timed out

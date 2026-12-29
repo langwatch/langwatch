@@ -8,14 +8,15 @@ import {
   type InstantEvalBilledAs,
   type InstantEvalJudgeApi,
   type InstantEvalJudgeCompletionAnswer,
-  type InstantEvalJudgement,
   type InstantEvalQuestion,
 } from "@langwatch/instant-eval-judge-contract";
 import { generate } from "@langwatch/ksuid";
+import { createLogger, type Logger } from "@langwatch/observability";
 import { nowEpochMs } from "@langwatch/time";
 import { z } from "zod";
 
 import { spendKeyOf } from "../rules/gateway-config-wire.rules.ts";
+import { settleBefore } from "../rules/gateway-deadline.rules.ts";
 import { readJson } from "../rules/gateway-internal-door.rules.ts";
 import {
   checkCompletion,
@@ -27,6 +28,7 @@ import {
   decisionsAnswersOf,
   judgeQuestionsOfDecisions,
 } from "../rules/langwatch-models-decisions-wire.rules.ts";
+import { doorCallLogOf, type JudgedOnce } from "../rules/langwatch-models-door-call.rules.ts";
 import {
   BALANCE_UNREAD,
   CREDITS_REFUSALS,
@@ -43,6 +45,7 @@ import {
 } from "../rules/langwatch-models-door-refusals.rules.ts";
 import { type LicenceStanding, licencePaymentOf } from "../rules/langwatch-models-licence.rules.ts";
 import {
+  answeredRouteOf,
   checkSystemOne,
   EVALS_MAX_QUESTIONS,
   findQuestionModel,
@@ -51,7 +54,10 @@ import {
   routeHeaderOf,
   verdictWireOf,
 } from "../rules/langwatch-models-systemone-wire.rules.ts";
-import { LangwatchModelsInstantRoutingService } from "./langwatch-models-instant-routing.service.ts";
+import {
+  LangwatchModelsInstantRoutingService,
+  type LangwatchModelsRoutedFlagRead,
+} from "./langwatch-models-instant-routing.service.ts";
 import type {
   LangwatchModelsPayerService,
   ModelCallPayment,
@@ -70,19 +76,20 @@ const LANGWATCH_MODELS_OPERATIONS = [
 export type LangwatchModelsOperation = (typeof LANGWATCH_MODELS_OPERATIONS)[number];
 
 type LangwatchModelsDoorCollaborators = Readonly<{
-  /** `routedSearchCall` is asked only for Instant with the routed flag on (ADR-190 decision 14). */
+  /** `routedSearchCall` is asked only for Instant with a routed flag on (ADR-190 decision 14). */
   judge: Pick<InstantEvalJudgeApi, "judge" | "routedSearchCall" | "complete">;
   pii: Pick<DataPrivacyApi, "detectPii" | "redactPii">;
   /** Who pays for a System One or Decisions call (ADR-252); PII keeps its own Strict payer. */
   payer: Pick<LangwatchModelsPayerService, "paymentOf">;
-  /** The routed Instant flag for the project within its organization. */
-  isInstantRouted: (input: { organizationId: string; projectId: string }) => Promise<boolean>;
+  isInstantRouted: LangwatchModelsRoutedFlagRead;
   /** release_langwatch_models_api: a virtual key never reaches a model its organisation lacks. */
   isModelsApiReleased: (input: { organizationId: string }) => Promise<boolean>;
   /** A licence's managed key: its contract pays when entitled, else refused (ADR-271). */
   licenceOf: (
     key: Pick<Envelope, "virtual_key_id" | "organization_id">,
   ) => Promise<LicenceStanding>;
+  /** One line per System One or Decisions call: how it was routed and timed, never its text. */
+  logger?: Pick<Logger, "info">;
 }>;
 
 /** The Playground's paid-only refusal: credits not released, so nothing runs (ADR-276 d3). */
@@ -125,10 +132,12 @@ export class LangwatchModelsDoorService {
 
   private readonly instantRouting: LangwatchModelsInstantRoutingService;
   private readonly piiDoor: LangwatchModelsPiiDoorService;
+  private readonly logger: Pick<Logger, "info">;
 
   private constructor(private readonly collaborators: LangwatchModelsDoorCollaborators) {
     this.instantRouting = LangwatchModelsInstantRoutingService.create(collaborators);
     this.piiDoor = LangwatchModelsPiiDoorService.create(collaborators);
+    this.logger = collaborators.logger ?? createLogger("langwatch:gateway:models-door");
   }
 
   /** The answer where this process serves no LangWatch models door: a 503, never silence. */
@@ -207,11 +216,11 @@ export class LangwatchModelsDoorService {
     if (judged.outcome === "refused") return judged.answer;
     return {
       status: 200,
-      headers: { "x-langwatch-route": routeHeaderOf(model) },
+      headers: { "x-langwatch-route": routeHeaderOf({ model, answered: judged.answered }) },
       body: {
         model: model.id,
         verdicts: judged.judgement.verdicts.map(verdictWireOf),
-        usage: judged.usage,
+        usage: { ...judged.usage, ...judged.answered },
       },
     };
   }
@@ -250,11 +259,11 @@ export class LangwatchModelsDoorService {
     if (judged.outcome === "refused") return judged.answer;
     return {
       status: 200,
-      headers: { "x-langwatch-route": routeHeaderOf(model) },
+      headers: { "x-langwatch-route": routeHeaderOf({ model, answered: judged.answered }) },
       body: {
         model: model.id,
         answers: decisionsAnswersOf({ questions, verdicts: judged.judgement.verdicts }),
-        usage: judged.usage,
+        usage: { ...judged.usage, ...judged.answered },
       },
     };
   }
@@ -291,12 +300,10 @@ export class LangwatchModelsDoorService {
           signal: deadline.signal,
           ...spendKeyOf(envelope.virtual_key_id),
           ...(checked.model.job === "instant"
-            ? {
-                isInstantRouted: await this.instantRouting.isFlagOn({
-                  organizationId: envelope.organization_id,
-                  projectId: envelope.project_id,
-                }),
-              }
+            ? await this.instantRouting.flagsOf({
+                organizationId: envelope.organization_id,
+                projectId: envelope.project_id,
+              })
             : {}),
         });
       } catch (error) {
@@ -328,18 +335,18 @@ export class LangwatchModelsDoorService {
     | Readonly<{ outcome: "paid"; billedAs?: InstantEvalBilledAs }>
   > {
     const byLicence = licencePaymentOf(
-      await beforeDeadline({ promise: this.collaborators.licenceOf(envelope), signal }).catch(
+      await settleBefore({ work: this.collaborators.licenceOf(envelope), signal }).catch(
         () => undefined,
       ),
     );
     if (byLicence.outcome !== "not_licence") return byLicence;
-    const released = await beforeDeadline({
-      promise: this.collaborators.isModelsApiReleased({ organizationId: envelope.organization_id }),
+    const released = await settleBefore({
+      work: this.collaborators.isModelsApiReleased({ organizationId: envelope.organization_id }),
       signal,
     }).catch(() => undefined);
     if (released !== true) return { outcome: "refused", answer: unreleasedAnswer(released) };
-    const payment = await beforeDeadline({
-      promise: this.collaborators.payer.paymentOf({ organizationId: envelope.organization_id }),
+    const payment = await settleBefore({
+      work: this.collaborators.payer.paymentOf({ organizationId: envelope.organization_id }),
       signal,
     }).catch((): ModelCallPayment => ({ kind: "unreadable" }));
     if (payment.kind === "refused") {
@@ -373,8 +380,10 @@ export class LangwatchModelsDoorService {
     questions: InstantEvalQuestion[];
   }): Promise<JudgedOnce> {
     const deadline = startDeadline(LANGWATCH_MODELS_DOOR_DEADLINE_MS);
+    const startedAt = performance.now();
+    let judged: JudgedOnce | undefined;
     try {
-      return await this.judgeBy({
+      judged = await this.judgeBy({
         operation,
         envelope,
         paidOnly,
@@ -383,8 +392,14 @@ export class LangwatchModelsDoorService {
         questions,
         signal: deadline.signal,
       });
+      return judged;
     } finally {
       deadline.stop();
+      const elapsedMs = Math.round(performance.now() - startedAt);
+      this.logger.info(
+        doorCallLogOf({ operation, envelope, model, judged, elapsedMs }),
+        "langwatch models call answered",
+      );
     }
   }
 
@@ -436,6 +451,10 @@ export class LangwatchModelsDoorService {
       return { outcome: "refused", answer: publicRefusal(JUDGE_REFUSALS[answered.code]) };
     }
     const { judgement, priceUsd } = answered;
+    const timing = {
+      ...(judgement.routing ? { routing: judgement.routing } : {}),
+      ...(judgement.limiterWaitMs === undefined ? {} : { limiterWaitMs: judgement.limiterWaitMs }),
+    };
     const usage: SystemOneUsage = {
       input_tokens: judgement.inputTokens,
       output_tokens: judgement.outputTokens ?? 0,
@@ -443,17 +462,26 @@ export class LangwatchModelsDoorService {
     };
     if (judgement.skippedReason) {
       // A routed step the judge paid for is charged even when no answer came back; say so.
-      if (priceUsd > 0) return { outcome: "refused", answer: incompleteAnswer(usage) };
-      const skipped = unchargedSkipRefusal(judgement.skippedReason);
-      return { outcome: "refused", answer: publicRefusal(skipped) };
+      const { skippedReason: reason, mayStillBeCharged } = judgement;
+      if (priceUsd > 0) {
+        return {
+          outcome: "refused",
+          answer: incompleteAnswer({ usage, mayStillBeCharged }),
+          ...timing,
+        };
+      }
+      const skipped = unchargedSkipRefusal({ reason, mayStillBeCharged });
+      return { outcome: "refused", answer: publicRefusal(skipped), ...timing };
     }
-    return { outcome: "judged", judgement, usage };
+    return {
+      outcome: "judged",
+      judgement,
+      usage,
+      answered: answeredRouteOf(judgement.routing),
+      ...timing,
+    };
   }
 }
-
-type JudgedOnce =
-  | Readonly<{ outcome: "refused"; answer: LangwatchModelsDoorAnswer }>
-  | Readonly<{ outcome: "judged"; judgement: InstantEvalJudgement; usage: SystemOneUsage }>;
 
 /** The call's one deadline, on the process clock; `stop` releases its timer once answered. */
 function startDeadline(ms: number): { signal: AbortSignal; stop: () => void } {
@@ -463,25 +491,4 @@ function startDeadline(ms: number): { signal: AbortSignal; stop: () => void } {
     ms,
   );
   return { signal: controller.signal, stop: () => clearTimeout(timer) };
-}
-
-/** The promise's answer, or the signal's reason once it fires first. */
-async function beforeDeadline<T>({
-  promise,
-  signal,
-}: {
-  promise: Promise<T>;
-  signal: AbortSignal;
-}): Promise<T> {
-  let onAbort = () => {};
-  const late = new Promise<never>((_, reject) => {
-    onAbort = () => reject(signal.reason);
-    if (signal.aborted) onAbort();
-    else signal.addEventListener("abort", onAbort, { once: true });
-  });
-  try {
-    return await Promise.race([promise, late]);
-  } finally {
-    signal.removeEventListener("abort", onAbort);
-  }
 }

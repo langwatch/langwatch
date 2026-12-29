@@ -1,7 +1,7 @@
 /**
  * The docs site every remediation link points at.
  */
-const DOCS_BASE_URL = "https://docs.langwatch.ai";
+const DOCS_BASE_URL = "https://langwatch.ai/docs";
 
 function docsUrl(path: string): string {
   return `${DOCS_BASE_URL}${path}`;
@@ -589,6 +589,13 @@ const registry = {
   },
 
   // ---- management API (organization, members, roles, role bindings) ----
+  pii_checks_price_admin_only: {
+    tips: [
+      "Ask an organization admin to accept the price of PII checks: signed in to the app, they switch on a PII check and confirm its price",
+      "An API key cannot accept it; once it is accepted, API keys can switch PII checks on",
+    ],
+    docsPath: "/evaluations/evaluators/built-in-evaluators",
+  },
   pii_model_plan_required: {
     tips: [
       "The PII evaluator and guardrail run on the LangWatch PII model, billed per character on a paid plan",
@@ -1038,6 +1045,13 @@ const registry = {
       "If it persists, check the LangWatch status page or contact support",
     ],
   },
+  engine_not_realtime: {
+    tips: [
+      "Use an LLM judge, a decision, code or a specialised evaluator as the guardrail; Deterministic and batch evaluations read stored traces",
+      "Keep this evaluation as an online evaluation, where it reads the traces you already send",
+    ],
+    docsPath: "/evaluations/guardrails/overview",
+  },
   evaluation_response_timeout: {
     tips: [
       "Send the header `Accept: text/event-stream`: the answer then stays open with a keepalive every 25 seconds until the judge finishes",
@@ -1058,6 +1072,20 @@ const registry = {
       "Check the evaluator's expected input schema for the fields it requires",
     ],
     docsPath: "/evaluations/evaluators/list",
+  },
+  evaluator_no_verdict: {
+    tips: [
+      "Use an evaluator that answers pass, fail or a score as the guardrail; one that answers only a label cannot block",
+      "If it is an LLM judge, pick a model that supports tool calls or simplify its prompt",
+    ],
+    docsPath: "/evaluations/guardrails/overview",
+  },
+  evaluator_skipped: {
+    tips: [
+      "Read details in the answer for why the evaluator skipped, then send the fields it reads",
+      "Check the evaluator's settings; it skips content its settings leave out",
+    ],
+    docsPath: "/evaluations/guardrails/overview",
   },
   evaluator_not_found: {
     tips: ["Check the evaluator type against the list of available evaluators"],
@@ -1100,6 +1128,12 @@ const registry = {
     ],
     docsPath: "/evaluations/evaluators/list",
   },
+  monitor_changed: {
+    tips: [
+      "Read the online evaluation in meta.monitorId again, then send the change with the updatedAt it has now",
+    ],
+    docsPath: "/evaluations/online-evaluation/overview",
+  },
   monitor_not_found: {
     tips: [
       "List what this project has: langwatch monitor list",
@@ -1123,6 +1157,10 @@ const registry = {
   },
   evaluator_template_not_found: {
     tips: ["List the templates with GET /api/evaluators/templates and send one of their ids"],
+    docsPath: "/evaluations/evaluators/list",
+  },
+  evaluator_templates_not_enabled: {
+    tips: ["Proposals come with the online evaluation editor; ask LangWatch to turn it on"],
     docsPath: "/evaluations/evaluators/list",
   },
   monitor_template_needs_span: {
@@ -1180,8 +1218,8 @@ const registry = {
     tips: [
       "The outbound policy refused the base URL, so nothing was sent to it; a policy refusal reads the same whatever the reason, and the reason is in the server log",
       "A base URL that is not a full http or https address is named as such (meta.refusal is invalid_url); correct the address",
-      "On a self-hosted instance, a private or .local host is lifted by naming the exact host in ALLOWED_PROXY_HOSTS",
-      "A cloud provider internal domain (amazonaws.com, .internal) is never lifted; point a DNS name of your own at the endpoint instead",
+      "On a self-hosted instance, a private, .internal or .local host is lifted by naming the exact host in ALLOWED_PROXY_HOSTS",
+      "A cloud provider's own domain (amazonaws.com, compute.internal) is never lifted; point a DNS name of your own at the endpoint instead",
       "A cloud metadata endpoint is never lifted, whatever name points at it; use the address the provider serves",
     ],
     docsPath: "/self-hosting/configuration/environment-variables",
@@ -1221,6 +1259,22 @@ const registry = {
     ],
   },
 
+  hosted_models_disabled: {
+    tips: [
+      "Pick a model of your own for this evaluator, scenario or call",
+      "Write to support@langwatch.ai to have LangWatch's hosted models switched on for your organization",
+      "Nothing was charged; the same call is refused until then",
+    ],
+  },
+
+  hosted_model_restricted: {
+    tips: [
+      "Call langwatch/instant-preview with yes or no, score or category questions, or use a model of your own",
+      "Write to support@langwatch.ai if langwatch/instant-preview is refused too, or to have the other hosted models switched on for your organization",
+      "Nothing was charged; the same call is refused until then",
+    ],
+  },
+
   credits_required: {
     tips: [
       "An organization admin or billing member buys credits in Settings, then Plan & billing",
@@ -1236,6 +1290,15 @@ const registry = {
     ],
   },
 
+  pii_checks_not_paid: {
+    tips: [
+      "An organization admin accepts the price in Settings, then Data privacy (/settings/data-privacy)",
+      "At the monthly maximum, checks run again next month (UTC); write to support@langwatch.ai to raise it",
+      "If the page says we cannot charge for it on this plan yet, write to support@langwatch.ai",
+      "Nothing was charged",
+    ],
+  },
+
   models_playground_not_enabled: {
     tips: [
       "The Playground runs on LangWatch cloud once LangWatch models and prepaid credits are on for the organisation",
@@ -1248,6 +1311,36 @@ const registry = {
     tips: [
       "An organization admin or billing member adds credits in Settings, then Plan & billing",
       "Nothing was charged; send the same call again once credits are added",
+    ],
+  },
+
+  pii_financing_acceptance_required: {
+    tips: [
+      "An organization admin makes the change in Settings, then Data privacy, and accepts the monthly price there",
+      "The PII settings were not changed and still apply",
+    ],
+  },
+
+  pii_financing_not_chargeable: {
+    tips: [
+      "LangWatch contacts the organization to set up charging; support@langwatch.ai answers sooner",
+      "The PII settings were not changed and still apply",
+    ],
+  },
+
+  pii_names_payment_required: {
+    tips: [
+      "Rules that already hide names keep working and can still be edited",
+      "With `meta.reason` `no_credits`, an organization admin adds credits or moves to a paid plan in Settings, then Plan & billing",
+      "With `free_plan`, only a paid plan helps",
+    ],
+  },
+
+  pii_names_price_not_accepted: {
+    tips: [
+      "Rules that already hide names keep working and can still be edited",
+      "An organization admin accepts the price of the LangWatch PII Redaction Model in Settings, then Data privacy; an API key cannot",
+      "The PII rule was not changed; send it again once the price is accepted",
     ],
   },
 
@@ -1740,8 +1833,16 @@ const registry = {
   staff_function_not_found: {
     tips: ["Check the id against the organization's projects"],
   },
+  staff_observability_busy: {
+    tips: [
+      "Wait for a read of yours that still runs, or a few seconds, then call the function again",
+    ],
+  },
   staff_observability_not_configured: {
-    tips: ["Set PROMETHEUS_QUERY_ENDPOINT on the api"],
+    tips: [
+      "For counters, set PROMETHEUS_QUERY_ENDPOINT on the api",
+      "For logs, deploy the log reader and set LOG_READER_ENDPOINT and LOG_READER_TOKEN_FILE",
+    ],
   },
   staff_observability_store_unavailable: {
     tips: ["Ask for a shorter window or a longer step, or try again in a moment"],
@@ -1836,8 +1937,8 @@ const registry = {
   },
   account_under_review: {
     tips: [
-      "Wait for the review to finish, then try again; reading and setting up keep working meanwhile",
       "Models, API keys, provider credentials and outbound URLs unlock once the account is accepted",
+      "Wait for the review to finish, then try again; reading and setting up keep working meanwhile",
     ],
   },
   banned_email_domain_invalid: {
@@ -1987,6 +2088,9 @@ const registry = {
       "not_a_value_query means drop valueAlert or select a value AS value",
       "batch_without_evaluation means send monitorId naming the online evaluation, with no graph",
     ],
+  },
+  trigger_query_changed: {
+    tips: ["Read the automation again, check its query, then switch it on"],
   },
   trigger_query_conflict: {
     tips: ["Drop the field named in meta.conflictsWith, or drop query and keep the old condition"],

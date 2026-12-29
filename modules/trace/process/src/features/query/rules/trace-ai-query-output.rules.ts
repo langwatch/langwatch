@@ -74,14 +74,16 @@ export const searchRouteSchema = z.discriminatedUnion("route", [
   z.object({ route: z.literal("langy") }),
 ]);
 
+const EMPTY_QUERY = "Empty query.";
+
 /** The query the previous attempt wrote and why it did not parse. */
 export type QueryRetry = { lastQuery: string; lastError: string };
 
 export function validateQuery(query: string): { ok: true } | { ok: false; error: string } {
-  if (!query) return { ok: false, error: "Empty query." };
+  if (!query) return { ok: false, error: EMPTY_QUERY };
   try {
     const ast = parse(query);
-    if (isEmptyAST(ast)) return { ok: false, error: "Empty query." };
+    if (isEmptyAST(ast)) return { ok: false, error: EMPTY_QUERY };
     const semanticError = describeAstProblem(ast);
     if (semanticError) return { ok: false, error: semanticError };
     return { ok: true };
@@ -115,6 +117,34 @@ export function withRetryNote({
 }
 
 /**
+ * Google answers a wrong key with HTTP 400, `error.status` INVALID_ARGUMENT and the reason
+ * API_KEY_INVALID in `error.details[]`. The AI SDK keeps that body on the error's `responseBody`.
+ * Only the yes or no leaves it; the body is never returned or logged.
+ */
+function googleRefusesKey(err: unknown): boolean {
+  if (typeof err !== "object" || err === null || !("responseBody" in err)) return false;
+  if (typeof err.responseBody !== "string") return false;
+  try {
+    const parsed: unknown = JSON.parse(err.responseBody);
+    const details =
+      typeof parsed === "object" && parsed !== null && "error" in parsed
+        ? (parsed.error as { details?: unknown }).details
+        : undefined;
+    return (
+      Array.isArray(details) &&
+      details.some(
+        (detail) =>
+          typeof detail === "object" &&
+          detail !== null &&
+          (detail as { reason?: unknown }).reason === "API_KEY_INVALID",
+      )
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Curates a provider exception into the disclosure's fields: status, vendor
  * from a fixed list, model id. Never the provider's prose: a rejected key's
  * `message` is the credential itself (main: ai-query.summarize-provider-error).
@@ -143,6 +173,9 @@ export function summarizeProviderError(
       : undefined;
   const httpStatus = structuredStatus ?? (statusMatch ? Number(statusMatch[1]) : undefined);
 
+  const keyRefused =
+    httpStatus === 401 || httpStatus === 403 || (httpStatus === 400 && googleRefusesKey(err));
+
   const providerMatch = cleaned.match(
     /(?:litellm\.|\b)(OpenAI|Azure|Anthropic|Gemini|Google|Cohere|Mistral|Groq|Together|Bedrock|Vertex)(?:Exception|Error|APIError)/i,
   );
@@ -158,7 +191,36 @@ export function summarizeProviderError(
     ...(provider ? { provider } : {}),
     ...(model ? { model } : {}),
     ...(httpStatus ? { httpStatus } : {}),
+    ...(keyRefused ? { keyRefused } : {}),
   };
+}
+
+/**
+ * What a query that did not parse may put in the log. The model writes it from the person's
+ * sentence and a parse error can quote it, so only its size and where it broke are kept.
+ */
+export function failedQueryLogPayload({
+  projectId,
+  attempt,
+  retry,
+}: {
+  projectId: string;
+  attempt: number;
+  retry: QueryRetry;
+}): {
+  projectId: string;
+  attempt: number;
+  problem: "empty" | "syntax" | "unsupported";
+  position?: string;
+  queryLength: number;
+} {
+  const facts = { projectId, attempt, queryLength: retry.lastQuery.length };
+  if (retry.lastError === EMPTY_QUERY) return { ...facts, problem: "empty" };
+  if (!/^(?:Syntax error|Invalid query syntax)/.test(retry.lastError)) {
+    return { ...facts, problem: "unsupported" };
+  }
+  const position = /line \d+ column \d+/.exec(retry.lastError)?.[0];
+  return { ...facts, problem: "syntax", ...(position ? { position } : {}) };
 }
 
 /** What a provider failure may put in the log: the curated fields, none of its text. */

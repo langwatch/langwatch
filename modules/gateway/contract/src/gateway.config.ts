@@ -52,6 +52,11 @@ export const gatewayConfig = Config.define((c) => ({
   configSealingPublicKey: c.env("LW_GATEWAY_CONFIG_SEALING_PUBLIC_KEY", z.string().optional()),
   /** Refuse v1-only signatures and unsealed secret-bearing asks (ADR-224 decision 9). */
   internalStrict: c.env("LW_GATEWAY_INTERNAL_STRICT", z.stringbool().default(false)),
+  /** LangWatch models runs per organisation and minute, as the gateway's limit (ADR-276 d8). */
+  modelsOrgRpm: c.env(
+    "LW_GATEWAY_MODELS_ORG_RPM",
+    z.coerce.number().int().nonnegative().default(600),
+  ),
 }));
 
 export type GatewayServerConfig = ConfigOf<typeof gatewayConfig>;
@@ -153,26 +158,50 @@ export function assertPreviousGatewaySecretsUsable(
   );
 }
 
-/** The refusal a hosted control plane gives when the outbound address fence is not on. */
+/** The refusal a hosted control plane gives when the outbound address fence is not whole. */
 export class GatewayEgressConfigurationError extends Error {
   override readonly name = "GatewayEgressConfigurationError";
-  readonly env = "BLOCK_LOCAL_HTTP_CALLS";
+
+  constructor(
+    message: string,
+    readonly env: "BLOCK_LOCAL_HTTP_CALLS" | "ALLOWED_PROXY_HOSTS",
+  ) {
+    super(message);
+  }
+}
+
+/** Whether an allowlist entry names an `.internal` host, as the address policy reads it. */
+function isInternalHost(host: string): boolean {
+  return /\.internal\.?$/i.test(host.trim());
 }
 
 /**
- * A hosted production deployment refuses to boot with BLOCK_LOCAL_HTTP_CALLS unset or false, as
- * the Go gateway does off a local ENVIRONMENT, so a missing variable cannot open the private
- * network. Self-hosted and development keep today's default (specs/security/ssrf-blocking.feature).
+ * A hosted production deployment refuses to boot with BLOCK_LOCAL_HTTP_CALLS unset or false, or
+ * with an `.internal` host allowlisted, so no variable opens the hosted private network to
+ * customers. Self-hosted and development are not asked (specs/security/ssrf-blocking.feature).
  */
 export function assertHostedEgressFence({
   isSaas,
   nodeEnvironment,
   blockLocalHttpCalls,
-}: Pick<GatewayServerConfig, "isSaas" | "nodeEnvironment" | "blockLocalHttpCalls">): void {
-  if (!isSaas || nodeEnvironment !== "production" || blockLocalHttpCalls) return;
+  allowedProxyHosts: allowedHosts,
+}: Pick<
+  GatewayServerConfig,
+  "isSaas" | "nodeEnvironment" | "blockLocalHttpCalls" | "allowedProxyHosts"
+>): void {
+  if (!isSaas || nodeEnvironment !== "production") return;
+  if (!blockLocalHttpCalls) {
+    throw new GatewayEgressConfigurationError(
+      "A hosted deployment (IS_SAAS, NODE_ENV=production) requires BLOCK_LOCAL_HTTP_CALLS=true: " +
+        "without it, customer-supplied URLs could reach private and loopback addresses.",
+      "BLOCK_LOCAL_HTTP_CALLS",
+    );
+  }
+  if (!allowedHosts.some(isInternalHost)) return;
   throw new GatewayEgressConfigurationError(
-    "A hosted deployment (IS_SAAS, NODE_ENV=production) requires BLOCK_LOCAL_HTTP_CALLS=true: " +
-      "without it, customer-supplied URLs could reach private and loopback addresses.",
+    "A hosted deployment (IS_SAAS, NODE_ENV=production) may not name an .internal host in " +
+      "ALLOWED_PROXY_HOSTS: customer-supplied URLs could reach it.",
+    "ALLOWED_PROXY_HOSTS",
   );
 }
 

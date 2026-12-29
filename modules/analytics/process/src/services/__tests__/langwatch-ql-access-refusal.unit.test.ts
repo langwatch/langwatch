@@ -29,6 +29,7 @@ const SEES_EVERYTHING: LangWatchQLProtections = {
   canSeeCosts: true,
   canSeeCapturedInput: true,
   canSeeCapturedOutput: true,
+  contentCategories: { tools: { canSee: true } },
   catalogue: EVERY_CATALOGUE_PERMISSION,
 };
 /** A Viewer or Lite member: everything but cost. */

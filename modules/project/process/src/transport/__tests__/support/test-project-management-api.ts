@@ -1,7 +1,7 @@
 import type { ProjectManagementApi } from "../../project.rest.ts";
 
 /**
- * The seven operations the management door reaches, keeping a transport
+ * The eight operations the management door reaches, keeping a transport
  * suite at that boundary — cared-about answers overridden, the rest refuse
  * by name. Typed against the door's witness, so a served member is one production serves too.
  */
@@ -22,6 +22,12 @@ export class TestProjectManagementApi implements ProjectManagementApi {
 
   setPiiRedactionLevel: ProjectManagementApi["setPiiRedactionLevel"] = (input) =>
     this.overrides.setPiiRedactionLevel?.(input) ?? this.unimplemented("setPiiRedactionLevel");
+
+  assertPiiRedactionLevelSettable: ProjectManagementApi["assertPiiRedactionLevelSettable"] = (
+    input,
+  ) =>
+    this.overrides.assertPiiRedactionLevelSettable?.(input) ??
+    this.unimplemented("assertPiiRedactionLevelSettable");
 
   isMember: ProjectManagementApi["isMember"] = (input) =>
     this.overrides.isMember?.(input) ?? this.unimplemented("isMember");

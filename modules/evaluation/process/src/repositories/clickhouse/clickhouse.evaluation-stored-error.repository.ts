@@ -8,6 +8,7 @@ import {
   type StoredErrorRewrite,
   type StoredErrorRow,
 } from "@langwatch/evaluation-contract";
+import type { StoredErrorVersion } from "@langwatch/evaluation-contract/stored-error-leftovers";
 
 import {
   EvaluationStoredErrorRepository,
@@ -25,6 +26,10 @@ const IN_WEEK = "toYearWeek(ScheduledAt) = {week:UInt32}";
 /** A second thread would read ahead past the page's last key. */
 const IN_ORDER_SETTINGS = { optimize_read_in_order: 1, max_threads: 1 };
 
+/** The table's retention rule: true once ClickHouse may delete the row. */
+const PAST_RETENTION =
+  "_retention_days > 0 AND toDateTime(UpdatedAt) + toIntervalDay(_retention_days) <= now()";
+
 const CANDIDATE = `(
   match(ifNull(Error, ''), {pattern:String})
   OR match(ifNull(ErrorDetails, ''), {pattern:String})
@@ -32,7 +37,7 @@ const CANDIDATE = `(
   OR (Status = 'error' AND match(ifNull(Details, ''), {pattern:String}))
 )`;
 
-type StoredErrorClient = Pick<ClickHouseQueryClient, "query" | "command" | "insert">;
+type StoredErrorClient = Pick<ClickHouseQueryClient, "query" | "command" | "insert" | "mutate">;
 
 /** The error texts a rewrite writes, as read back from the newest version. */
 type StoredTexts = Pick<
@@ -155,6 +160,19 @@ export class ClickHouseEvaluationStoredErrorRepository extends EvaluationStoredE
   }): Promise<StoredErrorPage<EvaluationStoredErrorRow>> {
     const keys = await this.findCandidateKeys({ tenantId, week, afterKey, limit });
     if (keys.length === 0) return { rows: [], nextKey: null };
+    const rows = await this.findNewestRows({ tenantId, week, keys });
+    return { rows, nextKey: keys.length < limit ? null : keys.at(-1)! };
+  }
+
+  async findNewestRows({
+    tenantId,
+    week,
+    keys,
+  }: {
+    tenantId: string;
+    week: number;
+    keys: readonly string[];
+  }): Promise<EvaluationStoredErrorRow[]> {
     const { rows } = await this.client.query<EvaluationStoredErrorRow>({
       tenantId,
       sql: `
@@ -185,7 +203,7 @@ export class ClickHouseEvaluationStoredErrorRepository extends EvaluationStoredE
       params: { tenantId, week, keys: [...new Set(keys)] },
       SKIP_COLD_SCAN_CHECK: true,
     });
-    return { rows, nextKey: keys.length < limit ? null : keys.at(-1)! };
+    return rows;
   }
 
   /**
@@ -300,12 +318,15 @@ export class ClickHouseEvaluationStoredErrorRepository extends EvaluationStoredE
       // Written before the read back below, which looks for it.
       settings: { async_insert: 0 },
     });
-    const { rows: newest } = await this.client.query<StoredTexts & { version: string }>({
+    const { rows: newest } = await this.client.query<
+      StoredTexts & { version: string; pastRetention: number }
+    >({
       tenantId,
       signal,
       sql: `
         SELECT
           toString(toUnixTimestamp64Milli(UpdatedAt)) AS version,
+          ${PAST_RETENTION} AS pastRetention,
           Error AS error,
           ErrorDetails AS errorDetails,
           LastAttemptError AS lastAttemptError,
@@ -327,15 +348,98 @@ export class ClickHouseEvaluationStoredErrorRepository extends EvaluationStoredE
     });
     // A writer that put a newer version meanwhile can carry the old text: read that one again.
     const next = String(BigInt(row.version) + 1n);
-    const ownCopy = newest.some(
-      (stored) =>
-        stored.version === next &&
-        isSameText(stored.error, row.error) &&
-        isSameText(stored.errorDetails, row.errorDetails) &&
-        isSameText(stored.lastAttemptError, row.lastAttemptError) &&
-        isSameText(stored.details, row.details),
-    );
-    return ownCopy ? "written" : "replaced";
+    const isOwnCopy = (stored: (typeof newest)[number]): boolean =>
+      stored.version === next &&
+      isSameText(stored.error, row.error) &&
+      isSameText(stored.errorDetails, row.errorDetails) &&
+      isSameText(stored.lastAttemptError, row.lastAttemptError) &&
+      isSameText(stored.details, row.details);
+    // ClickHouse drops a copy past its retention soon after it is stored, and the row read is the
+    // newest again until the table's next retention merge. So the copy does not count as written.
+    const isExpired =
+      newest.length > 0 &&
+      newest.every(
+        (stored) =>
+          stored.pastRetention === 1 && (stored.version === row.version || isOwnCopy(stored)),
+      );
+    if (isExpired) return "kept";
+    return newest.some(isOwnCopy) ? "written" : "replaced";
+  }
+
+  async findVersions({
+    tenantId,
+    keys,
+  }: {
+    tenantId: string;
+    keys: readonly string[];
+  }): Promise<StoredErrorVersion[]> {
+    const { rows } = await this.client.query<
+      Pick<StoredErrorVersion, "key" | "week" | "version"> & {
+        pastRetention: number;
+        weekEdge: number;
+      }
+    >({
+      tenantId,
+      sql: `
+        SELECT
+          EvaluationId AS key,
+          toYearWeek(ScheduledAt) AS week,
+          toString(toUnixTimestamp64Milli(UpdatedAt)) AS version,
+          ${PAST_RETENTION} AS pastRetention,
+          false AS weekEdge
+        FROM ${TABLE_NAME}
+        WHERE TenantId = {tenantId:String}
+          AND EvaluationId IN {keys:Array(String)}
+      `,
+      params: { tenantId, keys },
+      // The named rows' versions, in every week they are stored in: no time bound applies.
+      SKIP_COLD_SCAN_CHECK: true,
+    });
+    return rows.map(({ pastRetention, weekEdge, ...version }) => ({
+      ...version,
+      isPastRetention: Number(pastRetention) === 1,
+      isWeekEdge: Boolean(weekEdge),
+    }));
+  }
+
+  /** The time is a parameter: a replicated table refuses a delete that asks for now(). */
+  async deleteExpiredRows({
+    tenantId,
+    week,
+    versions,
+    nowSeconds,
+  }: {
+    tenantId: string;
+    week: number;
+    versions: readonly { key: string; version: string }[];
+    nowSeconds: number;
+  }): Promise<void> {
+    const keys = [...new Set(versions.map(({ key }) => key))];
+    await this.client.mutate({
+      mutations: [
+        {
+          tenantId,
+          table: TABLE_NAME,
+          change: "DELETE",
+          where: `
+            TenantId = {tenantId:String}
+              AND ${IN_WEEK}
+              AND EvaluationId IN {keys:Array(String)}
+              AND concat(EvaluationId, '\\n', toString(toUnixTimestamp64Milli(UpdatedAt)))
+                IN {versions:Array(String)}
+              AND _retention_days > 0
+              AND toDateTime(UpdatedAt) + toIntervalDay(_retention_days) <= toDateTime({nowSeconds:UInt32})
+          `,
+          params: {
+            tenantId,
+            week: String(week),
+            nowSeconds: String(nowSeconds),
+            keys,
+            versions: versions.map(({ key, version }) => `${key}\n${version}`),
+          },
+        },
+      ],
+    });
   }
 
   async eraseRows({ tenantId, rows }: { tenantId: string; rows: StoredErrorRow[] }): Promise<void> {

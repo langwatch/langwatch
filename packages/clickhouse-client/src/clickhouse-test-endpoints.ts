@@ -4,8 +4,10 @@
  */
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { createServer, type Server } from "node:net";
+import { setTimeout as sleep } from "node:timers/promises";
 
-import { createClient } from "@clickhouse/client";
+import { type ClickHouseClient, createClient } from "@clickhouse/client";
 import { ClickHouseContainer, type StartedClickHouseContainer } from "@testcontainers/clickhouse";
 import { load as loadYaml } from "js-yaml";
 import { customAlphabet } from "nanoid";
@@ -41,18 +43,26 @@ export {
 export const TEST_CLICKHOUSE_IMAGE = "clickhouse/clickhouse-server:26.8.36.3";
 
 /**
- * Test container tuning: memory cap, caches off, pools for container. Same
- * as haven applies (tools/thuishaven/domain/clickhouse.go).
+ * The test container's server-wide query cap, the same as haven's (its domain/clickhouse.go).
+ * A live suite's app sends up to FALLBACK_POOL_SIZE statements at once, beside the upgrade's own
+ * connection.
+ */
+export const TEST_CLICKHOUSE_MAX_CONCURRENT_QUERIES = 100;
+
+/**
+ * Test container tuning: memory cap, caches off, pools for container, as haven applies
+ * (tools/thuishaven/domain/clickhouse.go). Every migrated suite of a package shares one server,
+ * and at 1 GiB the organization copies ran out of memory in CI.
  */
 export const TEST_CLICKHOUSE_TUNING = {
   target: "/etc/clickhouse-server/config.d/zz-langwatch-test-tuning.xml",
   content: `<clickhouse>
-    <max_server_memory_usage>1073741824</max_server_memory_usage>
+    <max_server_memory_usage>2147483648</max_server_memory_usage>
     <mark_cache_size>67108864</mark_cache_size>
     <uncompressed_cache_size>0</uncompressed_cache_size>
     <mmap_cache_size>0</mmap_cache_size>
     <compiled_expression_cache_size>0</compiled_expression_cache_size>
-    <max_concurrent_queries>16</max_concurrent_queries>
+    <max_concurrent_queries>${TEST_CLICKHOUSE_MAX_CONCURRENT_QUERIES}</max_concurrent_queries>
     <background_pool_size>4</background_pool_size>
     <background_common_pool_size>2</background_common_pool_size>
     <background_schedule_pool_size>16</background_schedule_pool_size>
@@ -128,7 +138,7 @@ export function testClickHouseProfilePins(): {
  * the hash — so bumping this value is what forces new containers when tuning changes.
  */
 export const TEST_CLICKHOUSE_TUNING_LABEL = {
-  "langwatch.test.clickhouse-tuning": "v2",
+  "langwatch.test.clickhouse-tuning": "v4",
 };
 
 export interface TestClickHouseEndpoint {
@@ -136,6 +146,8 @@ export interface TestClickHouseEndpoint {
   url: string;
   /** The database this endpoint owns, for statements that qualify a table. */
   database: string;
+  /** The image's profile pins, for a client on a native server; a container mounts them itself. */
+  settings?: Record<string, string | number>;
 }
 
 /**
@@ -286,20 +298,34 @@ async function dropOwned({
 const migratedUrls = new Set<string>();
 
 /**
- * Runs `migrate` at most once per ClickHouse URL in this process. A second
- * call for the same URL returns without migrating; a different URL migrates
- * on its own.
+ * Runs `migrate` at most once per ClickHouse URL in this process, then `keepRows`, so the
+ * suite's rows never age out. A second call for the same URL returns without migrating; a
+ * different URL migrates on its own.
  */
 export async function migrateTestClickHouseOnce({
   url,
   migrate,
+  keepRows = keepExpiredRowsAt,
 }: {
   url: string;
   migrate: () => Promise<void>;
+  keepRows?: (input: { url: string }) => Promise<void>;
 }): Promise<void> {
   if (migratedUrls.has(url)) return;
   await migrate();
+  await keepRows({ url });
   migratedUrls.add(url);
+}
+
+/** {@link keepExpiredTestRows} for the database a migrated URL names. */
+async function keepExpiredRowsAt({ url }: { url: string }): Promise<void> {
+  const database = decodeURIComponent(new URL(url).pathname.slice(1)) || "default";
+  const client = createClient({ url });
+  try {
+    await keepExpiredTestRows({ client, database });
+  } finally {
+    await client.close();
+  }
 }
 
 /**
@@ -336,16 +362,90 @@ async function startNativeEndpoints({
   names: string[];
   baseUrl: string;
 }): Promise<TestClickHouseEndpoint[]> {
+  const settings = profilePinSettings();
   const endpoints: TestClickHouseEndpoint[] = [];
   for (const name of names) {
-    endpoints.push(
-      await ensureEndpoint({
-        baseUrl,
-        database: databaseName({ suite, name }),
-      }),
-    );
+    const endpoint = await ensureEndpoint({ baseUrl, database: databaseName({ suite, name }) });
+    endpoints.push({ ...endpoint, settings });
   }
   return endpoints;
+}
+
+/**
+ * Stops merges in `database` from deleting rows past their table's retention, so a test row with a
+ * fixed date stays however old it gets. A test of the deletion itself turns it back on with
+ * `SYSTEM START TTL MERGES <table>`. Spec: specs/ci/package-suite-integration-lane.feature
+ */
+export async function keepExpiredTestRows({
+  client,
+  database,
+}: {
+  client: ClickHouseClient;
+  database: string;
+}): Promise<void> {
+  const result = await client.query({
+    query:
+      "SELECT name FROM system.tables WHERE database = {database:String} AND engine LIKE '%MergeTree'",
+    query_params: { database },
+    format: "JSONEachRow",
+  });
+  const tables = await result.json<{ name: string }>();
+  await Promise.all(
+    tables.map(({ name }) =>
+      client.command({ query: `SYSTEM STOP TTL MERGES \`${database}\`.\`${name}\`` }),
+    ),
+  );
+}
+
+const TURN_PORT_BASE = 28_000;
+const TURN_PORT_SPAN = 2_000;
+const TURN_POLL_MS = 100;
+const TURN_WAIT_MS = 180_000;
+
+/** The turn is a loopback port, so the kernel gives it back when a process dies holding it. */
+function takeTurn({ port }: { port: number }): Promise<Server | undefined> {
+  return new Promise((resolve, reject) => {
+    const server = createServer((socket) => socket.destroy());
+    server.once("error", (error: NodeJS.ErrnoException) =>
+      error.code === "EADDRINUSE" ? resolve(undefined) : reject(error),
+    );
+    server.listen({ host: "127.0.0.1", port, exclusive: true }, () => resolve(server));
+  });
+}
+
+/**
+ * Runs `start` when no other test process is starting a container under `key`. Testcontainers
+ * only takes turns inside a process: two can both start one reused container, the later start is
+ * refused (HTTP 304), and the earlier may run before its config files are in.
+ */
+export async function startOneAtATime<T>({
+  key,
+  start,
+  waitMs = TURN_WAIT_MS,
+}: {
+  key: string;
+  start: () => Promise<T>;
+  waitMs?: number;
+}): Promise<T> {
+  const port =
+    TURN_PORT_BASE + (createHash("sha256").update(key).digest().readUInt32BE(0) % TURN_PORT_SPAN);
+  const deadline = performance.now() + waitMs;
+  let turn = await takeTurn({ port });
+  while (!turn) {
+    if (performance.now() > deadline) {
+      throw new Error(
+        `Port ${port} was still taken after ${waitMs} ms, so the test container ${key} never got its turn to start`,
+      );
+    }
+    await sleep(TURN_POLL_MS);
+    turn = await takeTurn({ port });
+  }
+  const held = turn;
+  try {
+    return await start();
+  } finally {
+    await new Promise((resolve) => held.close(resolve));
+  }
 }
 
 /**
@@ -366,21 +466,25 @@ async function startContainerEndpoints({
   const started = await Promise.all(
     names.map(async (name): Promise<[string, StartedClickHouseContainer]> => [
       name,
-      await new ClickHouseContainer(image)
-        .withLabels({
-          "langwatch.test": "true",
-          [`langwatch.test.${suite}`]: name,
-          ...TEST_CLICKHOUSE_TUNING_LABEL,
-          ...pins.label,
-        })
-        .withReuse()
-        .withCopyContentToContainer([
-          TEST_CLICKHOUSE_TUNING,
-          TEST_CLICKHOUSE_ACCESS_MANAGEMENT,
-          pins.file,
-        ])
-        .withStartupTimeout(120_000)
-        .start(),
+      await startOneAtATime({
+        key: `${image} ${suite} ${name}`,
+        start: () =>
+          new ClickHouseContainer(image)
+            .withLabels({
+              "langwatch.test": "true",
+              [`langwatch.test.${suite}`]: name,
+              ...TEST_CLICKHOUSE_TUNING_LABEL,
+              ...pins.label,
+            })
+            .withReuse()
+            .withCopyContentToContainer([
+              TEST_CLICKHOUSE_TUNING,
+              TEST_CLICKHOUSE_ACCESS_MANAGEMENT,
+              pins.file,
+            ])
+            .withStartupTimeout(120_000)
+            .start(),
+      }),
     ]),
   );
 

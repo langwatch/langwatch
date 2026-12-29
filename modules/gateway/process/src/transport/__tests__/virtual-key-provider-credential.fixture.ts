@@ -215,6 +215,7 @@ export async function mounted() {
       allowedProxyHosts: [],
       configSealingPublicKey: void 0,
       internalStrict: false,
+      modelsOrgRpm: 0,
     },
     resources: new ResourceScope(),
     secrets,

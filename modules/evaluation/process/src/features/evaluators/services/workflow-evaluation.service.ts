@@ -34,16 +34,20 @@ function workflowErrorMessageOf(error: unknown): string {
 /** The engine's code for a model node whose provider refused or failed the call. */
 const MODEL_CALL_FAILED = "llm_error";
 
+/** The engine's code for a node whose code got no turn, as too many code runs were in progress. */
+const CODE_RUNNER_BUSY = "code_runner_busy";
+
 /**
- * Why a node failed: a model call's error is the provider's, so its text names the cause. Any
- * other node is the customer's own, whose message never decides one.
+ * Why a node failed: a model call's error is the provider's, so its text names the cause. Code
+ * that got no turn was busy. Any other node is the customer's own, whose message never decides one.
  */
 function nodeFailureCauseOf(error: unknown): EvaluatorFailureCause {
-  const isModelCall =
-    typeof error === "object" && error !== null && "type" in error
-      ? error.type === MODEL_CALL_FAILED
-      : false;
-  return isModelCall ? evaluatorFailureOf(workflowErrorMessageOf(error)).cause : "evaluator_error";
+  const type =
+    typeof error === "object" && error !== null && "type" in error ? error.type : undefined;
+  if (type === CODE_RUNNER_BUSY) return "evaluator_busy";
+  return type === MODEL_CALL_FAILED
+    ? evaluatorFailureOf(workflowErrorMessageOf(error)).cause
+    : "evaluator_error";
 }
 
 /**
@@ -111,6 +115,8 @@ export class WorkflowEvaluationService {
     parentTrace?: { traceId: string; parentSpanId: string };
     /** Aborted before the run starts, the engine is never called; later, the engine call is. */
     signal?: AbortSignal | undefined;
+    /** How long the caller waits for the answer; absent, as long as the engine call can take. */
+    answerWithinMs?: number | undefined;
     /** False where the caller retries a pending run key itself: it is thrown, not waited for. */
     waitForPendingGrant?: boolean | undefined;
     /** The online evaluation the run's spend rows name (ADR-275). */
@@ -136,6 +142,7 @@ export class WorkflowEvaluationService {
         },
         {
           ...(input.signal === undefined ? {} : { signal: input.signal }),
+          ...(input.answerWithinMs === undefined ? {} : { timeoutMs: input.answerWithinMs }),
           ...(input.waitForPendingGrant === false ? { waitForPendingGrant: false } : {}),
           ...(input.onlineEvaluation ? { onlineEvaluation: input.onlineEvaluation } : {}),
         },

@@ -322,7 +322,7 @@ describe("given a LangWatch destination", () => {
   describe("when a documentation link is clicked", () => {
     /** @scenario A link to the LangWatch documentation opens straight away */
     it("opens without stopping to ask", async () => {
-      renderAnswer("[Setting up](https://docs.langwatch.ai/introduction)");
+      renderAnswer("[Setting up](https://langwatch.ai/docs/introduction)");
       whenClicked("Setting up");
 
       await settle();

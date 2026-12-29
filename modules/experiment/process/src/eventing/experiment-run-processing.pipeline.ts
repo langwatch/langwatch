@@ -14,7 +14,11 @@ import {
   type RetentionPolicyResolver,
   type StaticPipelineDefinition,
 } from "@langwatch/eventing";
-import { SPAN_RECEIVED_EVENT_TYPE } from "@langwatch/trace-contract";
+import {
+  admitEventsOfKeptTraces,
+  type ErasedTraceLookup,
+  SPAN_RECEIVED_EVENT_TYPE,
+} from "@langwatch/trace-contract";
 
 import type { ExperimentModule } from "../app/experiment.app.ts";
 import type {
@@ -115,6 +119,8 @@ interface ClickhouseExperimentRunProcessingRepository {
     traceId: string;
     occurredAt?: number;
   }) => Promise<void>;
+  /** Which traces were deleted forever: no result of one is stored or folded (ADR-217 §9). */
+  erasedTraces: ErasedTraceLookup;
   /** Each tenant's retention, stamped on the run rows in place of the default (§9). */
   retention?: RetentionPolicyResolver;
 }
@@ -166,6 +172,7 @@ export function buildExperimentRunProcessingPipeline(
       cellFinishedEventSchema,
       abortRequestedEventSchema,
     ])
+    .withEventAdmission(admitEventsOfKeptTraces(deps.erasedTraces))
     .withClickHouseFoldProjection(
       ExperimentRunStateFoldProjection.create({
         store: deps.experimentRunStateFoldStore,

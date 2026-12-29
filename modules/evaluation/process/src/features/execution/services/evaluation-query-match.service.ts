@@ -11,6 +11,7 @@ import {
 import type { ProjectApi } from "@langwatch/project-contract";
 import type { TraceApi } from "@langwatch/trace-contract";
 
+import { BACKFILL_CHANGED_SKIP } from "../../../rules/evaluation-backfill.rules.ts";
 import { BATCH_SKIP } from "../../../rules/evaluation-batch.rules.ts";
 import {
   asConversationEnd,
@@ -37,6 +38,7 @@ import {
   QUERY_MATCH_SKIP,
   type ArrivingTracePlan,
 } from "../../../rules/evaluation-query-match.rules.ts";
+import { buildTraceEvaluationFields } from "../../../rules/evaluation-trace-fields.rules.ts";
 import type { EvaluationMicrobatchFlagService } from "../../microbatch/services/evaluation-microbatch-flag.service.ts";
 import type { EvaluationMicrobatchQueueService } from "../../microbatch/services/evaluation-microbatch-queue.service.ts";
 import type { EvaluationConversationMarkService } from "./evaluation-conversation-mark.service.ts";
@@ -104,6 +106,7 @@ export class EvaluationQueryMatchService {
   }): Promise<EvaluationQueryMatch> {
     const { data, monitor, judgedBy = monitor } = input;
     const flag = input.microbatchFlag ?? this.microbatchFlagFor({ projectId: data.tenantId });
+    if (data.backfill) return this.decideBackfilled({ data, monitor });
     if (data.batch || data.microbatch) {
       return this.decideCarried({ data, monitor, judgedBy, flag });
     }
@@ -292,8 +295,8 @@ export class EvaluationQueryMatchService {
   }
 
   /**
-   * A run the micro-batch queued carries no input or output; when its preconditions read them,
-   * they come from the trace summary, as the settle trigger reads them for a direct run.
+   * What the preconditions read and the run does not carry, from the trace summary, as the settle
+   * trigger reads it for a direct run: a queued run lacks its input and output, a backfill's all.
    */
   async withTraceContent({
     data,
@@ -302,13 +305,17 @@ export class EvaluationQueryMatchService {
     data: ExecuteEvaluationCommandData;
     preconditions: unknown;
   }): Promise<ExecuteEvaluationCommandData> {
-    if (!data.microbatch || !preconditionsReadContent(preconditions)) return data;
-    if (data.computedInput !== undefined || data.computedOutput !== undefined) return data;
+    const isCarried = data.computedInput !== undefined || data.computedOutput !== undefined;
+    const isRead = data.backfill
+      ? Array.isArray(preconditions) && preconditions.length > 0
+      : data.microbatch && !isCarried && preconditionsReadContent(preconditions);
+    if (!isRead) return data;
     const summary = await this.deps.traces.findSummary({
       projectId: data.tenantId,
       traceId: data.traceId,
       occurredAtMs: data.occurredAt,
     });
+    if (data.backfill) return summary ? { ...buildTraceEvaluationFields(summary), ...data } : data;
     return {
       ...data,
       computedInput: summary?.computedInput ?? undefined,
@@ -344,6 +351,32 @@ export class EvaluationQueryMatchService {
       return this.decideConversationEnd({ data, monitor, flag });
     }
     return this.decideMicrobatchMatch({ data, monitor, judgedBy, flag });
+  }
+
+  /**
+   * A backfilled trace, matched when it was sent: judged unless the evaluation was saved, turned
+   * off or given a new version since. It claims no conversation mark, so the live end is still
+   * judged. ADR-277.
+   */
+  private decideBackfilled({
+    data: { backfill, microbatch },
+    monitor,
+  }: {
+    data: ExecuteEvaluationCommandData;
+    monitor: MonitorWithEvaluator;
+  }): EvaluationQueryMatch {
+    const isSame =
+      monitor.enabled &&
+      monitor.updatedAt.getTime() === backfill?.monitorRevision &&
+      (monitor.evaluator?.version ?? null) === (microbatch?.evaluator?.version ?? null);
+    if (!microbatch || !isSame) return { kind: "unmatched", reason: BACKFILL_CHANGED_SKIP };
+    if (microbatch.isOversized) return { kind: "skipped", reason: MICROBATCH_SKIP.oversized };
+    if (microbatch.variables) {
+      return { kind: "matched", mappings: null, variables: microbatch.variables };
+    }
+    if (runsQueryEngine(monitor)) return { kind: "matched", mappings: null, variables: {} };
+    const plan = monitor.matchPlan ? arrivingTracePlan(monitor.matchPlan) : null;
+    return { kind: "matched", mappings: plan?.kind === "streaming" ? plan.mappings : null };
   }
 
   /**

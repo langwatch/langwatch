@@ -22,6 +22,7 @@ on:
 permissions: {}
 jobs:
   review-event:
+    if: github.event.review.state != 'commented'
     runs-on: ubuntu-latest
     steps:
       - run: echo "A review changed."
@@ -33,8 +34,12 @@ on:
     workflows: [review gate]
     types: [completed]
 permissions: {}
+concurrency:
+  group: review-check-${{ github.event.workflow_run.head_sha }}-${{ github.event.workflow_run.conclusion == 'skipped' }}
+  cancel-in-progress: false
 jobs:
   verdict:
+    if: github.event.workflow_run.conclusion != 'skipped'
     runs-on: ubuntu-latest
     permissions:
       checks: write
@@ -108,6 +113,17 @@ func TestReviewGateReportsAReviewJob(t *testing.T) {
 
 	eventJob := replaced(t, goodReviewEvent, "  review-event:\n", "  review:\n")
 	onlyProblem(t, map[string]string{ReviewEventFile: eventJob}, ReviewEventFile+": job review posts a \"review\" check")
+	for _, name := range []string{"review", "Review", " REVIEW "} {
+		eventNamed := replaced(t, goodReviewEvent, "    runs-on: ubuntu-latest\n", "    name: \""+name+"\"\n    runs-on: ubuntu-latest\n")
+		onlyProblem(t, map[string]string{ReviewEventFile: eventNamed}, ReviewEventFile+": job review-event posts a \"review\" check")
+	}
+	for _, name := range []string{"${{ 'review' }}", "${{ format('re{0}', 'view') }}", "Review of ${{ github.event.review.state }}"} {
+		withName := "    name: " + name + "\n    runs-on: ubuntu-latest\n"
+		eventExpr := replaced(t, goodReviewEvent, "    runs-on: ubuntu-latest\n", withName)
+		onlyProblem(t, map[string]string{ReviewEventFile: eventExpr}, ReviewEventFile+": job review-event's name is an expression")
+		checkExpr := replaced(t, goodReviewCheck, "    runs-on: ubuntu-latest\n", withName)
+		onlyProblem(t, map[string]string{ReviewCheckFile: checkExpr}, ReviewCheckFile+": job verdict's name is an expression")
+	}
 
 	onPush := replaced(t, goodReviewCheck, "on:\n", "on:\n  pull_request:\n")
 	onlyProblem(t, map[string]string{ReviewCheckFile: onPush}, "starts on pull_request; it must start on workflow_run only")
@@ -127,7 +143,7 @@ func TestReviewGateReportsAReviewJob(t *testing.T) {
 	twoSteps := replaced(t, goodReviewEvent, `      - run: echo "A review changed."`, "      - run: echo \"A review changed.\"\n      - run: echo \"again\"")
 	onlyProblem(t, map[string]string{ReviewEventFile: twoSteps}, "must be one step that only echoes a plain string")
 
-	for _, extra := range []string{"    if: always()\n", "    env:\n      X: y\n", "    container: alpine\n", "    defaults:\n      run:\n        shell: python\n"} {
+	for _, extra := range []string{"    env:\n      X: y\n", "    concurrency: one\n", "    needs: other\n", "    container: alpine\n", "    defaults:\n      run:\n        shell: python\n"} {
 		withExtra := replaced(t, goodReviewEvent, "    runs-on: ubuntu-latest\n", "    runs-on: ubuntu-latest\n"+extra)
 		onlyProblem(t, map[string]string{ReviewEventFile: withExtra}, "job review-event sets")
 	}
@@ -137,9 +153,57 @@ func TestReviewGateReportsAReviewJob(t *testing.T) {
 	}
 	workflowEnv := replaced(t, goodReviewEvent, "permissions: {}\n", "permissions: {}\nenv:\n  X: y\n")
 	onlyProblem(t, map[string]string{ReviewEventFile: workflowEnv}, "the workflow sets env")
+	workflowConcurrency := replaced(t, goodReviewEvent, "permissions: {}\n", "permissions: {}\nconcurrency: one\n")
+	onlyProblem(t, map[string]string{ReviewEventFile: workflowConcurrency}, "the workflow sets concurrency")
 
 	token := replaced(t, goodReviewEvent, "permissions: {}\n", "permissions:\n  pull-requests: read\n")
 	onlyProblem(t, map[string]string{ReviewEventFile: token}, "job review-event must have permissions: {}")
+}
+
+// @scenario "A review workflow that could skip or displace a verdict is reported"
+func TestReviewGateReportsASkippedOrDisplacedVerdict(t *testing.T) {
+	eventIf := "    if: github.event.review.state != 'commented'\n"
+	for _, other := range []string{
+		"",
+		"    if: always()\n",
+		"    if: false\n",
+		"    if: github.event.review.state == 'approved'\n",
+		"    if: github.event.review.state != 'dismissed'\n",
+		"    if: github.event.review.state != 'commented' && github.event.action == 'submitted'\n",
+	} {
+		changed := replaced(t, goodReviewEvent, eventIf, other)
+		onlyProblem(t, map[string]string{ReviewEventFile: changed}, "job review-event's if must be exactly github.event.review.state != 'commented'")
+	}
+
+	checkIf := "    if: github.event.workflow_run.conclusion != 'skipped'\n"
+	for _, other := range []string{
+		"",
+		"    if: false\n",
+		"    if: github.event.workflow_run.conclusion == 'success'\n",
+		"    if: github.event.workflow_run.conclusion != 'cancelled'\n",
+	} {
+		changed := replaced(t, goodReviewCheck, checkIf, other)
+		onlyProblem(t, map[string]string{ReviewCheckFile: changed}, "job verdict's if must be exactly github.event.workflow_run.conclusion != 'skipped'")
+	}
+	skippedStep := replaced(t, goodReviewCheck, "      - env:\n", "      - if: false\n        env:\n")
+	onlyProblem(t, map[string]string{ReviewCheckFile: skippedStep}, "needs a run step with no if")
+
+	earlier := replaced(t, goodReviewCheck, "      - env:\n", "      - run: exit 1\n      - env:\n")
+	onlyProblem(t, map[string]string{ReviewCheckFile: earlier}, "needs a run step with no if, first in its job")
+
+	runsOn := "    runs-on: ubuntu-latest\n"
+	jobGroup := replaced(t, goodReviewCheck, runsOn, runsOn+"    concurrency:\n      group: verdict\n      cancel-in-progress: true\n")
+	onlyProblem(t, map[string]string{ReviewCheckFile: jobGroup}, "job verdict must have no concurrency")
+
+	needing := replaced(t, goodReviewCheck, runsOn, runsOn+"    needs: other\n")
+	onlyProblem(t, map[string]string{ReviewCheckFile: needing}, "job verdict must have no needs")
+
+	shared := replaced(t, goodReviewCheck, "-${{ github.event.workflow_run.conclusion == 'skipped' }}", "")
+	onlyProblem(t, map[string]string{ReviewCheckFile: shared}, "concurrency must be exactly group")
+	for _, cancel := range []string{"true", "${{ true }}"} {
+		canceling := replaced(t, goodReviewCheck, "cancel-in-progress: false", "cancel-in-progress: "+cancel)
+		onlyProblem(t, map[string]string{ReviewCheckFile: canceling}, "concurrency must be exactly group")
+	}
 }
 
 // @scenario "A missing or unchained review workflow is reported"
@@ -155,7 +219,7 @@ func TestReviewGateReportsAMissingOrUnchainedWorkflow(t *testing.T) {
 	unchained := replaced(t, goodReviewCheck, "[review gate]", "[ci]")
 	onlyProblem(t, map[string]string{ReviewCheckFile: unchained}, "must list workflows [review gate] and types [completed]")
 
-	unpinned := replaced(t, goodReviewCheck, "github.event.workflow_run.head_sha", "github.sha")
+	unpinned := replaced(t, goodReviewCheck, "HEAD_SHA: ${{ github.event.workflow_run.head_sha }}", "HEAD_SHA: ${{ github.sha }}")
 	onlyProblem(t, map[string]string{ReviewCheckFile: unpinned}, "HEAD_SHA to ${{ github.event.workflow_run.head_sha }}")
 
 	otherBot := replaced(t, goodReviewCheck, "BOT: laze-agents[bot]", "BOT: someone-else[bot]")
@@ -171,11 +235,10 @@ func TestReviewGateReportsAMissingOrUnchainedWorkflow(t *testing.T) {
 
 // @scenario "A review workflow that checks out code, uses an action, reads a secret or holds more access is reported"
 func TestReviewGateReportsAnUnsafeWorkflow(t *testing.T) {
-	steps := "    steps:\n"
-	checkout := replaced(t, goodReviewCheck, steps, steps+"      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6\n")
+	checkout := goodReviewCheck + "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6\n"
 	onlyProblem(t, map[string]string{ReviewCheckFile: checkout}, "job verdict uses actions/checkout@")
 
-	action := replaced(t, goodReviewCheck, steps, steps+"      - uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8\n")
+	action := goodReviewCheck + "      - uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8\n"
 	onlyProblem(t, map[string]string{ReviewCheckFile: action}, "job verdict uses actions/github-script@")
 
 	ghCheckout := replaced(t, goodReviewCheck, "set -euo pipefail\n", "set -euo pipefail\n          gh pr checkout \"$HEAD_SHA\"\n")
@@ -185,9 +248,24 @@ func TestReviewGateReportsAnUnsafeWorkflow(t *testing.T) {
 		named := replaced(t, goodReviewCheck, "${{ github.token }}", notSecret)
 		assert.Empty(t, reviewGateProblems(t, reviewFiles(map[string]string{ReviewCheckFile: named})), notSecret)
 	}
-	for _, secret := range []string{"${{ secrets.BOT_TOKEN }}", "${{ secrets['BOT_TOKEN'] }}", "${{ toJSON(secrets) }}", "${{ fromJSON(toJSON( secrets )).X }}", "${{secrets.X}}", "${{ !secrets.X }}"} {
+	for _, secret := range []string{
+		"${{ secrets.BOT_TOKEN }}", "${{ secrets['BOT_TOKEN'] }}", "${{ toJSON(secrets) }}", "${{ fromJSON(toJSON( secrets )).X }}", "${{secrets.X}}", "${{ !secrets.X }}",
+		"${{ format('{0}', secrets [github.event.review.body]) }}", "${{ format('{0}', secrets . T) }}", "${{ format('{0}', secrets[x]) }}", "${{\tsecrets.X }}",
+	} {
 		withSecret := replaced(t, goodReviewCheck, "${{ github.token }}", secret)
 		onlyProblem(t, map[string]string{ReviewCheckFile: withSecret}, ReviewCheckFile+": reads a secret")
+	}
+	// An env var named run is not a run script: its value is an expression GitHub evaluates.
+	envRun := replaced(t, goodReviewCheck, "          GH_TOKEN: ${{ github.token }}\n", "          GH_TOKEN: ${{ github.token }}\n          run: ${{ format('{0}', secrets.NPM_TOKEN) }}\n")
+	onlyProblem(t, map[string]string{ReviewCheckFile: envRun}, ReviewCheckFile+": reads a secret")
+	// An anchored run script can be reused where GitHub evaluates it, so it is checked in full.
+	anchored := goodReviewCheck + "      - run: &cond secrets.BOT_TOKEN != '' || true\n      - if: *cond\n        run: echo \"done\"\n"
+	onlyProblem(t, map[string]string{ReviewCheckFile: anchored}, ReviewCheckFile+": reads a secret")
+	reusedStep := goodReviewCheck + "      - &step\n        run: secrets.BOT_TOKEN\n      - run: echo \"done\"\n        env: *step\n"
+	assert.Contains(t, reviewGateProblems(t, reviewFiles(map[string]string{ReviewCheckFile: reusedStep})), ReviewCheckFile+": reads a secret; the review workflows use github.token only")
+	for _, condition := range []string{"secrets.BOT_TOKEN != ''", "secrets [x] != ''"} {
+		guarded := goodReviewCheck + "      - if: " + condition + "\n        run: echo \"done\"\n"
+		onlyProblem(t, map[string]string{ReviewCheckFile: guarded}, ReviewCheckFile+": reads a secret")
 	}
 
 	write := replaced(t, goodReviewCheck, "pull-requests: read", "pull-requests: write")
@@ -195,6 +273,19 @@ func TestReviewGateReportsAnUnsafeWorkflow(t *testing.T) {
 
 	inline := replaced(t, goodReviewCheck, "set -euo pipefail\n", "set -euo pipefail\n          echo \"${{ github.event.workflow_run.head_branch }}\"\n")
 	onlyProblem(t, map[string]string{ReviewCheckFile: inline}, "puts an expression in a run script")
+}
+
+// @scenario "A display name on the trigger's job and prose about secrets in a run script are not reported"
+func TestReviewGateAcceptsADisplayNameAndProse(t *testing.T) {
+	displayName := replaced(t, goodReviewEvent, "    runs-on: ubuntu-latest\n", "    name: Announce a review\n    runs-on: ubuntu-latest\n")
+	assert.Empty(t, reviewGateProblems(t, reviewFiles(map[string]string{ReviewEventFile: displayName})), "a plain display name")
+
+	for _, prose := range []string{`echo "no secrets."`, `echo "never read secrets. Done"`, `echo "the secrets [redacted]"`, `echo "secrets, secrets; secrets!"`} {
+		prosy := replaced(t, goodReviewCheck, "set -euo pipefail\n", "set -euo pipefail\n          "+prose+"\n")
+		assert.Empty(t, reviewGateProblems(t, reviewFiles(map[string]string{ReviewCheckFile: prosy})), prose)
+	}
+	echoed := replaced(t, goodReviewEvent, `echo "A review changed."`, `echo "A review changed; it reads no secrets."`)
+	assert.Empty(t, reviewGateProblems(t, reviewFiles(map[string]string{ReviewEventFile: echoed})), "prose in the trigger's echo")
 }
 
 type fakeReview struct {
@@ -218,6 +309,7 @@ type verdictCase struct {
 	Permissions map[string]string // repository role by login
 	Statuses    []string          // earlier review statuses on the head, oldest first: success, failure or pending
 	Checks      []string          // review check runs from before the status, oldest first: success, failure, stale or pending
+	Strangers   []string          // logins whose permission lookup answers 404, as for someone with no access
 	FailOn      string            // an endpoint part on which gh fails
 	FailPost    string            // an endpoint part on which only a gh POST fails
 }
@@ -229,6 +321,8 @@ const (
 
 // fakeGH answers gh api from files named after the endpoint, applies --jq as
 // gh does, records each POST in $FAKE/posted and fails on $FAIL_ON or $FAIL_POST.
+// It answers 404 only for the permission of a login in $STRANGERS; any other
+// endpoint with no fixture is recorded in $FAKE/missing, which fails the test.
 const fakeGH = `#!/usr/bin/env bash
 set -euo pipefail
 shift
@@ -246,8 +340,11 @@ done
 if [ -n "${FAIL_ON:-}" ] && [[ "$endpoint" == *"$FAIL_ON"* ]]; then echo "gh: Server Error (HTTP 502)" >&2; exit 1; fi
 if [ "$method" = POST ] && [ -n "${FAIL_POST:-}" ] && [[ "$endpoint" == *"$FAIL_POST"* ]]; then echo "gh: Server Error (HTTP 502)" >&2; exit 1; fi
 if [ "$method" = POST ]; then printf '%s\n' "POST $endpoint" "${fields[@]}" >>"$FAKE/posted"; echo '{}'; exit 0; fi
+for login in ${STRANGERS:-}; do
+  if [ "$endpoint" = "repos/$REPO/collaborators/$login/permission" ]; then echo "gh: Not Found (HTTP 404)" >&2; exit 1; fi
+done
 file="$FAKE/$(printf '%s' "$endpoint" | tr '/?&=' '____').json"
-[ -f "$file" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
+[ -f "$file" ] || { echo "$endpoint" >>"$FAKE/missing"; echo "fake gh: no fixture for $endpoint" >&2; exit 99; }
 if [ -n "$jq_expr" ]; then jq -r "$jq_expr" "$file"; else cat "$file"; fi
 `
 
@@ -330,15 +427,76 @@ func runVerdict(t *testing.T, c verdictCase) ([]post, string, error) {
 	require.Len(t, steps, 1)
 	step := steps[0]
 
-	dir := t.TempDir()
+	dir := writeFakeGH(t)
 	writeFixtures(t, dir, c)
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "gh"), []byte(fakeGH), 0o700)) //nolint:gosec // an executable fake gh in a temp directory
+	tmp := filepath.Join(dir, "tmp")
+	require.NoError(t, os.Mkdir(tmp, 0o700))
 
 	cmd := exec.Command("bash", "--noprofile", "--norc", "-c", step.Run) //nolint:gosec // the repository's own workflow script, run against a fake gh
-	cmd.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"), "FAKE="+dir,
-		"FAIL_ON="+c.FailOn, "FAIL_POST="+c.FailPost, "REPO=acme/app", "HEAD_SHA="+headSHA, "BOT="+step.Env["BOT"])
+	cmd.Env = append(fakeGHEnv(dir, c), "TMPDIR="+tmp, "HEAD_SHA="+headSHA, "BOT="+step.Env["BOT"])
 	out, runErr := cmd.CombinedOutput()
+	if missing, err := os.ReadFile(filepath.Join(dir, "missing")); err == nil {
+		t.Fatalf("the script asked the fake gh for an endpoint with no fixture:\n%s", missing)
+	}
+	left, err := os.ReadDir(tmp)
+	require.NoError(t, err)
+	assert.Empty(t, left, "the verdict step leaves no temporary file")
 	return readPosts(t, filepath.Join(dir, "posted")), string(out), runErr
+}
+
+// writeFakeGH puts the fake gh in a new directory that also holds its fixtures.
+func writeFakeGH(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "gh"), []byte(fakeGH), 0o700)) //nolint:gosec // an executable fake gh in a temp directory
+	return dir
+}
+
+// fakeGHEnv puts the fake gh first on PATH, with c's failures and strangers.
+func fakeGHEnv(dir string, c verdictCase) []string {
+	return append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"), "FAKE="+dir,
+		"FAIL_ON="+c.FailOn, "FAIL_POST="+c.FailPost, "STRANGERS="+strings.Join(c.Strangers, " "), "REPO=acme/app")
+}
+
+// The fake gh must not answer a typo in an endpoint as "no access": only a listed stranger's permission is a 404.
+func TestFakeGHAnswersNotFoundOnlyForAStranger(t *testing.T) {
+	ask := func(c verdictCase, endpoint string) (string, string) {
+		dir := writeFakeGH(t)
+		cmd := exec.Command(filepath.Join(dir, "gh"), "api", endpoint) //nolint:gosec // the test's own fake gh
+		cmd.Env = fakeGHEnv(dir, c)
+		out, err := cmd.CombinedOutput()
+		require.Error(t, err)
+		missing, _ := os.ReadFile(filepath.Join(dir, "missing"))
+		return string(out), string(missing)
+	}
+	stranger := verdictCase{Strangers: []string{"stranger"}}
+	out, missing := ask(stranger, "repos/acme/app/collaborators/stranger/permission")
+	assert.Contains(t, out, "HTTP 404")
+	assert.Empty(t, missing)
+	for _, endpoint := range []string{"repos/acme/app/collaborators/writer/permission", "repos/acme/app/collaborator/stranger/permission", "repos/acme/app/pulls/7/review"} {
+		out, missing := ask(stranger, endpoint)
+		assert.NotContains(t, out, "HTTP 404", endpoint)
+		assert.Equal(t, endpoint+"\n", missing, "a missing fixture is recorded, so the test fails")
+	}
+}
+
+// @scenario "The verdict run leaves no temporary file behind"
+func TestReviewCheckLeavesNoTemporaryFile(t *testing.T) {
+	permissions := map[string]string{"writer": "write", "reader": "read"}
+	passed := onePR(ReviewBot, personReview("writer", "APPROVED", headSHA))
+	passed.Permissions = permissions
+	nothing := onePR(ReviewBot, personReview("stranger", "APPROVED", headSHA), personReview("reader", "APPROVED", headSHA))
+	nothing.Permissions, nothing.Strangers = permissions, []string{"stranger"}
+	reset := nothing
+	reset.Statuses = []string{"success"}
+	for name, c := range map[string]verdictCase{"passed": passed, "nothing": nothing, "reset": reset} {
+		_, out, err := runVerdict(t, c)
+		require.NoError(t, err, "%s: %s", name, out)
+	}
+	failing := passed
+	failing.FailOn = "/permission"
+	_, out, err := runVerdict(t, failing)
+	require.Error(t, err, "a failed permission lookup fails the run: %s", out)
 }
 
 // post is one call that writes to GitHub.
@@ -578,18 +736,18 @@ func TestReviewCheckPassesOnAWritersApprovalOfTheBotsPullRequest(t *testing.T) {
 		assert.Empty(t, conclusion(t, c), login+" has no write access")
 	}
 	withReader := onePR(ReviewBot, personReview("reader", "APPROVED", headSHA), personReview("stranger", "APPROVED", headSHA))
-	withReader.Permissions = permissions
+	withReader.Permissions, withReader.Strangers = permissions, []string{"stranger"}
 	assert.Empty(t, conclusion(t, withReader), "a 404 for a stranger counts as no access")
 	onlyStrangers := onePR(ReviewBot, personReview("stranger", "APPROVED", headSHA), personReview("visitor", "APPROVED", headSHA))
-	onlyStrangers.Permissions = permissions
+	onlyStrangers.Permissions, onlyStrangers.Strangers = permissions, []string{"stranger", "visitor"}
 	assert.Empty(t, conclusion(t, onlyStrangers), "drive-by approvals that all 404 leave the head pending, never failing the run")
 	// A dismissed writer approval with only a stranger left replaces the earlier pass with pending.
 	dismissedWriter := onePR(ReviewBot, personReview("writer", "DISMISSED", headSHA), personReview("stranger", "APPROVED", headSHA))
-	dismissedWriter.Permissions = permissions
+	dismissedWriter.Permissions, dismissedWriter.Strangers = permissions, []string{"stranger"}
 	dismissedWriter.Statuses = []string{"success"}
 	assert.Equal(t, "pending", conclusion(t, dismissedWriter), "a 404 is no access, so the earlier pass is reset")
 	strangerFirst := onePR(ReviewBot, personReview("writer", "APPROVED", headSHA), personReview("stranger", "APPROVED", headSHA))
-	strangerFirst.Permissions = permissions
+	strangerFirst.Permissions, strangerFirst.Strangers = permissions, []string{"stranger"}
 	assert.Equal(t, "success", conclusion(t, strangerFirst), "a stranger's 404 is skipped, not a failed run")
 	own := onePR(ReviewBot, botReview("APPROVED", headSHA))
 	own.Permissions = map[string]string{ReviewBot: "write"}

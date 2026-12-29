@@ -23,6 +23,19 @@ export function monitorAutoPauseReason({
   return topError ? `${rate}. Most common error: ${topError}` : rate;
 }
 
+/** What a refused query reads, in a member's words: "trace input and output". */
+export function withheldWordsOf(gates: readonly string[]): string {
+  const [input, output] = [gates.includes("input"), gates.includes("output")];
+  if (input && output) return "trace input and output";
+  if (input) return "trace input";
+  return output ? "trace output" : "data";
+}
+
+/** The reason stored for a monitor whose query the privacy settings refuse. */
+export function monitorQueryRefusedReason(gates: readonly string[]): string {
+  return `This online evaluation reads ${withheldWordsOf(gates)}, which your privacy settings hide from online evaluations.`;
+}
+
 /**
  * Saving the settings of a monitor that paused itself is the fix, so it runs again.
  * A write that names `enabled` decides on its own.

@@ -47,3 +47,21 @@ export async function findCheckupProjectId({
   const ids = await projects.findInternalIds({ kind: PROJECT_KIND.INTERNAL_CHECKUP });
   return ids.toSorted()[0];
 }
+
+/** What the checkup says, in an admin's words, until the hidden checkup project exists. */
+export const CHECKUP_PROJECT_NOT_SET_UP_DETAIL =
+  "Not set up yet. The checkup keeps a small hidden project for its own test writes, " +
+  "and this install has not created it.";
+
+/** Why no command is offered: a fresh install skips the step, and nothing else creates it. */
+export const CHECKUP_PROJECT_NOT_SET_UP_FIX =
+  "A fresh install does not create it yet, and no command does, so this check stays " +
+  "Not checked. Nothing is wrong with your install. Tell LangWatch support if you need it green.";
+
+/** Thrown by a checkup probe that needs the hidden project before this install created it. */
+export class CheckupProjectNotSetUpError extends Error {
+  constructor() {
+    super(CHECKUP_PROJECT_NOT_SET_UP_DETAIL);
+    this.name = "CheckupProjectNotSetUpError";
+  }
+}

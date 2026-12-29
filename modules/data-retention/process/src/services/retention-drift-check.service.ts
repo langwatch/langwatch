@@ -1,7 +1,7 @@
 /**
- * Flags projects whose stored rows carry a period other than the one they resolve to now. Rows
- * kept longer under a shorter save the admin left unapplied are deferred (warned); every other
- * drift is unexpected (an error). Spec: modules/data-retention/specs/retention-drift-check.feature
+ * Flags projects whose stored rows carry a period other than the one they resolve to now: deferred
+ * (warned) under a shorter save left unapplied or a held rewrite, else unexpected (an error).
+ * Spec: modules/data-retention/specs/retention-drift-check.feature
  */
 import { type RetentionCategory, retentionCategories } from "@langwatch/data-retention-contract";
 import { createLogger, type Logger } from "@langwatch/observability";
@@ -21,6 +21,7 @@ import {
   type ScopeApplyRecord,
 } from "../rules/stored-apply-status.rules.ts";
 import type { DataRetentionService } from "./data-retention.service.ts";
+import type { StoredRetentionHoldService } from "./stored-retention-hold.service.ts";
 
 export const RETENTION_DRIFT_METRIC_NAME = "langwatch_data_retention_drift_projects_total";
 
@@ -30,6 +31,7 @@ type Options = Readonly<{
   stamps: Pick<RetroactiveRetentionRepository, "sampleStoredRetention">;
   applyStatus: Pick<RetentionApplyStatusRepository, "findForOrganization">;
   directory: Pick<DataRetentionDirectoryReader, "findOrganizationDirectory">;
+  hold: Pick<StoredRetentionHoldService, "isHeld">;
   logger?: Logger;
   drifts?: CounterHandle;
 }>;
@@ -86,6 +88,7 @@ export class RetentionDriftCheckService {
             expectedDays,
             found,
             deferredShortening: deferred({ projectId, category }),
+            rewritesHeld: await this.options.hold.isHeld({ projectId }),
           });
           drifted.push({ projectId, category, expectedDays, found, kind });
         } catch (error) {
@@ -94,7 +97,7 @@ export class RetentionDriftCheckService {
               organizationId,
               projectId,
               category,
-              error: error instanceof Error ? error.message : String(error),
+              error,
             },
             "Retention drift check could not read a project's stored rows",
           );
@@ -122,7 +125,7 @@ export class RetentionDriftCheckService {
       teamOfProject = new Map(directory.projects.map((project) => [project.id, project.teamId]));
     } catch (error) {
       this.logger.warn(
-        { organizationId, error: error instanceof Error ? error.message : String(error) },
+        { organizationId, error },
         "Retention drift check could not read the apply status; every drift reads as unexpected",
       );
       return () => false;
@@ -144,7 +147,7 @@ export class RetentionDriftCheckService {
     if (drift.kind === "deferred") {
       this.logger.warn(
         fields,
-        "Stored rows keep a longer retention under a shorter save that was not applied",
+        "Stored rows keep another retention: a shorter save was not applied, or rewrites are held",
       );
       return;
     }

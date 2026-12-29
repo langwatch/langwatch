@@ -1,6 +1,6 @@
 /**
  * @vitest-environment jsdom
- * The one-statement automation editor: Plain words and Query over one statement, the When row of
+ * The one-statement automation editor: Simple and Query over one statement, the When row of
  * a value statement, the estimate, Save and Send a test.
  */
 import { cleanup, screen, waitFor } from "@testing-library/react";
@@ -10,8 +10,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 type Callbacks = { onSuccess?: (value: unknown) => void; onError?: (error: unknown) => void };
 
 const reads = vi.hoisted(() => ({
-  trigger: undefined as Record<string, unknown> | undefined,
+  trigger: undefined as Record<string, unknown> | null | undefined,
+  nextFiring: undefined as Record<string, unknown> | undefined,
   matchesPerDay: 40,
+  previewError: undefined as unknown,
   upsert: vi.fn(),
   testFire: vi.fn(),
 }));
@@ -44,19 +46,36 @@ function describeOf(query: string) {
 
 vi.mock("../../../behavior/automation-api.ts", () => {
   const idle = { data: undefined, isFetching: false, isError: false, refetch: vi.fn() };
+  const utils = {
+    automation: {
+      getTriggers: { invalidate: vi.fn() },
+      getTriggerById: { invalidate: vi.fn() },
+    },
+    client: {
+      automation: {
+        previewMatchedEmail: { mutate: async () => ({ subject: "Email", html: "<p>Email</p>" }) },
+      },
+    },
+  };
   const api = {
     automation: {
       getTriggerById: {
         useQuery: (_input: unknown, options: { enabled: boolean }) =>
           options.enabled ? { ...idle, data: reads.trigger } : idle,
       },
+      getNextFiring: { useQuery: () => ({ ...idle, data: reads.nextFiring }) },
       describeQuery: {
         useQuery: (input: { query: string }, options: { enabled: boolean }) =>
           options.enabled ? { ...idle, data: describeOf(input.query) } : idle,
       },
+      previewQueryMatches: {
+        useQuery: (_input: unknown, options: { enabled: boolean }) =>
+          options.enabled ? { ...idle, error: reads.previewError } : idle,
+      },
       upsert: { useMutation: () => ({ mutate: reads.upsert, isPending: false }) },
       testFireTemplate: { useMutation: () => ({ mutate: reads.testFire, isPending: false }) },
     },
+    traces: { list: { useQuery: () => idle } },
     evaluations: {
       estimateOnlineEvaluationCost: {
         useQuery: (_input: unknown, options: { enabled: boolean }) =>
@@ -65,12 +84,7 @@ vi.mock("../../../behavior/automation-api.ts", () => {
             : idle,
       },
     },
-    useUtils: () => ({
-      automation: {
-        getTriggers: { invalidate: vi.fn() },
-        getTriggerById: { invalidate: vi.fn() },
-      },
-    }),
+    useUtils: () => utils,
   };
   const slackApi = {
     slackIntegration: {
@@ -100,6 +114,7 @@ vi.mock("../../../features/authoring/ui/sections/view-automation-drawer.tsx", ()
 import { fakeAutomationHost, renderWithAutomationHost } from "../../../testing.tsx";
 import {
   AutomationStatementDrawer,
+  RegisteredAutomationEditorDrawer,
   RegisteredAutomationStatementDrawer,
 } from "../automation-statement-drawer.tsx";
 import { withPeerReads } from "./peer-reads.fixture.tsx";
@@ -111,8 +126,11 @@ const VALUE_QUERY =
 
 const MONITORS = [{ id: "monitor_1", name: "Bad output check" }];
 
-function renderDrawer({ automationId }: { automationId?: string } = {}) {
-  const host = fakeAutomationHost();
+function renderDrawer({
+  automationId,
+  permissions = [],
+}: { automationId?: string; permissions?: string[] } = {}) {
+  const host = fakeAutomationHost({ permissions });
   const onClose = vi.fn();
   renderWithAutomationHost(
     withPeerReads({
@@ -135,19 +153,20 @@ describe("AutomationStatementDrawer", () => {
   beforeEach(() => {
     reads.trigger = undefined;
     reads.matchesPerDay = 40;
+    reads.previewError = undefined;
     reads.upsert.mockReset();
     reads.testFire.mockReset();
   });
   afterEach(cleanup);
 
   describe("when the member creates a trigger", () => {
-    /** @scenario "The editor shows Plain words and Query over one statement" */
-    it("draws what the Query tab says in Plain words once it parses", async () => {
+    /** @scenario "The editor shows Simple and Query over one statement" */
+    it("draws what the Query tab says in Simple once it parses", async () => {
       renderDrawer();
-      expect(screen.getByRole("radio", { name: "Plain words" })).toBeChecked();
+      expect(screen.getByRole("radio", { name: "Query" })).toBeChecked();
 
       await writeQuery("SELECT TraceId FROM traces WHERE TotalCost > 1");
-      await userEvent.click(screen.getByRole("radio", { name: "Plain words" }));
+      await userEvent.click(screen.getByRole("radio", { name: "Simple" }));
 
       await waitFor(() =>
         expect(screen.getByTestId("statement-words")).toHaveTextContent(
@@ -197,7 +216,53 @@ describe("AutomationStatementDrawer", () => {
           "Matches about 3,000 a day.",
         ),
       );
-      expect(screen.getByTestId("statement-value-advice")).toHaveTextContent("A value alert");
+      expect(screen.getByTestId("statement-value-advice")).toHaveTextContent(
+        "To alert on a rate instead, use a query such as:",
+      );
+      expect(screen.getByTestId("statement-value-advice")).toHaveTextContent(
+        "SELECT countIf(ContainsErrorStatus) / count() AS value FROM traces " +
+          "WHERE OccurredAt >= {dashboard_context_period_start:DateTime64(3)}",
+      );
+    });
+
+    /** @scenario "A saved automation with many matches is told to alert from a separate one" */
+    it("suggests a separate automation while a saved one is edited", async () => {
+      reads.matchesPerDay = 3000;
+      reads.trigger = {
+        id: "trigger-3",
+        name: "Big spenders",
+        action: "SEND_EMAIL",
+        query: "SELECT TraceId FROM traces WHERE TotalCost > 1",
+        monitorId: null,
+        actionParams: { members: ["ops@acme.com"] },
+        notificationCadence: "immediate",
+      };
+      renderDrawer({ automationId: "trigger-3" });
+
+      await waitFor(() =>
+        expect(screen.getByTestId("statement-value-advice")).toHaveTextContent(
+          "To alert on a rate, create a separate automation with a query such as:",
+        ),
+      );
+    });
+  });
+
+  describe("given the match preview fails", () => {
+    /** @scenario "A failed preview says why and offers a retry" */
+    it("says why and still saves the automation", async () => {
+      reads.previewError = { data: { code: "query_timeout" } };
+      renderDrawer({ permissions: ["traces:view"] });
+      await userEvent.type(screen.getByRole("textbox", { name: "Name" }), "Big spenders");
+      await writeQuery("SELECT TraceId FROM traces WHERE TotalCost > 1");
+      await userEvent.type(screen.getByRole("textbox", { name: "Email addresses" }), "a@acme.com");
+
+      await waitFor(() =>
+        expect(screen.getByRole("alert")).toHaveTextContent("Couldn't look for matching traces."),
+      );
+      expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+      expect(reads.upsert).toHaveBeenCalledOnce();
     });
   });
 
@@ -308,6 +373,20 @@ describe("AutomationStatementDrawer", () => {
       );
     });
 
+    /** @scenario "Editing an automation keeps its severity" */
+    it("saves the stored severity back with a renamed automation", async () => {
+      reads.trigger = { ...reads.trigger, alertType: "CRITICAL" };
+      renderDrawer({ automationId: "trigger-9" });
+      await waitFor(() => expect(screen.getByTestId("value-rule")).toBeInTheDocument());
+      await userEvent.type(screen.getByRole("textbox", { name: "Name" }), " (renamed)");
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+      expect(reads.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({ name: "Error rate (renamed)", alertType: "CRITICAL" }),
+        expect.anything(),
+      );
+    });
+
     /** @scenario "Send a test sends the trigger's message to its destination" */
     it("sends a test email for that trigger", async () => {
       renderDrawer({ automationId: "trigger-9" });
@@ -323,7 +402,7 @@ describe("AutomationStatementDrawer", () => {
   });
 
   describe("given a follow-up action of an evaluation", () => {
-    /** @scenario "A follow-up action opened in the editor names its evaluation in Plain words" */
+    /** @scenario "A follow-up action opened in the editor names its evaluation in Simple" */
     it("names the evaluation and reads every fail", async () => {
       reads.trigger = {
         id: "trigger-hook",
@@ -359,7 +438,7 @@ describe("AutomationStatementDrawer", () => {
       renderDrawer({ automationId: "trigger-label" });
 
       expect(await screen.findByText("read-only trigger-label")).toBeInTheDocument();
-      expect(screen.queryByRole("radio", { name: "Plain words" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("radio", { name: "Simple" })).not.toBeInTheDocument();
     });
   });
 
@@ -372,7 +451,7 @@ describe("AutomationStatementDrawer", () => {
       await screen.findByRole("option", { name: "Fails" });
       await userEvent.selectOptions(screen.getByRole("combobox", { name: "Add to" }), "ds-1");
       await writeQuery("SELECT count() AS value FROM traces");
-      await userEvent.click(screen.getByRole("radio", { name: "Plain words" }));
+      await userEvent.click(screen.getByRole("radio", { name: "Simple" }));
 
       await waitFor(() => expect(screen.getByTestId("value-rule")).toBeInTheDocument());
       expect(screen.getByRole("combobox", { name: "Action" })).toHaveValue("message");
@@ -398,7 +477,7 @@ describe("RegisteredAutomationStatementDrawer", () => {
     });
 
     expect(screen.getByText("the old automation editor")).toBeInTheDocument();
-    expect(screen.queryByRole("radio", { name: "Plain words" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("radio", { name: "Simple" })).not.toBeInTheDocument();
   });
 
   it("opens the statement editor while the flag is on", () => {
@@ -407,6 +486,97 @@ describe("RegisteredAutomationStatementDrawer", () => {
       host: fakeAutomationHost({ enabledFlags: ["release_online_evaluations_editor"] }),
     });
 
-    expect(screen.getByRole("radio", { name: "Plain words" })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "Simple" })).toBeInTheDocument();
+  });
+
+  describe("when a link opens the editor of an automation", () => {
+    const QUERY_TRIGGER = {
+      id: "tr_1",
+      name: "Refund promises",
+      active: true,
+      action: "SEND_EMAIL",
+      actionParams: { members: ["ada@acme.com"] },
+      notificationCadence: "immediate",
+      monitorId: null,
+      query: "SELECT TraceId FROM traces WHERE TotalCost > 1",
+    };
+    const openLink = (enabledFlags: string[]) =>
+      renderWithAutomationHost(
+        withPeerReads({
+          reads: {},
+          element: <RegisteredAutomationEditorDrawer automationId="tr_1" onClose={vi.fn()} />,
+        }),
+        { host: fakeAutomationHost({ enabledFlags }) },
+      );
+
+    /** @scenario "A link to an automation written as a query opens its query" */
+    it("opens the statement editor for a query, and the old editor for the rest", () => {
+      reads.trigger = QUERY_TRIGGER;
+      openLink(["release_online_evaluations_editor"]);
+      expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Refund promises");
+      expect(screen.getByRole("radio", { name: "Query" })).toBeInTheDocument();
+      cleanup();
+
+      openLink([]);
+      expect(screen.getByText("the old automation editor")).toBeInTheDocument();
+      cleanup();
+
+      reads.trigger = { ...QUERY_TRIGGER, query: null };
+      openLink(["release_online_evaluations_editor"]);
+      expect(screen.getByText("the old automation editor")).toBeInTheDocument();
+    });
+
+    /** @scenario "A link waits to know which editor it opens" */
+    it("shows a loading drawer, not the old editor, until the flag and the automation are read", () => {
+      reads.trigger = undefined;
+      const host = fakeAutomationHost({ enabledFlags: ["release_online_evaluations_editor"] });
+      const isEnabled = vi.spyOn(host, "isQueryEditorEnabled").mockReturnValue(undefined);
+      const drawer = () =>
+        withPeerReads({
+          reads: {},
+          element: <RegisteredAutomationEditorDrawer automationId="tr_1" onClose={vi.fn()} />,
+        });
+      const expectLoading = () => {
+        expect(screen.getByRole("dialog", { name: "Edit automation" })).toBeInTheDocument();
+        expect(screen.queryByText("the old automation editor")).not.toBeInTheDocument();
+        expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+      };
+
+      renderWithAutomationHost(drawer(), { host });
+      expectLoading();
+      cleanup();
+
+      isEnabled.mockReturnValue(true);
+      renderWithAutomationHost(drawer(), { host });
+      expectLoading();
+    });
+
+    /** @scenario "A link to a deleted automation says it is gone" */
+    it("says the automation no longer exists once its read answers nothing", () => {
+      reads.trigger = null;
+      openLink(["release_online_evaluations_editor"]);
+
+      expect(screen.getByText("This automation no longer exists.")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /try again|retry/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+      expect(screen.queryByText("the old automation editor")).not.toBeInTheDocument();
+    });
+
+    /** @scenario "The statement editor says from when a paused automation stopped" */
+    it("says when a paused automation stopped and how to switch it back on", () => {
+      reads.trigger = { ...QUERY_TRIGGER, active: false, pausedReason: "query_refused:output" };
+      reads.nextFiring = {
+        kind: "paused",
+        subject: "automation",
+        pausedReason: "query_refused:output",
+        pausedAt: "2026-12-24T09:00:00.000Z",
+      };
+      openLink(["release_online_evaluations_editor"]);
+
+      expect(screen.getByText("Nothing: it stopped on")).toBeInTheDocument();
+      expect(
+        screen.getByText(/this query reads trace output.*switch it back on/),
+      ).toHaveTextContent("Traces from then on were not acted on.");
+    });
   });
 });

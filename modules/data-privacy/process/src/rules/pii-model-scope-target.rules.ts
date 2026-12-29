@@ -13,6 +13,7 @@ import {
   type DataPrivacyScopeFacts,
   type PiiModelScope,
   type PiiModelScopeTarget,
+  type PiiReadAround,
 } from "@langwatch/data-privacy-contract";
 
 /**
@@ -62,6 +63,7 @@ export function piiModelScopeOf({
     level: resolved.pii.level,
     fields: resolved.pii.fields ?? [],
     skipCategories: resolved.pii.skipCategories ?? [],
+    ...(resolved.pii.readAround && { readAround: resolved.pii.readAround }),
     setAt: setter?.scopeType ?? null,
     personalOnly: setter?.personalOnly ?? false,
   };
@@ -69,7 +71,8 @@ export function piiModelScopeOf({
 
 /**
  * The stored rule with its model fields and skipped categories replaced, each named once; an
- * empty list leaves the key out. The schema check is the caller's.
+ * empty list leaves the key out. Its patterns stay unless given: null takes them away. The schema
+ * check is the caller's.
  * @throws {PiiModelScopeNeedsStrictError} when the rule sets no Strict or Custom level
  */
 export function withPiiModelScope({
@@ -78,12 +81,14 @@ export function withPiiModelScope({
   personalOnly,
   fields,
   skipCategories,
+  readAround,
 }: {
   config: DataPrivacyConfig | undefined;
   scopeType: PiiModelScopeTarget;
   personalOnly: boolean;
   fields: readonly string[];
   skipCategories: readonly ContentCategory[];
+  readAround?: PiiReadAround | null | undefined;
 }): DataPrivacyConfig {
   const pii = config?.pii;
   if (!pii || (pii.level !== "strict" && pii.level !== "custom")) {
@@ -91,6 +96,7 @@ export function withPiiModelScope({
   }
   const distinctFields = [...new Set(fields.map((field) => field.trim()))];
   const distinctSkipped = [...new Set(skipCategories)];
+  const around = readAround === undefined ? pii.readAround : readAround;
   return {
     ...config,
     pii: {
@@ -99,6 +105,7 @@ export function withPiiModelScope({
       ...(pii.exceptPatterns && { exceptPatterns: pii.exceptPatterns }),
       ...(distinctFields.length > 0 && { fields: distinctFields }),
       ...(distinctSkipped.length > 0 && { skipCategories: distinctSkipped }),
+      ...(around && { readAround: around }),
     },
   };
 }

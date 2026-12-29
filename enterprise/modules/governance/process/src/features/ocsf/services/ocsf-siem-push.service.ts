@@ -73,6 +73,7 @@ export class OcsfSiemPushService implements GovernanceOcsfEventSink {
       const found = await this.deps.traces.findErasedTraceIds({
         projectId,
         traceIds: [...traceIds],
+        throwOnFailure: true,
       });
       erased.set(projectId, new Set(found));
     }

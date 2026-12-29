@@ -1,7 +1,7 @@
-import type { EventingCommands, OwnEventStore } from "@langwatch/eventing";
+import type { EventingCommands, OwnAggregatesRebuild, OwnEventStore } from "@langwatch/eventing";
 import { createLogger } from "@langwatch/observability";
 import {
-  hasErasureAttemptsLeft,
+  isErasureRetried,
   isMarkedForOwner,
   type TraceErasureTracesMarkedEventData,
   traceErasureFailureReason,
@@ -22,7 +22,9 @@ import {
   type ExperimentRunCell,
   isRunResult,
   runKeyOfCell,
+  type VerdictIdsByRun,
   verdictOnCells,
+  verdictsByRun,
 } from "../rules/experiment-run-erasure.rules.ts";
 
 const OWNER = "experiment";
@@ -31,7 +33,7 @@ const RUN_EVENT_TRACE_ID_PATH = ["traceId"] as const;
 
 type RunItemRows = Pick<
   ExperimentRunRepository,
-  "findCellsOfTraces" | "eraseVerdicts" | "eraseTraces"
+  "findCellsOfTraces" | "eraseVerdicts" | "eraseTraces" | "settleStateDeletes"
 >;
 type RunEvents = Required<
   Pick<OwnEventStore, "read" | "findAggregateIdsOfTraces" | "erase" | "rebuild">
@@ -92,9 +94,9 @@ export class ExperimentTraceErasureService {
     const { requestId, organizationId, projectId, traceIds, chunk } = marked;
     const commands = this.#senders();
     try {
-      await this.#erase(marked);
+      await this.#erase({ marked, erasureId: markedEventId });
     } catch (error) {
-      if (hasErasureAttemptsLeft({ deliveryAttempt })) throw error;
+      if (isErasureRetried({ error, deliveryAttempt })) throw error;
       logger.error(
         { error, requestId, projectId, chunkIndex: chunk.index },
         "gave up erasing run items of traces deleted forever",
@@ -122,19 +124,29 @@ export class ExperimentTraceErasureService {
   }
 
   /** The events and rows naming a trace go after the verdicts, so a retry finds the cells again. */
-  async #erase(marked: TraceErasureTracesMarkedEventData): Promise<void> {
+  async #erase({
+    marked,
+    erasureId,
+  }: {
+    marked: TraceErasureTracesMarkedEventData;
+    erasureId: string;
+  }): Promise<void> {
     const { projectId: tenantId, traceIds } = marked;
     const events = this.#events();
     const rowCells = await this.rows.findCellsOfTraces({ tenantId, traceIds });
-    const aggregateIds = await this.#findRuns({ marked, events, rowCells });
+    const earlier = await this.#readFound(marked);
+    const aggregateIds = await this.#findRuns({ marked, events, rowCells, earlier });
     if (aggregateIds.length > 0) {
-      const { cells, eventIds } = await this.#findVerdicts({
+      const { cells, verdictIds } = await this.#findVerdicts({
         tenantId,
         traceIds,
         events,
         aggregateIds,
         rowCells,
+        earlier,
       });
+      await this.#recordFound({ marked, earlier, found: verdictIds });
+      const eventIds = [...verdictIds.values()].flat();
       await events.erase({ tenantId, aggregateIds, eventIds });
       await this.rows.eraseVerdicts({ tenantId, cells });
       await events.erase({
@@ -143,7 +155,16 @@ export class ExperimentTraceErasureService {
         traceIdPath: RUN_EVENT_TRACE_ID_PATH,
         traceIds,
       });
-      await events.rebuild({ tenantId, aggregateIds });
+      await this.#rebuildRuns({
+        events,
+        tenantId,
+        runKeys: aggregateIds,
+        erasureId,
+        erasedFrom: (runKey) => [
+          { eventIds: verdictIds.get(runKey) ?? [] },
+          { traceIdPath: RUN_EVENT_TRACE_ID_PATH, traceIds },
+        ],
+      });
     }
     // Comments may quote the output; deleted before the rows, so a retry repeats it.
     await this.feedback.deleteOfTraces({ projectId: tenantId, traceIds });
@@ -153,21 +174,40 @@ export class ExperimentTraceErasureService {
     await this.feedback.deleteOfTraces({ projectId: tenantId, traceIds });
   }
 
-  /** The runs of these traces, and those an earlier attempt found, recorded before any erase. */
-  async #findRuns({
-    marked: { requestId, projectId, traceIds, tracesFromMs, chunk },
+  /**
+   * A run's old row can take longer to delete than a rebuild waits. That is no failure: the run's
+   * own job waits for it, and this one comes back once the delete is done.
+   */
+  async #rebuildRuns({
     events,
-    rowCells,
+    tenantId,
+    runKeys,
+    erasureId,
+    erasedFrom,
   }: {
-    marked: TraceErasureTracesMarkedEventData;
     events: RunEvents;
-    rowCells: readonly ExperimentRunCell[];
-  }): Promise<string[]> {
-    const erasure = this.#erasureEvents;
-    if (!erasure) {
-      throw new Error("experiment_trace_erasure was installed without its event store");
+    tenantId: string;
+    runKeys: readonly string[];
+    erasureId: string;
+    erasedFrom: OwnAggregatesRebuild["erasedFrom"];
+  }): Promise<void> {
+    const deletes = { tenantId, runKeys, erasureId };
+    await this.rows.settleStateDeletes(deletes);
+    try {
+      await events.rebuild({ tenantId, aggregateIds: runKeys, erasureId, erasedFrom });
+    } catch (error) {
+      await this.rows.settleStateDeletes(deletes);
+      throw error;
     }
-    const earlier = await erasure.read({
+  }
+
+  /** The runs earlier attempts recorded, each with the verdicts they found on the traces. */
+  async #readFound({
+    requestId,
+    projectId,
+    chunk,
+  }: TraceErasureTracesMarkedEventData): Promise<VerdictIdsByRun> {
+    const facts = await this.#ownEvents().read({
       tenantId: projectId,
       aggregateId: requestId,
       accepts: (event): event is ExperimentTraceRunsFoundEvent => {
@@ -175,49 +215,89 @@ export class ExperimentTraceErasureService {
         return found.success && found.data.data.chunkIndex === chunk.index;
       },
     });
-    const recorded = new Set(earlier.flatMap((event) => event.data.runKeys));
+    return verdictsByRun(facts.map((fact) => fact.data));
+  }
+
+  /** Records what no earlier attempt did. It runs before any erase. */
+  async #recordFound({
+    marked: { requestId, projectId, chunk },
+    earlier,
+    found,
+  }: {
+    marked: TraceErasureTracesMarkedEventData;
+    earlier: VerdictIdsByRun;
+    found: VerdictIdsByRun;
+  }): Promise<void> {
+    // `found` holds everything `earlier` does, so a run that grew or is new has something new.
+    const isRecorded = [...found].every(
+      ([runKey, eventIds]) => earlier.get(runKey)?.length === eventIds.length,
+    );
+    if (isRecorded) return;
+    const verdicts = [...found]
+      .filter(([, eventIds]) => eventIds.length > 0)
+      .map(([runKey, eventIds]) => ({ runKey, eventIds: [...eventIds] }));
+    await this.#ownEvents().append({
+      tenantId: projectId,
+      events: [
+        experimentTraceRunsFound({
+          requestId,
+          projectId,
+          chunkIndex: chunk.index,
+          runKeys: [...found.keys()],
+          verdicts,
+        }),
+      ],
+    });
+  }
+
+  /** The runs of these traces, and those an earlier attempt found. */
+  async #findRuns({
+    marked: { projectId, traceIds, tracesFromMs },
+    events,
+    rowCells,
+    earlier,
+  }: {
+    marked: TraceErasureTracesMarkedEventData;
+    events: RunEvents;
+    rowCells: readonly ExperimentRunCell[];
+    earlier: VerdictIdsByRun;
+  }): Promise<string[]> {
     const logged = await events.findAggregateIdsOfTraces({
       tenantId: projectId,
       traceIdPath: RUN_EVENT_TRACE_ID_PATH,
       traceIds,
       receivedAtFromMs: tracesFromMs,
     });
-    const runKeys = [...new Set([...recorded, ...rowCells.map(runKeyOfCell), ...logged])];
-    if (runKeys.length > recorded.size) {
-      await erasure.append({
-        tenantId: projectId,
-        events: [
-          experimentTraceRunsFound({ requestId, projectId, chunkIndex: chunk.index, runKeys }),
-        ],
-      });
-    }
-    return runKeys;
+    return [...new Set([...earlier.keys(), ...rowCells.map(runKeyOfCell), ...logged])];
   }
 
-  /** The traces' cells in these runs, and the stored verdicts on them. */
+  /** The traces' cells in these runs, and by run the verdicts on them, stored or recorded. */
   async #findVerdicts({
     tenantId,
     traceIds,
     events,
     aggregateIds,
     rowCells,
+    earlier,
   }: {
     tenantId: string;
     traceIds: readonly string[];
     events: RunEvents;
     aggregateIds: readonly string[];
     rowCells: readonly ExperimentRunCell[];
-  }): Promise<{ cells: ExperimentRunCell[]; eventIds: string[] }> {
+    earlier: VerdictIdsByRun;
+  }): Promise<{ cells: ExperimentRunCell[]; verdictIds: VerdictIdsByRun }> {
     const cells = new Map(rowCells.map((cell) => [cellKey(cell), cell]));
-    const eventIds: string[] = [];
+    const verdictIds = new Map<string, string[]>();
     // One run at a time: a run's events are read whole.
     for (const aggregateId of aggregateIds) {
       const results = await events.read({ tenantId, aggregateId, accepts: isRunResult });
       for (const cell of cellsOfTraces({ results, traceIds })) cells.set(cellKey(cell), cell);
       const verdicts = results.filter(verdictOnCells({ cells: [...cells.values()] }));
-      eventIds.push(...verdicts.map((verdict) => verdict.id));
+      const known = earlier.get(aggregateId) ?? [];
+      verdictIds.set(aggregateId, [...new Set([...known, ...verdicts.map(({ id }) => id)])]);
     }
-    return { cells: [...cells.values()], eventIds };
+    return { cells: [...cells.values()], verdictIds };
   }
 
   #events(): RunEvents {
@@ -231,6 +311,13 @@ export class ExperimentTraceErasureService {
       erase: events.erase,
       rebuild: events.rebuild,
     };
+  }
+
+  #ownEvents(): OwnEventStore {
+    if (!this.#erasureEvents) {
+      throw new Error("experiment_trace_erasure was installed without its event store");
+    }
+    return this.#erasureEvents;
   }
 
   #senders(): EventingCommands<ExperimentTraceErasurePipeline> {

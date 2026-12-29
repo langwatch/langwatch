@@ -7,7 +7,11 @@
 import type { LangWatchQLProtections } from "@langwatch/analytics-contract";
 
 import { isAccessHeld, type LwqlCatalogue } from "../rules/lwql-catalogue.rules.ts";
-import { heldLwqlGates, type LwqlGate } from "../rules/lwql-gate.rules.ts";
+import { heldLwqlGates, LWQL_CONTENT_GATES, type LwqlGate } from "../rules/lwql-gate.rules.ts";
+import {
+  ATTRIBUTE_GATE,
+  isAttributeColumnWithheld,
+} from "../rules/lwql-hidden-attributes.rules.ts";
 import type { LangWatchQLViewDedup } from "../rules/lwql-view-dedup-shape.rules.ts";
 import type { LangWatchQLViewJoin } from "../rules/lwql-view-join-shape.rules.ts";
 
@@ -71,6 +75,8 @@ export interface LangWatchQLViewColumn {
    * a live run. A result's completeness never counts such a column as missing.
    */
   readonly nullIsValue?: boolean;
+  /** Set when a value can be a whole JSON document, which makes a read of the column heavy. */
+  readonly isWide?: true;
 }
 
 /**
@@ -182,6 +188,9 @@ export interface LangWatchQLViewDefinition {
  */
 const SUMMED_COLUMN_TYPE = /^(?:U?Int(?:8|16|32|64|128|256)|Float(?:32|64))$/;
 
+/** What a withheld column lacks: a gate, or an attribute rule that lets this caller read it. */
+type WithheldGate = LwqlGate | typeof ATTRIBUTE_GATE;
+
 /** Derivations over the LangWatchQL view catalog: what a caller may name and see. */
 export class LangWatchQLCatalogShapesService {
   static create(): LangWatchQLCatalogShapesService {
@@ -200,7 +209,7 @@ export class LangWatchQLCatalogShapesService {
    * property (not a prototype method) since tests extract this unbound.
    */
   isContentGated = (column: LangWatchQLViewColumn): boolean => {
-    return column.gates.includes("input") || column.gates.includes("output");
+    return LWQL_CONTENT_GATES.some((gate) => column.gates.includes(gate));
   };
 
   /**
@@ -372,8 +381,8 @@ export class LangWatchQLCatalogShapesService {
 
   /**
    * The validator's `gatedColumnGates` for one caller: each withheld column's name, with the
-   * gates it needs that the caller lacks. A name two views share carries both views' gates,
-   * since the validator withholds a column by name.
+   * gates it needs that the caller lacks, or the attribute rule hiding what it holds. A name two
+   * views share carries both views' gates, since the validator withholds a column by name.
    */
   gatedColumnGates({
     protections,
@@ -381,14 +390,18 @@ export class LangWatchQLCatalogShapesService {
   }: {
     protections: LangWatchQLProtections;
     views: readonly LangWatchQLViewDefinition[];
-  }): Readonly<Record<string, readonly LwqlGate[]>> {
+  }): Readonly<Record<string, readonly WithheldGate[]>> {
     const held = heldLwqlGates(protections);
-    const missing = new Map<string, Set<LwqlGate>>();
+    const hiddenAttributes = protections.hiddenAttributes ?? [];
+    const missing = new Map<string, Set<WithheldGate>>();
     for (const view of views) {
       for (const column of view.columns) {
-        const lacked = this.columnGates({ view, column }).filter((gate) => !held.has(gate));
+        const lacked: WithheldGate[] = this.columnGates({ view, column }).filter(
+          (gate) => !held.has(gate),
+        );
+        if (isAttributeColumnWithheld({ column, hiddenAttributes })) lacked.push(ATTRIBUTE_GATE);
         if (lacked.length === 0) continue;
-        const gates = missing.get(column.name) ?? new Set<LwqlGate>();
+        const gates = missing.get(column.name) ?? new Set<WithheldGate>();
         for (const gate of lacked) gates.add(gate);
         missing.set(column.name, gates);
       }

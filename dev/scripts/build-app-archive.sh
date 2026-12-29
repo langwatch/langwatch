@@ -88,7 +88,7 @@ sh infra/docker/prune-runtime-tree.sh deps "$APP"
 echo "→ staging the built trees (what the image's runtime stage copies from the builder)"
 copy_tree "$BUILT" mcp/typescript sdks/typescript packages modules enterprise \
   apps/worker apps/scenario-child apps/tasks apps/api apps/backend apps/ui/dist/client \
-  services/langevals/ts-integration/evaluators.generated.ts feature-map.json
+  feature-map.json
 # The npx server is a release build (dev/docs/ARCHITECTURE.md, build stamp).
 stamp="$BUILT/packages/config/src/release-build.ts"
 sed -i.bak 's/^export const isReleaseBuild: boolean = false;$/export const isReleaseBuild: boolean = true;/' "$stamp"

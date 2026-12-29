@@ -104,6 +104,9 @@ type voiceSocket struct {
 	deps RouterDeps
 	w    http.ResponseWriter
 	r    *http.Request
+	// errorTypeField is the field this vendor's events carry their type in.
+	// Empty means "type".
+	errorTypeField string
 }
 
 // begin answers the bundle of an upgrade request this gateway can take, and
@@ -125,6 +128,15 @@ func (s voiceSocket) begin() (*domain.Bundle, bool) {
 		return nil, false
 	}
 	return bundle, true
+}
+
+// acceptEarly puts on the upgrade answer what is known before a socket that
+// books after its first frame is accepted: that the key's guardrails will not
+// run on the session. A key without guardrails gets no header.
+func (s voiceSocket) acceptEarly(bundle *domain.Bundle) {
+	setMetaHeaders(s.w, app.DispatchMeta{
+		GuardrailsNotApplied: bundle.Config.Guardrails.NotAppliedTo(domain.RequestTypeRealtimeSession),
+	})
 }
 
 // refuse answers an upgrade request that was not upgraded.
@@ -168,7 +180,11 @@ func (s voiceSocket) closeSocket(client *websocket.Conn, err error) {
 		body = herr.ErrorBody{Type: string(domain.ErrProviderError), Code: string(domain.ErrProviderError),
 			Message: "the provider refused the session"}
 	}
-	frame, marshalErr := sonic.Marshal(map[string]any{"type": "error", "error": body})
+	typeField := "type"
+	if s.errorTypeField != "" {
+		typeField = s.errorTypeField
+	}
+	frame, marshalErr := sonic.Marshal(map[string]any{typeField: "error", "error": body})
 	if marshalErr == nil {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(s.r.Context()), 5*time.Second)
 		_ = client.Write(ctx, websocket.MessageText, frame)
@@ -200,6 +216,7 @@ func openAILiveSocketHandler(deps RouterDeps) http.HandlerFunc {
 		if !ok {
 			return
 		}
+		socket.acceptEarly(bundle)
 		// The key authenticates the socket, so any origin may open one. A
 		// browser offering a key subprotocol needs one answered, and the
 		// vendor takes none, so realtime is answered to the client only.
@@ -283,15 +300,32 @@ func openAIRealtimeSocketHandler(deps RouterDeps) http.HandlerFunc {
 			socket.refuse(err)
 			return
 		}
-		subprotocols := answeredSubprotocols(r)
+		cred, subprotocols := ticket.Session.Credential, answeredSubprotocols(r)
+		vendorModel := domain.RealtimeWireModel(cred, gjson.GetBytes(ticket.Body, "session.model").String())
+		header := http.Header{}
+		header.Set(domain.RealtimeAuth(cred))
 		socket.relay(voicesession.RelayCall{
 			Ticket:             ticket,
 			Path:               "/v1/realtime",
-			RawQuery:           url.Values{"model": {gjson.GetBytes(ticket.Body, "session.model").String()}}.Encode(),
-			Header:             bearerHeader(ticket.Session.Credential),
+			RawQuery:           url.Values{"model": {vendorModel}}.Encode(),
+			Header:             header,
 			Subprotocols:       subprotocols,
 			ClientSubprotocols: subprotocols,
+			Rewrite:            azureTranscriberRewrite(cred),
 		})
+	}
+}
+
+// azureTranscriberRewrite writes the deployment name of the transcription
+// model into the client's session.update. OpenAI takes the model's own name,
+// so its frames are not read.
+func azureTranscriberRewrite(cred domain.Credential) *voicesession.EventRewrite {
+	if cred.ProviderID != domain.ProviderAzure {
+		return nil
+	}
+	return &voicesession.EventRewrite{
+		EventType: "session.update",
+		Apply:     func(frame []byte) []byte { return domain.WithRealtimeWireTranscriber(cred, frame) },
 	}
 }
 

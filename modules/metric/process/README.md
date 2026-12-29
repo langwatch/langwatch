@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`MetricApi`)
 
-Peers call these through the token, declared at `../contract/src/metric.api.ts:68`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/metric.api.ts:69`; nothing else in this package is public.
 
 #### `prepareMetricDataPoints`
 
@@ -50,6 +50,14 @@ A cumulative point repeats its running total, so a period's usage is how much it
 
 ```typescript
 findCumulativeIncreases(input: CumulativeMetricIncreasesInput): Promise<CumulativeMetricIncrease[]>;
+```
+
+#### `countStoredMetricContent`
+
+One project's stored metric points that hold a field of a dropped category, for staff (ADR-202). Reads field names, never a value.
+
+```typescript
+countStoredMetricContent(input: StoredContentQuery): Promise<StoredContentCount>;
 ```
 
 ## REST transport

@@ -10,6 +10,7 @@ import {
   instantEvalTokenCountSchema,
   toClassifierQuestions,
   type InstantEvalDecisionWire,
+  type InstantEvalMediaPart,
   type InstantEvalQuestion,
   type InstantEvalSkipReason,
 } from "@langwatch/instant-eval-judge-contract";
@@ -22,14 +23,21 @@ export function decisionRequestBodyOf({
   providerModel,
   text,
   questions,
+  media = [],
+  isCacheExplicit = false,
 }: {
   wire: InstantEvalDecisionWire;
   providerModel: string;
   text: string;
   questions: readonly InstantEvalQuestion[];
+  /** Images and audio beside the text; only Gemini's wire carries them. */
+  media?: readonly InstantEvalMediaPart[] | undefined;
+  /** Asks OpenAI to write no prompt cache of its own accord, which it charges more for. */
+  isCacheExplicit?: boolean | undefined;
 }): Record<string, unknown> {
   if (wire === "gemini_decisions") {
-    return { model: providerModel, input: text, questions: toGeminiDecisionQuestions(questions) };
+    const input = media.length === 0 ? text : [...media.map(toGeminiPart), { type: "text", text }];
+    return { model: providerModel, input, questions: toGeminiDecisionQuestions(questions) };
   }
   if (wire !== "openai_decisions") {
     return { model: providerModel, state: text, questions: toClassifierQuestions(questions) };
@@ -38,7 +46,13 @@ export function decisionRequestBodyOf({
     model: providerModel,
     input: text,
     questions: questions.map(toOpenAiDecisionQuestion),
+    ...(isCacheExplicit ? { prompt_cache_options: { mode: "explicit" } } : {}),
   };
+}
+
+function toGeminiPart(part: InstantEvalMediaPart): Record<string, unknown> {
+  if (part.type === "text") return { type: "text", text: part.text };
+  return { type: part.type, data: part.data, mime_type: part.mediaType };
 }
 
 /** The Jev questions, with a yes or no question's sides under Gemini's description keys. */
@@ -136,6 +150,33 @@ export function parseDecisionResponse({
   return parsed.success ? parsed.data : undefined;
 }
 
+const decisionUsageSchema = z.object({
+  usage: z.object({
+    input_tokens: instantEvalTokenCountSchema,
+    output_tokens: instantEvalTokenCountSchema,
+    total_input_tokens: instantEvalTokenCountSchema,
+    total_output_tokens: instantEvalTokenCountSchema,
+  }),
+});
+
+/** The tokens an answer reports under its wire's own names, whatever the rest of it looks like. */
+export function readDecisionUsage({
+  wire,
+  body,
+}: {
+  wire: InstantEvalDecisionWire;
+  body: unknown;
+}): { inputTokens: number; outputTokens: number | undefined } {
+  const usage = decisionUsageSchema.safeParse(body).data?.usage;
+  if (wire === "gemini_decisions") {
+    return {
+      inputTokens: usage?.total_input_tokens ?? 0,
+      outputTokens: usage?.total_output_tokens,
+    };
+  }
+  return { inputTokens: usage?.input_tokens ?? 0, outputTokens: usage?.output_tokens };
+}
+
 function parseGeminiDecision(body: unknown): ClassifierResponse | undefined {
   const envelope = geminiDecisionResponseSchema.safeParse(body);
   if (!envelope.success) return undefined;
@@ -227,7 +268,7 @@ export function decisionFailureOf({
   isBudgetExceeded?: boolean;
   /**
    * LangWatch's own gateway key, not a customer's: a refusal of it is ours to fix, so it never
-   * reads as a customer key problem. A budget cap is a limit, any other refusal is unavailability.
+   * reads as a customer key problem. A budget cap is LangWatch's own limit, never a busy model.
    */
   isOperatorGatewayKey?: boolean;
 }): DecisionFailure {
@@ -235,7 +276,7 @@ export function decisionFailureOf({
     const isBudgetCap = status === 402 && isBudgetExceeded;
     return {
       kind: "final",
-      reason: isBudgetCap ? "classifier_rate_limited" : "classifier_provider_unavailable",
+      reason: isBudgetCap ? "classifier_hosted_limit_reached" : "classifier_provider_unavailable",
     };
   }
   if (status === 401 || status === 403) return { kind: "final", reason: "classifier_key_invalid" };
@@ -248,6 +289,30 @@ export function decisionFailureOf({
   if (status === 429) return { kind: "retry", reason: "classifier_rate_limited" };
   if (status >= 500) return { kind: "retry", reason: "classifier_provider_unavailable" };
   return { kind: "final", reason: "classifier_failed" };
+}
+
+/**
+ * Gemini answers a key it does not know with a 400, not a 401. Only the machine reason
+ * (`API_KEY_INVALID`) is read, never the message, so no key text can reach a result or a log.
+ */
+export function isProviderKeyInvalidBody(body: unknown): boolean {
+  if (!isRecord(body) || !isRecord(body.error)) return false;
+  const { details } = body.error;
+  return (
+    Array.isArray(details) &&
+    details.some((detail) => isRecord(detail) && detail.reason === "API_KEY_INVALID")
+  );
+}
+
+/** What an operator reads when the gateway refuses LangWatch's own key, by who has to fix what. */
+export function operatorKeyRefusalLogOf({
+  isBudgetExceeded,
+}: {
+  isBudgetExceeded: boolean;
+}): string {
+  return isBudgetExceeded
+    ? "Instant Evals gateway key reached LangWatch's own budget; every hosted model call fails until it is raised"
+    : "Instant Evals gateway key was refused by the gateway; every gateway leg skips until it is fixed";
 }
 
 /** Only the gateway's own error code is read off its refusal, never the message or the rest. */

@@ -17,6 +17,7 @@ import { ClickHouseMigrateTask } from "@langwatch/clickhouse-migrations";
 import { PipelineEventStore } from "@langwatch/eventing";
 import {
   createEventingRetentionConfiguration,
+  type EventingClickHouseClient,
   EventingClickHouseEventRepository,
   EventingClickHouseEventStore,
 } from "@langwatch/eventing/server";
@@ -74,7 +75,10 @@ const event = (seeded: Seeded) => ({
   EventTimestamp: Date.now(),
   // A zero occurrence would sit past its retention TTL, which the erase's mutation applies.
   EventOccurredAt: Date.now(),
-  EventPayload: JSON.stringify({ messages: [{ content: "personal data" }] }),
+  EventPayload: JSON.stringify({
+    traceIds: [seeded.traceId],
+    messages: [{ content: "personal data" }],
+  }),
 });
 
 async function countOf({
@@ -129,11 +133,14 @@ async function startMigratedClickHouse(): Promise<ClickHouseClient> {
 
 /** The erasure service over these rows and the simulation_processing pipeline's own event store. */
 function erasureService({ client }: { client: VendorClient }): ScenarioTraceErasureService {
+  const eventLog: EventingClickHouseClient = {
+    query: ({ query, query_params, format }) => clickHouse.query({ query, query_params, format }),
+    insert: ({ table, values, format }) =>
+      clickHouse.insert({ table, values: [...values], format }),
+  };
   const eventStore = EventingClickHouseEventStore.create({
     repository: EventingClickHouseEventRepository.create({
-      resolveClient: async () => {
-        throw new Error("the erase deletes through its routed client only");
-      },
+      resolveClient: async () => eventLog,
       retention,
       erasureClient: client,
     }),
@@ -153,17 +160,23 @@ function erasureService({ client }: { client: VendorClient }): ScenarioTraceEras
   const created = ScenarioTraceErasureService.create({ rows: repository });
   created.connect({ recordTraceRowsErased: sender, recordTraceRowsEraseFailed: sender });
   created.bindRunEvents(ownEvents);
+  const erasureEvents = PipelineEventStore.create({
+    pipeline: "scenario_trace_erasure",
+    log: () => eventStore,
+  });
+  erasureEvents.bindTo(created.pipeline);
+  created.bindErasureEvents(erasureEvents);
   return created;
 }
 
-const eraseTrace = () =>
+const eraseTrace = (traceId = erased) =>
   service.eraseMarkedTraces({
     marked: {
-      requestId: `request-${tag}`,
+      requestId: `request-${traceId}`,
       organizationId: "org-1",
       projectId: project,
       requestedByUserId: "user-1",
-      traceIds: [erased],
+      traceIds: [traceId],
       chunk: { index: 0, count: 1 },
     },
     markedEventId: "event-1",
@@ -208,6 +221,22 @@ describe.skipIf(!clickHouseUrl)("erasing scenario's runs of traces (real ClickHo
     expect(await rowsOf({ tenantId: project, traceId: erased })).toEqual([0, 0]);
     expect(await rowsOf({ tenantId: project, traceId: kept })).toEqual([1, 1]);
     expect(await rowsOf({ tenantId: otherProject, traceId: erased })).toEqual([1, 1]);
+  });
+
+  /** @scenario An owner's stored event is erased although its projection was refused */
+  it("erases the event of a run that has no row", async () => {
+    const unprojected: Seeded = { tenantId: project, traceId: `${tag}-unprojected` };
+    await clickHouse.insert({
+      table: "event_log",
+      values: [event(unprojected)],
+      format: "JSONEachRow",
+    });
+    expect(await rowsOf(unprojected)).toEqual([0, 1]);
+
+    await eraseTrace(unprojected.traceId);
+
+    expect(await rowsOf(unprojected)).toEqual([0, 0]);
+    expect(await rowsOf({ tenantId: project, traceId: kept })).toEqual([1, 1]);
   });
 
   it("treats a repeat as a no-op", async () => {

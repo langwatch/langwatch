@@ -74,11 +74,16 @@ export abstract class DataPrivacyHostApi {
   /** Whether this reader may activate a licence, so the advert links there. */
   abstract mayManageLicence(): boolean;
 
-  /** Euros for a euro Growth plan, else dollars; "loading" first, "unknown" if the read failed. */
+  /** What the organization is billed in, else dollars; "loading" first, "unknown" if it failed. */
   abstract billingCurrency(): PrivacyBillingCurrencyReading;
 
-  /** Reads the plan again, for a save waiting on the currency; settles when the read does. */
+  /** Reads the currency again, for a save waiting on the currency; settles when the read does. */
   abstract refreshBillingCurrency(): Promise<void>;
+
+  /** Whether a LangWatch Cloud organization is on a free plan; false where it cannot be read. */
+  isOnFreePlan(): boolean {
+    return false;
+  }
 
   /** Sends the reader to another page of the application, such as Add credits on Plan & billing. */
   abstract navigate(to: string): void;

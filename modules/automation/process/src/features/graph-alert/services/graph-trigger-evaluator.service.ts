@@ -129,7 +129,7 @@ export class GraphTriggerEvaluatorService {
           projectId: evaluation.projectId,
           triggerId: evaluation.triggerId,
           status: evaluation.verdict,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "failed to record the alert's latest evaluation — the evaluation itself is unaffected",
       );

@@ -4,6 +4,7 @@
  * unknown error. Driven through a stubbed driver; the claim is the mapping.
  * @see specs/lwql/app-functions.feature
  * @see specs/analytics/dashboard-widget-resilience.feature
+ * @see specs/analytics/lwql-heavy-and-burst-resilience.feature
  * @see specs/lwql/api.feature
  * @see specs/lwql/isolation.feature
  */
@@ -13,6 +14,7 @@ import { ClickHouseLogLevel } from "@clickhouse/client";
 import { canonicalErrorFor } from "@langwatch/api/rest";
 import { describe, expect, it, vi } from "vitest";
 
+import { LWQL_CONNECTION_LIMIT_RETRY } from "../../../rules/lwql-connection-limit.rules.ts";
 import { ClickHouseLangWatchQLExecutorRepository } from "../clickhouse.langwatch-ql-executor.repository.ts";
 
 const { queryMock, clientOptions } = vi.hoisted(() => ({
@@ -646,7 +648,7 @@ const throwIfRaised = (message: string) =>
 
 describe("given a run on a pushed placement", () => {
   describe("when the executor sends it with the key-map guard", () => {
-    /** @scenario "The key-map check is added in one place, and only for a pushed placement" */
+    /** @scenario "The key-map check is added in one place, and only where the server holds key rows" */
     it("cross-joins the check over its own database's key map and binds its two parameters", async () => {
       queryMock.mockReset();
       queryMock.mockResolvedValueOnce({
@@ -963,6 +965,251 @@ describe("given the server fails a statement with POSTGRESQL_CONNECTION_FAILURE"
         httpStatus: 503,
         retryable: true,
       });
+    });
+  });
+});
+
+/** A 614 for a login at its limit, or for `reason`, as the driver raises it. */
+const connectionFailure = (reason = 'FATAL:  too many connections for role "placed"') =>
+  Object.assign(new Error(`Try 2. Connection to \`db:5432\` failed with error: ${reason}. `), {
+    code: "614",
+    type: "POSTGRESQL_CONNECTION_FAILURE",
+  });
+
+describe("given PostgreSQL refuses a connection for a statement", () => {
+  /** Runs one statement with the pauses recorded instead of waited for. */
+  const run = async ({ wake = () => {} }: { wake?: () => void } = {}) => {
+    const pauses: number[] = [];
+    const patient = ClickHouseLangWatchQLExecutorRepository.create({
+      connection: {
+        url: "http://clickhouse.invalid:8123",
+        username: "lwql_reader",
+        password: "unused",
+        database: "analytics",
+        tenantSetting: "custom_api_key_hash",
+      },
+      sleep: async (ms) => {
+        pauses.push(ms);
+        wake();
+      },
+    });
+    const before = queryMock.mock.calls.length;
+    const answer = await patient
+      .execute({ sql: "SELECT 1", projectIds: PROJECT_IDS, tenantCapability: TENANT_A_CAPABILITY })
+      .then(
+        ({ rows }) => ({ rows }),
+        (error: { code?: string; retryable?: boolean }) => ({
+          code: error.code,
+          retryable: error.retryable,
+        }),
+      );
+    return { answer, pauses, sent: queryMock.mock.calls.length - before };
+  };
+
+  describe("when the login is at its connection limit for a moment", () => {
+    /** @scenario "Only a refusal for the connection limit is sent again" */
+    it("sends the statement again until it is answered", async () => {
+      queryMock.mockRejectedValueOnce(connectionFailure());
+      queryMock.mockRejectedValueOnce(connectionFailure());
+      queryMock.mockResolvedValueOnce({ json: async () => ({ data: [{ n: 1 }], meta: [] }) });
+
+      const { answer, sent } = await run();
+
+      expect({ answer, sent }).toEqual({ answer: { rows: [{ n: 1 }] }, sent: 3 });
+    });
+  });
+
+  describe("when the login stays at its connection limit", () => {
+    /** @scenario "Only a refusal for the connection limit is sent again" */
+    it("stops after its attempts, within its total time, and refuses as busy", async () => {
+      queryMock.mockRejectedValue(connectionFailure());
+      const { answer, pauses, sent } = await run();
+      queryMock.mockReset();
+
+      expect(answer).toEqual({ code: "lwql_busy", retryable: true });
+      expect(sent).toBe(LWQL_CONNECTION_LIMIT_RETRY.attempts);
+      expect(pauses).toHaveLength(sent - 1);
+      expect(Math.max(...pauses)).toBeLessThanOrEqual(LWQL_CONNECTION_LIMIT_RETRY.longestPauseMs);
+      expect(Math.min(...pauses)).toBeGreaterThanOrEqual(
+        LWQL_CONNECTION_LIMIT_RETRY.firstPauseMs / 2,
+      );
+    });
+  });
+
+  describe("when the process wakes from a pause after the total time", () => {
+    /** @scenario "Only a refusal for the connection limit is sent again" */
+    it("refuses as busy and sends nothing more", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      queryMock.mockRejectedValueOnce(connectionFailure());
+      const wake = () => vi.setSystemTime(Date.now() + LWQL_CONNECTION_LIMIT_RETRY.totalMs + 1);
+
+      const { answer, sent } = await run({ wake }).finally(() => vi.useRealTimers());
+
+      expect({ answer, sent }).toEqual({ answer: { code: "lwql_busy", retryable: true }, sent: 1 });
+    });
+  });
+
+  describe("when it refuses for any other reason", () => {
+    /** @scenario "Only a refusal for the connection limit is sent again" */
+    it.each([
+      ["a wrong password", 'FATAL:  password authentication failed for user "placed"'],
+      ["every connection of the server in use", "FATAL:  sorry, too many clients already"],
+      ["no server there", "Connection refused"],
+    ])("reports %s after one attempt", async (_case, reason) => {
+      queryMock.mockRejectedValueOnce(connectionFailure(reason));
+
+      const { answer, pauses, sent } = await run();
+
+      expect(answer).toEqual({ code: "lwql_source_unavailable", retryable: true });
+      expect({ pauses, sent }).toEqual({ pauses: [], sent: 1 });
+    });
+  });
+});
+
+const STATEMENT_TIMEOUT = "ERROR:  canceling statement due to statement timeout";
+
+/** ClickHouse's text for a PostgreSQL driver error, which names no `DB::Exception`. */
+const postgresDriverText = (what: string) =>
+  `std::exception. Code: 1001, type: pqxx::sql_error, e.what() = ${what}\n (version 25.10.2.65 (official build))`;
+
+/** The response body the driver hands over whole when it finds no code in it. */
+const failedJsonBody = ({ exception, data = [] }: { exception: string; data?: unknown[] }) =>
+  JSON.stringify({ meta: [{ name: "n", type: "UInt64" }], data, rows: data.length, exception });
+
+describe("given PostgreSQL cancels an engine table's read at its statement timeout", () => {
+  describe("when the refusal reaches the caller", () => {
+    /** @scenario "A read PostgreSQL cancels at its statement timeout is a named timeout" */
+    it.each([
+      [
+        "a JSON body",
+        failedJsonBody({
+          exception: postgresDriverText(`Failure during '[END COPY]': ${STATEMENT_TIMEOUT}`),
+        }),
+      ],
+      ["plain text", postgresDriverText(`Failure during '[END COPY]': ${STATEMENT_TIMEOUT}`)],
+      ["plain text naming no step", postgresDriverText(STATEMENT_TIMEOUT)],
+      [
+        "text with a CONTEXT block",
+        postgresDriverText(
+          `Failure during '[END COPY]': ${STATEMENT_TIMEOUT}\n` +
+            'CONTEXT:  while locking a row\nSQL function "f" statement 1',
+        ),
+      ],
+      [
+        "text naming no step, with a CONTEXT block",
+        postgresDriverText(`${STATEMENT_TIMEOUT}\nCONTEXT:  parallel worker`),
+      ],
+    ])("refuses with query_timeout when the error arrives as %s", async (_shape, message) => {
+      queryMock.mockRejectedValueOnce(new Error(message));
+
+      expect(await refusalOf("SELECT count() AS n FROM analytics.prompt_versions")).toEqual({
+        code: "query_timeout",
+        fault: "platform",
+        httpStatus: 504,
+      });
+    });
+  });
+});
+
+describe("given a run that fails with another error", () => {
+  const timeoutText = postgresDriverText(STATEMENT_TIMEOUT);
+
+  describe("when the statement timeout's words are only quoted in it", () => {
+    /** @scenario "Only PostgreSQL's own statement timeout is read as one" */
+    it.each([
+      [
+        "a PostgreSQL error quoting a value",
+        failedJsonBody({
+          exception: postgresDriverText(
+            `ERROR:  invalid input syntax for type integer: "${STATEMENT_TIMEOUT}"`,
+          ),
+        }),
+      ],
+      [
+        "a PostgreSQL error quoting the query",
+        postgresDriverText(
+          `Failure during 'COPY (SELECT 1 WHERE 'x' = '${STATEMENT_TIMEOUT}') TO STDOUT': ERROR:  division by zero`,
+        ),
+      ],
+      [
+        "a PostgreSQL error quoting a query that also holds the version suffix",
+        "std::exception. Code: 1001, type: pqxx::sql_error, e.what() = " +
+          `Failure during 'COPY (SELECT 'x': ${STATEMENT_TIMEOUT} (version ') TO STDOUT': ` +
+          "ERROR:  division by zero (version 25.10.2.65 (official build))",
+      ],
+      [
+        "a PostgreSQL error quoting a value that also holds a CONTEXT block",
+        postgresDriverText(
+          "Failure during '[END COPY]': ERROR:  invalid input syntax for type integer: " +
+            `"[x]': ${STATEMENT_TIMEOUT}\nCONTEXT:  parallel worker"\nCONTEXT:  parallel worker`,
+        ),
+      ],
+      [
+        "a PostgreSQL error quoting a query that also holds a CONTEXT block",
+        postgresDriverText(
+          `Failure during 'COPY (SELECT '[x]': ${STATEMENT_TIMEOUT}\nCONTEXT:  x') TO STDOUT': ` +
+            "ERROR:  division by zero",
+        ),
+      ],
+      [
+        "a returned row",
+        failedJsonBody({ exception: "Unrelated failure", data: [{ exception: timeoutText }] }),
+      ],
+      ["an unrelated error's text", `Unrelated failure near '${timeoutText}`],
+      // Long enough that a pattern trying each split of the spaces runs past the test's time limit.
+      [
+        "a PostgreSQL error that goes on after a long run of spaces",
+        "std::exception. Code: 1001, type: pqxx::sql_error, e.what() = " +
+          `Failure during '[END COPY]': ${STATEMENT_TIMEOUT}${" ".repeat(200_000)}x`,
+      ],
+      [
+        "a PostgreSQL error that goes on after a long run of line breaks",
+        "std::exception. Code: 1001, type: pqxx::sql_error, e.what() = " +
+          `Failure during '[END COPY]': ${STATEMENT_TIMEOUT}${"\n".repeat(200_000)}x`,
+      ],
+    ])("does not refuse %s with query_timeout", async (_shape, message) => {
+      queryMock.mockRejectedValueOnce(new Error(message));
+
+      const refusal = await refusalOf(`SELECT '${STATEMENT_TIMEOUT}' AS n FROM analytics.prompts`);
+
+      expect(refusal).toEqual({ code: undefined, fault: undefined, httpStatus: undefined });
+    });
+
+    /** @scenario "Only PostgreSQL's own statement timeout is read as one" */
+    it("keeps the refusal of a coded error that quotes them", async () => {
+      queryMock.mockRejectedValueOnce(
+        Object.assign(new Error(`Syntax error: failed at '${timeoutText}'`), {
+          code: "62",
+          type: "SYNTAX_ERROR",
+        }),
+      );
+
+      expect((await refusalOf("SELECT 1")).code).toBe("lwql_invalid_query");
+    });
+  });
+
+  describe("when PostgreSQL fails the read for another reason", () => {
+    /** @scenario "Only PostgreSQL's own statement timeout is read as one" */
+    it.each([
+      "ERROR:  canceling statement due to user request",
+      "ERROR:  canceling statement due to lock timeout",
+      "ERROR:  permission denied for view lwql_prompts",
+    ])("passes %s through untranslated, as before", async (what) => {
+      const message = failedJsonBody({
+        exception: postgresDriverText(`Failure during '[END COPY]': ${what}`),
+      });
+      queryMock.mockRejectedValueOnce(new Error(message));
+
+      const thrown = await executor
+        .execute({
+          sql: "SELECT 1",
+          projectIds: PROJECT_IDS,
+          tenantCapability: TENANT_A_CAPABILITY,
+        })
+        .catch((error: unknown) => error);
+
+      expect(thrown).toMatchObject({ name: "Error", message });
+      expect(thrown).not.toHaveProperty("code");
     });
   });
 });

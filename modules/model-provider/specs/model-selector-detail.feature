@@ -7,4 +7,5 @@ Feature: A model picker can show a detail next to the picked model
   Scenario: A model picker shows a detail after the picked model's name
     Given a model picker with a picked model, the detail "$0.40 per 1,000" and the body font
     Then the detail shows after the model's name
+    And in a narrow picker the name is cut short and the detail is read whole
     And the name uses the body font, while a picker without these keeps the mono name and no detail

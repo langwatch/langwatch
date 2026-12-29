@@ -11,6 +11,8 @@ import {
   projectRequestContext,
   type RestConfirmation,
   type RestDoorCredential,
+  type RestSpendingConfirmation,
+  type RestSpendingStart,
   type RestTransportDeclaration,
 } from "@langwatch/api/rest";
 import {
@@ -30,12 +32,24 @@ import {
   monitorRestToggleInputSchema,
   monitorRestUpdateInputSchema,
   type Monitor,
+  type MonitorCreateInput,
   type MonitorRestResponse,
+  type MonitorSpendingPreview,
 } from "@langwatch/monitor-contract";
 import { z } from "zod";
 
 import { monitorWriterOf } from "../rules/monitor-actor.rules.ts";
 import { monitorPath } from "../rules/monitor-platform-url.rules.ts";
+import {
+  changeWords,
+  dailyLimitSentence,
+  estimateSentence,
+  templatesCost,
+  templatesTitle,
+} from "../rules/monitor-spending-card.rules.ts";
+
+/** What a card calls a monitor: the name the product shows. */
+const ONLINE_EVALUATION = "online evaluation";
 
 const notFound = documentedResponses({ 404: badRequestSchema });
 
@@ -45,13 +59,122 @@ const notFound = documentedResponses({ 404: badRequestSchema });
  */
 function monitorConfirmation(action: "delete" | "disable"): RestConfirmation<MonitorApi> {
   return {
-    resource: "monitor",
+    resource: ONLINE_EVALUATION,
     action,
     idParam: "id",
     ...(action === "disable" ? { when: (input) => input.enabled === false } : {}),
     name: async ({ app, projectId, id }) => (await app.findById({ id, projectId }))?.name,
   };
 }
+
+/** A create as the application takes it. */
+function createInputOf({
+  input,
+  projectId,
+}: {
+  input: z.infer<typeof monitorRestCreateInputSchema>;
+  projectId: string;
+}): MonitorCreateInput {
+  return {
+    projectId,
+    name: input.name,
+    ...(input.enabled === undefined ? {} : { enabled: input.enabled }),
+    checkType: input.checkType,
+    executionMode: input.executionMode,
+    preconditions: input.preconditions,
+    parameters: input.parameters,
+    mappings: input.mappings,
+    sample: input.sample,
+    ...(input.evaluatorId === undefined ? {} : { evaluatorId: input.evaluatorId }),
+    level: input.level,
+    ...(input.threadIdleTimeout === undefined
+      ? {}
+      : { threadIdleTimeout: input.threadIdleTimeout }),
+    ...(input.evaluatorLabel === undefined ? {} : { evaluatorLabel: input.evaluatorLabel }),
+    ...(input.query === undefined ? {} : { query: input.query }),
+    ...(input.endRule === undefined ? {} : { endRule: input.endRule }),
+    ...(input.schedule === undefined ? {} : { schedule: input.schedule }),
+    ...(input.dailyCapUsd === undefined ? {} : { dailyCapUsd: input.dailyCapUsd }),
+  };
+}
+
+/** One that starts to run: what it is expected to cost, and where it stops. */
+function switchedOn({
+  name,
+  dailyCapUsd,
+  estimated,
+  runsOn,
+}: MonitorSpendingPreview): RestSpendingStart {
+  return { name, ...estimateSentence(estimated), cost: dailyLimitSentence(dailyCapUsd), runsOn };
+}
+
+/** Asks before a create that would be saved and switched on. */
+const createSpends: RestSpendingConfirmation<MonitorApi> = {
+  resource: ONLINE_EVALUATION,
+  action: "create",
+  starts: async ({ app, projectId, input, askerId }) => {
+    const preview = await app.previewCreate(
+      createInputOf({ input: monitorRestCreateInputSchema.parse(input), projectId }),
+      { askerId },
+    );
+    return preview.starts ? switchedOn(preview) : null;
+  },
+};
+
+const applyTemplatesBodySchema = monitorApplyTemplatesInputSchema.omit({ projectId: true });
+
+const applyTemplatesSpends: RestSpendingConfirmation<MonitorApi> = {
+  resource: "templates",
+  action: "enable",
+  starts: async ({ app, projectId, input }) => {
+    const { names, dailyCapUsd } = await app.previewTemplates({
+      ...applyTemplatesBodySchema.parse(input),
+      projectId,
+    });
+    return {
+      ...(names.length === 1 ? { resource: "template" } : {}),
+      name: templatesTitle(names),
+      ...templatesCost({ count: names.length, dailyCapUsd }),
+    };
+  },
+};
+
+/** Asks when the update switches one on, or lets one that is on cost more. */
+const updateSpends: RestSpendingConfirmation<MonitorApi> = {
+  resource: ONLINE_EVALUATION,
+  action: "enable",
+  starts: async ({ app, projectId, input, askerId }) => {
+    if (input.enabled === false) return null;
+    const { id } = monitorRestIdParamsSchema.parse(input);
+    const changes = monitorRestUpdateInputSchema.parse(input);
+    const preview = await app.previewPatch({ id, projectId, changes }, { askerId });
+    if (preview.starts) return { ...switchedOn(preview), recordId: id };
+    if (preview.changes.length === 0) return null;
+
+    const { cost, ...start } = switchedOn(preview);
+    // A change of the limit already says where it stops.
+    const namesLimit = preview.changes.some(({ kind }) => kind === "daily_cap");
+    return {
+      ...start,
+      ...(namesLimit ? {} : { cost }),
+      action: "change",
+      recordId: id,
+      change: changeWords(preview.changes),
+    };
+  },
+};
+
+/** Asks only when the toggle turns on one that is off. */
+const toggleSpends: RestSpendingConfirmation<MonitorApi> = {
+  resource: ONLINE_EVALUATION,
+  action: "enable",
+  starts: async ({ app, projectId, input, askerId }) => {
+    if (input.enabled !== true) return null;
+    const { id } = monitorRestIdParamsSchema.parse(input);
+    const preview = await app.previewEnable({ id, projectId }, { askerId });
+    return preview.starts ? { ...switchedOn(preview), recordId: id } : null;
+  },
+};
 
 /** Where an online evaluation opens in the platform. */
 function monitorWire(params: {
@@ -79,6 +202,7 @@ function monitorWire(params: {
     updatedAt: monitor.updatedAt.toISOString(),
     autoPausedAt: monitor.autoPausedAt ? monitor.autoPausedAt.toISOString() : null,
     autoPausedReason: monitor.autoPausedReason ?? null,
+    autoPausedCause: monitor.autoPausedCause ?? null,
     evaluatorLabel: monitor.evaluatorLabel ?? null,
     createdById: monitor.createdById ?? null,
     updatedById: monitor.updatedById ?? null,
@@ -175,8 +299,9 @@ export function createMonitorsRest(): Readonly<{
       .spends()
       .runsCode()
       .keepsRecords()
+      .confirmsSpending(applyTemplatesSpends)
       .withAudit("monitors.applyTemplates")
-      .withInput(monitorApplyTemplatesInputSchema.omit({ projectId: true }))
+      .withInput(applyTemplatesBodySchema)
       .withPermission("evaluations:create")
       .withOutput(monitorAppliedTemplatesSchema)
       .withStatus(201)
@@ -215,6 +340,7 @@ export function createMonitorsRest(): Readonly<{
       .spends()
       .runsCode()
       .keepsRecords()
+      .confirmsSpending(createSpends)
       .withAudit("monitors.create")
       .withInput(monitorRestCreateInputSchema)
       .withPermission("evaluations:create")
@@ -222,7 +348,8 @@ export function createMonitorsRest(): Readonly<{
       .withStatus(201)
       .withDocs({
         tags: ["Monitors"],
-        description: "Create a new online evaluation monitor",
+        description:
+          "Create a new online evaluation monitor. A checkType no evaluator has, or parameters its settings refuse, is refused.",
       })
       .withMiddlewareContext(projectRequestContext)
       .handle(async ({ app, input, scope, actor }, project) =>
@@ -230,25 +357,8 @@ export function createMonitorsRest(): Readonly<{
           app,
           projectSlug: project.projectSlug,
           monitor: await app.create({
+            ...createInputOf({ input, projectId: scope.id }),
             ...monitorWriterOf(actor),
-            projectId: scope.id,
-            name: input.name,
-            checkType: input.checkType,
-            executionMode: input.executionMode,
-            preconditions: input.preconditions,
-            parameters: input.parameters,
-            mappings: input.mappings,
-            sample: input.sample,
-            ...(input.evaluatorId === undefined ? {} : { evaluatorId: input.evaluatorId }),
-            level: input.level,
-            ...(input.threadIdleTimeout === undefined
-              ? {}
-              : { threadIdleTimeout: input.threadIdleTimeout }),
-            ...(input.evaluatorLabel === undefined ? {} : { evaluatorLabel: input.evaluatorLabel }),
-            ...(input.query === undefined ? {} : { query: input.query }),
-            ...(input.endRule === undefined ? {} : { endRule: input.endRule }),
-            ...(input.schedule === undefined ? {} : { schedule: input.schedule }),
-            ...(input.dailyCapUsd === undefined ? {} : { dailyCapUsd: input.dailyCapUsd }),
           }),
         }),
       )
@@ -262,6 +372,7 @@ export function createMonitorsRest(): Readonly<{
       .withPermission("evaluations:update")
       // An update that switches the monitor off is a disable, and the toggle's click covers it.
       .withConfirmation(monitorConfirmation("disable"))
+      .confirmsSpending(updateSpends)
       .withOutput(monitorRestResponseSchema)
       .withDocs({
         tags: ["Monitors"],
@@ -288,6 +399,7 @@ export function createMonitorsRest(): Readonly<{
       .withInput(monitorRestToggleInputSchema)
       .withPermission("evaluations:update")
       .withConfirmation(monitorConfirmation("disable"))
+      .confirmsSpending(toggleSpends)
       .withOutput(monitorRestToggledSchema)
       .withDocs({
         tags: ["Monitors"],

@@ -44,3 +44,27 @@ export function lastRunAgoOf({
   if (lastRunAt === null || lastRunAt === undefined) return null;
   return formatDistanceStrict(lastRunAt, now, { addSuffix: true });
 }
+
+/** An evaluation that judges arriving traces is quiet after two days without a run. */
+const QUIET_AFTER_MS = 2 * 24 * 60 * 60 * 1000;
+
+/**
+ * "No results since 21 Dec" for an evaluation whose traces stopped coming; null while it still
+ * runs, never ran, is not on, or runs on a schedule.
+ */
+export function quietSinceWordsOf({
+  lastRunAt,
+  enabled,
+  level,
+  now,
+  timeZone,
+}: {
+  lastRunAt: number | null | undefined;
+  enabled: boolean;
+  level: string | undefined;
+  now: number;
+  timeZone: string;
+}): string | null {
+  if (!enabled || level === "batch" || !lastRunAt || now - lastRunAt < QUIET_AFTER_MS) return null;
+  return `No results since ${format(lastRunAt, "d MMM", { timeZone })}`;
+}

@@ -375,7 +375,7 @@ func (cell *run) resumeSeed(ctx context.Context) error {
 	product := cell.seeder.Context
 	cell.seeder = seed.NewSeeder(seed.ProductInput{AppURL: cell.url(), Email: email, Password: password, Label: cell.options.Name(),
 		Client: &http.Client{Timeout: time.Minute, Jar: jar}})
-	cell.seeder.Context = product
+	cell.seeder.Context, cell.seeder.PlainWire = product, appsLayout(cell.options.FromDir)
 	return cell.useSeed(http.Header{"Origin": {cell.url()}, "Cookie": {cookie}})
 }
 

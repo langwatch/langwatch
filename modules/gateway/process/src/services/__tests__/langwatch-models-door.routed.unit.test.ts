@@ -8,12 +8,16 @@ import {
   InstantEvalJudgeStoppedError,
   type InstantEvalJudgeAnswer,
   type InstantEvalJudgeApi,
+  type InstantEvalJudgeRouting,
 } from "@langwatch/instant-eval-judge-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it, vi } from "vitest";
 
 import { LangwatchModelsDoorService } from "../langwatch-models-door.service.ts";
-import { INSTANT_ROUTING_READ_WAIT_MS } from "../langwatch-models-instant-routing.service.ts";
+import {
+  INSTANT_ROUTING_READ_WAIT_MS,
+  type LangwatchModelsRoutedFlagRead,
+} from "../langwatch-models-instant-routing.service.ts";
 import { modelCreditsNotReleased } from "./langwatch-models-payer.fixture.ts";
 
 const PREDICATE = { type: "predicate", name: "backs_it", instructions: "Does it back it?" };
@@ -42,20 +46,24 @@ const judged: InstantEvalJudgeAnswer = {
 
 function doorOver({
   isFlagOn = true,
+  isEveryCallOn = false,
   flagFailure,
   routed = { outcome: "routed", ceilingNanoUsd: 5_000 },
   answer = judged,
+  logged = vi.fn(),
 }: {
   isFlagOn?: boolean;
+  isEveryCallOn?: boolean;
   flagFailure?: Error;
   routed?: Awaited<ReturnType<InstantEvalJudgeApi["routedSearchCall"]>>;
   answer?: InstantEvalJudgeAnswer;
+  logged?: (fields: Record<string, unknown>, message: string) => void;
 } = {}) {
   const judge = vi.fn<InstantEvalJudgeApi["judge"]>(async () => answer);
   const routedSearchCall = vi.fn<InstantEvalJudgeApi["routedSearchCall"]>(async () => routed);
-  const isInstantRouted = vi.fn(async (_input: { organizationId: string; projectId: string }) => {
+  const isInstantRouted = vi.fn<LangwatchModelsRoutedFlagRead>(async ({ isEveryCall }) => {
     if (flagFailure) throw flagFailure;
-    return isFlagOn;
+    return isEveryCall ? isEveryCallOn : isFlagOn;
   });
   const door = LangwatchModelsDoorService.create({
     judge: createApiFixture<InstantEvalJudgeApi>({ judge, routedSearchCall }),
@@ -64,6 +72,7 @@ function doorOver({
     isInstantRouted,
     isModelsApiReleased: async () => true,
     licenceOf: async () => "none" as const,
+    logger: { info: logged } as never,
   });
   const call = (operation: "decisions" | "systemone", payload: unknown) =>
     door.answer({
@@ -89,7 +98,173 @@ const systemOne = (questions: unknown[], model = "langwatch/instant-preview") =>
   questions,
 });
 
+/** A routed search judgement on one yes or no question, answered as `routing` says. */
+function judgedVia(
+  routing: Partial<InstantEvalJudgeRouting>,
+  questionId = "q1",
+): InstantEvalJudgeAnswer {
+  return {
+    outcome: "judged",
+    judgement: {
+      verdicts: [{ questionId, probability: 0.8 }],
+      inputTokens: 637,
+      outputTokens: 89,
+      isTextTruncated: false,
+      routing: {
+        answeredBy: { decisions: 1 },
+        escalated: 0,
+        mode: "instant",
+        slot: "search",
+        inputView: "text",
+        flags: [],
+        isLlmAnswered: false,
+        legMs: { decisions: 640 },
+        ...routing,
+      },
+    },
+    priceUsd: 0.00014066,
+  };
+}
+
+const BACKEND_NAMES = /decisions|llm_high|llm_fallback|luna|haiku|azure|anthropic/i;
+
 describe("the LangWatch models door with routed Instant", () => {
+  describe("when the judge says how a routed call was answered", () => {
+    /** @scenario "A routed Instant call says how it was answered" */
+    it("answers decision when the decision model answered alone", async () => {
+      const logged = vi.fn();
+      const { call } = doorOver({ answer: judgedVia({}), logged });
+
+      const answered = await call("systemone", systemOne([YES_NO]));
+
+      expect(answered.status).toBe(200);
+      expect(answered.headers?.["x-langwatch-route"]).toBe("decision");
+      expect(answered.body).toMatchObject({
+        usage: { input_tokens: 637, output_tokens: 89, escalated: false, fallback: false },
+      });
+      expect(logged).toHaveBeenCalledTimes(1);
+      expect(logged.mock.calls[0]?.[0]).toMatchObject({
+        operation: "systemone",
+        route: "decision",
+        escalated: 0,
+        fallback: false,
+        legMs: { decisions: 640 },
+        timedOut: [],
+      });
+    });
+
+    /** @scenario "A routed Instant call says how it was answered" */
+    it("answers escalated when an unsure question went on to an LLM", async () => {
+      const logged = vi.fn();
+      const { call } = doorOver({
+        answer: judgedVia(
+          {
+            answeredBy: { llm_high: 1 },
+            escalated: 1,
+            isLlmAnswered: true,
+            legMs: { decisions: 650, llm_high: 1700 },
+          },
+          "backs_it",
+        ),
+        logged,
+      });
+
+      const answered = await call("decisions", decisions([PREDICATE]));
+
+      expect(answered.headers?.["x-langwatch-route"]).toBe("escalated");
+      expect(answered.body).toMatchObject({
+        answers: [{ type: "predicate", name: "backs_it", probability: 0.8 }],
+        usage: { escalated: true, fallback: false },
+      });
+      expect(JSON.stringify(answered.body)).not.toMatch(BACKEND_NAMES);
+      expect(logged.mock.calls[0]?.[0]).toMatchObject({
+        operation: "decisions",
+        route: "escalated",
+        escalated: 1,
+        legMs: { decisions: 650, llm_high: 1700 },
+      });
+    });
+
+    /** @scenario "A routed Instant call says how it was answered" */
+    it("answers fallback when an escalation timed out and its fallback answered", async () => {
+      const logged = vi.fn();
+      const { call } = doorOver({
+        answer: judgedVia({
+          answeredBy: { llm_fallback: 1 },
+          escalated: 1,
+          isLlmAnswered: true,
+          flags: [
+            "llm_high_failed:classifier_provider_unavailable",
+            "fallback:llm_high->llm_fallback",
+          ],
+          legMs: { decisions: 700, llm_high: 22_000, llm_fallback: 7_000 },
+          timedOut: ["llm_high"],
+        }),
+        logged,
+      });
+
+      const answered = await call("systemone", systemOne([YES_NO]));
+
+      expect(answered.status).toBe(200);
+      expect(answered.headers?.["x-langwatch-route"]).toBe("fallback");
+      expect(answered.body).toMatchObject({ usage: { escalated: true, fallback: true } });
+      expect(JSON.stringify(answered.body)).not.toMatch(BACKEND_NAMES);
+      const [fields] = logged.mock.calls[0] ?? [];
+      expect(fields).toMatchObject({
+        route: "fallback",
+        fallback: true,
+        timedOut: ["llm_high"],
+        flags: expect.arrayContaining(["fallback:llm_high->llm_fallback"]),
+        legMs: { decisions: 700, llm_high: 22_000, llm_fallback: 7_000 },
+      });
+      expect(JSON.stringify(fields)).not.toContain("Thanks, have a great day!");
+      expect(JSON.stringify(fields)).not.toContain("vk-1");
+    });
+
+    /** @scenario "A routed Instant call says how it was answered" */
+    it("answers escalated when a gate's hard branch sent the question straight to an LLM", async () => {
+      const { call } = doorOver({
+        answer: judgedVia({
+          answeredBy: { llm_high: 1 },
+          escalated: 0,
+          isLlmAnswered: true,
+          flags: ["gate:hard"],
+        }),
+      });
+
+      const answered = await call("systemone", systemOne([YES_NO]));
+
+      expect(answered.headers?.["x-langwatch-route"]).toBe("escalated");
+      expect(answered.body).toMatchObject({ usage: { escalated: true, fallback: false } });
+    });
+
+    /** @scenario "A routed Instant call says how it was answered" */
+    it("answers decision when a second decision model, not an LLM, settled the question", async () => {
+      const { call } = doorOver({
+        answer: judgedVia({ answeredBy: { decisions_b: 1 }, escalated: 1, isLlmAnswered: false }),
+      });
+
+      const answered = await call("systemone", systemOne([YES_NO]));
+
+      expect(answered.headers?.["x-langwatch-route"]).toBe("decision");
+      expect(answered.body).toMatchObject({ usage: { escalated: false, fallback: false } });
+    });
+
+    /** @scenario "A routed Instant call says how it was answered" */
+    it("logs no route for a call refused with no answer", async () => {
+      const logged = vi.fn();
+      const { call } = doorOver({
+        answer: { outcome: "refused", code: "classifier_not_configured", message: "off" },
+        logged,
+      });
+
+      const answered = await call("systemone", systemOne([YES_NO]));
+
+      expect(answered.status).not.toBe(200);
+      expect(logged.mock.calls[0]?.[0]).toMatchObject({ route: null, status: answered.status });
+    });
+  });
+
   describe("when the flag is on and the judge says the call routes", () => {
     /** @scenario "With routed Instant on, a predicate-only decisions call on Instant sends the search route" */
     it("sends the search route on a predicate decisions call, answered with the same shape", async () => {
@@ -114,7 +289,13 @@ describe("the LangWatch models door with routed Instant", () => {
       expect(answered.body).toEqual({
         model: "langwatch/instant-preview",
         answers: [{ type: "predicate", name: "backs_it", probability: 1 }],
-        usage: { input_tokens: 1_800, output_tokens: 0, cost_usd: 0.0004 },
+        usage: {
+          input_tokens: 1_800,
+          output_tokens: 0,
+          cost_usd: 0.0004,
+          escalated: false,
+          fallback: false,
+        },
       });
     });
 
@@ -128,6 +309,20 @@ describe("the LangWatch models door with routed Instant", () => {
       expect(judge.mock.calls[0]?.[0].requestKey).toMatch(/^langwatch-models:systemone:project-1:/);
       expect(answered.status).toBe(200);
       expect(answered.headers?.["x-langwatch-route"]).toBe("decision");
+    });
+  });
+
+  describe("when only the every-call flag is on", () => {
+    /** @scenario "With the every-call flag, a choice or score on Instant sends the search route" */
+    it("asks about every call and sends the search route for a choice and a score", async () => {
+      const { judge, call, routedSearchCall } = doorOver({ isFlagOn: false, isEveryCallOn: true });
+
+      await call("decisions", decisions([CHOICE]));
+      await call("systemone", systemOne([SCORE]));
+
+      expect(judge).toHaveBeenCalledTimes(2);
+      for (const [sent] of judge.mock.calls) expect(sent.route).toEqual({ job: "search" });
+      for (const [asked] of routedSearchCall.mock.calls) expect(asked.coverage).toBe("every_call");
     });
   });
 
@@ -207,6 +402,28 @@ describe("the LangWatch models door with routed Instant", () => {
         expect(judge).toHaveBeenCalledTimes(1);
         expect(judge.mock.calls[0]?.[0]).not.toHaveProperty("route");
         expect((await answering).status).toBe(200);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    /** @scenario "A routed Instant read that does not answer in time leaves the call unrouted" */
+    it.each([
+      { late: "routed", stalled: undefined },
+      { late: "every-call", stalled: true },
+    ])("still routes on the other flag when the $late one never answers", async ({ stalled }) => {
+      vi.useFakeTimers();
+      try {
+        const { judge, call, isInstantRouted } = doorOver();
+        isInstantRouted.mockImplementation(({ isEveryCall }) =>
+          isEveryCall === stalled ? new Promise(() => {}) : Promise.resolve(true),
+        );
+
+        const answering = call("decisions", decisions([PREDICATE]));
+        await vi.advanceTimersByTimeAsync(INSTANT_ROUTING_READ_WAIT_MS);
+        await answering;
+
+        expect(judge.mock.calls[0]?.[0]).toMatchObject({ route: { job: "search" } });
       } finally {
         vi.useRealTimers();
       }

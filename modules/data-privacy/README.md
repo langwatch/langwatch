@@ -11,19 +11,19 @@ Data privacy: per-scope rules and the PII redaction level a project runs at.
 | Classification | core (`modules/catalogue.json`)                                                                                          |
 | Subjects       | data-privacy                                                                                                             |
 | Halves         | [contract](contract) · [process](process/README.md) · [browser](browser)                                                 |
-| Api token      | `DataPrivacyApi` = `moduleApi<DataPrivacyApi>()("data-privacy")`, `contract/src/data-privacy.api.ts:248` (30 operations) |
+| Api token      | `DataPrivacyApi` = `moduleApi<DataPrivacyApi>()("data-privacy")`, `contract/src/data-privacy.api.ts:360` (44 operations) |
 | Installed by   | api, worker, tasks (process); ui (browser)                                                                               |
 
 ## What data-privacy owns
 
-| Kind                           | Name                                                                                                                                                                                                                                                                                                        | Declared at                                                                      |
-| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| Postgres table                 | `DataPrivacyPolicy`                                                                                                                                                                                                                                                                                         | `process/src/repositories/prisma/prisma.data-privacy.repository.ts:15`           |
-| Postgres, accessed not claimed | `Department`, `Group`, `Organization`, `OrganizationUser`, `Project`, `Team`                                                                                                                                                                                                                                | `process/src/repositories/prisma/prisma.data-privacy-directory.repository.ts:17` |
-| Stores required                |                                                                                                                                                                                                                                                                                                             | `process/src/channels/http/http.data-privacy.channels.ts:21`                     |
-| Stores required                | prisma, redis                                                                                                                                                                                                                                                                                               | `process/src/repositories/live/live.data-privacy.repositories.ts:15`             |
-| Secrets                        | `googleApplicationCredentials` (GOOGLE_APPLICATION_CREDENTIALS), `requestIdKey` (API_KEY_PEPPER), `requestIdKeyFallback` (CREDENTIALS_SECRET), `requestIdKeyLastFallback` (NEXTAUTH_SECRET)                                                                                                                 | `process/src/app/data-privacy.app.ts:182`                                        |
-| Config                         | `googleDlpDisabled` (LANGWATCH_DISABLE_GOOGLE_DLP), `enforcement` (LANGWATCH_DATA_PRIVACY_ENFORCEMENT), `nodeEnvironment` (NODE_ENV), `langevalsEndpoint` (LANGEVALS_ENDPOINT), `piiRedactionModelEndpoint` (PII_REDACTION_MODEL_ENDPOINT), `isSaas` (IS_SAAS), `modelDataResidency` (MODEL_DATA_RESIDENCY) | `contract/src/data-privacy.config.ts:17`                                         |
+| Kind                           | Name                                                                                                                                                                                                                                                                                                                                                      | Declared at                                                                      |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| Postgres table                 | `DataPrivacyPolicy`                                                                                                                                                                                                                                                                                                                                       | `process/src/repositories/prisma/prisma.data-privacy.repository.ts:19`           |
+| Postgres, accessed not claimed | `Department`, `Group`, `Organization`, `OrganizationUser`, `Project`, `Team`                                                                                                                                                                                                                                                                              | `process/src/repositories/prisma/prisma.data-privacy-directory.repository.ts:17` |
+| Stores required                |                                                                                                                                                                                                                                                                                                                                                           | `process/src/channels/http/http.data-privacy.channels.ts:24`                     |
+| Stores required                | prisma, redis                                                                                                                                                                                                                                                                                                                                             | `process/src/repositories/live/live.data-privacy.repositories.ts:17`             |
+| Secrets                        | `googleApplicationCredentials` (GOOGLE_APPLICATION_CREDENTIALS), `requestIdKey` (API_KEY_PEPPER), `requestIdKeyFallback` (CREDENTIALS_SECRET), `requestIdKeyLastFallback` (NEXTAUTH_SECRET)                                                                                                                                                               | `process/src/app/data-privacy.app.ts:200`                                        |
+| Config                         | `googleDlpDisabled` (LANGWATCH_DISABLE_GOOGLE_DLP), `enforcement` (LANGWATCH_DATA_PRIVACY_ENFORCEMENT), `nodeEnvironment` (NODE_ENV), `langevalsEndpoint` (LANGEVALS_ENDPOINT), `enablePresidio` (LANGWATCH_ENABLE_PRESIDIO), `piiRedactionModelEndpoint` (PII_REDACTION_MODEL_ENDPOINT), `isSaas` (IS_SAAS), `modelDataResidency` (MODEL_DATA_RESIDENCY) | `contract/src/data-privacy.config.ts:17`                                         |
 
 Anything else data-privacy needs belongs to another module and is reached through its `*Api`.
 
@@ -39,25 +39,57 @@ Anything else data-privacy needs belongs to another module and is reached throug
 
 ## Who depends on data-privacy
 
-[analytics](../analytics/README.md), [evaluation](../evaluation/README.md), [evaluator](../evaluator/README.md), [gateway](../gateway/README.md), [log](../log/README.md), [metric](../metric/README.md), [model-provider](../model-provider/README.md), [project](../project/README.md), [staff-access](../staff-access/README.md), [trace](../trace/README.md) (as a peer).
+[analytics](../analytics/README.md), [evaluation](../evaluation/README.md), [evaluator](../evaluator/README.md), [gateway](../gateway/README.md), [log](../log/README.md), [metric](../metric/README.md), [model-provider](../model-provider/README.md), [monitor](../monitor/README.md), [project](../project/README.md), [staff-access](../staff-access/README.md), [trace](../trace/README.md) (as a peer).
 
 <!-- readme:generated:end -->
 
 ## PII redaction model
 
-Strict PII analysis can go to the PII redaction model instead of Presidio, for organizations with
+Strict PII analysis can go to the PII redaction model, for organizations with
 the `release_pii_redaction_model_enabled` flag only, on a deployment that sets
 `PII_REDACTION_MODEL_ENDPOINT`: the Lambda alias ARN (`arn:aws:lambda:...:live`) or an HTTP address.
-Any problem with the model sends the batch to Presidio, then Google DLP, as for every other
-organization.
+Any problem with the model sends the batch to the check in this process, as for every other
+organization. Where `ops_pii_presidio_fallback_enabled` is on and Presidio is set up, it goes to
+Presidio, then Google DLP, instead: read "goes to Presidio" below as that check with the flag off.
 
 - **Billing.** Every batch the model answers is priced at 0.00005 dollars per 100 characters and
   recorded once, as a `gateway_spend` row of request type `pii_redaction`; a fallback is never
-  priced. Organizations with `release_pii_redaction_model_free`, and every call on a self-hosted install
+  priced. Organizations with `release_pii_redaction_model_free` until one of their admins accepts the price, and every call on a self-hosted install
   (`IS_SAAS` unset, which runs the model itself), are recorded at zero. Billing
   reports the month on `langwatch_pii_redaction_usd` only once Stripe holds that meter
   ([ADR-201](../../dev/docs/adr/201-pii-redaction-model-call-is-metered.md),
   `specs/pii-redaction-billing.feature`).
+
+- **Financing.** On Cloud, an organization with `release_pii_redaction_model_free` is financed:
+  LangWatch pays the model until one of its admins changes a PII setting. That change is refused
+  with `pii_financing_acceptance_required` until an organization admin accepts the price, which
+  ends the financing for good (`PiiModelFinancing.endedAt`). Staff writes (`setPiiModelScope`,
+  `setForScope`) do not ask, nor does an organization staff keep free (`setPiiModelKeptFree`).
+  Once its unpriced calls cost LangWatch over 30 USD in a UTC month
+  (`PII_FINANCING_MONTHLY_CAP_NANO_USD`), its Strict check stops until the 1st: neither the model
+  nor Presidio reads a trace, each span is marked, and the texts are counted as `financing_capped`.
+  The snapshot carries `stoppedUntil`, so the settings page says the check is stopped, until when and
+  what is stored meanwhile.
+  `release_pii_financing_cap_lifted` starts one organization's check again. Billing posts at most
+  one notice at 20 USD and one at the cap to the plan-limit Slack channel: each is claimed before it
+  is sent, so a crash in between loses it. Past the cap a rule that reads around patterns masks
+  likely names in those stretches locally, which can miss one (ADR-278 decision 9). The cap counts
+  the calls the model answered; a call that timed out, failed or came back malformed is not counted,
+  so the cost can run a little over it. Unpriced evaluators, guardrails and API calls count too, but
+  the cap never stops them. `WHILE_LANGWATCH_PAYS` in `pii-model-financing.rules.ts` decides what
+  each use does (`specs/pii-model-financing.feature`).
+  An acceptance no bill can charge is refused with `pii_financing_not_chargeable`, saves nothing and
+  tells operators; `pii-acceptance-charge.service.ts` is the one place that decides it.
+
+- **Checks need a payer.** `release_pii_checks_need_payer` (off by default) is the one switch. Off,
+  PII evaluators, guardrails and `/v1/pii` run free for a financed organization and priced for any
+  other. On, LangWatch pays for a financed organization's traces only, and every Cloud organization
+  needs an accepted price that can be charged. Without one an evaluator or guardrail is skipped with
+  a reason, so the guardrail lets the text through unchecked, and `/v1/pii` answers 402
+  `pii_checks_not_paid`. On the free plan a financed organization's evaluators and guardrails stay
+  skipped after an acceptance too (`plan_required`), while `/v1/pii` runs and is billed.
+  `release_pii_checks_unpaid` exempts one organization: a financed one also runs `/v1/pii` with no
+  accepted price. Self-hosted never asks (`specs/pii-checks-need-a-payer.feature`).
 
 - **Settings page.** On LangWatch Cloud with the same flag, the Data Privacy page offers the
   organization Essential (included) or Strict (the model, with its price derived from the billed
@@ -68,19 +100,20 @@ organization.
   it exactly when it sets the endpoint. Self-hosted, the model needs an Enterprise license as well:
   licensed with the flag, the page offers it as included with the license, as the ledger records
   it; licensed without the flag, the drawer says to ask for it to be turned on; unlicensed, the
-  server keeps Strict on Presidio and the drawer advertises the license
+  server keeps Strict on the check in this process and the drawer advertises the license
   (`specs/pii-redaction-level-picker.feature`, `specs/span-pii-redaction.feature`).
 
 - **Strict only.** Only a batch whose effective PII level is `strict` can reach the model: the
   project's policy is `strict`, or it is `essential` and the request asks for `STRICT`. A custom
   level, even one that selects every analysis-service entity, and a batch whose policy could not
-  be loaded stay on Presidio exactly as today, without reading the flag. The request's own level
+  be loaded stay on the check in this process, without reading the flag. The request's own level
   is not enough on its own: both of those send `STRICT` batches too.
 
 - **Time cap.** A model call is aborted after 50 s (`PII_REDACTION_MODEL_TIMEOUT_MS`), then the
-  batch goes to Presidio, where each request gets its own 60 s; only the timeout that opens the
-  breaker (below) is tried once more first. So a batch of 8,000 characters or less that is not
-  throttled reaches Google DLP after 110 s, or 160 s when it was retried. When the
+  batch goes to the check in this process, which has no time cap; only the timeout that opens the
+  breaker (below) is tried once more first, so that check starts after 50 s, or 100 s when it was retried. With the Presidio
+  fallback on, each request to Presidio gets its own 60 s: a batch of 8,000 characters or less that
+  is not throttled reaches Google DLP after 110 s, or 160 s when it was retried. When the
   model is full (below), up to 2 minutes of waits are added, plus the time of each refused call,
   which the 2 minutes do not count. A longer one that splits has its own deadline (below).
   The abort cancels the invoke request; the function itself may run on until its own timeout.
@@ -92,7 +125,7 @@ organization.
   `busy`, `unplaceable`, `not_licensed`, `not_accepted`; `routing_error` when a routing flag,
   the split flag, the plan, the free list, the acceptance or the project could not be read;
   `level_unresolved` when a project with the model flag on had a policy
-  that could not be resolved, so its batch stayed on Presidio; that count is made on the side
+  that could not be resolved, so its batch was not sent to the model; that count is made on the side
   and never delays the batch). Each fallback also carries
   `size` (`8k_or_less`, `8k_to_32k`, `32k_to_110k`, `over_110k`, from the characters on its
   usage line) and, for `error` and `unplaceable`, a `detail`, also on the usage line:

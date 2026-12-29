@@ -181,7 +181,7 @@ The generator needs TypeScript 6's compiler API, so pnpm `packageExtensions` giv
 ```
   generate-modules  ->  modules/catalogue.json becomes the generated module lists
   nx run-many       ->  prisma:generate, generate:langy-skills, generate:feature-map,
-                        generate:setup-skill-bodies, generate:evaluators (all cached)
+                        generate:setup-skill-bodies (all cached)
   ensure:built      ->  nx run-many -t build for the SDK, the MCP server, ksuid and
                         mail, the packages that resolve a built dist (cached; a hit replays it)
 ```

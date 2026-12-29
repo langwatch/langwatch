@@ -13,6 +13,14 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./src/index.ts"
+    },
+    "./stored-error-leftovers": {
+      "types": "./dist/stored-error-leftovers.d.ts",
+      "default": "./src/stored-error-leftovers.ts"
+    },
+    "./stored-error-project-redaction": {
+      "types": "./dist/stored-error-project-redaction.d.ts",
+      "default": "./src/stored-error-project-redaction.ts"
     }
   },
   "scripts": {
@@ -24,6 +32,7 @@
     "@langwatch/config": "workspace:*",
     "@langwatch/evaluator-contract": "workspace:*",
     "@langwatch/handled-error": "workspace:*",
+    "@langwatch/instant-eval-judge-contract": "workspace:*",
     "@langwatch/ksuid": "workspace:*",
     "@langwatch/module": "workspace:*",
     "@langwatch/secrets": "workspace:*",

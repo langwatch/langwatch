@@ -14,7 +14,15 @@ import {
 
 const defaultLogger = createLogger("ee:customer-io-channel");
 const EXTERNAL_SERVICE_TIMEOUT_MS = 10_000;
-type CustomerIoPath = "/identify" | "/track" | "/group" | "/batch" | "/api/v1/customers";
+/** Every path the channel calls, so a failure counter can report each at 0 before its first. */
+export const CUSTOMER_IO_PATHS = [
+  "/identify",
+  "/track",
+  "/group",
+  "/batch",
+  "/api/v1/customers",
+] as const;
+type CustomerIoPath = (typeof CUSTOMER_IO_PATHS)[number];
 const REGIONAL_ENDPOINTS: Readonly<{ us: string; eu: string }> = {
   us: "https://cdp.customer.io/v1",
   eu: "https://cdp-eu.customer.io/v1",
@@ -211,14 +219,17 @@ export class HttpCustomerIoChannel extends CustomerIoChannel {
         throw new CustomerIoCallError({ path, cause });
       });
       if (!response.ok) {
-        const responseBody =
+        const responseLength =
           typeof response.text === "function"
-            ? await response.text().catch(() => "<unreadable>")
-            : "<unreadable>";
+            ? await response.text().then(
+                (text) => text.length,
+                () => undefined,
+              )
+            : undefined;
         failure = new CustomerIoCallError({ path, status: response.status });
         if (logsFailure) {
           this.logger.error(
-            { path, status: response.status, responseBody: responseBody.slice(0, 500) },
+            { path, status: response.status, responseLength },
             failureMessage(path, response.status),
           );
         }
@@ -227,7 +238,7 @@ export class HttpCustomerIoChannel extends CustomerIoChannel {
     } catch (error) {
       failure = error instanceof Error ? error : new Error(String(error));
       if (logsFailure) this.logger.error({ error, path }, `[CIO] <<< ${path} EXCEPTION`);
-      this.errorReporter?.capture(failure);
+      this.errorReporter?.capture(failure, { path });
     } finally {
       clearTimeout(timeoutId);
     }

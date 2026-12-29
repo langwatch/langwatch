@@ -47,6 +47,8 @@ const asString = (value: unknown): string =>
     : "";
 
 const TABLE_NAME = "trace_analytics" as const;
+const WINDOW_FILTER =
+  "AND OccurredAt BETWEEN fromUnixTimestamp64Milli({from:Int64}) AND fromUnixTimestamp64Milli({to:Int64})";
 
 const logger = createLogger("langwatch:trace:trace-analytics-repository");
 
@@ -197,7 +199,7 @@ export class TraceAnalyticsClickHouseRepository extends TraceAnalyticsProjection
         {
           tenantId: row.tenantId,
           traceId: row.traceId,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Failed to upsert trace_analytics row into ClickHouse",
       );
@@ -244,7 +246,7 @@ export class TraceAnalyticsClickHouseRepository extends TraceAnalyticsProjection
         {
           tenantId,
           count: entries.length,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Failed to batch upsert trace_analytics rows into ClickHouse",
       );
@@ -415,9 +417,37 @@ export class TraceAnalyticsClickHouseRepository extends TraceAnalyticsProjection
     );
   }
 
+  /** Whether the window holds any version, by key alone: a new trace has none to read. */
+  private async holdsVersion({
+    authorization,
+    traceId,
+    window,
+  }: {
+    authorization: Authorization;
+    traceId: string;
+    window: { fromMs: number; toMs: number };
+  }): Promise<boolean> {
+    const result = await this.reader(authorization).query({
+      // ID_BOUND_SKIP: the fold read-back's own window bounds it.
+      query: `
+        SELECT 1 AS held
+        FROM ${TABLE_NAME}
+        WHERE ${tenantScope("OccurredAt")}
+          AND TraceId = {traceId:String}
+          ${WINDOW_FILTER}
+        LIMIT 1
+      `,
+      query_params: { traceId, from: window.fromMs, to: window.toMs },
+      format: "JSONEachRow",
+      clickhouse_settings: { max_threads: 1 },
+    });
+    return (await result.json()).length > 0;
+  }
+
   /**
    * One ClickHouse attempt for {@link findByTraceId}. Dedups with the IN-tuple pattern, never
-   * FINAL. A caller's `window` bounds the outer read only (ADR-071).
+   * FINAL. A caller's `window` bounds the outer read only (ADR-071): the dedup reads every
+   * partition, so it runs only once the window is known to hold a version.
    */
   private async queryLatestVersion({
     authorization,
@@ -428,12 +458,11 @@ export class TraceAnalyticsClickHouseRepository extends TraceAnalyticsProjection
     traceId: string;
     window?: { fromMs: number; toMs: number };
   }): Promise<TraceAnalyticsProjectionRead | null> {
+    if (window !== undefined && !(await this.holdsVersion({ authorization, traceId, window }))) {
+      return null;
+    }
     const client = this.reader(authorization);
-
-    const partitionFilter =
-      window !== undefined
-        ? "AND OccurredAt BETWEEN fromUnixTimestamp64Milli({from:Int64}) AND fromUnixTimestamp64Milli({to:Int64})"
-        : "";
+    const partitionFilter = window === undefined ? "" : WINDOW_FILTER;
 
     const result = await client.query({
       // ID_BOUND_SKIP: a fold read-back's own window, on the outer read only (ADR-071).

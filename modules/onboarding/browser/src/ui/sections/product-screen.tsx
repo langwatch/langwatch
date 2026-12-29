@@ -18,11 +18,26 @@ const PRODUCT_BOUNDARY = "onboarding_product";
 
 export const ProductScreen: React.FC = () => {
   const { currentScreenIndex, flow, navigation, canGoBack, handleSelectProduct } = useProductFlow();
-  const { organization, isLoading } = useOrganizationTeamProject({
-    redirectToOnboarding: true,
-  });
-  const { project: resolvedProject, slug: skipSlug } = useProjectBySlugOrLatest(organization);
+  const {
+    organization: rememberedOrganization,
+    organizations,
+    isLoading,
+    isOrganizationListUnconfirmed,
+  } = useOrganizationTeamProject();
+  // The project the address names, and its organization, even when that is not the remembered
+  // one: the setup token and "Continue to LangWatch" must name the same project.
+  const {
+    project: resolvedProject,
+    organization,
+    slug: skipSlug,
+  } = useProjectBySlugOrLatest(rememberedOrganization, organizations);
   const host = useOnboardingHost();
+  // The shell exempts this route from its no-organization redirect, and every screen here
+  // needs one. A failed read, or an empty list restored from disk, is not a new sign-up.
+  const needsOrganization = !isOrganizationListUnconfirmed && organizations?.length === 0;
+  useEffect(() => {
+    if (needsOrganization) host.replace("/onboarding/welcome");
+  }, [needsOrganization, host]);
 
   // Delay showing skeleton to avoid flicker on fast loads
   const [delayedLoading, setDelayedLoading] = useState(false);
@@ -61,6 +76,10 @@ export const ProductScreen: React.FC = () => {
     name: "MCP access token",
     permissions: PROJECT_READ_PERMISSIONS,
   });
+  if (needsOrganization) {
+    return <LoadingScreen />;
+  }
+
   if (!currentScreen) {
     return null;
   }

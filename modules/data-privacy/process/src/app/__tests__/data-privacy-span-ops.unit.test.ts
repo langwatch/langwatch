@@ -64,11 +64,7 @@ describe("given a peer handing a span to the data-privacy API", () => {
         await dropInputForProject(app);
         const span = spanWith("my question");
 
-        const result = await app.dropSpanContent({
-          span,
-          instrumentationScope: null,
-          projectId: PROJECT_ID,
-        });
+        const result = await app.dropSpanContent({ span, projectId: PROJECT_ID });
 
         expect(result.droppedCategories).toEqual(["input"]);
         expect(span.attributes.map((attr) => attr.key)).toContain(PRIVACY_DROPPED_MARKER_ATTR);
@@ -84,11 +80,7 @@ describe("given a peer handing a span to the data-privacy API", () => {
         await dropInputForProject(app);
         const span = spanWith("my question");
 
-        const result = await app.dropSpanContent({
-          span,
-          instrumentationScope: null,
-          projectId: PROJECT_ID,
-        });
+        const result = await app.dropSpanContent({ span, projectId: PROJECT_ID });
 
         expect(result).toEqual({
           droppedCount: 0,

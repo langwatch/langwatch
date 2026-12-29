@@ -51,13 +51,19 @@ export const JOBS: NightlyJob[] = [
     title: "Upgrade lab",
     section: "upgrade-lab.md",
     redWhen:
-      "an invariant of the upgrade from the last release to head does not pass, other than B1, N4 or an inconclusive I5, which a hosted runner cannot pass yet",
+      "an invariant of the upgrade from the last release to head does not pass, other than B1, N4 or an inconclusive I5, which a hosted runner cannot pass yet; or a saved evaluator judges, or is switched, differently after the upgrade without a known gap",
   },
   {
     id: "uncached-checks",
     title: "Uncached typecheck and type-aware lint",
     redWhen:
       "typecheck or type-aware lint fails with no Nx cache, which means a cache key misses an input (skips from 2026-12-28)",
+  },
+  {
+    id: "published-lists",
+    title: "Published command and tool lists",
+    redWhen:
+      "npm has a newer langwatch or @langwatch/mcp-server than the lists the docs check reads",
   },
   {
     id: "migration-compat",

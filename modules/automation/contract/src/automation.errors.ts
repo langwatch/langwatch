@@ -959,6 +959,20 @@ export class TriggerQueryConflictError extends HandledError {
   }
 }
 
+/** The query checked for whoever switches it on is no longer the stored one. */
+export class TriggerQueryChangedError extends HandledError {
+  declare readonly code: "trigger_query_changed";
+
+  constructor() {
+    super(
+      "trigger_query_changed",
+      "This automation's query changed while it was being switched on. Check it and try again.",
+      { meta: { field: "query" }, httpStatus: 409, ...remediation("trigger_query_changed") },
+    );
+    this.name = "TriggerQueryChangedError";
+  }
+}
+
 /** No online evaluation with that id in this project. */
 export class TriggerMonitorNotFoundError extends HandledError {
   declare readonly code: "trigger_monitor_not_found";

@@ -50,6 +50,25 @@ export function langyRecordedMessageMetadata({ author }: { author: LangyTeamMemb
   return author ? { recorded: true, author } : { recorded: true };
 }
 
+/**
+ * Whether a message read back from the record names an author other than the reader. A private
+ * conversation's messages name nobody, and one this tab sent is the reader's own.
+ * Spec: specs/langy/langy-ui-actions.feature
+ */
+export function isWrittenByAnotherPerson({
+  message,
+  readerUserId,
+}: {
+  message: Pick<UIMessage, "metadata"> | undefined;
+  readerUserId: string | null;
+}): boolean {
+  if (!message || !readerUserId) return false;
+  const recorded = recordedAuthorOf(message);
+  if (!recorded || recorded.author == null) return false;
+  const author = langyTeamMemberDtoSchema.safeParse(recorded.author);
+  return !author.success || author.data.userId !== readerUserId;
+}
+
 /** The author a message read back from the durable record carries; null for one this tab sent. */
 function recordedAuthorOf(message: Pick<UIMessage, "metadata">): { author: unknown } | null {
   const metadata = message.metadata;

@@ -128,6 +128,22 @@ describe("given the dataset evaluation door", () => {
     });
   });
 
+  /** @scenario "A dataset evaluation's skip keeps its internal reason out of the answer" */
+  it("leaves the stored reason out of a skipped answer", async () => {
+    const result = {
+      status: "skipped" as const,
+      details: "No content to evaluate",
+      reason: "evaluator_missing_field",
+    };
+
+    const response = await answering({ outcome: "evaluated", result })(JSON.stringify(BODY));
+
+    await expect(response.json()).resolves.toEqual({
+      status: "skipped",
+      details: "No content to evaluate",
+    });
+  });
+
   /** @scenario "A dataset evaluation refuses what it cannot run with main's status and body" */
   it("answers a body not sent as JSON with the framework's 400 malformed_request before the handler", async () => {
     const response = await mount(async () => {

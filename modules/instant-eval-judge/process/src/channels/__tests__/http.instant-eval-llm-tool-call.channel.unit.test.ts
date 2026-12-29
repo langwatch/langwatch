@@ -133,7 +133,13 @@ describe("HttpInstantEvalLlmJudgeChannel.call", () => {
 
     const answer = await llm().call(request("openai_responses"));
 
-    expect(answer).toEqual({ outcome: "skipped", reason, inputTokens: 0, outputTokens: 0 });
+    expect(answer).toEqual({
+      outcome: "skipped",
+      reason,
+      isRetryable: true,
+      inputTokens: 0,
+      outputTokens: 0,
+    });
     expect(sends).toBe(1);
   });
 

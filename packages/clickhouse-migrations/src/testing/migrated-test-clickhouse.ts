@@ -7,6 +7,7 @@ import { createClient } from "@clickhouse/client";
 import { ClickHouseSchemaLock } from "@langwatch/clickhouse-client";
 import {
   cloneClickHouseTemplate,
+  keepExpiredTestRows,
   startTestClickHouseEndpoints,
   type TestClickHouseEndpoint,
 } from "@langwatch/clickhouse-client/testing";
@@ -105,6 +106,7 @@ async function migratedDatabaseOn({
         query: `CREATE TABLE ${database}.${copyReadyTable(template)} (ready UInt8) ENGINE = TinyLog`,
       });
     }
+    await keepExpiredTestRows({ client: admin, database });
   } finally {
     release();
     await admin.close();

@@ -47,6 +47,12 @@ The field "<c>" is not available to you. Remove it from the query.
 
 The column is gated. Message text (`input` and `output` columns such as `CapturedInput`) follows the project's [data privacy policy](/platform/data-privacy): if **Input** or **Output** content is **Restricted** to an audience you are not in, or **Dropped**, you cannot read it. Cost columns need the `cost:view` permission on your key. Remove the column, ask an admin to change **Settings > Data Privacy** or your access, or use a key with the permission. The error lists the columns you can read in `availableColumns`.
 
+When the missing right is `attributes`, a [custom attribute rule](/platform/data-privacy#custom-attributes) restricts what the column holds or is copied from, such as `UserId` under a rule on `langwatch.user_id`. Ask an admin to add you, your group or your key to the rule's audience.
+
+## A key is missing from an attribute map
+
+A map such as `Attributes` leaves out the keys a [custom attribute rule](/platform/data-privacy#custom-attributes) restricts from you, without an error. Reading such a key gives an empty string, as for a key that was never sent. An attribute that holds a JSON object is left out whole when the object has a restricted key in it.
+
 ## A wildcard cannot be used here
 
 ```text
@@ -111,9 +117,11 @@ The query declares bound parameters the request did not supply values for.
 ## The query timed out or read too much data
 
 ```text
-Query timed out (X.Xs)
+An unknown error occurred
 Query would read more data than its scan limit allows and was aborted
 ```
+
+The first one, when it comes with status 504, means the query ran past the run time limit in [Limits](/features/langwatchql/limits-and-cost#limits), or one of the tables it reads took too long to answer. On a table such as `prompt_versions`, a time range or a filter does not make the read shorter: choose only the columns you need.
 
 If the query reads captured input or output, leave those columns out until the other filters have narrowed the rows. Narrow the time filter, filter on the view's time column if the query does not yet, or move a count or sum over time to `trace_metrics_by_minute` or `model_usage_by_minute`, which hold data already summed per minute.
 
