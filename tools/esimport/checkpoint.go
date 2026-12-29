@@ -75,7 +75,7 @@ func addressOf(raw string) string {
 	if err != nil {
 		return ""
 	}
-	return strings.ToLower(parsed.Scheme+"://"+parsed.Host) + strings.TrimRight(parsed.Path, "/")
+	return strings.ToLower(parsed.Scheme+"://"+parsed.Host) + strings.TrimRight(parsed.EscapedPath(), "/")
 }
 
 // save replaces the file in one step, so a stop in the middle keeps the earlier one.

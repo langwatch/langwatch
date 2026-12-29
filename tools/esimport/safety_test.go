@@ -261,6 +261,8 @@ func TestACheckpointIsOfOnePairOfAddresses(t *testing.T) {
 	}
 	assert.Len(t, source.traces, 3)
 	assert.Empty(t, target.traces)
+	assert.NotEqual(t, addressOf("https://host/tenant%2Fone"), addressOf("https://host/tenant/one"))
+	assert.Equal(t, addressOf("https://host/tenant"), addressOf("https://Host/tenant/"))
 }
 
 // @scenario "The command follows no redirect"

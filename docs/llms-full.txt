@@ -90183,6 +90183,8 @@ A user and password for Elasticsearch go in its URL: `https://user:password@host
 
 The import runs one project at a time, that of the API key. Repeat it with the key of each project.
 
+Do not run two imports into the same project at the same time. When two indexes hold the same trace with different spans, and both copies are stored at the same moment, the hourly charts may count the spans and evaluations they share twice. The traces themselves stay right.
+
 It keeps its place in `esimport-<project>.json`, which belongs to one Elasticsearch address and one LangWatch address. Stop it with `Ctrl+C` and run the same command again: it goes on where it stopped. A trace that is sent a second time does not add spans, tokens, cost or evaluations. Traces that could not be imported are listed with the reason in `esimport-<project>.json.rejected.jsonl`.
 
 | Flag             | What it does                                                                     | Default             |
@@ -90224,17 +90226,29 @@ When the workers are still behind, look again later. This needs Elasticsearch, t
 ./esimport -check
 ```
 
+If you gave the import `-index`, `-es-project` or `-checkpoint`, add the same flags here. Otherwise the command refuses, or checks another import.
+
 `-check` compares trace ids. It does not compare the spans or evaluations inside a trace. While the import is unfinished it checks only the traces sent so far, and ends with an exit code other than 0.
 
-A trace that is still missing after the workers are done can be sent again with a new checkpoint. The command then compares the spans and evaluations of every trace by their ids, and sends only the traces LangWatch does not have in full. Wait half an hour after the import before you do this: until then LangWatch counts the trace as queued and does not store it again.
+### Compare spans and evaluations
 
-```bash
-./esimport -checkpoint second.json -skip-existing
-```
+Run the import again with `-skip-existing` and a new checkpoint file. The command compares the spans and evaluations of every trace by their ids, and sends only the traces LangWatch does not have in full. That includes traces that are missing.
+
+1. Wait half an hour after the import, until the workers are done. Before that, LangWatch counts a trace as queued and does not store it again.
+2. Run it with the flags of the import, `-from` and `-to` included. Change only the name of the checkpoint file:
+
+   ```bash
+   ./esimport -checkpoint second.json -skip-existing
+   ```
+
+3. Read `second.json.rejected.jsonl` if it is there. It lists the traces this run could not import.
+4. When the summary says `traces imported` with a number above 0, traces were sent again. The check at the end finds a trace by its id, also when its new spans are not stored yet. Repeat from step 1 with another file name, such as `third.json`.
+
+The comparison is done when the summary says `traces imported  0` and the exit code is 0.
 
 ### After the import
 
-First run `./esimport -check` for every project until it ends with exit code 0. It asks the import endpoint, so it stops working once the import is switched off.
+Finish the checks above for every project first: `-check` until it ends with exit code 0, and the comparison of spans and evaluations if you want it. Both need the import endpoint, so they stop working once the import is switched off.
 
 Then remove `LANGWATCH_TRACE_IMPORT_ENABLED` and restart the app. Keep the retention as it is: a shorter one deletes the imported traces.
 
@@ -90250,8 +90264,8 @@ If you raised the cold storage TTL, set `CLICKHOUSE_COLD_STORAGE_DEFAULT_TTL_DAY
 Do this when all of these are true for every project:
 
 - `./esimport -check` ended with exit code 0 before you switched the import off. The import is then finished, and LangWatch has a trace for every id.
-- You have opened some of the imported traces and seen their spans and evaluations, or have run `./esimport -checkpoint second.json -skip-existing`, which compares them for every trace.
-- You have read `esimport-<project>.json.rejected.jsonl`, and can do without the traces in it. They are only in Elasticsearch.
+- You have opened some of the imported traces and seen their spans and evaluations, or have compared them all with `-skip-existing`, and the last run said `traces imported  0`.
+- You have read the rejected file of every checkpoint you used, such as `esimport-<project>.json.rejected.jsonl` and `second.json.rejected.jsonl`, and can do without what is in them. Those traces, or parts of them, are only in Elasticsearch.
 - The summary has no line `traces outside the range or without a start time`, or you can do without those traces too.
 
 Keep a snapshot of the index when you are not sure. Then:

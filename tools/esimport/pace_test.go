@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -99,4 +100,27 @@ func TestALaterPageGetsTheTimeToSettle(t *testing.T) {
 
 	assert.Empty(t, importer.summary.MissingFile)
 	assert.Equal(t, 5, asked)
+}
+
+// @scenario "Slow answers count towards the time to settle"
+func TestSlowAnswersCountTowardsTheTimeToSettle(t *testing.T) {
+	source, target, options := install(t, 1)
+	_, err := Run(t.Context(), options, t.Output())
+	require.NoError(t, err)
+	options.SettleFor = time.Hour
+	importer, err := open(t.Context(), options, t.Output())
+	require.NoError(t, err)
+	var asked atomic.Int64
+	started := time.Now()
+	importer.now = func() time.Time { return started.Add(time.Duration(asked.Load()) * 40 * time.Minute) }
+	target.behind = func() bool { asked.Add(1); return true }
+	check := audit{importer: importer, months: map[string]*MonthCount{}}
+	trace := sourceTrace{id: source.traces[0].id, startedAt: source.traces[0].startedAt}
+	ctx, stop := context.WithTimeout(t.Context(), 5*time.Second)
+	defer stop()
+
+	require.NoError(t, check.page(ctx, check.expected([]sourceTrace{trace})))
+
+	assert.NotEmpty(t, importer.summary.MissingFile)
+	assert.EqualValues(t, 4, asked.Load(), "three questions in 80 minutes, and one for the trace alone")
 }

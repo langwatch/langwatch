@@ -240,6 +240,7 @@ Feature: Old traces of a self-hosted install come in through an import door
     Given the checkpoint of a finished import
     When the command runs with it against another LangWatch or another Elasticsearch
     Then it refuses to start, and names the flag for another file
+    And an address with an encoded slash in its path is another address
     And no user or password is in the file
 
   @unit
@@ -254,6 +255,12 @@ Feature: Old traces of a self-hosted install come in through an import door
     Given a check that has run for longer than its -settle time without waiting for a trace
     When a trace of the next page shows up only after a few questions
     Then that trace is not reported as missing
+
+  @unit
+  Scenario: Slow answers count towards the time to settle
+    Given a trace that is missing, and a LangWatch that takes long to answer
+    When the command has looked for it for the -settle time, answers included
+    Then it reports the trace as missing
 
   # What is refused
 

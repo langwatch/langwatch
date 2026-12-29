@@ -26,8 +26,8 @@ type audit struct {
 	absent  []sourceTrace
 	months  map[string]*MonthCount
 	last    string
-	// waited is how long the check has waited since a trace last showed up.
-	waited time.Duration
+	// since is when a trace of this page last showed up, or the page was first asked for.
+	since time.Time
 }
 
 // check walks the source once more, as far as the import came. The traces the import could not
@@ -166,18 +166,15 @@ func (a *audit) settle(ctx context.Context, pending [][]sourceTrace) ([][]source
 // stands says whether nothing has shown up for as long as -settle says. The first question of a
 // page never settles it.
 func (a *audit) stands(absent, before int) bool {
-	if absent < before {
-		a.waited = 0
+	if before < 0 || absent < before {
+		a.since = a.now()
 	}
-	return before >= 0 && a.waited >= a.options.SettleFor
+	return before >= 0 && a.now().Sub(a.since) >= a.options.SettleFor
 }
 
 func (a *audit) wait(ctx context.Context, absent int) error {
 	_, _ = fmt.Fprintf(a.log, "waiting for LangWatch to process %d traces\n", absent)
-	from := a.now()
-	err := pause(ctx, 10*a.options.backoff)
-	a.waited += a.now().Sub(from)
-	return err
+	return pause(ctx, 10*a.options.backoff)
 }
 
 // near is the time around a chunk: a trace starts with its earliest span, which may be days from
