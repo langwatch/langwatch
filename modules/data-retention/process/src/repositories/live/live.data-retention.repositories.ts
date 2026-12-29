@@ -2,6 +2,7 @@ import type { ClickHouseQueryClient } from "@langwatch/clickhouse-client";
 
 import { ClickHouseRetroactiveRetentionRepository } from "../clickhouse/clickhouse.retroactive-retention.repository.ts";
 import { ClickHouseStorageMeterRepository } from "../clickhouse/clickhouse.storage-meter.repository.ts";
+import { ClickHouseStoredRetentionRepairRepository } from "../clickhouse/clickhouse.stored-retention-repair.repository.ts";
 import { ClickHouseStoredRetentionRepository } from "../clickhouse/clickhouse.stored-retention.repository.ts";
 import { DATA_RETENTION_CACHE_TTL_MS } from "../data-retention-cache.repository.ts";
 import type { DataRetentionRepositories } from "../data-retention.repositories.ts";
@@ -38,6 +39,7 @@ export class LiveDataRetentionRepositories {
       ...PostgresDataRetentionRepositories.create({ prisma }),
       retroactive: ClickHouseRetroactiveRetentionRepository.create({ clickhouse }),
       storedRetention: ClickHouseStoredRetentionRepository.create({ clickhouse }),
+      storedRepair: ClickHouseStoredRetentionRepairRepository.create({ clickhouse }),
       storageMeter: ClickHouseStorageMeterRepository.create({ clickhouse }),
       cache: RedisDataRetentionCacheRepository.create({
         redis,

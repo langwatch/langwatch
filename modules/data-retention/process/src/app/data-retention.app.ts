@@ -91,6 +91,11 @@ import { StoredRetentionCountService } from "../services/stored-retention-count.
 import { StoredRetentionHoldService } from "../services/stored-retention-hold.service.ts";
 import { StoredRetentionReadService } from "../services/stored-retention-read.service.ts";
 import {
+  type StoredRetentionRepairInput,
+  type StoredRetentionRepairReport,
+  StoredRetentionRepairService,
+} from "../services/stored-retention-repair.service.ts";
+import {
   type DataRetentionFactSenders,
   StoredRetentionWriteService,
 } from "../services/stored-retention-write.service.ts";
@@ -165,6 +170,7 @@ export class DataRetentionModule implements DataRetentionApiContract {
   readonly #storedRetention: StoredRetentionWriteService;
   readonly #rewriteHold: StoredRetentionHoldService;
   readonly #storedCount: StoredRetentionCountService;
+  readonly #storedRepair: StoredRetentionRepairService;
   readonly #policy: DataRetentionPolicyService;
   readonly #snapshots: DataRetentionSnapshotService;
   readonly #scopeMeter: StorageMeterScopeService;
@@ -184,6 +190,7 @@ export class DataRetentionModule implements DataRetentionApiContract {
     storedRetention: StoredRetentionWriteService;
     rewriteHold: StoredRetentionHoldService;
     storedCount: StoredRetentionCountService;
+    storedRepair: StoredRetentionRepairService;
     policy: DataRetentionPolicyService;
     snapshots: DataRetentionSnapshotService;
     scopeMeter: StorageMeterScopeService;
@@ -202,6 +209,7 @@ export class DataRetentionModule implements DataRetentionApiContract {
     this.#storedRetention = services.storedRetention;
     this.#rewriteHold = services.rewriteHold;
     this.#storedCount = services.storedCount;
+    this.#storedRepair = services.storedRepair;
     this.#policy = services.policy;
     this.#snapshots = services.snapshots;
     this.#scopeMeter = services.scopeMeter;
@@ -271,6 +279,11 @@ export class DataRetentionModule implements DataRetentionApiContract {
       storedRetention: StoredRetentionWriteService.create({ retention }),
       rewriteHold,
       storedCount,
+      storedRepair: StoredRetentionRepairService.create({
+        stored: repositories.storedRepair,
+        projects: retention,
+        hold: rewriteHold,
+      }),
       policy,
       snapshots: DataRetentionSnapshotService.create({
         retention,
@@ -504,6 +517,11 @@ export class DataRetentionModule implements DataRetentionApiContract {
     deadlineAtMs: number;
   }): Promise<StoredRetentionReport> {
     return this.#storedCount.count(input);
+  }
+
+  /** The operator's raise of stored rows below their setting, on the shared ClickHouse servers. */
+  repairStoredRetention(input: StoredRetentionRepairInput): Promise<StoredRetentionRepairReport> {
+    return this.#storedRepair.run(input);
   }
 
   getTotalStorageBytes(input: StorageMeterTenantInput): Promise<number> {

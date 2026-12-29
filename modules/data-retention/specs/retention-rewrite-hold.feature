@@ -13,6 +13,13 @@ Feature: An operator can hold rewrites of stored data to a new retention period
   still be deleted if automatic deletion is on, and lifting the hold does not
   bring them back. So the hold is for a short check, not for long use.
 
+  On a table that deletes rows by date, a raise keeps every row that is not past its old date.
+  It cannot keep rows already past it: a part whose rows are all past their date is dropped
+  whole, and in a mixed part the overdue rows of other projects go. So keep the hold on while
+  stored rows carry wrong days. By default only an update of the stored days does this. On a
+  table with ttl_only_drop_parts set to 1, any update or deletion that reaches a part whose
+  rows are all past their date drops it, and the hold covers raises and applies only.
+
   A raise runs on the period in force when it runs. An apply deletes rows, so it
   runs on the longer of the period it was asked with and the one in force: a
   shorter period saved while it waits needs its own apply. A command queued
@@ -122,3 +129,11 @@ Feature: An operator can hold rewrites of stored data to a new retention period
     When the raise has waited more than once
     Then it is still on its first attempt and its group is never blocked
     And once the hold is lifted, the raise applies once, on the period in force then
+
+  @integration
+  Scenario: A raise keeps every row that is not past its old date
+    Given a table that deletes rows by date
+    And one part holds rows of two projects, some of them already past their date
+    When one of the projects is raised to a longer period
+    Then every row of it that was not past its old date is kept, on the new period
+    And every row of the other project that is not past its date is kept, on its own period

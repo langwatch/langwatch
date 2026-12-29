@@ -1,0 +1,293 @@
+/**
+ * @vitest-environment node
+ * The repair over a live ClickHouse: which rows its update raises, and that none is lost.
+ * Runs on a scratch database.
+ * @see modules/data-retention/specs/stored-retention-repair.feature
+ */
+import type { ResolvedRetention } from "@langwatch/data-retention-contract";
+import { INDEFINITE_EVENT_TYPES } from "@langwatch/data-retention-contract/event-log-retention-policy";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+
+import {
+  createScratchClickHouse,
+  scratchClickHouseUrl,
+  type ScratchClickHouse,
+} from "../../__tests__/support/clickhouse-scratch.fixture.ts";
+import { ClickHouseStoredRetentionRepairRepository } from "../../repositories/clickhouse/clickhouse.stored-retention-repair.repository.ts";
+import { StoredRetentionRepairService } from "../stored-retention-repair.service.ts";
+
+const DAY_MS = 86_400_000;
+const GIB = 1024 ** 3;
+const NOW = Date.now();
+const LONG = "project-long";
+const SHORT = "project-short";
+const FOREVER = "project-forever";
+const SETTINGS: ReadonlyMap<string, ResolvedRetention> = new Map([
+  [LONG, { traces: 371, scenarios: 91, experiments: 182 }],
+  [SHORT, { traces: 49, scenarios: 49, experiments: 49 }],
+  [FOREVER, { traces: 0, scenarios: 0, experiments: 0 }],
+]);
+const DELETE_RULE =
+  "TTL IF(_retention_days > 0, toDateTime(OccurredAt) + toIntervalDay(_retention_days), toDateTime('2106-01-01')) DELETE";
+
+const TABLES = {
+  trace_summaries: {
+    columns: "TraceId String, OccurredAt DateTime64(3, 'UTC'), _retention_days UInt16",
+    storage: "ReplacingMergeTree PARTITION BY toYYYYMM(OccurredAt) ORDER BY (TenantId, TraceId)",
+  },
+  event_log: {
+    columns:
+      "AggregateType String, AggregateId String, EventType String, EventTimestamp UInt64, _retention_days UInt16",
+    storage: "MergeTree ORDER BY (TenantId, AggregateId)",
+  },
+  stored_spans_id_index: {
+    columns:
+      "TraceId String, ToAt SimpleAggregateFunction(max, DateTime64(3, 'UTC')), _retention_days SimpleAggregateFunction(max, UInt16)",
+    storage: "AggregatingMergeTree ORDER BY (TenantId, TraceId)",
+  },
+} as const;
+type Table = keyof typeof TABLES;
+
+describe.skipIf(!scratchClickHouseUrl)("repairing stored retention over ClickHouse", () => {
+  let clickhouse: ScratchClickHouse;
+
+  beforeAll(async () => {
+    clickhouse = await createScratchClickHouse({
+      url: scratchClickHouseUrl ?? "",
+      prefix: "test_retention_repair",
+    });
+    for (const [table, { columns, storage }] of Object.entries(TABLES)) {
+      await clickhouse.scoped.command({
+        query: `CREATE TABLE ${table} (TenantId String, ${columns}) ENGINE = ${storage}`,
+      });
+    }
+  }, 120_000);
+
+  beforeEach(async () => {
+    for (const table of Object.keys(TABLES)) {
+      await clickhouse.scoped.command({ query: `TRUNCATE TABLE ${table}` });
+    }
+  });
+
+  afterAll(async () => {
+    await clickhouse?.drop();
+  });
+
+  const insert = (table: Table, values: Record<string, unknown>[]) =>
+    clickhouse.scoped.insert({
+      table,
+      format: "JSONEachRow",
+      clickhouse_settings: { date_time_input_format: "best_effort" },
+      values,
+    });
+  const trace = (TenantId: string, id: string, days: number, ageDays = 5) => ({
+    TenantId,
+    TraceId: id,
+    OccurredAt: new Date(NOW - ageDays * DAY_MS).toISOString(),
+    _retention_days: days,
+  });
+  const read = async (query: string) => {
+    const result = await clickhouse.scoped.query({ query, format: "JSONCompactEachRow" });
+    return result.json();
+  };
+  const repair = ({ apply = true } = {}) => {
+    const stored = ClickHouseStoredRetentionRepairRepository.create({
+      clickhouse: clickhouse.queryClient,
+    });
+    // The test machine's own disk may be fuller than the repair accepts.
+    const roomy = { name: "roomy", freeBytes: 90 * GIB, totalBytes: 100 * GIB };
+    stored.findDisks = async () => [roomy];
+    return StoredRetentionRepairService.create({
+      stored,
+      projects: {
+        getResolvedForProjects: async ({ projectIds }) =>
+          new Map([...SETTINGS].filter(([projectId]) => projectIds.includes(projectId))),
+      },
+      hold: { isSwitchedOn: async () => true },
+    }).run({ apply, signal: new AbortController().signal });
+  };
+  const traceDays = () =>
+    read("SELECT TenantId, TraceId, _retention_days FROM trace_summaries ORDER BY ALL");
+
+  describe("given rows of three projects below, on and above their settings in one partition", () => {
+    beforeEach(async () => {
+      await insert("trace_summaries", [
+        trace(LONG, "below", 49),
+        trace(LONG, "on", 371),
+        trace(SHORT, "above", 371),
+        trace(SHORT, "below", 7),
+        trace(SHORT, "forever", 0),
+        trace(FOREVER, "below", 49),
+        trace("project-without-row", "below", 49),
+      ]);
+    });
+
+    /** @scenario "Rows below their project's setting are raised" */
+    /** @scenario "A row on more days than the setting, or kept forever, is left as it is" */
+    /** @scenario "Rows of a project that keeps its data forever are kept forever" */
+    it("raises each short row to its own project's setting and changes no other", async () => {
+      const report = await repair();
+
+      expect(report).toMatchObject({
+        partitions: [{ table: "trace_summaries", shortRows: 3, parts: 1, leftRows: 0 }],
+        skippedProjects: { "project-without-row": 1 },
+      });
+      expect(await traceDays()).toEqual([
+        [FOREVER, "below", 0],
+        [LONG, "below", 371],
+        [LONG, "on", 371],
+        [SHORT, "above", 371],
+        [SHORT, "below", 49],
+        [SHORT, "forever", 0],
+        ["project-without-row", "below", 49],
+      ]);
+      await expect(repair()).resolves.toMatchObject({ partitions: [] });
+    });
+
+    it("changes nothing without --apply", async () => {
+      const before = await traceDays();
+
+      await expect(repair({ apply: false })).resolves.toMatchObject({
+        partitions: [{ shortRows: 3, leftRows: 3 }],
+      });
+      expect(await traceDays()).toEqual(before);
+    });
+  });
+
+  describe("given a part whose every row is past its date", () => {
+    /** @scenario "No row is lost when every row of a part is past its date" */
+    it("keeps every row", async () => {
+      await insert(
+        "trace_summaries",
+        Array.from({ length: 50 }, (_, at) => trace(LONG, `trace-${at}`, 49, 100)),
+      );
+
+      await repair();
+
+      expect(
+        await read("SELECT toUInt32(count()), min(_retention_days) FROM trace_summaries"),
+      ).toEqual([[50, 371]]);
+    });
+  });
+
+  describe("given the event log holds events of several kinds", () => {
+    /** @scenario "The event log is raised per category" */
+    it("raises each to its own category's setting", async () => {
+      const event = (fields: Record<string, unknown>) => ({
+        TenantId: LONG,
+        EventType: "made_up",
+        EventTimestamp: NOW,
+        _retention_days: 49,
+        ...fields,
+      });
+      await insert("event_log", [
+        event({ AggregateId: "1", AggregateType: "trace" }),
+        event({ AggregateId: "2", AggregateType: "simulation_run" }),
+        event({ AggregateId: "3", AggregateType: "trace", EventType: INDEFINITE_EVENT_TYPES[0] }),
+        event({ AggregateId: "4", AggregateType: "made_up_kind" }),
+        event({ AggregateId: "5", AggregateType: "trace", TenantId: SHORT }),
+      ]);
+
+      await repair();
+
+      expect(
+        await read("SELECT AggregateId, _retention_days FROM event_log ORDER BY AggregateId"),
+      ).toEqual([
+        ["1", 371],
+        ["2", 91],
+        ["3", 0],
+        ["4", 0],
+        ["5", 49],
+      ]);
+    });
+  });
+
+  describe("given an id index holds rows below its source's setting", () => {
+    /** @scenario "An id index is raised with its source" */
+    it("raises them, and marks forever with its highest value", async () => {
+      const indexed = (TenantId: string, days: number) => ({
+        TenantId,
+        TraceId: "trace-1",
+        ToAt: new Date(NOW).toISOString(),
+        _retention_days: days,
+      });
+      await insert("stored_spans_id_index", [
+        indexed(LONG, 49),
+        indexed(SHORT, 65_535),
+        indexed(FOREVER, 49),
+        indexed("", 49),
+      ]);
+
+      await repair();
+
+      expect(
+        await read("SELECT TenantId, _retention_days FROM stored_spans_id_index ORDER BY TenantId"),
+      ).toEqual([
+        ["", 49],
+        [FOREVER, 65_535],
+        [LONG, 371],
+        [SHORT, 65_535],
+      ]);
+    });
+  });
+
+  describe("given a compact part and the server's own disks", () => {
+    it("names what an update would write and the space every replica has", async () => {
+      const stored = ClickHouseStoredRetentionRepairRepository.create({
+        clickhouse: clickhouse.queryClient,
+      });
+      await insert("trace_summaries", [trace(LONG, "below", 49)]);
+      const [partitionId = ""] = await stored.findPartitionIds({ table: "trace_summaries" });
+      const [[bytes]] = (await read(
+        "SELECT toUInt32(bytes_on_disk) FROM system.parts WHERE database = currentDatabase() AND active",
+      )) as [[number]];
+
+      await expect(stored.findParts({ table: "trace_summaries", partitionId })).resolves.toEqual([
+        expect.objectContaining({ rewriteBytes: bytes }),
+      ]);
+      const [disk] = await stored.findDisks();
+      expect(disk?.totalBytes).toBeGreaterThan(disk?.freeBytes ?? Infinity);
+    });
+  });
+
+  describe("given a partition of two parts", () => {
+    /** @scenario "One part of a partition can be read by itself" */
+    it("answers one part's rows, and none for a part that is gone", async () => {
+      const stored = ClickHouseStoredRetentionRepairRepository.create({
+        clickhouse: clickhouse.queryClient,
+      });
+      await clickhouse.scoped.command({ query: "SYSTEM STOP MERGES trace_summaries" });
+      try {
+        await insert("trace_summaries", [trace(LONG, "first", 49)]);
+        await insert("trace_summaries", [trace(SHORT, "second", 7), trace(SHORT, "third", 7)]);
+        const [partitionId = ""] = await stored.findPartitionIds({ table: "trace_summaries" });
+        const partition = { table: "trace_summaries", partitionId };
+        const whole = await stored.countPartition(partition);
+        const { part = "" } = whole.find(({ projectId }) => projectId === SHORT) ?? {};
+
+        expect(whole).toHaveLength(2);
+        await expect(stored.countPartition({ ...partition, part })).resolves.toEqual([
+          { projectId: SHORT, retentionClass: null, part, retentionDays: 7, rows: 2 },
+        ]);
+        await expect(stored.countPartition({ ...partition, part: "gone" })).resolves.toEqual([]);
+      } finally {
+        await clickhouse.scoped.command({ query: "SYSTEM START MERGES trace_summaries" });
+      }
+    });
+  });
+
+  describe("given one of the tables still has its delete rule", () => {
+    /** @scenario "A table with a delete rule stops the repair before anything is written" */
+    it("refuses, names the table and changes no row", async () => {
+      await insert("trace_summaries", [trace(LONG, "below", 49)]);
+      await clickhouse.scoped.command({
+        query: `CREATE TABLE trace_labels (TenantId String, OccurredAt DateTime, _retention_days UInt16) ENGINE = MergeTree ORDER BY TenantId ${DELETE_RULE}`,
+      });
+
+      await expect(repair()).rejects.toThrow("delete rule: trace_labels");
+      expect(await traceDays()).toEqual([[LONG, "below", 49]]);
+      await clickhouse.scoped.command({ query: "ALTER TABLE trace_labels REMOVE TTL" });
+      await expect(repair()).resolves.toMatchObject({ tablesWithDeleteRule: [] });
+    });
+  });
+});

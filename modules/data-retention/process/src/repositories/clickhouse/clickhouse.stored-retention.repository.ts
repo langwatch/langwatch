@@ -1,14 +1,10 @@
-import {
-  type ClickHouseQueryClient,
-  COUNT_SETTINGS,
-  ID_INDEX_KEPT_FOREVER_DAYS,
-} from "@langwatch/clickhouse-client";
+import { type ClickHouseQueryClient, COUNT_SETTINGS } from "@langwatch/clickhouse-client";
 import { retentionCategories } from "@langwatch/data-retention-contract";
 import { EventLogRetention } from "@langwatch/eventing/server";
 import { z } from "zod";
 
 import { EVENT_LOG_RETENTION_CLASSIFICATION } from "../../rules/event-log-retention.rules.ts";
-import { isIdIndex } from "../../rules/stored-retention-count.rules.ts";
+import { isReadOverLimit } from "../../rules/stored-retention-limit.rules.ts";
 import { storedRetentionTimeOf } from "../../rules/stored-retention-time.rules.ts";
 import {
   StoredRetentionReadOverLimitError,
@@ -16,13 +12,11 @@ import {
   type StoredRetentionStampRow,
   type StoredRetentionTable,
 } from "../stored-retention.repository.ts";
+import { storedClassSql, storedDaysSql } from "./clickhouse.stored-retention-columns.mapper.ts";
 
 const DAY_SECONDS = 86_400;
 /** A few threads: the count runs beside customer queries. */
 const MAX_THREADS = 4;
-/** A statement stopped at its time (159, 160 when estimated) or memory (241) limit. */
-const OVER_LIMIT_CODES: ReadonlySet<string> = new Set(["159", "160", "241"]);
-const OVER_LIMIT_MESSAGE = /TIMEOUT_EXCEEDED|TOO_SLOW|MEMORY_LIMIT_EXCEEDED/;
 
 const tableRowsSchema = z.array(
   z.object({
@@ -137,9 +131,7 @@ export class ClickHouseStoredRetentionRepository implements StoredRetentionRepos
     const seconds = time === null ? "0" : `toUnixTimestamp(${time})`;
     const narrowed = narrowing({ seconds, storedBeforeMs, partitionId });
     const isDated = `${seconds} > 0`;
-    const days = isIdIndex(table)
-      ? `if(_retention_days = ${ID_INDEX_KEPT_FOREVER_DAYS}, 0, _retention_days)`
-      : "_retention_days";
+    const days = storedDaysSql({ table });
     const read = this.clickhouse.query<unknown>({
       signal,
       tenantId: "",
@@ -149,7 +141,7 @@ export class ClickHouseStoredRetentionRepository implements StoredRetentionRepos
       sql: `
         SELECT
           TenantId AS projectId,
-          ${this.#classSql(table)} AS retentionClass,
+          ${storedClassSql({ table, eventLogRetention: this.eventLogRetention })} AS retentionClass,
           ${days} AS retentionDays,
           count() AS rows,
           countIf(
@@ -180,7 +172,7 @@ export class ClickHouseStoredRetentionRepository implements StoredRetentionRepos
       SKIP_COLD_SCAN_CHECK: true,
     });
     const { rows } = await read.catch((error: unknown) => {
-      throw isOverLimit(error)
+      throw isReadOverLimit(error)
         ? new StoredRetentionReadOverLimitError({ table, cause: error })
         : error;
     });
@@ -190,16 +182,6 @@ export class ClickHouseStoredRetentionRepository implements StoredRetentionRepos
       retentionClass: row.retentionClass === "" ? null : row.retentionClass,
       oldestDay: row.oldestDay === NO_DAY ? null : row.oldestDay,
     }));
-  }
-
-  /** The event log mixes kinds of row in one table, so eventing names each row's own. */
-  #classSql(table: string): string {
-    if (!this.eventLogRetention.tables.includes(table)) return "''";
-    const classSql =
-      table === this.eventLogRetention.idIndexTable
-        ? this.eventLogRetention.idIndexRetentionClassSql()
-        : this.eventLogRetention.retentionClassSql();
-    return `replaceOne(${classSql}, '${EVENT_LOG_RETENTION_CLASSIFICATION.indefiniteClass}', 'forever')`;
   }
 }
 
@@ -226,12 +208,6 @@ function narrowing({
       ...(partitionId === undefined ? {} : { partitionId }),
     },
   };
-}
-
-function isOverLimit(error: unknown): boolean {
-  if (!(error instanceof Error)) return false;
-  const code = "code" in error ? String(error.code) : "";
-  return OVER_LIMIT_CODES.has(code) || OVER_LIMIT_MESSAGE.test(error.message);
 }
 
 /** A name the server gave, as a statement can carry it: a plain one as it is. */

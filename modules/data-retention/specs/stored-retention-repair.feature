@@ -1,0 +1,160 @@
+Feature: An operator puts stored rows on their project's retention without losing one
+
+  Rows stored on fewer days than their project's setting would be deleted too early. The task
+  stored-retention-repair raises them, on the shared ClickHouse servers, for every project at once:
+  one update per table and partition. It only ever raises: a row is never put on fewer days.
+
+  An update rewrites the part a row lies in, and while a table has a rule that deletes rows by
+  date, ClickHouse also drops the part's rows that are past theirs. So the task refuses to write
+  while any table it is run for still has such a rule on any replica, or while members' own rewrites
+  are not held (retention-rewrite-hold.feature). The operator takes the rules off first and puts
+  them back after, outside this task.
+
+  It shows what it would do unless it is run with --apply. A second run reads the rows again, so a
+  run that stopped goes on where it ended: a partition with no short row is left alone.
+
+  @unit
+  Scenario: Without --apply nothing is written
+    Given a project keeps its traces for 371 days and holds rows on 49 days
+    When the repair runs without --apply
+    Then the short rows, the parts to rewrite and their bytes are answered per table and partition
+    And no row is changed
+
+  @integration
+  Scenario: Rows below their project's setting are raised
+    Given two projects with different settings hold rows below them in one partition
+    When the repair is applied
+    Then one update puts each row on its own project's setting
+    And counting again finds no short row
+
+  @integration
+  Scenario: A row on more days than the setting, or kept forever, is left as it is
+    Given a project keeps its traces for 49 days
+    And it holds rows on 371 days and rows kept forever
+    When the repair is applied
+    Then those rows keep their days
+
+  @integration
+  Scenario: Rows of a project that keeps its data forever are kept forever
+    Given a project keeps its traces forever and holds rows on 49 days
+    When the repair is applied
+    Then its rows are kept forever
+
+  @integration
+  Scenario: No row is lost when every row of a part is past its date
+    Given the table has no delete rule
+    And every row of a part is past its date
+    When the repair is applied
+    Then every row is still stored
+
+  @integration
+  Scenario: The event log is raised per category
+    Given the event log holds trace events and scenario events of one project, below their settings
+    When the repair is applied
+    Then each event is put on its own category's setting
+    And an event of a kind that is never deleted is kept forever
+
+  @integration
+  Scenario: An id index is raised with its source
+    Given an id index holds rows below the setting of its source
+    When the repair is applied
+    Then its rows are put on that setting
+    And its rows of a project that keeps its data forever are put on 65535 days, as the index marks them
+
+  @integration
+  Scenario: Every table with a retention takes the update
+    Given every table the shipped migrations give a retention holds a row below its project's setting
+    And none of them has a delete rule
+    When the repair is applied
+    Then no table holds a row below the setting
+
+  @integration
+  Scenario: A table with a delete rule stops the repair before anything is written
+    Given one of the tables still has a rule that deletes rows by date
+    When the repair is applied
+    Then it is refused and names the table
+    And no row of any table is changed
+
+  @unit
+  Scenario: A delete rule put back during the repair stops it
+    Given a table's delete rule is put back after the repair started
+    When the repair reaches that table
+    Then it stops before writing to it
+
+  @unit
+  Scenario: The repair is refused while members' rewrites are not held
+    Given the operator switch that holds retention rewrites is off or cannot be read
+    When the repair is applied
+    Then it is refused and no row is changed
+
+  @unit
+  Scenario: A project without a setting is skipped and named
+    Given a partition holds short rows of a project with no project row
+    When the repair is applied
+    Then that project's rows are left as they are and the project is named
+    And the other projects' rows are raised
+
+  @unit
+  Scenario: The repair stops before a disk gets too full
+    Given rewriting a partition would leave a replica's disk less than 12% free
+    When the repair reaches that partition
+    Then it waits for the space of earlier rewrites, then stops with the disk and the space named
+    And the partitions before it stay repaired
+
+  @unit
+  Scenario: A replica that cannot be asked stops the repair
+    Given the tables have more replicas than answer
+    When the repair is applied
+    Then it is refused and no row is changed
+
+  @unit
+  Scenario: An update still running on a table is not joined by another
+    Given an update of another kind still runs on a table
+    When the repair reaches that table
+    Then it stops and names the table
+
+  @unit
+  Scenario: An update that fails on a replica stops the repair
+    Given ClickHouse reports a reason why the update cannot finish on one replica
+    When the repair waits for it
+    Then it stops with the table, the partition and the reason
+
+  @unit
+  Scenario: Rows stored below the setting while the update ran are raised once more
+    Given a short row is stored in a partition while its update runs
+    When the update is done
+    Then the partition is counted again and updated once more
+    And what is still short after that is answered
+
+  @unit
+  Scenario: The repair can be kept to named tables and one partition
+    When the repair is run for one table and one partition
+    Then only that partition is read and written
+    And a table the repair does not cover is refused by name
+
+  @unit
+  Scenario: A partition too large for one read is read part by part
+    Given a read of a partition stops at its time limit
+    When the repair is applied
+    Then the partition is read one part at a time, and a part merged meanwhile is read as its new one
+    And its short rows are raised
+
+  @unit
+  Scenario: What could not be read is named and fails the run
+    Given one part of a partition is too large to be read
+    When the repair is applied
+    Then the other partitions are raised
+    And that partition is named, and the task ends with an error
+
+  @unit
+  Scenario: A run ends at its time limit
+    Given the repair is run with a time limit
+    When the limit has passed
+    Then no other partition is begun, and those left are named
+    And an update still running is no longer waited for
+
+  @integration
+  Scenario: One part of a partition can be read by itself
+    Given a partition has two parts
+    When one of them is read
+    Then only its rows are answered, and none for a part the server no longer holds

@@ -47,7 +47,7 @@ export async function createScratchClickHouse({
   };
 }
 
-function queryClientOver(client: ClickHouseClient): ClickHouseQueryClient {
+export function queryClientOver(client: ClickHouseClient): ClickHouseQueryClient {
   const driver: QueryDriver = {
     async execute(request) {
       const result = await client.query({

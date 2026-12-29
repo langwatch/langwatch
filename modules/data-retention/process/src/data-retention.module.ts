@@ -15,6 +15,7 @@ import { dataRetentionRepositories } from "./repositories/data-retention-reposit
 import { EventLogKeepForeverService } from "./services/event-log-keep-forever.service.ts";
 import { RetentionDriftCheckTask } from "./tasks/retention-drift-check.task.ts";
 import { RetentionStorageReportTask } from "./tasks/retention-storage-report.task.ts";
+import { StoredRetentionRepairTask } from "./tasks/stored-retention-repair.task.ts";
 import { dataRetentionTrpcTransport } from "./transport/data-retention.trpc.ts";
 
 export const dataRetentionProcessModule: PublishedProcessModule<
@@ -33,6 +34,7 @@ export const dataRetentionProcessModule: PublishedProcessModule<
   .withTasks(({ app }) => [
     RetentionStorageReportTask.create({ requests: app }),
     RetentionDriftCheckTask.create({ requests: app }),
+    StoredRetentionRepairTask.create({ repairs: app }),
   ])
   .withMigrations(({ repositories }) => [
     defineMigrationStep({

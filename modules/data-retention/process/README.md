@@ -6,7 +6,7 @@ The server half of [data-retention](../README.md). Data retention: the retention
 
 ## Installation
 
-`defineProcessModule("data-retention").withRepositories(dataRetentionRepositories).withApi(DataRetentionModule).withTransports(dataRetentionTrpcTransport).withEventing(dataRetentionSeatPolicyEventing).withEventing(dataRetentionFactsEventing).withEventing(retentionExtensionEventing).withEventing(retentionStorageReportEventing).withEventing(retentionDriftEventing).withTasks(…).withMigrations(…)`, `src/data-retention.module.ts:24`.
+`defineProcessModule("data-retention").withRepositories(dataRetentionRepositories).withApi(DataRetentionModule).withTransports(dataRetentionTrpcTransport).withEventing(dataRetentionSeatPolicyEventing).withEventing(dataRetentionFactsEventing).withEventing(retentionExtensionEventing).withEventing(retentionStorageReportEventing).withEventing(retentionDriftEventing).withTasks(…).withMigrations(…)`, `src/data-retention.module.ts:25`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -460,6 +460,7 @@ Run by the tasks process, before serve.
 | -------------------------- | ---------------------------- | ----------------------------------------------- |
 | `retention-storage-report` | `RetentionStorageReportTask` | `src/tasks/retention-storage-report.task.ts:15` |
 | `retention-drift-check`    | `RetentionDriftCheckTask`    | `src/tasks/retention-drift-check.task.ts:14`    |
+| `stored-retention-repair`  | `StoredRetentionRepairTask`  | `src/tasks/stored-retention-repair.task.ts:17`  |
 
 ## Configuration
 

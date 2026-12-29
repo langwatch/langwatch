@@ -1,0 +1,313 @@
+/**
+ * @vitest-environment node
+ * What the repair plans, when it refuses to write, and where it stops.
+ * @see modules/data-retention/specs/stored-retention-repair.feature
+ */
+import type { ResolvedRetention } from "@langwatch/data-retention-contract";
+import { createTestLogger } from "@langwatch/test-harness";
+import { describe, expect, it, vi } from "vitest";
+
+import {
+  type MemoryRepairRows,
+  MemoryStoredRetentionRepairRepository,
+} from "../../repositories/memory/memory.stored-retention-repair.repository.ts";
+import {
+  repairArguments,
+  StoredRetentionRepairTask,
+} from "../../tasks/stored-retention-repair.task.ts";
+import {
+  type StoredRetentionRepairInput,
+  StoredRetentionRepairService,
+} from "../stored-retention-repair.service.ts";
+
+const GIB = 1024 ** 3;
+const PROJECT = "project-1";
+const NO_ROW = "project-without-row";
+const SETTING: ResolvedRetention = { traces: 371, scenarios: 91, experiments: 0 };
+
+const stored = (fields: Partial<MemoryRepairRows> = {}): MemoryRepairRows => ({
+  table: "stored_spans",
+  partitionId: "202640",
+  part: "part-1",
+  projectId: PROJECT,
+  retentionClass: null,
+  retentionDays: 49,
+  rows: 10,
+  ...fields,
+});
+
+function harness({ rows = [stored()], isSwitchedOn = true } = {}) {
+  const repository = MemoryStoredRetentionRepairRepository.create({ rows });
+  const sleep = vi.fn(async () => undefined);
+  const { logger, lines } = createTestLogger();
+  const service = StoredRetentionRepairService.create({
+    stored: repository,
+    projects: {
+      getResolvedForProjects: async ({ projectIds }) =>
+        new Map(projectIds.filter((id) => id !== NO_ROW).map((id) => [id, SETTING])),
+    },
+    hold: { isSwitchedOn: async () => isSwitchedOn },
+    sleep,
+    logger,
+  });
+  const run = (input: Partial<StoredRetentionRepairInput> = {}) =>
+    service.run({ apply: true, signal: new AbortController().signal, ...input });
+  return { repository, run, sleep, lines };
+}
+
+const daysOf = ({ rows }: MemoryStoredRetentionRepairRepository) =>
+  rows.map(({ retentionDays }) => retentionDays);
+
+describe("given rows on 49 days of a project that keeps its traces for 371 days", () => {
+  describe("when the repair runs without --apply", () => {
+    /** @scenario "Without --apply nothing is written" */
+    it("answers the short rows and what an update would write, and changes nothing", async () => {
+      const { repository, run } = harness({
+        rows: [stored(), stored({ part: "part-2", retentionDays: 371 }), stored({ rows: 5 })],
+      });
+      repository.tablesWithDeleteRule.add("stored_spans");
+
+      await expect(run({ apply: false })).resolves.toEqual({
+        applied: false,
+        tablesWithDeleteRule: ["stored_spans"],
+        partitions: [
+          {
+            table: "stored_spans",
+            partitionId: "202640",
+            shortRows: 15,
+            parts: 1,
+            rewriteBytes: GIB,
+            leftRows: 15,
+          },
+        ],
+        unread: [],
+        skippedProjects: {},
+      });
+      expect(repository.raised).toEqual([]);
+    });
+  });
+
+  describe("when the repair is applied twice", () => {
+    it("leaves a partition with no short row alone the second time", async () => {
+      const { repository, run } = harness();
+
+      await expect(run()).resolves.toMatchObject({ partitions: [{ leftRows: 0 }] });
+      await expect(run()).resolves.toMatchObject({ partitions: [] });
+      expect(daysOf(repository)).toEqual([371]);
+      expect(repository.raised).toHaveLength(1);
+    });
+  });
+
+  describe("when the switch that holds rewrites is not known to be on", () => {
+    /** @scenario "The repair is refused while members' rewrites are not held" */
+    it("refuses and changes nothing", async () => {
+      const { repository, run } = harness({ isSwitchedOn: false });
+
+      await expect(run()).rejects.toThrow("operator switch is not on");
+      expect(repository.raised).toEqual([]);
+    });
+  });
+
+  describe("when a delete rule is put back while the repair runs", () => {
+    /** @scenario "A delete rule put back during the repair stops it" */
+    it("stops before it writes to that table", async () => {
+      const { repository, run } = harness({ rows: [stored(), stored({ table: "trace_labels" })] });
+      repository.onRaise = () => repository.tablesWithDeleteRule.add("trace_labels");
+
+      await expect(run()).rejects.toThrow("delete rule: trace_labels");
+      expect(repository.raised).toEqual([{ table: "stored_spans", partitionId: "202640" }]);
+    });
+  });
+
+  describe("when a replica does not answer", () => {
+    /** @scenario "A replica that cannot be asked stops the repair" */
+    it("refuses and changes nothing", async () => {
+      const { repository, run } = harness();
+      repository.unreachable = "No cluster reaches all 3 replicas";
+
+      await expect(run()).rejects.toThrow("all 3 replicas");
+      expect(repository.raised).toEqual([]);
+    });
+  });
+
+  describe("when another update still runs on the table", () => {
+    /** @scenario "An update still running on a table is not joined by another" */
+    it("stops and names the table", async () => {
+      const { repository, run } = harness();
+      repository.runningOn.add("stored_spans");
+
+      await expect(run()).rejects.toThrow("Another update still runs on stored_spans");
+      expect(repository.raised).toEqual([]);
+    });
+  });
+
+  describe("when ClickHouse cannot finish the update", () => {
+    /** @scenario "An update that fails on a replica stops the repair" */
+    it("stops with the table, the partition and the reason", async () => {
+      const { repository, run } = harness();
+      repository.failReason = "Memory limit exceeded";
+
+      await expect(run()).rejects.toThrow(
+        "stored_spans partition 202640 cannot finish: Memory limit exceeded",
+      );
+    });
+  });
+
+  describe("when a short row is stored while the update runs", () => {
+    /** @scenario "Rows stored below the setting while the update ran are raised once more" */
+    it("updates the partition once more and answers what is still short", async () => {
+      const { repository, run, lines } = harness();
+      let stamped = 0;
+      repository.onRaise = () => {
+        stamped += 1;
+        // Stored after the update reached the part, so it keeps its own days.
+        const late = stored({
+          part: `late-${stamped}`,
+          projectId: `project-late-${stamped}`,
+          rows: stamped,
+        });
+        repository.rows = [...repository.rows, late];
+      };
+
+      await expect(run()).resolves.toMatchObject({ partitions: [{ shortRows: 10, leftRows: 2 }] });
+      expect(repository.raised).toHaveLength(2);
+      expect(lines.findLine("warn", "still below their setting")).toMatchObject({ leftRows: 2 });
+    });
+  });
+});
+
+describe("given a replica's disk has 20 of 100 GiB free", () => {
+  const disks = [{ name: "replica-2/default", freeBytes: 20 * GIB, totalBytes: 100 * GIB }];
+
+  describe("when a partition's rewrite would leave less than 12% free", () => {
+    /** @scenario "The repair stops before a disk gets too full" */
+    it("waits for space, then stops with the disk named and keeps the partitions before it", async () => {
+      const { repository, run, sleep } = harness({
+        rows: [
+          stored(),
+          ...Array.from({ length: 9 }, (_, at) =>
+            stored({ partitionId: "202641", part: `part-${at}` }),
+          ),
+        ],
+      });
+      repository.disks = disks;
+
+      await expect(run()).rejects.toThrow("replica-2/default under 12% free");
+      expect(repository.raised).toEqual([{ table: "stored_spans", partitionId: "202640" }]);
+      expect(sleep).toHaveBeenCalledTimes(10);
+      expect(daysOf(repository)[0]).toBe(371);
+    });
+  });
+});
+
+describe("given a partition with short rows of a project that has no project row", () => {
+  describe("when the repair is applied", () => {
+    /** @scenario "A project without a setting is skipped and named" */
+    it("names that project with its rows and raises the others", async () => {
+      const { repository, run } = harness({
+        rows: [stored(), stored({ projectId: NO_ROW, rows: 7 })],
+      });
+
+      await expect(run()).resolves.toMatchObject({ skippedProjects: { [NO_ROW]: 7 } });
+      expect(daysOf(repository)).toEqual([371, 49]);
+    });
+  });
+});
+
+describe("given a partition with more rows than one read may take", () => {
+  const large = [
+    stored(),
+    stored({ part: "part-2" }),
+    stored({ partitionId: "202641", part: "part-3" }),
+  ];
+
+  describe("when each of its parts can be read", () => {
+    /** @scenario "A partition too large for one read is read part by part" */
+    it("reads the parts there are after a merge, and raises their rows", async () => {
+      const { repository, run } = harness({ rows: large });
+      repository.rowLimit = 10;
+      vi.spyOn(repository, "findParts").mockResolvedValueOnce([
+        { part: "part-1", rewriteBytes: GIB },
+        { part: "merged-away", rewriteBytes: GIB },
+      ]);
+
+      await expect(run()).resolves.toMatchObject({
+        partitions: [{ partitionId: "202640", shortRows: 20, leftRows: 0 }, { shortRows: 10 }],
+        unread: [],
+      });
+      expect(daysOf(repository)).toEqual([371, 371, 371]);
+    });
+  });
+
+  describe("when one of its parts is too large as well", () => {
+    /** @scenario "What could not be read is named and fails the run" */
+    it("raises the other partitions, names this one and ends with an error", async () => {
+      const { repository, run, lines } = harness({
+        rows: [...large, stored({ part: "part-2", projectId: "project-2" })],
+      });
+      repository.rowLimit = 10;
+      const unread = [{ table: "stored_spans", partitionId: "202640" }];
+
+      const report = await run();
+
+      expect(report).toMatchObject({ partitions: [{ partitionId: "202641" }], unread });
+      expect(daysOf(repository)).toEqual([49, 49, 371, 49]);
+      expect(lines.findLine("warn", "could not be read")).toMatchObject({ partitionId: "202640" });
+      const task = StoredRetentionRepairTask.create({
+        repairs: { repairStoredRetention: async () => report },
+      });
+      await expect(task.run({ args: [], signal: new AbortController().signal })).rejects.toThrow(
+        "1 partitions were not read, run the repair again for them: stored_spans 202640",
+      );
+    });
+  });
+});
+
+describe("given the repair's time is over", () => {
+  /** @scenario "A run ends at its time limit" */
+  it("begins no partition and names them, and leaves a running update", async () => {
+    const { repository, run } = harness();
+
+    await expect(run({ maxMinutes: 0 })).resolves.toMatchObject({
+      partitions: [],
+      unread: [{ table: "stored_spans", partitionId: "202640" }],
+    });
+    expect(repository.raised).toEqual([]);
+
+    repository.isUpdateDone = false;
+    await expect(run({ maxMinutes: 0.005 })).rejects.toThrow("still runs at the time limit");
+    expect(repository.raised).toHaveLength(1);
+  });
+});
+
+describe("given the repair is run for one table and one partition", () => {
+  /** @scenario "The repair can be kept to named tables and one partition" */
+  it("writes to that partition only, and refuses a table it does not cover", async () => {
+    const { repository, run } = harness({
+      rows: [stored(), stored({ partitionId: "202641" }), stored({ table: "trace_labels" })],
+    });
+
+    await run({ tables: ["stored_spans"], partitionId: "202641" });
+    expect(repository.raised).toEqual([{ table: "stored_spans", partitionId: "202641" }]);
+    await expect(run({ tables: ["billable_events"] })).rejects.toThrow(
+      "does not cover billable_events",
+    );
+  });
+
+  it("reads its flags, and asks for one table beside a partition", () => {
+    expect(repairArguments([])).toEqual({ apply: false });
+    expect(repairArguments(["--apply", "--table", "a", "--table", "b"])).toEqual({
+      apply: true,
+      tables: ["a", "b"],
+    });
+    expect(repairArguments(["--table", "a", "--partition", "202640"])).toEqual({
+      apply: false,
+      tables: ["a"],
+      partitionId: "202640",
+    });
+    expect(() => repairArguments(["--partition", "202640"])).toThrow("exactly one --table");
+    expect(repairArguments(["--minutes", "30"])).toEqual({ apply: false, maxMinutes: 30 });
+    expect(() => repairArguments(["--minutes", "soon"])).toThrow("above 0");
+    expect(() => repairArguments(["--aply"])).toThrow("--aply");
+  });
+});
