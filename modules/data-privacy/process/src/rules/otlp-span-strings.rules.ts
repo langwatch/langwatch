@@ -5,6 +5,7 @@ import {
 import type { OtlpKeyValue, OtlpResource, OtlpSpan } from "@langwatch/otlp/trace-request";
 import { redactAttributeInTurns } from "@langwatch/redaction/pii";
 
+import { nestedValueOf, redactNestedValueNative } from "./otlp-span-nested-values.rules.ts";
 import type { ScopedText } from "./pii-model-scope.rules.ts";
 import { maskNationalIdsInText } from "./pii-national-id-findings.rules.ts";
 import { type BudgetedText, storedTextOf } from "./pii-redaction-budget.rules.ts";
@@ -26,6 +27,9 @@ export function maskSpanNationalIds(span: OtlpSpan, resource: OtlpResource | nul
     if (typeof value === "string" && value.length > 0) {
       attr.value.stringValue = maskNationalIdsInText(value);
     }
+    for (const nested of nestedValueOf(attr).texts) {
+      nested.write(maskNationalIdsInText(nested.text));
+    }
   }
   if (typeof span.status?.message === "string" && span.status.message.length > 0) {
     span.status.message = maskNationalIdsInText(span.status.message);
@@ -46,6 +50,9 @@ export async function redactKeyValuesNative({
   };
 }): Promise<void> {
   for (const attr of attributes) {
+    if (attr.value.arrayValue || attr.value.kvlistValue) {
+      await redactNestedValueNative({ attribute: attr, policy, compiled });
+    }
     const value = attr.value.stringValue;
     if (typeof value !== "string" || value.length === 0) continue;
     const { text } = await redactAttributeInTurns({

@@ -36,6 +36,53 @@ Feature: Redacting personal data out of a span at ingestion
     Then every one of them is scrubbed
 
   @unit
+  Scenario: Text inside a list or an object attribute is scrubbed like a text attribute
+    Given a scope whose resolved policy names the essential PII level
+    When a process redacts a span whose attributes, event attributes, link attributes and resource attributes hold lists and objects
+    Then every text inside them, at any depth, goes through the rules a text attribute gets, under the name of the entry that holds it
+    And numbers, booleans and the shape of the value are stored as sent
+
+  @unit
+  Scenario: An attribute whose name means a secret is masked whole when its value is a list or an object
+    Given a scope that redacts secrets
+    When a process redacts a span whose authorization attribute is a list or an object
+    Then the whole value is replaced by the secret marker, as a text authorization attribute is
+    And inside an object, every text below an entry whose name means a secret is masked
+
+  @unit
+  Scenario: A list or an object with nothing to mask is stored as sent
+    Given a scope whose resolved policy names the essential PII level
+    When a process redacts a span whose list and object values hold nothing to mask
+    Then each value is stored exactly as it arrived
+
+  @unit
+  Scenario: A value nested too deep to walk is masked, never stored or sent unscanned
+    Given a scope whose resolved policy names the essential or the strict PII level
+    When a process redacts a list nested deeper than the walk follows, 64 lists and objects
+    Then the part past the limit is replaced by the secret marker, whatever it holds
+    And none of it is sent to the analysis service
+
+  @unit
+  Scenario: The strict level reads text inside lists and objects
+    Given a scope whose resolved policy names the strict PII level
+    When a process redacts a span whose conversation is sent as a list
+    Then the analysis service receives the text inside the list
+    And its answer is written back in the list, in place
+
+  @unit
+  Scenario: Under a field rule or a skipped category, text inside lists keeps the floor only
+    Given a scope whose resolved Strict policy skips the "system" category
+    When a process redacts a span whose system instructions and conversation are sent as lists
+    Then no text inside those lists is sent to the model, since the field and role rules read JSON text
+    And the native floor still scrubs them
+
+  @unit
+  Scenario: Text inside lists reaches the model only after the in-process floor
+    Given a tenant whose policy cannot be read, so the in-process floor does not run
+    When a process redacts a span at the strict level whose attributes hold lists and objects
+    Then no text inside those lists or objects is sent to the analysis service
+
+  @unit
   Scenario: The strict level runs the floor first and escalates for the rest
     Given a scope whose resolved policy names the strict PII level
     When a process redacts a span carrying both a name and an email address
