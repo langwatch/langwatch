@@ -14521,7 +14521,7 @@
       "name": "Qwen: Qwen3 30B A3B Instruct 2507",
       "provider": "qwen",
       "pricing": {
-        "inputCostPerToken": 9e-8,
+        "inputCostPerToken": 1e-7,
         "outputCostPerToken": 3e-7,
         "inputCacheReadPerToken": 1e-7
       },
@@ -23034,8 +23034,8 @@
       "name": "Amazon Ergo (batch)",
       "provider": "amazon",
       "pricing": {
-        "inputCostPerToken": 5e-7,
-        "outputCostPerToken": 0.000001337,
+        "inputCostPerToken": 4.13e-7,
+        "outputCostPerToken": 0.000001239,
         "inputCacheReadPerToken": 1.5e-8
       },
       "contextLength": 1048576,
@@ -23191,8 +23191,8 @@
       "name": "DeepSeek: DeepSeek V4.1 Flash 1214 (batch)",
       "provider": "deepseek",
       "pricing": {
-        "inputCostPerToken": 2.3e-8,
-        "outputCostPerToken": 1.35e-7,
+        "inputCostPerToken": 2.4e-8,
+        "outputCostPerToken": 9.1e-8,
         "inputCacheReadPerToken": 1e-9
       },
       "contextLength": 1048576,
