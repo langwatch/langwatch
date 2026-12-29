@@ -335,6 +335,22 @@ export const redactObject = <T>(object: T, redactions: Set<string>): T => {
 };
 
 /**
+ * A value with the copies of hidden content in it redacted as {@link redactObject} does, and every
+ * part holding none handed back as it is: a save tells a hidden part by its changed reference.
+ */
+export function redactCopies<T>({ value, redactions }: { value: T; redactions: Set<string> }): T {
+  if (redactions.size === 0 || !carriesRedactionAnywhere(value, redactions)) return value;
+  if (Array.isArray(value)) {
+    return value.map((item) => redactCopies({ value: item, redactions })) as T;
+  }
+  if (typeof value !== "object" || value === null) return redactObject(value, redactions);
+
+  return Object.fromEntries(
+    Object.entries(value).map(([key, item]) => [key, redactCopies({ value: item, redactions })]),
+  ) as T;
+}
+
+/**
  * Extracts redaction strings from all span inputs.
  * @param spans - Array of spans to extract input redactions from
  * @returns Array of strings that should be redacted
@@ -854,8 +870,20 @@ export function applyTraceProtections(trace: Trace, protections: Protections): T
     ? { ...redactTraceContent({ ...traceWithoutSpans, spans: [] }), spans }
     : transformed;
   if (toolsAudience.hidden) keepUnprovenText({ read, captured: trace, protections, isPastWindow });
+  hiddenTexts.set(read, redactions);
 
   return read;
+}
+
+/**
+ * The captured text a protected trace hides, so that a correction laid over it can be searched for
+ * copies. Held beside the trace, never on it, so no answer can carry it out; a copy has none.
+ */
+const hiddenTexts = new WeakMap<Trace, ReadonlySet<string>>();
+
+/** The captured text hidden from the viewer a protected trace was read for. */
+export function hiddenTextOf(trace: Trace): ReadonlySet<string> {
+  return hiddenTexts.get(trace) ?? new Set();
 }
 
 /** One side of a trace's text no step showed yet: the text to find, and how it then reads. */
@@ -894,10 +922,11 @@ function keepUnprovenText({
   unprovenTexts.set(read, texts);
 }
 
-/** Hands what `from` keeps for a later join to `to`, a copy of the same protected trace. */
-export function carryUnprovenText<T extends Trace>({ from, to }: { from: Trace; to: T }): T {
+/** Hands the text kept beside `from`, unproven or hidden, to `to`, a copy of the same trace. */
+export function carryWithheldText<T extends Trace>({ from, to }: { from: Trace; to: T }): T {
   const texts = unprovenTexts.get(from);
   if (texts) unprovenTexts.set(to, texts);
+  hiddenTexts.set(to, hiddenTextOf(from));
 
   return to;
 }
@@ -905,15 +934,22 @@ export function carryUnprovenText<T extends Trace>({ from, to }: { from: Trace; 
 /**
  * A protected trace with the spans a log join added content to, themselves protected again. Its
  * input or output shows where one of those spans now shows the same text, and only there.
+ * `unprotected` is the same spans before that, so the text the join added is known as hidden.
  */
 export function traceWithJoinedSpans({
   trace,
   spans,
+  unprotected,
+  protections,
 }: {
   trace: Trace;
   spans: Trace["spans"];
+  unprotected: Trace["spans"];
+  protections: Protections;
 }): Trace {
   const joined: Trace = { ...trace, spans };
+  const added = collectTraceRedactions({ spans: unprotected }, protections);
+  hiddenTexts.set(joined, new Set([...hiddenTextOf(trace), ...added]));
   const texts = unprovenTexts.get(trace);
   if (!texts) return joined;
   const shownTexts = shownTextsIn(
@@ -931,7 +967,7 @@ export function traceWithJoinedSpans({
  * Every string a viewer may not read, gathered from the trace's own content and its spans', so
  * that a value hidden in one place cannot come back through a field that is visible.
  */
-function collectTraceRedactions(
+export function collectTraceRedactions(
   trace: Pick<Trace, "input" | "output" | "spans">,
   protections: Protections,
 ): Set<string> {

@@ -325,9 +325,16 @@ import {
   holdsPlaceholder,
   withPlaceholdersResolved,
 } from "../features/edit-overlay/rules/trace-edit-overlay-placeholder.rules.ts";
-import { redactPatchForViewer } from "../features/edit-overlay/rules/trace-edit-overlay-redaction.rules.ts";
+import {
+  redactPatchForViewer,
+  refuseShowingHiddenText,
+  withHiddenTextKept,
+} from "../features/edit-overlay/rules/trace-edit-overlay-redaction.rules.ts";
 import { restoreWithheldEdits } from "../features/edit-overlay/rules/trace-edit-overlay-restore.rules.ts";
-import type { TraceEditRemoval } from "../features/edit-overlay/services/trace-edit-overlay.service.ts";
+import type {
+  TraceEditCheck,
+  TraceEditRemoval,
+} from "../features/edit-overlay/services/trace-edit-overlay.service.ts";
 import { TraceEditOverlayService } from "../features/edit-overlay/services/trace-edit-overlay.service.ts";
 import {
   TraceExportBoundsService,
@@ -436,7 +443,10 @@ import { TraceQueryEvaluationService } from "../features/query/services/trace-qu
 import { TraceQueryFieldsService } from "../features/query/services/trace-query-fields.service.ts";
 import { TraceQueryTranslationService } from "../features/query/services/trace-query-translation.service.ts";
 import { TraceSearchRouterService } from "../features/query/services/trace-search-router.service.ts";
-import { traceToolCallFacts } from "../features/read/rules/trace-read-redaction.rules.ts";
+import {
+  collectTraceRedactions,
+  traceToolCallFacts,
+} from "../features/read/rules/trace-read-redaction.rules.ts";
 import {
   TraceBraidDetailService,
   type TraceBraidDirectory,
@@ -847,6 +857,7 @@ export type TraceEditOverlayStore = Readonly<{
       field: "input" | "output";
       value: string;
       userId: string | null;
+      check?: TraceEditCheck;
     }>,
   ): Promise<TraceEditOverlayDto>;
   removeTraceIOEdit(
@@ -855,6 +866,7 @@ export type TraceEditOverlayStore = Readonly<{
       traceId: string;
       field: "input" | "output";
       userId: string | null;
+      check?: TraceEditCheck;
     }>,
   ): Promise<TraceEditRemoval>;
   mergeSpanFieldEdit(
@@ -865,6 +877,7 @@ export type TraceEditOverlayStore = Readonly<{
       field: "input" | "output";
       text: string;
       userId: string | null;
+      check?: TraceEditCheck;
     }>,
   ): Promise<TraceEditOverlayDto>;
   removeSpanFieldEdit(
@@ -874,6 +887,7 @@ export type TraceEditOverlayStore = Readonly<{
       spanId: string;
       field: "input" | "output";
       userId: string | null;
+      check?: TraceEditCheck;
     }>,
   ): Promise<TraceEditRemoval>;
 }>;
@@ -2764,7 +2778,22 @@ export class TraceModule implements TraceApi, CollectorApp {
     return span;
   }
 
-  /** The viewer's protections and whether the trace sits past their visibility window. */
+  /**
+   * The trace with nothing hidden, to look up in it what a correction hides from its reader. Text
+   * of it is stored only where the saver was shown a placeholder, and never answered.
+   */
+  private readUnprotectedTrace(input: { projectId: string; traceId: string }) {
+    return this.findTrace({
+      projectId: input.projectId,
+      traceId: input.traceId,
+      protections: { canSeeCosts: true, canSeeCapturedInput: true, canSeeCapturedOutput: true },
+    });
+  }
+
+  /**
+   * The viewer's protections, whether the trace sits past their visibility window, and the captured
+   * text hidden from them, whose copies in a correction are hidden too.
+   */
   private async viewerOverlayView(input: {
     projectId: string;
     authorization: Authorization;
@@ -2790,7 +2819,11 @@ export class TraceModule implements TraceApi, CollectorApp {
           }),
         })
       : void 0;
-    return { protections, isWindowRedacted, toolCalls };
+    const hidesText =
+      protections.canSeeCapturedInput !== true || protections.canSeeCapturedOutput !== true;
+    const captured = hidesText ? await this.readUnprotectedTrace(input) : void 0;
+    const capturedText = captured ? collectTraceRedactions(captured, protections) : void 0;
+    return { protections, isWindowRedacted, toolCalls, capturedText };
   }
 
   async readTraceEditOverlayForViewer(input: {
@@ -2833,14 +2866,7 @@ export class TraceModule implements TraceApi, CollectorApp {
     });
     const view = await this.viewerOverlayView({ ...input, authorization });
     const patch = restoreWithheldEdits({ incoming: input.patch, stored: stored?.patch, ...view });
-    // Read with nothing hidden only to put placeholders back.
-    // A value from it is stored only where hidden from the saver, and never answered.
-    const original = holdsPlaceholder(patch)
-      ? await this.findTrace({
-          ...target,
-          protections: { canSeeCosts: true, canSeeCapturedInput: true, canSeeCapturedOutput: true },
-        })
-      : null;
+    const original = holdsPlaceholder(patch) ? await this.readUnprotectedTrace(target) : null;
     const resolved = withPlaceholdersResolved({
       patch,
       stored: stored?.patch,
@@ -2858,8 +2884,9 @@ export class TraceModule implements TraceApi, CollectorApp {
       });
       return { ...stored, patch: resolved };
     }
+    const next = withHiddenTextKept({ next: resolved, stored: stored?.patch, view });
     const saved = await this.saveTraceEditOverlay(
-      { ...target, patch: resolved },
+      { ...target, patch: next },
       { id: input.viewerUserId },
     );
     return { ...saved, patch: redactPatchForViewer({ patch: saved.patch, ...view }) };
@@ -3270,6 +3297,7 @@ export class TraceModule implements TraceApi, CollectorApp {
     return this.readForViewer(input);
   }
 
+  /** A suggestion that would show its author text the stored correction hides from them refuses. */
   async writeSuggestion(input: {
     projectId: string;
     traceId: string;
@@ -3279,8 +3307,22 @@ export class TraceModule implements TraceApi, CollectorApp {
   }): Promise<void> {
     const { projectId, traceId, target, text, userId } = input;
     const withdrawn = text.length === 0;
+    const check: TraceEditCheck = async ({ stored, next }) => {
+      const authorization = await this.#authorizeOwnRead({
+        projectId,
+        codePath: "api/routers/traceEditOverlay",
+        route: "TraceApi.writeSuggestion",
+      });
+      const view = await this.viewerOverlayView({
+        projectId,
+        authorization,
+        traceId,
+        viewerUserId: userId,
+      });
+      refuseShowingHiddenText({ next, stored, view });
+    };
     if (target.kind === "span") {
-      const span = { projectId, traceId, spanId: target.spanId, userId };
+      const span = { projectId, traceId, spanId: target.spanId, userId, check };
       if (withdrawn) {
         await this.#dependencies.traces.editOverlay.removeSpanFieldEdit({
           ...span,
@@ -3296,7 +3338,7 @@ export class TraceModule implements TraceApi, CollectorApp {
       return;
     }
 
-    const trace = { projectId, traceId, field: target.field, userId };
+    const trace = { projectId, traceId, field: target.field, userId, check };
     if (withdrawn) {
       await this.#dependencies.traces.editOverlay.removeTraceIOEdit(trace);
     } else {

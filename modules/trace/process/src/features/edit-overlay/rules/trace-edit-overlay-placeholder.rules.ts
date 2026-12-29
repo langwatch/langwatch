@@ -27,7 +27,7 @@ const COST_PATHS = new Set(["gen_ai.usage.cost", "langwatch.span.cost"]);
 const PLACEHOLDER = /^\[REDACTED\]( \(visible to .+\))?$/s;
 
 /** The whole value is a placeholder a reader is shown in place of a value. */
-function isPlaceholder(value: unknown): boolean {
+export function isPlaceholder(value: unknown): boolean {
   return typeof value === "string" && PLACEHOLDER.test(value);
 }
 
@@ -154,6 +154,29 @@ function keptAttribute({ saved, sources, path }: { saved: unknown; sources: Sour
   return same && at(sources.stored) !== undefined ? place : void 0;
 }
 
+/**
+ * The write putting back a hidden stored value sent back as shown; none when it can't go back.
+ * While tool calls are visible a value reads the same whatever is around it, so it goes back alone,
+ * unless a list's order places it; otherwise the whole attribute around it has to be as shown.
+ */
+function findStoredWrites({
+  saved,
+  sources,
+  path,
+  toolsHidden,
+}: {
+  saved: unknown;
+  sources: Sources;
+  path: Path;
+  toolsHidden: boolean;
+}): Write[] {
+  const standsAlone = !toolsHidden && path.every((key) => typeof key === "string");
+  const place = standsAlone ? path : keptAttribute({ saved, sources, path });
+  if (!place) return [];
+
+  return [{ path: place, value: sourceAt({ saved, source: sources.stored, path: place }) }];
+}
+
 /** Whether the value at `path` comes from the stored correction, not the original. */
 function isStoredAt({ path, sources }: { path: Path; sources: Sources }): boolean {
   const { stored, sparse } = sources;
@@ -165,10 +188,12 @@ function placeholderOutcome({
   saved,
   sources,
   path,
+  toolsHidden,
 }: {
   saved: Record<string, unknown>;
   sources: Sources;
   path: Path;
+  toolsHidden: boolean;
 }): { kind: "kept" } | { kind: "putBack"; write: Write } {
   const { stored, original } = sources;
   const at = (source: unknown) => sourceAt({ saved, source, path });
@@ -179,13 +204,8 @@ function placeholderOutcome({
   if (value === typed) return { kind: "kept" };
   // The placeholder the saver read over a stored value, sent back unchanged, keeps that value.
   const kept = !!stored && source === stored && at(sources.shownStored) === typed;
-  const place = kept ? keptAttribute({ saved, sources, path }) : void 0;
-  if (place) {
-    return {
-      kind: "putBack",
-      write: { path: place, value: sourceAt({ saved, source: stored, path: place }) },
-    };
-  }
+  const [write] = kept ? findStoredWrites({ saved, sources, path, toolsHidden }) : [];
+  if (write) return { kind: "putBack", write };
   const shown = at(source === stored ? sources.hiddenStored : sources.hiddenOriginal);
   // A hidden original value holding captured input or output is never put back.
   const barred =
@@ -225,10 +245,10 @@ function resolved<T extends Record<string, unknown>>({
   };
   const writes: Write[] = [];
   for (const path of paths) {
-    const outcome = placeholderOutcome({ saved, sources, path });
+    const outcome = placeholderOutcome({ saved, sources, path, toolsHidden });
     if (outcome.kind === "putBack") writes.push(outcome.write);
   }
-  if (toolsHidden) writes.push(...quoteWrites({ saved, sources }));
+  writes.push(...quoteWrites({ saved, sources, toolsHidden }));
   // A kept attribute is written first, so a captured value put back inside it lands on top.
   return withValuesAt(
     saved,
@@ -237,19 +257,30 @@ function resolved<T extends Record<string, unknown>>({
 }
 
 /**
- * A reader barred from tool calls reads them as placeholders inside text: kept only unchanged, and
- * a text read that way from the stored correction keeps the stored text.
+ * A tool call or a copy of hidden content can read as a placeholder inside a text: kept only
+ * unchanged, and a text read that way from the stored correction keeps the stored text. While tool
+ * calls are visible, a text the correction hides nothing of is the saver's own.
  */
-function quoteWrites({ saved, sources }: { saved: unknown; sources: Sources }): Write[] {
+function quoteWrites({
+  saved,
+  sources,
+  toolsHidden,
+}: {
+  saved: unknown;
+  sources: Sources;
+  toolsHidden: boolean;
+}): Write[] {
   return placeholderPaths(saved, [], quotesPlaceholder).flatMap((path) => {
     const at = (source: unknown) => sourceAt({ saved, source, path });
     const typed = at(saved);
     const fromStored = isStoredAt({ path, sources });
     const source = fromStored ? sources.stored : sources.original;
     if (source && at(source) === typed) return [];
-    const kept = fromStored && at(sources.shownStored) === typed;
-    const place = kept ? keptAttribute({ saved, sources, path }) : void 0;
-    if (place) return [{ path: place, value: sourceAt({ saved, source, path: place }) }];
+    const shown = at(sources.shownStored);
+    if (!toolsHidden && (!fromStored || shown === at(sources.stored))) return [];
+    const kept = fromStored && shown === typed;
+    const writes = kept ? findStoredWrites({ saved, sources, path, toolsHidden }) : [];
+    if (writes.length > 0) return writes;
     throw new TraceEditHiddenValueUnclearError({ field: sources.field });
   });
 }

@@ -3,10 +3,12 @@ import {
   type Trace,
   TRACE_EDIT_SPAN_FIELDS,
   TRACE_EDIT_TRACE_FIELDS,
+  TraceEditHiddenValueUnclearError,
   type TraceEditOverlayPatch,
   type TraceEditSpanField,
   type TraceEditSpanPatch,
   type TraceEditTraceField,
+  spanInputOutputSchema,
   traceEditSpanPatchSchema,
   traceEditTracePatchSchema,
   traceAttributeKeyForMetadata,
@@ -14,16 +16,24 @@ import {
 
 import {
   createAttributeRedactor,
+  findContentUnderKeys,
   hiddenCategoryAudience,
   redactedPlaceholder,
 } from "../../../rules/trace-attribute-redaction.rules.ts";
 import {
   createSpanAttributeRedactor,
+  extractRedactionsForObject,
   hideCustomMetadata,
   isToolCallSpan,
+  redactCopies,
 } from "../../read/rules/trace-read-redaction.rules.ts";
 import { hideToolTurns, type TextPlace } from "../../read/rules/trace-tool-turn-redaction.rules.ts";
-import { withCostsHidden } from "./trace-edit-overlay-placeholder.rules.ts";
+import {
+  isRecord,
+  MAX_DEPTH,
+  parseSerialisedString,
+} from "../../read/rules/trace-tool-turn-shapes.rules.ts";
+import { isPlaceholder, withCostsHidden } from "./trace-edit-overlay-placeholder.rules.ts";
 
 /**
  * Which spans of the trace are tool calls, when the caller has the trace's spans. Without them a
@@ -40,15 +50,15 @@ type ToolTurnView = Readonly<{
   hidesError: boolean;
   /** `place` is `value` for a span's own input or output, `data` for text naming no span. */
   hide: <T>(value: T, place: TextPlace) => T;
+  /** Corrected params as captured ones read: every attribute rule and hidden content category. */
   hideParams: (params: TraceEditSpanPatch["params"]) => TraceEditSpanPatch["params"];
   hideMetadata: (metadata: TraceMetadataEdits) => TraceMetadataEdits;
 }>;
 
-const TOOLS_VISIBLE: ToolTurnView = {
+const TOOLS_VISIBLE: Omit<ToolTurnView, "hideParams"> = {
   isToolCall: false,
   hidesError: false,
   hide: (value) => value,
-  hideParams: (params) => params,
   hideMetadata: (metadata) => metadata,
 };
 
@@ -70,7 +80,7 @@ const SPAN_FIELD_CONTENT_CATEGORY: Record<TraceEditSpanField, "input" | "output"
  * Whether this viewer is denied each content category on this trace. Keyed by
  * category so a span field can look its own category up directly.
  */
-type IsDeniedByCategory = Record<"input" | "output", boolean>;
+type IsDeniedByCategory = Record<"input" | "output" | "system", boolean>;
 
 function deniedCategoriesFor({
   protections,
@@ -82,13 +92,96 @@ function deniedCategoriesFor({
   return {
     input: protections.canSeeCapturedInput !== true || isWindowRedacted === true,
     output: protections.canSeeCapturedOutput !== true || isWindowRedacted === true,
+    system: hiddenCategoryAudience({ protections, category: "system" }).hidden,
   };
 }
 
 /**
- * One corrected field as this viewer may read it, or undefined when withheld. Restricted-attribute
- * rules apply to a corrected `params` exactly as to a captured one — a reviewer cannot widen an
- * attribute's audience by editing the span it sits on.
+ * Looks inside serialised text as the trace read parses it, each text once. Anything nested deeper
+ * than that read goes counts as holding one.
+ */
+function holdsSystemMessage({ node, depth }: { node: unknown; depth: number }): boolean {
+  if (depth > MAX_DEPTH) return true;
+  const holdsOne = (child: unknown) => holdsSystemMessage({ node: child, depth: depth + 1 });
+  if (typeof node === "string") {
+    const parsed = parseSerialisedString(node);
+    return parsed !== undefined && holdsOne(parsed);
+  }
+  if (Array.isArray(node)) return node.some(holdsOne);
+  if (!isRecord(node)) return false;
+  if (node.role === "system" || node.role === "developer") return true;
+  return Object.values(node).some(holdsOne);
+}
+
+/** Takes the copies of hidden input or output text out of what a viewer still reads. */
+type CopyScrub = <T>(value: T) => T;
+
+const CONTENT_SIDES = ["input", "output"] as const;
+
+/** The text of a correction's inputs and outputs, attributes included, this viewer may not read. */
+function hiddenCorrectedText({
+  patch,
+  isDeniedByCategory,
+}: {
+  patch: Pick<TraceEditOverlayPatch, "trace" | "spans">;
+  isDeniedByCategory: IsDeniedByCategory;
+}): string[] {
+  const denied = CONTENT_SIDES.filter((side) => isDeniedByCategory[side]);
+  const corrected = denied.flatMap((side) => [
+    patch.trace?.[side]?.value,
+    ...patch.spans.flatMap((span) => [
+      span[side]?.value,
+      ...findContentUnderKeys({ attributes: span.params ?? {}, category: side }),
+    ]),
+  ]);
+
+  return extractRedactionsForObject(corrected);
+}
+
+/**
+ * Looks for the hidden input and output as captured (`capturedText`) and as corrected: a copy of
+ * either under another attribute, or quoted in an error, is redacted as it is on a captured span.
+ */
+function copyScrubFor({
+  patch,
+  capturedText,
+  isDeniedByCategory,
+}: {
+  patch: TraceEditOverlayPatch;
+  capturedText: ReadonlySet<string> | undefined;
+  isDeniedByCategory: IsDeniedByCategory;
+}): CopyScrub {
+  const isDenied = CONTENT_SIDES.some((side) => isDeniedByCategory[side]);
+  const texts = [
+    ...(isDenied ? (capturedText ?? []) : []),
+    ...hiddenCorrectedText({ patch, isDeniedByCategory }),
+  ];
+  // A whole placeholder an earlier read or save left is no text to look for; masked text is.
+  const redactions = new Set(texts.filter((text) => !isPlaceholder(text)));
+
+  return (value) => redactCopies({ value, redactions });
+}
+
+/** A corrected input or output without its copies; one a scrub leaves malformed is hidden whole. */
+function scrubSpanIo({
+  io,
+  scrub,
+}: {
+  io: TraceEditSpanPatch["input"];
+  scrub: CopyScrub;
+}): TraceEditSpanPatch["input"] {
+  if (!io) return io;
+  const value = scrub(io.value);
+  if (value === io.value) return io;
+  const scrubbed = spanInputOutputSchema.safeParse({ ...io, value });
+
+  return scrubbed.success ? scrubbed.data : { type: "text", value: "[REDACTED]" };
+}
+
+/**
+ * One corrected field as this viewer may read it, or undefined when withheld. Attribute and content
+ * category rules apply to a corrected `params` exactly as to a captured one, so a reviewer cannot
+ * widen an attribute's audience by editing the span it sits on.
  */
 function readableFieldValue({
   field,
@@ -96,12 +189,14 @@ function readableFieldValue({
   isDeniedByCategory,
   hiddenAttributes,
   tools,
+  scrub,
 }: {
   field: TraceEditSpanField;
   spanPatch: TraceEditSpanPatch;
   isDeniedByCategory: IsDeniedByCategory;
   hiddenAttributes: Protections["hiddenAttributes"];
   tools: ToolTurnView;
+  scrub: CopyScrub;
 }): unknown {
   const value = spanPatch[field];
   if (value === undefined) {
@@ -118,12 +213,17 @@ function readableFieldValue({
   }
 
   if (field === "params") {
+    // Copies first, as on a captured span: a placeholder may share a word with hidden content.
     return tools.hideParams(
-      createAttributeRedactor({ hidden: hiddenAttributes })(spanPatch.params),
+      createAttributeRedactor({ hidden: hiddenAttributes })(scrub(spanPatch.params)),
     );
   }
+  if (field === "input" || field === "output") {
+    if (isDeniedByCategory.system && holdsSystemMessage({ node: value, depth: 0 })) return void 0;
+    return tools.hide(scrubSpanIo({ io: spanPatch[field], scrub }), "value");
+  }
 
-  return category === null ? value : tools.hide(value, "value");
+  return field === "error" ? scrub(value) : value;
 }
 
 /** The span edits this viewer may read, or null when none of them survive. */
@@ -132,11 +232,13 @@ function deriveRedactedSpanPatch({
   isDeniedByCategory,
   hiddenAttributes,
   tools,
+  scrub,
 }: {
   spanPatch: TraceEditSpanPatch;
   isDeniedByCategory: IsDeniedByCategory;
   hiddenAttributes: Protections["hiddenAttributes"];
   tools: ToolTurnView;
+  scrub: CopyScrub;
 }): TraceEditSpanPatch | null {
   const draft: Record<string, unknown> = { spanId: spanPatch.spanId };
   let carriesEdit = false;
@@ -149,6 +251,7 @@ function deriveRedactedSpanPatch({
       isDeniedByCategory,
       hiddenAttributes,
       tools,
+      scrub,
     });
     changed ||= !isSameValue(value, spanPatch[field]);
     if (value === undefined) {
@@ -231,12 +334,14 @@ function readableTraceFieldValue({
   isDeniedByCategory,
   hiddenAttributes,
   tools,
+  scrub,
 }: {
   field: TraceEditTraceField;
   traceEdits: NonNullable<TraceEditOverlayPatch["trace"]>;
   isDeniedByCategory: IsDeniedByCategory;
   hiddenAttributes: Protections["hiddenAttributes"];
   tools: ToolTurnView;
+  scrub: CopyScrub;
 }): unknown {
   const value = traceEdits[field];
   if (value === undefined) {
@@ -260,7 +365,8 @@ function readableTraceFieldValue({
 
   const edit = traceEdits[field];
   if (!edit) return edit;
-  const text = tools.hide(edit.value, "data");
+  if (isDeniedByCategory.system && holdsSystemMessage({ node: edit, depth: 0 })) return void 0;
+  const text = tools.hide(scrub(edit.value), "data");
 
   return text === edit.value ? edit : { value: text };
 }
@@ -278,11 +384,13 @@ function redactTraceEdits({
   isDeniedByCategory,
   hiddenAttributes,
   tools,
+  scrub,
 }: {
   traceEdits: TraceEditOverlayPatch["trace"];
   isDeniedByCategory: IsDeniedByCategory;
   hiddenAttributes: Protections["hiddenAttributes"];
   tools: ToolTurnView;
+  scrub: CopyScrub;
 }): { value: TraceEditOverlayPatch["trace"]; isChanged: boolean } {
   if (!traceEdits) {
     return { value: traceEdits, isChanged: false };
@@ -299,6 +407,7 @@ function redactTraceEdits({
       isDeniedByCategory,
       hiddenAttributes,
       tools,
+      scrub,
     });
     isChanged ||= !isSameValue(value, traceEdits[field]);
     if (value === undefined) {
@@ -322,8 +431,8 @@ function redactTraceEdits({
 
 /**
  * The correction as this viewer may read it: content edits drop out when the viewer may not read
- * that category or the trace is past the visibility window, surviving corrected `params` go through
- * restricted-attribute rules and show costs as placeholders without cost rights. Structure stays.
+ * that category or the trace is past the visibility window; what survives loses its copies of
+ * hidden text and goes through the attribute and cost rules. Structure stays.
  */
 export function redactPatchForViewer(input: PatchView): TraceEditOverlayPatch {
   const readable = redactContent(input);
@@ -335,13 +444,164 @@ type PatchView = {
   protections: Protections;
   isWindowRedacted?: boolean;
   toolCalls?: TraceToolCallFacts;
+  /** The trace's captured text hidden from this viewer; left out, only corrected text is known. */
+  capturedText?: ReadonlySet<string>;
 };
+
+/**
+ * Refuses a correction that would show its saver what the stored one hides from them: a copy whose
+ * hidden input or output was changed or taken off, or a field hidden only by the span's old type.
+ */
+export function refuseShowingHiddenText(change: StoredChange): void {
+  const field = findFieldShowingHiddenText(change);
+  if (field) throw new TraceEditHiddenValueUnclearError({ field });
+}
+
+/**
+ * The correction to store so that it shows its saver no hidden text. A deleted span has no editor
+ * to undo a change in: it keeps its stored type or attributes, whichever change would show some,
+ * and only what is left can refuse. Spec: trace-deleted-span-corrections.feature
+ */
+export function withHiddenTextKept(change: StoredChange): TraceEditOverlayPatch {
+  const { next, stored } = change;
+  if (!stored || !findFieldShowingHiddenText(change)) return next;
+
+  const deleted = new Set(next.deletedSpanIds);
+  const storedSpans = indexBySpanId(stored);
+  const retyped = new Set(findWithheldFieldsShown({ ...change, stored }).map((it) => it.spanId));
+  const spans = next.spans.map((span) => {
+    const storedSpan = deleted.has(span.spanId) ? storedSpans.get(span.spanId) : void 0;
+    if (!storedSpan) return span;
+    const type = retyped.has(span.spanId) ? storedSpan.type : span.type;
+    const params = showsTextLeftOut({ span, storedSpan, next, view: change.view })
+      ? storedSpan.params
+      : span.params;
+    return { ...span, ...(type && { type }), ...(params && { params }) };
+  });
+  const kept = { ...next, spans };
+  refuseShowingHiddenText({ ...change, next: kept });
+
+  return kept;
+}
+
+type StoredChange = {
+  next: TraceEditOverlayPatch;
+  stored: TraceEditOverlayPatch | null | undefined;
+  view: Omit<PatchView, "patch">;
+};
+
+function indexBySpanId(patch: TraceEditOverlayPatch): Map<string, TraceEditSpanPatch> {
+  return new Map(patch.spans.map((span) => [span.spanId, span]));
+}
+
+/**
+ * The stored span fields withheld whole from the saver that `next` holds unchanged and would show
+ * them, as a tool call's output is once the correction no longer makes its span a tool call.
+ */
+function findWithheldFieldsShown({
+  next,
+  stored,
+  view,
+}: StoredChange & { stored: TraceEditOverlayPatch }): {
+  spanId: string;
+  field: TraceEditSpanField;
+}[] {
+  const readable = redactPatchForViewer({ ...view, patch: stored });
+  if (readable === stored) return [];
+
+  const before = indexBySpanId(readable);
+  const after = indexBySpanId(redactPatchForViewer({ ...view, patch: next }));
+  const saved = indexBySpanId(next);
+  return stored.spans.flatMap((span) => {
+    const { spanId } = span;
+    return TRACE_EDIT_SPAN_FIELDS.filter(
+      (field) =>
+        before.get(spanId)?.[field] === undefined &&
+        after.get(spanId)?.[field] !== undefined &&
+        isSameValue(saved.get(spanId)?.[field], span[field]),
+    ).map((field) => ({ spanId, field }));
+  });
+}
+
+/** Whether hidden text stored on this span, which the save leaves out of it, shows in `next`. */
+function showsTextLeftOut({
+  span,
+  storedSpan,
+  next,
+  view,
+}: {
+  span: TraceEditSpanPatch;
+  storedSpan: TraceEditSpanPatch;
+  next: TraceEditOverlayPatch;
+  view: StoredChange["view"];
+}): boolean {
+  const isDeniedByCategory = deniedCategoriesFor(view);
+  const hiddenIn = (patch: TraceEditSpanPatch) =>
+    hiddenCorrectedText({ patch: { spans: [patch] }, isDeniedByCategory });
+  const saved = new Set(hiddenIn(span));
+  const leftOut = hiddenIn(storedSpan).filter((text) => !saved.has(text));
+
+  return findFieldShowingText({ next, view, texts: leftOut }) !== undefined;
+}
+
+function findFieldShowingHiddenText({
+  next,
+  stored,
+  view,
+}: StoredChange): TraceEditSpanField | TraceEditTraceField | undefined {
+  if (!stored) return void 0;
+  const [shown] = findWithheldFieldsShown({ next, stored, view });
+  if (shown) return shown.field;
+  const isDeniedByCategory = deniedCategoriesFor(view);
+
+  return findFieldShowingText({
+    next,
+    view,
+    texts: hiddenCorrectedText({ patch: stored, isDeniedByCategory }),
+  });
+}
+
+/** The first field of `next` that would show the saver one of `texts`. */
+function findFieldShowingText({
+  next,
+  view,
+  texts,
+}: {
+  next: TraceEditOverlayPatch;
+  view: StoredChange["view"];
+  texts: readonly string[];
+}): TraceEditSpanField | TraceEditTraceField | undefined {
+  if (texts.length === 0) return void 0;
+
+  const capturedText = new Set([...(view.capturedText ?? []), ...texts]);
+  return findChangedField({
+    from: redactPatchForViewer({ ...view, patch: next }),
+    to: redactPatchForViewer({ ...view, patch: next, capturedText }),
+  });
+}
+
+/** The first field two views of one correction differ in; a copy scrub never drops a span. */
+function findChangedField({
+  from,
+  to,
+}: {
+  from: TraceEditOverlayPatch;
+  to: TraceEditOverlayPatch;
+}): TraceEditSpanField | TraceEditTraceField | undefined {
+  return (
+    TRACE_EDIT_SPAN_FIELDS.find((field) =>
+      from.spans.some((span, index) => !isSameValue(to.spans[index]?.[field], span[field])),
+    ) ??
+    TRACE_EDIT_TRACE_FIELDS.find((field) => !isSameValue(to.trace?.[field], from.trace?.[field]))
+  );
+}
 
 function redactContent({
   patch,
   protections,
   isWindowRedacted,
   toolCalls,
+  capturedText,
 }: PatchView): TraceEditOverlayPatch {
   const isDeniedByCategory = deniedCategoriesFor({
     protections,
@@ -349,12 +609,14 @@ function redactContent({
   });
   const hiddenAttributes = isDeniedByCategory.input ? void 0 : protections.hiddenAttributes;
   const toolsFor = toolTurnViewFor({ protections, toolCalls });
+  const scrub = copyScrubFor({ patch, capturedText, isDeniedByCategory });
 
   const traceEdits = redactTraceEdits({
     traceEdits: patch.trace,
     isDeniedByCategory,
     hiddenAttributes,
     tools: toolsFor({ isToolCall: toolCalls?.kind === "known" && toolCalls.rootIsToolCall }),
+    scrub,
   });
   let isChanged = traceEdits.isChanged;
 
@@ -371,6 +633,7 @@ function redactContent({
           isToolCallSpan({ params: spanPatch.params }) ||
           (toolCalls?.kind === "known" && toolCalls.toolSpanIds.has(spanPatch.spanId)),
       }),
+      scrub,
     });
     if (redacted !== spanPatch) {
       isChanged = true;
@@ -431,21 +694,22 @@ function toolTurnViewFor({
   protections: Protections;
   toolCalls: TraceToolCallFacts | undefined;
 }): (fact: { isToolCall: boolean }) => ToolTurnView {
-  const audience = hiddenCategoryAudience({ protections, category: "tools" });
-  if (!audience.hidden) return () => TOOLS_VISIBLE;
-  const placeholder = redactedPlaceholder(audience.visibleTo);
   // A corrected tool call's params are withheld whole before they reach this redactor.
   const redactParams = createSpanAttributeRedactor({ protections, showsMessages: true });
+  const hideParams: ToolTurnView["hideParams"] = (params) => {
+    const hidden = redactParams(params);
+    return isSameValue(hidden, params) ? params : hidden;
+  };
+  const audience = hiddenCategoryAudience({ protections, category: "tools" });
+  if (!audience.hidden) return () => ({ ...TOOLS_VISIBLE, hideParams });
+  const placeholder = redactedPlaceholder(audience.visibleTo);
   const view: Omit<ToolTurnView, "isToolCall"> = {
     hidesError: true,
     hide: <T>(value: T, place: TextPlace): T => {
       const hidden = hideToolTurns({ value, placeholder, place }) as T;
       return isSameValue(hidden, value) ? value : hidden;
     },
-    hideParams: (params) => {
-      const hidden = redactParams(params);
-      return isSameValue(hidden, params) ? params : hidden;
-    },
+    hideParams,
     hideMetadata: createSpanAttributeRedactor({ protections, showsMessages: false }),
   };
 

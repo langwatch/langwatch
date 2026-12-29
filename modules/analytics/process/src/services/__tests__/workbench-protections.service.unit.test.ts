@@ -213,7 +213,7 @@ describe("resolveMemberProtections", () => {
         canSeeCapturedInput: true,
         canSeeCapturedOutput: true,
         catalogue: EVERY_CATALOGUE_PERMISSION,
-        contentCategories: { tools: { canSee: true } },
+        contentCategories: { tools: { canSee: true }, restricted: { canSee: true } },
       });
     });
   });
@@ -269,7 +269,7 @@ describe("resolveMemberProtections", () => {
         canSeeCapturedInput: false,
         canSeeCapturedOutput: false,
         catalogue: NO_CATALOGUE_PERMISSION,
-        contentCategories: { tools: { canSee: false } },
+        contentCategories: { tools: { canSee: false }, restricted: { canSee: false } },
       });
     });
 
@@ -485,7 +485,7 @@ describe("resolveMemberProtections", () => {
         canSeeCapturedInput: false,
         canSeeCapturedOutput: false,
         catalogue: EVERY_CATALOGUE_PERMISSION,
-        contentCategories: { tools: { canSee: false } },
+        contentCategories: { tools: { canSee: false }, restricted: { canSee: false } },
       });
     });
   });
@@ -548,6 +548,50 @@ describe("given a content audience that names a group", () => {
   });
 });
 
+describe.each<[string, Partial<dataPrivacyContractModule.ResolvedDataPrivacy>]>([
+  [
+    "the system prompt",
+    {
+      categories: {
+        ...PLATFORM_DEFAULT_DATA_PRIVACY.categories,
+        system: { disposition: "restrict", audience: { ...EMPTY_AUDIENCE } },
+      },
+    },
+  ],
+  [
+    "a custom attribute",
+    {
+      customAttributes: [
+        { pattern: "app.tier", disposition: "restrict", audience: { ...EMPTY_AUDIENCE } },
+      ],
+    },
+  ],
+])("given a policy that restricts only %s", (_name, rule) => {
+  /** @scenario "A correction's patch asks for everything it can hold" */
+  it("names restricted content hidden from a member, a job and a background run", async () => {
+    const { dataPrivacy } = dataPrivacyResolving(async () => ({
+      ...PLATFORM_DEFAULT_DATA_PRIVACY,
+      ...rule,
+    }));
+    const service = serviceOver({ authz: authzAnswering(true).authz, dataPrivacy });
+    const project = { projectId: "project-1" };
+
+    const resolved = await Promise.all([
+      service.resolveMemberProtections({ userId: "user-1", ...project }),
+      service.resolveProjectProtections(project),
+      service.resolveSavedBackgroundQueryProtections(project),
+    ]);
+
+    for (const protections of resolved) {
+      expect(protections).toMatchObject({
+        canSeeCapturedInput: true,
+        canSeeCapturedOutput: true,
+        contentCategories: { tools: { canSee: true }, restricted: { canSee: false } },
+      });
+    }
+  });
+});
+
 describe("given a policy that restricts only the tools content category", () => {
   /** @scenario "Tool-call content is gated by the tools category, not by input" */
   it("hides tool calls from a member outside the audience while showing input and output", async () => {
@@ -593,7 +637,7 @@ describe("given a policy that restricts only the tools content category", () => 
 
     expect(await service.resolveSavedBackgroundQueryProtections(input)).toEqual({
       ...(await service.resolveProjectProtections(input)),
-      contentCategories: { tools: { canSee: true } },
+      contentCategories: { tools: { canSee: true }, restricted: { canSee: true } },
     });
   });
 
@@ -653,7 +697,7 @@ describe("resolveRunCaller", () => {
           canSeeCapturedInput: true,
           canSeeCapturedOutput: true,
           catalogue: EVERY_CATALOGUE_PERMISSION,
-          contentCategories: { tools: { canSee: true } },
+          contentCategories: { tools: { canSee: true }, restricted: { canSee: true } },
         },
       });
     });
@@ -776,7 +820,7 @@ describe("resolveApiKeyProtections", () => {
         canSeeCapturedInput: false,
         canSeeCapturedOutput: false,
         catalogue: EVERY_CATALOGUE_PERMISSION,
-        contentCategories: { tools: { canSee: false } },
+        contentCategories: { tools: { canSee: false }, restricted: { canSee: false } },
         isContentPolicyUnreadable: true,
       });
     });
@@ -923,7 +967,7 @@ describe("given a job judging a project's own rows", () => {
         canSeeCapturedInput: true,
         canSeeCapturedOutput: true,
         catalogue: EVERY_CATALOGUE_PERMISSION,
-        contentCategories: { tools: { canSee: true } },
+        contentCategories: { tools: { canSee: true }, restricted: { canSee: true } },
       });
       expect(checks).toEqual([]);
     });
@@ -944,7 +988,7 @@ describe("given a job judging a project's own rows", () => {
         canSeeCapturedInput: false,
         canSeeCapturedOutput: false,
         catalogue: EVERY_CATALOGUE_PERMISSION,
-        contentCategories: { tools: { canSee: false } },
+        contentCategories: { tools: { canSee: false }, restricted: { canSee: false } },
         isContentPolicyUnreadable: true,
       });
     });
@@ -971,7 +1015,7 @@ describe("given a statement someone saves for the project's jobs to run", () => 
       canSeeCapturedInput: true,
       canSeeCapturedOutput: true,
       catalogue: catalogueWithout("cost:view"),
-      contentCategories: { tools: { canSee: true } },
+      contentCategories: { tools: { canSee: true }, restricted: { canSee: true } },
     });
   });
 
@@ -1010,7 +1054,7 @@ describe("given a statement someone saves for the project's jobs to run", () => 
       canSeeCapturedInput: false,
       canSeeCapturedOutput: false,
       catalogue: EVERY_CATALOGUE_PERMISSION,
-      contentCategories: { tools: { canSee: true } },
+      contentCategories: { tools: { canSee: true }, restricted: { canSee: true } },
     });
   });
 
@@ -1046,7 +1090,7 @@ describe("given a statement someone saves for the project's jobs to run", () => 
       canSeeCapturedInput: true,
       canSeeCapturedOutput: true,
       catalogue: catalogueWithout("cost:view"),
-      contentCategories: { tools: { canSee: true } },
+      contentCategories: { tools: { canSee: true }, restricted: { canSee: true } },
     });
   });
 });

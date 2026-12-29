@@ -122,6 +122,15 @@ describe("online evaluation estimate rules", () => {
     expect(protectionsFingerprint(PROTECTIONS)).toBe(withTools(true));
   });
 
+  /** @scenario "Viewers with different protections never share a count" */
+  it("fingerprints a viewer with restricted content hidden apart", () => {
+    const contentCategories = { restricted: { canSee: false } };
+
+    expect(protectionsFingerprint({ ...PROTECTIONS, contentCategories })).not.toBe(
+      protectionsFingerprint(PROTECTIONS),
+    );
+  });
+
   describe("when a count becomes a daily figure", () => {
     it("divides a count by the window's days", () => {
       expect(dailyOf({ count: 1_400, limit: 1_000_000, days: 7 })).toEqual({

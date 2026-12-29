@@ -23,7 +23,7 @@ import { mapTraceEvaluationsToLegacyEvaluations } from "../../../rules/trace-eva
 import type { ResolvedTraceSpans } from "../../../services/trace-offload-resolution.service.ts";
 import {
   applyTraceProtections,
-  carryUnprovenText,
+  carryWithheldText,
 } from "../../read/rules/trace-read-redaction.rules.ts";
 import type {
   ResolveTraceSpansBatchFn,
@@ -462,7 +462,7 @@ function groupTraces(traces: Trace[], groupBy?: string): Trace[][] {
 
 function withGuardrails(traces: Trace[]): TraceWithGuardrail[] {
   return traces.map((trace) =>
-    carryUnprovenText({
+    carryWithheldText({
       from: trace,
       to: { ...trace, lastGuardrail: void 0, annotations: void 0 },
     }),

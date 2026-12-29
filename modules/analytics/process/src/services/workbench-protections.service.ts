@@ -45,6 +45,17 @@ function holdsCostView(catalogue: LangWatchQLCatalogueAccess): boolean {
   return catalogue.permissions.includes("cost:view");
 }
 
+/** Hidden while the policy cannot be read: named, as an unnamed category reads as visible. */
+const UNREADABLE_POLICY_CATEGORIES = {
+  tools: { canSee: false },
+  restricted: { canSee: false },
+} as const;
+
+/** Whether no rule restricts a custom attribute: the trace reads hide one from every viewer. */
+function showsEveryAttribute(policy: ResolvedDataPrivacy): boolean {
+  return !policy.customAttributes.some((rule) => rule.disposition === "restrict");
+}
+
 const logger: Pick<Logger, "error"> = createLogger("langwatch:analytics:workbench-protections");
 
 export type WorkbenchProtectionsDependencies = Readonly<{
@@ -123,8 +134,7 @@ export class WorkbenchProtectionsService {
         canSeeCosts,
         canSeeCapturedInput: false,
         canSeeCapturedOutput: false,
-        // Named, not left out: an unnamed category reads as visible.
-        contentCategories: { tools: { canSee: false } },
+        contentCategories: UNREADABLE_POLICY_CATEGORIES,
         catalogue,
       };
     }
@@ -133,6 +143,7 @@ export class WorkbenchProtectionsService {
       policy.categories.input,
       policy.categories.output,
       policy.categories.tools,
+      policy.categories.system,
     ];
     const others = policyProjectIds.filter((id) => id !== projectId);
     const [heldElsewhere, isProjectOwner, groupIds] = await Promise.all([
@@ -150,7 +161,10 @@ export class WorkbenchProtectionsService {
       canSeeCosts,
       canSeeCapturedInput: visible("input"),
       canSeeCapturedOutput: visible("output"),
-      contentCategories: { tools: { canSee: visible("tools") } },
+      contentCategories: {
+        tools: { canSee: visible("tools") },
+        restricted: { canSee: visible("system") && showsEveryAttribute(policy) },
+      },
       catalogue,
     };
   }
@@ -278,7 +292,10 @@ export class WorkbenchProtectionsService {
     projectId: string;
   }): Promise<LangWatchQLProtections> {
     const protections = await this.resolveProjectProtections(input);
-    return { ...protections, contentCategories: { tools: { canSee: true } } };
+    return {
+      ...protections,
+      contentCategories: { ...protections.contentCategories, tools: { canSee: true } },
+    };
   }
 
   /**
@@ -332,14 +349,13 @@ export class WorkbenchProtectionsService {
         canSeeCosts,
         canSeeCapturedInput: false,
         canSeeCapturedOutput: false,
-        // Named, not left out: an unnamed category reads as visible.
-        contentCategories: { tools: { canSee: false } },
+        contentCategories: UNREADABLE_POLICY_CATEGORIES,
         catalogue,
         isContentPolicyUnreadable: true,
       };
     }
 
-    const canSee = (category: "input" | "output" | "tools") =>
+    const canSee = (category: ContentCategory) =>
       apiKeyId === undefined
         ? isContentVisibleToPublic(policy.categories[category])
         : isContentVisibleToKey(policy.categories[category], { apiKeyId });
@@ -347,7 +363,10 @@ export class WorkbenchProtectionsService {
       canSeeCosts,
       canSeeCapturedInput: canSee("input"),
       canSeeCapturedOutput: canSee("output"),
-      contentCategories: { tools: { canSee: canSee("tools") } },
+      contentCategories: {
+        tools: { canSee: canSee("tools") },
+        restricted: { canSee: canSee("system") && showsEveryAttribute(policy) },
+      },
       catalogue,
     };
   }
@@ -407,8 +426,8 @@ export class WorkbenchProtectionsService {
     userId: string;
     scope: ProjectScope;
   }): Promise<string[]> {
-    const { input, output, tools } = policy.categories;
-    if ([input, output, tools].every((category) => category.audience.groupIds.length === 0)) {
+    const categories = Object.values(policy.categories);
+    if (categories.every((category) => category.audience.groupIds.length === 0)) {
       return [];
     }
     try {

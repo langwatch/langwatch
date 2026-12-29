@@ -801,6 +801,101 @@ Scenario: A failed group membership read hides group-restricted trace content
     And a viewer who can see tool calls reads every corrected field as saved
 
   @unit
+  Scenario: Corrected attributes hide output and system text as captured ones do
+    Given "dave" can see captured input but not its output, or not the system prompt, which are restricted to "Admins"
+    When "dave" reads a correction to a span's attributes
+    Then each corrected output or system attribute reads "[REDACTED] (visible to Admins)", as the captured one does
+    And the other corrected attributes are there
+    And a viewer who can see everything reads the correction as saved
+
+  @unit
+  Scenario: A correction stored earlier is hidden when it is opened
+    Given a correction already stored with output or system text "dave" may not read
+    When "dave" opens the trace, with nothing saved again
+    Then he sees only the placeholder, in the correction and in the corrected trace
+    And the stored correction is unchanged
+
+  @unit
+  Scenario: A save beside a hidden corrected output or system attribute keeps its stored text
+    Given a stored correction holding an output or system attribute "dave" reads as its placeholder
+    When "dave" saves another edit of the span, sending that placeholder back unchanged
+    Then the stored correction keeps the stored text and holds his edit
+    And the answer to his save and his next reads, alone or laid over the trace, show only the placeholder
+
+  @unit
+  Scenario: A copy of hidden text in a correction is hidden too
+    Given "dave" can see captured input but not its output, which is restricted to "Admins"
+    And a correction repeats the captured or the corrected output in its own attributes, input or error
+    When "dave" reads the correction
+    Then each copy reads "[REDACTED]", as a copy in a captured attribute does
+    And so does a copy of output that was already masked in part
+    And the other corrected values are there as saved
+    And a viewer who can see everything reads the correction as saved
+
+  @unit
+  Scenario: A save beside a hidden copy keeps its stored text
+    Given a stored correction holding copies "dave" reads as redacted
+    When "dave" saves another edit of the span, sending those values back unchanged
+    Then the stored correction keeps every copy as stored and holds his edit
+    And the answer to his save and his next reads show none of the hidden text
+    And a save that changes the text around a hidden part is refused, leaving the correction as it was
+
+  @unit
+  Scenario: A save changing a hidden corrected output beside a copy of it is refused
+    Given a stored correction holding an output "dave" may not read, and a copy of it in another attribute
+    When "dave" saves the correction with that output changed or removed and the copy's placeholder unchanged
+    Then the save is refused, naming the field that holds the copy, and the stored correction is unchanged
+    And a changed output that nothing else repeats is stored
+    And a saver who can see everything changes or removes the output as before
+
+  @unit
+  Scenario: A suggestion changing a hidden corrected output beside a copy of it is refused
+    Given a stored correction of a span's or the trace's output "dave" may not read, and a copy of it in an attribute
+    When "dave" replaces or withdraws that corrected output through a suggestion
+    Then the suggestion is refused, naming the field that holds the copy, and the stored correction is unchanged
+    And a suggestion from an author who can see everything is stored
+
+  @unit
+  Scenario: A corrected error past the plan's window hides a copy of the output
+    Given a trace older than the plan's window whose output "dave" may not read
+    And a corrected error on it quotes the captured output
+    When "dave" reads the correction
+    Then the error is there and the message quoting the output reads "[REDACTED]"
+
+  @unit
+  Scenario: A corrected input or output holding a system message is withheld
+    Given "dave" cannot see the system prompt, which is restricted to "Admins"
+    And a correction to a span's or the trace's input or output holds a system message, as messages or as JSON text
+    When "dave" reads the correction
+    Then that corrected value is withheld and the other corrected values are there as saved
+    And a corrected value holding no system message is there as saved
+    And a viewer who can see everything reads the correction as saved
+
+  @unit
+  Scenario: A save beside a withheld corrected system message keeps the stored value
+    Given a stored correction whose input holds a system message "dave" may not read
+    When "dave" saves another edit of the span
+    Then the stored correction keeps that input as stored and holds his edit
+    And the answer to his save and his next reads show none of the system message
+    And a save that sends another value for that input is refused, leaving the correction as it was
+
+  @unit
+  Scenario: A save changing the type that hides a corrected output is refused
+    Given a stored correction makes a model call a tool call and corrects its output
+    And "dave" can see input and output but not tool calls, so that output is withheld from him
+    When "dave" changes the corrected type to a model call, or takes that correction off, and saves
+    Then the save is refused, naming the output, and the stored correction is unchanged
+    And a save that keeps the type is stored, with the output as stored
+    And a saver who can see everything changes the type as before
+
+  @unit
+  Scenario: Content under a dotted key is hidden like the content key itself
+    Given "dave" cannot see input, output, the system prompt or tool calls, which are restricted to "Admins"
+    When "dave" reads an attribute whose dotted key continues a content key, as "gen_ai.completion.0.content" does
+    Then it reads "[REDACTED] (visible to Admins)", as the content key itself does
+    And message roles, finish reasons, model names, ids and token counts are still visible to "dave"
+
+  @unit
   Scenario: Content joined from coding-agent logs passes the same protections
     Given "dave" cannot see captured input or tool calls
     When "dave" reads a coding-agent trace whose span content is joined from its log records
@@ -1099,3 +1194,10 @@ Scenario: A failed group membership read hides group-restricted trace content
     And a text whose source its caller cannot name
     When that text is prepared for a message whose reader is unknown
     Then it reads as the caller's marker
+
+  @unit
+  Scenario: A save naming a span twice is refused
+    Given a stored correction of a span
+    When someone saves a correction that names that span twice
+    Then the save is refused, saying each span can be named only once
+    And the stored correction is unchanged

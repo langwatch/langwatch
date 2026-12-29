@@ -135,7 +135,7 @@ export type LangWatchQLQueryResult = z.infer<typeof langWatchQLQueryResultSchema
  * published beside `cost:view` so a reader of main's schema keeps its meaning.
  */
 const langWatchQLGateSchemaDefinition = z.union([
-  z.enum(["input", "output", "tools", "costs"]),
+  z.enum(["input", "output", "tools", "restricted", "costs"]),
   authzPermissionSchema,
 ]);
 export interface LangWatchQLGateSchema extends Named<typeof langWatchQLGateSchemaDefinition> {}
@@ -286,9 +286,14 @@ export type LangWatchQLProtections = Readonly<{
   isContentPolicyUnreadable?: boolean;
 }>;
 
-/** Whether the caller may see the tool calls (arguments and results) a project captured. */
+/** Whether the caller may see the content a project captured beyond its input and output. */
 export type LangWatchQLContentCategories = Readonly<{
   tools?: Readonly<{ canSee: boolean }> | null;
+  /**
+   * What a rule can hide beyond input, output and tools: the system prompt and the attributes a
+   * custom rule restricts. An absent entry reads as visible too, so a producer names it.
+   */
+  restricted?: Readonly<{ canSee: boolean }> | null;
 }>;
 
 /**

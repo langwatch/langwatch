@@ -304,12 +304,14 @@ export function restoreWithheldEdits({
   protections,
   isWindowRedacted,
   toolCalls,
+  capturedText,
 }: {
   incoming: TraceEditOverlayPatch;
   stored: TraceEditOverlayPatch | null | undefined;
   protections: Protections;
   isWindowRedacted?: boolean;
   toolCalls?: TraceToolCallFacts;
+  capturedText?: ReadonlySet<string>;
 }): TraceEditOverlayPatch {
   if (!stored) {
     return incoming;
@@ -320,6 +322,7 @@ export function restoreWithheldEdits({
     protections,
     isWindowRedacted,
     toolCalls,
+    capturedText,
   });
   if (readable === stored) {
     return incoming;

@@ -18477,7 +18477,8 @@
               "gates": [
                 "output",
                 "input",
-                "tools"
+                "tools",
+                "restricted"
               ],
               "available": true
             },

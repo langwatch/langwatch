@@ -1,7 +1,11 @@
+import { CONTENT_KEY_CATALOG } from "@langwatch/data-privacy-contract";
 import type { Protections } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
-import { createAttributeRedactor } from "../trace-attribute-redaction.rules.ts";
+import {
+  createAttributeRedactor,
+  hiddenContentCategoryRules,
+} from "../trace-attribute-redaction.rules.ts";
 
 /** The one-shot spelling, which is what most call sites want. */
 const redactHiddenAttributes = <T extends Record<string, unknown> | null | undefined>(
@@ -132,5 +136,88 @@ describe("createAttributeRedactor", () => {
 
       expect(redactor(value)).toBe(value);
     });
+  });
+});
+
+describe("given a viewer who may not read one content category", () => {
+  const readWithout = (category: "input" | "output" | "system" | "tools") => {
+    const visible = { canSee: true, restrictVisibleTo: null };
+    const contentCategories = {
+      input: visible,
+      output: visible,
+      system: visible,
+      tools: visible,
+      [category]: { canSee: false, restrictVisibleTo: "Admins" },
+    };
+    const protections = {
+      canSeeCapturedInput: category !== "input",
+      canSeeCapturedOutput: category !== "output",
+      contentCategories,
+    };
+    const hidden = hiddenContentCategoryRules({
+      protections,
+      contentKeyCatalog: CONTENT_KEY_CATALOG,
+    });
+
+    return createAttributeRedactor({ hidden });
+  };
+
+  describe("when an attribute spells the content's place out in a dotted key", () => {
+    /** @scenario "Content under a dotted key is hidden like the content key itself" */
+    it.each([
+      ["output", "gen_ai.completion.0.content"],
+      ["output", "llm.output_messages.0.message.content"],
+      ["output", "ai.response.toolCalls"],
+      ["output", "ai.response.object.0.role"],
+      ["input", "gen_ai.prompt.0.content"],
+      ["input", "gen_ai.prompt.variables.name"],
+      ["system", "gen_ai.system_instructions.0.content"],
+      ["tools", "gen_ai.tool.call.arguments.city"],
+    ] as const)("hides %s under %s", (category, key) => {
+      expect(readWithout(category)({ [key]: "text" })).toEqual({
+        [key]: "[REDACTED] (visible to Admins)",
+      });
+    });
+
+    it("hides it where part of the key is nested", () => {
+      expect(readWithout("output")({ gen_ai: { "completion.0": { content: "text" } } })).toEqual({
+        gen_ai: { "completion.0": "[REDACTED] (visible to Admins)" },
+      });
+    });
+  });
+
+  describe("when a dotted key says how the call went", () => {
+    /** @scenario "Content under a dotted key is hidden like the content key itself" */
+    it.each(["input", "output", "system", "tools"] as const)(
+      "keeps roles, finish reasons, models, ids and token counts readable without %s",
+      (category) => {
+        const attributes = {
+          "gen_ai.prompt.0.role": "user",
+          "gen_ai.prompt.id": "prompt_1",
+          "gen_ai.completion.0.role": "assistant",
+          "gen_ai.completion.0.finish_reason": "stop",
+          "llm.input_messages.0.message.role": "user",
+          "llm.output_messages.0.message.role": "assistant",
+          "input.mime_type": "application/json",
+          "output.mime_type": "text/plain",
+          "ai.response.id": "response_1",
+          "ai.response.model": "gpt-5-mini",
+          "ai.response.finishReason": "stop",
+          "ai.response.finish_reasons": ["stop"],
+          "ai.response.msToFirstChunk": 120,
+          "ai.toolCall.id": "call_1",
+          "ai.toolCall.name": "weather",
+          "ai.usage.promptTokens": 12,
+          "gen_ai.request.model": "gpt-5-mini",
+          "gen_ai.usage.output_tokens": 34,
+          "llm.token_count.completion": 34,
+          "gen_ai.output.type": "text",
+          input_tokens: 12,
+          "outputs.kept": "a key that only starts alike",
+        };
+
+        expect(readWithout(category)(attributes)).toBe(attributes);
+      },
+    );
   });
 });

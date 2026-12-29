@@ -35,7 +35,10 @@ export const langWatchQLProtectionsSchema: z.ZodType<LangWatchQLProtections> = z
     canSeeCapturedInput: z.boolean().nullable().optional(),
     canSeeCapturedOutput: z.boolean().nullable().optional(),
     contentCategories: z
-      .object({ tools: z.object({ canSee: z.boolean() }).strict().nullable().optional() })
+      .object({
+        tools: z.object({ canSee: z.boolean() }).strict().nullable().optional(),
+        restricted: z.object({ canSee: z.boolean() }).strict().nullable().optional(),
+      })
       .strict()
       .nullable()
       .optional(),

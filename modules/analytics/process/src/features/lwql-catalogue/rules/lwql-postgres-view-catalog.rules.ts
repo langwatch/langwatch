@@ -1555,7 +1555,8 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       TenantId: { source: "projectId" },
       TraceEditOverlayId: { source: "id" },
       TraceId: { source: "traceId" },
-      Patch: { source: "patch", content: ["output", "input", "tools"] }, // edits any span field
+      // Edits any span field, the system prompt and restricted attributes included.
+      Patch: { source: "patch", content: ["output", "input", "tools", "restricted"] },
       CreatedById: { source: "createdById" },
       UpdatedById: { source: "updatedById" },
       CreatedAt: { source: "createdAt" },

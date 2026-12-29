@@ -31,6 +31,11 @@ export type TraceEditRemoval =
   | Readonly<{ outcome: "cleared" }>
   | Readonly<{ outcome: "updated"; overlay: TraceEditOverlayDto }>;
 
+/** Asked before a change to a stored correction is written; it throws to refuse the change. */
+export type TraceEditCheck = (
+  change: Readonly<{ stored: TraceEditOverlayPatch; next: TraceEditOverlayPatch }>,
+) => Promise<void>;
+
 /**
  * Reviewer corrections for a trace: read, replace, merge and remove. At most one correction per
  * trace, so every write is an upsert with `updatedBy` set to the current editor; a stored patch
@@ -109,6 +114,12 @@ export class TraceEditOverlayService {
       throw new ValidationError("A trace correction must change something.");
     }
 
+    // Which of two entries counts would depend on the reader.
+    const spanIds = new Set(parsed.data.spans.map((span) => span.spanId));
+    if (spanIds.size !== parsed.data.spans.length) {
+      throw new ValidationError("A trace correction can name each span only once.");
+    }
+
     const row = await this.repository.upsert({
       projectId,
       traceId,
@@ -130,12 +141,14 @@ export class TraceEditOverlayService {
     field,
     value,
     userId,
+    check,
   }: {
     projectId: string;
     traceId: string;
     field: TraceEditIOField;
     value: string;
     userId: string | null;
+    check?: TraceEditCheck;
   }): Promise<TraceEditOverlayDto> {
     const current = await this.currentPatch({ projectId, traceId });
 
@@ -143,6 +156,7 @@ export class TraceEditOverlayService {
       ...current,
       trace: { ...current.trace, [field]: { value } },
     };
+    if (patchHasAnyEdit(current)) await check?.({ stored: current, next: merged });
 
     return this.upsert({ projectId, traceId, patch: merged, userId });
   }
@@ -157,11 +171,13 @@ export class TraceEditOverlayService {
     traceId,
     field,
     userId,
+    check,
   }: {
     projectId: string;
     traceId: string;
     field: TraceEditIOField;
     userId: string | null;
+    check?: TraceEditCheck;
   }): Promise<TraceEditRemoval> {
     const existing = await this.repository.findByProjectAndTrace({
       projectId,
@@ -190,6 +206,7 @@ export class TraceEditOverlayService {
 
       return { outcome: "cleared" };
     }
+    await check?.({ stored: current, next });
 
     return {
       outcome: "updated",
@@ -209,6 +226,7 @@ export class TraceEditOverlayService {
     field,
     text,
     userId,
+    check,
   }: {
     projectId: string;
     traceId: string;
@@ -216,6 +234,7 @@ export class TraceEditOverlayService {
     field: TraceEditIOField;
     text: string;
     userId: string | null;
+    check?: TraceEditCheck;
   }): Promise<TraceEditOverlayDto> {
     const current = await this.currentPatch({ projectId, traceId });
     const existingSpan = current.spans.find((span) => span.spanId === spanId);
@@ -233,6 +252,7 @@ export class TraceEditOverlayService {
         ? current.spans.map((span) => (span.spanId === spanId ? edited : span))
         : [...current.spans, edited],
     };
+    if (patchHasAnyEdit(current)) await check?.({ stored: current, next: merged });
 
     return this.upsert({ projectId, traceId, patch: merged, userId });
   }
@@ -248,12 +268,14 @@ export class TraceEditOverlayService {
     spanId,
     field,
     userId,
+    check,
   }: {
     projectId: string;
     traceId: string;
     spanId: string;
     field: TraceEditIOField;
     userId: string | null;
+    check?: TraceEditCheck;
   }): Promise<TraceEditRemoval> {
     const existing = await this.repository.findByProjectAndTrace({
       projectId,
@@ -287,6 +309,7 @@ export class TraceEditOverlayService {
 
       return { outcome: "cleared" };
     }
+    await check?.({ stored: current, next });
 
     return {
       outcome: "updated",

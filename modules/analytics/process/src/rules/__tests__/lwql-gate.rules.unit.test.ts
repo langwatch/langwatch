@@ -15,7 +15,13 @@ import { heldLwqlGates } from "../lwql-gate.rules.ts";
 import { LWQL_VIEW_CATALOG } from "../lwql-view-catalog.rules.ts";
 
 /** Content the data-privacy policy shows, and permissions the authz registry defines. */
-const DEFINED_GATES = new Set<string>(["input", "output", "tools", ...ALL_PERMISSIONS]);
+const DEFINED_GATES = new Set<string>([
+  "input",
+  "output",
+  "tools",
+  "restricted",
+  ...ALL_PERMISSIONS,
+]);
 
 /** Input and output visible, tool calls hidden: the project restricts only the tools category. */
 const TOOLS_ONLY_RESTRICTED: LangWatchQLProtections = {
@@ -133,9 +139,23 @@ describe("given a caller whose project restricts only the tools content category
       ]);
     });
 
-    /** @scenario "Tool-call content is gated by the tools category, not by input" */
-    it("offers it to a caller who may see input, output and tool calls", () => {
+    /** @scenario "A correction's patch asks for everything it can hold" */
+    it("withholds it from a caller with a hidden system prompt or attribute", () => {
+      const restricted = { tools: { canSee: true }, restricted: { canSee: false } };
+
+      expect(patchGatesFor({ ...everythingVisible, contentCategories: restricted })).toEqual([
+        "restricted",
+      ]);
+    });
+
+    /** @scenario "A correction's patch asks for everything it can hold" */
+    it("offers it to a caller who may see everything", () => {
+      const everything = { tools: { canSee: true }, restricted: { canSee: true } };
+
       expect(patchGatesFor(everythingVisible)).toBeUndefined();
+      expect(
+        patchGatesFor({ ...everythingVisible, contentCategories: everything }),
+      ).toBeUndefined();
     });
   });
 
