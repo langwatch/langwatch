@@ -403,6 +403,29 @@ describe("a run whose page lost its connection", () => {
     expect(useEvaluationsV3Store.getState().runsStartedHere).toEqual([]);
   });
 
+  /** @scenario "A run the page lost is not saved over" */
+  it.each([
+    ["the run", "run-a", { serverVersion: 7, runId: "run-a" }],
+    ["a save of this page", undefined, undefined],
+  ])("asks for a reload once lost when %s wrote the version it holds", async (_who, by, stale) => {
+    let whileLost: unknown;
+    await runFor(
+      [
+        ({ onEvent }) => {
+          onEvent(started);
+          useEvaluationsV3Store.getState().setWorkbenchVersion(7, by);
+        },
+        () => {
+          whileLost = useEvaluationsV3Store.getState().staleWorkbench;
+        },
+      ],
+      6 * 60_000,
+    );
+
+    expect(whileLost).toEqual(stale);
+    expect(useEvaluationsV3Store.getState().staleWorkbench).toEqual(stale);
+  });
+
   /** @scenario "A run the page heard to its end is its own again" */
   it.each([
     ["this run", "run-a", { workbenchVersion: 7, staleWorkbench: undefined }],

@@ -90908,7 +90908,7 @@ langwatch_nlp:
 
 Both values also apply to workflows and HTTP agents. `helm install` and `helm upgrade` print a warning when evaluators lose the block or a host this way. If you run your own NLP service, set `BLOCK_LOCAL_HTTP_CALLS` and `ALLOWED_PROXY_HOSTS` on it.
 
-Charts 3.35.0 to 3.37.0 turned the block on for evaluators by default. This chart does not. If you upgrade with `--reuse-values`, the old value stays under `langevals`, where evaluators do not read it, and the warning is printed.
+Charts 3.35.0 to 3.37.0 turned the block on for evaluators by default. This chart does not. If you upgrade with `--reset-then-reuse-values`, the old value stays under `langevals`, where evaluators do not read it, and the warning is printed. Do not use `--reuse-values`: it leaves out the new chart's defaults, and the upgrade from 3.37.0 stops with a template error before it changes anything.
 
 Whatever the setting, evaluators, workflow HTTP calls and gateway model calls now refuse link-local addresses (`169.254.0.0/16`, `fe80::/10`) and `0.0.0.0` or `::`, and reach loopback only through `127.0.0.1`, `localhost`, a `.localhost` name or a host in the allowlist. A public name that points at `127.0.0.1` is refused.
 

@@ -124,9 +124,15 @@ const isOwnRunVersion = (runId: string | undefined): boolean =>
 /**
  * Takes a version this page's own run wrote, and carries on saving.
  */
-const adoptOwnRunVersion = (serverVersion: number): void => {
+const adoptOwnRunVersion = ({
+  serverVersion,
+  runId,
+}: {
+  serverVersion: number;
+  runId: string | undefined;
+}): void => {
   const store = useEvaluationsV3Store.getState();
-  store.setWorkbenchVersion(serverVersion);
+  store.setWorkbenchVersion(serverVersion, runId);
   // Staleness this write already answers. A refusal raised by a DIFFERENT
   // writer at a newer version still stands.
   const stale = store.staleWorkbench;
@@ -197,7 +203,7 @@ const useApplyServerVersion = ({
         case "ignore":
           return;
         case "adopt":
-          adoptOwnRunVersion(serverVersion);
+          adoptOwnRunVersion({ serverVersion, runId });
           return;
         case "banner":
           setStaleWorkbench({ serverVersion, actorLabel, runId });

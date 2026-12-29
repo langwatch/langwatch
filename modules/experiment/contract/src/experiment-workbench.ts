@@ -535,6 +535,9 @@ export type EvaluationsV3State = {
    */
   workbenchVersion?: number | undefined;
 
+  /** The run that wrote `workbenchVersion`, when it is one this session started. */
+  workbenchVersionRunId?: string | undefined;
+
   // Set when server holds a newer version with unsaved edits here, so
   // reloading is the user's call. Clearing it resumes autosave.
   staleWorkbench?: StaleWorkbench | undefined;
@@ -560,7 +563,7 @@ export type EvaluationsV3Actions = {
   setExperimentSlug: (slug: string) => void;
 
   // Version and freshness — the three fields at the end of the state above.
-  setWorkbenchVersion: (workbenchVersion: number | undefined) => void;
+  setWorkbenchVersion: (workbenchVersion: number | undefined, writtenByRunId?: string) => void;
   setStaleWorkbench: (staleWorkbench: StaleWorkbench | undefined) => void;
   /** Appends a run id, skipping one already recorded. */
   rememberRunStartedHere: (runId: string) => void;

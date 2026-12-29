@@ -537,6 +537,7 @@ Feature: An experiment run executes on its pipeline
     Given a run whose connection was lost
     When the run writes its results to the board before the page heard the run to its end
     Then the page does not take that version for its own, since it lacks some of the run's results
+    And it gives up that version when it took it before the connection was lost, and asks for a reload
     And that stays so once the page stops following the run
 
   @integration
