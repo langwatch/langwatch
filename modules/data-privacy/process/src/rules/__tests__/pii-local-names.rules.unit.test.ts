@@ -410,6 +410,9 @@ describe("given text in capitals, initials and the best known places", () => {
     ['{"city":"Buenos Aires"}', '{"city":"[LOCATION]"}'],
     ['{"country":"Sri Lanka"}', '{"country":"[LOCATION]"}'],
     ['{"country":"Czech Republic"}', '{"country":"[LOCATION]"}'],
+    ['{"shippingCity":"Reading"}', '{"shippingCity":"[LOCATION]"}'],
+    ['{"homeCountry":"Reading"}', '{"homeCountry":"[LOCATION]"}'],
+    ['{"Shipping-City":"Reading"}', '{"Shipping-City":"[LOCATION]"}'],
     ["New York is nice", "[LOCATION] is nice"],
   ])("hides the place in %s", (text, expected) => {
     expect(hidden(text)).toBe(expected);
@@ -420,6 +423,8 @@ describe("given text in capitals, initials and the best known places", () => {
     ['{"history":"Reading"}', '{"history":"Reading"}'],
     ['{"report":"Reading"}', '{"report":"Reading"}'],
     ['{"button":"Save"}', '{"button":"Save"}'],
+    ['{"historyId":"Reading"}', '{"historyId":"Reading"}'],
+    ['{"buttonText":"Reading"}', '{"buttonText":"Reading"}'],
     ['{"city":"London"} The skill is "Reading".', '{"city":"[LOCATION]"} The skill is "Reading".'],
   ])("keeps a place word outside a field for a place in %s", (text, expected) => {
     expect(hidden(text)).toBe(expected);

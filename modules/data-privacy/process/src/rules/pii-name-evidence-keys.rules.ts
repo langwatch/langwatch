@@ -173,10 +173,14 @@ function regionEvidenceOf({
 /** Whether a JSON key names a place: "city", "country", "shipping_city". */
 const PLACE_KEY_TERMS: ReadonlySet<string> = new Set(PLACE_KEY_WORDS);
 
-/** A key with a place word as a whole word, "city" or "shipping_city", not the "to" of "photo". */
-export function isPlaceKey(key: string): boolean {
+/** A field named with a place word as a whole word: "city", "shipping_city", "shippingCity". */
+export function isPlaceKey({ key, name }: { key: string; name: string }): boolean {
   if (keyKindOf(key) !== "place") return false;
-  return (key.match(/\p{L}+/gu) ?? []).some((term) => PLACE_KEY_TERMS.has(term));
+  const words = name
+    .replaceAll(/(\p{Ll})(\p{Lu})/gu, "$1 $2")
+    .toLowerCase()
+    .match(/\p{L}+/gu);
+  return (words ?? []).some((word) => PLACE_KEY_TERMS.has(word));
 }
 
 function keyKindOf(key: string): string {

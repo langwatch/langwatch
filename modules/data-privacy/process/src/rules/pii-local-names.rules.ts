@@ -293,10 +293,17 @@ function isPlaceValue({
 }): boolean {
   if (!token) return false;
   const { key, keyEnd } = keyAt(token.start);
-  if (!isPlaceKey(key) || !isInValueOf({ text, keyEnd, start: token.start })) return false;
+  const field = fieldNameBefore({ text, keyEnd });
+  if (!isPlaceKey({ key, name: field }) || !isInValueOf({ text, keyEnd, start: token.start }))
+    return false;
   if (token.facts.place > 0 && isWholeValue({ text, start: token.start, end: token.end }))
     return true;
   return isPlacePhrase(quotedValueAround({ text, at: token.start }).toLowerCase());
+}
+
+/** The field name as written, "shippingCity" of {"shippingCity": ...}, before its colon. */
+function fieldNameBefore({ text, keyEnd }: { text: string; keyEnd: number }): string {
+  return /([^"\\]*)\\*"\s*:\s*$/.exec(text.slice(Math.max(0, keyEnd - 80), keyEnd))?.[1] ?? "";
 }
 
 /** The words between the quotes around a place: "Buenos Aires" of {"city":"Buenos Aires"}. */
@@ -322,7 +329,9 @@ function withWholePlaceValue({
   name: LocalName;
 }): LocalName {
   const { key, keyEnd } = keyAt(name.start);
-  if (!isPlaceKey(key) || !isInValueOf({ text, keyEnd, start: name.start })) return name;
+  const field = fieldNameBefore({ text, keyEnd });
+  if (!isPlaceKey({ key, name: field }) || !isInValueOf({ text, keyEnd, start: name.start }))
+    return name;
   const { start, end } = quotesAround({ text, at: name.start });
   if (start > name.start || end < name.end) return name;
   const words = quotedValueAround({ text, at: name.start }).toLowerCase();
