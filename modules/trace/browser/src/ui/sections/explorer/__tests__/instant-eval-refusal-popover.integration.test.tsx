@@ -237,12 +237,13 @@ describe("given a free plan past its free Instant Evals dollar", () => {
 
     expect(screen.getByText("Your free Instant Evals quota is used up")).toBeTruthy();
     expect(
-      screen.getByText(/Ask an organization admin to pick a paid plan in Settings, Plan & billing\./),
+      screen.getByText(
+        /Ask an organization admin to pick a paid plan in Settings, Plan & billing\./,
+      ),
     ).toBeTruthy();
     expect(screen.queryByRole("link", { name: "Compare plans" })).toBeNull();
     expect(screen.getByRole("button", { name: "Skip" })).toBeTruthy();
   });
-
 });
 
 describe("given a self-hosted install that judges through LangWatch", () => {
