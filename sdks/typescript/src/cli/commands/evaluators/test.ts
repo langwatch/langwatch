@@ -12,14 +12,21 @@ import { formatTable, sanitizeTerminalText } from "../../utils/formatting";
 import type { CommandResult } from "../../utils/output";
 import { createSpinner } from "../../utils/spinner";
 import { failSpinner } from "../../utils/spinnerError";
-import { hiddenContentLines, verdictLabel } from "../monitors/resultLines";
+import { verdictLabel } from "../monitors/resultLines";
 import { agreesLabel, spendingLines, usdLabel, valueLine } from "../monitors/testLines";
 import { findEvaluator, refusalFromReference } from "./findEvaluator";
 import { type EvaluatorTestFlags, readEvaluatorTest } from "./testFlags";
 
-const costOf = ({ costUsd, status }: EvaluatorTestResult["rows"][number]): string => {
+const costOf = ({
+  row: { costUsd, status },
+  limitUsd,
+}: {
+  row: EvaluatorTestResult["rows"][number];
+  limitUsd: number | null;
+}): string => {
   if (costUsd !== null) return usdLabel(costUsd);
-  return status === "skipped" ? "-" : "unknown";
+  if (status === "skipped") return "-";
+  return limitUsd === null ? usdLabel(0) : "unknown";
 };
 
 /** The version or label of `my-evaluator:2`, which the lookup reads and the id alone would lose. */
@@ -45,7 +52,7 @@ const printTest = (answer: EvaluatorTestResult): void => {
       Result: verdictLabel(row),
       Expected: valueLine(row.expected ?? "-"),
       Same: agreesLabel(row.agrees),
-      Cost: costOf(row),
+      Cost: costOf({ row, limitUsd: answer.limitUsd }),
       Details: valueLine(row.details ?? ""),
     })),
     headers: ["Row", "Result", "Expected", "Same", "Cost", "Details"],
@@ -57,11 +64,7 @@ const printTest = (answer: EvaluatorTestResult): void => {
       `  ${chalk.gray("Agreement:")} ${matched} of ${compared} match the expected answers`,
     );
   }
-  const lines = [
-    ...spendingLines(answer, { rowCap: "the number of rows" }),
-    ...hiddenContentLines(answer),
-  ];
-  for (const line of lines) console.log(line);
+  for (const line of spendingLines(answer, { rowCap: "the number of rows" })) console.log(line);
   console.log();
 };
 

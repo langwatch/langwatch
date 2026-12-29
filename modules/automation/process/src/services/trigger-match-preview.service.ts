@@ -14,6 +14,7 @@ import {
   type TriggerQueryDescription,
 } from "@langwatch/automation-contract";
 import { PRIVACY_SETTING_MARKER, type TraceApi } from "@langwatch/trace-contract";
+import { z } from "zod";
 
 import { selectsOwnTraceId } from "../rules/automation-microbatch.rules.ts";
 import { withAddedConditions, withRowTime } from "../rules/trigger-statement.rules.ts";
@@ -94,9 +95,13 @@ export class TriggerMatchPreviewService {
         saver: reader,
       });
       if (!description.valid) return description;
+      const matches = this.readMatches({ projectId, query, reader, description, signal });
       return {
         ...description,
-        matches: await this.readMatches({ projectId, query, reader, description, signal }),
+        matches: await matches.catch((error: unknown) => {
+          if (!lacksPermission(error)) throw error;
+          return { status: "unavailable", reason: "permission" } as const;
+        }),
       };
     });
   }
@@ -191,6 +196,26 @@ export class TriggerMatchPreviewService {
     });
     return rows.map((row) => String(row.TraceId));
   }
+}
+
+/** The refusals that turn on who reads: a save accepted the query, so its shape is right. */
+const READER_REFUSALS: ReadonlySet<string> = new Set([
+  "TABLE_NOT_ALLOWED",
+  "GATED_COLUMN",
+  "APP_FUNCTION_GATED",
+]);
+
+const refusalSchema = z.object({
+  code: z.literal("lwql_not_permitted"),
+  meta: z.object({ violations: z.array(z.object({ code: z.string() })).min(1) }),
+});
+
+/** Whether analytics refused the read for what this key may not read, and for nothing else. */
+function lacksPermission(error: unknown): boolean {
+  const refusal = refusalSchema.safeParse(error);
+  return (
+    refusal.success && refusal.data.meta.violations.every(({ code }) => READER_REFUSALS.has(code))
+  );
 }
 
 /** What keeps an accepted query from listing traces; empty when it can. */

@@ -642,10 +642,10 @@ const automationRestQueryCheckSchemaDefinition = z.discriminatedUnion("valid", [
       .nullable()
       .describe("What it matched in the last 7 days; null when it lists no traces."),
     matchesUnavailable: z
-      .enum(["value", "trace_id"])
+      .enum(["value", "trace_id", "permission"])
       .nullable()
       .describe(
-        "Why it lists no traces: `value` for an alert on one value, `trace_id` when it does not select TraceId.",
+        "Why it lists no traces: `value` for an alert on one value, `trace_id` when it does not select TraceId as it stands, `permission` when this API key may not read what the query reads.",
       ),
   }),
   z.object({

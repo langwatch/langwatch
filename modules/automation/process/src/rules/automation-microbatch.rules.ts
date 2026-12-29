@@ -84,14 +84,17 @@ export function selectsTraceId(selections: readonly SelectionName[]): boolean {
 }
 
 const OWN_TRACE_ID =
-  /^(?:(?:\w+\.)?TraceId|(?:any|anyLast|min|max)\(\s*(?:\w+\.)?TraceId\s*\)|arg(?:Min|Max)\(\s*(?:\w+\.)?TraceId\s*,[^()]*\))$/;
+  /^(?:(?:\w+\.)?TraceId|(?:[Aa][Nn][Yy]|anyLast|[Mm][Ii][Nn]|[Mm][Aa][Xx])\(\s*(?:\w+\.)?TraceId\s*\)|arg(?:Min|Max)\(\s*(?:\w+\.)?TraceId\s*,[^()]*\))$/;
+/** The alias a statement writes behind an expression, which a selection's text keeps. */
+const WRITTEN_ALIAS = /\s+(?:as\s+)?TraceId$/i;
 
 /** Whether the `TraceId` the statement outputs is the row's own id, not another column named so. */
 export function selectsOwnTraceId(selections: readonly SelectionName[]): boolean {
-  return selections.some(
-    ({ text, alias }) =>
-      (alias ?? text.trim()) === TRACE_ID_COLUMN && OWN_TRACE_ID.test(text.trim()),
-  );
+  return selections.some(({ text, alias }) => {
+    const written = text.replaceAll(/["`]/g, "").trim();
+    if (!alias) return written === TRACE_ID_COLUMN;
+    return alias === TRACE_ID_COLUMN && OWN_TRACE_ID.test(written.replace(WRITTEN_ALIAS, ""));
+  });
 }
 
 /** A result is matched by its own id, so a statement over evaluations outputs `EvaluationId`. */

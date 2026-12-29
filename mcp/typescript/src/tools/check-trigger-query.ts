@@ -17,16 +17,19 @@ export async function handleCheckTriggerQuery(params: {
   return monitorToolText(["The query can be saved.", ...matchLines(check)].join("\n"));
 }
 
+const WHY_UNLISTED: Readonly<Record<string, string>> = {
+  value: "- It reads one value, so it is an alert: send valueAlert with it.",
+  trace_id: "- It does not select TraceId as it stands, so its matches cannot be listed.",
+  permission:
+    "- This API key may not read what the query reads, so its matches are not listed. That needs analytics:view, and evaluations:view for a query on evaluations.",
+};
+
 function matchLines({
   matches,
   matchesUnavailable,
 }: Extract<Awaited<ReturnType<typeof checkTriggerQuery>>, { valid: true }>): string[] {
   if (matches === null) {
-    return [
-      matchesUnavailable === "value"
-        ? "- It reads one value, so it is an alert: send valueAlert with it."
-        : "- It does not select TraceId, so its matches cannot be listed.",
-    ];
+    return [WHY_UNLISTED[matchesUnavailable ?? ""] ?? "- Its matches cannot be listed."];
   }
   if (matches.traceIds.length === 0) return ["- It matched no trace in the last 7 days."];
   return [

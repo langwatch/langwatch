@@ -66,6 +66,43 @@ describe("POST /api/v1/triggers/check-query", () => {
     ]);
   });
 
+  /** @scenario "A value alert checked over a key lists no traces" */
+  it("answers a value query as an alert that lists no traces", async () => {
+    const { api } = mount({
+      valid: true,
+      plan: { ...microbatchPlan(), shape: "value" },
+      selections: [{ text: "avg(Score)", alias: null }],
+      matches: { status: "unavailable", reason: "value" },
+    });
+
+    const response = await api.post(PATH, { query: "SELECT avg(Score) FROM evaluations" });
+
+    expect(await response.json()).toMatchObject({
+      valid: true,
+      kind: "ALERT",
+      matches: null,
+      matchesUnavailable: "value",
+    });
+  });
+
+  /** @scenario "A key that may not read what the query reads is told so" */
+  it("answers that the key lacks the permission", async () => {
+    const { api } = mount({
+      valid: true,
+      plan: microbatchPlan(),
+      selections,
+      matches: { status: "unavailable", reason: "permission" },
+    });
+
+    const response = await api.post(PATH, { query: QUERY });
+
+    expect(await response.json()).toMatchObject({
+      valid: true,
+      matches: null,
+      matchesUnavailable: "permission",
+    });
+  });
+
   it("answers the issues of a query a save would refuse", async () => {
     const issues = [{ code: "monitor_mismatch", message: "Name the evaluation." }];
     const { api } = mount({ valid: false, issues });

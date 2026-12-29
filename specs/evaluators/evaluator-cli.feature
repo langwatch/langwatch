@@ -161,6 +161,12 @@ Feature: Evaluator CLI Commands
     And the request has no spending limit, as I named none
 
   @unit
+  Scenario: A test of an evaluator that calls no model costs nothing
+    Given an exact match evaluator
+    When I run "langwatch evaluator test <id>" on a row without a limit
+    Then the row and the total show 0.00 USD, not an unknown cost
+
+  @unit
   Scenario: An evaluator test whose cost cannot be read says so
     Given a workflow evaluator that answers no cost
     When I test it on a row with a limit

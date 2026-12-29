@@ -15,6 +15,8 @@ interface TriggerQueryIssue {
   at?: { line: number; column: number };
 }
 
+type UnavailableReason = "value" | "trace_id" | "permission";
+
 type TriggerQueryCheck =
   | {
       valid: true;
@@ -22,9 +24,11 @@ type TriggerQueryCheck =
       subject: "traces" | "evaluations";
       selections: { text: string; alias: string | null }[];
       matches: { from: string; to: string; traceIds: string[]; hasMore: boolean } | null;
-      matchesUnavailable: "value" | "trace_id" | null;
+      matchesUnavailable: UnavailableReason | null;
     }
   | { valid: false; issues: TriggerQueryIssue[] };
+
+const UNLISTED = "Its matches cannot be listed.";
 
 const issueLine = ({ message, at }: TriggerQueryIssue): string =>
   `${message}${at ? ` (line ${at.line}, column ${at.column})` : ""}`;
@@ -37,17 +41,20 @@ const refusedQuery = (issues: TriggerQueryIssue[]): Error => {
   );
 };
 
+const WHY_UNLISTED: Record<UnavailableReason, string> = {
+  value: "It reads one value, so it is an alert: compare the value with --value-alert.",
+  trace_id: "It does not select TraceId as it stands, so its matches cannot be listed.",
+  permission:
+    "This API key may not read what the query reads, so its matches are not listed. That needs analytics:view, and evaluations:view for a query on evaluations.",
+};
+
 /** What the checked query matched lately, or why it lists no traces. */
 const matchLines = ({
   matches,
   matchesUnavailable,
 }: Extract<TriggerQueryCheck, { valid: true }>): string[] => {
   if (matches === null) {
-    return [
-      matchesUnavailable === "value"
-        ? "It reads one value, so it is an alert: compare the value with --value-alert."
-        : "It does not select TraceId, so its matches cannot be listed.",
-    ];
+    return [(matchesUnavailable && WHY_UNLISTED[matchesUnavailable]) ?? UNLISTED];
   }
   if (matches.traceIds.length === 0) return ["It matched no trace in the last 7 days."];
   const shown = `The newest ${matches.traceIds.length} it matched in the last 7 days`;

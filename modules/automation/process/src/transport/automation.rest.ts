@@ -333,7 +333,9 @@ export function createAutomationRest(): Readonly<{
         description:
           "Check a query before an automation is saved with it: whether a save would accept it, " +
           "what it reads, and the ids of the newest 5 traces it matched in the last 7 days. A " +
-          "query a save would refuse answers 200 with `valid: false` and its issues. How many " +
+          "query a save would refuse answers 200 with `valid: false` and its issues. Listing the " +
+          "traces also needs `analytics:view`, and `evaluations:view` for a query on evaluations: " +
+          "without them `matches` is null and `matchesUnavailable` is `permission`. How many " +
           "automations the project may have is asked only at the save. No trace content is " +
           "returned, nothing is saved and no automation fires. It runs as the API key and " +
           "counts against the project's LangWatchQL rate limit.",

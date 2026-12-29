@@ -91,6 +91,16 @@ describe("checkTriggerQueryCommand()", () => {
     expect(said()).toContain("It reads one value, so it is an alert");
   });
 
+  /** @scenario "A key that may not read what the query reads is told so" */
+  it("names the permissions the key lacks", async () => {
+    answering({ ...CHECKED, matches: null, matchesUnavailable: "permission" });
+
+    const result = await checkTriggerQueryCommand({ query: QUERY });
+    result?.table();
+
+    expect(said()).toContain("needs analytics:view, and evaluations:view");
+  });
+
   /** @scenario "The CLI fails the check of a query a save would refuse" */
   it("fails with the issues", async () => {
     answering({ valid: false, issues: [{ code: "monitor_mismatch", message: "Name monitor_1." }] });

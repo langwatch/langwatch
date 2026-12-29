@@ -64,7 +64,8 @@ Feature: The statement editor previews what an automation matches, before it is 
   Rule: An API key checks a query the same way
 
     POST /api/v1/triggers/check-query answers what a save would say of the query and the ids of the
-    traces it recently matched, read as the key. It needs triggers:view and traces:view.
+    traces it recently matched, read as the key. It needs triggers:view and traces:view. Listing the
+    traces also needs analytics:view, and evaluations:view for a query on evaluations.
 
     @unit
     Scenario: A key checks a query and reads the traces it matched
@@ -90,6 +91,19 @@ Feature: The statement editor previews what an automation matches, before it is 
       Given a query that selects captured text under the name TraceId
       When a key checks it
       Then no matches are listed, so the text is not returned as an id
+
+    @unit
+    Scenario: A TraceId written with its name is listed
+      Given a query that selects any(TraceId) AS TraceId, or TraceId AS TraceId
+      When a key checks it
+      Then the traces it matched are listed, as for a query that selects TraceId
+
+    @unit
+    Scenario: A key that may not read what the query reads is told so
+      Given a query on evaluations that a save accepts
+      When a key without analytics:view or evaluations:view checks it
+      Then the answer is valid, lists no traces and says the key lacks the permission
+      And the CLI and the MCP tool name the permissions
 
     @unit
     Scenario: A value alert checked over a key lists no traces

@@ -3,11 +3,13 @@
  * The recent traces an unsaved trigger query matched: run once as the member, ids only.
  * @see specs/trigger-match-preview.feature
  */
-import type {
-  AnalyticsApi,
-  LangWatchQLPassInput,
-  LangWatchQLQueryResult,
-  LangWatchQLRunCaller,
+import {
+  type AnalyticsApi,
+  LangWatchQLNotPermittedError,
+  type LangWatchQLPassInput,
+  type LangWatchQLQueryResult,
+  type LangWatchQLRunCaller,
+  type LangWatchQLViolation,
 } from "@langwatch/analytics-contract";
 import {
   TRIGGER_EVALUATION_ORIGIN_GUARD,
@@ -269,18 +271,64 @@ describe("TriggerMatchPreviewService", () => {
 
     /** @scenario "Another column named TraceId is not listed" */
     it.each([
-      ["CapturedOutput", []],
-      ["any(TraceId)", ["t1"]],
-      ["concat(TraceId, CapturedOutput)", []],
-    ])("reads %s AS TraceId only when it is the trace's own id", async (text, traceIds) => {
+      "CapturedOutput AS TraceId",
+      "concat(TraceId, CapturedOutput) AS TraceId",
+      "argMax(CapturedOutput, TraceId) AS TraceId",
+    ])("does not list %s", async (text) => {
+      const { check, calls } = rig({
+        describe: describedAs({ selections: [{ text, alias: "TraceId" }] }),
+        rows: ["t1"],
+      });
+
+      expect(await check(TRACES_QUERY)).toMatchObject({
+        matches: { status: "unavailable", reason: "trace_id" },
+      });
+      expect(calls).toEqual([]);
+    });
+
+    // As analytics describes a selection: its text keeps the alias the statement writes.
+    /** @scenario "A TraceId written with its name is listed" */
+    it.each([
+      "TraceId AS TraceId",
+      "any(TraceId) AS TraceId",
+      "MAX(t.TraceId) as TraceId",
+      "argMax(TraceId, OccurredAt) TraceId",
+      'anyLast(TraceId) AS "TraceId"',
+    ])("lists the matches of %s", async (text) => {
       const { check } = rig({
         describe: describedAs({ selections: [{ text, alias: "TraceId" }] }),
         rows: ["t1"],
       });
 
-      const { matches } = (await check(TRACES_QUERY)) as { matches: { traceIds?: string[] } };
+      expect(await check(TRACES_QUERY)).toMatchObject({
+        matches: { status: "ready", traceIds: ["t1"] },
+      });
+    });
 
-      expect(matches.traceIds ?? []).toEqual(traceIds);
+    const refusedFor = (code: LangWatchQLViolation["code"]) =>
+      new LangWatchQLNotPermittedError([{ code, clause: "from", message: "No.", hint: "No." }]);
+
+    /** @scenario "A key that may not read what the query reads is told so" */
+    it.each(["TABLE_NOT_ALLOWED", "GATED_COLUMN"] as const)(
+      "answers valid with no matches when the read is refused with %s",
+      async (code) => {
+        const { check } = rig({
+          describe: describedAs(),
+          run: () => Promise.reject(refusedFor(code)),
+        });
+
+        expect(await check(TRACES_QUERY)).toMatchObject({
+          valid: true,
+          matches: { status: "unavailable", reason: "permission" },
+        });
+      },
+    );
+
+    it("hands on a refusal that is not about the key's permissions", async () => {
+      const refusal = refusedFor("FUNCTION_NOT_ALLOWED");
+      const { check } = rig({ describe: describedAs(), run: () => Promise.reject(refusal) });
+
+      await expect(check(TRACES_QUERY)).rejects.toBe(refusal);
     });
 
     /** @scenario "A value alert checked over a key lists no traces" */

@@ -39,7 +39,8 @@ class PostApiTriggersCheckQueryResponse200Type0:
         matches (None | PostApiTriggersCheckQueryResponse200Type0MatchesType0): What it matched in the last 7 days; null
             when it lists no traces.
         matches_unavailable (None | PostApiTriggersCheckQueryResponse200Type0MatchesUnavailableType0): Why it lists no
-            traces: `value` for an alert on one value, `trace_id` when it does not select TraceId.
+            traces: `value` for an alert on one value, `trace_id` when it does not select TraceId as it stands, `permission`
+            when this API key may not read what the query reads.
     """
 
     valid: bool

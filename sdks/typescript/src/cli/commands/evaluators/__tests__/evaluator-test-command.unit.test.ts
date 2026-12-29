@@ -142,6 +142,21 @@ describe("testEvaluatorCommand()", () => {
     expect(service.get).not.toHaveBeenCalled();
   });
 
+  /** @scenario A test of an evaluator that calls no model costs nothing */
+  it("shows no cost for a free evaluator, not an unknown one", async () => {
+    service.test.mockResolvedValueOnce({
+      ...ANSWER,
+      rows: [{ ...row("1", true), costUsd: null }],
+      limitUsd: null,
+      totalCostUsd: 0,
+    });
+
+    const text = printed(await testEvaluatorCommand("order-late", { row: [JSON.stringify(LATE)] }));
+
+    expect(text).toContain("0.00 USD (2 judge calls)");
+    expect(text).not.toContain("unknown");
+  });
+
   /** @scenario An evaluator test whose cost cannot be read says so */
   it("says the cost is unknown and what caps the run", async () => {
     service.test.mockResolvedValueOnce({ ...ANSWER, totalCostUsd: null, unknownCostCalls: 2 });

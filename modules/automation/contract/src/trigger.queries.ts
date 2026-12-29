@@ -141,4 +141,7 @@ export type TriggerQueryCheckRequest = Readonly<{
 /** A query checked over an API key: why a save would refuse it, or what it recently matched. */
 export type TriggerQueryCheck =
   | Extract<TriggerQueryDescription, { valid: false }>
-  | (Extract<TriggerQueryDescription, { valid: true }> & { matches: TriggerMatchPreview });
+  | (Extract<TriggerQueryDescription, { valid: true }> & {
+      /** The key may lack a permission the read needs, though a save accepts the query. */
+      matches: TriggerMatchPreview | Readonly<{ status: "unavailable"; reason: "permission" }>;
+    });
