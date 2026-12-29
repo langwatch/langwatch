@@ -3036,11 +3036,11 @@ const presentations = {
   account_under_review: {
     // A new account waits on a short review before it may spend, mint keys or send outside.
     // Reading and setting up still work; nothing the person does speeds it up.
-    title: "This isn't unlocked yet",
+    title: "We're checking your account",
     describe: (error) =>
       error.meta.deployment === "self_hosted"
-        ? "Your account is being reviewed. This usually doesn't take long. Questions? Ask your administrator."
-        : "Your account is being reviewed. This usually doesn't take long. Questions? Email support@langwatch.ai.",
+        ? "This can take up to a day. You can look around and set things up in the meantime. Questions? Ask your administrator."
+        : "This can take up to a day. You can look around and set things up in the meantime. Questions? Email support@langwatch.ai.",
   },
   banned_email_domain_invalid: {
     title: "That is not a valid domain name",

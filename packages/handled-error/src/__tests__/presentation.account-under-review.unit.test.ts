@@ -28,14 +28,14 @@ describe("given an account held for review", () => {
   /** @scenario "In enforce mode an account under review is refused the doors that spend, mint a credential or send to a URL" */
   it("names the support address on LangWatch Cloud", () => {
     expect(explain({})).toBe(
-      "Your account is being reviewed. This usually doesn't take long. Questions? Email support@langwatch.ai.",
+      "This can take up to a day. You can look around and set things up in the meantime. Questions? Email support@langwatch.ai.",
     );
   });
 
   /** @scenario "In enforce mode an account under review is refused the doors that spend, mint a credential or send to a URL" */
   it("names the administrator on a self-hosted install", () => {
     expect(explain({ deployment: "self_hosted" })).toBe(
-      "Your account is being reviewed. This usually doesn't take long. Questions? Ask your administrator.",
+      "This can take up to a day. You can look around and set things up in the meantime. Questions? Ask your administrator.",
     );
   });
 
@@ -48,7 +48,7 @@ describe("given an account held for review", () => {
     });
     const message = [description, ...tips].join(" ");
 
-    expect(message.startsWith("Your account is being reviewed.")).toBe(true);
+    expect(message.startsWith("This can take up to a day.")).toBe(true);
     const clauses = message
       .toLowerCase()
       .split(/[.;]/)

@@ -620,7 +620,7 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     Given SIGN_UP_SCREENING is "enforce"
     And "xkqzvbtw@gmail.com" signed up and the screening put the account under review
     When the account asks a door that spends, mints a credential or sends to a URL
-    Then the door refuses it with code "account_under_review" and the words "Your account is being reviewed. This usually doesn't take long. Questions? Email support@langwatch.ai."
+    Then the door refuses it with code "account_under_review" and the words "We're checking your account. This can take up to a day. You can look around and set things up in the meantime. Questions? Email support@langwatch.ai."
     And a self-hosted install, which reviews its own accounts, says "Questions? Ask your administrator." instead
     And neither says why the account is held
 
