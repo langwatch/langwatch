@@ -40,6 +40,19 @@ export class MemoryStoredRetentionRepairRepository implements StoredRetentionRep
   onRaise: (input: { table: string; partitionId: string }) => void = () => undefined;
   indexKeptForever = 0;
   readonly raised: { table: string; partitionId: string }[] = [];
+  /** Organizations with a server of their own; tests add them. */
+  readonly ownServers = new Map<string, MemoryStoredRetentionRepairRepository>();
+
+  onServerOf({
+    organizationId,
+  }: {
+    organizationId: string;
+  }): MemoryStoredRetentionRepairRepository {
+    const own = this.ownServers.get(organizationId);
+    if (!own)
+      throw new Error(`The organization ${organizationId} has no ClickHouse server of its own`);
+    return own;
+  }
 
   async findTables(): Promise<RepairTable[]> {
     if (this.unreachable !== null) throw new Error(this.unreachable);

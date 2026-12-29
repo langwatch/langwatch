@@ -12,6 +12,7 @@ import { EVENT_LOG_RETENTION_CLASSIFICATION } from "../../rules/event-log-retent
 import { idIndexCategories } from "../../rules/id-index-categories.rules.ts";
 import { isIdIndex } from "../../rules/stored-retention-count.rules.ts";
 import { isReadOverLimit } from "../../rules/stored-retention-limit.rules.ts";
+import type { ClickHouseTarget } from "../retroactive-retention.repository.ts";
 import type {
   RepairDisk,
   RepairPart,
@@ -88,7 +89,23 @@ export class ClickHouseStoredRetentionRepairRepository implements StoredRetentio
   private constructor(
     private readonly clickhouse: ClickHouseQueryClient,
     private readonly eventLogRetention: EventLogRetention,
+    /** Empty for the shared servers. */
+    private readonly target: ClickHouseTarget = {},
   ) {}
+
+  onServerOf({
+    organizationId,
+  }: {
+    organizationId: string;
+  }): ClickHouseStoredRetentionRepairRepository {
+    // Without this a statement for an organization with no route would land on the shared servers.
+    if (!this.clickhouse.privateRoutes().has(organizationId)) {
+      throw new Error(`The organization ${organizationId} has no ClickHouse server of its own`);
+    }
+    return new ClickHouseStoredRetentionRepairRepository(this.clickhouse, this.eventLogRetention, {
+      organizationId,
+    });
+  }
 
   async findTables(): Promise<RepairTable[]> {
     const replicas = await this.#findReplicas();
@@ -141,6 +158,7 @@ export class ClickHouseStoredRetentionRepairRepository implements StoredRetentio
   }): Promise<RepairPartRows[]> {
     const read = this.clickhouse.query<unknown>({
       tenantId: "",
+      ...this.target,
       table,
       kind: "read",
       sql: `
@@ -256,6 +274,7 @@ export class ClickHouseStoredRetentionRepairRepository implements StoredRetentio
       : `_retention_days != 0 AND (${days} = 0 OR _retention_days < ${days})`;
     await this.clickhouse.command({
       tenantId: "",
+      ...this.target,
       table,
       kind: "write",
       sql:
@@ -271,7 +290,7 @@ export class ClickHouseStoredRetentionRepairRepository implements StoredRetentio
   }
 
   async startKeepingIndexForever({ updateId }: { updateId: string }): Promise<void> {
-    await this.eventLogRetention.keepIndefiniteIndexRows({ mark: updateId });
+    await this.eventLogRetention.keepIndefiniteIndexRows({ ...this.target, mark: updateId });
   }
 
   async findUpdate({
@@ -365,7 +384,7 @@ export class ClickHouseStoredRetentionRepairRepository implements StoredRetentio
       }),
     );
     if (!widest || widest.hosts < replicas) {
-      throw new Error(`No cluster reaches all ${replicas} replicas of the shared servers`);
+      throw new Error(`No cluster reaches all ${replicas} replicas of this server`);
     }
     return { cluster: widest.cluster, count: replicas };
   }
@@ -381,11 +400,12 @@ export class ClickHouseStoredRetentionRepairRepository implements StoredRetentio
   }): Promise<unknown[]> {
     const { rows } = await this.clickhouse.query<unknown>({
       tenantId: "",
+      ...this.target,
       table,
       kind: "read",
       sql,
       params,
-      // System tables carry no tenant column: this asks what the shared servers hold and run.
+      // System tables carry no tenant column: this asks what the servers hold and run.
       SKIP_TENANT_CHECK: true,
     });
     return rows;

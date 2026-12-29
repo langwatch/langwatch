@@ -4,6 +4,8 @@
  * Runs on a scratch database.
  * @see modules/data-retention/specs/stored-retention-repair.feature
  */
+import type { ClickHouseQueryClient } from "@langwatch/clickhouse-client";
+import { routedTestQueryClient } from "@langwatch/clickhouse-client/testing";
 import type { ResolvedRetention } from "@langwatch/data-retention-contract";
 import { INDEFINITE_EVENT_TYPES } from "@langwatch/data-retention-contract/event-log-retention-policy";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -13,8 +15,12 @@ import {
   scratchClickHouseUrl,
   type ScratchClickHouse,
 } from "../../__tests__/support/clickhouse-scratch.fixture.ts";
+import { DECLARED_ID_INDEXES } from "../../__tests__/support/declared-id-indexes.fixture.ts";
 import { ClickHouseStoredRetentionRepairRepository } from "../../repositories/clickhouse/clickhouse.stored-retention-repair.repository.ts";
-import { StoredRetentionRepairService } from "../stored-retention-repair.service.ts";
+import {
+  type StoredRetentionRepairInput,
+  StoredRetentionRepairService,
+} from "../stored-retention-repair.service.ts";
 
 const DAY_MS = 86_400_000;
 const GIB = 1024 ** 3;
@@ -52,6 +58,14 @@ const TABLES = {
   },
 } as const;
 type Table = keyof typeof TABLES;
+
+/** The test machine's own disk may be fuller than the repair accepts. */
+function withRoom(stored: ClickHouseStoredRetentionRepairRepository) {
+  const onServerOf = stored.onServerOf.bind(stored);
+  stored.findDisks = async () => [{ name: "roomy", freeBytes: 90 * GIB, totalBytes: 100 * GIB }];
+  stored.onServerOf = (input) => withRoom(onServerOf(input));
+  return stored;
+}
 
 describe.skipIf(!scratchClickHouseUrl)("repairing stored retention over ClickHouse", () => {
   let clickhouse: ScratchClickHouse;
@@ -95,13 +109,14 @@ describe.skipIf(!scratchClickHouseUrl)("repairing stored retention over ClickHou
     const result = await clickhouse.scoped.query({ query, format: "JSONCompactEachRow" });
     return result.json();
   };
-  const repair = ({ apply = true } = {}) => {
-    const stored = ClickHouseStoredRetentionRepairRepository.create({
-      clickhouse: clickhouse.queryClient,
-    });
-    // The test machine's own disk may be fuller than the repair accepts.
-    const roomy = { name: "roomy", freeBytes: 90 * GIB, totalBytes: 100 * GIB };
-    stored.findDisks = async () => [roomy];
+  const repair = ({
+    apply = true,
+    queryClient = clickhouse.queryClient,
+    ...input
+  }: Partial<StoredRetentionRepairInput> & { queryClient?: ClickHouseQueryClient } = {}) => {
+    const stored = withRoom(
+      ClickHouseStoredRetentionRepairRepository.create({ clickhouse: queryClient }),
+    );
     return StoredRetentionRepairService.create({
       stored,
       projects: {
@@ -109,7 +124,7 @@ describe.skipIf(!scratchClickHouseUrl)("repairing stored retention over ClickHou
           new Map([...SETTINGS].filter(([projectId]) => projectIds.includes(projectId))),
       },
       hold: { isSwitchedOn: async () => true },
-    }).run({ apply, signal: new AbortController().signal });
+    }).run({ apply, signal: new AbortController().signal, ...input });
   };
   const traceDays = () =>
     read("SELECT TenantId, TraceId, _retention_days FROM trace_summaries ORDER BY ALL");
@@ -357,17 +372,96 @@ describe.skipIf(!scratchClickHouseUrl)("repairing stored retention over ClickHou
   });
 
   describe("given one of the tables still has its delete rule", () => {
-    /** @scenario "A table with a delete rule stops the repair before anything is written" */
-    it("refuses, names the table and changes no row", async () => {
+    /** @scenario "A table with a delete rule is never written to" */
+    it("names it, keeps its rows as they are, and raises the other tables", async () => {
       await insert("trace_summaries", [trace(LONG, "below", 49)]);
       await clickhouse.scoped.command({
         query: `CREATE TABLE trace_labels (TenantId String, OccurredAt DateTime, _retention_days UInt16) ENGINE = MergeTree ORDER BY TenantId ${DELETE_RULE}`,
       });
+      // ClickHouse's own deletes by date would take the row past its date at any moment.
+      await clickhouse.scoped.command({ query: "SYSTEM STOP TTL MERGES trace_labels" });
+      await clickhouse.scoped.command({
+        query: `INSERT INTO trace_labels VALUES ('${LONG}', now() - INTERVAL 60 DAY, 49), ('${LONG}', now(), 49)`,
+      });
+      const labelDays = () => read("SELECT _retention_days FROM trace_labels");
 
-      await expect(repair()).rejects.toThrow("delete rule: trace_labels");
+      await expect(repair({ tables: ["trace_summaries", "trace_labels"] })).rejects.toThrow(
+        "delete rule: trace_labels",
+      );
       expect(await traceDays()).toEqual([[LONG, "below", 49]]);
+      await expect(repair()).resolves.toMatchObject({
+        tablesWithDeleteRule: ["trace_labels"],
+        partitions: [{ table: "trace_summaries", shortRows: 1, leftRows: 0 }],
+      });
+      expect(await traceDays()).toEqual([[LONG, "below", 371]]);
+      expect(await labelDays()).toEqual([[49], [49]]);
+
       await clickhouse.scoped.command({ query: "ALTER TABLE trace_labels REMOVE TTL" });
       await expect(repair()).resolves.toMatchObject({ tablesWithDeleteRule: [] });
+      expect(await labelDays()).toEqual([[371], [371]]);
+      await clickhouse.scoped.command({ query: "DROP TABLE trace_labels" });
+    });
+  });
+
+  describe("given an organization with a ClickHouse server of its own", () => {
+    const OWN = "organizationOwn";
+    let own: ScratchClickHouse;
+    let routed: ReturnType<typeof routedTestQueryClient>;
+
+    beforeAll(async () => {
+      const url = scratchClickHouseUrl ?? "";
+      own = await createScratchClickHouse({ url, prefix: "test_retention_repair_own" });
+      const { columns, storage } = TABLES.trace_summaries;
+      await own.scoped.command({
+        query: `CREATE TABLE trace_summaries (TenantId String, ${columns}) ENGINE = ${storage}`,
+      });
+      const urlOf = async ({ scoped }: ScratchClickHouse) => {
+        const result = await scoped.query({
+          query: "SELECT currentDatabase() AS name",
+          format: "JSONEachRow",
+        });
+        const [row] = await result.json<{ name: string }>();
+        return new URL(row?.name ?? "", url).toString();
+      };
+      routed = routedTestQueryClient({
+        sharedUrl: await urlOf(clickhouse),
+        privateUrls: { [OWN]: await urlOf(own) },
+        directory: { organizationForTenant: async () => OWN },
+      });
+      routed.client.declareIdIndexes({ indexes: DECLARED_ID_INDEXES });
+    }, 120_000);
+
+    afterAll(async () => {
+      await routed?.close();
+      await own?.drop();
+    });
+
+    /** @scenario "An organization's own ClickHouse server is repaired by itself" */
+    it("raises the rows on that server and leaves the shared servers' rows", async () => {
+      await insert("trace_summaries", [trace(LONG, "shared", 49)]);
+      await own.scoped.insert({
+        table: "trace_summaries",
+        format: "JSONEachRow",
+        clickhouse_settings: { date_time_input_format: "best_effort" },
+        values: [trace(LONG, "own", 49)],
+      });
+      const ownDays = async () => {
+        const query = "SELECT TraceId, _retention_days FROM trace_summaries";
+        return (await own.scoped.query({ query, format: "JSONCompactEachRow" })).json();
+      };
+      const queryClient = routed.client;
+
+      await expect(repair({ queryClient, organizationId: OWN })).resolves.toMatchObject({
+        partitions: [{ table: "trace_summaries", shortRows: 1, leftRows: 0 }],
+      });
+      expect(await ownDays()).toEqual([["own", 371]]);
+      expect(await traceDays()).toEqual([[LONG, "shared", 49]]);
+
+      await expect(repair({ queryClient, organizationId: "organizationOther" })).rejects.toThrow(
+        "organizationOther has no ClickHouse server of its own",
+      );
+      await repair({ queryClient });
+      expect(await traceDays()).toEqual([[LONG, "shared", 371]]);
     });
   });
 });

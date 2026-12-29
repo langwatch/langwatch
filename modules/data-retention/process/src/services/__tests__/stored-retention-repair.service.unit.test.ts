@@ -119,6 +119,37 @@ describe("given rows on 49 days of a project that keeps its traces for 371 days"
     });
   });
 
+  describe("when every table has a delete rule", () => {
+    /** @scenario "Nothing is repaired while every table has a delete rule" */
+    it("refuses and changes nothing", async () => {
+      const { repository, run } = harness();
+      repository.tablesWithDeleteRule.add("stored_spans");
+
+      await expect(run()).rejects.toThrow("Every table has a delete rule");
+      expect(repository.raised).toEqual([]);
+    });
+  });
+
+  describe("when it is applied for an organization with its own server", () => {
+    /** @scenario "An organization's own server is repaired without the switch" */
+    it("raises that server's rows with the switch off, and respects its delete rules", async () => {
+      const { repository, run, lines } = harness({ isSwitchedOn: false });
+      const own = MemoryStoredRetentionRepairRepository.create({
+        rows: [stored(), stored({ table: "trace_labels" })],
+      });
+      own.tablesWithDeleteRule.add("trace_labels");
+      repository.ownServers.set("organization-own", own);
+
+      await run({ organizationId: "organization-own" });
+      expect(daysOf(own)).toEqual([371, 49]);
+      expect(repository.raised).toEqual([]);
+      expect(lines).toContainEqual(expect.objectContaining({ tables: ["trace_labels"] }));
+      await expect(
+        run({ organizationId: "organization-own", tables: ["trace_labels"] }),
+      ).rejects.toThrow("delete rule: trace_labels");
+    });
+  });
+
   describe("when a delete rule is put back while the repair runs", () => {
     /** @scenario "A delete rule put back during the repair stops it" */
     it("stops before it writes to that table", async () => {
@@ -461,6 +492,11 @@ describe("given the repair is run for one table and one partition", () => {
       partitionId: "202640",
     });
     expect(() => repairArguments(["--partition", "202640"])).toThrow("exactly one --table");
+    expect(repairArguments(["--organization", "organization-1"])).toEqual({
+      apply: false,
+      organizationId: "organization-1",
+    });
+    expect(() => repairArguments(["--organization", ""])).toThrow("needs an id");
     expect(repairArguments(["--minutes", "30"])).toEqual({ apply: false, maxMinutes: 30 });
     for (const minutes of ["soon", "0", "35792", "Infinity"]) {
       expect(() => repairArguments(["--minutes", minutes])).toThrow("above 0 and up to 35791");

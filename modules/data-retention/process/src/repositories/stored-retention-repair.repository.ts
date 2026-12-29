@@ -1,6 +1,6 @@
 import type { StoredRetentionClass } from "@langwatch/data-retention-contract";
 
-/** A table the repair covers, as every replica of the shared servers defines it. */
+/** A table the repair covers, as every replica of the server defines it. */
 export type RepairTable = Readonly<{
   table: string;
   /** Whether any replica still deletes, moves or folds this table's rows by date. */
@@ -54,6 +54,8 @@ type Partition = Readonly<{ table: string; partitionId: string }>;
  * throws when one does not answer.
  */
 export interface StoredRetentionRepairRepository {
+  /** The same on the organization's own ClickHouse server; throws when it has none. */
+  onServerOf(input: { organizationId: string }): StoredRetentionRepairRepository;
   findTables(): Promise<RepairTable[]>;
   findPartitionIds(input: { table: string }): Promise<string[]>;
   /**

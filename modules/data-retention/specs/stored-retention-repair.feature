@@ -1,14 +1,16 @@
 Feature: An operator puts stored rows on their project's retention without losing one
 
   Rows stored on fewer days than their project's setting would be deleted too early. The task
-  stored-retention-repair raises them, on the shared ClickHouse servers, for every project at once:
-  one update per table and partition. It only ever raises: a row is never put on fewer days.
+  stored-retention-repair raises them, for every project at once: one update per table and
+  partition. It only ever raises: a row is never put on fewer days. It works on the shared
+  ClickHouse servers, or with --organization on the server an organization has for itself.
 
   An update rewrites the part a row lies in, and while a table has a rule that deletes rows by
-  date, ClickHouse also drops the part's rows that are past theirs. So the task refuses to write
-  while any table it is run for still has such a rule on any replica, or while members' own rewrites
-  are not held (retention-rewrite-hold.feature). The operator takes the rules off first and puts
-  them back after, outside this task.
+  date, ClickHouse also drops the part's rows that are past theirs. So the task never writes to a
+  table that has such a rule on any replica: it leaves the table out and names it, and refuses when
+  the table was asked for. It also refuses while members' own rewrites on the shared servers are
+  not held (retention-rewrite-hold.feature). The operator takes the rules off first and puts them
+  back after, outside this task.
 
   Don't put the delete rule back with a plain ALTER. The script for it follows separately.
 
@@ -99,11 +101,36 @@ Feature: An operator puts stored rows on their project's retention without losin
     Then no table holds a row below the setting
 
   @integration
-  Scenario: A table with a delete rule stops the repair before anything is written
+  Scenario: A table with a delete rule is never written to
     Given one of the tables still has a rule that deletes rows by date
+    And it holds a row past its date and a row below its project's setting
     When the repair is applied
-    Then it is refused and names the table
-    And no row of any table is changed
+    Then that table is named, and its rows are still stored on their own days
+    And the short rows of the tables without a rule are raised
+    And a repair asked for that table by name is refused before anything is written
+
+  @unit
+  Scenario: Nothing is repaired while every table has a delete rule
+    Given every table has a rule that deletes rows by date
+    When the repair is applied
+    Then it is refused and no row is changed
+
+  @integration
+  Scenario: An organization's own ClickHouse server is repaired by itself
+    Given an organization has a ClickHouse server of its own
+    And that server and the shared servers both hold rows below their projects' settings
+    When the repair is applied for that organization
+    Then the rows on its own server are raised
+    And the rows on the shared servers keep their days
+    And an organization without a server of its own is refused by name
+
+  # The switch covers the shared servers only.
+  @unit
+  Scenario: An organization's own server is repaired without the switch
+    Given the operator switch that holds retention rewrites is off
+    When the repair is applied for an organization with its own server
+    Then its rows are raised
+    And a delete rule on that server is respected as on the shared ones
 
   @unit
   Scenario: A delete rule put back during the repair stops it

@@ -16,14 +16,15 @@ type Repairs = Pick<DataRetentionModule, "repairStoredRetention">;
 type Partition = Readonly<{ table: string; partitionId: string }>;
 
 /**
- * Raises stored rows on fewer days than their project's setting, on the shared ClickHouse servers.
+ * Raises stored rows on fewer days than their project's setting, on one ClickHouse server.
  * Spec: modules/data-retention/specs/stored-retention-repair.feature
  */
 export class StoredRetentionRepairTask extends Task {
   readonly name = "stored-retention-repair";
   readonly description =
     "Raises stored rows to their project's retention. Shows its plan only, unless --apply is given. " +
-    "Flags: --apply, --table <name> (repeatable), --partition <id>, --minutes <n> (240).";
+    "Flags: --apply, --organization <id> (its own ClickHouse server), --table <name> (repeatable), " +
+    "--partition <id>, --minutes <n> (240).";
 
   private constructor(private readonly repairs: Repairs) {
     super();
@@ -34,11 +35,13 @@ export class StoredRetentionRepairTask extends Task {
   }
 
   async run({ args, signal }: { args: readonly string[]; signal: AbortSignal }): Promise<void> {
-    const report = await this.repairs.repairStoredRetention({ ...repairArguments(args), signal });
+    const input = repairArguments(args);
+    const report = await this.repairs.repairStoredRetention({ ...input, signal });
     const { partitions, ...summary } = report;
     logger.info(
       {
         ...summary,
+        clickhouseServer: input.organizationId ?? "shared",
         partitions: partitions.length,
         shortRows: totalOf(partitions.map((each) => each.shortRows)),
         leftRows: totalOf(partitions.map((each) => each.leftRows)),
@@ -67,6 +70,7 @@ export function repairArguments(
     args: [...args],
     options: {
       apply: { type: "boolean", default: false },
+      organization: { type: "string" },
       table: { type: "string", multiple: true },
       partition: { type: "string" },
       minutes: { type: "string" },
@@ -79,8 +83,10 @@ export function repairArguments(
   if (values.minutes !== undefined && !(maxMinutes > 0 && maxMinutes <= MOST_MINUTES)) {
     throw new Error(`--minutes needs a number above 0 and up to ${MOST_MINUTES}`);
   }
+  if (values.organization === "") throw new Error("--organization needs an id");
   return {
     apply: values.apply,
+    ...(values.organization === undefined ? {} : { organizationId: values.organization }),
     ...(values.minutes === undefined ? {} : { maxMinutes }),
     ...(values.table === undefined ? {} : { tables: values.table }),
     ...(values.partition === undefined ? {} : { partitionId: values.partition }),

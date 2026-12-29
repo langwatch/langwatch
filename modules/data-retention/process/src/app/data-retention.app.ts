@@ -519,7 +519,7 @@ export class DataRetentionModule implements DataRetentionApiContract {
     return this.#storedCount.count(input);
   }
 
-  /** The operator's raise of stored rows below their setting, on the shared ClickHouse servers. */
+  /** The operator's raise of stored rows below their setting, on one ClickHouse server. */
   repairStoredRetention(input: StoredRetentionRepairInput): Promise<StoredRetentionRepairReport> {
     return this.#storedRepair.run(input);
   }

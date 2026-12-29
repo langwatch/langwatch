@@ -42,7 +42,9 @@ type Options = Readonly<{
 export type StoredRetentionRepairInput = Readonly<{
   /** Without it the repair only answers what it would do. */
   apply: boolean;
-  /** Only these tables; every covered one when left out. */
+  /** Repairs this organization's own ClickHouse server; the shared servers when left out. */
+  organizationId?: string;
+  /** Only these tables; when left out, every covered one that has no delete rule. */
   tables?: readonly string[];
   partitionId?: string;
   /** After this long no partition is begun and no update waited for; 240 when left out. */
@@ -103,15 +105,29 @@ export class StoredRetentionRepairService {
   }
 
   async run({
+    organizationId,
+    ...input
+  }: StoredRetentionRepairInput): Promise<StoredRetentionRepairReport> {
+    if (organizationId === undefined) return this.#run(input);
+    return StoredRetentionRepairService.create({
+      ...this.options,
+      stored: this.options.stored.onServerOf({ organizationId }),
+      // The switch holds rewrites on the shared servers only, so it says nothing about this one.
+      hold: { isSwitchedOn: async () => true },
+    }).#run(input);
+  }
+
+  async #run({
     apply,
     tables: named,
     partitionId: onlyPartition,
     maxMinutes = MAX_MINUTES,
     signal,
-  }: StoredRetentionRepairInput): Promise<StoredRetentionRepairReport> {
+  }: Omit<StoredRetentionRepairInput, "organizationId">): Promise<StoredRetentionRepairReport> {
     const deadline = StoredRetentionDeadlineService.create({ ms: maxMinutes * 60_000 });
     const limits: StoredRetentionLimits = { signal, deadline };
-    const tables = await this.#findCoveredTables(named);
+    const covered = await this.#findCoveredTables(named);
+    const tables = apply && named === undefined ? this.#withoutDeleteRule(covered) : covered;
     if (apply) await this.#updates.assertMayWrite({ tables });
     const partitions: RepairedPartition[] = [];
     const unread: Partition[] = [];
@@ -132,7 +148,7 @@ export class StoredRetentionRepairService {
     }
     return {
       applied: apply,
-      tablesWithDeleteRule: tables
+      tablesWithDeleteRule: covered
         .filter(({ hasDeleteRule }) => hasDeleteRule)
         .map(({ table }) => table),
       partitions: partitions.filter(({ shortRows }) => shortRows > 0),
@@ -214,6 +230,17 @@ export class StoredRetentionRepairService {
       throw new Error(`The repair does not cover ${unknown.join(", ")}`);
     }
     return covered.filter(({ table }) => named.includes(table));
+  }
+
+  /** An update of a table with a delete rule drops its rows past their date: it is left alone. */
+  #withoutDeleteRule(covered: readonly RepairTable[]): RepairTable[] {
+    const left = covered.filter(({ hasDeleteRule }) => hasDeleteRule).map(({ table }) => table);
+    if (left.length > 0) {
+      this.#logger.warn({ tables: left }, "These tables have a delete rule and are not repaired");
+    }
+    const tables = covered.filter(({ hasDeleteRule }) => !hasDeleteRule);
+    if (tables.length === 0) throw new Error("Every table has a delete rule: nothing is repaired");
+    return tables;
   }
 
   async #planOf({
