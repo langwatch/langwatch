@@ -50184,21 +50184,6 @@ func (e PostApiTriggersByIdTestFire200JSONResponseBodyChannel) Valid() bool {
 	}
 }
 
-// Defines values for ReceiveStripeWebhook200JSONResponseBodyReceived.
-const (
-	ReceiveStripeWebhook200JSONResponseBodyReceivedTrue ReceiveStripeWebhook200JSONResponseBodyReceived = true
-)
-
-// Valid indicates whether the value is a known member of the ReceiveStripeWebhook200JSONResponseBodyReceived enum.
-func (e ReceiveStripeWebhook200JSONResponseBodyReceived) Valid() bool {
-	switch e {
-	case ReceiveStripeWebhook200JSONResponseBodyReceivedTrue:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for PostApiWorkflowsByWorkflowIdRun200JSONResponseBodyStatus.
 const (
 	PostApiWorkflowsByWorkflowIdRun200JSONResponseBodyStatusError   PostApiWorkflowsByWorkflowIdRun200JSONResponseBodyStatus = "error"
@@ -50253,6 +50238,21 @@ func (e PostApiWorkflowsByWorkflowIdByVersionIdRun200JSONResponseBodyStatus) Val
 	case PostApiWorkflowsByWorkflowIdByVersionIdRun200JSONResponseBodyStatusSuccess:
 		return true
 	case PostApiWorkflowsByWorkflowIdByVersionIdRun200JSONResponseBodyStatusWaiting:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ReceiveStripeWebhook200JSONResponseBodyReceived.
+const (
+	ReceiveStripeWebhook200JSONResponseBodyReceivedTrue ReceiveStripeWebhook200JSONResponseBodyReceived = true
+)
+
+// Valid indicates whether the value is a known member of the ReceiveStripeWebhook200JSONResponseBodyReceived enum.
+func (e ReceiveStripeWebhook200JSONResponseBodyReceived) Valid() bool {
+	switch e {
+	case ReceiveStripeWebhook200JSONResponseBodyReceivedTrue:
 		return true
 	default:
 		return false
@@ -77676,9 +77676,6 @@ type ConfirmOneClickUnsubscribeParams struct {
 	Token *string `form:"token,omitempty" json:"token,omitempty"`
 }
 
-// ReceiveStripeWebhook200JSONResponseBodyReceived defines parameters for ReceiveStripeWebhook.
-type ReceiveStripeWebhook200JSONResponseBodyReceived bool
-
 // PatchApiWorkflowsByIdJSONBody defines parameters for PatchApiWorkflowsById.
 type PatchApiWorkflowsByIdJSONBody struct {
 	Description *string `json:"description,omitempty"`
@@ -77735,6 +77732,9 @@ type PostApiWorkflowsByWorkflowIdByVersionIdRun200JSONResponseBodyStatus string
 
 // ReceiveAuth0ScimWebhookJSONBody defines parameters for ReceiveAuth0ScimWebhook.
 type ReceiveAuth0ScimWebhookJSONBody interface{}
+
+// ReceiveStripeWebhook200JSONResponseBodyReceived defines parameters for ReceiveStripeWebhook.
+type ReceiveStripeWebhook200JSONResponseBodyReceived bool
 
 // GetApiWebhooksV1Endpoints200JSONResponseBodyData0 defines parameters for GetApiWebhooksV1Endpoints.
 type GetApiWebhooksV1Endpoints200JSONResponseBodyData0 struct {
@@ -163783,9 +163783,6 @@ type ClientInterface interface {
 	// ReadUserAvatarBytes request
 	ReadUserAvatarBytes(ctx context.Context, projectId string, userAvatarId string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// ReceiveStripeWebhookWithBody request with any body
-	ReceiveStripeWebhookWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
-
 	// GetApiWorkflows request
 	GetApiWorkflows(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -163819,6 +163816,9 @@ type ClientInterface interface {
 	ReceiveAuth0ScimWebhookWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	ReceiveAuth0ScimWebhook(ctx context.Context, body ReceiveAuth0ScimWebhookJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ReceiveStripeWebhookWithBody request with any body
+	ReceiveStripeWebhookWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetApiWebhooksV1Endpoints request
 	GetApiWebhooksV1Endpoints(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -171769,18 +171769,6 @@ func (c *Client) ReadUserAvatarBytes(ctx context.Context, projectId string, user
 	return c.Client.Do(req)
 }
 
-func (c *Client) ReceiveStripeWebhookWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewReceiveStripeWebhookRequestWithBody(c.Server, contentType, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
 func (c *Client) GetApiWorkflows(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetApiWorkflowsRequest(c.Server)
 	if err != nil {
@@ -171927,6 +171915,18 @@ func (c *Client) ReceiveAuth0ScimWebhookWithBody(ctx context.Context, contentTyp
 
 func (c *Client) ReceiveAuth0ScimWebhook(ctx context.Context, body ReceiveAuth0ScimWebhookJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewReceiveAuth0ScimWebhookRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ReceiveStripeWebhookWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReceiveStripeWebhookRequestWithBody(c.Server, contentType, body)
 	if err != nil {
 		return nil, err
 	}
@@ -193299,35 +193299,6 @@ func NewReadUserAvatarBytesRequest(server string, projectId string, userAvatarId
 	return req, nil
 }
 
-// NewReceiveStripeWebhookRequestWithBody generates requests for ReceiveStripeWebhook with any type of body
-func NewReceiveStripeWebhookRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
-	var err error
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/api/v1/webhooks/stripe")
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
-	if err != nil {
-		return nil, err
-	}
-
-	req.Header.Add("Content-Type", contentType)
-
-	return req, nil
-}
-
 // NewGetApiWorkflowsRequest generates requests for GetApiWorkflows
 func NewGetApiWorkflowsRequest(server string) (*http.Request, error) {
 	var err error
@@ -193639,6 +193610,35 @@ func NewReceiveAuth0ScimWebhookRequestWithBody(server string, contentType string
 	}
 
 	operationPath := fmt.Sprintf("/api/webhooks/auth0-scim")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewReceiveStripeWebhookRequestWithBody generates requests for ReceiveStripeWebhook with any type of body
+func NewReceiveStripeWebhookRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/webhooks/stripe")
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -196013,9 +196013,6 @@ type ClientWithResponsesInterface interface {
 	// ReadUserAvatarBytesWithResponse request
 	ReadUserAvatarBytesWithResponse(ctx context.Context, projectId string, userAvatarId string, reqEditors ...RequestEditorFn) (*ReadUserAvatarBytesResponse, error)
 
-	// ReceiveStripeWebhookWithBodyWithResponse request with any body
-	ReceiveStripeWebhookWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReceiveStripeWebhookResponse, error)
-
 	// GetApiWorkflowsWithResponse request
 	GetApiWorkflowsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetApiWorkflowsResponse, error)
 
@@ -196049,6 +196046,9 @@ type ClientWithResponsesInterface interface {
 	ReceiveAuth0ScimWebhookWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReceiveAuth0ScimWebhookResponse, error)
 
 	ReceiveAuth0ScimWebhookWithResponse(ctx context.Context, body ReceiveAuth0ScimWebhookJSONRequestBody, reqEditors ...RequestEditorFn) (*ReceiveAuth0ScimWebhookResponse, error)
+
+	// ReceiveStripeWebhookWithBodyWithResponse request with any body
+	ReceiveStripeWebhookWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReceiveStripeWebhookResponse, error)
 
 	// GetApiWebhooksV1EndpointsWithResponse request
 	GetApiWebhooksV1EndpointsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetApiWebhooksV1EndpointsResponse, error)
@@ -229628,38 +229628,6 @@ func (r ReadUserAvatarBytesResponse) ContentType() string {
 	return ""
 }
 
-type ReceiveStripeWebhookResponse struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON200      *struct {
-		Received ReceiveStripeWebhook200JSONResponseBodyReceived `json:"received"`
-	}
-}
-
-// Status returns HTTPResponse.Status
-func (r ReceiveStripeWebhookResponse) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r ReceiveStripeWebhookResponse) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r ReceiveStripeWebhookResponse) ContentType() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Header.Get("Content-Type")
-	}
-	return ""
-}
-
 type GetApiWorkflowsResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -229957,6 +229925,38 @@ func (r ReceiveAuth0ScimWebhookResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r ReceiveAuth0ScimWebhookResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ReceiveStripeWebhookResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *struct {
+		Received ReceiveStripeWebhook200JSONResponseBodyReceived `json:"received"`
+	}
+}
+
+// Status returns HTTPResponse.Status
+func (r ReceiveStripeWebhookResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ReceiveStripeWebhookResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ReceiveStripeWebhookResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -236138,15 +236138,6 @@ func (c *ClientWithResponses) ReadUserAvatarBytesWithResponse(ctx context.Contex
 	return ParseReadUserAvatarBytesResponse(rsp)
 }
 
-// ReceiveStripeWebhookWithBodyWithResponse request with arbitrary body returning *ReceiveStripeWebhookResponse
-func (c *ClientWithResponses) ReceiveStripeWebhookWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReceiveStripeWebhookResponse, error) {
-	rsp, err := c.ReceiveStripeWebhookWithBody(ctx, contentType, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseReceiveStripeWebhookResponse(rsp)
-}
-
 // GetApiWorkflowsWithResponse request returning *GetApiWorkflowsResponse
 func (c *ClientWithResponses) GetApiWorkflowsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetApiWorkflowsResponse, error) {
 	rsp, err := c.GetApiWorkflows(ctx, reqEditors...)
@@ -236257,6 +236248,15 @@ func (c *ClientWithResponses) ReceiveAuth0ScimWebhookWithResponse(ctx context.Co
 		return nil, err
 	}
 	return ParseReceiveAuth0ScimWebhookResponse(rsp)
+}
+
+// ReceiveStripeWebhookWithBodyWithResponse request with arbitrary body returning *ReceiveStripeWebhookResponse
+func (c *ClientWithResponses) ReceiveStripeWebhookWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReceiveStripeWebhookResponse, error) {
+	rsp, err := c.ReceiveStripeWebhookWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseReceiveStripeWebhookResponse(rsp)
 }
 
 // GetApiWebhooksV1EndpointsWithResponse request returning *GetApiWebhooksV1EndpointsResponse
@@ -273002,34 +273002,6 @@ func ParseReadUserAvatarBytesResponse(rsp *http.Response) (*ReadUserAvatarBytesR
 	return response, nil
 }
 
-// ParseReceiveStripeWebhookResponse parses an HTTP response from a ReceiveStripeWebhookWithResponse call
-func ParseReceiveStripeWebhookResponse(rsp *http.Response) (*ReceiveStripeWebhookResponse, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &ReceiveStripeWebhookResponse{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest struct {
-			Received ReceiveStripeWebhook200JSONResponseBodyReceived `json:"received"`
-		}
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	}
-
-	return response, nil
-}
-
 // ParseGetApiWorkflowsResponse parses an HTTP response from a GetApiWorkflowsWithResponse call
 func ParseGetApiWorkflowsResponse(rsp *http.Response) (*GetApiWorkflowsResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -273287,6 +273259,34 @@ func ParseReceiveAuth0ScimWebhookResponse(rsp *http.Response) (*ReceiveAuth0Scim
 	response := &ReceiveAuth0ScimWebhookResponse{
 		Body:         bodyBytes,
 		HTTPResponse: rsp,
+	}
+
+	return response, nil
+}
+
+// ParseReceiveStripeWebhookResponse parses an HTTP response from a ReceiveStripeWebhookWithResponse call
+func ParseReceiveStripeWebhookResponse(rsp *http.Response) (*ReceiveStripeWebhookResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ReceiveStripeWebhookResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			Received ReceiveStripeWebhook200JSONResponseBodyReceived `json:"received"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
 	}
 
 	return response, nil

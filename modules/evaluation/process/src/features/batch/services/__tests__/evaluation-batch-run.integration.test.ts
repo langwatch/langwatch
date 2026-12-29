@@ -377,6 +377,7 @@ describe.skipIf(!clickHouseUrl)("a batch window's run over ClickHouse", () => {
     const reader = EvaluationBatchItemInputsService.create({
       stored: { resolveInputs: async ({ inputs }) => inputs },
       monitors: createApiFixture<MonitorApi>({ findById: async () => monitorOf(input) }),
+      windows: MemoryEvaluationBatchWindowRepository.create(),
       analytics,
     });
 
