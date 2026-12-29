@@ -206,11 +206,11 @@ service now. Add them to langwatch_nlp.security.allowedProxyHosts.
 {{- end }}
 {{- $nlpProxied := false }}
 {{- range .Values.langwatch_nlp.extraEnvs }}
-{{- if has (upper .name) (list "HTTPS_PROXY" "HTTP_PROXY") }}{{ $nlpProxied = true }}{{ end }}
+{{- if has .name (list "HTTPS_PROXY" "https_proxy" "HTTP_PROXY" "http_proxy") }}{{ $nlpProxied = true }}{{ end }}
 {{- end }}
 {{- $proxyOnLangevals := list }}
 {{- range .Values.langevals.extraEnvs }}
-{{- if has (upper .name) (list "HTTPS_PROXY" "HTTP_PROXY") }}{{ $proxyOnLangevals = append $proxyOnLangevals .name }}{{ end }}
+{{- if has .name (list "HTTPS_PROXY" "https_proxy" "HTTP_PROXY" "http_proxy") }}{{ $proxyOnLangevals = append $proxyOnLangevals .name }}{{ end }}
 {{- end }}
 {{- if and $proxyOnLangevals (not $nlpProxied) }}
 

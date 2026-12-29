@@ -621,10 +621,10 @@ langwatch_nlp:
     - name: HTTPS_PROXY
       value: http://proxy.internal.example.com:3128
     - name: NO_PROXY
-      value: litellm.internal.example.com
+      value: langwatch-app
 ```
 
-Model servers on private addresses are called directly, so they need no `NO_PROXY` entry unless your resolver does not know their names. If you also set `HTTP_PROXY`, add the in-cluster host of the app, the one in `LANGWATCH_ENDPOINT`, to `NO_PROXY`.
+In `NO_PROXY`, put the host the NLP service calls the app on. In the chart that is `<release>-app`, unless you set `langwatch_nlp.upstreams.langwatch.name`. Model servers on private addresses are called directly and need no entry.
 
 `helm install` and `helm upgrade` print a warning when only LangEvals has a proxy. On Docker Compose, set the variables on the `langwatch_nlp` service.
 

@@ -48,6 +48,8 @@ func TestDispatchReachesAProviderThroughTheOutboundProxy(t *testing.T) {
 	port, hits := loopbackProvider(t)
 	proxyURL, targets := corporateProxy(t, port)
 	t.Setenv("HTTPS_PROXY", proxyURL)
+	t.Setenv("NO_PROXY", "")
+	t.Setenv("no_proxy", "")
 	router, err := NewBifrostRouter(context.Background(), BifrostOptions{
 		Logger: zap.NewNop(), InitialPoolSize: 10, BlockLocalHTTPCalls: true,
 		lookup: func(_ context.Context, host string) ([]netip.Addr, error) {
