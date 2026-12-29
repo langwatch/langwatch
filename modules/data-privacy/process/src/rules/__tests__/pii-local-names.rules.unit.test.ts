@@ -297,6 +297,7 @@ describe("given text in capitals, initials and the best known places", () => {
     "PLEASE ANSWER, IN ENGLISH, WITH JSON",
     "THE JOB FAILED, IN STEP 3",
     "ANSWER YES, OR SAY NO",
+    "CRITICAL: CONNECTION TO QUEUE LOST, RECONNECTING IN 10 SECONDS",
     "THE PRICE IS TOO HIGH",
     "WAIT FOR THE GREEN LIGHT",
   ])("keeps %s as sent", (text) => {

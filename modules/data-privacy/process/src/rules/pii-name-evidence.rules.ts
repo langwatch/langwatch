@@ -148,7 +148,7 @@ function isSmallWordNotState({
   const isSmallWord = token.facts.ordinary === EVERYDAY && !COUNTRY_CODES.has(token.word);
   if (token.cue === "" && !isSmallWord) return false;
   const isPlace = (beside?: NameToken) => (beside?.facts.place ?? 0) > 0 || isCountry(beside);
-  const isPostcode = next?.shape === "number";
+  const isPostcode = /^\d{5}$/.test(next?.word ?? "");
   const isAfterComma = /^, ?$/.test(token.gap);
   // "Effingham, IL, near": a town written with a capital, then the state between commas.
   const isAfterTown =
