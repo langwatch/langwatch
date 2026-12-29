@@ -13000,13 +13000,18 @@ Content-Type: application/json
   "error": {
     "type": "guardrail_blocked",
     "code": "guardrail_blocked",
-    "message": "<the evaluator's reason>",
+    "message": "Guardrail \"No secrets\" blocked the answer",
     "fault": "customer"
   }
 }
 ```
 
-The message is the evaluator's own reason when it returns one, otherwise `<guardrail name> did not pass`. An evaluator's reason can quote the input that failed, so the message can contain the prompt text. The response also carries `X-LangWatch-Handled-Error: guardrail_blocked`; there is no other guardrail header, and an allowed request carries no header that says a guardrail ran. Read the exact wire shape and the other codes on [API Reference, Errors](/ai-gateway/api/errors).
+The message depends on what the guardrail checked:
+
+- **The answer.** The message names the guardrail and says that it blocked the answer. It never has the evaluator's own reason, because a reason can quote the answer.
+- **The request.** The message is the evaluator's own reason when it returns one, otherwise `<guardrail name> did not pass`. A reason can quote the prompt text.
+
+The response also carries `X-LangWatch-Handled-Error: guardrail_blocked`; there is no other guardrail header, and an allowed request carries no header that says a guardrail ran. Read the exact wire shape and the other codes on [API Reference, Errors](/ai-gateway/api/errors).
 
 ## Requests that skip guardrails
 
