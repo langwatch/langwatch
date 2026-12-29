@@ -64,7 +64,8 @@ providerFacts? })` runs the score and the model, and is called **once, at the la
       bypass**. Score ≥ refuse band → refuse; ≤ allow band → allow.
    4. Past the hard rules, every sign-up: the **decision model** answers `refuse` or `allow` with a
       probability (v7). With its switch off the score's bands decide as before; in `watch` it is asked and
-      recorded while the bands decide; in `enforce` its answer decides and with no answer the bands do (v18). It never
+      recorded while the bands decide; in `enforce` its answer decides and with no answer the bands do (v18),
+      except that on the cloud a new account they would allow is held (v26). It never
       reverses a hard-rule refusal. The address-tag rule (one account per inbox, ADR-221) is the first
       branch of `checkSignUp`, so a taken inbox is refused at the door before any screening.
       Rejected: rules only (brittle), let-in-then-check-later for everyone (an abuser gets an account first).
@@ -117,8 +118,8 @@ providerFacts? })` runs the score and the model, and is called **once, at the la
    below 0.40 it is allow, at 0.75 or above refuse, and between them unsure, which in `enforce` lets the
    person in, holds them and posts to Slack for staff to decide. The call goes to the gateway's
    `/v1/systemone` on a LangWatch-owned virtual key, never on `JEV_API_KEY` (v19); with no key, a timeout (2 s, and the classifier is told to stop), a rate limit, a skip or an
-   error, the model gives no answer. Then the score's verdict stands, in `enforce` as in `watch` (v18),
-   and the missing answer is recorded on the fact. Sign-ups
+   error, the model gives no answer. Then the score's verdict stands, in `enforce` as in `watch` (v18; on
+   the cloud v26 holds a new account it would allow), and the missing answer is recorded on the fact. Sign-ups
    and company names each ask on their own gateway key, with its own per-minute limit and budget (v19), so
    a flood spends only that key, never a customer project's share, and never touches the hosted
    classifier's breaker, so it cannot switch off customers' Instant Evals.
@@ -535,3 +536,13 @@ userId, operatorId }` and `SignUpScreeningSwitchedOff { screeningId, userId }`, 
   through Accept's own path at the first gated door or read of the waiting accounts that sees the
   seat. The release stays when the seat goes. While staff have an account switched off it stays
   held; once they switch it back on, a paid seat releases it like any other. Amends v6 (11).
+- v26 (2026-12-29): no answer is not a pass. On LangWatch Cloud with `SIGN_UP_SCREENING` and
+  `SIGN_UP_SCREENING_MODEL` both on `enforce`, a new account (the social, passkey and email doors)
+  that the score would allow is recorded `unsure` when the model was asked and could not answer: the
+  person gets in, and the gated doors hold them until staff accept or they hold a paid seat. The
+  let-in list, an invitation, an established GitHub account and a Google profile's own hosted domain
+  keep the allow, as does a paying member. A model with no key (`model_unavailable`), or one
+  switched off, was not asked, so nothing changes. The `existing` and `company` doors keep v18: holding
+  accounts that already work would stop free customers in the middle of their work. The hold does not end by
+  itself when the model answers again. The card says "AI check could not answer, so the account is
+  held". Rejected: asking again later and releasing on its own (a second path to an accept). Amends v18.

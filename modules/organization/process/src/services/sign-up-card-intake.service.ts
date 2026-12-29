@@ -95,6 +95,7 @@ export class SignUpCardIntakeService {
         ...(fact.modelRefuseProbability === undefined
           ? {}
           : { modelRefuseProbability: fact.modelRefuseProbability }),
+        ...(fact.modelReason === undefined ? {} : { modelReason: fact.modelReason }),
         ...(seriesCount === undefined ? {} : { companySeriesCount: seriesCount }),
       },
     });

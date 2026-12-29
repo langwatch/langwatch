@@ -129,6 +129,7 @@ export function holdWorld() {
   }: HoldOptions = {}) {
     const service = SignUpScreeningService.create({
       mode,
+      isSaas: true,
       facts: SignUpPolicyService.create({
         settings: {
           mode: "open",

@@ -142,6 +142,7 @@ export const evaluationTrpcTransport: TrpcRouterDeclaration<EvaluationApi, typeo
 
     .procedure("startOnlineEvaluationBackfill")
     .spends()
+    .runsCode()
     .withPermission(["evaluations:manage", "traces:view", "cost:view"])
     .handle(({ app, input, actor }) => app.startOnlineEvaluationBackfill(input, { id: actor.id }))
 

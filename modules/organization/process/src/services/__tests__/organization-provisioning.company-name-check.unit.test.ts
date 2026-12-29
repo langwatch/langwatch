@@ -57,6 +57,7 @@ function founding({ store }: { store?: SignUpAttemptRepository } = {}) {
   });
   const screening = SignUpScreeningService.create({
     mode: "watch",
+    isSaas: true,
     modelMode: "off",
     facts: SignUpPolicyService.create({
       settings: { mode: "open", allowedDomains: [], adminEmails: [], refuseDisposableEmails: true },

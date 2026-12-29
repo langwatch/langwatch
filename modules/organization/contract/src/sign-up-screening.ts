@@ -49,7 +49,7 @@ export type SignUpSignalId = z.infer<typeof signUpSignalIdSchema>;
 export const signUpModelAnswerSchema = z.enum(["allow", "unsure", "refuse"]);
 export type SignUpModelAnswerValue = z.infer<typeof signUpModelAnswerSchema>;
 
-/** Why the decision model gave no answer: each leaves the score's bands to decide (ADR-223 v18). */
+/** Why the decision model gave no answer: the score decides (ADR-223 v18), or a hold (v26). */
 export const signUpModelNoAnswerReasonSchema = z.enum([
   "model_timed_out",
   "model_failed",
@@ -332,6 +332,8 @@ const signUpCardEventRecordedDataSchemaDefinition = z
     signalIds: z.array(signUpSignalIdSchema).optional(),
     refusal: signUpCardRefusalSchema.optional(),
     modelRefuseProbability: z.number().min(0).max(1).optional(),
+    /** Why the model gave no answer: a card held for it says so (ADR-223 v26). */
+    modelReason: signUpModelNoAnswerReasonSchema.optional(),
     underReview: z.boolean().optional(),
     mode: signUpScreeningModeSchema.optional(),
     companySeriesCount: z.number().int().nonnegative().optional(),

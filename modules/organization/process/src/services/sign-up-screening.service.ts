@@ -88,6 +88,7 @@ type Screened = Readonly<{ verdict: SignUpScreening; exempt: boolean; reused: bo
 
 type SignUpScreeningDependencies = Readonly<{
   mode: SignUpScreeningMode;
+  isSaas: boolean;
   /** `SIGN_UP_SCREENING_MODEL`: `watch` asks and records, `enforce` lets the answer decide. */
   modelMode: SignUpScreeningMode;
   facts: Readonly<{

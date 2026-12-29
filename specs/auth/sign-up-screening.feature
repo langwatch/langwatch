@@ -22,7 +22,9 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
   # off never asks and the score's bands decide; watch asks for every sign-up past the hard rules
   # and records the answer while the bands decide; enforce lets the answer decide, and with no
   # answer (a timeout, a failure, a spent rate, no key, no prompt) the score's bands decide, in
-  # enforce as in watch, and the missing answer is recorded on the fact (ADR-223 v18).
+  # enforce as in watch, and the missing answer is recorded on the fact (ADR-223 v18). On LangWatch
+  # Cloud with both switches on enforce, a new account the bands would allow is held for review
+  # instead when the model was asked and could not answer (ADR-223 v26, scenarios below).
   # Unless a scenario says otherwise, SIGN_UP_SCREENING is "watch" and SIGN_UP_SCREENING_MODEL
   # is "off".
 
@@ -290,6 +292,40 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     And instant-eval-judge skips the sign-up as not configured
     When "xkqzvbtw@gmail.com" signs up
     Then the screening records "unsure" decided by "score" with reason "model_unavailable"
+
+  # A model that could not answer (ADR-223 v26): no answer is not a pass. A key or a switch that
+  # turns the model off on purpose is not a missing answer. Nothing here reaches the "existing" and
+  # "company" doors, so accounts that already exist keep working.
+  @unit
+  Scenario: On LangWatch Cloud in enforce, a new account the score allows is held when the decision model could not answer
+    Given SIGN_UP_SCREENING and SIGN_UP_SCREENING_MODEL are "enforce" on LangWatch Cloud
+    And the decision model fails, times out, is rate limited or has no prompt to ask in
+    When "sam.jones@acme.io" signs up
+    Then the sign-up is allowed, so the person gets in
+    And the screening records "unsure" decided by "score" with the missing answer's reason and is under review
+    And the doors that spend or reach the workflow runner refuse the account until staff accept it
+    And creating a company afterwards does not end the hold
+
+  @unit
+  Scenario: Good signs keep a new account out of the hold when the decision model could not answer
+    Given SIGN_UP_SCREENING and SIGN_UP_SCREENING_MODEL are "enforce" on LangWatch Cloud
+    And the decision model fails
+    When an address on the let-in list, an invited address, an address with an established GitHub account or one on the Google profile's own hosted domain signs up
+    Then the screening records "allow" and the account is not under review
+    But an address on a Google hosted domain that is not its own is held
+
+  @unit
+  Scenario: The hold for a missing answer stays off outside LangWatch Cloud, in watch and without a model
+    Given the decision model gives no answer
+    When "sam.jones@acme.io" signs up on a self-hosted installation, or with either switch on "watch", or with the model off or its key missing
+    Then the screening records "allow" decided by "score" and the account is not under review
+
+  @unit
+  Scenario: The hold for a missing answer never reaches an account made before it
+    Given SIGN_UP_SCREENING and SIGN_UP_SCREENING_MODEL are "enforce" on LangWatch Cloud
+    And the decision model fails
+    When an account made before screening existed asks a door that reaches the workflow runner, or an allowed founder renames their company
+    Then the screening records "allow" decided by "score" and the account is not under review
 
   @unit
   Scenario: The decision model is shown the door, the address, the name and the company name, each capped at 200 characters
@@ -639,7 +675,8 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
   # The runner gate (ADR-223). With SIGN_UP_RUNNER_GATE on, the default, a free account whose
   # screening verdict is refuse or unsure is refused at every door that reaches the per-project
   # workflow runner, in watch as in enforce. The hold's exemptions apply, and where the decision
-  # model gave no answer the score's verdict stands, as it does everywhere else (ADR-223 v18).
+  # model gave no answer the recorded verdict stands: the score's (v18), or "unsure" for a new
+  # account on LangWatch Cloud in enforce (ADR-223 v26).
   # Other doors stay as SIGN_UP_SCREENING says.
   @unit
   Scenario: In watch, an account the screening would refuse is refused at the doors that reach the workflow runner
@@ -690,6 +727,7 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
   @unit
   Scenario: Every door that reaches the workflow runner carries the runsCode mark
     Then scenario runs and agent tests, the HTTP agent test, workflow runs, studio events and optimization, suite and run-plan runs, prompt execution, experiment runs, evaluations and guardrails, and creating, changing, switching or copying a monitor, an experiment saved as one included, are marked runsCode
+    And running an online evaluation over past traces is marked runsCode
     And warming the evaluator runner, creating, changing, restoring or copying an evaluator, and saving a workflow as an evaluator are marked runsCode
     And a route or procedure marked runsCode asks the door about its caller's account for the runner
 
@@ -1052,7 +1090,8 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
   # "auth_sign_up_closed" with the words "Sign-ups are closed for now.", and gives no reason.
   # An invited address, or one an organization's own connection vouches for, is let in under
   # review instead. A decision model with no answer leaves the score's bands to decide, so an
-  # outage never refuses anybody the score allows. watch and off refuse nobody, so switching
+  # outage never refuses anybody the score allows; on LangWatch Cloud they get in under review
+  # (ADR-223 v26). watch and off refuse nobody, so switching
   # back to watch stops new refusals; accounts already switched off stay off until staff lift
   # them. A company refused in enforce switches its founder off through ADR-209's suspension
   # only where every organization they belong to is theirs alone; a founder who shares one
@@ -1072,7 +1111,7 @@ Feature: Every sign-up is screened once, and watch mode records the verdict with
     And the decision model gives no answer
     When "xkqzvbt4471@gmail.com", past the score's refuse band, signs up
     Then the screening records "refuse" decided by "score" and the sign-up is not allowed
-    But "sam.jones@acme.io", whose score allows it, is allowed, as an outage never refuses anybody
+    But "sam.jones@acme.io", whose score allows it, gets in, as an outage never refuses anybody
 
   @unit
   Scenario: In enforce mode an invited address the screening would refuse is let in under review

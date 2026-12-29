@@ -42,6 +42,7 @@ export function built() {
   const reviews = SignUpReviewService.create({ attempts, holds, awaiting, now: () => NOW });
   const screening = SignUpScreeningService.create({
     mode: "watch",
+    isSaas: true,
     modelMode: "watch",
     facts: { readScreeningFacts: async () => ({}) as never },
     attempts,

@@ -9,7 +9,16 @@ import { describe, expect, it } from "vitest";
 
 import { cardNoticeProps } from "../sign-up-card-notice.rules.ts";
 import { applyCardEvent } from "../sign-up-card.rules.ts";
-import { APP, T0, JORDAN, event, allowed, company, fold } from "./support/sign-up-card-events.ts";
+import {
+  APP,
+  T0,
+  JORDAN,
+  event,
+  allowed,
+  company,
+  fold,
+  type EventInput,
+} from "./support/sign-up-card-events.ts";
 
 describe("applyCardEvent verdicts", () => {
   /** @scenario "A company series holds the card with the pattern count, never the names" */
@@ -145,6 +154,52 @@ describe("applyCardEvent verdicts", () => {
       doors: ["existing"],
       decidedBy: { kind: "model", refuseProbability: 0.93 },
     });
+  });
+
+  /** @scenario "A card held because the AI check could not answer says so" */
+  it("says the AI check could not answer when that is what held the account", () => {
+    const screened = (input: Partial<EventInput>) =>
+      cardNoticeProps({
+        state: fold([
+          event({
+            eventKey: "screened:s4",
+            kind: "screened",
+            door: "email",
+            decision: "unsure",
+            decidedBy: "score",
+            signalIds: [],
+            underReview: true,
+            mode: "enforce",
+            userId: "user_sam",
+            ...input,
+          }),
+        ])!,
+        appUrl: APP,
+      });
+    const wordsOf = (input: Partial<EventInput>) => screened(input).decidedBy;
+
+    expect(screened({ modelReason: "model_failed" })).toMatchObject({
+      verdict: "held",
+      userId: "user_sam",
+      decidedBy: {
+        kind: "rule",
+        words: "AI check could not answer, so the account is held",
+      },
+    });
+    expect(wordsOf({ modelReason: "model_capped", signalIds: ["numbered_suffix"] })).toEqual({
+      kind: "rule",
+      words: "Numbered suffix · AI check could not answer, so the account is held",
+    });
+    for (const input of [
+      {},
+      { modelReason: "model_unavailable" },
+      { modelReason: "model_failed", mode: "watch" },
+    ] as const) {
+      expect(wordsOf({ ...input, signalIds: ["random_address"] })).toEqual({
+        kind: "rule",
+        words: "Random-looking address",
+      });
+    }
   });
 
   /** @scenario "A banned domain is called banned on the card, and the person sees the usual refusal" */

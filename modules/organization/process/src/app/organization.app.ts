@@ -714,6 +714,7 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     application.#signUpReviews = signUpReviews;
     const signUpScreening = SignUpScreeningService.create({
       mode: screeningMode,
+      isSaas: setup.config.isSaas,
       modelMode: screeningModelMode,
       facts: signUpPolicy,
       attempts: setup.repositories.signUpAttempts,
