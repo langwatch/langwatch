@@ -11,6 +11,7 @@ import (
 func repoWithSurfaces(t *testing.T, page string) string {
 	t.Helper()
 	root := t.TempDir()
+	writeFixture(t, root, productRoots())
 	writeFixture(t, root, map[string]string{
 		"charts/langwatch/Chart.yaml":                 "name: langwatch\nversion: 1.0.0\nappVersion: 3.12.0\n",
 		"docs/docs.json":                              `{"navigation":{"groups":[{"group":"G","pages":["a"]}]}}`,
