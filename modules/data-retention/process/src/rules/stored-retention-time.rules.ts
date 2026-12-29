@@ -3,7 +3,7 @@
  * names is still aged by the column it uses. Pure.
  * Spec: modules/data-retention/specs/stored-retention-count.feature
  */
-const DELETE_RULE_TAIL = /\s*\+\s*toIntervalDay\(_retention_days\)/;
+const DELETE_RULE_TAIL = /\s*\+\s*toIntervalDay\(_retention_days(?:\s*\+\s*(\d+))?\)/;
 const PARTITION_FUNCTION =
   /\bto(?:YearWeek|YYYYMM|YYYYMMDD|Monday|StartOfWeek|StartOfMonth|Date)\(/;
 /** Column names, calls and literals; anything else is not put back into a statement. */
@@ -14,6 +14,8 @@ export type StoredRetentionTime = Readonly<{
   /** The SQL expression of a row's time; null when the definition names none. */
   time: string | null;
   hasDeleteRule: boolean;
+  /** Days the delete rule waits past a row's own. */
+  graceDays: number;
 }>;
 
 export function storedRetentionTimeOf({
@@ -25,7 +27,8 @@ export function storedRetentionTimeOf({
 }): StoredRetentionTime {
   const rule = DELETE_RULE_TAIL.exec(engineFull);
   const ruleTime = rule === null ? "" : operandEndingAt({ sql: engineFull, end: rule.index });
-  if (isPlain(ruleTime)) return { time: ruleTime.trim(), hasDeleteRule: true };
+  const graceDays = Number(rule?.[1] ?? 0);
+  if (isPlain(ruleTime)) return { time: ruleTime.trim(), hasDeleteRule: true, graceDays };
 
   const partition = PARTITION_FUNCTION.exec(partitionKey);
   const partitionTime =
@@ -35,6 +38,7 @@ export function storedRetentionTimeOf({
   return {
     time: isPlain(partitionTime) ? partitionTime.trim() : null,
     hasDeleteRule: rule !== null,
+    graceDays,
   };
 }
 

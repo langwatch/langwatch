@@ -384,4 +384,21 @@ describe("an organization's check", () => {
       });
     });
   });
+
+  describe("when an id index holds rows on another period", () => {
+    /** @scenario "Id indexes are left out of the drift check" */
+    it("records no drift for them", async () => {
+      const { service, stored } = harness();
+      stored.rows.push({
+        projectId: "project-1",
+        table: "stored_spans_id_index",
+        ageDays: 200,
+        retentionDays: 371,
+      });
+
+      await expect(service.check({ organizationId: "organization-1", at: AT })).resolves.toEqual(
+        [],
+      );
+    });
+  });
 });

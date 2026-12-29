@@ -1,9 +1,13 @@
-import type { ClickHouseQueryClient } from "@langwatch/clickhouse-client";
+import {
+  type ClickHouseQueryClient,
+  ID_INDEX_KEPT_FOREVER_DAYS,
+} from "@langwatch/clickhouse-client";
 import { retentionCategories } from "@langwatch/data-retention-contract";
 import { EventLogRetention } from "@langwatch/eventing/server";
 import { z } from "zod";
 
 import { EVENT_LOG_RETENTION_CLASSIFICATION } from "../../rules/event-log-retention.rules.ts";
+import { isIdIndex } from "../../rules/stored-retention-count.rules.ts";
 import { storedRetentionTimeOf } from "../../rules/stored-retention-time.rules.ts";
 import type { ClickHouseTarget } from "../retroactive-retention.repository.ts";
 import type {
@@ -71,7 +75,6 @@ export class ClickHouseStoredRetentionRepository implements StoredRetentionRepos
         FROM system.tables
         WHERE database = currentDatabase()
           AND engine LIKE '%MergeTree'
-          AND NOT endsWith(name, '_id_index')
           AND NOT startsWith(name, '.inner')
           AND name IN (
             SELECT table FROM system.columns
@@ -90,7 +93,7 @@ export class ClickHouseStoredRetentionRepository implements StoredRetentionRepos
 
   async countStamps({
     target,
-    table: { table, time },
+    table: { table, time, graceDays },
     projectIds,
     nowMs,
     storedBeforeMs,
@@ -99,6 +102,9 @@ export class ClickHouseStoredRetentionRepository implements StoredRetentionRepos
     if (projectIds.length === 0) return [];
     const seconds = time === null ? "0" : `toUnixTimestamp(${time})`;
     const isDated = `${seconds} > 0`;
+    const days = isIdIndex(table)
+      ? `if(_retention_days = ${ID_INDEX_KEPT_FOREVER_DAYS}, 0, _retention_days)`
+      : "_retention_days";
     const { rows } = await this.clickhouse.query<unknown>({
       tenantId: "",
       ...target,
@@ -108,11 +114,11 @@ export class ClickHouseStoredRetentionRepository implements StoredRetentionRepos
         SELECT
           TenantId AS projectId,
           ${this.#classSql(table)} AS retentionClass,
-          _retention_days AS retentionDays,
+          ${days} AS retentionDays,
           count() AS rows,
           countIf(
-            _retention_days > 0 AND ${isDated}
-            AND ${seconds} + _retention_days * ${DAY_SECONDS} < {nowSeconds:UInt32}
+            ${days} > 0 AND ${isDated}
+            AND ${seconds} + (${days} + ${graceDays}) * ${DAY_SECONDS} < {nowSeconds:UInt32}
           ) AS pastDateRows,
           toString(toDate(minIf(${seconds}, ${isDated}), 'UTC')) AS oldestDay
           ${withDays ? `, groupUniqArrayIf(intDiv(${seconds}, ${DAY_SECONDS}), ${isDated}) AS storedDays` : ""}
@@ -147,6 +153,10 @@ export class ClickHouseStoredRetentionRepository implements StoredRetentionRepos
   /** The event log mixes kinds of row in one table, so eventing names each row's own. */
   #classSql(table: string): string {
     if (!this.eventLogRetention.tables.includes(table)) return "''";
-    return `replaceOne(${this.eventLogRetention.retentionClassSql()}, '${EVENT_LOG_RETENTION_CLASSIFICATION.indefiniteClass}', 'forever')`;
+    const classSql =
+      table === this.eventLogRetention.idIndexTable
+        ? this.eventLogRetention.idIndexRetentionClassSql()
+        : this.eventLogRetention.retentionClassSql();
+    return `replaceOne(${classSql}, '${EVENT_LOG_RETENTION_CLASSIFICATION.indefiniteClass}', 'forever')`;
   }
 }

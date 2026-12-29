@@ -195,7 +195,7 @@ describe("given the usage meter counted events on days the table holds no row of
 
     const { counts, unread } = await service.count({ projectIds: [PROJECT] });
     expect(counts).toEqual([expect.objectContaining({ table: "stored_spans", gone: null })]);
-    expect(unread).toEqual([{ table: "billable_events", projectIds: [PROJECT] }]);
+    expect(unread).toEqual([{ table: "usage_meter", projectIds: [PROJECT] }]);
   });
 });
 

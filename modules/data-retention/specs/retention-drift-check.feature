@@ -71,6 +71,13 @@ Feature: A daily check flags stored rows on a period other than the setting
     Then the project is flagged for traces
     And the log names the table and its row count
 
+  # An id index row is never lowered, so it rightly stays longer after a shorter apply.
+  @unit
+  Scenario: Id indexes are left out of the drift check
+    Given an id index holds a project's rows on another period
+    When the drift check runs for the organization
+    Then no drift is recorded for them
+
   @integration
   Scenario: Rows newer than a day are left out
     Given a project's only trace on another period was stored an hour ago

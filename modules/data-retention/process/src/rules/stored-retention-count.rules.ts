@@ -18,14 +18,31 @@ const categoryByTable: ReadonlyMap<string, StoredRetentionClass> = new Map(
   Object.entries(RETENTION_TABLE_CATEGORY_MAP),
 );
 const foreverTables: ReadonlySet<string> = new Set(INDEFINITE_DEFAULT_RETENTION_TABLES);
+/** Id indexes of these copy no retention: every row is stamped as kept forever. */
+const FOREVER_INDEX_SOURCES: ReadonlySet<string> = new Set([
+  "gateway_spend",
+  "gateway_budget_ledger_events",
+]);
+/** An id index carries its source's name, and its second key's when it has one. */
+const ID_INDEX = /^(\w+?)(?:_by_\w+)?_id_index$/;
 
-/** A table no list names is compared with the traces setting, which stamps most tables. */
+export function isIdIndex(table: string): boolean {
+  return ID_INDEX.test(table);
+}
+
+/**
+ * A table no list names is compared with the traces setting, which stamps most tables; an id index
+ * with the setting of the table it indexes.
+ */
 export function retentionClassOfTable(table: string): {
   retentionClass: StoredRetentionClass;
   isListed: boolean;
 } {
-  if (foreverTables.has(table)) return { retentionClass: "forever", isListed: true };
-  const category = categoryByTable.get(table);
+  const indexed = ID_INDEX.exec(table)?.[1];
+  const foreverSources = indexed === undefined ? foreverTables : FOREVER_INDEX_SOURCES;
+  const source = indexed ?? table;
+  if (foreverSources.has(source)) return { retentionClass: "forever", isListed: true };
+  const category = categoryByTable.get(source);
   return { retentionClass: category ?? "traces", isListed: category !== undefined };
 }
 

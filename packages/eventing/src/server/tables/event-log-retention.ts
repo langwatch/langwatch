@@ -307,8 +307,16 @@ export class EventLogRetention {
 
   /** A SQL expression naming each event log row's class: a category, or the indefinite class. */
   retentionClassSql(): string {
+    return this.classSql({ kept: this.indefiniteEventTypeTerms() });
+  }
+
+  /** The same for a row of the id index, which holds no event type. */
+  idIndexRetentionClassSql(): string {
+    return this.classSql({ kept: [] });
+  }
+
+  private classSql({ kept }: { kept: readonly string[] }): string {
     const { categories, indefiniteClass } = this.classification;
-    const kept = this.indefiniteEventTypeTerms();
     const branches = [
       ...(kept.length === 0 ? [] : [`(${kept.join(" OR ")}), ${sqlString(indefiniteClass)}`]),
       ...categories.flatMap((category) => {

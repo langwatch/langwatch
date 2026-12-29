@@ -31,6 +31,7 @@ import { keepsLonger } from "../rules/retention-period.rules.ts";
 import {
   firstPossibleDays,
   groupedBy,
+  isIdIndex,
   maxMissingDaysOf,
   retentionClassOfTable,
   settingDaysOf,
@@ -45,7 +46,8 @@ import type { DataRetentionService } from "./data-retention.service.ts";
 
 /** Bounds the ids one statement names. */
 const PROJECTS_PER_READ = 100;
-const METER_TABLE = "billable_events";
+/** How a refused meter is named beside the tables that could not be read. */
+const METER = "usage_meter";
 /** Tables read at once on one server. */
 const TABLES_AT_ONCE = 3;
 
@@ -94,7 +96,7 @@ type ReadInput = Readonly<{
   nowMs: number;
   /** Counts only rows older than this instant. */
   storedBeforeMs?: number;
-  /** Leaves out the tables no retention list names. */
+  /** Leaves out the tables no retention list names, and the id indexes. */
   listedOnly?: boolean;
   /** Names every stored day of the tables the usage meter follows. */
   withDays?: boolean;
@@ -191,7 +193,7 @@ export class StoredRetentionCountService {
         const byProject = groupedBy(days, (each) => each.projectId);
         for (const projectId of projectIds) metered.set(projectId, byProject.get(projectId) ?? []);
       } catch (error) {
-        this.#refused({ read: { unread }, table: METER_TABLE, projectIds, error });
+        this.#refused({ read: { unread }, table: METER, projectIds, error });
       }
     }
     return { metered, unread };
@@ -231,7 +233,7 @@ export class StoredRetentionCountService {
       return;
     }
     const wanted = tables.filter(
-      ({ table }) => !listedOnly || retentionClassOfTable(table).isListed,
+      ({ table }) => !listedOnly || (!isIdIndex(table) && retentionClassOfTable(table).isListed),
     );
     for (let start = 0; start < wanted.length; start += TABLES_AT_ONCE) {
       await Promise.all(

@@ -46,7 +46,7 @@ export class MemoryStoredRetentionRepository implements StoredRetentionRepositor
     const held = this.rows.filter((row) => serverOf(row) === serverOf(target));
     return [...new Set(held.map((row) => row.table))]
       .toSorted((left, right) => left.localeCompare(right))
-      .map((table) => ({ table, time: "OccurredAt", hasDeleteRule: true }));
+      .map((table) => ({ table, time: "OccurredAt", hasDeleteRule: true, graceDays: 0 }));
   }
 
   async countStamps({

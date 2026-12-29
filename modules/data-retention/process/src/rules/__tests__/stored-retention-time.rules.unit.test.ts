@@ -23,6 +23,19 @@ describe("the time a table's rows expire by", () => {
     expect(storedRetentionTimeOf({ engineFull: rule(time), partitionKey: "" })).toEqual({
       time,
       hasDeleteRule: true,
+      graceDays: 0,
+    });
+  });
+
+  it("names the days an id index waits past a row's own", () => {
+    const engineFull =
+      "AggregatingMergeTree ORDER BY (TenantId, TraceId) TTL IF((_retention_days >= 1) AND " +
+      "(_retention_days <= 65534), toDateTime(ToAt) + toIntervalDay(_retention_days + 7), " +
+      "toDateTime('2106-01-01'))";
+    expect(storedRetentionTimeOf({ engineFull, partitionKey: "" })).toEqual({
+      time: "toDateTime(ToAt)",
+      hasDeleteRule: true,
+      graceDays: 7,
     });
   });
 
@@ -36,6 +49,6 @@ describe("the time a table's rows expire by", () => {
   ])("falls back to the partitions' time for $partitionKey", ({ partitionKey, time }) => {
     expect(
       storedRetentionTimeOf({ engineFull: "MergeTree ORDER BY TenantId", partitionKey }),
-    ).toEqual({ time, hasDeleteRule: false });
+    ).toEqual({ time, hasDeleteRule: false, graceDays: 0 });
   });
 });

@@ -28,6 +28,28 @@ Feature: Stored retention is counted per project and table
     Then each kind is compared with its own setting
     And events that are never deleted are compared with forever
 
+  # An id index row outlives its source by a week, and marks "kept forever" as 65535 days.
+  @integration
+  Scenario: An id index is counted beside its source's setting
+    Given an id index holds rows on fewer days than the setting, and rows it keeps forever
+    When its stored retention is counted
+    Then its rows are compared with the setting its source table follows
+    And its rows kept forever are answered as 0 days
+    And a row counts as past its date a week after its days have passed
+
+  @integration
+  Scenario: The event log's id index is counted per category
+    Given the event log's id index holds trace events and events of a kind that is never deleted
+    When its stored retention is counted
+    Then the trace events are compared with the traces setting
+    And the kind that is never deleted is compared with forever
+
+  @unit
+  Scenario: An id index that copies no retention is compared with forever
+    Given an id index of the gateway stamps every row as kept forever
+    When its stored retention is counted
+    Then it is compared with forever
+
   @integration
   Scenario: A table in no retention list is counted and marked
     Given a table with a retention column is in no retention list

@@ -30,6 +30,9 @@ const dayOf = (ageDays: number) => at(ageDays).slice(0, 10);
 const deleteRule = (time: string) =>
   `TTL IF(_retention_days > 0, ${time} + toIntervalDay(_retention_days), toDateTime('2106-01-01')) DELETE`;
 
+const indexDeleteRule = (time: string) =>
+  `TTL IF(_retention_days BETWEEN 1 AND 65534, ${time} + toIntervalDay(_retention_days + 7), toDateTime('2106-01-01')) DELETE`;
+
 const TABLES = [
   {
     table: "trace_summaries",
@@ -42,6 +45,16 @@ const TABLES = [
     storage:
       "PARTITION BY toYearWeek(toDateTime64(EventTimestamp / 1000, 3), 2) ORDER BY TenantId " +
       deleteRule("toDateTime(EventTimestamp / 1000)"),
+  },
+  {
+    table: "stored_spans_id_index",
+    columns: "TraceId String, ToAt DateTime64(3, 'UTC')",
+    storage: `ORDER BY TenantId ${indexDeleteRule("toDateTime(ToAt)")}`,
+  },
+  {
+    table: "event_log_id_index",
+    columns: "AggregateType String, AggregateId String, ToAt UInt64",
+    storage: `ORDER BY TenantId ${indexDeleteRule("toDateTime(least(intDiv(ToAt, 1000), 4294967295))")}`,
   },
   {
     // In no retention list, and with no rule that deletes by the stamp.
@@ -98,6 +111,17 @@ describe.skipIf(!scratchClickHouseUrl)("counting stored retention over ClickHous
       event({ AggregateType: "simulation_run", _retention_days: 49 }),
       event({ AggregateType: "trace", EventType: INDEFINITE_EVENT_TYPES[0], _retention_days: 49 }),
       event({ AggregateType: "made_up_kind", _retention_days: 0 }),
+    ]);
+    const span = { TraceId: "trace-1" };
+    await insert("stored_spans_id_index", [
+      { ...span, ToAt: at(33), _retention_days: 30 },
+      { ...span, ToAt: at(38), _retention_days: 30 },
+      { ...span, ToAt: at(380), _retention_days: 65_535 },
+    ]);
+    const indexed = { AggregateId: "aggregate-1", ToAt: NOW - 10 * DAY_MS };
+    await insert("event_log_id_index", [
+      { ...indexed, AggregateType: "trace", _retention_days: 371 },
+      { ...indexed, AggregateType: "made_up_kind", _retention_days: 49 },
     ]);
     await insert("made_up_sessions", [{ StartedAt: at(60), _retention_days: 49 }]);
 
@@ -206,6 +230,39 @@ describe.skipIf(!scratchClickHouseUrl)("counting stored retention over ClickHous
             [49, true],
           ],
         },
+      ]),
+    );
+  });
+
+  /** @scenario "An id index is counted beside its source's setting" */
+  it("counts an id index beside its source's setting, with a week added to each row", () => {
+    expect(countOf("stored_spans_id_index")).toEqual([
+      expect.objectContaining({
+        retentionClass: "traces",
+        settingDays: 371,
+        isListed: true,
+        hasDeleteRule: true,
+        gone: null,
+        stamps: [
+          { retentionDays: 0, rows: 1, pastDateRows: 0, keepsShorter: false, keepsLonger: true },
+          { retentionDays: 30, rows: 2, pastDateRows: 1, keepsShorter: true, keepsLonger: false },
+        ],
+      }),
+    ]);
+  });
+
+  /** @scenario "The event log's id index is counted per category" */
+  it("compares each kind in the event log's id index with its own setting", () => {
+    const kinds = countOf("event_log_id_index").map((count) => [
+      count.retentionClass,
+      count.settingDays,
+      count.stamps.map((stamp) => [stamp.retentionDays, stamp.keepsShorter]),
+    ]);
+    expect(kinds).toHaveLength(2);
+    expect(kinds).toEqual(
+      expect.arrayContaining([
+        ["traces", 371, [[371, false]]],
+        ["forever", 0, [[49, true]]],
       ]),
     );
   });

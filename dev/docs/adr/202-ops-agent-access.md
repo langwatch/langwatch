@@ -649,4 +649,7 @@ the two differ without reading the servers directly.
   that rightly left under an earlier, shorter setting count too, as do days whose traces were deleted
   on request or sent with an older date. A self-hosted install has no meter, so it answers no gone day.
 - Rows of a project whose record is gone are not counted: no setting is left to compare them with.
-- The id index tables are left out. A table that could not be read is named in `unread`.
+- An id index is compared with the setting of the table it indexes. Its rows are counted as stored, before
+  parts merge, so a trace can count more than once, and they rightly stay longer after a shorter apply:
+  an index row is never lowered. The daily drift check leaves the id indexes out for that reason.
+- A table that could not be read is named in `unread`.

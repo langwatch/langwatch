@@ -11,6 +11,7 @@ export type StoredRetentionStampRow = Readonly<{
   projectId: string;
   /** Null for a table whose rows all follow the table's own category. */
   retentionClass: StoredRetentionClass | null;
+  /** 0 for a row kept forever. */
   retentionDays: number;
   rows: number;
   pastDateRows: number;
@@ -22,7 +23,7 @@ export type StoredRetentionStampRow = Readonly<{
 
 /** Reads the stamps rows were stored with, on one ClickHouse target. Never what a row holds. */
 export interface StoredRetentionRepository {
-  /** Every table on the target that carries a retention stamp per project, id indexes left out. */
+  /** Every table on the target that carries a retention stamp per project, id indexes too. */
   findTables(input: { target: ClickHouseTarget }): Promise<StoredRetentionTable[]>;
   /** The named projects' rows in one table, counted by stamp. */
   countStamps(input: {
