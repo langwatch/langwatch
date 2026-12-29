@@ -36,11 +36,14 @@ func TestContainerAddresses(t *testing.T) {
 	assert.Empty(t, containerAddressProblems(t, "      - run: pnpm lint\n"))
 
 	for name, steps := range map[string]string{
-		"no step":            suitesStep,
-		"set too late":       suitesStep + noIPv6Step,
-		"left on":            strings.Replace(noIPv6Step, "=1", "=0", 1) + suitesStep,
-		"commented out":      "      - run: 'true # sudo sysctl -w net.ipv6.conf.default.disable_ipv6=1'\n" + suitesStep,
-		"existing interface": strings.Replace(noIPv6Step, "default", "eth0", 1) + suitesStep,
+		"no step":                     suitesStep,
+		"set too late":                suitesStep + noIPv6Step,
+		"left on":                     strings.Replace(noIPv6Step, "=1", "=0", 1) + suitesStep,
+		"commented out":               "      - run: 'true # sudo sysctl -w net.ipv6.conf.default.disable_ipv6=1'\n" + suitesStep,
+		"set in the suites' own step": suitesStep + "          sudo sysctl -w net.ipv6.conf.default.disable_ipv6=1\n",
+		"skipped step":                strings.Replace(noIPv6Step, "\n", "\n        if: ${{ false }}\n", 1) + suitesStep,
+		"skipped in the script":       "      - run: |\n          if false; then\n            sudo sysctl -w net.ipv6.conf.default.disable_ipv6=1\n          fi\n" + suitesStep,
+		"existing interface":          strings.Replace(noIPv6Step, "default", "eth0", 1) + suitesStep,
 	} {
 		assert.Contains(t, strings.Join(containerAddressProblems(t, steps), "\n"), "removed container", name)
 	}

@@ -25,6 +25,7 @@ type guard struct {
 	run  func(string) ([]string, error)
 }
 
+// no-test: wiring over the guards; tools/ciguard tests each one.
 func main() {
 	root := flag.String("root", "", "repository root (default: nearest ancestor holding go.work)")
 	flag.Parse()
