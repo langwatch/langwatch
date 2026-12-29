@@ -33,8 +33,10 @@ import type { DataRetentionRepository } from "../repositories/data-retention.rep
 import type { PinnedTraceRepository } from "../repositories/pinned-trace.repository.ts";
 import type { RetroactiveRetentionRepository } from "../repositories/retroactive-retention.repository.ts";
 import {
+  lengthensRetention,
   longerRetentionDays,
   sameRetention,
+  shortensRetention,
   unknownProjectRetention,
 } from "../rules/retention-period.rules.ts";
 import type { StorageMeterService } from "./storage-meter.service.ts";
@@ -55,19 +57,6 @@ type DataRetentionServiceOptions = Readonly<{
   storageMeter: StorageMeterService;
   logger?: Pick<Logger, "warn">;
 }>;
-
-/** Whether moving a rule from `from` days (none when undefined) to `to` may keep rows longer. */
-function lengthensRetention({ from, to }: { from: number | undefined; to: number }): boolean {
-  if (from === undefined) return true;
-  if (from === 0) return false;
-  return to === 0 || to > from;
-}
-
-/** Whether a save keeps fewer days than the scope resolved to before; an unchanged one does not. */
-function shortensRetention({ from, to }: { from: number | undefined; to: number }): boolean {
-  if (from === undefined || from === to) return false;
-  return !lengthensRetention({ from, to });
-}
 
 /** Projects whose placements one retention lookup reads at once. */
 const RETENTION_LOOKUP_CHUNK = 1_000;

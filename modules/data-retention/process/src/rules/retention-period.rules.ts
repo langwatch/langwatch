@@ -18,6 +18,25 @@ export function longerRetentionDays(first: number, second: number | undefined): 
   return second;
 }
 
+/** Whether moving a rule from `from` days (none when undefined) to `to` may keep rows longer. */
+export function lengthensRetention({
+  from,
+  to,
+}: {
+  from: number | undefined;
+  to: number;
+}): boolean {
+  if (from === undefined) return true;
+  if (from === 0) return false;
+  return to === 0 || to > from;
+}
+
+/** Whether a save keeps fewer days than the scope resolved to before; an unchanged one does not. */
+export function shortensRetention({ from, to }: { from: number | undefined; to: number }): boolean {
+  if (from === undefined || from === to) return false;
+  return !lengthensRetention({ from, to });
+}
+
 /** The same days for every category. */
 export function sameRetention(days: number): ResolvedRetention {
   return { traces: days, scenarios: days, experiments: days };

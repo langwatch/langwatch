@@ -2,8 +2,9 @@ import {
   MIGRATION_DEFAULT_RETENTION_DAYS,
   type ResolvedRetention,
 } from "@langwatch/data-retention-contract";
+import { createTestLogger } from "@langwatch/test-harness";
 import { clickHouseQueryClientDouble } from "@langwatch/test-harness/client-doubles/clickhouse";
-import { describe, expect, it, type Mock, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import {
   DECLARED_ID_INDEXES,
@@ -95,7 +96,7 @@ function createService(
     cache?: DataRetentionCacheRepository;
     projectScopes?: DataRetentionProjectScopeRepository;
     retroactive?: MemoryRetroactiveRetentionRepository;
-    logger?: { warn: Mock };
+    logger?: ReturnType<typeof createTestLogger>["logger"];
   }> = {},
 ) {
   return DataRetentionService.create({
@@ -195,7 +196,7 @@ describe("DataRetentionService", () => {
         category: "traces",
         retentionDays: 63,
       });
-      const logger = { warn: vi.fn() };
+      const { logger, lines } = createTestLogger();
       const service = createService({ cache, projectScopes, policies, logger });
 
       await expect(service.getResolvedForProject({ projectId: PROJECT })).resolves.toEqual({
@@ -204,7 +205,7 @@ describe("DataRetentionService", () => {
         experiments: MIGRATION_DEFAULT_RETENTION_DAYS,
       });
       expect(cache.values.size).toBe(0);
-      expect(logger.warn).toHaveBeenCalledWith({ projectId: PROJECT }, expect.any(String));
+      expect(lines.findLine("warn", "no project row")).toMatchObject({ projectId: PROJECT });
 
       const created = createService({
         cache,
