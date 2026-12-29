@@ -312,7 +312,7 @@ func (r *BifrostRouter) dispatchResponsesTranslatedStream(ctx context.Context, c
 	}
 	ch, berr := r.bf.ResponsesStreamRequest(bfCtx, bfReq)
 	if berr != nil {
-		return nil, errFromBifrost(ctx, berr, bifrostResponseHeaders(bfCtx))
+		return nil, openError(ctx, berr, bifrostResponseHeaders(bfCtx))
 	}
 	if err := emptyStream(ch); err != nil {
 		return nil, err

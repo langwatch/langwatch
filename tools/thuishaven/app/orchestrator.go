@@ -344,12 +344,13 @@ func (o *Orchestrator) provision(ctx context.Context, p UpParams, opts PlanOptio
 			routes = append(routes, o.registerRoute(domain.APIService, slug, apiSvc.Port))
 		}
 	}
-	inParallel(routes)
+	// Before any route or record exists, so a refusal leaves nothing behind.
 	if shouldManageDBs {
-		o.ensureClickHouse(ctx, &st)
-		o.ensurePostgres(ctx, &st)
-		o.ensureRedis(ctx, &st)
+		if err := o.ensureDatabases(ctx, &st); err != nil {
+			return domain.Stack{}, nil, err
+		}
 	}
+	inParallel(routes)
 	o.linkObservability(ctx, &st)
 	o.registerStackHomeWithDaemon(slug)
 	st.UpdatedAt = o.sys.Now()
@@ -1110,21 +1111,19 @@ func (o *Orchestrator) keepProxyForOtherStacks() {
 // ensureClickHouse starts the shared managed clickhouse-server (if not already
 // up), creates this stack's isolated database, registers the always-resolving
 // clickhouse.<slug> route, and records the endpoint on the stack so OverlayEnv
-// emits CLICKHOUSE_URL. Failures are non-fatal: haven warns and leaves the app to
-// fall back to whatever CLICKHOUSE_URL is pinned in .env.
-func (o *Orchestrator) ensureClickHouse(ctx context.Context, st *domain.Stack) {
+// emits CLICKHOUSE_URL. Failures: see sharedServer.unavailable.
+func (o *Orchestrator) ensureClickHouse(ctx context.Context, st *domain.Stack) error {
 	if o.ch == nil || !o.cfg.ShouldManageClickHouse {
-		return
+		return nil
 	}
+	server := sharedServer{name: "ClickHouse", envURL: "CLICKHOUSE_URL", optOut: "LANGWATCH_HAVEN_CH=0", mayBeMissing: true}
 	port, err := o.ch.Ensure(ctx)
 	if err != nil {
-		o.log.Warn("clickhouse unavailable — falling back to .env CLICKHOUSE_URL", zap.Error(err))
-		return
+		return server.unavailable(o.log, err)
 	}
 	db := domain.DatabaseForSlug(st.Slug)
 	if err := o.ch.EnsureDatabase(ctx, db); err != nil {
-		o.log.Warn("could not create clickhouse database", zap.String("db", db), zap.Error(err))
-		return
+		return server.unavailable(o.log, fmt.Errorf("create database %q: %w", db, err))
 	}
 	st.ClickHouseHTTPPort = port
 	st.ClickHouseDatabase = db
@@ -1142,26 +1141,29 @@ func (o *Orchestrator) ensureClickHouse(ctx context.Context, st *domain.Stack) {
 			o.log.Warn("clickhouse alias registration failed", zap.Error(err))
 		}
 	}
+	return nil
 }
 
 // ensurePostgres starts (or reuses) the shared brew-managed Postgres, creates
 // this stack's isolated database, registers the always-resolving postgres.<slug>
 // route, and records the endpoint on the stack so OverlayEnv emits DATABASE_URL.
-// Failures are non-fatal: haven warns and leaves the app to fall back to
-// whatever DATABASE_URL is pinned in .env.
-func (o *Orchestrator) ensurePostgres(ctx context.Context, st *domain.Stack) {
+// Failures: see sharedServer.unavailable. A machine with no Postgres at all is
+// refused too, since the DATABASE_URL in .env would then be migrated.
+func (o *Orchestrator) ensurePostgres(ctx context.Context, st *domain.Stack) error {
 	if o.pg == nil || !o.cfg.ShouldManagePostgres {
-		return
+		return nil
+	}
+	server := sharedServer{name: "Postgres", envURL: "DATABASE_URL", optOut: "LANGWATCH_HAVEN_PG=0"}
+	if !o.pg.Running() {
+		fmt.Println("  postgres is not ready, waiting for it…")
 	}
 	port, err := o.pg.Ensure(ctx)
 	if err != nil {
-		o.log.Warn("postgres unavailable — falling back to .env DATABASE_URL", zap.Error(err))
-		return
+		return server.unavailable(o.log, err)
 	}
 	db := domain.DatabaseForSlug(st.Slug)
 	if err := o.pg.EnsureDatabase(ctx, db); err != nil {
-		o.log.Warn("could not create postgres database", zap.String("db", db), zap.Error(err))
-		return
+		return server.unavailable(o.log, fmt.Errorf("create database %q: %w", db, err))
 	}
 	st.PostgresPort = port
 	st.PostgresDatabase = db
@@ -1176,21 +1178,54 @@ func (o *Orchestrator) ensurePostgres(ctx context.Context, st *domain.Stack) {
 		Hostname: o.cfg.Naming.Hostname(domain.PostgresService, st.Slug),
 		URL:      fmt.Sprintf("%s:%d", o.cfg.Naming.Hostname(domain.PostgresService, st.Slug), port),
 	})
+	return nil
+}
+
+// ensureDatabases readies the three shared servers for this stack. ClickHouse
+// comes last because it is the only one that adds a route.
+func (o *Orchestrator) ensureDatabases(ctx context.Context, st *domain.Stack) error {
+	for _, ensure := range []func(context.Context, *domain.Stack) error{o.ensurePostgres, o.ensureRedis, o.ensureClickHouse} {
+		if err := ensure(ctx, st); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// sharedServer names one shared server in what haven says when it cannot use it.
+type sharedServer struct {
+	name, envURL, optOut string
+	// mayBeMissing lets a machine without this server go on with the URL in .env.
+	mayBeMissing bool
+}
+
+// unavailable refuses to start the stack: the URL in .env can point at data
+// other stacks use. Only a server this machine does not have (NotInstalledError)
+// may still leave the stack to .env, with a warning.
+func (s sharedServer) unavailable(log *zap.Logger, cause error) error {
+	var missing *domain.NotInstalledError
+	if s.mayBeMissing && errors.As(cause, &missing) {
+		log.Warn(s.name+" is not installed; using the "+s.envURL+" in .env", zap.Error(cause))
+		return nil
+	}
+	return fmt.Errorf("%[1]s is not available for this stack: %[2]w\n"+
+		"  Haven does not use the %[3]s in .env instead, because other stacks may use the same data.\n"+
+		"  `haven self doctor` shows the shared servers; run the command again once %[1]s is up.\n"+
+		"  To use the %[3]s in .env on purpose, set %[4]s", s.name, cause, s.envURL, s.optOut)
 }
 
 // ensureRedis starts (or reuses) the shared brew-managed Redis and records its
 // port on the stack so OverlayEnv emits REDIS_URL. No per-slug database is
 // needed — RedisDB (set in provision) already partitions worktrees by DB index
-// on the one server. Failures are non-fatal: haven warns and leaves the app to
-// fall back to whatever REDIS_URL is pinned in .env.
-func (o *Orchestrator) ensureRedis(ctx context.Context, st *domain.Stack) {
+// on the one server. Failures: see sharedServer.unavailable.
+func (o *Orchestrator) ensureRedis(ctx context.Context, st *domain.Stack) error {
 	if o.rds == nil || !o.cfg.ShouldManageRedis {
-		return
+		return nil
 	}
 	port, err := o.rds.Ensure(ctx)
 	if err != nil {
-		o.log.Warn("redis unavailable — falling back to .env REDIS_URL", zap.Error(err))
-		return
+		server := sharedServer{name: "Redis", envURL: "REDIS_URL", optOut: "LANGWATCH_HAVEN_REDIS=0", mayBeMissing: true}
+		return server.unavailable(o.log, err)
 	}
 	st.RedisPort = port
 	// Like Postgres, Redis speaks a raw TCP protocol portless can't proxy, but the
@@ -1201,6 +1236,7 @@ func (o *Orchestrator) ensureRedis(ctx context.Context, st *domain.Stack) {
 		Hostname: o.cfg.Naming.Hostname(domain.RedisService, st.Slug),
 		URL:      fmt.Sprintf("%s:%d", o.cfg.Naming.Hostname(domain.RedisService, st.Slug), port),
 	})
+	return nil
 }
 
 // seedShell wraps a prisma:seed command with a best-effort feature-flag upsert:

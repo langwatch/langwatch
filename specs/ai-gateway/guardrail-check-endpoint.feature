@@ -64,6 +64,70 @@ Feature: The control plane evaluates guardrails for the gateway
       And the reason is "PII detected: email"
       And policies_triggered names the guardrail
 
+    @unit
+    Scenario: a refused answer is not quoted in its refusal
+      Given a guardrail on the answer or on a streamed chunk
+      And its evaluator returns passed=false, with a text that quotes the answer
+      When the gateway posts the check
+      Then the decision is "block"
+      And the reason is that the guardrail, by its name, blocked the answer
+      And failed_open is empty
+      And no part of the evaluator's own text is in the verdict
+
+    @unit
+    Scenario Outline: an answer without a verdict is refused without the evaluator's text
+      Given a fail-closed guardrail on the answer, set up on its evaluator
+      And the evaluator <outcome>, with a text that quotes the answer
+      When the gateway posts the check
+      Then the decision is "block", marked as no verdict
+      And the reason names the guardrail and says that it "<reason>"
+      And failed_open is empty
+      And no part of the evaluator's own text is in the verdict
+
+      Examples:
+        | outcome                      | reason                         |
+        | errors                       | could not run                  |
+        | skips the answer             | did not judge the call         |
+        | gives no pass, fail or score | got no pass, fail or score     |
+
+    @unit
+    Scenario Outline: a streamed chunk without a verdict goes through without the evaluator's text
+      Given a guardrail on streamed chunks, set up on its evaluator
+      And the evaluator <outcome>, with a text that quotes the chunk
+      When the gateway posts the check
+      Then the decision is "allow"
+      And the reason names the guardrail and says that it "<reason>"
+      And failed_open names the guardrail with the same reason
+      And no part of the evaluator's own text is in the verdict
+
+      Examples:
+        | outcome                      | reason                         |
+        | errors                       | could not run                  |
+        | skips the chunk              | did not judge the call         |
+        | gives no pass, fail or score | got no pass, fail or score     |
+
+    @unit
+    Scenario: an answer that a monitor's evaluator skips goes through without a reason
+      Given a guardrail on the answer or on a streamed chunk, set up on a monitor
+      And its evaluator skips, with a text that quotes the answer
+      When the gateway posts the check
+      Then the decision is "allow"
+      And there is no reason and failed_open is empty
+
+    @unit
+    Scenario: PII detection that is not paid for keeps LangWatch's own text on an answer
+      Given a guardrail that runs PII detection on the answer or on a streamed chunk
+      And PII detection is skipped because it is not paid for
+      When the gateway posts the check
+      Then the decision is "allow"
+      And the reason and failed_open have LangWatch's fixed text
+
+    @unit
+    Scenario: a refused request keeps the evaluator's reason
+      Given a guardrail on the request whose evaluator fails it with a reason
+      When the gateway posts the check
+      Then the reason is the evaluator's own text
+
     @integration
     Scenario: an evaluator that passes allows the request
       Given the bound evaluator returns passed=true
@@ -97,6 +161,14 @@ Feature: The control plane evaluates guardrails for the gateway
       Then the decision is "block" and says no guardrail had a verdict
       And the reason names the guardrail, the kind evaluator_credential_invalid and the model provider settings
       And the reason holds no part of the key or the provider's message
+
+    @unit
+    Scenario: a guardrail whose check cannot run on the server names what is missing
+      Given the guardrail's failure mode is FAIL_CLOSED
+      And the server has no NLP service, no Python, or running code switched off
+      When the gateway posts a request-direction check
+      Then the decision is "block"
+      And the reason says what the server is missing
 
     @unit
     Scenario: a fail-open guardrail whose judge key is rejected lets the request through

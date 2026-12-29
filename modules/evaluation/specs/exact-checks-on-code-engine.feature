@@ -7,16 +7,15 @@ Feature: Exact checks run on the code engine
   ADR-287. `langevals/exact_match`, `langevals/basic`, `langevals/competitor_blocklist`,
   `langevals/valid_format`, `ragas/context_precision`, `ragas/context_recall` and
   `ragas/context_f1` keep their type, settings and results. Each is a short Python program
-  written from its settings. Our own process answers exact match and plain basic rules, with the
-  program's own verdict. The code sandbox of the NLP service runs the others, guardrails included.
-  langevals answers only a streamed chunk that needs the sandbox, and a server whose sandbox
-  cannot run the program.
+  written from its settings. Our own process answers exact match, plain basic rules, the
+  competitor blocklist and the context checks, with the program's own verdict. The code sandbox of
+  the NLP service runs the others, guardrails included. No other service answers one (ADR-292).
 
   Rule: our own process answers the checks it can judge as their program does
 
     @unit
     Scenario: A check answered in our process starts no code
-      Given an exact match, or basic rules that only look for text
+      Given an exact match, basic rules that only look for text, or a context check
       When it runs from an evaluation, a guardrail or a streamed chunk
       Then it has its verdict, and the code engine is not asked
       And a code evaluator that holds the same program is answered the same way
@@ -41,6 +40,41 @@ Feature: Exact checks run on the code engine
       Then the verdict, the score and the details are the same
 
     @unit
+    Scenario: A competitor blocklist answered in our process has the program's own verdict
+      Given names in Latin letters, with pattern characters and accents in some of them
+      When each text is judged by our process and by the Python program
+      Then the verdict, the score and the details are the same
+      And so they are for every character Python reads as the other case of a letter, such as the Turkish dotless i
+
+    @unit
+    Scenario: A competitor blocklist our process cannot judge as Python does runs in the sandbox
+      Given a name in another alphabet, an empty name or no names
+      Or a search that could take over 20 ms, such as many names or one long name on a long text
+      When our process is asked for the verdict
+      Then it leaves the check to the sandbox
+
+    @unit
+    Scenario: A context check answered in our process has the recorded verdict
+      Given the recorded cases of context precision, recall and F1, for every distance measure
+      When our process compares the contexts
+      Then the score and the details are the ones langevals gave
+      And five contexts of 1,500 characters on each side are answered in our process
+      And a very small precision is written as Python writes it, such as 9.999999999e-05
+
+    @unit
+    Scenario: Contexts that take long to compare run in the sandbox
+      Given long contexts, very many of them, or one with half of a character
+      When a context check runs
+      Then the sandbox runs the program
+
+    @unit
+    Scenario: A context check too large for our process is left at once
+      Given very many short or empty contexts, or long ones with many different characters
+      When our process works out what comparing them takes
+      Then it stops counting at its limit, before it compares or stores anything
+      And a long text with many different characters is still compared with a short one
+
+    @unit
     Scenario: A pattern a member wrote runs in the sandbox
       Given a basic rule with a regular expression
       When our process reaches that rule
@@ -62,14 +96,14 @@ Feature: Exact checks run on the code engine
 
     @unit
     Scenario: A check with changed code runs in the sandbox
-      Given a code evaluator that holds the program of an exact match or of basic rules
-      When a member changes any of its code, or the inputs it reads
+      Given a code evaluator that holds the program of an exact match, basic rules or a context check
+      When a member changes any of its code, or the name or type of an input it reads
       Then the sandbox runs their code
       And our process answers it again once the change is undone
 
     @unit
     Scenario: The other exact checks run in the sandbox
-      When a competitor blocklist or a format check runs
+      When a format check runs, or a context check on long texts
       Then our process leaves it to the sandbox
 
   Rule: the code engine answers, with nothing for the customer to set up
@@ -191,34 +225,70 @@ Feature: Exact checks run on the code engine
       When a guardrail call runs an exact check, and the code engine has no room for it
       Then the call answers 200 with passed false and a code
 
-  Rule: langevals answers only where the code engine cannot
+    @integration
+    Scenario: A guardrail call whose check cannot run on this server does not pass
+      Given a project with release_online_evaluations_editor on, or off
+      And no usable NLP service, code blocks switched off, no Python, no library, or a refused setting
+      When a guardrail call over the evaluate API runs an exact check
+      Then the call answers 200 with passed false
+      And its hint says what is missing, and the evaluation is stored with that text
+
+    @integration
+    Scenario: A guardrail on a code evaluator or a workflow that cannot run blocks
+      Given a project with release_online_evaluations_editor off
+      When a guardrail call runs a code evaluator or a workflow this server cannot run
+      Then the call answers passed false, and its hint says what is missing
+      And one that ran and failed still answers passed true
+
+  Rule: a check that cannot run says why
 
     @unit
-    Scenario: A streamed chunk is judged in our process, or stays on langevals
-      Given a gateway guardrail that reads each chunk of a streamed answer, and has 50 ms for it
-      When an exact check runs on a chunk
-      Then our process answers an exact match or plain basic rules
-      And langevals answers the others, and the code engine is not asked
+    Scenario: The type and the settings of an exact check decide whether it judges chunks
+      Given a gateway guardrail on the chunks of a streamed answer
+      When it runs text rules without a pattern, or a competitor blocklist in Latin letters
+      Then it judges each chunk in our process, whatever the chunk says
+      But a pattern, a format, contexts, a name in another alphabet, more than 200 rules or a slow search need the sandbox
+      And such a guardrail judges the whole answer, which the gateway holds (ADR-295)
 
     @unit
-    Scenario: A server that cannot run the program uses langevals
-      Given no NLP service, code blocks switched off, no Python, or a sandbox without the library
+    Scenario: A streamed chunk is judged in our process, or gets no verdict
+      Given a gateway that still sends chunks to a check whose settings now need the sandbox
+      When the check runs on a chunk
+      Then it is an error that says to run the guardrail after the model call, and no code starts
+      And the gateway lets the chunk through and names the guardrail as failed open
+
+    @unit
+    Scenario: A server that cannot run the program says what it misses
+      Given no NLP service, or one whose host name does not resolve
+      Or code blocks switched off, no Python, or a sandbox without the library
       When an exact check runs
-      Then langevals answers with the check's own data and settings
-      And the log names the service that answered and why, and never the texts
+      Then the evaluation is an error that names what the server misses
+      And the log names the project, the check and why, and never the texts
 
     @unit
-    Scenario: Settings the check does not accept go to langevals
+    Scenario: A code evaluator or a workflow this server cannot run says what is missing
+      Given no NLP service, one whose host name does not resolve, code switched off, or no Python
+      When a code evaluator or a workflow evaluator runs
+      Then the evaluation is an error that names what the server misses
+
+    @unit
+    Scenario: An NLP service that is only down fails the run
+      Given an NLP service whose host name resolves and that refuses the connection
+      When an exact check or a code evaluator runs
+      Then the run failed, as before, and nothing says that the server has no NLP service
+      And a queued exact check whose host name does not resolve is tried again first
+
+    @unit
+    Scenario: Settings the check does not accept are an error that says so
       Given an exact check saved with a setting its catalogue entry refuses
       When it runs
-      Then langevals answers, as it does today
+      Then the evaluation is an error that says to correct the settings, and no code runs
 
     @unit
-    Scenario: Another failure of the code engine does not move the check to langevals
+    Scenario: A failure of the code engine fails the evaluation
       When the code engine times out, cannot be reached or answers with a failure
-      Then the evaluation fails with the same error a langevals failure gives
+      Then the evaluation fails with an evaluator error
       And one that cannot be reached, or has no room for the run, is marked to be tried again
-      And langevals is not called
 
     @unit
     Scenario: An exact check that gets no turn in the sandbox is tried again

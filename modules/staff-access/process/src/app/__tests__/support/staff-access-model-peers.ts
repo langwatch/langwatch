@@ -148,27 +148,33 @@ const MONITORS: MonitorModelRun[] = [
 const OLDER_GUARDRAIL = { ...online("judge_two_monitors", null), isGuardrail: true };
 const NEWER_GUARDRAIL = { ...OLDER_GUARDRAIL, isOnOwnSettings: true, ownModels: [NANO] };
 
+const attachedTo = (
+  evaluatorId: string,
+  fields: Partial<GatewayAttachedGuardrail> = {},
+): GatewayAttachedGuardrail => ({
+  projectId: PROJECTS.acme,
+  evaluatorId,
+  evaluatorLabel: null,
+  direction: "PRE",
+  usesMonitor: true,
+  ...fields,
+});
 const GUARDRAILS: GatewayAttachedGuardrail[] = [
-  // Attached directly to a language model judge, which the gateway refuses to run.
-  {
+  // Attached directly to an LLM judge: the gateway runs it on the answer, not on the request.
+  attachedTo("judge_gateway", { projectId: PROJECTS.globex, usesMonitor: false }),
+  attachedTo("judge_gateway", {
     projectId: PROJECTS.globex,
-    evaluatorId: "judge_gateway",
-    evaluatorLabel: null,
     usesMonitor: false,
-  },
-  {
+    direction: "POST",
+  }),
+  attachedTo("judge_gateway", {
     projectId: PROJECTS.globex,
-    evaluatorId: "judge_gateway",
-    evaluatorLabel: null,
-    usesMonitor: true,
-  },
-  { projectId: PROJECTS.acme, evaluatorId: "judge_own", evaluatorLabel: null, usesMonitor: true },
-  {
-    projectId: PROJECTS.acme,
-    evaluatorId: "judge_two_monitors",
-    evaluatorLabel: null,
-    usesMonitor: true,
-  },
+    usesMonitor: false,
+    direction: "STREAM_CHUNK",
+  }),
+  attachedTo("judge_gateway", { projectId: PROJECTS.globex }),
+  attachedTo("judge_own"),
+  attachedTo("judge_two_monitors"),
 ];
 
 const DAY_MS = 86_400_000;

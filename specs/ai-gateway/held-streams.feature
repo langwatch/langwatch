@@ -15,14 +15,14 @@ Feature: A streamed answer is held until its guardrails have judged it
 
     @unit
     Scenario: a key without a slow guardrail streams as the model writes
-      Given a key whose only guardrail on the answer is an exact check on streamed chunks
+      Given a key whose only guardrail on the answer is a chunk guardrail that is not marked "checks_whole_answer"
       When a call streams
       Then each chunk is judged within 50 ms and sent at once
 
     @unit
     Scenario: a chunk guardrail that blocks inside a hold refuses the whole answer
-      Given a key with a response guardrail and an exact check on streamed chunks
-      When the exact check blocks a chunk
+      Given a key with a response guardrail and a chunk guardrail that is not marked
+      When the chunk guardrail blocks a chunk
       Then the caller gets 403 "guardrail_blocked" and no part of the answer
       And the rest of the provider's stream is read, not kept, for the usage at its end
 

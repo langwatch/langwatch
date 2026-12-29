@@ -279,7 +279,7 @@ const isPersonalProjectPrivate = (error: HandledErrorShape): boolean =>
  * resolve, resolved privately or is an internal domain is logged, never told to the caller.
  */
 const OUTBOUND_REFUSAL_REMEDY =
-  "This instance's outbound policy refuses that address. Use the public address the service answers on, or a DNS name of your own that points at it. On a self-hosted instance, an administrator can allow an internal host by adding it to ALLOWED_PROXY_HOSTS; cloud metadata endpoints and cloud provider internal domains are never allowed.";
+  "This instance's outbound policy refuses that address. Use the public address the service answers on, or a DNS name of your own that points at it. On a self-hosted instance, an administrator can allow an internal host by adding it to ALLOWED_PROXY_HOSTS; cloud metadata endpoints and a cloud provider's own domains are never allowed.";
 
 /** What fixes a base URL that does not parse or is not http or https: it is about what was typed. */
 const INVALID_BASE_URL_REMEDY =
@@ -569,6 +569,11 @@ const presentations = {
     title: "Attribute values withheld",
     describe: () =>
       "This project hides captured input or output from you, or an attribute policy restricts this key to an audience you are not in. Facet a named field instead, such as model, status or evaluator, or call the facets endpoint with no field to see what this project has.",
+  },
+  trace_edit_changed_meanwhile: {
+    title: "Someone else changed this correction",
+    describe: () =>
+      "They saved it while you were saving, so nothing of yours was saved. Your change is still here: press Save again.",
   },
   trace_edit_hidden_value_unclear: {
     title: "Some values are hidden",
@@ -5443,6 +5448,21 @@ const presentations = {
     describe: () =>
       "Your PII settings were not changed and still apply. We will contact you to set it up, or write to support@langwatch.ai.",
   },
+  pii_names_payment_required: {
+    // `meta.reason` says whether credits help: they do not where the model is not offered.
+    title: "Hiding names needs a paid plan",
+    titleFor: (error) =>
+      error.meta.reason === "no_credits" ? "Hiding names needs credits or a paid plan" : undefined,
+    describe: (error) =>
+      error.meta.reason === "no_credits"
+        ? "Ask an organization admin to add credits or upgrade in Settings, then Plan & billing, and save again. The PII rule was not changed."
+        : "Ask an organization admin to upgrade in Settings, then Plan & billing, and save again. The PII rule was not changed.",
+  },
+  pii_names_price_not_accepted: {
+    title: "An organization admin must accept the price first",
+    describe: () =>
+      "Ask an organization admin to accept the price of the LangWatch PII Redaction Model in Settings, then Data privacy, and save again. The PII rule was not changed.",
+  },
   pii_price_not_accepted: {
     title: "PII Redaction 1 isn't switched on yet",
     describe: () =>
@@ -7639,7 +7659,7 @@ const presentations = {
   gateway_guardrail_engine_not_allowed: {
     title: "That evaluator cannot run at this point of the call",
     describe: () =>
-      "Before the model call, a guardrail runs a decision model, a specialised model or code. After it, an LLM judge too. On each streamed chunk, only an exact check. Choose another evaluator or another direction.",
+      "Before the model call, a guardrail runs a decision model, a specialised model or code. After it, an LLM judge too. On each streamed chunk, only a competitor blocklist or text rules without a regular expression. Choose another direction or another evaluator. To use an LLM judge before the call, set a decision model in Settings > Model Providers, under Default Models, Instant Evals, then choose it in the evaluator.",
   },
   gateway_guardrail_variables_invalid: {
     title: "Some variables have nothing to read",

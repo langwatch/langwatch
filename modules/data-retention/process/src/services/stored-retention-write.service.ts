@@ -83,11 +83,12 @@ export class StoredRetentionWriteService {
   }
 
   async applyStoredRetention(
-    input: ProjectCategory,
+    input: ProjectCategory & { askedRetentionDays?: number },
   ): Promise<{ tables: string[]; retentionDays: number }> {
     const facts = this.#requireFacts();
     const result = await this.retention.applyStoredRetention(input);
-    await this.#record({ facts, ...input, retentionDays: result.retentionDays });
+    const { projectId, category } = input;
+    await this.#record({ facts, projectId, category, retentionDays: result.retentionDays });
 
     return result;
   }

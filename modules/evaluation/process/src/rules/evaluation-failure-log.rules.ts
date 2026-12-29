@@ -41,7 +41,7 @@ export function evaluationFailureLogOf({
 }
 
 /**
- * A refusal of the project's own setup (no provider, a disabled model): every trace fails the
+ * A refusal of the project's own setup (no provider, no model): every trace fails the
  * same way until someone fixes it, so it is an error the user sees and that can pause the
  * monitor, never a silent skip. Spec: modules/evaluation/specs/evaluator-error-taxonomy.feature
  */

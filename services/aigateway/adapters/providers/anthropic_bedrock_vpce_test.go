@@ -277,10 +277,12 @@ func TestMessagesTranslated_BedrockVPCE_GateRunsBeforeBifrost(t *testing.T) {
 	require.True(t, ok, "the error field must be an object, got %T", envelope["error"])
 	assert.Contains(t, detail["message"], "amazonaws.com",
 		"the error must name the endpoint problem so the customer can fix their config")
+	assert.True(t, domain.IsNotDialed(err), "an endpoint refused before dialing never counts for the slot")
 
 	// Streaming takes the same gate.
 	_, err = router.dispatchMessagesTranslatedStream(
 		context.Background(), vpceMessagesRequest(), mapProvider(cred),
 		"anthropic.claude-3-5-sonnet-20240620-v1:0", cred)
 	require.Error(t, err, "the streaming lane must fail closed identically")
+	assert.True(t, domain.IsNotDialed(err))
 }

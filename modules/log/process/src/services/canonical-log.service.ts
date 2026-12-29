@@ -6,6 +6,7 @@ import {
   type LogPiiRedactionLevel,
   type LogPreparation,
 } from "@langwatch/log-contract";
+import { collectOtlpStringRefs, type OtlpStringRef } from "@langwatch/otlp";
 import { nowInstant } from "@langwatch/time";
 import { z } from "zod";
 
@@ -16,7 +17,6 @@ import {
   logRedactionRecordKey,
   serializeCanonicalPayload,
 } from "../rules/canonical-log-payload.rules.ts";
-import { collectStringRefs, type StringRef } from "../rules/canonical-log-strings.rules.ts";
 import {
   isRecord,
   sha256,
@@ -25,6 +25,8 @@ import {
 } from "../rules/canonical-log-value.rules.ts";
 
 export interface LogRedaction {
+  /** Removes what the project's policy never stores, in place; throws when it cannot be read. */
+  dropLogContent(input: { resourceLogs: readonly unknown[]; projectId: string }): Promise<void>;
   redactLog(
     log: {
       body: string;
@@ -90,6 +92,8 @@ export class CanonicalLogService {
       // isRecord, not a zod record: protobuf decodes to class instances, which zod refuses.
       if (!isRecord(resourceLogRaw)) continue;
       const resourceLog = structuredClone(resourceLogRaw);
+      // Outside the per-record catch: an unread policy refuses the request, not a record.
+      await redaction.dropLogContent({ resourceLogs: [resourceLog], projectId: args.tenantId });
       const scopeLogs = Array.isArray(resourceLog.scopeLogs) ? resourceLog.scopeLogs : [];
       for (const scopeLogRaw of scopeLogs) {
         if (!isRecord(scopeLogRaw)) continue;
@@ -209,15 +213,15 @@ export class CanonicalLogService {
     tenantId: string;
     recordKey: string;
   }) {
-    const refs: StringRef[] = [];
-    collectStringRefs({
+    const refs: OtlpStringRef[] = [];
+    collectOtlpStringRefs({
       value: args.resourceAttributes,
       prefix: "resource",
       refs,
     });
-    collectStringRefs({ value: args.scopeAttributes, prefix: "scope", refs });
-    collectStringRefs({ value: args.logAttributes, prefix: "log", refs });
-    collectStringRefs({ value: args.body, prefix: "body", refs });
+    collectOtlpStringRefs({ value: args.scopeAttributes, prefix: "scope", refs });
+    collectOtlpStringRefs({ value: args.logAttributes, prefix: "log", refs });
+    collectOtlpStringRefs({ value: args.body, prefix: "body", refs });
     const attributes = Object.fromEntries(
       refs.map((ref) => [ref.path, String(ref.owner[ref.key])]),
     );

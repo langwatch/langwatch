@@ -333,6 +333,7 @@ export function buildExecutionDeps(
         resolveDecisionModel: async () => ({ kind: "langwatch" }),
         listDecisionModelsForProject: async () => [],
       },
+      modelEnvResolver: { resolveForEvaluator: async () => ({ env: {} }) as never },
       isSaas: options.selfHostedModel === undefined,
     }),
     confirmedOrganization: { allowsUnattendedSpend: async () => true },

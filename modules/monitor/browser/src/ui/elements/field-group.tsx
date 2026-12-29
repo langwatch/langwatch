@@ -6,7 +6,7 @@
 import { Box, Text, VisuallyHidden } from "@langwatch/design-system/primitives";
 import { useId, type ReactNode } from "react";
 
-import { ROW_COLUMNS } from "./editor-row.tsx";
+import { ROW_CONTROLS, ROW_LABEL_FLEX, ROW_LAYOUT } from "./editor-row.tsx";
 
 export function FieldGroup({
   label,
@@ -34,11 +34,18 @@ export function FieldGroup({
       aria-describedby={hasNote ? noteId : undefined}
     >
       <VisuallyHidden as="legend">{label}</VisuallyHidden>
-      <Box display="grid" gridTemplateColumns={ROW_COLUMNS} columnGap={3} rowGap={1}>
-        <Text textStyle="xs" color="fg.muted" paddingTop={1.5} lineHeight="1.4" aria-hidden>
+      <Box {...ROW_LAYOUT}>
+        <Text
+          flex={ROW_LABEL_FLEX}
+          textStyle="xs"
+          color="fg.muted"
+          paddingTop={1.5}
+          lineHeight="1.4"
+          aria-hidden
+        >
           {label}
         </Text>
-        <Box minWidth={0}>
+        <Box {...ROW_CONTROLS}>
           {children}
           {error && (
             <Text id={noteId} textStyle="xs" color="fg.error" marginTop={1.5}>

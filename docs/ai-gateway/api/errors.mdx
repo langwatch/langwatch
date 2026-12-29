@@ -23,7 +23,7 @@ Every error the LangWatch AI Gateway writes itself uses one JSON envelope:
       "Contact your LangWatch admin to raise the project spending limit",
       "Switch to a cheaper model or reduce request volume to stay within the limit"
     ],
-    "docs_url": "https://docs.langwatch.ai/ai-gateway/budgets",
+    "docs_url": "https://langwatch.ai/docs/ai-gateway/budgets",
     "fault": "customer"
   }
 }
@@ -121,8 +121,9 @@ When only the status and the message are available, the gateway writes the same 
 | `Retry-After`, `x-should-retry` | The provider sent them | The provider's own values, forwarded. |
 | `X-LangWatch-Gateway-Request-Id` | A successful response, and any response a keep-alive byte committed | The request id, and the `gateway_request_id` on spend events. |
 | `X-LangWatch-Budget-Warning` | A budget is at or over its warning threshold | `<scope>:<percent>`, or `<scope>/<model provider id>:<percent>` for a provider-filtered budget. Comma separated. |
+| `X-LangWatch-Usage-Warning` | A voice session was created on a key with a blocking budget and 20 or more [voice sessions with no usage report](/ai-gateway/budgets#voice-sessions-with-no-usage-report) | `realtime_unreported_sessions:<count>` |
 
-`X-LangWatch-Budget-Warning` is set on successful responses. A budget in warning never becomes an error envelope.
+Both warning headers are set on successful responses. A budget in warning never becomes an error envelope.
 
 <Note>
   A non-streaming call that runs long writes a keep-alive byte, which commits status `200` before

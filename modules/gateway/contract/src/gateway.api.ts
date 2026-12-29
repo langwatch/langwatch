@@ -17,6 +17,7 @@ import type {
   GatewayBudgetCheckResult,
   GatewayBudgetDebitRow,
   GatewayBudgetDetail,
+  GatewayBudgetUnreportedSessions,
   GatewayBudgetListWithHealth,
   GatewayBudgetPageWithHealth,
   GatewayBudgetResolutionTarget,
@@ -68,6 +69,7 @@ import type {
 import type {
   ArchiveGatewayGuardrailInput,
   CreateGatewayGuardrailInput,
+  GatewayGuardrailDirection,
   GatewayGuardrailEvaluator,
   GatewayGuardrailResource,
   ListedGatewayGuardrail,
@@ -447,7 +449,8 @@ export type GatewayRealtimeReservation = {
 export type GatewayRealtimeMetering = "client" | "gateway";
 
 export type GatewayRealtimeReservationResult =
-  | { ok: true }
+  /** `unreported` counts the sessions the key's blocking budgets cannot see, from the 20th on. */
+  | { ok: true; unreported?: { count: number } }
   | { ok: false; reason: "session_limit"; open: number; limit: number }
   | { ok: false; reason: "unavailable" };
 
@@ -735,6 +738,7 @@ export type GatewayAttachedGuardrail = Readonly<{
   projectId: string;
   evaluatorId: string;
   evaluatorLabel: string | null;
+  direction: GatewayGuardrailDirection;
   usesMonitor: boolean;
 }>;
 
@@ -805,6 +809,10 @@ export interface GatewayApi extends GatewayInternalProtocol {
   }): Promise<GatewayBudgetDetail | null>;
   /** The budget's detail; throws the handled 404 when this organization holds none by that id. */
   getBudgetDetail(input: { id: string; organizationId: string }): Promise<GatewayBudgetDetail>;
+  /** The voice sessions in the budget's scope with no usage report; null when there are none. */
+  findBudgetUnreportedSessions(input: {
+    budget: GatewayBudgetResource;
+  }): Promise<GatewayBudgetUnreportedSessions | null>;
   createBudget(input: CreateGatewayBudgetInput): Promise<GatewayBudgetResource>;
   updateBudget(input: UpdateGatewayBudgetInput): Promise<GatewayBudgetResource>;
   archiveBudget(input: ArchiveGatewayBudgetInput): Promise<GatewayBudgetResource>;

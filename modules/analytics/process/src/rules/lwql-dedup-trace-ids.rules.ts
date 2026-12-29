@@ -179,10 +179,19 @@ interface TableRead {
 /** Clauses a window's own SELECT never carries, beside those that change rows. */
 const NON_WINDOW_CLAUSES = [...ROW_CHANGING_CLAUSES, "order_by", "with", "prewhere"] as const;
 
+/** Whether a star's transformers only give columns other than `TraceId` another value. */
+function keepsRowsAndTrace({ transformers }: SqlAstNode): boolean {
+  const written = collectNodes(transformers, ({ type }) => type.includes("Transformer"));
+  return written.every(
+    ({ type, name }) =>
+      type.startsWith("ColumnsReplaceTransformer") && name !== LWQL_TRACE_ID_COLUMN,
+  );
+}
+
 /**
- * The table inside `(SELECT * FROM view WHERE ...) AS name`, which a pass's time window puts
- * around each view (ADR-244): a filter alone, so its rows are the view's own. Nothing for any
- * other subquery.
+ * The table inside `(SELECT * FROM view WHERE ...) AS name`, which a pass's time window or a
+ * restricted attribute puts around each view: a filter alone, whose star may replace a map, so its
+ * rows are the view's own. Nothing for any other subquery.
  */
 function windowedTables(wrapper: SqlAstNode): TableRead[] {
   const selects = topSelects(nodesOf(wrapper.query));
@@ -193,8 +202,8 @@ function windowedTables(wrapper: SqlAstNode): TableRead[] {
   const isFilterAlone =
     projection.length === 1 &&
     star?.type === "Asterisk" &&
-    !isSet(star.transformers) &&
-    isSet(select.where) &&
+    keepsRowsAndTrace(star) &&
+    (isSet(select.where) || isSet(star.transformers)) &&
     NON_WINDOW_CLAUSES.every((field) => !isSet(select[field]));
   if (!isFilterAlone) return [];
   return tablesOf(plainExpressions(select))
@@ -223,18 +232,24 @@ function nameParts(node: SqlAstNode): string[] {
 /**
  * Whether anything could resolve past the twin's call: a column set or transformer (`*` with
  * `REPLACE`, `COLUMNS(...)`, a qualified star), the view's own name beside an alias, or, with
- * no alias, `db.view.column`. The twin's call answers only to the alias the rewrite gives it.
+ * no alias, `db.view.column`: the call answers only to its alias. The window's own star may.
  */
 function reachesPastTwin({
   statements,
+  holder,
   name,
   alias,
 }: {
   statements: readonly SqlAstNode[];
+  holder: SqlAstNode;
   name: string;
   alias: string | undefined;
 }): boolean {
+  const isReplacing = (node: SqlAstNode) =>
+    isSet(node.transformers) || node.type.startsWith("ColumnsReplaceTransformer");
+  const ofWindow = new Set(collectNodes(nodesOf(holder.query), isReplacing));
   const reaching = collectNodes(statements, (node) => {
+    if (ofWindow.has(node)) return false;
     if (/Columns|Transformer|^Qualified/.test(node.type) || isSet(node.transformers)) return true;
     if (node.type !== "Identifier") return false;
     const parts = nameParts(node);
@@ -286,7 +301,7 @@ function twinnableReads({
     ({ name }) => String(name).trim().toLowerCase(),
   );
   if (written === undefined && withNames.includes(name.toLowerCase())) return [];
-  if (reachesPastTwin({ statements, name, alias })) return [];
+  if (reachesPastTwin({ statements, holder: read.holder, name, alias })) return [];
   return [{ ...read, name, database: written ?? database }];
 }
 

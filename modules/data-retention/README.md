@@ -29,15 +29,16 @@ Anything else data-retention needs belongs to another module and is reached thro
 
 ## Peers (static dependencies)
 
-| Name          | Token            | Module                                                |
-| ------------- | ---------------- | ----------------------------------------------------- |
-| `billing`     | `BillingApi`     | [billing](../../enterprise/modules/billing/README.md) |
-| `entitlement` | `EntitlementApi` | [entitlement](../entitlement/README.md)               |
-| `permissions` | `AuthzApi`       | [authz](../authz/README.md)                           |
-| `users`       | `UserApi`        | [user](../user/README.md)                             |
+| Name           | Token            | Module                                                |
+| -------------- | ---------------- | ----------------------------------------------------- |
+| `billing`      | `BillingApi`     | [billing](../../enterprise/modules/billing/README.md) |
+| `entitlement`  | `EntitlementApi` | [entitlement](../entitlement/README.md)               |
+| `featureFlags` | `FeatureFlagApi` | [feature-flag](../feature-flag/README.md)             |
+| `permissions`  | `AuthzApi`       | [authz](../authz/README.md)                           |
+| `users`        | `UserApi`        | [user](../user/README.md)                             |
 
 ## Who depends on data-retention
 
-[analytics](../analytics/README.md), [automation](../automation/README.md), [coding-agent](../coding-agent/README.md), [evaluation](../evaluation/README.md), [experiment](../experiment/README.md), [governance](../../enterprise/modules/governance/README.md), [instant-eval](../instant-eval/README.md), [langy](../langy/README.md), [log](../log/README.md), [metric](../metric/README.md), [ops](../ops/README.md), [scenario](../scenario/README.md), [share](../share/README.md), [staff-access](../staff-access/README.md), [suite](../suite/README.md), [topic](../topic/README.md), [trace](../trace/README.md), [webhook](../webhook/README.md) (as a peer).
+[analytics](../analytics/README.md), [automation](../automation/README.md), [coding-agent](../coding-agent/README.md), [dataset](../dataset/README.md), [digest](../../enterprise/modules/digest/README.md), [evaluation](../evaluation/README.md), [experiment](../experiment/README.md), [gateway](../gateway/README.md), [governance](../../enterprise/modules/governance/README.md), [insight](../insight/README.md), [instant-eval](../instant-eval/README.md), [langy](../langy/README.md), [log](../log/README.md), [metric](../metric/README.md), [ops](../ops/README.md), [scenario](../scenario/README.md), [share](../share/README.md), [staff-access](../staff-access/README.md), [suite](../suite/README.md), [topic](../topic/README.md), [trace](../trace/README.md), [webhook](../webhook/README.md) (as a peer).
 
 <!-- readme:generated:end -->

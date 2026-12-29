@@ -38,7 +38,7 @@ func (c messagesCall) mistralChat(chat *bfschemas.BifrostChatRequest) mistralCha
 func (r *BifrostRouter) dispatchMistralMessagesStream(ctx context.Context, call messagesCall) (domain.StreamIterator, error) {
 	chat, err := chatFromResponses(ctx, call.bfReq)
 	if err != nil {
-		return nil, anthropicUpstreamError(http.StatusBadRequest, refusalText(err))
+		return nil, refusedBeforeDial(refusalText(err))
 	}
 	laneCtx, cancel := context.WithCancel(ctx)
 	ch, stop, err := r.openMistralMessagesChat(laneCtx, call.mistralChat(chat))
@@ -71,6 +71,9 @@ func (r *BifrostRouter) openMistralMessagesChat(ctx context.Context, c mistralCh
 		return r.startFinishReasonStream(ctx, finishReasonCall{bfCtx: c.bfCtx, cred: c.cred, bfReq: c.bfReq})
 	}
 	ch, berr := r.bf.ChatCompletionStreamRequest(c.bfCtx, c.bfReq)
+	if cutRead(berr) {
+		return nil, nil, emptyMessagesStream(nil)
+	}
 	if berr != nil {
 		return nil, nil, errFromBifrost(ctx, berr, bifrostResponseHeaders(c.bfCtx))
 	}
@@ -123,7 +126,7 @@ func anthropicStreamOpenError(err error) error {
 		return err
 	}
 	if herr.IsCode(err, domain.ErrBadRequest) || herr.IsCode(err, domain.ErrUnsupportedParameter) {
-		return anthropicUpstreamError(http.StatusBadRequest, refusalText(err))
+		return refusedBeforeDial(refusalText(err))
 	}
 	if shaped, ok := anthropicErrorFromCodex(err).(*domain.UpstreamError); ok {
 		return shaped

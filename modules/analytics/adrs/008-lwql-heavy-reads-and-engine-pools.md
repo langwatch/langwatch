@@ -76,7 +76,8 @@ statement named its table twice is inferred from this reproduction, not read fro
    sends at once when the login is at its `CONNECTION LIMIT`. The executor sends that statement again, at
    most 8 times and within 6 s, and then reports `lwql_busy`.
 7. **The login's `CONNECTION LIMIT` protects PostgreSQL, not the pools.** On a private server every
-   statement also reads the project keys from PostgreSQL. Measured at the same time: 1 connection for a
+   statement also reads the project keys from PostgreSQL, except with a local key map (ADR-200).
+   Measured at the same time: 1 connection for a
    traces query, 2 to 3 for one PostgreSQL dataset, 5 for two joined, 7 for three. A statement holds a
    connection while it asks for the next, so a small pool makes it wait for itself: with 2 for the
    project keys, each join of two datasets failed after 10 s, also alone. The pools stay at 20 and a

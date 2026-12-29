@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`GatewayApi`)
 
-Peers call these through the token, declared at `../contract/src/gateway.api.ts:744`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/gateway.api.ts:748`; nothing else in this package is public.
 It extends `GatewayInternalProtocol`.
 
 #### `internalDoor`
@@ -147,6 +147,14 @@ The budget's detail; throws the handled 404 when this organization holds none by
 
 ```typescript
 getBudgetDetail(input: { id: string; organizationId: string }): Promise<GatewayBudgetDetail>;
+```
+
+#### `findBudgetUnreportedSessions`
+
+The voice sessions in the budget's scope with no usage report; null when there are none.
+
+```typescript
+findBudgetUnreportedSessions(input: { budget: GatewayBudgetResource; }): Promise<GatewayBudgetUnreportedSessions | null>;
 ```
 
 #### `createBudget`
@@ -1028,7 +1036,7 @@ Answers at `/api/internal/gateway/resolve-key`.
 
 ```typescript
 // Rawbody: "text" (inline, src/transport/gateway-internal.rest.ts:157)
-type Headers = z.infer<typeof gatewayInternalHeadersSchema>; // ../contract/src/gateway-internal.schemas.ts:363
+type Headers = z.infer<typeof gatewayInternalHeadersSchema>; // ../contract/src/gateway-internal.schemas.ts:368
 ```
 
 #### `POST /api/internal/gateway/codex/refresh` · `gatewayInternalCodexRefresh`
@@ -1039,7 +1047,7 @@ Answers at `/api/internal/gateway/codex/refresh`.
 
 ```typescript
 // Rawbody: "text" (inline, src/transport/gateway-internal.rest.ts:170)
-type Headers = z.infer<typeof gatewayInternalHeadersSchema>; // ../contract/src/gateway-internal.schemas.ts:363
+type Headers = z.infer<typeof gatewayInternalHeadersSchema>; // ../contract/src/gateway-internal.schemas.ts:368
 ```
 
 #### `GET /api/internal/gateway/config/:vk_id` · `gatewayInternalConfig`
@@ -1053,7 +1061,7 @@ Answers at `/api/internal/gateway/config/:vk_id`.
 interface Params {
   vk_id: string;
 }
-type Headers = z.infer<typeof gatewayInternalHeadersSchema>; // ../contract/src/gateway-internal.schemas.ts:363
+type Headers = z.infer<typeof gatewayInternalHeadersSchema>; // ../contract/src/gateway-internal.schemas.ts:368
 ```
 
 #### `GET /api/internal/gateway/changes` · `gatewayInternalChanges`
@@ -1063,7 +1071,7 @@ Authenticated: the Go data plane signs every call with the deployment's own gate
 Answers at `/api/internal/gateway/changes`.
 
 ```typescript
-// Query: gatewayInternalChangesQuerySchema, ../contract/src/gateway-internal.schemas.ts:373
+// Query: gatewayInternalChangesQuerySchema, ../contract/src/gateway-internal.schemas.ts:378
 interface Query {
   organization_id?: string;
   since?: string;
@@ -1088,7 +1096,7 @@ Authenticated: the Go data plane signs every call with the deployment's own gate
 Answers at `/api/internal/gateway/budget-bucket-spend`.
 
 ```typescript
-// Query: gatewayInternalBucketQuerySchema, ../contract/src/gateway-internal.schemas.ts:382
+// Query: gatewayInternalBucketQuerySchema, ../contract/src/gateway-internal.schemas.ts:387
 interface Query {
   budget_id?: string;
   end_user_id?: string;
@@ -1752,30 +1760,30 @@ Contract `../contract/src/features/budget/gateway-budget.trpc.ts:25`, router `sr
 
 ```typescript
 // gatewayBudgets.list
-// Input: gatewayBudgetApiOrganizationInputSchema, ../contract/src/features/budget/gateway.budget.ts:485
+// Input: gatewayBudgetApiOrganizationInputSchema, ../contract/src/features/budget/gateway.budget.ts:488
 interface Input {
   organizationId: string;
 }
 type Output = z.infer<typeof gatewayBudgetListSchema>; // ../contract/src/gateway.responses.ts:205
 
 // gatewayBudgets.listForProject
-// Input: gatewayBudgetApiProjectInputSchema, ../contract/src/features/budget/gateway.budget.ts:493
+// Input: gatewayBudgetApiProjectInputSchema, ../contract/src/features/budget/gateway.budget.ts:496
 interface Input {
   projectId: string;
 }
 type Output = z.infer<typeof gatewayBudgetListSchema>; // ../contract/src/gateway.responses.ts:205
 
 // gatewayBudgets.get
-// Input: gatewayBudgetApiBudgetInputSchema, ../contract/src/features/budget/gateway.budget.ts:504
+// Input: gatewayBudgetApiBudgetInputSchema, ../contract/src/features/budget/gateway.budget.ts:507
 interface Input {
   organizationId: string;
   id: string;
 }
-type Output = z.infer<typeof gatewayBudgetDetailSchema>; // ../contract/src/gateway.responses.ts:231
+type Output = z.infer<typeof gatewayBudgetDetailSchema>; // ../contract/src/gateway.responses.ts:232
 
 // gatewayBudgets.groupTargets
-type Input = z.infer<typeof gatewayBudgetApiOrganizationInputSchema>; // ../contract/src/features/budget/gateway.budget.ts:485
-// Output: gatewayBudgetGroupTargetsSchema, ../contract/src/gateway.responses.ts:243
+type Input = z.infer<typeof gatewayBudgetApiOrganizationInputSchema>; // ../contract/src/features/budget/gateway.budget.ts:488
+// Output: gatewayBudgetGroupTargetsSchema, ../contract/src/gateway.responses.ts:244
 type Output = {
   id: string;
   name: string;
@@ -1783,15 +1791,15 @@ type Output = {
 }[];
 
 // gatewayBudgets.personalBudget
-type Input = z.infer<typeof gatewayBudgetApiOrganizationInputSchema>; // ../contract/src/features/budget/gateway.budget.ts:485
-type Output = z.infer<typeof gatewayPersonalBudgetSchema>; // ../contract/src/gateway.responses.ts:438
+type Input = z.infer<typeof gatewayBudgetApiOrganizationInputSchema>; // ../contract/src/features/budget/gateway.budget.ts:488
+type Output = z.infer<typeof gatewayPersonalBudgetSchema>; // ../contract/src/gateway.responses.ts:439
 
 // gatewayBudgets.create
-type Input = z.infer<typeof gatewayBudgetApiCreateInputSchema>; // ../contract/src/features/budget/gateway.budget.ts:540
-type Output = z.infer<typeof gatewayBudgetDtoResponseSchema>; // ../contract/src/gateway.responses.ts:246
+type Input = z.infer<typeof gatewayBudgetApiCreateInputSchema>; // ../contract/src/features/budget/gateway.budget.ts:543
+type Output = z.infer<typeof gatewayBudgetDtoResponseSchema>; // ../contract/src/gateway.responses.ts:247
 
 // gatewayBudgets.update
-// Input: gatewayBudgetApiUpdateInputSchema, ../contract/src/features/budget/gateway.budget.ts:555
+// Input: gatewayBudgetApiUpdateInputSchema, ../contract/src/features/budget/gateway.budget.ts:558
 interface Input {
   organizationId: string;
   id: string;
@@ -1801,21 +1809,21 @@ interface Input {
   onBreach?: "BLOCK" | "WARN";
   timezone?: string | null;
 }
-type Output = z.infer<typeof gatewayBudgetDtoResponseSchema>; // ../contract/src/gateway.responses.ts:246
+type Output = z.infer<typeof gatewayBudgetDtoResponseSchema>; // ../contract/src/gateway.responses.ts:247
 
 // gatewayBudgets.archive
-type Input = z.infer<typeof gatewayBudgetApiBudgetInputSchema>; // ../contract/src/features/budget/gateway.budget.ts:504
-type Output = z.infer<typeof gatewayBudgetDtoResponseSchema>; // ../contract/src/gateway.responses.ts:246
+type Input = z.infer<typeof gatewayBudgetApiBudgetInputSchema>; // ../contract/src/features/budget/gateway.budget.ts:507
+type Output = z.infer<typeof gatewayBudgetDtoResponseSchema>; // ../contract/src/gateway.responses.ts:247
 
 // gatewayBudgets.reset
-// Input: gatewayBudgetApiResetInputSchema, ../contract/src/features/budget/gateway.budget.ts:567
+// Input: gatewayBudgetApiResetInputSchema, ../contract/src/features/budget/gateway.budget.ts:570
 interface Input {
   organizationId: string;
   id: string;
   endUserId?: string;
   reason?: string;
 }
-type Output = z.infer<typeof gatewayBudgetDtoResponseSchema>; // ../contract/src/gateway.responses.ts:246
+type Output = z.infer<typeof gatewayBudgetDtoResponseSchema>; // ../contract/src/gateway.responses.ts:247
 ```
 
 ### `gatewayCacheRules`
@@ -1951,7 +1959,7 @@ Contract `../contract/src/features/spend/gateway-spend-event.trpc.ts:30`, router
 ```typescript
 // gatewaySpendEvents.list
 type Input = z.infer<typeof listInputSchema>; // ../contract/src/features/spend/gateway-spend-event.trpc.ts:12
-type Output = z.infer<typeof gatewaySpendEventPageSchema>; // ../contract/src/gateway.responses.ts:306
+type Output = z.infer<typeof gatewaySpendEventPageSchema>; // ../contract/src/gateway.responses.ts:307
 ```
 
 ### `gatewayUsage`
@@ -1972,7 +1980,7 @@ interface Input {
   fromDate: string;
   toDate: string;
 }
-type Output = z.infer<typeof gatewayUsageSummarySchema>; // ../contract/src/gateway.responses.ts:342
+type Output = z.infer<typeof gatewayUsageSummarySchema>; // ../contract/src/gateway.responses.ts:343
 
 // gatewayUsage.summaryForVirtualKey
 // Input: usageSummaryForVirtualKeyInputSchema, ../contract/src/gateway-usage.trpc.ts:26
@@ -1983,7 +1991,7 @@ interface Input {
   toDate: string;
   model?: string;
 }
-type Output = z.infer<typeof gatewayVirtualKeyUsageSummarySchema>; // ../contract/src/gateway.responses.ts:411
+type Output = z.infer<typeof gatewayVirtualKeyUsageSummarySchema>; // ../contract/src/gateway.responses.ts:412
 
 // gatewayUsage.langwatchModels
 // Input: langwatchModelsUsageInputSchema, ../contract/src/gateway-usage.trpc.ts:36
@@ -1992,7 +2000,7 @@ interface Input {
   fromDay: string;
   toDay: string;
 }
-type Output = z.infer<typeof gatewayLangWatchModelsUsageSchema>; // ../contract/src/gateway.responses.ts:378
+type Output = z.infer<typeof gatewayLangWatchModelsUsageSchema>; // ../contract/src/gateway.responses.ts:379
 ```
 
 ### `langwatchModelsPlayground`
@@ -2178,17 +2186,18 @@ Declared at `src/eventing/gateway-realtime-session.pipeline.ts:61`.
 
 ### Pipeline `gateway_spend_processing` (aggregate `gateway_request`)
 
-Declared at `src/eventing/gateway-spend.pipeline.ts:107`. Events: `gatewaySpendAdmittedEventSchema`, `gatewaySpendConfirmedEventSchema`, `gatewaySpendFailedEventSchema`, `gatewaySpendSettledEventSchema`.
+Declared at `src/eventing/gateway-spend.pipeline.ts:110`. Events: `gatewaySpendAdmittedEventSchema`, `gatewaySpendConfirmedEventSchema`, `gatewaySpendFailedEventSchema`, `gatewaySpendSettledEventSchema`.
 
 | Kind                       | Name                                                               | Handles                                                                                | Declared at                                  |
 | -------------------------- | ------------------------------------------------------------------ | -------------------------------------------------------------------------------------- | -------------------------------------------- |
-| command                    | –                                                                  | –                                                                                      | `src/eventing/gateway-spend.pipeline.ts:120` |
-| command                    | –                                                                  | –                                                                                      | `src/eventing/gateway-spend.pipeline.ts:125` |
-| command                    | –                                                                  | –                                                                                      | `src/eventing/gateway-spend.pipeline.ts:130` |
-| command                    | –                                                                  | –                                                                                      | `src/eventing/gateway-spend.pipeline.ts:135` |
-| process manager            | `≈ this.options.gatewayDebits.name`                                | ≈ applier `this.options.gatewayDebits.applier`                                         | `src/eventing/gateway-spend.pipeline.ts:141` |
-| process manager            | `spendSettlement`                                                  | every 5 min (`SETTLEMENT_SWEEP_INTERVAL_MS = 5 * 60 * 1000`); intents `sweep` (outbox) | `src/eventing/gateway-spend.pipeline.ts:147` |
-| ClickHouse fold projection | `≈ GatewaySpendFoldProjection.create({ store: this.foldStore() })` | –                                                                                      | `src/eventing/gateway-spend.pipeline.ts:119` |
+| command                    | –                                                                  | –                                                                                      | `src/eventing/gateway-spend.pipeline.ts:123` |
+| command                    | –                                                                  | –                                                                                      | `src/eventing/gateway-spend.pipeline.ts:128` |
+| command                    | –                                                                  | –                                                                                      | `src/eventing/gateway-spend.pipeline.ts:133` |
+| command                    | –                                                                  | –                                                                                      | `src/eventing/gateway-spend.pipeline.ts:138` |
+| process manager            | `≈ this.options.gatewayDebits.name`                                | ≈ applier `this.options.gatewayDebits.applier`                                         | `src/eventing/gateway-spend.pipeline.ts:144` |
+| process manager            | `spendSettlement`                                                  | every 5 min (`SETTLEMENT_SWEEP_INTERVAL_MS = 5 * 60 * 1000`); intents `sweep` (outbox) | `src/eventing/gateway-spend.pipeline.ts:150` |
+| ClickHouse fold projection | `≈ GatewaySpendFoldProjection.create({ store: this.foldStore() })` | –                                                                                      | `src/eventing/gateway-spend.pipeline.ts:122` |
+| retention                  | `≈ retention`                                                      | –                                                                                      | `src/eventing/gateway-spend.pipeline.ts:164` |
 
 ### Pipeline `gateway_trace_erasure` (aggregate `gateway_trace_erasure`)
 
@@ -2212,10 +2221,10 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                          | Environment variable                    | Declared at                            |
 | ------ | ----------------------------- | --------------------------------------- | -------------------------------------- |
-| secret | `internalSecret`              | `LW_GATEWAY_INTERNAL_SECRET`            | `src/app/gateway.app.ts:1334`          |
-| secret | `internalSecretPrevious`      | `LW_GATEWAY_INTERNAL_SECRET_PREVIOUS`   | `src/app/gateway.app.ts:1336`          |
-| secret | `jwtSecret`                   | `LW_GATEWAY_JWT_SECRET`                 | `src/app/gateway.app.ts:1337`          |
-| secret | `virtualKeyPepper`            | `LW_VIRTUAL_KEY_PEPPER`                 | `src/app/gateway.app.ts:1338`          |
+| secret | `internalSecret`              | `LW_GATEWAY_INTERNAL_SECRET`            | `src/app/gateway.app.ts:1347`          |
+| secret | `internalSecretPrevious`      | `LW_GATEWAY_INTERNAL_SECRET_PREVIOUS`   | `src/app/gateway.app.ts:1349`          |
+| secret | `jwtSecret`                   | `LW_GATEWAY_JWT_SECRET`                 | `src/app/gateway.app.ts:1350`          |
+| secret | `virtualKeyPepper`            | `LW_VIRTUAL_KEY_PEPPER`                 | `src/app/gateway.app.ts:1351`          |
 | config | `spendSettlementGraceMs`      | `LW_SPEND_SETTLEMENT_GRACE_MS`          | `../contract/src/gateway.config.ts:30` |
 | config | `internalUrl`                 | `LW_GATEWAY_INTERNAL_URL`               | `../contract/src/gateway.config.ts:32` |
 | config | `controlPlaneUrl`             | `GATEWAY_CONTROL_PLANE_URL`             | `../contract/src/gateway.config.ts:34` |

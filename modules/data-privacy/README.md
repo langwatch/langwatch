@@ -11,19 +11,19 @@ Data privacy: per-scope rules and the PII redaction level a project runs at.
 | Classification | core (`modules/catalogue.json`)                                                                                          |
 | Subjects       | data-privacy                                                                                                             |
 | Halves         | [contract](contract) · [process](process/README.md) · [browser](browser)                                                 |
-| Api token      | `DataPrivacyApi` = `moduleApi<DataPrivacyApi>()("data-privacy")`, `contract/src/data-privacy.api.ts:314` (37 operations) |
+| Api token      | `DataPrivacyApi` = `moduleApi<DataPrivacyApi>()("data-privacy")`, `contract/src/data-privacy.api.ts:354` (43 operations) |
 | Installed by   | api, worker, tasks (process); ui (browser)                                                                               |
 
 ## What data-privacy owns
 
-| Kind                           | Name                                                                                                                                                                                                                                                                                                        | Declared at                                                                      |
-| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| Postgres table                 | `DataPrivacyPolicy`                                                                                                                                                                                                                                                                                         | `process/src/repositories/prisma/prisma.data-privacy.repository.ts:19`           |
-| Postgres, accessed not claimed | `Department`, `Group`, `Organization`, `OrganizationUser`, `Project`, `Team`                                                                                                                                                                                                                                | `process/src/repositories/prisma/prisma.data-privacy-directory.repository.ts:17` |
-| Stores required                |                                                                                                                                                                                                                                                                                                             | `process/src/channels/http/http.data-privacy.channels.ts:21`                     |
-| Stores required                | prisma, redis                                                                                                                                                                                                                                                                                               | `process/src/repositories/live/live.data-privacy.repositories.ts:17`             |
-| Secrets                        | `googleApplicationCredentials` (GOOGLE_APPLICATION_CREDENTIALS), `requestIdKey` (API_KEY_PEPPER), `requestIdKeyFallback` (CREDENTIALS_SECRET), `requestIdKeyLastFallback` (NEXTAUTH_SECRET)                                                                                                                 | `process/src/app/data-privacy.app.ts:194`                                        |
-| Config                         | `googleDlpDisabled` (LANGWATCH_DISABLE_GOOGLE_DLP), `enforcement` (LANGWATCH_DATA_PRIVACY_ENFORCEMENT), `nodeEnvironment` (NODE_ENV), `langevalsEndpoint` (LANGEVALS_ENDPOINT), `piiRedactionModelEndpoint` (PII_REDACTION_MODEL_ENDPOINT), `isSaas` (IS_SAAS), `modelDataResidency` (MODEL_DATA_RESIDENCY) | `contract/src/data-privacy.config.ts:17`                                         |
+| Kind                           | Name                                                                                                                                                                                                                                                                                                                                                      | Declared at                                                                      |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| Postgres table                 | `DataPrivacyPolicy`                                                                                                                                                                                                                                                                                                                                       | `process/src/repositories/prisma/prisma.data-privacy.repository.ts:19`           |
+| Postgres, accessed not claimed | `Department`, `Group`, `Organization`, `OrganizationUser`, `Project`, `Team`                                                                                                                                                                                                                                                                              | `process/src/repositories/prisma/prisma.data-privacy-directory.repository.ts:17` |
+| Stores required                |                                                                                                                                                                                                                                                                                                                                                           | `process/src/channels/http/http.data-privacy.channels.ts:24`                     |
+| Stores required                | prisma, redis                                                                                                                                                                                                                                                                                                                                             | `process/src/repositories/live/live.data-privacy.repositories.ts:17`             |
+| Secrets                        | `googleApplicationCredentials` (GOOGLE_APPLICATION_CREDENTIALS), `requestIdKey` (API_KEY_PEPPER), `requestIdKeyFallback` (CREDENTIALS_SECRET), `requestIdKeyLastFallback` (NEXTAUTH_SECRET)                                                                                                                                                               | `process/src/app/data-privacy.app.ts:200`                                        |
+| Config                         | `googleDlpDisabled` (LANGWATCH_DISABLE_GOOGLE_DLP), `enforcement` (LANGWATCH_DATA_PRIVACY_ENFORCEMENT), `nodeEnvironment` (NODE_ENV), `langevalsEndpoint` (LANGEVALS_ENDPOINT), `enablePresidio` (LANGWATCH_ENABLE_PRESIDIO), `piiRedactionModelEndpoint` (PII_REDACTION_MODEL_ENDPOINT), `isSaas` (IS_SAAS), `modelDataResidency` (MODEL_DATA_RESIDENCY) | `contract/src/data-privacy.config.ts:17`                                         |
 
 Anything else data-privacy needs belongs to another module and is reached through its `*Api`.
 
@@ -45,11 +45,12 @@ Anything else data-privacy needs belongs to another module and is reached throug
 
 ## PII redaction model
 
-Strict PII analysis can go to the PII redaction model instead of Presidio, for organizations with
+Strict PII analysis can go to the PII redaction model, for organizations with
 the `release_pii_redaction_model_enabled` flag only, on a deployment that sets
 `PII_REDACTION_MODEL_ENDPOINT`: the Lambda alias ARN (`arn:aws:lambda:...:live`) or an HTTP address.
-Any problem with the model sends the batch to Presidio, then Google DLP, as for every other
-organization.
+Any problem with the model sends the batch to the check in this process, as for every other
+organization. Where `ops_pii_presidio_fallback_enabled` is on and Presidio is set up, it goes to
+Presidio, then Google DLP, instead: read "goes to Presidio" below as that check with the flag off.
 
 - **Billing.** Every batch the model answers is priced at 0.00005 dollars per 100 characters and
   recorded once, as a `gateway_spend` row of request type `pii_redaction`; a fallback is never
@@ -99,19 +100,20 @@ organization.
   it exactly when it sets the endpoint. Self-hosted, the model needs an Enterprise license as well:
   licensed with the flag, the page offers it as included with the license, as the ledger records
   it; licensed without the flag, the drawer says to ask for it to be turned on; unlicensed, the
-  server keeps Strict on Presidio and the drawer advertises the license
+  server keeps Strict on the check in this process and the drawer advertises the license
   (`specs/pii-redaction-level-picker.feature`, `specs/span-pii-redaction.feature`).
 
 - **Strict only.** Only a batch whose effective PII level is `strict` can reach the model: the
   project's policy is `strict`, or it is `essential` and the request asks for `STRICT`. A custom
   level, even one that selects every analysis-service entity, and a batch whose policy could not
-  be loaded stay on Presidio exactly as today, without reading the flag. The request's own level
+  be loaded stay on the check in this process, without reading the flag. The request's own level
   is not enough on its own: both of those send `STRICT` batches too.
 
 - **Time cap.** A model call is aborted after 50 s (`PII_REDACTION_MODEL_TIMEOUT_MS`), then the
-  batch goes to Presidio, where each request gets its own 60 s; only the timeout that opens the
-  breaker (below) is tried once more first. So a batch of 8,000 characters or less that is not
-  throttled reaches Google DLP after 110 s, or 160 s when it was retried. When the
+  batch goes to the check in this process, which has no time cap; only the timeout that opens the
+  breaker (below) is tried once more first, so that check starts after 50 s, or 100 s when it was retried. With the Presidio
+  fallback on, each request to Presidio gets its own 60 s: a batch of 8,000 characters or less that
+  is not throttled reaches Google DLP after 110 s, or 160 s when it was retried. When the
   model is full (below), up to 2 minutes of waits are added, plus the time of each refused call,
   which the 2 minutes do not count. A longer one that splits has its own deadline (below).
   The abort cancels the invoke request; the function itself may run on until its own timeout.
@@ -123,7 +125,7 @@ organization.
   `busy`, `unplaceable`, `not_licensed`, `not_accepted`; `routing_error` when a routing flag,
   the split flag, the plan, the free list, the acceptance or the project could not be read;
   `level_unresolved` when a project with the model flag on had a policy
-  that could not be resolved, so its batch stayed on Presidio; that count is made on the side
+  that could not be resolved, so its batch was not sent to the model; that count is made on the side
   and never delays the batch). Each fallback also carries
   `size` (`8k_or_less`, `8k_to_32k`, `32k_to_110k`, `over_110k`, from the characters on its
   usage line) and, for `error` and `unplaceable`, a `detail`, also on the usage line:

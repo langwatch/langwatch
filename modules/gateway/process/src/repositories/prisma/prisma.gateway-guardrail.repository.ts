@@ -101,7 +101,7 @@ export class PrismaGatewayGuardrailRepository extends GatewayGuardrailRepository
     now: Instant;
   }): Promise<GatewayAttachedGuardrail[]> {
     return this.database.$queryRaw<GatewayAttachedGuardrail[]>`
-      SELECT g."projectId", g."evaluatorId", g."evaluatorLabel", g."usesMonitor"
+      SELECT g."projectId", g."evaluatorId", g."evaluatorLabel", g."direction", g."usesMonitor"
       FROM "GatewayGuardrail" g
       WHERE g."archivedAt" IS NULL
         AND g."evaluatorId" = ANY(${[...evaluatorIds]}::text[])

@@ -53,7 +53,7 @@ export interface ResourceCatalogueStart {
   openId?: number;
 }
 
-const DOCS = "https://docs.langwatch.ai/agents/overview";
+const DOCS = "https://langwatch.ai/docs/agents/overview";
 
 const KINDS: Record<AgentKind, { label: string; icon: ReactNode }> = {
   prompt: { label: "Prompt", icon: <IconGlyph icon={<LLMIcon />} size="24px" /> },

@@ -56,3 +56,16 @@ Feature: Trace answers a staff investigation with counts and times, never conten
     Given a project with one trace summarised twice inside a window and one trace before it
     When the start times of both, of an unknown id, and of the first in another project are asked
     Then only the trace inside the window answers, once, with its start in epoch milliseconds
+
+  @integration
+  Scenario: Stored Claude Code spans are counted by the content fields they hold
+    Given a project's Claude Code spans, some holding a prompt or a tool's output under Claude Code's own names
+    When the spans holding a field of a dropped category are counted from a day on
+    Then the count, the count since the change and the oldest start are answered, a span sent twice once
+    And a span from before that day, one without such a field, another app's and another project's are not counted
+
+  @unit
+  Scenario: A dropped category looks only at the Claude Code fields that can hold it
+    Given a project that drops its system prompts and nothing else
+    When its stored spans are counted
+    Then only the model request's system prompt fields are looked for

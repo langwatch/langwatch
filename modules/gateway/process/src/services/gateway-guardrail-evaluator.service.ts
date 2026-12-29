@@ -33,6 +33,10 @@ import { isWorkflowNotFound } from "../rules/gateway-guardrail-workflow.rules.ts
 
 export const ONLINE_EVALUATIONS_EDITOR_FLAG = "release_online_evaluations_editor" as const;
 
+const ENGINE_REFUSED = "guardrail evaluator does not run on the gateway";
+const LLM_JUDGE_REFUSED =
+  "guardrail evaluator is an LLM judge, which does not run before the model call: set a decision model in Settings > Model Providers and choose it in the evaluator";
+
 /** What a check runs for one evaluator: its type, settings, version and verdict engine. */
 export type GuardrailEvaluatorRun = {
   evaluatorId: string;
@@ -202,7 +206,7 @@ export class GatewayGuardrailEvaluatorService {
     const evaluator = await this.deps.evaluators.atLabelOrLatest({ evaluator: found, label });
     const engine = guardrailEngineOf(evaluator);
     const { refusal } = readGatewayGuardrailRefusal({ ...engine, direction: "POST" });
-    return refusal === null && !engine.isExactCheck;
+    return refusal === null && !engine.judgesChunks;
   }
 
   /**
@@ -327,8 +331,10 @@ export class GatewayGuardrailEvaluatorService {
   }: Pick<StoppableGuardrail, "direction" | "variables"> & {
     evaluator: Evaluator;
   }): Promise<GuardrailEvaluatorReading> {
-    if (readGatewayGuardrailRefusal({ ...guardrailEngineOf(evaluator), direction }).refusal) {
-      return { kind: "refused", reason: "guardrail evaluator does not run on the gateway" };
+    const { refusal } = readGatewayGuardrailRefusal({ ...guardrailEngineOf(evaluator), direction });
+    if (refusal) {
+      const reason = refusal === "llm_judge" ? LLM_JUDGE_REFUSED : ENGINE_REFUSED;
+      return { kind: "refused", reason };
     }
     const problems = gatewayGuardrailVariableProblems({
       variables: variables ?? {},

@@ -166,7 +166,7 @@ describe("given an evaluate call names a monitor that runs a saved evaluator", (
     return {
       ...TOXICITY_MONITOR,
       slug,
-      checkType: "openai/moderation",
+      checkType: "presidio/pii_detection",
       parameters: { severity: 3 },
       evaluatorId: "evaluator-1",
       evaluatorLabel,

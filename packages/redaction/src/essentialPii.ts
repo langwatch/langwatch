@@ -17,7 +17,7 @@ import { NATIONAL_ID_SCAN_ENTITIES } from "./nationalIdFormats.ts";
 import { aadhaarValid, cpfValid } from "./nationalIds.ts";
 import { scanNationalIds } from "./nationalIdScan.ts";
 import { PhoneSearch } from "./phoneSearch.ts";
-import { inOneGo, pauseIn, type ScanSteps } from "./scanSteps.ts";
+import { inOneGo, inTurns, pauseIn, type ScanSteps } from "./scanSteps.ts";
 import { partOfReading, type ReadingScan, ScanProgress, TextPart } from "./textPart.ts";
 
 /**
@@ -120,7 +120,11 @@ function creditCardValid(raw: string): boolean {
   return issuedCardRange(digits) && luhnValid(raw);
 }
 
-function ibanValid(raw: string): boolean {
+/**
+ * Whether an IBAN's length and check digits are right. Spaces are ignored; a caller removes any
+ * other separator, such as a hyphen, first. Its country is not checked: see `isRegisteredIban`.
+ */
+export function ibanValid(raw: string): boolean {
   const compact = raw.replace(/\s/g, "").toUpperCase();
   if (compact.length < 15 || compact.length > 34) return false;
   const rearranged = compact.slice(4) + compact.slice(0, 4);
@@ -1102,7 +1106,7 @@ const IBAN_LENGTHS: ReadonlyMap<string, number> = new Map(
 );
 
 /** Whether an IBAN's country has them, and at this length. */
-function isRegisteredIban(raw: string): boolean {
+export function isRegisteredIban(raw: string): boolean {
   const compact = raw.replaceAll(/[\s-]/g, "");
   return IBAN_LENGTHS.get(compact.slice(0, 2)) === compact.length;
 }
@@ -1433,14 +1437,24 @@ export function findEssentialPii({
   entities?: readonly string[];
 }): EssentialPiiFinding[] {
   if (typeof text !== "string" || text.length === 0) return [];
-  return inOneGo(
-    spansAsSent({
-      scan: new TextScan(text),
-      allowed: entities ? new Set(entities) : null,
-      exceptPatterns: undefined,
-      isIdentifierShaped: false,
-    }),
-  );
+  return inOneGo(spansFound({ text, entities }));
+}
+
+/** `findEssentialPii` for a server: a long text gives the event loop a turn between slices. */
+export function findEssentialPiiInTurns(input: {
+  text: string;
+  entities?: readonly string[];
+}): Promise<EssentialPiiFinding[]> {
+  return inTurns(spansFound(input));
+}
+
+function spansFound({ text, entities }: { text: string; entities?: readonly string[] }) {
+  return spansAsSent({
+    scan: new TextScan(text),
+    allowed: entities ? new Set(entities) : null,
+    exceptPatterns: undefined,
+    isIdentifierShaped: false,
+  });
 }
 
 /**

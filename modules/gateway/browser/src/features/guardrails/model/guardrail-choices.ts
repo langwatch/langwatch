@@ -84,7 +84,7 @@ export const GUARDRAIL_MOMENT: Record<GatewayGuardrailDirection, { label: string
     },
     STREAM_CHUNK: {
       label: "On each streamed chunk",
-      help: "Checks each piece of a streamed answer, for exact checks only. A piece not checked within 50 milliseconds goes through.",
+      help: "Checks each piece of a streamed answer, only for a competitor blocklist or text rules without a regular expression. A piece not checked within 50 milliseconds goes through.",
     },
   };
 

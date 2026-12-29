@@ -1,0 +1,78 @@
+/** @see modules/evaluation/specs/judge-prompt-conditions.feature */
+import { readRetiredEvaluator } from "@langwatch/evaluator-contract";
+import { describe, expect, it } from "vitest";
+
+import { guardrailFieldsOf, monitorGuardrailRuns } from "../gateway-guardrail-engine.rules.ts";
+
+const decisionJudgeOf = (prompt: string): Parameters<typeof guardrailFieldsOf>[0] => ({
+  type: "evaluator",
+  config: {
+    evaluatorType: "langevals/llm_boolean",
+    settings: { model: "langwatch/instant-evals", prompt },
+  },
+  engine: { kind: "decision", resultType: "pass_fail" },
+  workflowId: null,
+  fields: [{ identifier: "input", type: "str", optional: true }],
+});
+const fieldsOf = (prompt: string) => guardrailFieldsOf(decisionJudgeOf(prompt));
+const llmJudgeOf = (prompt: string): Parameters<typeof guardrailFieldsOf>[0] => ({
+  ...decisionJudgeOf(prompt),
+  config: {
+    evaluatorType: "langevals/llm_boolean",
+    settings: { model: "openai/gpt-5-mini", prompt },
+  },
+  engine: { kind: "llm_judge", resultType: "pass_fail" },
+});
+
+describe("guardrailFieldsOf", () => {
+  /** @scenario "A gateway guardrail may leave out a variable a condition can do without" */
+  it.each([
+    ["a decision judge", decisionJudgeOf],
+    ["an LLM judge", llmJudgeOf],
+  ])("requires every name of %s but the ones a condition can do without", (_, judgeOf) => {
+    const prompt =
+      "{{input}} {% if topic %}{{topic}} of {{subject}}{% else %}{{summary}}{% endif %}";
+
+    expect(guardrailFieldsOf(judgeOf(prompt))).toEqual([
+      { name: "input", isOptional: false },
+      { name: "topic", isOptional: true },
+      { name: "subject", isOptional: false },
+      { name: "summary", isOptional: false },
+    ]);
+  });
+});
+
+describe("guardrailFieldsOf a check the upgrade moved to a judge", () => {
+  const movedOf = (evaluatorType: string) => {
+    const read = readRetiredEvaluator({ evaluatorType, settings: {} });
+    if (read.kind !== "retired") throw new Error(`${evaluatorType} is not in the table`);
+    return read.judgeOn({ model: "acme/decisions", kind: "decision" }).settings.prompt;
+  };
+
+  /** @scenario "A moved check needs only the texts it needed before" */
+  it.each([
+    ["langevals/competitor_llm", { input: true, output: true }],
+    ["azure/content_safety", { input: true, output: true }],
+    ["azure/prompt_injection", { input: false, contexts: true }],
+  ])("leaves out what %s did without", (evaluatorType, optional) => {
+    const fields = fieldsOf(movedOf(evaluatorType));
+
+    expect(Object.fromEntries(fields.map(({ name, isOptional }) => [name, isOptional]))).toEqual(
+      optional,
+    );
+  });
+});
+
+describe("monitorGuardrailRuns", () => {
+  /** @scenario "A guardrail made on a monitor runs a prompt whose condition can do without a variable" */
+  it.each([
+    ["{{input}} {% if topic %}{{topic}}{% endif %}", true],
+    ["{{input}} and {{output}}", true],
+    ["{{input}} {{topic}}", false],
+    ["{{input}} {% if topic %}{{topic}}{% else %}{{summary}}{% endif %}", false],
+  ])("says for %j whether the monitor gives what it needs", (prompt, runs) => {
+    const evaluator = decisionJudgeOf(prompt);
+
+    expect(monitorGuardrailRuns({ evaluator, mappings: {} })).toBe(runs);
+  });
+});

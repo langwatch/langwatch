@@ -2,9 +2,9 @@ import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import {
   type Evaluator,
   type EvaluatorApi,
-  isExactCheckType,
   PII_DETECTION_EVALUATOR,
 } from "@langwatch/evaluator-contract";
+import { judgesStreamedChunks } from "@langwatch/evaluator-contract/exact-checks";
 import {
   GatewayGuardrailChangedError,
   GatewayGuardrailDirectionInUseError,
@@ -26,7 +26,7 @@ import {
   parseVirtualKeyConfig,
   serializeRowForAudit,
 } from "@langwatch/gateway-contract";
-import type { MonitorApi } from "@langwatch/monitor-contract";
+import type { EnabledGuardrailMonitor, MonitorApi } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { fromDate, nowInstant } from "@langwatch/time";
@@ -250,7 +250,7 @@ export class GatewayGuardrailService {
       projectId,
       evaluatorIds: [evaluatorId],
     });
-    return monitor !== undefined && !isExactCheckType(monitor.checkType);
+    return monitor !== undefined && !monitorJudgesChunks(monitor);
   }
 
   findById(input: { id: string; projectId: string }): Promise<GatewayGuardrailResource | null> {
@@ -479,7 +479,7 @@ export class GatewayGuardrailService {
     if (!monitor) {
       throw new GatewayGuardrailEvaluatorInvalidError();
     }
-    if (direction === "STREAM_CHUNK" && !isExactCheckType(monitor.checkType)) {
+    if (direction === "STREAM_CHUNK" && !monitorJudgesChunks(monitor)) {
       throw new GatewayGuardrailEngineNotAllowedError("no_stream_chunks");
     }
   }
@@ -493,3 +493,7 @@ export class GatewayGuardrailService {
     return project.team.organizationId;
   }
 }
+
+/** Whether what the monitor runs judges a chunk of a streamed answer, by its type and settings. */
+const monitorJudgesChunks = ({ checkType, parameters }: EnabledGuardrailMonitor): boolean =>
+  judgesStreamedChunks({ evaluatorType: checkType, settings: parameters });

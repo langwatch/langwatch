@@ -188,9 +188,15 @@ export class StaffAccessModelShutdownProjectsService {
       models,
       evaluatorIds: [...new Set(usedIds)],
     });
-    const guardrails = await this.guardrailsOnMonitors({
-      monitors: monitors.filter(({ isGuardrail }) => isGuardrail),
+    const attached = await this.attachedGuardrails({
+      evaluatorIds: [
+        ...usedIds,
+        ...monitors.flatMap(({ isGuardrail, evaluatorId }) =>
+          isGuardrail && evaluatorId ? [evaluatorId] : [],
+        ),
+      ],
     });
+    const guardrails = attached.filter(({ usesMonitor }) => usesMonitor);
     const guardrailMonitors = await this.guardrailMonitorsOf({ models, guardrails });
     const modelsAt = modelsAtLabelOf(uses);
     const modelsOf = (monitor: MonitorModelRun) =>
@@ -218,22 +224,28 @@ export class StaffAccessModelShutdownProjectsService {
           count: 1,
         }));
       }),
+      // The gateway runs a language model only on the answer, never before the model call.
+      ...attached
+        .filter(({ usesMonitor, direction }) => !usesMonitor && direction !== "PRE")
+        .flatMap((guardrail) =>
+          modelsAt(guardrail).map((model) => ({
+            projectId: guardrail.projectId,
+            model,
+            kind: "gatewayGuardrails" as const,
+            count: 1,
+          })),
+        ),
     ];
   }
 
-  /**
-   * The gateway guardrails that run a monitor. One attached to an evaluator directly is left out:
-   * the gateway refuses it when the evaluator asks a language model, and only those shut down.
-   */
-  private async guardrailsOnMonitors({
-    monitors,
+  /** The gateway guardrails on these evaluators that a working key attaches. */
+  private async attachedGuardrails({
+    evaluatorIds,
   }: {
-    monitors: readonly MonitorModelRun[];
+    evaluatorIds: readonly string[];
   }): Promise<GatewayAttachedGuardrail[]> {
-    const evaluatorIds = [...new Set(monitors.flatMap(({ evaluatorId }) => evaluatorId ?? []))];
     if (evaluatorIds.length === 0) return [];
-    const attached = await this.deps.gateway.findAttachedGuardrails({ evaluatorIds });
-    return attached.filter(({ usesMonitor }) => usesMonitor);
+    return this.deps.gateway.findAttachedGuardrails({ evaluatorIds: [...new Set(evaluatorIds)] });
   }
 
   /** Every guardrail monitor of the evaluators, oldest first: the gateway runs the first one. */

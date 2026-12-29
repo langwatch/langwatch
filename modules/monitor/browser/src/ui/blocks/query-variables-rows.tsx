@@ -2,15 +2,7 @@
  * The Variables view: the level and, for a conversation, when it ends; the filters as chips and
  * what the judge reads on the shared variable mapping rows, where a name and its source change.
  */
-import {
-  Box,
-  Button,
-  Grid,
-  HStack,
-  IconButton,
-  Text,
-  VStack,
-} from "@langwatch/design-system/primitives";
+import { Box, Button, HStack, IconButton, Text, VStack } from "@langwatch/design-system/primitives";
 import { VariablesSection } from "@langwatch/design-system/variable-mapping";
 import type { AvailableSource } from "@langwatch/design-system/variable-mapping";
 import {
@@ -39,7 +31,7 @@ import {
   withMappedVariable,
   withVariableExpression,
 } from "../../model/online-evaluation-variable-mapping.ts";
-import { ROW_COLUMNS } from "../elements/editor-row.tsx";
+import { ROW_CONTROLS, ROW_LABEL_FLEX, ROW_LAYOUT } from "../elements/editor-row.tsx";
 import {
   BatchHint,
   BatchItemPicker,
@@ -59,12 +51,12 @@ import { VariableMenu } from "./variable-menu.tsx";
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <>
-      <Text textStyle="xs" color="fg.muted" paddingTop={1.5}>
+    <Box {...ROW_LAYOUT}>
+      <Text flex={ROW_LABEL_FLEX} textStyle="xs" color="fg.muted" paddingTop={1.5}>
         {label}
       </Text>
-      <Box minWidth={0}>{children}</Box>
-    </>
+      <Box {...ROW_CONTROLS}>{children}</Box>
+    </Box>
   );
 }
 
@@ -333,7 +325,7 @@ export function QueryVariablesRows({
   });
 
   return (
-    <Grid templateColumns={ROW_COLUMNS} columnGap={3} rowGap={2.5} alignItems="start">
+    <VStack align="stretch" gap={2.5}>
       <Row label="Level">
         <LevelPicker level={levelChoiceOf(levelSettings)} onChange={levelSettings.onLevelChange} />
       </Row>
@@ -422,6 +414,6 @@ export function QueryVariablesRows({
           </Row>
         </>
       )}
-    </Grid>
+    </VStack>
   );
 }

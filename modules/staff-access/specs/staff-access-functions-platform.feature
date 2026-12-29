@@ -240,10 +240,10 @@ Feature: Platform ops functions
     And online evaluations, guardrails, gateway guardrails, a published workflow and a daily topic clustering run on GPT-5, which shut down on 11 December 2026, or on GPT-5.4 nano, which shuts down on 1 April 2027
     And an online evaluation is pinned to a deploy label whose version is on another model
     And an archived project has an online evaluation on GPT-5
-    And a gateway guardrail is attached directly to an LLM judge on GPT-5, which the gateway refuses to run
+    And gateway guardrails are attached directly to an LLM judge on GPT-5, before the model call, after it and on streamed chunks
     When the agent calls "models.shutdown_projects"
     Then each project and model carries its shutdown date, how many of each kind run on it, the plan and whether it is paid, and the last trace and evaluation times
-    And the online evaluation on another version, the guardrail attached directly and the archived project are not counted
+    And the online evaluation on another version, the guardrail attached directly before the model call and the archived project are not counted
     And no name, prompt text or evaluator setting
 
   @integration
@@ -510,6 +510,58 @@ Feature: Platform ops functions
     When they are folded
     Then each use sums its sizes and outcomes, and only Strict fallbacks count as Presidio batches
     And a use the read does not know is left out
+
+  @integration
+  Scenario: privacy.drop_rules_with_logs answers the settings that drop content beside what is stored with it
+    Given a redeemed "ops:read" session naming "privacy.drop_rules_with_logs"
+    And ACME's project drops input by an organization rule with one custom pattern, and Globex drops nothing
+    And ACME's project holds coding agent logs, another app's logs and metric points with an input field
+    When the agent calls "privacy.drop_rules_with_logs"
+    Then only ACME is listed, with its project, the dropped categories, the rule's level, dates and pattern count
+    And each kind of record has its count, its count since the change and its oldest date
+    And the same figures are summed per organization and in totals
+    And the stores are asked from the day the rule was written
+    And the places no figure covers are named, so a zero is not read as nothing stored
+    And no custom pattern, name or text is answered
+
+  @integration
+  Scenario: privacy.drop_rules_with_logs says which kind it could not count
+    Given a redeemed "ops:read" session naming "privacy.drop_rules_with_logs"
+    And ACME's project drops input, its log store cannot be read and its spans hold an input field
+    When the agent calls "privacy.drop_rules_with_logs"
+    Then both kinds of log records are null, the spans are counted, and the project counts as unread
+
+  @integration
+  Scenario: privacy.drop_rules_with_logs reads no store for a project that drops by custom pattern only
+    Given a redeemed "ops:read" session naming "privacy.drop_rules_with_logs"
+    And ACME's project drops one custom pattern and no category
+    When the agent calls "privacy.drop_rules_with_logs"
+    Then the project is listed with the number of its patterns and no kind counted, and no store is read
+
+  @integration
+  Scenario: privacy.drop_rules_with_logs leaves out an organization whose projects keep everything
+    Given a redeemed "ops:read" session naming "privacy.drop_rules_with_logs"
+    And ACME's organization rule drops input and its only project's own rule captures it
+    When the agent calls "privacy.drop_rules_with_logs"
+    Then ACME is not listed
+
+  @unit
+  Scenario: privacy.drop_rules_with_logs counts only what a page answers
+    Given ten organizations with a project each that drops input
+    When the function is read five organizations per page to the end
+    Then each project is counted once, and never more than four at a time
+
+  @unit
+  Scenario: privacy.drop_rules_with_logs sums over projects and organizations
+    Given two organizations, one with two projects that drop input and hold metric points and one with one
+    When the function is read
+    Then each organization has the sum of its projects, and the totals the sum of both
+
+  @unit
+  Scenario: privacy.drop_rules_with_logs pages the projects of one organization
+    Given an organization with three projects that drop input, and another that drops input
+    When the function is read for that organization with one project per page
+    Then every page answers one of its projects, in the order of their ids, beside the counts of all three
 
   @integration
   Scenario: evaluators.version_coverage answers the versioned share of runs per evaluator type

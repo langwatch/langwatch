@@ -6,6 +6,7 @@ import { AuthzGrantNotConfirmedError } from "@langwatch/authz-contract";
 import { evaluatorFailureHintOf } from "@langwatch/evaluation-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import {
+  WorkflowEngineNotConfiguredError,
   WorkflowExecutionFailedError,
   WorkflowResultTooLargeError,
   type WorkflowApi,
@@ -194,6 +195,39 @@ describe("WorkflowEvaluationService.run", () => {
         status: "error",
         reason: "evaluator_busy",
         details: evaluatorFailureHintOf("evaluator_busy"),
+      });
+    });
+  });
+
+  describe("given a server that cannot run the workflow", () => {
+    const unresolved = new TypeError("fetch failed", {
+      cause: Object.assign(new Error("getaddrinfo ENOTFOUND acme-nlp"), { code: "ENOTFOUND" }),
+    });
+    const nodeFailed = (type: string, message: string) => () =>
+      Promise.resolve({ status: "error", error: { type, message } } as never);
+
+    /** @scenario "A code evaluator or a workflow this server cannot run says what is missing" */
+    it.each([
+      [
+        "NLP service",
+        () => Promise.reject(new WorkflowEngineNotConfiguredError("no engine for project-1")),
+      ],
+      ["NLP service", () => Promise.reject(unresolved)],
+      ["switched off", nodeFailed("code_runner_error", "code blocks are disabled: readable")],
+      ["no Python", nodeFailed("code_runner_unavailable", "no code runner configured")],
+    ])("says what is missing: %s", async (missing, run) => {
+      const { result, status } = await WorkflowEvaluationService.create(stubWorkflows(run)).run({
+        workflowId: "workflow-1",
+        projectId: "project-1",
+        inputs: {},
+      });
+
+      expect(status).toBe("error");
+      expect(result).toMatchObject({
+        status: "error",
+        error_type: "WORKFLOW_ERROR",
+        reason: "evaluator_cannot_run",
+        details: expect.stringContaining(missing),
       });
     });
   });

@@ -138,30 +138,14 @@ func guardrailsApply(call *Call) bool {
 	if !call.Bundle.Config.Guardrails.HasAny() {
 		return false
 	}
-	if reason := guardrailsNotApplicable(call.Request.Type); reason != "" {
+	if reason := call.Bundle.Config.Guardrails.NotAppliedTo(call.Request.Type); reason != "" {
 		stampGuardrailsNotApplied(call, reason)
 		return false
 	}
 	return true
 }
 
-// guardrailsNotApplicable names the request types a guardrail cannot judge,
-// and why, or "" for every type it can.
-//
-// A realtime session mint carries a session declaration, not a prompt, and
-// the conversation itself never passes through the gateway. Running the
-// key's guardrails against that body would pass a check on content nobody
-// spoke yet and report protection over a socket the gateway cannot see. The
-// caller is told so on the response, because a silently skipped guardrail is
-// the failure that looks exactly like a working one.
-func guardrailsNotApplicable(t domain.RequestType) string {
-	if t == domain.RequestTypeRealtimeSession {
-		return "realtime_session"
-	}
-	return ""
-}
-
-// stampGuardrailsNotApplied records the skip for the response header.
+// stampGuardrailsNotApplied records the skip for the response header and the span.
 func stampGuardrailsNotApplied(call *Call, reason string) {
 	call.Meta.Update(func(m *Meta) { m.GuardrailsNotApplied = reason })
 }

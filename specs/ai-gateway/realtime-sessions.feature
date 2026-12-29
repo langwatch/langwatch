@@ -121,8 +121,8 @@ Feature: Brokered realtime voice sessions on the AI Gateway
     Scenario: A session with no report is left for the settlement sweeper
       Given a session was minted and no report ever arrived
       Then the mint emitted no confirmation of its own
-      # The spend record stays admitted. A hosted-agent session settles as
-      # cost unknown at the grace; a metered kind settles at its estimate.
+      # The spend record stays admitted and settles as cost unknown at the
+      # grace. Nothing is charged for usage nothing reported.
 
     @integration
     Scenario: A report arriving after the session closed still confirms it
@@ -277,11 +277,32 @@ Feature: Brokered realtime voice sessions on the AI Gateway
       And its own spend record is confirmed, not left to settle as cost unknown
 
     @integration
-    Scenario: An unreported realtime session settles at the estimate
+    Scenario: An unreported realtime session closes with its cost unknown
       Given a client-metered realtime session past the open window that never reported
       When the reconciler runs
-      Then an estimate is confirmed as the session's one report and debited to its budgets
+      Then nothing is confirmed for it and no budget is debited
       And the session is CLOSED for the reason that no usage report arrived
+
+    @integration
+    Scenario: A late report replaces the unknown cost of a session
+      Given a client-metered session that closed with no usage report
+      When the client reports its usage afterwards
+      Then the report is confirmed and debited to every budget on the key's chain
+      And the session's own spend record is confirmed, not left as cost unknown
+
+    # A client that connects straight to the provider can stop reporting, and
+    # the gateway cannot measure what it cannot see. A blocking budget cannot
+    # stop such a session, so the mint says how many of them there are.
+
+    @unit
+    Scenario: A mint warns of the sessions a blocking budget has no usage for
+      Given a key with a blocking budget and 30 sessions with no usage report in its period
+      When the client mints another session
+      Then the session is minted
+      And the response body carries a warning with the count beside the session id
+      And the warning names the usage route to report to
+      And the response carries an X-LangWatch-Usage-Warning header
+      And the mint's trace span carries the same count
 
     @integration
     Scenario: A single report with no report key closes the session as it always did
@@ -371,6 +392,28 @@ Feature: Brokered realtime voice sessions on the AI Gateway
       # The body is a session declaration, not a prompt, and the conversation
       # never passes through the gateway. Running them would report protection
       # that cannot exist.
+
+    @unit
+    Scenario: A live socket's upgrade answer says guardrails were not applied
+      Given the virtual key has a request guardrail that blocks
+      When the client opens GET /v1/live/sessions or GET /v1beta/interactions/live
+      Then the guardrail does not run and the socket opens
+      And the 101 answer carries X-LangWatch-Guardrails-Not-Applied: realtime_session
+      # These sockets take the model in their first frame, so the session is
+      # booked after the upgrade. Whether the key has guardrails is known before.
+
+    @unit
+    Scenario: A live socket on a key without guardrails carries no skip header
+      Given the virtual key has no guardrails
+      When the client opens GET /v1/live/sessions or GET /v1beta/interactions/live
+      Then the 101 answer carries no X-LangWatch-Guardrails-Not-Applied header
+
+    @unit
+    Scenario: The session's span records that guardrails were not applied
+      Given the virtual key has guardrails attached
+      When a voice session is minted or a voice socket is opened
+      Then the session's span carries langwatch.guardrail.not_applied: realtime_session
+      And a span of a key without guardrails carries no such attribute
 
   # ============================================================
   Rule: The vendor's webhook is received on the gateway and verified on the control plane
@@ -495,7 +538,7 @@ Feature: Brokered realtime voice sessions on the AI Gateway
 
     # POST /v1/single-use-token/{token_type} mirrors the vendor's path. The
     # token opens a socket client to vendor, so the session is metered by what
-    # the client reports and estimated when it reports nothing.
+    # the client reports, and its cost is unknown when it reports nothing.
 
     @unit
     Scenario: An ElevenLabs single-use token is minted for each socket type
@@ -569,8 +612,8 @@ Feature: Brokered realtime voice sessions on the AI Gateway
       When the client mints a session that declares an input transcription model
       Then the booking carries kind realtime, client metering and the transcription model as a catalog id
       And the credential expiry the vendor answered is recorded after the mint
-      # The expiry only sizes the estimate for a session that never reports,
-      # so a failure to record it does not refuse the mint.
+      # The expiry only documents the session, so a failure to record it
+      # does not refuse the mint.
 
     @unit
     Scenario: A mint books the end user its request named
@@ -1027,6 +1070,19 @@ Feature: Brokered realtime voice sessions on the AI Gateway
       When the receipt of the second response says a budget is exceeded
       Then the client gets an error frame of type budget_exceeded
       And the socket closes with code 1008 and a final report is sent
+
+    @unit
+    Scenario: A response already on its way reaches the client before the budget error frame
+      Given the relay has a response from the provider that the client has not got yet
+      When the receipt of an earlier response says a budget is exceeded
+      Then the client gets that response, then the error frame, then the close
+      And it has two seconds to take them
+
+    @unit
+    Scenario: A client that stopped reading holds a budget close up for two seconds at most
+      Given the client of a relayed socket takes no more frames
+      When a usage receipt says a budget is exceeded
+      Then the gateway drops the client's connection after two seconds, without what it had not taken yet
 
     @unit
     Scenario: A relayed socket closes when its key is revoked

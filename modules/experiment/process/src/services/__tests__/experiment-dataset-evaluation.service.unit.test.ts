@@ -1,5 +1,9 @@
 /** @see modules/experiment/specs/experiment-dataset-evaluation.feature */
-import type { EvaluationApi, EvaluationMonitorSummary } from "@langwatch/evaluation-contract";
+import {
+  type EvaluationApi,
+  type EvaluationMonitorSummary,
+  EvaluatorExecutionError,
+} from "@langwatch/evaluation-contract";
 import type { Experiment } from "@langwatch/experiment-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
@@ -160,6 +164,20 @@ describe("given an evaluator that gives no score or verdict", () => {
       score: null,
       passed: null,
       label: "billing",
+    });
+  });
+
+  /** @scenario "A comparison over the API that failed halfway still records what it paid" */
+  it("records what a failed evaluation had already paid", async () => {
+    const error = new EvaluatorExecutionError("The judge model could not be reached");
+    error.spentUsd = 0.002;
+    const { service, calls } = datasetEvaluation({ runEvaluator: () => Promise.reject(error) });
+
+    await service.evaluate(INPUT);
+
+    expect(Object.fromEntries(calls)).toMatchObject({
+      recordEvaluationCost: { amount: 0.002, currency: "USD" },
+      recordDatasetEvaluationRow: { status: "error", cost: 0.002 },
     });
   });
 

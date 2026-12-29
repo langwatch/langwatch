@@ -72,10 +72,11 @@ export class MemoryGatewayGuardrailRepository extends GatewayGuardrailRepository
           row.archivedAt === null &&
           input.evaluatorIds.includes(row.evaluatorId),
       )
-      .map(({ projectId, evaluatorId, evaluatorLabel, usesMonitor }) => ({
+      .map(({ projectId, evaluatorId, evaluatorLabel, direction, usesMonitor }) => ({
         projectId,
         evaluatorId,
         evaluatorLabel,
+        direction,
         usesMonitor,
       }));
   }

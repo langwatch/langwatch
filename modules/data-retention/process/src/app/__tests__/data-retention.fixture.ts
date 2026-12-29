@@ -2,6 +2,7 @@ import type { AuthzApi, AuthzCanBatchByIdsInput } from "@langwatch/authz-contrac
 import type { ScopeAssignment } from "@langwatch/data-retention-contract";
 import type { BillingApi } from "@langwatch/enterprise-billing-contract";
 import type { EntitlementApi, Plan } from "@langwatch/entitlement-contract";
+import type { FeatureFlagApi, FeatureFlagState } from "@langwatch/feature-flag-contract";
 import { ResourceScope } from "@langwatch/process";
 import { ScopedSecrets } from "@langwatch/secrets";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -187,6 +188,15 @@ export function createDataRetentionTestBilling(): BillingApi {
   });
 }
 
+/** The hold on stored rewrites, answered from `hold.state` each time it is asked. */
+export function createDataRetentionTestFlags(
+  hold: { state: FeatureFlagState } = { state: "off" },
+): FeatureFlagApi {
+  return createApiFixture<FeatureFlagApi>({
+    resolveEnabledState: async () => hold.state,
+  });
+}
+
 export function createDataRetentionTestApp(
   input: Readonly<{
     repositories?: DataRetentionRepositories;
@@ -196,6 +206,7 @@ export function createDataRetentionTestApp(
       users: UserApi;
       entitlement: EntitlementApi;
       billing: BillingApi;
+      featureFlags: FeatureFlagApi;
     }>;
     platformDefaultRetentionDays?: number;
   }> = {},
@@ -211,6 +222,7 @@ export function createDataRetentionTestApp(
       users: input.dependencies?.users ?? createDataRetentionTestUsers(),
       entitlement: input.dependencies?.entitlement ?? createDataRetentionTestEntitlement(),
       billing: input.dependencies?.billing ?? createDataRetentionTestBilling(),
+      featureFlags: input.dependencies?.featureFlags ?? createDataRetentionTestFlags(),
     },
     config: {
       platformDefaultDays: input.platformDefaultRetentionDays?.toString(),

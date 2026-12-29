@@ -87,6 +87,7 @@ import {
   discoverResultSchema,
   traceFacetValuesResponseSchema,
   type TraceEditOverlayPatch,
+  patchHasAnyEdit,
   TraceIngestionUnavailableError,
   recordCapturedSpanInputSchema,
   type RecordCapturedSpanInput,
@@ -200,6 +201,8 @@ import {
   type TraceModelSpend,
   type TraceModelSpendWindow,
   type TraceSpendSummary,
+  type StoredSpanContentCount,
+  type StoredSpanContentQuery,
   type TraceIngestionCount,
   type TracePresence,
   type TraceStartTime,
@@ -453,6 +456,7 @@ import {
 } from "../features/read/services/trace-read-full-io.service.ts";
 import { TraceRecentReadService } from "../features/read/services/trace-recent-read.service.ts";
 import { SpanStorageService } from "../features/read/services/trace-span-storage-read.service.ts";
+import { TraceStoredContentService } from "../features/read/services/trace-stored-content.service.ts";
 import { TraceSummaryService } from "../features/read/services/trace-summary-read.service.ts";
 import {
   buildTraceErasurePipeline,
@@ -835,6 +839,7 @@ export type TraceEditOverlayStore = Readonly<{
     }>,
   ): Promise<TraceEditOverlayDto>;
   delete(input: Readonly<{ projectId: string; traceId: string }>): Promise<void>;
+  deleteAsRead(input: Readonly<{ projectId: string; overlay: TraceEditOverlayDto }>): Promise<void>;
   mergeTraceIOEdit(
     input: Readonly<{
       projectId: string;
@@ -1232,6 +1237,9 @@ export class TraceModule implements TraceApi, CollectorApp {
     app.#ingestionCounts = TraceIngestionCountService.create({
       existence: setup.repositories.existence,
       refusals: setup.repositories.planLimitRefusals,
+    });
+    app.#storedContent = TraceStoredContentService.create({
+      stored: setup.repositories.storedContent,
     });
     app.#agentTraffic = setup.repositories.agentTraffic;
     app.#labels = TraceLabelService.create({
@@ -1669,6 +1677,7 @@ export class TraceModule implements TraceApi, CollectorApp {
   #usageCount: TraceUsageCountRepository | null = null;
   #candidates: TraceCandidateRepository | undefined;
   #ingestionCounts: TraceIngestionCountService | null = null;
+  #storedContent: TraceStoredContentService | null = null;
   #agentTraffic: TraceAgentTrafficRepository | null = null;
   #labels: TraceLabelService | null = null;
   #spanAnalyticsFloor: SpanAnalyticsFloorRepository | null = null;
@@ -2832,18 +2841,25 @@ export class TraceModule implements TraceApi, CollectorApp {
           protections: { canSeeCosts: true, canSeeCapturedInput: true, canSeeCapturedOutput: true },
         })
       : null;
+    const resolved = withPlaceholdersResolved({
+      patch,
+      stored: stored?.patch,
+      shown: stored ? redactPatchForViewer({ patch: stored.patch, ...view }) : null,
+      original,
+      hiddenAttributes: view.protections.hiddenAttributes,
+      toolsHidden: view.toolCalls !== undefined,
+    });
+    // Emptiness is decided after everything withheld was put back: left with nothing, the trace
+    // returns to uncorrected, as restoring the last deleted span asks.
+    if (stored && !patchHasAnyEdit(resolved)) {
+      await this.#dependencies.traces.editOverlay.deleteAsRead({
+        projectId: input.projectId,
+        overlay: stored,
+      });
+      return { ...stored, patch: resolved };
+    }
     const saved = await this.saveTraceEditOverlay(
-      {
-        ...target,
-        patch: withPlaceholdersResolved({
-          patch,
-          stored: stored?.patch,
-          shown: stored ? redactPatchForViewer({ patch: stored.patch, ...view }) : null,
-          original,
-          hiddenAttributes: view.protections.hiddenAttributes,
-          toolsHidden: view.toolCalls !== undefined,
-        }),
-      },
+      { ...target, patch: resolved },
       { id: input.viewerUserId },
     );
     return { ...saved, patch: redactPatchForViewer({ patch: saved.patch, ...view }) };
@@ -4466,6 +4482,13 @@ export class TraceModule implements TraceApi, CollectorApp {
       throw new TraceCapabilityUnavailableError("this process", "the ingestion count read");
     }
     return this.#ingestionCounts.countIngestionByProject(input);
+  }
+
+  async countStoredSpanContent(input: StoredSpanContentQuery): Promise<StoredSpanContentCount> {
+    if (!this.#storedContent) {
+      throw new TraceCapabilityUnavailableError("this process", "the stored span content count");
+    }
+    return this.#storedContent.countStoredSpanContent(input);
   }
 
   findTraceStartTimes(input: {

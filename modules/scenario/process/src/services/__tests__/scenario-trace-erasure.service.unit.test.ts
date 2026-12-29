@@ -92,7 +92,10 @@ async function seeded({
     });
   }
 
-  const service = ScenarioTraceErasureService.create({ rows: rowsOver(processing.runs) });
+  const service = ScenarioTraceErasureService.create({
+    rows: rowsOver(processing.runs),
+    retention: { resolve: () => Promise.resolve(null) },
+  });
   service.bindRunEvents(
     eventing.ownEventStore({ name: "simulation_processing", aggregateType: "simulation_run" }),
   );

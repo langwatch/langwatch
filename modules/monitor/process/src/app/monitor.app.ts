@@ -85,7 +85,6 @@ import {
   type MonitorLifecycleSenders,
 } from "../services/monitor-lifecycle-facts.service.ts";
 import { MonitorMoveHoldService } from "../services/monitor-move-hold.service.ts";
-import { MonitorMovePiiService } from "../services/monitor-move-pii.service.ts";
 import { MonitorMoveService } from "../services/monitor-move.service.ts";
 import { MonitorParametersService } from "../services/monitor-parameters.service.ts";
 import { MonitorQueryRewriteService } from "../services/monitor-query-rewrite.service.ts";
@@ -215,7 +214,6 @@ export class MonitorModule implements MonitorApi {
       queries: this.#queries,
       projects: dependencies.projects,
       holds,
-      pii: MonitorMovePiiService.create(dependencies.privacy),
     });
     this.#retiredMove = MonitorRetiredMoveService.create({
       repository: repositories.monitors,

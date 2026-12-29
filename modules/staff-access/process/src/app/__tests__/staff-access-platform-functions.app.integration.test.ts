@@ -4,6 +4,7 @@
  * @see modules/staff-access/specs/staff-access-functions-platform.feature
  */
 import { isDecisionModelId, modelIdsWithShutdownDate } from "@langwatch/model-provider-contract";
+import { STORED_CONTENT_NOT_COUNTED } from "@langwatch/staff-access-contract";
 import { Temporal } from "@langwatch/time";
 import { beforeEach, describe, expect, it } from "vitest";
 
@@ -408,6 +409,7 @@ describe("the platform ops functions", () => {
               lastTraceAt: "2027-03-10T09:30:00.000Z",
               lastEvaluationAt: null,
               ...NOTHING,
+              gatewayGuardrails: 2,
               publishedWorkflows: 1,
             },
             expect.objectContaining({
@@ -722,6 +724,198 @@ describe("the platform ops functions", () => {
         codeOf(call("pii.redaction_fallbacks", { since: "2026-09-23T10:00:00Z" })),
       ).resolves.toBe("staff_function_bad_input");
       expect(w.state.platform.piiOutcomeAsks).toEqual([]);
+    });
+  });
+
+  describe("given a redeemed ops:read session naming privacy.drop_rules_with_logs", () => {
+    const written = Date.parse("2026-10-01T08:00:00Z");
+    const changed = Date.parse("2026-10-20T08:00:00Z");
+    const acmeDrops = {
+      projectId: ACME_PROJECT,
+      categories: ["input" as const],
+      customDropPatterns: 1,
+      rules: [
+        {
+          scopeType: "ORGANIZATION" as const,
+          personalOnly: false,
+          categories: ["input" as const],
+          customDropPatterns: 1,
+          createdAt: written,
+          updatedAt: changed,
+        },
+      ],
+    };
+
+    /** @scenario "privacy.drop_rules_with_logs answers the settings that drop content beside what is stored with it" */
+    it("answers the settings and each kind's count, per project, organization and in totals", async () => {
+      const w = world();
+      w.state.platform.droppingOrganizations = [ACME.id];
+      w.state.platform.contentDrops = [acmeDrops];
+      w.state.platform.storedContent[ACME_PROJECT] = {
+        logs: {
+          codingAgents: {
+            records: 12,
+            recordsSinceChange: 5,
+            oldestAt: Date.parse("2026-10-02T09:00:00Z"),
+          },
+          otherApps: {
+            records: 3,
+            recordsSinceChange: 3,
+            oldestAt: Date.parse("2026-10-21T09:00:00Z"),
+          },
+        },
+        metrics: {
+          records: 2,
+          recordsSinceChange: 0,
+          oldestAt: Date.parse("2026-10-03T09:00:00Z"),
+        },
+      };
+      const call = await opsRead(w, ["privacy.drop_rules_with_logs"]);
+
+      const answered = await call("privacy.drop_rules_with_logs");
+
+      const summary = {
+        projectsDropping: 1,
+        projectsWithRecords: 1,
+        projectsUnread: 0,
+        stored: {
+          codingAgentLogs: {
+            records: 12,
+            recordsSinceChange: 5,
+            oldestAt: "2026-10-02T09:00:00.000Z",
+          },
+          otherAppLogs: {
+            records: 3,
+            recordsSinceChange: 3,
+            oldestAt: "2026-10-21T09:00:00.000Z",
+          },
+          metricPoints: {
+            records: 2,
+            recordsSinceChange: 0,
+            oldestAt: "2026-10-03T09:00:00.000Z",
+          },
+          claudeCodeSpans: { records: 0, recordsSinceChange: 0, oldestAt: null },
+        },
+      };
+      expect(answered.output).toEqual({
+        total: 1,
+        truncated: false,
+        nextCursor: null,
+        totals: { organizations: 1, ...summary },
+        notCounted: [...STORED_CONTENT_NOT_COUNTED],
+        items: [
+          {
+            organizationId: ACME.id,
+            ...summary,
+            projects: {
+              total: 1,
+              truncated: false,
+              nextCursor: null,
+              items: [
+                {
+                  projectId: ACME_PROJECT,
+                  categories: ["input"],
+                  customDropPatterns: 1,
+                  rules: {
+                    total: 1,
+                    truncated: false,
+                    nextCursor: null,
+                    items: [
+                      {
+                        level: "organization",
+                        personalProjectsOnly: false,
+                        categories: ["input"],
+                        customDropPatterns: 1,
+                        createdAt: "2026-10-01T08:00:00.000Z",
+                        updatedAt: "2026-10-20T08:00:00.000Z",
+                      },
+                    ],
+                  },
+                  stored: summary.stored,
+                },
+              ],
+            },
+          },
+        ],
+      });
+      const asked = {
+        projectId: ACME_PROJECT,
+        categories: ["input"],
+        since: written,
+        changedAt: changed,
+      };
+      expect(w.state.platform.storedContentAsks).toEqual([
+        { store: "logs", ...asked },
+        { store: "metrics", ...asked },
+        { store: "spans", ...asked },
+      ]);
+    });
+
+    /** @scenario "privacy.drop_rules_with_logs says which kind it could not count" */
+    it("answers null for the store that cannot be read and counts the others", async () => {
+      const w = world();
+      w.state.platform.droppingOrganizations = [ACME.id];
+      w.state.platform.contentDrops = [acmeDrops];
+      const spans = { records: 4, recordsSinceChange: 4, oldestAt: changed };
+      w.state.platform.storedContent[ACME_PROJECT] = { logs: "fails", spans };
+      const call = await opsRead(w, ["privacy.drop_rules_with_logs"]);
+
+      const answered = await call("privacy.drop_rules_with_logs");
+
+      expect(answered.output).toMatchObject({
+        totals: { projectsWithRecords: 1, projectsUnread: 1 },
+        items: [
+          {
+            projects: {
+              items: [
+                {
+                  stored: {
+                    codingAgentLogs: null,
+                    otherAppLogs: null,
+                    metricPoints: { records: 0 },
+                    claudeCodeSpans: { records: 4 },
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      });
+    });
+
+    /** @scenario "privacy.drop_rules_with_logs reads no store for a project that drops by custom pattern only" */
+    it("lists a project that drops by custom pattern only without counting", async () => {
+      const w = world();
+      w.state.platform.droppingOrganizations = [ACME.id];
+      w.state.platform.contentDrops = [{ ...acmeDrops, categories: [] }];
+      const call = await opsRead(w, ["privacy.drop_rules_with_logs"]);
+
+      const answered = await call("privacy.drop_rules_with_logs");
+
+      expect(answered.output).toMatchObject({
+        totals: { projectsDropping: 1, projectsWithRecords: 0, projectsUnread: 0 },
+        items: [
+          { projects: { items: [{ customDropPatterns: 1, stored: { codingAgentLogs: null } }] } },
+        ],
+      });
+      expect(w.state.platform.storedContentAsks).toEqual([]);
+    });
+
+    /** @scenario "privacy.drop_rules_with_logs leaves out an organization whose projects keep everything" */
+    it("leaves out an organization whose rule no project follows", async () => {
+      const w = world();
+      w.state.platform.droppingOrganizations = [ACME.id];
+      const call = await opsRead(w, ["privacy.drop_rules_with_logs"]);
+
+      const answered = await call("privacy.drop_rules_with_logs");
+
+      expect(answered.output).toMatchObject({
+        items: [],
+        total: 0,
+        nextCursor: null,
+        totals: { organizations: 0 },
+      });
+      expect(w.state.platform.storedContentAsks).toEqual([]);
     });
   });
 

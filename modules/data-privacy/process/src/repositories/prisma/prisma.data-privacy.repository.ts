@@ -52,8 +52,15 @@ export class PrismaDataPrivacyPolicyRepository
   }
 
   async findAllInOrganization(input: { organizationId: string }): Promise<DataPrivacyPolicy[]> {
+    return this.findAllInOrganizations({ organizationIds: [input.organizationId] });
+  }
+
+  async findAllInOrganizations(input: {
+    organizationIds: readonly string[];
+  }): Promise<DataPrivacyPolicy[]> {
+    if (input.organizationIds.length === 0) return [];
     const rows = await this.prisma.dataPrivacyPolicy.findMany({
-      where: { organizationId: input.organizationId },
+      where: { organizationId: { in: [...input.organizationIds] } },
     });
 
     return rows.map((row) => ({

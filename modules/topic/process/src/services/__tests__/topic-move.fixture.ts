@@ -33,6 +33,7 @@ import type { TopicClusteringSeedTopicRow } from "../../repositories/topic-clust
 import type { TopicDefaultEvaluationRepository } from "../../repositories/topic-default-evaluation.repository.ts";
 import { topicMoveFirstWindowStartMs, topicMoveObjectId } from "../../rules/topic-move.rules.ts";
 import { TopicMoveBackfillService } from "../topic-move-backfill.service.ts";
+import { TopicMovePaceService } from "../topic-move-pace.service.ts";
 import { TopicMoveProvisioningService } from "../topic-move-provisioning.service.ts";
 import { TopicMoveService } from "../topic-move.service.ts";
 
@@ -119,6 +120,8 @@ function monitorOf({ id, input }: { id: string; input: MonitorCreateInput }): Mo
 
 type Setup = {
   flag?: "on" | "off" | "unreadable";
+  /** An install without the NLP service passes null. */
+  nlpServiceUrl?: string | null;
   topics?: TopicClusteringSeedTopicRow[];
   traces?: TraceTopicLabelledTrace[];
   hasConversations?: boolean;
@@ -141,6 +144,8 @@ type HarnessState = {
   /** Every report is refused while set, as a queue that is down. */
   failReports: boolean;
   now: number;
+  /** The clock a pass measures its sending time on, in milliseconds. */
+  passClockMs: number;
   /** Runs inside the next monitor create, before it answers, as another pass at the same time. */
   onMonitorCreate?: (input: MonitorCreateInput) => Promise<void> | void;
   /** Runs once, right after the next online evaluation is stored. */
@@ -330,6 +335,10 @@ function serviceOf({
   const clustering = MemoryTopicClusteringRepository.create(store);
   const defaults = setup.defaults ?? MemoryTopicDefaultEvaluationRepository.create(store);
   const now = setup.clock ?? (() => state.now);
+  const pace = TopicMovePaceService.create({
+    claims: { claim: async () => true },
+    now: () => state.passClockMs,
+  });
   return TopicMoveService.create({
     clustering,
     evaluationTopics,
@@ -346,7 +355,14 @@ function serviceOf({
       resolveEnabledState: async () => state.flag,
     }),
     projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "org_1" }),
-    backfill: TopicMoveBackfillService.create({ traces, evaluations }),
+    backfill: TopicMoveBackfillService.create({
+      traces,
+      evaluations,
+      pace,
+    }),
+    pace,
+    nlpServiceUrl:
+      setup.nlpServiceUrl === null ? undefined : (setup.nlpServiceUrl ?? "http://nlp:5561"),
   });
 }
 
@@ -361,6 +377,7 @@ export function harness(setup: Setup = {}) {
     refuseMonitor: setup.refuseMonitor ?? false,
     failReports: false,
     now: NOW,
+    passClockMs: 0,
   };
   const traces = tracesOf(setup, pageReads, state);
   const monitors = monitorsOf(state);
@@ -375,6 +392,12 @@ export function harness(setup: Setup = {}) {
     evaluations: evaluations.api,
     state,
   });
+
+  const pass = (signal?: AbortSignal) =>
+    service.migrateTenant({
+      tenantId: setup.project ?? PROJECT,
+      ...(signal ? { signal } : {}),
+    });
 
   return {
     service,
@@ -396,11 +419,17 @@ export function harness(setup: Setup = {}) {
     reported,
     pageReads,
     state,
-    move: (signal?: AbortSignal) =>
-      service.migrateTenant({
-        tenantId: setup.project ?? PROJECT,
-        ...(signal ? { signal } : {}),
-      }),
+    /** What the runner reads first in every pass. */
+    startPass: () => service.candidateTenants.findTenantIdsAfter({ cursor: null, limit: 100 }),
+    pass,
+    /** The passes that move the project: the one that creates it, then one for its history. */
+    move: async (signal?: AbortSignal) => {
+      const outcome = await pass(signal);
+      const { report } = outcome;
+      const isObject = typeof report === "object" && report !== null;
+      const isWaiting = isObject && "reason" in report && report.reason === "history_waits";
+      return isWaiting ? pass(signal) : outcome;
+    },
   };
 }
 

@@ -277,12 +277,3 @@ Feature: PII checks have a price of their own and a monthly maximum
       Given an organization warned at 80 percent of the 100 USD staff keep free
       When an organization admin accepts the price
       Then its admins and LangWatch's team are warned again, now that it pays
-
-  Rule: What a price of its own asks before a PII check stays switched on
-
-    @integration
-    Scenario: Whether a project's PII checks may stay on
-      Given organizations that accepted either price, are charged by staff, are kept free, or none of these
-      When it is asked whether their checks may stay on
-      Then it is yes for either price, a staff charge and kept free, and no otherwise
-      And terms that cannot be read are an error, never a no

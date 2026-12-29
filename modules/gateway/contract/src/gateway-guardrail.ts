@@ -14,7 +14,7 @@ export const gatewayGuardrailRefusalSchema = z.enum([
   /** A built-in evaluator that asks a language model, so it is as slow as an LLM judge. */
   "calls_language_model",
   "not_a_guardrail",
-  /** Only an exact check answers in a chunk's time; the rest check the whole answer instead. */
+  /** Only an exact check that needs no code sandbox answers in a chunk's time. */
   "no_stream_chunks",
   "unknown_engine",
 ]);
@@ -46,8 +46,8 @@ const gatewayGuardrailEvaluatorSchemaDefinition = z.object({
   slug: z.string().nullable(),
   /** The engine's kind; null when this release does not know it. */
   engineKind: z.string().nullable(),
-  /** Whether it is an exact check, which can judge each chunk of a streamed answer. */
-  isExactCheck: z.boolean(),
+  /** Whether it judges each chunk of a streamed answer; the others judge the whole answer. */
+  judgesChunks: z.boolean(),
   /** Whether it detects personal data, which has a price of its own. */
   detectsPii: z.boolean(),
   /** Null when it can run on the gateway; "llm_judge" when it can only after the model call. */
@@ -204,15 +204,15 @@ export function gatewayGuardrailSourcesOf(
  */
 export function readGatewayGuardrailRefusal({
   refusal,
-  isExactCheck,
+  judgesChunks,
   direction,
-}: Pick<GatewayGuardrailEvaluator, "refusal" | "isExactCheck"> & {
+}: Pick<GatewayGuardrailEvaluator, "refusal" | "judgesChunks"> & {
   direction: GatewayGuardrailDirection;
 }): Pick<GatewayGuardrailEvaluator, "refusal"> {
   if (refusal && refusal !== "llm_judge") return { refusal };
   if (direction === "POST") return { refusal: null };
   if (direction === "PRE") return { refusal };
-  return { refusal: isExactCheck ? null : "no_stream_chunks" };
+  return { refusal: judgesChunks ? null : "no_stream_chunks" };
 }
 
 /**
@@ -345,7 +345,9 @@ export class GatewayGuardrailEngineNotAllowedError extends HandledError {
   constructor(reason: GatewayGuardrailRefusal) {
     super(
       "gateway_guardrail_engine_not_allowed",
-      "This evaluator cannot run at this point of a call on the gateway",
+      reason === "llm_judge"
+        ? "An LLM judge does not run before the model call. Set a decision model in Settings > Model Providers, under Default Models, Instant Evals, then choose it in the evaluator, or run the guardrail after the model call."
+        : "This evaluator cannot run at this point of a call on the gateway",
       { httpStatus: 400, fault: "customer", meta: { reason } },
     );
     this.name = "GatewayGuardrailEngineNotAllowedError";

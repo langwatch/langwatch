@@ -51,6 +51,7 @@ const SAVED = AT - 5 * DAY_MS;
 function harness({
   organizationIds = ["organization-1"],
   records = [] as ScopeApplyRecord[] | "unreadable",
+  heldProjectIds = [] as string[],
 } = {}) {
   const stamps = MemoryRetroactiveRetentionRepository.create();
   const { logger, lines } = createTestLogger();
@@ -87,6 +88,7 @@ function harness({
       },
       "directory",
     ),
+    hold: { isHeld: async ({ projectId }) => heldProjectIds.includes(projectId) },
     logger,
     drifts,
   });
@@ -269,6 +271,25 @@ describe("an organization's check", () => {
         { category: "traces", kind: "deferred" },
         { category: "experiments", kind: "unexpected" },
       ]);
+    });
+  });
+
+  describe("when rewrites are held for one of two projects kept shorter", () => {
+    /** @scenario "Rows kept shorter while rewrites are held are deferred" */
+    it("records the held project as deferred and the other as unexpected", async () => {
+      const { service, stamps, lines } = harness({ heldProjectIds: ["project-1"] });
+      stamps.sampledStamps.set("project-1/traces", [{ retentionDays: 49, rows: 3 }]);
+      stamps.sampledStamps.set("project-2/traces", [{ retentionDays: 49, rows: 3 }]);
+
+      const drifted = await service.check({ organizationId: "organization-1", at: AT });
+      expect(drifted.map(({ projectId, kind }) => ({ projectId, kind }))).toEqual([
+        { projectId: "project-1", kind: "deferred" },
+        { projectId: "project-2", kind: "unexpected" },
+      ]);
+      expect(lines.findLine("warn", "rewrites are held")).toMatchObject({ projectId: "project-1" });
+      expect(lines.findLine("error", "retention other than")).toMatchObject({
+        projectId: "project-2",
+      });
     });
   });
 

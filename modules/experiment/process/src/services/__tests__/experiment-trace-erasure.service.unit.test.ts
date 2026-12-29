@@ -249,7 +249,11 @@ async function ran({
     )
     .build();
   const pipeline = eventing.runtime.register(processing);
-  const service = ExperimentTraceErasureService.create({ rows, feedback });
+  const service = ExperimentTraceErasureService.create({
+    rows,
+    feedback,
+    retention: { resolve: () => Promise.resolve(null) },
+  });
   const runEvents = eventing.ownEventStore(processing.metadata);
   service.bindRunEvents(runEvents);
   service.bindErasureEvents(eventing.ownEventStore(service.pipeline.metadata));

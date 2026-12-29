@@ -110,7 +110,7 @@ const evaluator = (
 ): GatewayGuardrailEvaluator => ({
   slug: row.id,
   engineKind: "decision",
-  isExactCheck: false,
+  judgesChunks: false,
   detectsPii: false,
   refusal: null,
   labels: [],
@@ -210,7 +210,7 @@ describe("the guardrail drawer on evaluators", () => {
         id: "ev-exact",
         name: "Exact match",
         engineKind: "specialised",
-        isExactCheck: true,
+        judgesChunks: true,
       }),
       evaluator({
         id: "ev-llm",

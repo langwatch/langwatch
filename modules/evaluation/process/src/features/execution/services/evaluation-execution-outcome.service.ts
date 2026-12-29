@@ -6,6 +6,7 @@ import {
   deriveVerdictPassed,
   deriveVerdictScore,
   isEvaluationReportedEvent,
+  paidBeforeFailureOf,
 } from "@langwatch/evaluation-contract";
 import { nowInstant } from "@langwatch/time";
 
@@ -149,9 +150,13 @@ export class EvaluationExecutionOutcomeService {
       return this.reportStopped({ data, prepared, skip: budgetStopSkipOf(budget.stop) });
     }
     const promptCache = await this.promptCacheOf({ data, prepared });
-    const execution = await this.deps.executionReceipt.execute(
-      this.receiptRequest({ data, prepared, promptCache }),
-    );
+    const execution = await this.deps.executionReceipt
+      .execute(this.receiptRequest({ data, prepared, promptCache }))
+      .catch(async (error: unknown) => {
+        const { cost } = paidBeforeFailureOf(error);
+        await this.deps.backfills?.addUnrecordedSpend({ data, cost });
+        throw error;
+      });
     // Every engine's answer reads the judge's failing answers the same way (ADR-238).
     const result = failOnApplied({ engine: prepared.engine, result: execution.result });
     // A trace that cannot be evaluated records no run: bulk re-evaluations would
@@ -292,11 +297,12 @@ export class EvaluationExecutionOutcomeService {
       tenantId: data.tenantId,
       evaluationId: data.evaluationId,
       operationKey,
+      attempt: data.attempt ?? 1,
       command: {
         projectId: data.tenantId,
         traceId: data.traceId,
         evaluatorType: prepared.evaluatorType,
-        settings: prepared.settings ?? null,
+        settings: prepared.savedSettings ?? prepared.settings ?? null,
         mappings: prepared.monitor.mappings ?? null,
         level: prepared.monitor.level === "thread" ? "thread" : "trace",
         workflowId:
@@ -318,6 +324,7 @@ export class EvaluationExecutionOutcomeService {
           id: prepared.monitor.id,
           isGuardrail: !!data.isGuardrail,
           engine: prepared.engine,
+          ...(prepared.monitor.evaluator?.engine ? {} : { isEngineDerived: true }),
           ...(promptCache ? { promptCache } : {}),
           queued: true,
         },

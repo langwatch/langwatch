@@ -56,34 +56,63 @@ const LIQUID_KEYWORDS = new Set([
   "forloop",
 ]);
 
-/** Splits Liquid tags, variables and surrounding text without evaluating it. */
-export function tokenizeLiquidTemplate(text: string): LiquidToken[] {
-  if (!text) return [];
+const UNREAD_OPENER = /^\{%-?\s*(raw|comment)\s*-?%\}$/;
 
-  const tokens: LiquidToken[] = [];
-  const liquidPattern = /(\{%.*?%\}|\{\{.*?\}\})/g;
-  let lastIndex = 0;
-
-  for (let match = liquidPattern.exec(text); match !== null; match = liquidPattern.exec(text)) {
-    if (match.index > lastIndex) {
-      tokens.push({
-        type: "plain-text",
-        value: text.substring(lastIndex, match.index),
-      });
+/**
+ * Where the pattern next matches from a position on, for positions that only move forward. Each
+ * part of the text is searched once, however often this is asked, and no match is remembered.
+ */
+function nextMatchIn({ text, pattern }: { text: string; pattern: RegExp }) {
+  let found = -1;
+  return (from: number): number => {
+    if (found < from) {
+      pattern.lastIndex = from;
+      found = pattern.exec(text)?.index ?? Number.POSITIVE_INFINITY;
     }
+    return found;
+  };
+}
 
-    const value = match[0]!;
-    tokens.push({
-      type: value.startsWith("{{") ? "variable" : "liquid-tag",
-      value,
-    });
-    lastIndex = match.index + value.length;
+/**
+ * Splits Liquid tags, variables and surrounding text without evaluating it, in one read. A tag may
+ * run over several lines, a variable may not. What a `raw` or a `comment` block holds is plain
+ * text, whatever it looks like. Joined, the tokens are the text.
+ */
+export function tokenizeLiquidTemplate(text: string): LiquidToken[] {
+  const tokens: LiquidToken[] = [];
+  const nextOpener = nextMatchIn({ text, pattern: /\{[%{]/g });
+  const nextTagEnd = nextMatchIn({ text, pattern: /%\}/g });
+  const nextVariableEnd = nextMatchIn({ text, pattern: /\}\}/g });
+  const nextLineEnd = nextMatchIn({ text, pattern: /[\n\r\u2028\u2029]/g });
+  const nextUnreadEnd: Readonly<Record<string, (from: number) => number>> = {
+    raw: nextMatchIn({ text, pattern: /\{%-?\s*endraw\s*-?%\}/g }),
+    comment: nextMatchIn({ text, pattern: /\{%-?\s*endcomment\s*-?%\}/g }),
+  };
+  let written = 0;
+  const pushText = (end: number) => {
+    if (end > written) tokens.push({ type: "plain-text", value: text.slice(written, end) });
+    written = end;
+  };
+
+  let start = nextOpener(0);
+  while (start < text.length) {
+    const isTag = text[start + 1] === "%";
+    const end = isTag ? nextTagEnd(start + 2) : nextVariableEnd(start + 2);
+    if (end > text.length || (!isTag && nextLineEnd(start + 2) < end)) {
+      start = nextOpener(start + 1);
+      continue;
+    }
+    pushText(start);
+    written = end + 2;
+    const value = text.slice(start, written);
+    tokens.push({ type: isTag ? "liquid-tag" : "variable", value });
+
+    const unreadEnd = nextUnreadEnd[UNREAD_OPENER.exec(value)?.[1] ?? ""]?.(written);
+    if (unreadEnd !== undefined && unreadEnd < text.length) pushText(unreadEnd);
+    start = nextOpener(written);
   }
 
-  if (lastIndex < text.length) {
-    tokens.push({ type: "plain-text", value: text.substring(lastIndex) });
-  }
-
+  pushText(text.length);
   return tokens;
 }
 

@@ -35,6 +35,8 @@ const trace: Trace = {
 
 function buildService() {
   const evaluated: Parameters<LangevalsEvaluatorService["evaluate"]>[0][] = [];
+  /** What a check that asks an LLM judge under its own id was given. */
+  const judged: Record<string, unknown>[] = [];
   const traceBudgets: number[] = [];
   const threadBudgets: number[] = [];
   const threadReads: Parameters<EvaluationExecutionDeps["traces"]["readThreadsTraces"]>[0][] = [];
@@ -95,12 +97,23 @@ function buildService() {
     },
     monitorJudgments: notKeptMonitorJudgments(),
     projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
+    comparisons: createApiFixture(),
     privacy: createApiFixture<DataPrivacyApi>(),
     media: judgeFiles(),
+    llmJudge: {
+      isOn: async () => false,
+      judgeHere: async () => ({ kind: "elsewhere" }),
+      assertModelEnabled: async () => undefined,
+      judge: async ({ data }) => {
+        judged.push(data);
+        return { status: "processed", score: 1, passed: true };
+      },
+    },
   };
   return {
     service: EvaluationExecutionService.create(deps),
     evaluated,
+    judged,
     traceBudgets,
     threadBudgets,
     threadReads,
@@ -175,12 +188,13 @@ describe("EvaluationExecutionService default mappings", () => {
   describe("given an evaluator that is not an LLM judge", () => {
     /** @scenario "Other evaluators keep the trace's own input and output" */
     it("keeps the trace input and output", async () => {
-      const { service, evaluated, traceBudgets } = buildService();
+      const { service, judged, traceBudgets } = buildService();
 
-      await run({ service, evaluatorType: "openai/moderation", mappings: null });
+      await run({ service, evaluatorType: "ragas/response_relevancy", mappings: null });
 
-      expect(evaluated[0]!.data.input).toBe("How much is the stay?");
-      expect(evaluated[0]!.data.output).toBe("The total is 1,200.");
+      expect(judged).toMatchObject([
+        { input: "How much is the stay?", output: "The total is 1,200." },
+      ]);
       expect(traceBudgets).toEqual([]);
     });
   });

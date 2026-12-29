@@ -161,7 +161,7 @@ func TestStreamIterator_KeepsAudioTokensAcrossChunks(t *testing.T) {
 	for range usages {
 		ch <- &bfschemas.BifrostStreamChunk{
 			BifrostPassthroughResponse: &bfschemas.BifrostPassthroughResponse{
-				Body: []byte("{}"),
+				Body: []byte("data: {}\n\n"),
 			},
 		}
 	}

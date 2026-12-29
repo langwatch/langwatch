@@ -2,7 +2,7 @@ Feature: A write of an evaluator keeps the gateway guardrails that run it
   A gateway guardrail runs an evaluator's latest version, or the version at a label, and gives it
   parts of the call (modules/gateway/specs/gateway-guardrail-evaluators.feature). A built-in check
   takes what it is given; code requires every variable it declares, a decision model needs every
-  name in its prompt, and an LLM judge does not run on the gateway. So each save that changes an
+  name in its prompt, and an LLM judge does not run before the model call. So each save that changes an
   evaluator's type, config or workflow asks the gateway first, and is refused when a guardrail on
   the latest version could no longer run it. A label that is moved or removed, and a workflow that is
   published or unpublished, ask the same about the guardrails that run what they change. The gateway

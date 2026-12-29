@@ -68,6 +68,10 @@ type Meta struct {
 	// opened. Surfaced as X-LangWatch-Session-Id so a caller can join its
 	// own session to the spend record without parsing the vendor body.
 	RealtimeSessionID string
+	// UnreportedSessions is set on a mint that warns how many voice sessions
+	// the key's blocking budget has no usage report for. Surfaced as
+	// X-LangWatch-Usage-Warning and on the mint's trace span.
+	UnreportedSessions int
 }
 
 // MetaAccumulator is what interceptors write response metadata into. Dispatch

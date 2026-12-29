@@ -11,13 +11,14 @@ import {
   type EvaluatorEngine,
   type EvaluatorField,
   findEvaluatorDefinitions,
-  isExactCheckType,
   judgeTextOf,
+  optionalPromptVariablesOf,
   PII_DETECTION_EVALUATOR,
   promptVariablesOf,
   readEvaluatorEngine,
   takesProjectModel,
 } from "@langwatch/evaluator-contract";
+import { judgesStreamedChunks } from "@langwatch/evaluator-contract/exact-checks";
 import type { GatewayGuardrailField, GatewayGuardrailRefusal } from "@langwatch/gateway-contract";
 import { isDecisionModelId } from "@langwatch/model-provider-contract";
 
@@ -26,7 +27,7 @@ const CALL_FIELDS: ReadonlySet<string> = new Set(["input", "output"]);
 
 export type GuardrailEngineReading = {
   engineKind: EvaluatorEngine["kind"] | null;
-  isExactCheck: boolean;
+  judgesChunks: boolean;
   refusal: GatewayGuardrailRefusal | null;
 };
 
@@ -63,10 +64,15 @@ export function guardrailEngineOf(
 ): GuardrailEngineReading {
   const reading = readEvaluatorEngine({ ...evaluator, isDecisionModel: isDecisionModelId });
   if (reading.kind !== "engine")
-    return { engineKind: null, isExactCheck: false, refusal: "unknown_engine" };
+    return { engineKind: null, judgesChunks: false, refusal: "unknown_engine" };
   const { engine } = reading;
-  const isExactCheck = engine.kind === "specialised" && isExactCheckType(engine.evaluatorType);
-  return { engineKind: engine.kind, isExactCheck, ...engineRefusal(engine) };
+  const judgesChunks =
+    engine.kind === "specialised" &&
+    judgesStreamedChunks({
+      evaluatorType: engine.evaluatorType,
+      settings: guardrailSettingsOf(evaluator),
+    });
+  return { engineKind: engine.kind, judgesChunks, ...engineRefusal(engine) };
 }
 
 /** The evaluator type a version runs, as every other run of it resolves it. */
@@ -83,19 +89,24 @@ type FieldsReading = Pick<Evaluator, "type" | "config" | "engine" | "workflowId"
   fields: readonly EvaluatorField[];
 };
 
-/** The names in a judge's prompt; none on another engine. */
-function promptNamesOf(evaluator: FieldsReading): string[] {
+/** The names a judge's prompt reads and those it needs; none on another engine. */
+function promptNamesOf(evaluator: FieldsReading): { named: string[]; required: Set<string> } {
   const { engineKind } = guardrailEngineOf(evaluator);
-  if (engineKind !== "decision" && engineKind !== "llm_judge") return [];
-  return promptVariablesOf(judgeTextOf(guardrailSettingsOf(evaluator)));
+  if (engineKind !== "decision" && engineKind !== "llm_judge") {
+    return { named: [], required: new Set() };
+  }
+  const prompt = judgeTextOf(guardrailSettingsOf(evaluator));
+  const named = promptVariablesOf(prompt);
+  const optional = optionalPromptVariablesOf(prompt);
+  return { named, required: new Set(named.filter((name) => !optional.includes(name))) };
 }
 
 /**
  * The variables a call can fill: any a program declares, input and output on a built-in, and
- * every name in a judge's prompt, which it then requires.
+ * every name in a judge's prompt, required unless a condition does without it.
  */
 export function guardrailFieldsOf(evaluator: FieldsReading): GatewayGuardrailField[] {
-  const required = new Set(promptNamesOf(evaluator));
+  const { named, required } = promptNamesOf(evaluator);
   const declared = evaluator.fields
     .filter(({ identifier }) => evaluator.type !== "evaluator" || CALL_FIELDS.has(identifier))
     .map(({ identifier, optional }) => ({
@@ -103,8 +114,8 @@ export function guardrailFieldsOf(evaluator: FieldsReading): GatewayGuardrailFie
       isOptional: optional === true && !required.has(identifier),
     }));
   const known = new Set(declared.map(({ name }) => name));
-  const others = [...required].filter((name) => !known.has(name));
-  return [...declared, ...others.map((name) => ({ name, isOptional: false }))];
+  const others = named.filter((name) => !known.has(name));
+  return [...declared, ...others.map((name) => ({ name, isOptional: !required.has(name) }))];
 }
 
 const IN_FLIGHT_SOURCES: ReadonlySet<unknown> = new Set(["input", "output"]);
@@ -139,7 +150,8 @@ export function monitorGuardrailRuns({
   const mapped = evaluator.type === "evaluator" ? [] : mappedNamesOf(mappings);
   const given = new Set([...CALL_FIELDS, ...mapped]);
   const required = evaluator.fields.filter(({ optional }) => optional !== true);
-  const names = [...required.map(({ identifier }) => identifier), ...promptNamesOf(evaluator)];
+  const { required: asked } = promptNamesOf(evaluator);
+  const names = [...required.map(({ identifier }) => identifier), ...asked];
   return names.every((name) => given.has(name));
 }
 
