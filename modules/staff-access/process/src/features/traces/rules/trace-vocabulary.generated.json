@@ -4921,7 +4921,6 @@
     "POST /api/v1/triggers/latest/:triggerId/enable",
     "POST /api/v1/triggers/latest/:triggerId/test-fire",
     "POST /api/v1/unsubscribe",
-    "POST /api/v1/webhooks/stripe",
     "POST /api/v1/workflows/2026-08-07/:id/evaluate",
     "POST /api/v1/workflows/:id/evaluate",
     "POST /api/v1/workflows/:workflowId/:versionId/run",
