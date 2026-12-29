@@ -76,13 +76,17 @@ afterEach(() => {
 
 describe("given Ada is shown the notice", () => {
   /** @scenario "The notice says what stopped working and how to replace the key" */
-  it("says what was refused, offers a personal key, and is gone once closed", () => {
+  it("says what the key cannot send, offers a personal key, and is gone once closed", () => {
     const onCreateKey = vi.fn();
     draw(onCreateKey);
 
     const notice = screen.getByTestId("legacy-key-refusal-notice");
-    expect(notice.textContent).toContain("Scenario runs, experiments and prompts");
-    expect(notice.textContent).toContain("refused");
+    expect(notice.textContent).toContain(
+      "Anything else sent with it, such as scenario runs, experiments and prompts, is refused.",
+    );
+    // It says what the key cannot do, never that anything was lost: the refusal may be a listing.
+    expect(notice.textContent).not.toContain("were refused");
+    expect(notice.textContent).not.toContain("not in LangWatch");
 
     fireEvent.click(screen.getByRole("button", { name: "Create a personal key" }));
     expect(onCreateKey).toHaveBeenCalledOnce();

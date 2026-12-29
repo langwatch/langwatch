@@ -120,3 +120,8 @@ None.
   a personal key for its own project; closing sets the closed project's cache. A first refusal
   pushes no live update to an open tab: it would take a new stored lifecycle event, and the owner
   sees the notice on the next page they open.
+- v4, 2026-12-29 (captain: the PR review): the hosted MCP, which refuses the same key on its own
+  path, records the refusal too, in the same way (not awaited, a failure only logged). The API keys
+  page opens the personal key from its address (`?personalKeyFor=`, kept in api-key's client beside `?signingKey=`), so
+  the home's button lands on the open drawer; precedent `?new=agent` in the agents page. The notice
+  says what the key cannot send, not what was lost, since a refusal may be a listing.

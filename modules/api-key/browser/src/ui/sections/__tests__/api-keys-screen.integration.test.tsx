@@ -5,6 +5,7 @@
  * Specs: specs/api-keys/{unified-api-keys,scope-filter,project-key-rotation}.feature
  */
 
+import { PERSONAL_KEY_FOR_QUERY_KEY } from "@langwatch/api-key-client";
 import type * as scopeChipPickerModule from "@langwatch/design-system/scope-chip-picker";
 import type * as scopeFilterModule from "@langwatch/design-system/scope-filter";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
@@ -653,14 +654,30 @@ describe("given an admin sees the old keys of many shared projects and one perso
 
 describe("given the notice of a personal project that is not the one in view", () => {
   /** @scenario "The notice's button opens a personal key for its own project" */
-  it("opens the create drawer with that project and a personal key", async () => {
+  it("writes that project into the address that opens its personal key", async () => {
     const user = userEvent.setup();
     state.legacyKeys = [{ ...OTHER_LIVE_LEGACY_KEY, isPersonal: true }];
-    state.orgProjects.push({ id: "proj-2", name: "Checkout", teamId: "team-2" });
-    state.myBindings = [{ scopeType: "TEAM", scopeId: "team-2", role: "ADMIN" }];
-    renderWithApiKeyHost(<ApiKeysScreen />, new FakeApiKeyHost());
+    const host = new FakeApiKeyHost({ query: { keep: "me" } });
+    renderWithApiKeyHost(<ApiKeysScreen />, host);
 
     await user.click(screen.getByRole("button", { name: "Notice: create a personal key" }));
+
+    expect(host.queryWrites).toEqual([{ keep: "me", [PERSONAL_KEY_FOR_QUERY_KEY]: "proj-2" }]);
+  });
+});
+
+describe("given the address names a personal project to make a key for", () => {
+  /** @scenario "The notice's button opens a personal key for its own project" */
+  /** @scenario "The home's button opens a personal key for its own project" */
+  it("opens the create drawer with that project and a personal key", async () => {
+    const user = userEvent.setup();
+    state.orgProjects.push({ id: "proj-2", name: "Checkout", teamId: "team-2" });
+    state.myBindings = [{ scopeType: "TEAM", scopeId: "team-2", role: "ADMIN" }];
+    renderWithApiKeyHost(
+      <ApiKeysScreen />,
+      new FakeApiKeyHost({ query: { [PERSONAL_KEY_FOR_QUERY_KEY]: "proj-2" } }),
+    );
+
     await user.click(await screen.findByRole("button", { name: "Create secret key" }));
 
     expect(mutations.create).toHaveBeenCalledWith(

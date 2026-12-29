@@ -19,9 +19,9 @@ export function LegacyKeyRefusalNotice({ projectId, onCreateKey }: LegacyKeyRefu
       onDismiss={notice.close}
       data-testid="legacy-key-refusal-notice"
     >
-      A personal project's own key can only send traces, logs, metrics and tracked events. Scenario
-      runs, experiments and prompts sent with it were refused, so they are not in LangWatch. Create
-      a personal key and use it instead.
+      A personal project's own key can only send traces, logs, metrics and tracked events. Anything
+      else sent with it, such as scenario runs, experiments and prompts, is refused. Create a
+      personal key and use it instead.
     </Banner>
   );
 }

@@ -14562,6 +14562,9 @@ importers:
       '@langwatch/api':
         specifier: workspace:*
         version: link:../../../packages/api
+      '@langwatch/api-key-client':
+        specifier: workspace:*
+        version: link:../../api-key/client
       '@langwatch/audit-log-contract':
         specifier: workspace:*
         version: link:../../audit-log/contract

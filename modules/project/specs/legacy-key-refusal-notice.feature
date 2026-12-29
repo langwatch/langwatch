@@ -36,6 +36,13 @@ Feature: The owner of a personal project is told once that its old key was refus
     Then no refusal is remembered
 
   @unit
+  Scenario: The hosted MCP remembers the refusal of a personal project's old key
+    Given a personal project's own old key
+    When the hosted MCP refuses it
+    Then the refusal is passed on to be remembered, without waiting for it
+    And when remembering fails, the MCP refuses the same way and only logs the failure
+
+  @unit
   Scenario: A refusal of a route that names its project is remembered too
     Given a personal project's own old key
     When a route that names the project refuses it
@@ -94,6 +101,12 @@ Feature: The owner of a personal project is told once that its old key was refus
     Then the create drawer opens with that project and a personal key
 
   @integration
+  Scenario: The home's button opens a personal key for its own project
+    Given the owner sees the notice on their personal project's home
+    When they press "Create a personal key"
+    Then the API keys page opens with the create drawer on that project and a personal key
+
+  @integration
   Scenario: The home asks for the notice only when its project may be personal
     Given the home knows its project is shared
     Then it does not ask for the notice
@@ -102,7 +115,8 @@ Feature: The owner of a personal project is told once that its old key was refus
   @integration
   Scenario: The notice says what stopped working and how to replace the key
     Given Ada is shown the notice on her project's home
-    Then it says that scenario runs, experiments and prompts sent with the old key were refused
+    Then it says that anything else sent with the old key, such as scenario runs, experiments and prompts, is refused
+    And it does not say that anything was lost
     And it offers to create a personal key on the API keys page
     When Ada closes it
     Then the notice is gone

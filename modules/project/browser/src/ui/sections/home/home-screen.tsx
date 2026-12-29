@@ -1,3 +1,4 @@
+import { personalKeyAddress } from "@langwatch/api-key-client";
 import {
   Box,
   Container,
@@ -64,7 +65,7 @@ export function HomePage() {
             {projectId && mayBeDue && (
               <LegacyKeyRefusalNotice
                 projectId={projectId}
-                onCreateKey={() => host.navigate("/settings/api-keys")}
+                onCreateKey={() => host.navigate(personalKeyAddress(projectId))}
               />
             )}
             {/* Whoever can answer a join request sees the wait wherever the home

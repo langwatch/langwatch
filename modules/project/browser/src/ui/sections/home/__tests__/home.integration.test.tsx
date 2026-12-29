@@ -3,7 +3,7 @@
  * The one home: what it draws with Langy and without, and its wait on Langy's gate.
  */
 import { DesignSystemProvider } from "@langwatch/design-system/provider";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const gates = {
@@ -30,7 +30,11 @@ vi.mock("../../../../behavior/home-api.ts", () => ({
   },
 }));
 vi.mock("../../legacy-key-refusal-notice.tsx", () => ({
-  LegacyKeyRefusalNotice: () => <div data-testid="legacy-key-refusal-notice-asked" />,
+  LegacyKeyRefusalNotice: ({ onCreateKey }: { onCreateKey: () => void }) => (
+    <button type="button" data-testid="legacy-key-refusal-notice-asked" onClick={onCreateKey}>
+      Create a personal key
+    </button>
+  ),
 }));
 vi.mock("../../../../behavior/lent-peers.tsx", () => ({
   PendingJoinRequests: () => null,
@@ -76,6 +80,8 @@ import { HomePage, HomeScreen } from "../home-screen.tsx";
 
 /** The narrowest host the page can be drawn against: the org, and Langy's gate from `gates`. */
 class StubProjectHomeHost extends ProjectHomeHost {
+  readonly navigated: string[] = [];
+
   constructor(private readonly isPersonal?: boolean) {
     super();
   }
@@ -111,12 +117,14 @@ class StubProjectHomeHost extends ProjectHomeHost {
   reducedMotion(): boolean {
     return true;
   }
-  navigate(): void {}
+  navigate(to: string): void {
+    this.navigated.push(to);
+  }
 }
 
-const homeTree = (isPersonal?: boolean) => (
+const homeTree = (isPersonal?: boolean, host = new StubProjectHomeHost(isPersonal)) => (
   <DesignSystemProvider forcedTheme="light">
-    <ProjectHomeHostProvider value={new StubProjectHomeHost(isPersonal)}>
+    <ProjectHomeHostProvider value={host}>
       <HomePage />
     </ProjectHomeHostProvider>
   </DesignSystemProvider>
@@ -139,6 +147,16 @@ describe("HomePage and the old key notice", () => {
 
     render(homeTree());
     expect(screen.getByTestId("legacy-key-refusal-notice-asked")).toBeDefined();
+  });
+
+  /** @scenario "The home's button opens a personal key for its own project" */
+  it("leads the notice's button to the API keys page, open on this project's personal key", () => {
+    const host = new StubProjectHomeHost(true);
+    render(homeTree(true, host));
+
+    fireEvent.click(screen.getByTestId("legacy-key-refusal-notice-asked"));
+
+    expect(host.navigated).toEqual(["/settings/api-keys?personalKeyFor=project-1"]);
   });
 });
 

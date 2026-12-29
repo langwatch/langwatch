@@ -3,6 +3,7 @@
  * the ingestion keys the CLI mints.
  */
 
+import { PERSONAL_KEY_FOR_QUERY_KEY } from "@langwatch/api-key-client";
 import type { ApiKeyListEntry, ApiKeyTrpcGrant } from "@langwatch/api-key-contract";
 import type { WireOf } from "@langwatch/api/web";
 import { EmptyValue } from "@langwatch/design-system/empty-value";
@@ -359,6 +360,38 @@ function LegacyKeyTableRow({
   );
 }
 
+/**
+ * A refusal notice's key, read from the address so the home's button opens it too: a personal one,
+ * for the personal project the notice is about (project ADR-002).
+ */
+function usePersonalKeyFromAddress(
+  host: Pick<ReturnType<typeof useApiKeyHost>, "setQuery">,
+  query: Readonly<Record<string, string | undefined>>,
+) {
+  const projectId = query[PERSONAL_KEY_FOR_QUERY_KEY];
+  const prefill = useMemo(
+    () =>
+      projectId
+        ? {
+            name: "Personal key",
+            description: "",
+            scopeId: projectId,
+            keyType: "personal" as const,
+          }
+        : null,
+    [projectId],
+  );
+  const write = (next: string | undefined) =>
+    host.setQuery({ ...query, [PERSONAL_KEY_FOR_QUERY_KEY]: next });
+  return {
+    prefill,
+    open: (id: string) => write(id),
+    close: () => {
+      if (projectId) write(void 0);
+    },
+  };
+}
+
 export default function ApiKeysScreen() {
   const host = useApiKeyHost();
   const scope = host.scope();
@@ -395,11 +428,6 @@ export default function ApiKeysScreen() {
   const [apiKeyToRotate, setApiKeyToRotate] = useState<ApiKeyRow | null>(null);
   const [legacyKeyToRevoke, setLegacyKeyToRevoke] = useState<LegacyProjectKey | null>(null);
   const [legacyReplacement, setLegacyReplacement] = useState<CreateApiKeyInput | null>(null);
-  // A refusal notice's key: a personal one, for the personal project the notice is about.
-  const [noticeKey, setNoticeKey] = useState<Pick<
-    CreateApiKeyInput,
-    "name" | "description" | "scopeId" | "keyType"
-  > | null>(null);
 
   // The scopes the reader can see: the filter's options, and the names the
   // per-row chips resolve their ids to.
@@ -418,6 +446,8 @@ export default function ApiKeysScreen() {
       }),
     [reading.query, filterAvailable],
   );
+
+  const personalKey = usePersonalKeyFromAddress(host, reading.query);
 
   const handleScopeFilterChange = (next: ScopeFilterValue) => {
     const write = scopeFilterAddressWrite(next, {
@@ -633,14 +663,7 @@ export default function ApiKeysScreen() {
             <LegacyKeyRefusalNotice
               key={legacyKey.projectId}
               projectId={legacyKey.projectId}
-              onCreateKey={() =>
-                setNoticeKey({
-                  name: "Personal key",
-                  description: "",
-                  scopeId: legacyKey.projectId,
-                  keyType: "personal",
-                })
-              }
+              onCreateKey={() => personalKey.open(legacyKey.projectId)}
             />
           ))}
 
@@ -717,7 +740,10 @@ export default function ApiKeysScreen() {
         </VStack>
 
         <CreateApiKeyDrawer
-          isOpen={(isCreateOpen || legacyReplacement !== null || noticeKey !== null) && !newToken}
+          isOpen={
+            (isCreateOpen || legacyReplacement !== null || personalKey.prefill !== null) &&
+            !newToken
+          }
           isCreating={createMutation.isPending}
           myBindings={myBindings}
           orgProjects={availableProjects}
@@ -726,17 +752,17 @@ export default function ApiKeysScreen() {
           organizationName={scope.organizationName}
           currentTeamId={scope.teamId}
           currentProjectId={scope.projectId}
-          prefill={legacyReplacement ?? noticeKey ?? undefined}
+          prefill={legacyReplacement ?? personalKey.prefill ?? undefined}
           notice={legacyReplacement ? <LegacyKeyRevokedNotice /> : undefined}
           onClose={() => {
             setLegacyReplacement(null);
-            setNoticeKey(null);
+            personalKey.close();
             onCreateClose();
           }}
           onCreate={(input) =>
             handleCreate(input, () => {
               setLegacyReplacement(null);
-              setNoticeKey(null);
+              personalKey.close();
             })
           }
         />
