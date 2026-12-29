@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -134,6 +135,21 @@ func TestAFailedLookupGoesToTheProxyAndIsLogged(t *testing.T) {
 		assert.NotNil(t, proxyURL, reason)
 		assert.Equal(t, logged, logs.FilterMessage("outbound_proxy_lookup_failed").Len(), reason)
 	}
+}
+
+func TestTheDialTimeoutCoversTheLookup(t *testing.T) {
+	proxy, _ := newOutboundProxy(&httpproxy.Config{HTTPSProxy: "http://127.0.0.1:1"})
+	policy := NewPolicy(true, nil).WithOutboundProxy(proxy).WithLookup(
+		func(ctx context.Context, _ string) ([]netip.Addr, error) {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		})
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		_, err := policy.Dialer(2*time.Second).DialContext(t.Context(), "tcp", "api.provider.test:443")
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		assert.Equal(t, 2*time.Second, time.Since(start))
+	})
 }
 
 func TestATunnelCarriesTheProxyCredentialsAndTheHostName(t *testing.T) {
