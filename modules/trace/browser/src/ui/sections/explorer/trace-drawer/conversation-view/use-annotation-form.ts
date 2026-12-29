@@ -314,13 +314,16 @@ export function usePopoverAnnotationForm(props: PopoverAnnotationFormInput): Ann
   const [expectedOutput, setExpectedOutput] = useState("");
   const [scoreOptions, setScoreOptions] = useState<ScoreOptions>({});
 
-  // Closing ends the draft: whatever opens next is another one.
-  useEffect(() => {
-    if (props.open) return;
-    hasTyped.current = false;
-    setSavedAnnotationId(void 0);
-    setDraftId((previous) => previous + 1);
-  }, [props.open]);
+  // Closing, or moving to another trace, ends the draft. A key per trace would unmount the
+  // form instead, and a save still under way would lose its toast and its refresh.
+  useEffect(
+    () => () => {
+      hasTyped.current = false;
+      setSavedAnnotationId(void 0);
+      setDraftId((previous) => previous + 1);
+    },
+    [props.open, props.traceId],
+  );
 
   // Seed local form state when the popover opens. What was typed, or left out of a save, stays
   // until it closes, though any save, an earlier draft's too, has the annotation read again.
@@ -334,7 +337,7 @@ export function usePopoverAnnotationForm(props: PopoverAnnotationFormInput): Ann
     setComment(seed.comment);
     setExpectedOutput(seed.expectedOutput);
     setScoreOptions(seed.scoreOptions);
-  }, [props.open, savedAnnotationId, isEdit, existing, props.mode, props.output]);
+  }, [props.open, props.traceId, savedAnnotationId, isEdit, existing, props.mode, props.output]);
 
   const typing =
     <Value>(setValue: (value: Value) => void) =>
