@@ -308,6 +308,23 @@ Feature: Every trace-linked Instant Evals result is kept, and recalled before ju
     And no cost row is written for it
 
   @unit
+  Scenario: A monitor's kept verdict for a text it shortened says so, as the first result did
+    Given a monitor that already judged a trace whose mapped text was cut before the judge read it
+    When it evaluates the same trace again with the same question and judge
+    Then the kept verdict's details say the input was shortened, with the same sizes as the first
+    And its raw response carries the size before and after, as original_tokens and fitted_tokens
+    And a kept verdict for a text that fitted whole carries no such notice
+
+  # The kept row holds the verdict's own columns only, so a kept verdict tells the cut the evaluation
+  # makes to the same text now: never the judge's own cut, and a verdict first judged with extra
+  # questions, which leave less room, tells the larger size the verdict question alone fits.
+  @unit
+  Scenario: A kept verdict tells only the cut made before the judge was called
+    Given a monitor whose first judgment was shortened by the judge itself, after a cut of its own
+    When it evaluates the same trace again with the same question and judge
+    Then the kept verdict's details carry the sizes of the evaluation's own cut only
+
+  @unit
   Scenario: A monitor's missed judgment is judged, then kept under the monitor
     Given a monitor that never judged a trace
     When it evaluates the trace

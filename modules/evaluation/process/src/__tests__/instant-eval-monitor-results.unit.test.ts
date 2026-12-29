@@ -266,6 +266,86 @@ describe("Instant Evals judge on a monitor, with kept results", () => {
     });
   });
 
+  describe("given a monitor that already judged a trace whose text it shortened", () => {
+    const filler = "the weather report goes on. ".repeat(8_000);
+    const longOutput = `FIRST LINE ${filler}the refund was approved ${filler}LAST LINE`;
+
+    describe("when it evaluates the same trace again with the same question and judge", () => {
+      /** @scenario "A monitor's kept verdict for a text it shortened says so, as the first result did" */
+      it("reports the kept verdict with the same shortened-input sentence and sizes", async () => {
+        const results = MemoryEvaluationInstantEvalResultsChannel.create();
+        const { judgments } = monitorJudgmentsWith({ results });
+        const { handler, calls } = buildInstantEvalMonitor({
+          judge: politeJudge,
+          monitorJudgments: judgments,
+          output: longOutput,
+        });
+
+        const first = await handler.handle(monitorCommand({ evaluationId: "eval-1" }));
+        const second = await handler.handle(monitorCommand({ evaluationId: "eval-2" }));
+
+        expect(calls).toHaveLength(1);
+        expect(reportedOf(first).details).toMatch(
+          /shortened from about \d+ to about \d+ tokens before judging/,
+        );
+        expect(reportedOf(second)).toMatchObject({
+          status: "processed",
+          passed: true,
+          details: reportedOf(first).details,
+          costId: null,
+        });
+      });
+
+      /** @scenario "A monitor's kept verdict for a text it shortened says so, as the first result did" */
+      it("carries no notice on a kept verdict for a text that fitted whole", async () => {
+        const results = MemoryEvaluationInstantEvalResultsChannel.create();
+        const { judgments } = monitorJudgmentsWith({ results });
+        const { handler, calls } = buildInstantEvalMonitor({
+          judge: politeJudge,
+          monitorJudgments: judgments,
+        });
+
+        await handler.handle(monitorCommand({ evaluationId: "eval-1" }));
+        const second = await handler.handle(monitorCommand({ evaluationId: "eval-2" }));
+
+        expect(calls).toHaveLength(1);
+        expect(reportedOf(second).details).toBe("Instant Evals: true, 90% confident");
+      });
+    });
+
+    describe("when the judge itself shortened the text the evaluation had already cut", () => {
+      /** @scenario "A kept verdict tells only the cut made before the judge was called" */
+      it("reports the evaluation's own cut on the kept verdict, never the judge's", async () => {
+        const results = MemoryEvaluationInstantEvalResultsChannel.create();
+        const { judgments } = monitorJudgmentsWith({ results });
+        const judgeCut: InstantEvalJudgeApi["judge"] = async () => ({
+          outcome: "judged",
+          judgement: {
+            verdicts: [{ questionId: "judge", probability: 0.9 }],
+            inputTokens: 500,
+            isTextTruncated: true,
+            textFitting: { originalTokens: 23_000, fittedTokens: 7 },
+          },
+          priceUsd: 0.0004,
+        });
+        const { handler } = buildInstantEvalMonitor({
+          judge: judgeCut,
+          monitorJudgments: judgments,
+          output: longOutput,
+        });
+
+        const first = await handler.handle(monitorCommand({ evaluationId: "eval-1" }));
+        const second = await handler.handle(monitorCommand({ evaluationId: "eval-2" }));
+
+        expect(reportedOf(first).details).toMatch(/to about 7 tokens before judging/);
+        expect(reportedOf(second).details).toMatch(
+          /shortened from about \d+ to about \d+ tokens before judging/,
+        );
+        expect(reportedOf(second).details).not.toMatch(/to about 7 tokens/);
+      });
+    });
+  });
+
   describe("given a monitor that never judged a trace", () => {
     describe("when it evaluates the trace", () => {
       /** @scenario "A monitor's missed judgment is judged, then kept under the monitor" */

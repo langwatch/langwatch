@@ -374,7 +374,11 @@ export class EvaluationJudgingService {
     });
     // A kept verdict holds the verdict question's answer only, so extra questions judge afresh.
     if (recall.kind === "recalled" && extraQuestions.length === 0) {
-      const recalled = instantEvalRecalledResultOf({ judge, verdict: recall.verdict });
+      const recalled = instantEvalRecalledResultOf({
+        judge,
+        verdict: recall.verdict,
+        fitting: request.fitting,
+      });
       return { result: withUnreadNote({ result: recalled, note: view.note }) };
     }
     const answer = await this.deps.judges.judge({
