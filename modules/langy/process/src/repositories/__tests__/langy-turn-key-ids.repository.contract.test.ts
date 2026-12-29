@@ -7,7 +7,7 @@ import type { ApiKeyApi } from "@langwatch/api-key-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { memoryRedisDouble, memoryRedisStore } from "@langwatch/test-harness/client-doubles/redis";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { LangySessionKeyService } from "../../features/session-key/services/langy-session-key.service.ts";
 import type { LangyDeleteConfirmationRepository } from "../langy-delete-confirmation.repository.ts";
@@ -116,7 +116,54 @@ describe("the memory turn key list", () => {
   });
 });
 
+/** A store's refusal, whose message quotes what was sent to it. */
+function refusal() {
+  return Object.assign(new Error("READONLY key-held"), { name: "ReplyError" });
+}
+
 describe("the Redis turn key list", () => {
+  describe("given a store that refuses only the turn's list", () => {
+    /** @scenario "A turn starts when only its list of keys cannot be written" */
+    it.each([
+      ["the write", { sadd: () => Promise.reject(refusal()) }],
+      [
+        "the whole transaction",
+        {
+          multi: () => {
+            throw refusal();
+          },
+        },
+      ],
+    ])(
+      "mints the key, keeps its binding and warns once when it refuses %s",
+      async (_name, script) => {
+        const warn = vi.fn();
+        const repository = LangyDeleteConfirmationRedisRepository.create({
+          redis: memoryRedisDouble({ script }),
+          logger: { warn },
+        });
+
+        expect(await heldMint(repository)()).toMatchObject({ apiKeyId: "key-held" });
+
+        expect(await repository.lookupKeyBinding("key-held")).toEqual({ kind: "hit", value: TURN });
+        expect(warn.mock.calls.map(([fields]) => fields)).toEqual([
+          { apiKeyId: "key-held", error: "ReplyError" },
+        ]);
+      },
+    );
+  });
+
+  describe("given a store that refuses the binding itself", () => {
+    /** @scenario "A turn starts when only its list of keys cannot be written" */
+    it("fails the mint", async () => {
+      const repository = LangyDeleteConfirmationRedisRepository.create({
+        redis: memoryRedisDouble({ script: { set: () => Promise.reject(refusal()) } }),
+      });
+
+      await expect(heldMint(repository)()).rejects.toThrow("READONLY");
+    });
+  });
+
   it("keeps the list for the binding's lifetime", async () => {
     const store = memoryRedisStore();
     const repository = LangyDeleteConfirmationRedisRepository.create({

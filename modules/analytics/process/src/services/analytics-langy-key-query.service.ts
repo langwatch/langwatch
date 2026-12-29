@@ -5,20 +5,18 @@ import { nowInstant } from "@langwatch/time";
 
 import type { AnalyticsLangyKeyQueryRepository } from "../repositories/analytics-langy-key-query.repository.ts";
 
-const STORE_WAIT_MS = 500;
 const defaultLogger = createLogger("langwatch:analytics:langy-key-queries");
 
 /**
  * Records each query a Langy session key runs, by the authenticated key's id, around the run.
- * The record never changes the run: a slow or failing store is logged once and the answer or
- * error goes out as it was. Spec: modules/analytics/specs/analytics-langy-key-queries.feature
+ * The run never waits for the record; the repository keeps the end if its start lands later.
+ * Spec: modules/analytics/specs/analytics-langy-key-queries.feature
  */
 export class AnalyticsLangyKeyQueryService {
   private constructor(
     private readonly settings: Readonly<{
       repository: AnalyticsLangyKeyQueryRepository;
       logger: Pick<Logger, "warn">;
-      waitMs: number;
       now: () => number;
     }>,
   ) {}
@@ -26,15 +24,13 @@ export class AnalyticsLangyKeyQueryService {
   static create({
     repository,
     logger = defaultLogger,
-    waitMs = STORE_WAIT_MS,
     now = () => nowInstant().epochMilliseconds,
   }: {
     repository: AnalyticsLangyKeyQueryRepository;
     logger?: Pick<Logger, "warn">;
-    waitMs?: number;
     now?: () => number;
   }): AnalyticsLangyKeyQueryService {
-    return new AnalyticsLangyKeyQueryService({ repository, logger, waitMs, now });
+    return new AnalyticsLangyKeyQueryService({ repository, logger, now });
   }
 
   /** Runs `run`; for a Langy session key, records its start and, unless aborted, its end. */
@@ -49,16 +45,20 @@ export class AnalyticsLangyKeyQueryService {
   }): Promise<Answer> {
     const apiKeyId = reach?.kind === "apiKey" && reach.isLangySessionKey ? reach.apiKeyId : null;
     if (!apiKeyId) return run();
+    const { repository, logger, now } = this.settings;
     const queryId = generate("analytics").toString();
     let isLogged = false;
-    const fault = (error: string) => {
-      if (isLogged) return;
-      isLogged = true;
-      this.settings.logger.warn({ apiKeyId, error }, "Langy key query record not written");
+    const send = async (write: () => Promise<void>): Promise<void> => {
+      try {
+        await write();
+      } catch (error) {
+        if (isLogged) return;
+        isLogged = true;
+        logger.warn({ apiKeyId, error: faultName(error) }, "Langy key query record not written");
+      }
     };
-    const startedAt = this.settings.now();
-    const start = this.settings.repository.recordStart({ apiKeyId, queryId, startedAt });
-    const isStarted = await this.#within({ write: start, fault });
+    const startedAt = now();
+    void send(() => repository.recordStart({ apiKeyId, queryId, startedAt }));
     let state: "ok" | "failed" = "failed";
     try {
       const answer = await run();
@@ -66,35 +66,9 @@ export class AnalyticsLangyKeyQueryService {
       return answer;
     } finally {
       if (!signal?.aborted) {
-        const entry = { state, startedAt, endedAt: this.settings.now() };
-        const end = this.settings.repository.recordEnd({ apiKeyId, queryId, entry });
-        // One wait per query at most: after a start that took it, the end is sent unawaited.
-        if (isStarted) await this.#within({ write: end, fault });
-        else end.catch((error: unknown) => fault(faultName(error)));
+        const entry = { state, startedAt, endedAt: now() };
+        void send(() => repository.recordEnd({ apiKeyId, queryId, entry }));
       }
-    }
-  }
-
-  async #within({
-    write,
-    fault,
-  }: {
-    write: Promise<void>;
-    fault: (error: string) => void;
-  }): Promise<boolean> {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<"late">((resolve) => {
-      timer = setTimeout(() => resolve("late"), this.settings.waitMs);
-    });
-    try {
-      const outcome = await Promise.race([write.then(() => "written" as const), late]);
-      if (outcome === "late") fault("timeout");
-      return outcome === "written";
-    } catch (error) {
-      fault(faultName(error));
-      return false;
-    } finally {
-      clearTimeout(timer);
     }
   }
 }

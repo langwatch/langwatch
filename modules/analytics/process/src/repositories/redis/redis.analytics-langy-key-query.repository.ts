@@ -2,15 +2,32 @@ import type { StoreClients } from "@langwatch/process-stores/members";
 
 import {
   AnalyticsLangyKeyQueryRepository,
+  LANGY_KEY_QUERY_CAP,
   langyKeyQueryEntrySchema,
   type LangyKeyQueryEnd,
   type LangyKeyQueryEntry,
+  type LangyKeyQueryRecord,
 } from "../analytics-langy-key-query.repository.ts";
 
 const TTL_SECONDS = 24 * 60 * 60;
+/** The hash field that marks a capped key; no query id reads like it. */
+const CAPPED_FIELD = "capped";
+
+/**
+ * Counts and writes in one step, so queries racing for the last place cannot pass the cap. The
+ * marker is only set on a full hash, so counting it as a field changes nothing.
+ */
+const RECORD_SCRIPT =
+  "local isNew = redis.call('HEXISTS', KEYS[1], ARGV[1]) == 0\n" +
+  "if isNew and redis.call('HLEN', KEYS[1]) >= tonumber(ARGV[4]) then\n" +
+  "  redis.call('HSET', KEYS[1], ARGV[5], '1')\n" +
+  "elseif isNew or ARGV[3] ~= 'started' then\n" +
+  "  redis.call('HSET', KEYS[1], ARGV[1], ARGV[2])\n" +
+  "end\n" +
+  "return redis.call('EXPIRE', KEYS[1], ARGV[6])";
 
 /** Only what the record calls. */
-export type AnalyticsLangyKeyQueryRedis = Pick<StoreClients["redis"], "multi" | "hgetall">;
+export type AnalyticsLangyKeyQueryRedis = Pick<StoreClients["redis"], "eval" | "hgetall">;
 
 /** The braces are a hash tag: one key's queries stay on one slot of a cluster. */
 function langyKeyQueriesKey(apiKeyId: string): string {
@@ -31,51 +48,62 @@ export class RedisAnalyticsLangyKeyQueryRepository extends AnalyticsLangyKeyQuer
     return new RedisAnalyticsLangyKeyQueryRepository(redis);
   }
 
-  async recordStart(input: {
+  recordStart({
+    apiKeyId,
+    queryId,
+    startedAt,
+  }: {
     apiKeyId: string;
     queryId: string;
     startedAt: number;
   }): Promise<void> {
-    const key = langyKeyQueriesKey(input.apiKeyId);
-    const entry = JSON.stringify({ state: "started", startedAt: input.startedAt });
-    raiseRefused(
-      await this.redis.multi().hsetnx(key, input.queryId, entry).expire(key, TTL_SECONDS).exec(),
-    );
+    return this.#record({ apiKeyId, queryId, entry: { state: "started", startedAt } });
   }
 
-  async recordEnd(input: {
-    apiKeyId: string;
-    queryId: string;
-    entry: LangyKeyQueryEnd;
-  }): Promise<void> {
-    const key = langyKeyQueriesKey(input.apiKeyId);
-    const entry = JSON.stringify(input.entry);
-    raiseRefused(
-      await this.redis.multi().hset(key, input.queryId, entry).expire(key, TTL_SECONDS).exec(),
-    );
+  recordEnd(input: { apiKeyId: string; queryId: string; entry: LangyKeyQueryEnd }): Promise<void> {
+    return this.#record(input);
   }
 
   async entriesOf({
     apiKeyIds,
   }: {
     apiKeyIds: readonly string[];
-  }): Promise<Map<string, LangyKeyQueryEntry[]>> {
+  }): Promise<Map<string, LangyKeyQueryRecord>> {
     const hashes = await Promise.all(
       apiKeyIds.map((apiKeyId) => this.redis.hgetall(langyKeyQueriesKey(apiKeyId))),
     );
     return new Map(
-      apiKeyIds.map((apiKeyId, index) => [
-        apiKeyId,
-        Object.values(hashes[index] ?? {}).flatMap(entryOf),
-      ]),
+      apiKeyIds.map((apiKeyId, index) => {
+        const { [CAPPED_FIELD]: capped, ...queries } = hashes[index] ?? {};
+        return [
+          apiKeyId,
+          { entries: Object.values(queries).flatMap(entryOf), isCapped: capped !== undefined },
+        ];
+      }),
     );
   }
-}
 
-/** A transaction answers each command's error in place; the first one is the write's. */
-function raiseRefused(results: [Error | null, unknown][] | null): void {
-  const refused = results?.find(([error]) => error)?.[0];
-  if (refused) throw refused;
+  async #record({
+    apiKeyId,
+    queryId,
+    entry,
+  }: {
+    apiKeyId: string;
+    queryId: string;
+    entry: LangyKeyQueryEntry;
+  }): Promise<void> {
+    await this.redis.eval(
+      RECORD_SCRIPT,
+      1,
+      langyKeyQueriesKey(apiKeyId),
+      queryId,
+      JSON.stringify(entry),
+      entry.state,
+      LANGY_KEY_QUERY_CAP,
+      CAPPED_FIELD,
+      TTL_SECONDS,
+    );
+  }
 }
 
 function entryOf(value: string): LangyKeyQueryEntry[] {

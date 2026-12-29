@@ -10,9 +10,15 @@ export const langyKeyQueryEntrySchema = z.union([
 export type LangyKeyQueryEntry = z.infer<typeof langyKeyQueryEntrySchema>;
 export type LangyKeyQueryEnd = Extract<LangyKeyQueryEntry, { endedAt: number }>;
 
+/** The most queries kept per key, so a key that loops cannot grow its record without end. */
+export const LANGY_KEY_QUERY_CAP = 500;
+
+/** One key's recorded queries; capped once a query was left out, so the list is not complete. */
+export type LangyKeyQueryRecord = Readonly<{ entries: LangyKeyQueryEntry[]; isCapped: boolean }>;
+
 /**
- * Each query a Langy session key ran, by the key's id, kept for a day. A start never replaces
- * an end, so a start that arrives late leaves the outcome standing.
+ * Each query a Langy session key ran, by the key's id, kept for a day, up to the cap. A start
+ * never replaces an end, so a start that arrives late leaves the outcome standing.
  * @see modules/analytics/specs/analytics-langy-key-queries.feature
  */
 export abstract class AnalyticsLangyKeyQueryRepository {
@@ -28,8 +34,8 @@ export abstract class AnalyticsLangyKeyQueryRepository {
     entry: LangyKeyQueryEnd;
   }): Promise<void>;
 
-  /** Every recorded query, per key id; a key with none answers an empty list. */
+  /** The record of each key id; a key with none answers an empty, uncapped one. */
   abstract entriesOf(input: {
     apiKeyIds: readonly string[];
-  }): Promise<Map<string, LangyKeyQueryEntry[]>>;
+  }): Promise<Map<string, LangyKeyQueryRecord>>;
 }

@@ -1,7 +1,8 @@
 Feature: The queries a Langy session key runs are recorded
   Each query a Langy session key runs at the query door or the timeseries route is recorded by the
   authenticated key's id: once as it starts and once as it ends, with both times. A turn can then
-  be asked which keys it minted. The record never changes a query's answer or its error.
+  be asked which keys it minted. The record never changes a query's answer or its error, and never
+  holds the query up.
 
   @unit
   Scenario: A Langy key's query is recorded as it starts and as it ends
@@ -47,16 +48,16 @@ Feature: The queries a Langy session key runs are recorded
 
   @unit
   Scenario: A store that fails or is slow never changes the query
-    Given the record's store refuses every write, or answers too late
+    Given the record's store refuses every write, or never answers
     When a Langy session key runs a query
     Then the caller gets the same answer or error as without the record
-    And one warning holds the key id and the kind of fault, and nothing from the query
+    And a refused write leaves one warning with the key id and the kind of fault, and nothing from the query
 
   @unit
-  Scenario: A store that fails or is slow adds at most one wait to a query
+  Scenario: A slow store never holds a query up
     Given the record's store never answers
     When a Langy session key runs a query
-    Then the query waits for the start write only, and its end is still sent
+    Then the query answers without waiting for its start or its end, and both are still sent
 
   @unit
   Scenario: Any other key's query is not recorded
@@ -69,6 +70,13 @@ Feature: The queries a Langy session key runs are recorded
     Given queries recorded for two keys
     Then each key's hash holds only its own queries, each once however often it was written
     And each write keeps the hash for a day
+
+  @unit
+  Scenario: A key's record stops growing at a fixed number of queries and says so
+    Given a key whose record holds as many queries as it may
+    When one of those queries ends, and then the key runs one more
+    Then the record holds the end, leaves the extra query out, and is marked as capped
+    And a record that left nothing out is not marked
 
   @unit
   Scenario: Each request at the query door and the timeseries route is recorded once
@@ -99,3 +107,10 @@ Feature: The queries a Langy session key runs are recorded
     Given two keys bound to one turn, one of them recovered and bound again
     Then the turn lists both keys, once each, through the Langy application too
     And another project, conversation or turn lists none of them
+
+  @unit
+  Scenario: A turn starts when only its list of keys cannot be written
+    Given a store that keeps the key's binding but refuses the turn's list of keys
+    When the turn mints its Langy key
+    Then the turn gets its key, and one warning holds the key id and the kind of fault
+    And a store that refuses the binding itself still stops the mint

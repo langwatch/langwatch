@@ -17,7 +17,10 @@ export type ConfirmKeyBinding = z.infer<typeof confirmKeyBindingSchema>;
  * Spec: specs/langy/langy-delete-confirmation.feature
  */
 export abstract class LangyDeleteConfirmationRepository {
-  /** A binding that names its turn also adds the key to that turn's keys, for as long. */
+  /**
+   * A binding that names its turn also adds the key to that turn's keys, for as long. Failing to
+   * write the binding throws; failing to write only the turn's keys is logged.
+   */
   abstract saveKeyBinding(input: {
     apiKeyId: string;
     binding: ConfirmKeyBinding;

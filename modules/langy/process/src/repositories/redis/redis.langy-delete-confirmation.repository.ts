@@ -1,3 +1,4 @@
+import { createLogger, type Logger } from "@langwatch/observability";
 import type { Redis } from "ioredis";
 
 import {
@@ -16,6 +17,8 @@ import {
   type ConfirmKeyBinding,
 } from "../langy-delete-confirmation.repository.ts";
 import type { LocalRecordLookup } from "../langy-local-call.repository.ts";
+
+const defaultLogger = createLogger("langwatch:langy:delete-confirmation-repository");
 
 /** The Redis surface the confirmation records need. */
 export type LangyDeleteConfirmationRedis = Pick<
@@ -41,16 +44,21 @@ const RELEASE_IF_OWN =
 
 /** The confirmation records in the process's Redis, under the local-control key family. */
 export class LangyDeleteConfirmationRedisRepository extends LangyDeleteConfirmationRepository {
-  private constructor(private readonly redis: LangyDeleteConfirmationRedis) {
+  private constructor(
+    private readonly redis: LangyDeleteConfirmationRedis,
+    private readonly logger: Pick<Logger, "warn">,
+  ) {
     super();
   }
 
   static create({
     redis,
+    logger = defaultLogger,
   }: {
     redis: LangyDeleteConfirmationRedis;
+    logger?: Pick<Logger, "warn">;
   }): LangyDeleteConfirmationRedisRepository {
-    return new LangyDeleteConfirmationRedisRepository(redis);
+    return new LangyDeleteConfirmationRedisRepository(redis, logger);
   }
 
   async saveKeyBinding({
@@ -65,6 +73,27 @@ export class LangyDeleteConfirmationRedisRepository extends LangyDeleteConfirmat
     await this.redis.set(confirmKeyBindingKey(apiKeyId), JSON.stringify(binding), "EX", ttlSeconds);
     if (binding.turnId === undefined) return;
     const turnKeys = turnKeyIdsKey({ ...binding, turnId: binding.turnId });
+    try {
+      await this.#addTurnKey({ turnKeys, apiKeyId, ttlSeconds });
+    } catch (error) {
+      // The list only serves a later reader, so the turn starts without it. Only the error's
+      // name: a store's message may quote what was sent to it.
+      this.logger.warn(
+        { apiKeyId, error: error instanceof Error ? error.name : "unknown" },
+        "Langy key not added to its turn's keys",
+      );
+    }
+  }
+
+  async #addTurnKey({
+    turnKeys,
+    apiKeyId,
+    ttlSeconds,
+  }: {
+    turnKeys: string;
+    apiKeyId: string;
+    ttlSeconds: number;
+  }): Promise<void> {
     const results = await this.redis
       .multi()
       .sadd(turnKeys, apiKeyId)

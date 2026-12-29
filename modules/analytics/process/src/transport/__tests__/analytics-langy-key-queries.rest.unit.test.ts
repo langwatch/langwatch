@@ -186,9 +186,9 @@ async function doors() {
     return response.status;
   };
   const recorded = async () =>
-    ((await record.entriesOf({ apiKeyIds: ["key-langy"] })).get("key-langy") ?? []).map(
-      ({ state }) => state,
-    );
+    (await record.entriesOf({ apiKeyIds: ["key-langy"] }))
+      .get("key-langy")
+      ?.entries.map(({ state }) => state) ?? [];
 
   return { app, analytics, post, recorded };
 }
