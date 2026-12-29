@@ -18,8 +18,6 @@ vi.mock("@clickhouse/client", () => ({
 
 import { reconcileTTL, TIERED_STORAGE_POLICY } from "../ttl.reconciler.ts";
 
-const MANAGED_TABLES = ["stored_spans"] as const;
-
 describe("reconcileTTL()", () => {
   let coldStorageEnabled: boolean;
 
@@ -49,7 +47,6 @@ describe("reconcileTTL()", () => {
       await reconcileTTL({
         connectionUrl: "http://localhost:8123/default",
         coldStorageEnabled,
-        managedTables: MANAGED_TABLES,
       });
 
       expect(clickhouseMocks.client.command).toHaveBeenCalledWith({
@@ -61,8 +58,8 @@ describe("reconcileTTL()", () => {
     });
   });
 
-  describe("when the reconciler is handed a table as managed", () => {
-    /** @scenario "The reconciler adds the retention TTL to a table it was handed" */
+  describe("when a table carries no TTL at all", () => {
+    /** @scenario "The reconciler adds the retention rule to a table that lacks it" */
     it("adds the retention DELETE clause to that table", async () => {
       clickhouseMocks.client.query.mockResolvedValue({
         json: async () => [
@@ -77,7 +74,6 @@ describe("reconcileTTL()", () => {
       await reconcileTTL({
         connectionUrl: "http://localhost:8123/default",
         coldStorageEnabled: false,
-        managedTables: ["stored_spans"],
       });
 
       expect(clickhouseMocks.client.command).toHaveBeenCalledWith({
@@ -86,31 +82,8 @@ describe("reconcileTTL()", () => {
     });
   });
 
-  describe("when the reconciler is handed no managed tables", () => {
-    /** @scenario "The reconciler leaves a table it was not handed alone" */
-    it("issues no retention clause for a table that carries none", async () => {
-      clickhouseMocks.client.query.mockResolvedValue({
-        json: async () => [
-          {
-            name: "stored_spans",
-            storage_policy: "default",
-            engine_full: "MergeTree ORDER BY (TenantId)",
-          },
-        ],
-      });
-
-      await reconcileTTL({
-        connectionUrl: "http://localhost:8123/default",
-        coldStorageEnabled: false,
-        managedTables: [],
-      });
-
-      expect(clickhouseMocks.client.command).not.toHaveBeenCalled();
-    });
-  });
-
-  describe("when an unmanaged tiered table already carries a retention TTL", () => {
-    /** @scenario "The reconciler keeps a retention TTL a table already carries" */
+  describe("when an operator changes the hot days of a table that carries the retention rule", () => {
+    /** @scenario "The reconciler keeps the retention rule of a table it rewrites" */
     it("keeps the retention DELETE clause when the cold TTL is rewritten", async () => {
       clickhouseMocks.client.query.mockResolvedValueOnce({
         json: async () => [
@@ -130,7 +103,6 @@ describe("reconcileTTL()", () => {
       await reconcileTTL({
         connectionUrl: "http://localhost:8123/default",
         coldStorageEnabled,
-        managedTables: [],
         hotDayOverrides: { CLICKHOUSE_COLD_STORAGE_SPANS_TTL_DAYS: "30" },
       });
 
@@ -139,6 +111,61 @@ describe("reconcileTTL()", () => {
         .find((query) => /MODIFY TTL/.test(query));
       expect(modify).toContain("INTERVAL 30 DAY TO VOLUME 'cold'");
       expect(modify).toContain("_retention_days");
+    });
+  });
+
+  describe("when a tiered table lacks the retention rule but has a DELETE clause of the operator", () => {
+    /** @scenario "The reconciler keeps an operator's own DELETE clause on a tiered table" */
+    it("writes the retention rule beside that clause", async () => {
+      clickhouseMocks.client.query.mockResolvedValueOnce({
+        json: async () => [
+          {
+            name: "stored_spans",
+            storage_policy: TIERED_STORAGE_POLICY,
+            engine_full:
+              "MergeTree ORDER BY (TenantId) TTL " +
+              "toDateTime(EndTime) + toIntervalDay(49) TO VOLUME 'cold', " +
+              "toDateTime(EndTime) + toIntervalDay(1) WHERE SpanName = 'debug'",
+          },
+        ],
+      });
+
+      await reconcileTTL({
+        connectionUrl: "http://localhost:8123/default",
+        coldStorageEnabled,
+      });
+
+      const [modify] = clickhouseMocks.client.command.mock.calls.map(
+        (call) => (call[0] as { query: string }).query,
+      );
+      expect(modify).toContain("toDateTime(EndTime) + toIntervalDay(1) WHERE SpanName = 'debug'");
+      expect(modify).toContain("_retention_days");
+      expect(modify?.match(/TO VOLUME 'cold'/g)).toHaveLength(1);
+    });
+  });
+
+  describe("when a tiered table lacks the retention rule and the operator's DELETE clause has no WHERE", () => {
+    /** @scenario "A tiered table with an operator's own DELETE clause without WHERE is left as it is" */
+    it("leaves the TTL as it is", async () => {
+      clickhouseMocks.client.query.mockResolvedValueOnce({
+        json: async () => [
+          {
+            name: "stored_spans",
+            storage_policy: TIERED_STORAGE_POLICY,
+            engine_full:
+              "MergeTree ORDER BY (TenantId) TTL " +
+              "toDateTime(EndTime) + toIntervalDay(49) TO VOLUME 'cold', " +
+              "toDateTime(StartTime) + toIntervalDay(90)",
+          },
+        ],
+      });
+
+      await reconcileTTL({
+        connectionUrl: "http://localhost:8123/default",
+        coldStorageEnabled,
+      });
+
+      expect(clickhouseMocks.client.command).not.toHaveBeenCalled();
     });
   });
 
@@ -169,7 +196,6 @@ describe("reconcileTTL()", () => {
       await reconcileTTL({
         connectionUrl: "http://localhost:8123/default",
         coldStorageEnabled,
-        managedTables: MANAGED_TABLES,
         hotDayOverrides: { CLICKHOUSE_COLD_STORAGE_SPANS_TTL_DAYS: "30" },
       });
 
@@ -212,7 +238,6 @@ describe("reconcileTTL()", () => {
       await reconcileTTL({
         connectionUrl: "http://localhost:8123/default",
         coldStorageEnabled,
-        managedTables: MANAGED_TABLES,
       });
 
       const modifyCalls = clickhouseMocks.client.command.mock.calls.filter((c) =>
@@ -250,7 +275,6 @@ describe("reconcileTTL()", () => {
       await reconcileTTL({
         connectionUrl: "http://localhost:8123/default",
         coldStorageEnabled: false,
-        managedTables: MANAGED_TABLES,
       });
 
       expect(clickhouseMocks.client.command).toHaveBeenCalledTimes(1);
@@ -258,35 +282,11 @@ describe("reconcileTTL()", () => {
         query: `ALTER TABLE \`default\`.\`stored_spans\` MODIFY TTL ${retention} SETTINGS materialize_ttl_after_modify = 0`,
       });
     });
-
-    it("keeps a DELETE clause the reconciler was not handed, instead of dropping it", async () => {
-      const retention =
-        "if(_retention_days > 0, toDateTime(StartTime) + toIntervalDay(_retention_days), toDateTime('2106-01-01'))";
-      clickhouseMocks.client.query.mockResolvedValueOnce({
-        json: async () => [
-          {
-            name: "stored_spans",
-            storage_policy: TIERED_STORAGE_POLICY,
-            engine_full: `MergeTree ORDER BY (TenantId) TTL toDateTime(EndTime) + toIntervalDay(49) TO VOLUME 'cold', ${retention}`,
-          },
-        ],
-      });
-
-      await reconcileTTL({
-        connectionUrl: "http://localhost:8123/default",
-        coldStorageEnabled: false,
-        managedTables: [],
-      });
-
-      const query = (clickhouseMocks.client.command.mock.calls[0]![0] as { query: string }).query;
-      expect(query).toContain(`MODIFY TTL ${retention} SETTINGS`);
-      expect(query).not.toContain("TO VOLUME");
-    });
   });
 
   describe("when cold storage is disabled and the move clause is the only TTL a table has", () => {
-    /** @scenario "Turning cold storage off removes a TTL that only moved parts" */
-    it("removes the TTL", async () => {
+    /** @scenario "Turning cold storage off puts the retention rule in place of a TTL that only moved parts" */
+    it("writes the retention rule in its place", async () => {
       clickhouseMocks.client.query.mockResolvedValueOnce({
         json: async () => [
           {
@@ -301,12 +301,14 @@ describe("reconcileTTL()", () => {
       await reconcileTTL({
         connectionUrl: "http://localhost:8123/default",
         coldStorageEnabled: false,
-        managedTables: [],
       });
 
       expect(clickhouseMocks.client.command).toHaveBeenCalledTimes(1);
       expect(clickhouseMocks.client.command).toHaveBeenCalledWith({
-        query: "ALTER TABLE `default`.`stored_spans` REMOVE TTL",
+        query:
+          "ALTER TABLE `default`.`stored_spans` MODIFY TTL " +
+          "IF(_retention_days > 0, toDateTime(StartTime) + toIntervalDay(_retention_days), " +
+          "toDateTime('2106-01-01')) DELETE SETTINGS materialize_ttl_after_modify = 0",
       });
     });
   });
@@ -327,7 +329,6 @@ describe("reconcileTTL()", () => {
       await reconcileTTL({
         connectionUrl: "http://localhost:8123/default",
         coldStorageEnabled: false,
-        managedTables: MANAGED_TABLES,
       });
 
       const query = (clickhouseMocks.client.command.mock.calls[0]![0] as { query: string }).query;
@@ -353,11 +354,12 @@ describe("reconcileTTL()", () => {
       await reconcileTTL({
         connectionUrl: "http://localhost:8123/default",
         coldStorageEnabled: false,
-        managedTables: [],
       });
 
       expect(clickhouseMocks.client.command).toHaveBeenCalledWith({
-        query: `ALTER TABLE \`default\`.\`stored_spans\` MODIFY TTL ${custom} SETTINGS materialize_ttl_after_modify = 0`,
+        query: expect.stringMatching(
+          /MODIFY TTL toDateTime\(EndTime\).*'GROUP BY',\s+IF\(_retention_days/,
+        ),
       });
     });
   });
@@ -378,7 +380,6 @@ describe("reconcileTTL()", () => {
       await reconcileTTL({
         connectionUrl: "http://localhost:8123/default",
         coldStorageEnabled: false,
-        managedTables: MANAGED_TABLES,
       });
 
       expect(clickhouseMocks.client.command).not.toHaveBeenCalled();
@@ -412,7 +413,6 @@ describe("reconcileTTL()", () => {
       await reconcileTTL({
         connectionUrl: "http://localhost:8123/default",
         coldStorageEnabled,
-        managedTables: MANAGED_TABLES,
       });
 
       const modifyCalls = clickhouseMocks.client.command.mock.calls.filter((c) =>
@@ -432,7 +432,6 @@ describe("reconcileTTL()", () => {
       await reconcileTTL({
         connectionUrl: "http://localhost:8123/default",
         coldStorageEnabled,
-        managedTables: MANAGED_TABLES,
         clusterName: "main",
       });
 

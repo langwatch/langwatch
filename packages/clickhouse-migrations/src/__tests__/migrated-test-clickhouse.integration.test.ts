@@ -60,7 +60,7 @@ describe.skipIf(!enabled)("startMigratedTestClickHouse", () => {
     /** @scenario "A test row with a fixed date outlives its table's retention" */
     it("keeps them through a merge until a test starts retention merges on its table", async () => {
       const { url } = await startMigratedTestClickHouse(suite);
-      await reconcileTTL({ connectionUrl: url, managedTables: ["trace_summaries"] });
+      await reconcileTTL({ connectionUrl: url });
       const client = createClient({ url });
       const occurredAt = "2020-01-01 00:00:00.000";
       await client.insert({

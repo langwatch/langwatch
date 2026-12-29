@@ -17,7 +17,10 @@ export interface TableTTLEntry {
   ttlColumnExpression?: string;
   envVar: string;
   hardcodedDefault: number;
-  /** Immutable timestamp column for retention TTL (may differ from the cold-storage anchor). */
+  /**
+   * Immutable timestamp column of the retention TTL (may differ from the cold-storage anchor).
+   * Every table that names one gets the retention DELETE clause, on a new database too.
+   */
   retentionTTLColumn?: string;
   /** Override for the retention TTL column expression (e.g. for UInt64 epoch ms). */
   retentionTTLColumnExpression?: string;
@@ -462,20 +465,21 @@ function isGroupByTTLElement(element: string): boolean {
   return /\bGROUP\s+BY\b/i.test(withoutStringLiterals(element));
 }
 
+/** A rule that deletes every row in time: it has no WHERE, and it does not move or recompress. */
+function deletesEveryRow(element: string): boolean {
+  if (isMoveTTLElement(element)) return false;
+  return !/\b(WHERE|GROUP\s+BY|RECOMPRESS)\b/i.test(withoutStringLiterals(element));
+}
+
 /** The DELETE clauses a table must keep through every MODIFY TTL, and whether one is missing. */
 function deleteClauses({
   tableConfig,
   engineFull,
-  managedTables,
 }: {
   tableConfig: TableTTLEntry;
   engineFull: string;
-  managedTables: readonly string[];
 }): { clauses: string[]; missing: boolean } {
-  // A retention clause the table already carries is kept even when the caller handed no list:
-  // MODIFY TTL replaces the whole expression, so leaving it out would stop row expiry.
-  const keepsRetention = managedTables.includes(tableConfig.table) || hasRetentionTTL(engineFull);
-  const retention = keepsRetention ? buildRetentionTTLExpression(tableConfig) : null;
+  const retention = buildRetentionTTLExpression(tableConfig);
   const fixedDelete = buildFixedDeleteTTLExpression(tableConfig);
   const missing =
     (retention !== null && !hasRetentionTTL(engineFull)) ||
@@ -491,8 +495,6 @@ interface ReconcileOptions {
   coldStorageEnabled?: boolean;
   /** The operator's hot-days overrides, keyed by the variables in `HOT_DAYS_VARIABLES`. */
   hotDayOverrides?: Readonly<Record<string, string | undefined>>;
-  /** The tables that carry the retention DELETE clause; the reconciler manages exactly these. */
-  managedTables?: readonly string[];
   /** A managed service runs the server, so what its configuration cannot say is set per table. */
   managed?: boolean;
   verbose?: boolean;
@@ -515,7 +517,7 @@ export const TIERED_STORAGE_POLICY = "local_primary";
 
 /** What one managed table needs this run, and what a verbose run says about it. */
 type TableTTLPlan = Readonly<{
-  kind: "absent" | "skip" | "alter" | "remove";
+  kind: "absent" | "skip" | "alter";
   ttl: string;
   level: "info" | "warn" | "debug";
   message: string;
@@ -526,40 +528,59 @@ type TableTTLPlan = Readonly<{
 function isReconcilerOwnedElement({
   element,
   tableConfig,
-  ownsRetention,
 }: {
   element: string;
   tableConfig: TableTTLEntry;
-  ownsRetention: boolean;
 }): boolean {
   if (hasLegacyRetentionTTL(element)) return true;
-  if (ownsRetention && hasRetentionTTL(element)) return true;
+  if (tableConfig.retentionTTLColumn !== undefined && hasRetentionTTL(element)) return true;
   return (
     tableConfig.deleteAfterMonths !== undefined &&
     element.includes(`toIntervalMonth(${tableConfig.deleteAfterMonths})`)
   );
 }
 
-/** The TTL elements to write: stored ones minus moves, with owned clauses rebuilt when missing. */
-function retentionOnlyElements({
+/**
+ * Why a table's TTL stays as it is, or null. A GROUP BY rule holds commas the element split cannot
+ * read. ClickHouse takes one DELETE rule without WHERE per table, so an operator's own one stays.
+ */
+function reasonToLeaveTTL({
   elements,
   tableConfig,
-  managedTables,
   deletes,
 }: {
   elements: readonly string[];
   tableConfig: TableTTLEntry;
-  managedTables: readonly string[];
+  deletes: { missing: boolean };
+}): string | null {
+  if (elements.some(isGroupByTTLElement)) {
+    return "Table TTL has a GROUP BY rule, leaving its TTL for an operator";
+  }
+  const hasOwnDelete = elements.some(
+    (element) => deletesEveryRow(element) && !isReconcilerOwnedElement({ element, tableConfig }),
+  );
+  if (!deletes.missing || !hasOwnDelete) return null;
+  return "Table TTL has its own DELETE rule without WHERE, so LangWatch's rule is not added: rows are deleted by that rule only";
+}
+
+function leaveTTLPlan({ table, reason }: { table: string; reason: string }): TableTTLPlan {
+  return { kind: "skip", ttl: "", level: "warn", message: reason, context: { table } };
+}
+
+/** The TTL elements to write: stored ones minus moves, with owned clauses rebuilt when missing. */
+function retentionOnlyElements({
+  elements,
+  tableConfig,
+  deletes,
+}: {
+  elements: readonly string[];
+  tableConfig: TableTTLEntry;
   deletes: { clauses: string[]; missing: boolean };
 }): string[] {
   const stored = elements.filter((element) => !isMoveTTLElement(element));
   if (!deletes.missing) return stored;
-  const ownsRetention =
-    managedTables.includes(tableConfig.table) && tableConfig.retentionTTLColumn !== undefined;
   return [
-    ...stored.filter(
-      (element) => !isReconcilerOwnedElement({ element, tableConfig, ownsRetention }),
-    ),
+    ...stored.filter((element) => !isReconcilerOwnedElement({ element, tableConfig })),
     ...deletes.clauses,
   ];
 }
@@ -572,14 +593,12 @@ function retentionOnlyElements({
 function planRetentionOnlyTTL({
   tableConfig,
   tableInfo,
-  managedTables,
 }: {
   tableConfig: TableTTLEntry;
   tableInfo: TableEngineInfo;
-  managedTables: readonly string[];
 }): TableTTLPlan {
   const table = tableConfig.table;
-  const deletes = deleteClauses({ tableConfig, engineFull: tableInfo.engine_full, managedTables });
+  const deletes = deleteClauses({ tableConfig, engineFull: tableInfo.engine_full });
   const elements = parseTTLElements(tableInfo.engine_full);
 
   if (!deletes.missing && !elements.some(isMoveTTLElement)) {
@@ -591,26 +610,10 @@ function planRetentionOnlyTTL({
       context: { table, policy: tableInfo.storage_policy },
     };
   }
-  if (elements.some(isGroupByTTLElement)) {
-    return {
-      kind: "skip",
-      ttl: "",
-      level: "warn",
-      message: "Table TTL has a GROUP BY rule, leaving its TTL for an operator",
-      context: { table },
-    };
-  }
+  const reason = reasonToLeaveTTL({ elements, tableConfig, deletes });
+  if (reason !== null) return leaveTTLPlan({ table, reason });
 
-  const ttl = retentionOnlyElements({ elements, tableConfig, managedTables, deletes });
-  if (ttl.length === 0) {
-    return {
-      kind: "remove",
-      ttl: "",
-      level: "info",
-      message: "Removing cold-storage TTL (cold storage disabled)",
-      context: { table },
-    };
-  }
+  const ttl = retentionOnlyElements({ elements, tableConfig, deletes });
   return {
     kind: "alter",
     ttl: ttl.join(",\n  "),
@@ -623,24 +626,23 @@ function planRetentionOnlyTTL({
 }
 
 /**
- * MODIFY TTL replaces the whole expression atomically, so a table that carries DELETE clauses
- * always re-emits them, or a hot-days bump would silently drop them.
+ * MODIFY TTL replaces the whole expression atomically, so every stored DELETE clause is written
+ * again, an operator's own included, or a hot-days bump would silently drop it.
  */
 function planTieredTTL({
   tableConfig,
   engineFull,
   hotDayOverrides,
-  managedTables,
 }: {
   tableConfig: TableTTLEntry;
   engineFull: string;
   hotDayOverrides: ReconcileOptions["hotDayOverrides"];
-  managedTables: readonly string[];
 }): TableTTLPlan {
   const table = tableConfig.table;
   const desiredDays = resolveHotDays(tableConfig, hotDayOverrides);
   const currentDays = parseTTLDaysFromEngineMetadata(engineFull);
-  const deletes = deleteClauses({ tableConfig, engineFull, managedTables });
+  const deletes = deleteClauses({ tableConfig, engineFull });
+  const elements = parseTTLElements(engineFull);
 
   if (!shouldRewriteTTL({ currentDays, desiredDays, engineFull }) && !deletes.missing) {
     return {
@@ -651,11 +653,16 @@ function planTieredTTL({
       context: { table, days: currentDays },
     };
   }
+  const reason = reasonToLeaveTTL({ elements, tableConfig, deletes });
+  if (reason !== null) return leaveTTLPlan({ table, reason });
 
   const coldTTLExpr = buildDesiredTTLExpression({ config: tableConfig, days: desiredDays });
+  const custom = elements.filter(
+    (element) => !isMoveTTLElement(element) && !isReconcilerOwnedElement({ element, tableConfig }),
+  );
   return {
     kind: "alter",
-    ttl: [coldTTLExpr, ...deletes.clauses].join(",\n  "),
+    ttl: [coldTTLExpr, ...custom, ...deletes.clauses].join(",\n  "),
     level: "info",
     message: "Updating TTL",
     context: { table, from: currentDays, to: desiredDays, deleteClauses: deletes.clauses.length },
@@ -667,13 +674,11 @@ function planTableTTL({
   tableInfo,
   coldStorageEnabled,
   hotDayOverrides,
-  managedTables,
 }: {
   tableConfig: TableTTLEntry;
   tableInfo: TableEngineInfo | undefined;
   coldStorageEnabled: boolean;
   hotDayOverrides: ReconcileOptions["hotDayOverrides"];
-  managedTables: readonly string[];
 }): TableTTLPlan {
   if (!tableInfo) {
     return {
@@ -685,13 +690,12 @@ function planTableTTL({
     };
   }
   if (tableInfo.storage_policy !== TIERED_STORAGE_POLICY || !coldStorageEnabled) {
-    return planRetentionOnlyTTL({ tableConfig, tableInfo, managedTables });
+    return planRetentionOnlyTTL({ tableConfig, tableInfo });
   }
   return planTieredTTL({
     tableConfig,
     engineFull: tableInfo.engine_full,
     hotDayOverrides,
-    managedTables,
   });
 }
 
@@ -741,7 +745,6 @@ export async function reconcileTTL(options: ReconcileOptions = {}): Promise<void
         tableInfo: tableInfoByName.get(tableConfig.table),
         coldStorageEnabled,
         hotDayOverrides: options.hotDayOverrides,
-        managedTables: options.managedTables ?? [],
       });
       if (options.verbose || plan.level === "warn") logger[plan.level](plan.context, plan.message);
       if (plan.kind === "alter") {
@@ -749,13 +752,6 @@ export async function reconcileTTL(options: ReconcileOptions = {}): Promise<void
         // (enforced in goose.ts), which replicates DDL itself and rejects ON CLUSTER.
         await client.command({
           query: `ALTER TABLE \`${config.database}\`.\`${tableConfig.table}\` MODIFY TTL ${plan.ttl} SETTINGS materialize_ttl_after_modify = 0`,
-        });
-        updatedCount++;
-      }
-      if (plan.kind === "remove") {
-        // REMOVE TTL changes metadata only; it starts no mutation.
-        await client.command({
-          query: `ALTER TABLE \`${config.database}\`.\`${tableConfig.table}\` REMOVE TTL`,
         });
         updatedCount++;
       }

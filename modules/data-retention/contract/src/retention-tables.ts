@@ -94,15 +94,6 @@ export const INDEFINITE_DEFAULT_RETENTION_TABLES = [
 
 export type IndefiniteDefaultRetentionTable = (typeof INDEFINITE_DEFAULT_RETENTION_TABLES)[number];
 
-/**
- * Every table the TTL reconciler manages; wider than RETENTION_MANAGED_TABLES
- * to include indefinite-default tables.
- */
-export const RETENTION_TTL_MANAGED_TABLES: readonly string[] = [
-  ...RETENTION_MANAGED_TABLES,
-  ...INDEFINITE_DEFAULT_RETENTION_TABLES,
-];
-
 const SHADOW_METER_TABLES = new Set<RetentionManagedTable>([
   "metric_data_points",
   "metric_series",
