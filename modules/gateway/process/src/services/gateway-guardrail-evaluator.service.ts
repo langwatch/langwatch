@@ -35,7 +35,7 @@ export const ONLINE_EVALUATIONS_EDITOR_FLAG = "release_online_evaluations_editor
 
 const ENGINE_REFUSED = "guardrail evaluator does not run on the gateway";
 const LLM_JUDGE_REFUSED =
-  "guardrail evaluator is an LLM judge, which does not run before the model call: set a decision model in Settings > Model Providers and choose it in the evaluator";
+  "guardrail evaluator is an LLM judge, too slow before the model call: set a decision model in Settings > Model Providers and choose it in the evaluator";
 
 /** What a check runs for one evaluator: its type, settings, version and verdict engine. */
 export type GuardrailEvaluatorRun = {
