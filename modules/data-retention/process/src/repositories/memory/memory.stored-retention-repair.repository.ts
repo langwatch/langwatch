@@ -85,10 +85,11 @@ export class MemoryStoredRetentionRepairRepository implements StoredRetentionRep
   async startRaise({
     raises,
     ...partition
-  }: Parameters<StoredRetentionRepairRepository["startRaise"]>[0]): Promise<{ updateId: string }> {
-    this.raised.push(partition);
+  }: Parameters<StoredRetentionRepairRepository["startRaise"]>[0]): Promise<void> {
+    const { table, partitionId } = partition;
+    this.raised.push({ table, partitionId });
     this.onRaise(partition);
-    if (this.failReason !== null) return { updateId: "failed" };
+    if (this.failReason !== null) return;
     const reached = new Set(this.#rowsOf(partition));
     this.rows = this.rows.map((row) => {
       const days = raises
@@ -100,12 +101,10 @@ export class MemoryStoredRetentionRepairRepository implements StoredRetentionRep
         keepsLonger({ days, thanDays: row.retentionDays });
       return isRaised ? { ...row, retentionDays: days } : row;
     });
-    return { updateId: `update-${this.raised.length}` };
   }
 
-  async startKeepingIndexForever(): Promise<{ updateId: string }> {
+  async startKeepingIndexForever(): Promise<void> {
     this.indexKeptForever += 1;
-    return { updateId: `keep-forever-${this.indexKeptForever}` };
   }
 
   async findUpdate(): Promise<RepairUpdate> {

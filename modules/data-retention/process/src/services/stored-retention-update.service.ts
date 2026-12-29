@@ -2,6 +2,7 @@
  * Sends the repair's updates one at a time and follows each to its end, or says why it cannot.
  * Spec: modules/data-retention/specs/stored-retention-repair.feature
  */
+import { generate } from "@langwatch/ksuid";
 import type { Logger } from "@langwatch/observability";
 
 import type {
@@ -13,6 +14,8 @@ import { findFullDisks, LEAST_FREE_SHARE } from "../rules/stored-retention-repai
 import type { StoredRetentionDeadlineService } from "./stored-retention-deadline.service.ts";
 import type { StoredRetentionHoldService } from "./stored-retention-hold.service.ts";
 
+/** Starts each update's id, so an operator finds the repair's own in system.mutations. */
+const UPDATE_MARK = "langwatch-retention-repair-";
 const UPDATE_POLL_MS = 2_000;
 /** ClickHouse keeps a replaced part on disk for 8 minutes. */
 const SPACE_POLL_MS = 60_000;
@@ -67,7 +70,7 @@ export class StoredRetentionUpdateService {
       partition,
       rewriteBytes,
       limits,
-      start: () => this.options.stored.startRaise({ ...partition, raises }),
+      start: ({ updateId }) => this.options.stored.startRaise({ ...partition, raises, updateId }),
     });
   }
 
@@ -76,20 +79,19 @@ export class StoredRetentionUpdateService {
    * event type, so a raise to a project's days would let them expire before their events.
    */
   async keepIndexForever({
-    table,
+    partition,
+    rewriteBytes,
     limits,
   }: {
-    table: string;
+    partition: Partition;
+    rewriteBytes: number;
     limits: StoredRetentionLimits;
   }): Promise<boolean> {
-    // The index has one partition.
-    const partition = { table, partitionId: "all" };
-    const parts = await this.options.stored.findParts(partition);
     return this.#send({
       partition,
-      rewriteBytes: parts.reduce((total, part) => total + part.rewriteBytes, 0),
+      rewriteBytes,
       limits,
-      start: () => this.options.stored.startKeepingIndexForever(),
+      start: ({ updateId }) => this.options.stored.startKeepingIndexForever({ updateId }),
     });
   }
 
@@ -102,7 +104,7 @@ export class StoredRetentionUpdateService {
     partition: Partition;
     rewriteBytes: number;
     limits: StoredRetentionLimits;
-    start: () => Promise<{ updateId: string }>;
+    start: (input: { updateId: string }) => Promise<void>;
   }): Promise<boolean> {
     const { table } = partition;
     await this.#untilDisksHaveRoom({ partition, rewriteBytes, limits });
@@ -113,9 +115,12 @@ export class StoredRetentionUpdateService {
     }
     // Asked again before each update: a deploy or an operator can put a rule back meanwhile.
     await this.assertMayWrite({ tables: await this.#findTable(table) });
-    const update = { ...partition, ...(await start()) };
-    this.options.logger.info(update, "Stored retention update started");
+    const updateId = `${UPDATE_MARK}${generate("retentionrepair").toString()}`;
+    const update = { ...partition, updateId };
+    this.options.logger.info(update, "Stored retention update sent");
     try {
+      // A send that fails may have reached ClickHouse, so it ends with the same warning.
+      await start(update);
       await this.#untilDone({ update, limits });
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
@@ -138,7 +143,7 @@ export class StoredRetentionUpdateService {
   }): Promise<void> {
     while (!(await this.#isDone(update))) {
       if (deadline.isPast) throw new Error("it still runs at the time limit");
-      await this.options.sleep(UPDATE_POLL_MS, signal);
+      await this.options.sleep(Math.min(UPDATE_POLL_MS, deadline.leftMs), signal);
     }
   }
 
@@ -171,7 +176,7 @@ export class StoredRetentionUpdateService {
       findFullDisks({ disks: await this.options.stored.findDisks(), rewriteBytes });
     let [full] = await findFull();
     for (let poll = 0; poll < SPACE_POLLS && full && !deadline.isPast; poll += 1) {
-      await this.options.sleep(SPACE_POLL_MS, signal);
+      await this.options.sleep(Math.min(SPACE_POLL_MS, deadline.leftMs), signal);
       [full] = await findFull();
     }
     if (!full || deadline.isPast) return;

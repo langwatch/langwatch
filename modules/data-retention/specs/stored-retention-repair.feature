@@ -73,7 +73,8 @@ Feature: An operator puts stored rows on their project's retention without losin
     Then each of them stays on its own days
     And the project's other events are raised
 
-  # The index holds no event type, so its rows cannot be compared with the event's own days.
+  # The index holds no event type, so its rows cannot be compared with the event's own days. Such
+  # events are also stored under tenants that are no project, and their index rows are kept too.
   @integration
   Scenario: The index row of a never-expiring event is kept forever
     Given a project's trace holds an event that is never deleted
@@ -81,6 +82,7 @@ Feature: An operator puts stored rows on their project's retention without losin
     When the repair is applied
     Then the index row is kept forever
     And the row of a trace with no such event is put on the project's setting
+    And without --apply the bytes that update can rewrite at most are logged
 
   @integration
   Scenario: An id index is raised with its source
@@ -121,6 +123,7 @@ Feature: An operator puts stored rows on their project's retention without losin
     Given an update was sent
     When the run is cancelled, or a read fails, before that update is done
     Then the error names the update, the table and the partition
+    And it does so too when sending the update failed, as the server may have taken it
     And it says to keep the delete rules off until the update is done or killed
 
   @unit

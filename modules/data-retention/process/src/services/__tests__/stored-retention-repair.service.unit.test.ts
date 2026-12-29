@@ -7,8 +7,10 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import type { ResolvedRetention } from "@langwatch/data-retention-contract";
 import { createTestLogger } from "@langwatch/test-harness";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it, vi } from "vitest";
 
+import type { DataRetentionModule } from "../../app/data-retention.app.ts";
 import {
   type MemoryRepairRows,
   MemoryStoredRetentionRepairRepository,
@@ -60,7 +62,9 @@ function harness({ rows = [stored()], isSwitchedOn = true } = {}) {
 
 const runTask = (report: StoredRetentionRepairReport) =>
   StoredRetentionRepairTask.create({
-    repairs: { repairStoredRetention: async () => report },
+    repairs: createApiFixture<Pick<DataRetentionModule, "repairStoredRetention">>({
+      repairStoredRetention: async () => report,
+    }),
   }).run({ args: [], signal: new AbortController().signal });
 
 const daysOf = ({ rows }: MemoryStoredRetentionRepairRepository) =>
@@ -144,23 +148,31 @@ describe("given rows on 49 days of a project that keeps its traces for 371 days"
 
   describe("when the run stops waiting for an update", () => {
     /** @scenario "A run that stops waiting names the update that may still run" */
-    it.each([["The run was cancelled"], ["A replica did not answer"]])(
-      "names the update and what to do about it: %s",
-      async (reason) => {
-        const { repository, run, sleep, lines } = harness();
-        repository.isUpdateDone = false;
-        sleep.mockRejectedValueOnce(new Error(reason));
+    it.each([
+      ["is cancelled while it waits", "wait"],
+      ["gets no answer to the update it sent", "send"],
+    ])("names the update and what to do about it, when it %s", async (_when, step) => {
+      const { repository, run, sleep, lines } = harness();
+      repository.isUpdateDone = false;
+      const failure = new Error("made up reason");
+      if (step === "wait") sleep.mockRejectedValueOnce(failure);
+      else vi.spyOn(repository, "startRaise").mockRejectedValueOnce(failure);
 
-        await expect(run()).rejects.toThrow(
-          `The update update-1 of stored_spans partition 202640: ${reason}. It may still run`,
-        );
-        expect(lines.findLine("info", "update started")).toMatchObject({
-          table: "stored_spans",
-          partitionId: "202640",
-          updateId: "update-1",
-        });
-      },
-    );
+      const error = await run().catch((thrown: unknown) => thrown);
+
+      const sent = lines.findLine("info", "update sent");
+      expect(sent).toMatchObject({
+        table: "stored_spans",
+        partitionId: "202640",
+        updateId: expect.stringContaining("langwatch-retention-repair-"),
+      });
+      expect(error).toMatchObject({
+        cause: failure,
+        message: expect.stringContaining(
+          `${String(sent?.updateId)} of stored_spans partition 202640: made up reason. It may still run`,
+        ),
+      });
+    });
   });
 
   describe("when a replica does not answer", () => {
@@ -345,16 +357,37 @@ describe("given the repair's time is over", () => {
 
   it("names the event log's index once, and leaves its never-expiring rows for the next run", async () => {
     const table = "event_log_id_index";
-    const { repository, run } = harness({
+    const { repository, run, lines } = harness({
       rows: [stored({ table, partitionId: "all", retentionClass: "traces" })],
     });
 
+    await run({ apply: false });
+    expect(lines.findLine("info", "by one more update")).toMatchObject({
+      table,
+      mostRewriteBytes: GIB,
+      applied: false,
+    });
     await expect(run({ maxMinutes: 0 })).resolves.toMatchObject({
       unread: [{ table, partitionId: "all" }],
     });
     expect(repository.indexKeptForever).toBe(0);
     await run();
     expect(repository.indexKeptForever).toBe(1);
+  });
+
+  it("reads no further part once the limit has passed, and names the partition", async () => {
+    const { repository, run } = harness({ rows: [stored(), stored({ part: "part-2" })] });
+    repository.rowLimit = 10;
+    const countPartition = repository.countPartition.bind(repository);
+    const read = vi.spyOn(repository, "countPartition").mockImplementation(async (input) => {
+      if (input.part !== undefined) await delay(400);
+      return countPartition(input);
+    });
+
+    await expect(run({ maxMinutes: 0.005 })).resolves.toMatchObject({
+      unread: [{ table: "stored_spans", partitionId: "202640" }],
+    });
+    expect(read).toHaveBeenCalledTimes(2);
   });
 
   it("waits no longer for a full disk once the limit has passed", async () => {

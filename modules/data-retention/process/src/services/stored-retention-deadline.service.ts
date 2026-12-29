@@ -19,6 +19,11 @@ export class StoredRetentionDeadlineService {
     return this.#signal.aborted || nowEpochMs() >= this.#endsAtMs;
   }
 
+  /** What is left of it, 0 once it has passed. */
+  get leftMs(): number {
+    return Math.max(0, this.#endsAtMs - nowEpochMs());
+  }
+
   async settle<Answer>(
     ask: (input: { signal: AbortSignal; leftMs: number }) => Promise<Answer>,
   ): Promise<Answer> {

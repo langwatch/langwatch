@@ -65,12 +65,17 @@ export interface StoredRetentionRepairRepository {
   /** Every disk of every replica. */
   findDisks(): Promise<RepairDisk[]>;
   hasRunningUpdate(input: { table: string }): Promise<boolean>;
-  /** Sends one update that raises the named projects' shorter rows, and does not wait for it. */
-  startRaise(input: Partition & { raises: readonly RepairRaise[] }): Promise<{ updateId: string }>;
+  /**
+   * Sends one update that raises the named projects' shorter rows, and does not wait for it.
+   * `updateId` is any text no other update holds; it is how the update is found again.
+   */
+  startRaise(
+    input: Partition & { raises: readonly RepairRaise[]; updateId: string },
+  ): Promise<void>;
   /**
    * Sends one update that keeps forever the event log index's rows of never-expiring events, and
    * does not wait for it.
    */
-  startKeepingIndexForever(): Promise<{ updateId: string }>;
+  startKeepingIndexForever(input: { updateId: string }): Promise<void>;
   findUpdate(input: { table: string; updateId: string }): Promise<RepairUpdate>;
 }

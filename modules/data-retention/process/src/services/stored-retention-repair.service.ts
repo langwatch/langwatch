@@ -128,10 +128,7 @@ export class StoredRetentionRepairService {
         const partition = { table, partitionId };
         await this.#attempt({ apply, partition, settings, skipped, limits, partitions, unread });
       }
-      if (!apply || !isEventLogIndex) continue;
-      const isKept = await this.#updates.keepIndexForever({ table, limits });
-      const isNamed = unread.some((each) => each.table === table);
-      if (!isKept && !isNamed) unread.push({ table, partitionId: "all" });
+      if (isEventLogIndex) await this.#keepIndexForever({ apply, table, limits, unread });
     }
     return {
       applied: apply,
@@ -142,6 +139,32 @@ export class StoredRetentionRepairService {
       unread,
       skippedProjects: Object.fromEntries(skipped),
     };
+  }
+
+  /** Without --apply it only logs what this last update of the index can rewrite at most. */
+  async #keepIndexForever({
+    apply,
+    table,
+    limits,
+    unread,
+  }: {
+    apply: boolean;
+    table: string;
+    limits: StoredRetentionLimits;
+    unread: Partition[];
+  }): Promise<void> {
+    // The index has one partition.
+    const partition = { table, partitionId: "all" };
+    const parts = await this.options.stored.findParts(partition);
+    const rewriteBytes = parts.reduce((total, part) => total + part.rewriteBytes, 0);
+    this.#logger.info(
+      { ...partition, mostRewriteBytes: rewriteBytes, applied: apply },
+      "The index rows of never-expiring events are kept forever by one more update",
+    );
+    if (!apply) return;
+    const isSent = await this.#updates.keepIndexForever({ partition, rewriteBytes, limits });
+    const isNamed = unread.some((each) => each.table === table);
+    if (!isSent && !isNamed) unread.push(partition);
   }
 
   /** Repairs one partition, or names it as unread when it is too large or the time is over. */
@@ -236,7 +259,7 @@ export class StoredRetentionRepairService {
 
   async #rowsByPart({
     partition,
-    limits: { signal },
+    limits: { signal, deadline },
     cause,
   }: {
     partition: Partition;
@@ -254,6 +277,8 @@ export class StoredRetentionRepairService {
       const isAskedAgain = unread.some(({ part }) => empty.has(part));
       if (isAskedAgain) await this.#sleep(EMPTY_PART_PAUSE_MS, signal);
       for (const { part } of unread) {
+        signal.throwIfAborted();
+        if (deadline.isPast) throw cause;
         const rows = await this.options.stored.countPartition({ ...partition, part });
         // A replica may not have the part yet: two empty reads, a pause apart, mean no row.
         if (rows.length > 0 || empty.has(part)) read.set(part, rows);

@@ -6,7 +6,6 @@ import {
 import { retentionCategories } from "@langwatch/data-retention-contract";
 import { RETENTION_MANAGED_TABLES } from "@langwatch/data-retention-contract/retention-tables";
 import { EventLogRetention } from "@langwatch/eventing/server";
-import { generate } from "@langwatch/ksuid";
 import { z } from "zod";
 
 import { EVENT_LOG_RETENTION_CLASSIFICATION } from "../../rules/event-log-retention.rules.ts";
@@ -31,8 +30,6 @@ import {
 
 /** The repair reads one partition at a time beside customer queries. */
 const READ_SETTINGS = { ...COUNT_SETTINGS, max_threads: 4 };
-/** Ends each update's statement, which is how system.mutations is asked for it. */
-const UPDATE_MARK = "langwatch-retention-repair-";
 /** `currentDatabase()` read on another replica names that session's own database. */
 const THIS_DATABASE = "(SELECT currentDatabase())";
 
@@ -245,12 +242,13 @@ export class ClickHouseStoredRetentionRepairRepository implements StoredRetentio
     table,
     partitionId,
     raises,
+    updateId,
   }: {
     table: string;
     partitionId: string;
     raises: readonly RepairRaise[];
-  }): Promise<{ updateId: string }> {
-    const updateId = newUpdateId();
+    updateId: string;
+  }): Promise<void> {
     const { days, isNamed, params } = this.#raisedDays({ table, raises });
     // An index's forever is its highest value; elsewhere it is 0, which no comparison finds.
     const isShorter = isIdIndex(table)
@@ -270,13 +268,10 @@ export class ClickHouseStoredRetentionRepairRepository implements StoredRetentio
       // One update per partition raises every named project, and those span organizations.
       SKIP_TENANT_CHECK: true,
     });
-    return { updateId };
   }
 
-  async startKeepingIndexForever(): Promise<{ updateId: string }> {
-    const updateId = newUpdateId();
+  async startKeepingIndexForever({ updateId }: { updateId: string }): Promise<void> {
     await this.eventLogRetention.keepIndefiniteIndexRows({ mark: updateId });
-    return { updateId };
   }
 
   async findUpdate({
@@ -395,10 +390,6 @@ export class ClickHouseStoredRetentionRepairRepository implements StoredRetentio
     });
     return rows;
   }
-}
-
-function newUpdateId(): string {
-  return `${UPDATE_MARK}${generate("retentionrepair").toString()}`;
 }
 
 /** A read of each replica's own answer; one that is away fails it. */
