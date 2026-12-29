@@ -252,9 +252,16 @@ daily clustering and langevals can be removed later (row 9.3).
       on first;
     - its evaluator has only versions the system wrote, no label, and runs in no other online
       evaluation;
-    - no automation, active or paused, follows it or names it in its filters or query, as deleting
-      the online evaluation deletes the automations that follow it. No other online evaluation,
-      enabled or not, reads its results, as it would never run again.
+    - no automation, active or paused, follows it, as deleting the online evaluation deletes the
+      automations that follow it, and none names it in its filters or query: its id, its evaluator's
+      id, or the word `Topics` in any case. An automation on something else named Topics keeps it
+      too. No other online evaluation, enabled or not, reads its results, as it would never run
+      again.
+
+    The step holds a project as the move does (decision 2): `person` while
+    `release_online_evaluations_editor` is off for it, `pending` while the flag cannot be read.
+    Nothing is read or removed then, also after a pass that stopped halfway, and the hourly passes go
+    on once the flag is on.
 
     Anything else ends the project as kept, with the reason. A failed read of topics, retention,
     results or automations leaves it waiting. A member's own Topics evaluation is never read, as the

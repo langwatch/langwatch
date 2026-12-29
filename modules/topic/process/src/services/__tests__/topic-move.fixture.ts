@@ -37,6 +37,7 @@ import type { TopicClusteringSeedTopicRow } from "../../repositories/topic-clust
 import type { TopicDefaultEvaluationRepository } from "../../repositories/topic-default-evaluation.repository.ts";
 import { topicMoveFirstWindowStartMs, topicMoveObjectId } from "../../rules/topic-move.rules.ts";
 import { TopicMoveBackfillService } from "../topic-move-backfill.service.ts";
+import { TopicMoveHoldService } from "../topic-move-hold.service.ts";
 import { TopicMovePaceService } from "../topic-move-pace.service.ts";
 import { TopicMoveProvisioningService } from "../topic-move-provisioning.service.ts";
 import { TopicMoveService } from "../topic-move.service.ts";
@@ -173,7 +174,7 @@ type HarnessState = {
   /** Automations cannot be read while set. */
   failAutomationReads: boolean;
   /** The project's automations, by the online evaluation each follows. */
-  automations: Pick<Trigger, "monitorId" | "active">[];
+  automations: (Pick<Trigger, "monitorId" | "active"> & Partial<Pick<Trigger, "query">>)[];
   /** The online evaluations with a live result. */
   judged: Set<string>;
   now: number;
@@ -442,6 +443,10 @@ function serviceOf({
     now: () => state.passClockMs,
   });
   const recentUse = recentUseOf(setup, store, state, now);
+  const projects = createApiFixture<ProjectApi>({ findOrganizationId: async () => "org_1" });
+  const holds = TopicMoveHoldService.create({
+    flags: createApiFixture<FeatureFlagApi>({ resolveEnabledState: async () => state.flag }),
+  });
   const move = TopicMoveService.create({
     recentUse,
     clustering,
@@ -455,10 +460,8 @@ function serviceOf({
       traces,
       now,
     }),
-    flags: createApiFixture<FeatureFlagApi>({
-      resolveEnabledState: async () => state.flag,
-    }),
-    projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "org_1" }),
+    holds,
+    projects,
     backfill: TopicMoveBackfillService.create({
       traces,
       evaluations,
@@ -481,6 +484,8 @@ function serviceOf({
       },
     }),
     evaluations,
+    projects,
+    holds,
     move,
     now,
   });

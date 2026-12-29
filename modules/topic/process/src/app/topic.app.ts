@@ -61,6 +61,7 @@ import { TopicCountsService } from "../services/topic-counts.service.ts";
 import { TopicEvaluationAssignmentService } from "../services/topic-evaluation-assignment.service.ts";
 import { TopicHealthService } from "../services/topic-health.service.ts";
 import { TopicMoveBackfillService } from "../services/topic-move-backfill.service.ts";
+import { TopicMoveHoldService } from "../services/topic-move-hold.service.ts";
 import { TopicMovePaceService } from "../services/topic-move-pace.service.ts";
 import { TopicMoveProvisioningService } from "../services/topic-move-provisioning.service.ts";
 import { TopicMoveService } from "../services/topic-move.service.ts";
@@ -216,6 +217,7 @@ export class TopicModule implements TopicApi, TopicBrowserApi {
       topics: repositories.topics,
       now: () => nowInstant().epochMilliseconds,
     });
+    const holds = TopicMoveHoldService.create({ flags: dependencies.flags });
     const move = TopicMoveService.create({
       recentUse,
       clustering: repositories.clustering,
@@ -229,7 +231,7 @@ export class TopicModule implements TopicApi, TopicBrowserApi {
         traces: dependencies.traces,
         now: () => nowInstant().epochMilliseconds,
       }),
-      flags: dependencies.flags,
+      holds,
       projects: dependencies.projects,
       backfill: TopicMoveBackfillService.create({
         traces: dependencies.traces,
@@ -247,6 +249,8 @@ export class TopicModule implements TopicApi, TopicBrowserApi {
       monitors: dependencies.monitors,
       automations: dependencies.automations,
       evaluations: dependencies.evaluations,
+      projects: dependencies.projects,
+      holds,
       move,
       now: () => nowInstant().epochMilliseconds,
     });

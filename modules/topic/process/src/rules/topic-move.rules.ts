@@ -106,16 +106,29 @@ export function isUntouchedSystemMonitor(monitor: WrittenMonitor): boolean {
 
 type AutomationConditions = Pick<Trigger, "monitorId" | "filters" | "filterQuery" | "query">;
 
-/** Whether an automation follows the monitor, or names it in its filters or its query. */
-export function doesAutomationNameMonitor({
+/** The evaluation's name as a whole word, in any case, as a query may compare it lowered. */
+const EVALUATION_NAME = new RegExp(String.raw`\b${TOPIC_MOVE_EVALUATION_NAME}\b`, "i");
+
+/**
+ * Whether an automation follows the move's online evaluation, or its filters or query name it: by
+ * its id, its evaluator's id or its name.
+ */
+export function doesAutomationNameEvaluation({
   automation: { monitorId: followed, filters, filterQuery, query },
   monitorId,
+  evaluatorId,
 }: {
   automation: AutomationConditions;
   monitorId: string;
+  evaluatorId: string;
 }): boolean {
   if (followed === monitorId) return true;
-  return JSON.stringify([filters, filterQuery, query]).includes(monitorId);
+  const conditions = [JSON.stringify(filters ?? null), filterQuery ?? "", query ?? ""].join("\n");
+  return (
+    conditions.includes(monitorId) ||
+    conditions.includes(evaluatorId) ||
+    EVALUATION_NAME.test(conditions)
+  );
 }
 
 /** Whether a monitor, paused or not, reads the results of `monitorId` in its query. */

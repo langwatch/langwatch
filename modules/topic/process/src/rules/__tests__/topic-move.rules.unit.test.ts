@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { nextDailySlot } from "../topic-clustering-process.rules.ts";
 import {
   backfillCheckpointOf,
-  doesAutomationNameMonitor,
+  doesAutomationNameEvaluation,
   doesMonitorRunAfter,
   isUntouchedSystemMonitor,
   parseBackfillCheckpoint,
@@ -24,6 +24,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 describe("what follows an evaluation", () => {
   const monitorId = "monitor_topics";
+  const evaluatorId = "evaluator_topics";
   const automation = { monitorId: null, filters: {}, filterQuery: null, query: null };
 
   /** @scenario "A Topics evaluation something else follows stays" */
@@ -32,10 +33,16 @@ describe("what follows an evaluation", () => {
     ["filters on it", { filters: { "evaluations.label": { [monitorId]: ["Billing"] } } }, true],
     ["names it in its filter query", { filterQuery: `evaluator:${monitorId}` }, true],
     ["names it in its query", { query: `SELECT 1 WHERE EvaluatorId = '${monitorId}'` }, true],
+    ["filters on its evaluator's id", { filters: { "metadata.key": [evaluatorId] } }, true],
+    ["names its evaluator's id", { query: `WHERE EvaluatorId = '${evaluatorId}'` }, true],
+    ["filters on its name", { filters: { "evaluations.name": ["Topics"] } }, true],
+    ["names it after a line break", { query: "WHERE EvaluatorName =\nTopics" }, true],
+    ["names it lowered", { query: "WHERE lower(EvaluatorName) = 'topics'" }, true],
+    ["reads another word", { query: "WHERE TopicId = 'x' AND SubtopicsCount > 1" }, false],
     ["follows another one", { monitorId: "monitor_other" }, false],
   ])("reads an automation that %s", (_case, conditions, follows) => {
-    const read = { automation: { ...automation, ...conditions }, monitorId };
-    expect(doesAutomationNameMonitor(read)).toBe(follows);
+    const read = { automation: { ...automation, ...conditions }, monitorId, evaluatorId };
+    expect(doesAutomationNameEvaluation(read)).toBe(follows);
   });
 
   /** @scenario "A Topics evaluation something else follows stays" */

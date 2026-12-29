@@ -1,4 +1,3 @@
-import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import type { TenantMigrationOutcome } from "@langwatch/system-migrations";
 import type { TopicDefaultEvaluation } from "@langwatch/topic-contract";
@@ -20,14 +19,13 @@ import {
   topLevelTopicsOf,
 } from "../rules/topic-move.rules.ts";
 import type { TopicMoveBackfillService } from "./topic-move-backfill.service.ts";
+import type { MoveHold, TopicMoveHoldService } from "./topic-move-hold.service.ts";
 import type { TopicMovePaceService } from "./topic-move-pace.service.ts";
 import type {
   TopicMoveMonitorState,
   TopicMoveProvisioningService,
 } from "./topic-move-provisioning.service.ts";
 import type { TopicRecentUseService } from "./topic-recent-use.service.ts";
-
-const EDITOR_FLAG = "release_online_evaluations_editor" as const;
 
 type TopicMoveDeps = Readonly<{
   clustering: Pick<TopicClusteringRepository, "findSeedTopicRows" | "findProjectsWithTopicsPage">;
@@ -37,7 +35,7 @@ type TopicMoveDeps = Readonly<{
     TopicMoveProvisioningService,
     "provision" | "monitorState" | "isActive" | "savePosition" | "finish"
   >;
-  flags: Pick<FeatureFlagApi, "resolveEnabledState">;
+  holds: Pick<TopicMoveHoldService, "holdsOf" | "isEditorOff">;
   projects: Pick<ProjectApi, "findOrganizationId">;
   backfill: Pick<TopicMoveBackfillService, "run">;
   /** Whether the project's topics are in use, which a project not moved yet must show. */
@@ -47,12 +45,6 @@ type TopicMoveDeps = Readonly<{
   /** The NLP service the new clustering's model calls need; absent, the project is not moved. */
   nlpServiceUrl: string | undefined;
 }>;
-
-type MoveHold = {
-  status: "migrated";
-  heldReason: "person" | "pending";
-  report: Record<string, unknown>;
-};
 
 /** The daily clustering runs on LangEvals, so without the NLP service it keeps the project. */
 const NLP_SERVICE_HOLD: MoveHold = {
@@ -162,7 +154,7 @@ export class TopicMoveService {
     const existing = await this.deps.defaults.find({ projectId });
     const unused = await this.unusedOutcome({ projectId, existing });
     if (unused) return unused;
-    const editorHold = await this.editorFlagHold({ projectId, organizationId });
+    const [editorHold] = await this.deps.holds.holdsOf({ projectId, organizationId });
     if (editorHold) return editorHold;
     if (existing?.movedAtMs != null) {
       return { status: "finalized", report: { monitorId: existing.monitorId, alreadyMoved: true } };
@@ -288,38 +280,11 @@ export class TopicMoveService {
     return { status: "finalized", report: { skipped: GONE_REASON[state] } };
   }
 
-  /** Whether the editor flag is off for the project, which stops its batch windows (ADR-261). */
+  /** Whether the editor is off for the project; one that no longer exists reads as off. */
   private async isEditorOff(projectId: string): Promise<boolean> {
     const organizationId = await this.deps.projects.findOrganizationId(projectId);
     if (!organizationId) return true;
-    return (await this.editorFlagState({ projectId, organizationId })) === "off";
-  }
-
-  private editorFlagState(scope: { projectId: string; organizationId: string }) {
-    return this.deps.flags.resolveEnabledState(EDITOR_FLAG, { kind: "project", ...scope });
-  }
-
-  /** The hold while the editor flag is off (a person turns it on) or unreadable; none when on. */
-  private async editorFlagHold({
-    projectId,
-    organizationId,
-  }: {
-    projectId: string;
-    organizationId: string;
-  }): Promise<MoveHold | undefined> {
-    const state = await this.editorFlagState({ projectId, organizationId });
-    if (state === "on") return undefined;
-    return state === "off"
-      ? {
-          status: "migrated",
-          heldReason: "person",
-          report: { reason: "online_evaluations_editor_off" },
-        }
-      : {
-          status: "migrated",
-          heldReason: "pending",
-          report: { reason: "flag_unreadable", flag: EDITOR_FLAG },
-        };
+    return this.deps.holds.isEditorOff({ projectId, organizationId });
   }
 
   /** Carries the old top-level topics over, only into an evaluation that keeps none yet. */

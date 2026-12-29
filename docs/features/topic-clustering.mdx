@@ -56,4 +56,6 @@ Until the move reaches your project, the daily clustering keeps running as befor
 
 An earlier version also created a **Topics** evaluation for projects that never used topics. LangWatch removes it when it never gave a result, was not changed, no automation or other online evaluation follows it, and the project's traces show that topics were not in use. It stays when the project has no traces of the last 30 days, or when older traces may have been deleted by its data retention.
 
+LangWatch does not remove it while the `release_online_evaluations_editor` flag is off for the project.
+
 On self-hosted, projects move in the hours after the upgrade, once every process runs the new version. To keep the daily clustering for now, set `RELEASE_ONLINE_EVALUATIONS_EDITOR=0` before you upgrade.

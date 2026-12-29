@@ -367,6 +367,18 @@ describe("TopicUnusedRemovalService", () => {
     });
 
     /** @scenario "A Topics evaluation something else follows stays" */
+    it.each([
+      ["its evaluator's id", moveObjectId("evaluator")],
+      ["its name", "Topics"],
+    ])("keeps one when an automation's query names %s", async (_case, named) => {
+      const { h } = await movedForNothing();
+      const query = `SELECT TraceId FROM evaluations WHERE x = '${named}'`;
+      h.state.automations.push({ monitorId: null, query, active: true });
+
+      await expectKept(h, "automation_follows_it");
+    });
+
+    /** @scenario "A Topics evaluation something else follows stays" */
     it.each([true, false])(
       "keeps one another evaluation runs after, enabled: %s",
       async (enabled) => {
@@ -418,6 +430,53 @@ describe("TopicUnusedRemovalService", () => {
 
       await expectKept(h, reason);
     });
+  });
+
+  describe("given the online evaluations editor is not on for the project", () => {
+    const HOLDS = [
+      ["off", "person", "online_evaluations_editor_off"],
+      ["unreadable", "pending", "flag_unreadable"],
+    ] as const;
+
+    /** @scenario "The clean-up holds a project whose editor flag is off and goes on once it is on" */
+    it.each(HOLDS)("removes nothing while the flag is %s", async (flag, heldReason, reason) => {
+      const { h } = await movedForNothing();
+      const before = row(h);
+      h.state.flag = flag;
+
+      await expect(h.cleanUp()).resolves.toMatchObject({
+        status: "migrated",
+        heldReason,
+        report: { reason },
+      });
+      expect(h.liveMonitorIds).toEqual([MOVE_MONITOR]);
+      expect(liveEvaluators(h)).toEqual([moveObjectId("evaluator")]);
+      expect(row(h)).toEqual(before);
+
+      h.state.flag = "on";
+      await h.cleanUp();
+      expect(h.liveMonitorIds).toEqual([]);
+      expect(liveEvaluators(h)).toEqual([]);
+    });
+
+    /** @scenario "The clean-up holds a project whose editor flag is off and goes on once it is on" */
+    it.each(HOLDS)(
+      "goes no further after a stop while the flag is %s",
+      async (flag, heldReason) => {
+        const { h } = await movedForNothing();
+        h.state.failMonitorDelete = true;
+        await expect(h.cleanUp()).rejects.toThrow("not answering");
+        h.state.failMonitorDelete = false;
+        h.state.flag = flag;
+
+        await expect(h.cleanUp()).resolves.toMatchObject({ heldReason });
+        expect(h.liveMonitorIds).toEqual([MOVE_MONITOR]);
+
+        h.state.flag = "on";
+        await h.cleanUp();
+        expect(h.liveMonitorIds).toEqual([]);
+      },
+    );
   });
 
   describe("given the system cannot tell unused from expired", () => {

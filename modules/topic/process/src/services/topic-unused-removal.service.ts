@@ -3,6 +3,7 @@ import type { EvaluationApi } from "@langwatch/evaluation-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
 import type { Monitor, MonitorApi } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
+import type { ProjectApi } from "@langwatch/project-contract";
 import type { TenantMigrationOutcome } from "@langwatch/system-migrations";
 
 import type { EvaluationTopicRepository } from "../repositories/evaluation-topic.repository.ts";
@@ -11,7 +12,7 @@ import type {
   TopicDefaultEvaluationRow,
 } from "../repositories/topic-default-evaluation.repository.ts";
 import {
-  doesAutomationNameMonitor,
+  doesAutomationNameEvaluation,
   doesMonitorRunAfter,
   isTopicMoveMonitor,
   isUntouchedSystemMonitor,
@@ -21,6 +22,7 @@ import {
   TOPIC_MOVE_REMOVING,
   TOPIC_MOVE_TAKEN_OVER,
 } from "../rules/topic-move.rules.ts";
+import type { TopicMoveHoldService } from "./topic-move-hold.service.ts";
 import type { MigrateTenantArgs, TopicMoveService } from "./topic-move.service.ts";
 import type { TopicRecentUseService } from "./topic-recent-use.service.ts";
 
@@ -36,6 +38,9 @@ type TopicUnusedRemovalDeps = Readonly<{
   /** Read for the automations a member set on the evaluation, which its delete takes along. */
   automations: Pick<AutomationApi, "getAllForProject">;
   evaluations: Pick<EvaluationApi, "getMonitorPerformance">;
+  projects: Pick<ProjectApi, "findOrganizationId">;
+  /** Holds a project while its online evaluations editor is off, as the move does. */
+  holds: Pick<TopicMoveHoldService, "holdsOf">;
   /** Moves a project whose topics are in use: one not finished, or one removed before. */
   move: Pick<TopicMoveService, "migrateTenant">;
   now: () => number;
@@ -87,6 +92,9 @@ export class TopicUnusedRemovalService {
     const projectId = args.tenantId;
     const row = await this.deps.defaults.find({ projectId });
     if (!row) return kept("no_evaluation_from_the_move");
+    // A removed one has nothing left to hold, and the move holds a project it would move again.
+    const hold = row.backfillAfter === TOPIC_MOVE_REMOVED ? undefined : await this.holdOf(row);
+    if (hold) return hold;
     if (row.backfillAfter === TOPIC_MOVE_REMOVING) return this.resume(row);
 
     const use = await this.deps.recentUse.read({ projectId });
@@ -107,6 +115,15 @@ export class TopicUnusedRemovalService {
       backfillAfter: TOPIC_MOVE_REMOVING,
     });
     return marked.saved ? this.remove(marked.row) : TOPIC_MOVE_TAKEN_OVER;
+  }
+
+  private async holdOf({
+    projectId,
+  }: TopicDefaultEvaluationRow): Promise<TenantMigrationOutcome | undefined> {
+    const organizationId = await this.deps.projects.findOrganizationId(projectId);
+    if (!organizationId) return kept("project_not_found");
+    const [hold] = await this.deps.holds.holdsOf({ projectId, organizationId });
+    return hold;
   }
 
   /**
@@ -144,7 +161,11 @@ export class TopicUnusedRemovalService {
     if (monitor && !isUntouchedSystemMonitor(monitor)) return kept("evaluation_edited");
     if (await this.isEvaluatorTouched(row)) return kept("evaluator_edited");
     if (!monitor) return undefined;
-    const followed = await this.followerRefusalOf(monitor);
+    const followed = await this.followerRefusalOf({
+      monitorId: monitor.id,
+      evaluatorId,
+      projectId,
+    });
     if (followed) return followed;
     // One day more, as the history ends up to a day before the evaluation was created.
     const sinceMs = monitor.createdAt.getTime() - (TOPIC_MOVE_BACKFILL_DAYS + 2) * DAY_MS;
@@ -156,15 +177,21 @@ export class TopicUnusedRemovalService {
 
   /** Kept while an automation, active or not, names it, or another evaluation runs after it. */
   private async followerRefusalOf({
-    id: monitorId,
+    monitorId,
+    evaluatorId,
     projectId,
-  }: Pick<Monitor, "id" | "projectId">): Promise<TenantMigrationOutcome | undefined> {
+  }: Readonly<{ monitorId: string; evaluatorId: string; projectId: string }>): Promise<
+    TenantMigrationOutcome | undefined
+  > {
     try {
       const [automations, monitors] = await Promise.all([
         this.deps.automations.getAllForProject({ projectId }),
         this.deps.monitors.list({ projectId }),
       ]);
-      if (automations.some((automation) => doesAutomationNameMonitor({ automation, monitorId }))) {
+      const isNamed = automations.some((automation) =>
+        doesAutomationNameEvaluation({ automation, monitorId, evaluatorId }),
+      );
+      if (isNamed) {
         return kept("automation_follows_it");
       }
       return monitors.some((monitor) => doesMonitorRunAfter({ monitor, monitorId }))

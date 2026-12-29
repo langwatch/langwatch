@@ -116,9 +116,17 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
   @unit
   Scenario: A Topics evaluation something else follows stays
     Given the move created a Topics evaluation with no result
-    When an automation, active or paused, follows it or names it in its filters or query
+    When an automation, active or paused, follows it, or its filters or query name the evaluation, its evaluator or its name Topics
     Or another online evaluation, enabled or not, reads its results
     Then the clean-up changes nothing, so the automation is not deleted with it
+
+  @unit
+  Scenario: The clean-up holds a project whose editor flag is off and goes on once it is on
+    Given the move created an unused Topics evaluation, and an earlier clean-up may have stopped halfway
+    When release_online_evaluations_editor is off for the project or cannot be read
+    Then nothing is removed and the project is held, waiting on the flag or for the next pass
+    When the flag is on and the clean-up runs again
+    Then the evaluation is removed
 
   @unit
   Scenario: A Topics evaluation a member created is never touched
