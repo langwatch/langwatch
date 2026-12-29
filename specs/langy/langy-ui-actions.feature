@@ -376,7 +376,7 @@ Feature: Langy drives the open page through typed UI actions
       Then it is refused with langy_ui_turn_inactive
 
     @unit
-    Scenario: An action asked for in one member's turn never reaches the next sender's page
+    Scenario: An action asked for in one member's turn never runs on the next sender's page
       Given a team turn's action was asked for as that turn ended
       When another member's turn is running by the time the dispatch reads the conversation
       Then it is refused with langy_ui_turn_inactive and nothing reaches any page

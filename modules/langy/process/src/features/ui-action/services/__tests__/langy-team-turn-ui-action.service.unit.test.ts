@@ -363,7 +363,7 @@ describe("given a team conversation one member started and another member's turn
   });
 
   describe("when another member's turn starts between the check and the publish", () => {
-    /** @scenario "An action asked for in one member's turn never reaches the next sender's page" */
+    /** @scenario "An action asked for in one member's turn never runs on the next sender's page" */
     it("refuses and publishes nothing", async () => {
       const team = await teamConversation({
         runningTurnId: "turn-1",
