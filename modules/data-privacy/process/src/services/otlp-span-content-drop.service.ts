@@ -18,6 +18,7 @@ import type { OtlpSpan } from "@langwatch/otlp/trace-request";
 import { genAiEventTextKeys, operationNameOf } from "../rules/gen-ai-message-events.rules.ts";
 import { isIndexedDroppedKey } from "../rules/otlp-content-strip.rules.ts";
 import { indexedTurnMatcher } from "../rules/otlp-indexed-turns.rules.ts";
+import { stripListConversations } from "../rules/otlp-list-conversations.rules.ts";
 import { ContentDropPolicyService } from "./content-drop-policy.service.ts";
 import type { DataPrivacyResolutionService } from "./data-privacy-resolution.service.ts";
 
@@ -148,6 +149,11 @@ export class OtlpSpanContentDropService {
       link.attributes = pass(link.attributes, codingAgentSpanContentKeys({ spanName }));
     }
 
+    tally.droppedCount += stripListConversations({
+      span,
+      isChatArrayKey: (key) => this.policies.isChatArrayKey(key),
+      ...this.policies.rolesDroppedFromChatArrays(policy),
+    });
     const droppedKeyList = [...tally.droppedAttributeKeys];
     this.stampMarkers(span, categories, droppedKeyList);
 

@@ -156,6 +156,12 @@ function harness({
   return { classify, asked, decisionsAsked, llmJudge };
 }
 
+/** A judgement without the time each leg took, which real time decides. */
+const withoutLegTimes = (judgement: InstantEvalJudgement) => ({
+  ...judgement,
+  routing: { ...judgement.routing, legMs: undefined },
+});
+
 /** The first model says `first`, the second `second`. */
 const inTurn =
   (first: InstantEvalLlmJudgeAnswer, second: InstantEvalLlmJudgeAnswer) =>
@@ -472,7 +478,7 @@ describe("InstantEvalJudgeRouterService with an LLM whose answer is compared wit
 
     const judgement = await guardrail.classify([UPSET], undefined, true);
 
-    expect(judgement).toEqual(await direct.classify([UPSET]));
+    expect(withoutLegTimes(judgement)).toEqual(withoutLegTimes(await direct.classify([UPSET])));
     expect(judgement.verdicts).toEqual([{ questionId: "upset", probability: 0 }]);
     expect(guardrail.asked()).toEqual([
       { model: "llm-model-a", id: "upset", asksSureness: true },
