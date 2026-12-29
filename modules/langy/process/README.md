@@ -606,6 +606,14 @@ The project Langy's own traces are mirrored to, as this deployment configured it
 getMirrorSettings(): LangyMirrorSettings;
 ```
 
+#### `findTurnKeyIds`
+
+The ids of the Langy session keys minted for one turn, while their bindings live. A reused worker may run a later turn on the same key, so a key's queries may belong to another turn: a reader picks this turn's by their start time.
+
+```typescript
+findTurnKeyIds(input: { projectId: string; conversationId: string; turnId: string; }): Promise<string[]>;
+```
+
 ## REST transport
 
 ### `langyInternalRest`

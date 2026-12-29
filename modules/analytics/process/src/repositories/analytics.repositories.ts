@@ -1,4 +1,5 @@
 import type { AnalyticsAttributeKeysRepository } from "../features/unseen-attributes/repositories/analytics-attribute-keys.repository.ts";
+import type { AnalyticsLangyKeyQueryRepository } from "./analytics-langy-key-query.repository.ts";
 import type { AnalyticsEvaluationRepository } from "./analytics-persistence.repository.ts";
 import type { AnalyticsRateLimitRepository } from "./analytics-rate-limit.repository.ts";
 import type { AnalyticsRecencyRepository } from "./analytics-recency.repository.ts";
@@ -82,5 +83,7 @@ export interface AnalyticsRepositories {
   readonly lwqlAccessModelAnswer: LangWatchQLAccessModelAnswerRepository;
   /** Organisations whose pushed key map holds another organisation's project (ADR-200). */
   readonly lwqlKeyMapConflicts: LwqlKeyMapConflictRepository;
+  /** Each query a Langy session key ran, by key id. */
+  readonly langyKeyQueries: AnalyticsLangyKeyQueryRepository;
   readonly langWatchQl: LangWatchQlSupply;
 }

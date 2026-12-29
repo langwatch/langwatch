@@ -11,7 +11,11 @@ import type {
   AnalyticsTimeseriesResult,
   AnalyticsTopDocumentsResult,
 } from "@langwatch/analytics-contract";
-import { canonicalErrorResponse, createRestRuntime } from "@langwatch/api/rest";
+import {
+  bindMiddlewareContext,
+  canonicalErrorResponse,
+  createRestRuntime,
+} from "@langwatch/api/rest";
 import type { Actor } from "@langwatch/authorization";
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { DataRetentionApi } from "@langwatch/data-retention-contract";
@@ -33,7 +37,7 @@ import {
 } from "../../repositories/analytics.repository.ts";
 import { MemoryAnalyticsRepositories } from "../../repositories/memory/memory.analytics.repositories.ts";
 import { analyticsLegacyRest } from "../analytics-legacy.rest.ts";
-import { analyticsRest } from "../analytics.rest.ts";
+import { analyticsRest, analyticsTimeseriesCaller } from "../analytics.rest.ts";
 
 const PROJECT_ID = "project-filter-values";
 const API_KEY: Actor = { type: "api_key", id: "key-of-project" };
@@ -122,6 +126,7 @@ async function doors() {
   const canonical = runtime.mount(analyticsRest.router(), {
     app: () => app,
     onError: canonicalErrorResponse,
+    middlewareContext: [bindMiddlewareContext(analyticsTimeseriesCaller, () => ({}))],
   });
   const legacy = runtime.mount(analyticsLegacyRest.router(), {
     app: () => app,

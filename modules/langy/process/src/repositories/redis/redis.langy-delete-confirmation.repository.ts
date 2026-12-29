@@ -1,3 +1,4 @@
+import { createLogger, type Logger } from "@langwatch/observability";
 import type { Redis } from "ioredis";
 
 import {
@@ -7,6 +8,8 @@ import {
   confirmKeyBindingKey,
   confirmRaiseKey,
   type ConfirmTarget,
+  type LangyTurnRef,
+  turnKeyIdsKey,
 } from "../../rules/langy-local-control-keys.rules.ts";
 import {
   confirmKeyBindingSchema,
@@ -15,8 +18,13 @@ import {
 } from "../langy-delete-confirmation.repository.ts";
 import type { LocalRecordLookup } from "../langy-local-call.repository.ts";
 
+const defaultLogger = createLogger("langwatch:langy:delete-confirmation-repository");
+
 /** The Redis surface the confirmation records need. */
-export type LangyDeleteConfirmationRedis = Pick<Redis, "get" | "set" | "del" | "exists" | "eval">;
+export type LangyDeleteConfirmationRedis = Pick<
+  Redis,
+  "get" | "set" | "del" | "exists" | "eval" | "multi" | "smembers"
+>;
 
 /**
  * Every key must still hold a click before any is spent: a bulk request missing one click spends
@@ -36,16 +44,21 @@ const RELEASE_IF_OWN =
 
 /** The confirmation records in the process's Redis, under the local-control key family. */
 export class LangyDeleteConfirmationRedisRepository extends LangyDeleteConfirmationRepository {
-  private constructor(private readonly redis: LangyDeleteConfirmationRedis) {
+  private constructor(
+    private readonly redis: LangyDeleteConfirmationRedis,
+    private readonly logger: Pick<Logger, "warn">,
+  ) {
     super();
   }
 
   static create({
     redis,
+    logger = defaultLogger,
   }: {
     redis: LangyDeleteConfirmationRedis;
+    logger?: Pick<Logger, "warn">;
   }): LangyDeleteConfirmationRedisRepository {
-    return new LangyDeleteConfirmationRedisRepository(redis);
+    return new LangyDeleteConfirmationRedisRepository(redis, logger);
   }
 
   async saveKeyBinding({
@@ -58,6 +71,40 @@ export class LangyDeleteConfirmationRedisRepository extends LangyDeleteConfirmat
     ttlSeconds: number;
   }): Promise<void> {
     await this.redis.set(confirmKeyBindingKey(apiKeyId), JSON.stringify(binding), "EX", ttlSeconds);
+    if (binding.turnId === undefined) return;
+    const turnKeys = turnKeyIdsKey({ ...binding, turnId: binding.turnId });
+    try {
+      await this.#addTurnKey({ turnKeys, apiKeyId, ttlSeconds });
+    } catch (error) {
+      // The list only serves a later reader, so the turn starts without it. Only the error's
+      // name: a store's message may quote what was sent to it.
+      this.logger.warn(
+        { apiKeyId, error: error instanceof Error ? error.name : "unknown" },
+        "Langy key not added to its turn's keys",
+      );
+    }
+  }
+
+  async #addTurnKey({
+    turnKeys,
+    apiKeyId,
+    ttlSeconds,
+  }: {
+    turnKeys: string;
+    apiKeyId: string;
+    ttlSeconds: number;
+  }): Promise<void> {
+    const results = await this.redis
+      .multi()
+      .sadd(turnKeys, apiKeyId)
+      .expire(turnKeys, ttlSeconds)
+      .exec();
+    const refused = results?.find(([error]) => error)?.[0];
+    if (refused) throw refused;
+  }
+
+  findTurnKeyIds(turn: LangyTurnRef): Promise<string[]> {
+    return this.redis.smembers(turnKeyIdsKey(turn));
   }
 
   async lookupKeyBinding(apiKeyId: string): Promise<LocalRecordLookup<ConfirmKeyBinding>> {

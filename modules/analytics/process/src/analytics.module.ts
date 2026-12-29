@@ -1,5 +1,9 @@
 import { type AnalyticsApi, type AnalyticsServerConfig } from "@langwatch/analytics-contract";
-import { keyDoorPrincipalOfRequest } from "@langwatch/api/rest";
+import {
+  keyDoorPrincipalOfRequest,
+  keyPrincipalOfApiKey,
+  projectCredentialOfRequest,
+} from "@langwatch/api/rest";
 import { censusClientOf } from "@langwatch/observability/credential-census";
 import { defineProcessModule, type PublishedProcessModule } from "@langwatch/process";
 import { defineMigrationStep } from "@langwatch/upgrade/step";
@@ -42,6 +46,11 @@ export const analyticsProcessModule: PublishedProcessModule<
     // Its client, by the identity headers the CLI and MCP servers send: a metric label only.
     langWatchQLKeyDoor: (request) =>
       keyDoorOfClient({ client: censusClientOf((name) => request.headers.get(name)).client }),
+    // The API key a timeseries read came with, mapped as the key door maps it.
+    analyticsTimeseriesCaller: (request) => {
+      const keyReach = keyPrincipalOfApiKey(projectCredentialOfRequest(request));
+      return keyReach ? { keyReach } : {};
+    },
   })
   // Worker-hosted: the access-model reconvergence watch (ADR-159) and the key-map row (§9).
   .withEventing(lwqlReconvergenceEventing)

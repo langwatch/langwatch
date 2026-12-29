@@ -131,6 +131,18 @@ export function confirmKeyBindingKey(apiKeyId: string): string {
   return `${PREFIX}:confirm_key:${apiKeyId}`;
 }
 
+/** Every Langy key bound to one turn, under the conversation's hash tag. */
+export function turnKeyIdsKey({ projectId, conversationId, turnId }: LangyTurnRef): string {
+  return `${PREFIX}:turn_keys:{${projectId}:${conversationId}}:${turnId}`;
+}
+
+/** One turn of one conversation in one project. */
+export interface LangyTurnRef {
+  projectId: string;
+  conversationId: string;
+  turnId: string;
+}
+
 /** One unspent Yes click: present means the next matching request may run, once. */
 export function confirmGrantKey(target: ConfirmTarget): string {
   return `${PREFIX}:confirm_grant:${confirmTargetPath(target)}`;

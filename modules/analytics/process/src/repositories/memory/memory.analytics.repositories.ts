@@ -3,6 +3,7 @@ import { AnalyticsAttributeKeysRepository } from "../../features/unseen-attribut
 import type { AttributeMapKeys } from "../../features/unseen-attributes/rules/langwatch-ql-attribute-reads.rules.ts";
 import type { AnalyticsRepositories } from "../analytics.repositories.ts";
 import { LangWatchQLAppFunctionStoreRepository } from "../langwatch-ql-app-function-store.repository.ts";
+import { MemoryAnalyticsLangyKeyQueryRepository } from "./memory.analytics-langy-key-query.repository.ts";
 import {
   MemoryAnalyticsEvaluationRepository,
   type MemoryEvaluationAnalyticsTable,
@@ -70,6 +71,7 @@ export class MemoryAnalyticsRepositories {
       lwqlPlacement: MemoryLangWatchQLPlacementRepository.create(),
       lwqlAccessModelAnswer: MemoryLangWatchQLAccessModelAnswerRepository.create(),
       lwqlKeyMapConflicts: MemoryLwqlKeyMapConflictRepository.create(),
+      langyKeyQueries: MemoryAnalyticsLangyKeyQueryRepository.create(),
       langWatchQl: {
         admin: { configured: false },
         postgres: { configured: false },

@@ -332,3 +332,23 @@ describe("given a private conversation's update published through presence", () 
     await expect(other).resolves.toEqual({ done: true, value: undefined });
   });
 });
+
+describe("given keys bound to two turns of one conversation", () => {
+  /** @scenario "A turn lists the Langy keys minted for it, a recovered key included" */
+  it("answers each turn's own key ids through the application", async () => {
+    const repositories = MemoryLangyRepositories.create();
+    const app = await createApp({ repositories });
+    const turn = { projectId: "project_1", conversationId: "conversation_1", turnId: "turn_1" };
+    const bind = (apiKeyId: string, turnId: string) =>
+      repositories.deleteConfirmations.saveKeyBinding({
+        apiKeyId,
+        binding: { ...turn, turnId },
+        ttlSeconds: 60,
+      });
+    await bind("key_a", "turn_1");
+    await bind("key_b", "turn_2");
+
+    expect(await app.findTurnKeyIds(turn)).toEqual(["key_a"]);
+    expect(await app.findTurnKeyIds({ ...turn, turnId: "turn_2" })).toEqual(["key_b"]);
+  });
+});
