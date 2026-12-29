@@ -204,14 +204,26 @@ function stripRepeatedValues({
   reading: ToolCallReading;
 }): { next: unknown; removed: number } {
   if (!isEntries(plain) || !isEntries(read.next)) return read;
-  const repeats = Object.keys(plain).filter((name) => name.endsWith(`:${VALUE}`));
-  return repeats.reduce(({ next, removed }, name) => {
-    if (!name.startsWith(REPEAT) || !isEntries(next)) return { next, removed };
+  const kept = read.next;
+  const replaced = new Map<string, unknown>();
+  let removed = read.removed;
+  const repeats = Object.keys(plain).filter(
+    (name) => name.startsWith(REPEAT) && name.endsWith(`:${VALUE}`),
+  );
+  for (const name of repeats) {
+    if (!Object.hasOwn(kept, name)) continue;
     const alone = stripToolCallsFromConversation({
       value: { ...("type" in plain ? { type: plain.type } : {}), [VALUE]: plain[name] },
       reading,
     });
-    if (alone.removed === 0 || !isEntries(alone.next)) return { next, removed };
-    return { next: { ...next, [name]: alone.next[VALUE] }, removed: removed + alone.removed };
-  }, read);
+    if (alone.removed === 0 || !isEntries(alone.next)) continue;
+    replaced.set(name, alone.next[VALUE]);
+    removed += alone.removed;
+  }
+  if (replaced.size === 0) return read;
+  const next = Object.fromEntries(
+    Object.entries(kept).map(([name, entry]) => [name, replaced.get(name) ?? entry]),
+  );
+
+  return { next, removed };
 }

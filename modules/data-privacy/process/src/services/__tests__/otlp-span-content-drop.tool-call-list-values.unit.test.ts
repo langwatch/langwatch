@@ -235,6 +235,24 @@ describe("OtlpSpanContentDropService tool calls sent as lists", () => {
     });
 
     /** @scenario "A conversation sent as a list loses its tool calls where its text would" */
+    it("strips a wrapper of 20,000 value entries that each hold a tool turn in one pass", () => {
+      const lists = Array.from({ length: 20_000 }, (_, index) => [
+        userTurn,
+        toolTurn(`${RESULT_MARKER}${index}`),
+      ]);
+      const span = spanWith(wrapper(...lists));
+
+      const started = performance.now();
+      const result = service.stripSpanContent({ span, policy: toolsSetTo("drop") });
+      const elapsed = performance.now() - started;
+
+      expect(span.attributes[0]?.value).toEqual(wrapper(...lists.map(() => [userTurn])));
+      expect(result.droppedCount).toBe(20_000);
+      // Copying the wrapper once per entry took about 140 s here; one build takes well under 1 s.
+      expect(elapsed).toBeLessThan(5_000);
+    });
+
+    /** @scenario "A conversation sent as a list loses its tool calls where its text would" */
     it("reads an object of 50,000 entries, half of them one repeated name, in one pass", () => {
       const values: OtlpKeyValue[] = [{ key: "role", value: { stringValue: "assistant" } }];
       for (let index = 0; index < 50_000; index++) {
