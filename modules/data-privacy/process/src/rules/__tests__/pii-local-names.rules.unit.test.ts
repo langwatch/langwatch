@@ -346,6 +346,11 @@ describe("given text in capitals, initials and the best known places", () => {
   /** @scenario "A surname after initials or a title is found with them" */
   it.each([
     ["J. R. Hollister has not paid yet.", "[PERSON] has not paid yet."],
+    ["Written by M. A. Quimby", "Written by [PERSON]"],
+    ["Written by D. E. Quimby", "Written by [PERSON]"],
+    ['{"patient":"Dr. M. A. Hollister"}', '{"patient":"Dr. M. [PERSON]"}'],
+    ["Dr. M. Hollister called.", "Dr. M. [PERSON] called."],
+    ["Written by A. Hollister, B. Quimby", "Written by [PERSON], [PERSON]"],
     ['{"patient":"Dr. J. R. Hollister","room":12}', '{"patient":"Dr. [PERSON]","room":12}'],
     ["Please call Mr. Hollister back.", "Please call Mr. [PERSON] back."],
     ["Signed by A. Quimby today.", "Signed by [PERSON] today."],

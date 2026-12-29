@@ -4,7 +4,6 @@
  * Spec: modules/data-privacy/specs/pii-local-names.feature
  */
 import { EVERYDAY } from "./pii-name-code.rules.ts";
-import { REGION_CODES } from "./pii-name-evidence-keys.rules.ts";
 import type { NameToken } from "./pii-name-tokens.rules.ts";
 
 /** The first and the last word of a name. */
@@ -143,7 +142,7 @@ function initialsRow({ tokens, at }: { tokens: readonly NameToken[]; at: number 
 
 const LONGEST_CODE = 3;
 
-/** "U. S.", "U. K.": initials that spell a country or state code, from any letter of them. */
+/** "U. S.", "U. K.": initials that spell a code, from any letter of them. */
 function isRegionCode({
   tokens,
   at,
@@ -163,8 +162,11 @@ function isRegionCode({
     first -= 1;
   }
   const letters = tokens.slice(first, next).map(({ word }) => word.toUpperCase());
-  return REGION_CODES.has(letters.join(""));
+  return DOTTED_CODES.has(letters.join(""));
 }
+
+/** Codes written with full stops; most state codes ("M. A.", "D. E.") are a person's initials. */
+const DOTTED_CODES: ReadonlySet<string> = new Set(["US", "USA", "UK", "EU", "DC"]);
 
 /** The "B" of "6389B." ends a number and opens no name. */
 function isOwnWord({ tokens, at }: { tokens: readonly NameToken[]; at: number }): boolean {
@@ -193,10 +195,12 @@ function isLetterInRow({ tokens, at }: { tokens: readonly NameToken[]; at: numbe
   const isLetter = (token: NameToken | undefined, step: number) =>
     token?.shape === "initial" && token.word.charCodeAt(0) === code + step;
   const isOpening = (place: number) => (tokens[place + 1]?.gap ?? "").startsWith(".");
+  // "A. Hollister, B. Quimby" are two people: a comma before the next letter ends the row.
+  const isListed = (later: number) => !(tokens[later]?.gap ?? "").includes(",");
   const [before, after] = [at - 2, at + 2];
   return (
-    (isLetter(tokens[before], -1) && isOpening(before)) ||
-    (isLetter(tokens[after], 1) && isOpening(after))
+    (isLetter(tokens[before], -1) && isOpening(before) && isListed(at)) ||
+    (isLetter(tokens[after], 1) && isOpening(after) && isListed(after))
   );
 }
 
@@ -287,7 +291,7 @@ const LONGEST_SHORT_TITLE = 3;
 function isShortTitle({ tokens, at }: { tokens: readonly NameToken[]; at: number }): boolean {
   const title = tokens[at];
   const isStop = (tokens[at + 1]?.gap ?? "").startsWith(".");
-  if (title?.shape === "capitals") return isStop;
+  if (title?.shape === "capitals" || title?.shape === "initial") return isStop;
   if (title?.shape !== "capitalised") return false;
   return isStop || (title.word.length <= LONGEST_SHORT_TITLE && title.facts.ordinary < EVERYDAY);
 }
