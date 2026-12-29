@@ -606,11 +606,12 @@ interface Output {
 interface Input {
   organizationId: string;
 }
-// Output: projectLegacyKeysSchema, ../contract/src/project.responses.ts:177
+// Output: projectLegacyKeysSchema, ../contract/src/project.responses.ts:179
 type Output = {
   projectId: string;
   projectName: string;
   projectSlug: string;
+  isPersonal: boolean;
   lastUsedAt: unknown | null;
 }[];
 
@@ -674,7 +675,7 @@ interface Output {
 interface Input {
   organizationId: string;
 }
-// Output: projectAggregateMemberCandidatesSchema, ../contract/src/project.responses.ts:186
+// Output: projectAggregateMemberCandidatesSchema, ../contract/src/project.responses.ts:188
 type Output = {
   id: string;
   name: string;
@@ -692,7 +693,7 @@ interface Input {
   projectId?: string;
   projectSlug?: string;
 }
-// Output: projectPersonalPrivacySchema, ../contract/src/project.responses.ts:203
+// Output: projectPersonalPrivacySchema, ../contract/src/project.responses.ts:205
 interface Output {
   areAdminsClosedOut: boolean;
   isClosed: boolean;

@@ -164,6 +164,8 @@ const projectLegacyKeySchemaDefinition = z
     projectId: z.string(),
     projectName: z.string(),
     projectSlug: z.string(),
+    /** Only a personal project's own old key can be refused for its owner (project ADR-002). */
+    isPersonal: z.boolean(),
     lastUsedAt: z.date().nullable(),
   })
   .strict();

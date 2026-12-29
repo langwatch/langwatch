@@ -26,6 +26,7 @@ const { state } = vi.hoisted(() => ({
       projectId: string;
       projectName: string;
       projectSlug: string;
+      isPersonal: boolean;
       lastUsedAt: string | null;
     }[],
     legacyKeysLoading: false,
@@ -48,8 +49,18 @@ const mutations = vi.hoisted(() => ({
 
 // The ceiling is the server's answer; faked here over the seeded bindings.
 vi.mock("../../../behavior/lent-legacy-key-refusal-notice.tsx", () => ({
-  LegacyKeyRefusalNotice: ({ projectId }: { projectId: string }) => (
-    <div data-testid="legacy-key-refusal-notice-asked" data-project-id={projectId} />
+  LegacyKeyRefusalNotice: ({
+    projectId,
+    onCreateKey,
+  }: {
+    projectId: string;
+    onCreateKey: () => void;
+  }) => (
+    <div data-testid="legacy-key-refusal-notice-asked" data-project-id={projectId}>
+      <button type="button" onClick={onCreateKey}>
+        Notice: create a personal key
+      </button>
+    </div>
   ),
 }));
 
@@ -594,12 +605,14 @@ const LIVE_LEGACY_KEY = {
   projectId: "proj-1",
   projectName: "Web App",
   projectSlug: "web-app",
+  isPersonal: false,
   lastUsedAt: "2026-10-25T12:00:00.000Z",
 };
 const OTHER_LIVE_LEGACY_KEY = {
   projectId: "proj-2",
   projectName: "Checkout",
   projectSlug: "checkout",
+  isPersonal: false,
   lastUsedAt: null,
 };
 const ADMIN = [{ id: "user-1", name: "Dev", email: "dev@example.com" }];
@@ -617,17 +630,45 @@ const createReplacementKey = async (user: ReturnType<typeof userEvent.setup>) =>
   await user.click(await screen.findByRole("button", { name: "Create secret key" }));
 };
 
-describe("given the reader sees the old keys of two projects", () => {
-  /** @scenario "The API keys page asks the notice for each project whose old key it lists" */
-  it("asks the refusal notice for each of those projects", () => {
+describe("given an admin sees the old keys of many shared projects and one personal project", () => {
+  /** @scenario "The API keys page asks the notice only for personal projects whose old key it lists" */
+  it("asks the refusal notice for the personal project alone", () => {
     state.members = ADMIN;
-    state.legacyKeys = [LIVE_LEGACY_KEY, OTHER_LIVE_LEGACY_KEY];
+    state.legacyKeys = [
+      ...Array.from({ length: 200 }, (_, index) => ({
+        ...LIVE_LEGACY_KEY,
+        projectId: `shared-${index}`,
+        projectSlug: `shared-${index}`,
+      })),
+      { ...OTHER_LIVE_LEGACY_KEY, isPersonal: true },
+    ];
     renderWithApiKeyHost(<ApiKeysScreen />, new FakeApiKeyHost());
 
     const asked = screen
       .getAllByTestId("legacy-key-refusal-notice-asked")
       .map((notice) => notice.getAttribute("data-project-id"));
-    expect(asked).toEqual(["proj-1", "proj-2"]);
+    expect(asked).toEqual(["proj-2"]);
+  });
+});
+
+describe("given the notice of a personal project that is not the one in view", () => {
+  /** @scenario "The notice's button opens a personal key for its own project" */
+  it("opens the create drawer with that project and a personal key", async () => {
+    const user = userEvent.setup();
+    state.legacyKeys = [{ ...OTHER_LIVE_LEGACY_KEY, isPersonal: true }];
+    state.orgProjects.push({ id: "proj-2", name: "Checkout", teamId: "team-2" });
+    state.myBindings = [{ scopeType: "TEAM", scopeId: "team-2", role: "ADMIN" }];
+    renderWithApiKeyHost(<ApiKeysScreen />, new FakeApiKeyHost());
+
+    await user.click(screen.getByRole("button", { name: "Notice: create a personal key" }));
+    await user.click(await screen.findByRole("button", { name: "Create secret key" }));
+
+    expect(mutations.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        keyType: "personal",
+        bindings: [{ role: "ADMIN", scopeType: "PROJECT", scopeId: "proj-2" }],
+      }),
+    );
   });
 });
 

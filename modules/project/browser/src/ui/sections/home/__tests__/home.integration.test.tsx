@@ -29,7 +29,9 @@ vi.mock("../../../../behavior/home-api.ts", () => ({
     },
   },
 }));
-vi.mock("../../legacy-key-refusal-notice.tsx", () => ({ LegacyKeyRefusalNotice: () => null }));
+vi.mock("../../legacy-key-refusal-notice.tsx", () => ({
+  LegacyKeyRefusalNotice: () => <div data-testid="legacy-key-refusal-notice-asked" />,
+}));
 vi.mock("../../../../behavior/lent-peers.tsx", () => ({
   PendingJoinRequests: () => null,
   UpgradeActionNeeded: () => null,
@@ -74,8 +76,16 @@ import { HomePage, HomeScreen } from "../home-screen.tsx";
 
 /** The narrowest host the page can be drawn against: the org, and Langy's gate from `gates`. */
 class StubProjectHomeHost extends ProjectHomeHost {
+  constructor(private readonly isPersonal?: boolean) {
+    super();
+  }
   project(): ProjectHomeProject | undefined {
-    return { id: "project-1", name: "Acme App", slug: "acme-app" };
+    return {
+      id: "project-1",
+      name: "Acme App",
+      slug: "acme-app",
+      ...(this.isPersonal !== void 0 ? { isPersonal: this.isPersonal } : {}),
+    };
   }
   organization(): ProjectHomeOrganization | undefined {
     return { id: "org-1", name: "Acme" };
@@ -104,9 +114,9 @@ class StubProjectHomeHost extends ProjectHomeHost {
   navigate(): void {}
 }
 
-const homeTree = () => (
+const homeTree = (isPersonal?: boolean) => (
   <DesignSystemProvider forcedTheme="light">
-    <ProjectHomeHostProvider value={new StubProjectHomeHost()}>
+    <ProjectHomeHostProvider value={new StubProjectHomeHost(isPersonal)}>
       <HomePage />
     </ProjectHomeHostProvider>
   </DesignSystemProvider>
@@ -115,6 +125,22 @@ const homeTree = () => (
 const renderHome = () => render(homeTree());
 
 afterEach(cleanup);
+
+describe("HomePage and the old key notice", () => {
+  /** @scenario "The home asks for the notice only when its project may be personal" */
+  it("asks nothing on a shared project, and asks on a personal one or one not yet read", () => {
+    render(homeTree(false));
+    expect(screen.queryByTestId("legacy-key-refusal-notice-asked")).toBeNull();
+    cleanup();
+
+    render(homeTree(true));
+    expect(screen.getByTestId("legacy-key-refusal-notice-asked")).toBeDefined();
+    cleanup();
+
+    render(homeTree());
+    expect(screen.getByTestId("legacy-key-refusal-notice-asked")).toBeDefined();
+  });
+});
 
 describe("HomePage", () => {
   beforeEach(() => {

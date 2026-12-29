@@ -14,7 +14,9 @@ export function useLegacyKeyNotice({ projectId }: { projectId: string }): {
     { enabled: !!projectId, retry: false },
   );
   const close = homeApi.project.closeLegacyKeyNotice.useMutation({
-    onSuccess: () => utils.project.legacyKeyNotice.invalidate({ projectId }),
+    // The project that was closed, not the one on screen when the answer came.
+    onSuccess: (_closed, variables) =>
+      utils.project.legacyKeyNotice.setData({ projectId: variables.projectId }, { due: false }),
   });
 
   const closedHere =

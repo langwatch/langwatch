@@ -59,6 +59,8 @@ export type LiveLegacyKey = Readonly<{
   teamId: string;
   projectName: string;
   projectSlug: string;
+  /** Only a personal project's own old key can be refused for its owner (ADR-002). */
+  isPersonal: boolean;
   lastUsedAt: Instant | null;
 }>;
 

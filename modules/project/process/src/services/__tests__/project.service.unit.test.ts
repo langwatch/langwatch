@@ -30,6 +30,7 @@ import { fromDate } from "@langwatch/time";
 import { describe, expect, it, vi } from "vitest";
 
 import type {
+  LegacyApiKeyRefusal,
   ProjectBackfillEntry,
   ProjectRepository,
   ProjectSlugMove,
@@ -192,9 +193,16 @@ class StubRepository implements ProjectRepository {
   findIdByLegacyApiKey = vi.fn(async (): Promise<string | null> => null);
   markLegacyApiKeyUsed = vi.fn(async (): Promise<void> => undefined);
   findLegacyApiKeyLastUsedAt = vi.fn(async () => null);
-  markLegacyApiKeyRefused = vi.fn(async (): Promise<void> => undefined);
-  closeLegacyApiKeyNotice = vi.fn(async (): Promise<void> => undefined);
-  getLegacyApiKeyRefusal = vi.fn(async () => ({ refusedAt: null, noticeClosedAt: null }));
+  // No test here writes the refusal notice: an unplanned call fails by name.
+  markLegacyApiKeyRefused = vi.fn(async (): Promise<void> =>
+    unconfigured("markLegacyApiKeyRefused"),
+  );
+  closeLegacyApiKeyNotice = vi.fn(async (): Promise<void> =>
+    unconfigured("closeLegacyApiKeyNotice"),
+  );
+  getLegacyApiKeyRefusal = vi.fn(async (): Promise<LegacyApiKeyRefusal> =>
+    unconfigured("getLegacyApiKeyRefusal"),
+  );
   findLiveLegacyKeys = vi.fn(async () => []);
   rotateLegacyApiKey = vi.fn(async () => true);
   findLegacyKeyPage = vi.fn(async () => []);
@@ -209,6 +217,10 @@ class StubRepository implements ProjectRepository {
   findAggregate = vi.fn(async () => []);
   findLiveAggregateIds = vi.fn(async (): Promise<string[]> => []);
   findAllLiveAggregates = vi.fn(async () => []);
+}
+
+function unconfigured(operation: string): never {
+  throw new Error(`${operation} is not configured in this test`);
 }
 
 class StubOrganizationService {

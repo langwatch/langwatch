@@ -8,13 +8,23 @@ import { DesignSystemProvider } from "@langwatch/design-system/provider";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const server = { due: new Set(["project-ada", "project-ben"]), closed: [] as string[] };
+const server = {
+  due: new Set(["project-ada", "project-ben"]),
+  closed: [] as string[],
+  cached: [] as unknown[],
+};
 
 vi.mock("../../../behavior/home-api.ts", async () => {
   const { useState } = await import("react");
   return {
     homeApi: {
-      useUtils: () => ({ project: { legacyKeyNotice: { invalidate: async () => {} } } }),
+      useUtils: () => ({
+        project: {
+          legacyKeyNotice: {
+            setData: (input: unknown, data: unknown) => void server.cached.push([input, data]),
+          },
+        },
+      }),
       project: {
         legacyKeyNotice: {
           useQuery: ({ projectId }: { projectId: string }) => ({
@@ -22,7 +32,9 @@ vi.mock("../../../behavior/home-api.ts", async () => {
           }),
         },
         closeLegacyKeyNotice: {
-          useMutation: () => {
+          useMutation: (options: {
+            onSuccess: (data: unknown, variables: { projectId: string }) => void;
+          }) => {
             const [variables, setVariables] = useState<{ projectId: string } | undefined>();
             return {
               isPending: false,
@@ -31,6 +43,7 @@ vi.mock("../../../behavior/home-api.ts", async () => {
               mutate: (input: { projectId: string }) => {
                 server.closed.push(input.projectId);
                 setVariables(input);
+                options.onSuccess({ closed: true }, input);
               },
             };
           },
@@ -58,6 +71,7 @@ afterEach(() => {
   cleanup();
   server.due = new Set(["project-ada", "project-ben"]);
   server.closed = [];
+  server.cached = [];
 });
 
 describe("given Ada is shown the notice", () => {
@@ -87,6 +101,7 @@ describe("given Ada closed one project's notice and the page moves to another pr
 
     view.rerender(notice("project-ben"));
     expect(screen.getByTestId("legacy-key-refusal-notice")).toBeTruthy();
+    expect(server.cached).toEqual([[{ projectId: "project-ada" }, { due: false }]]);
   });
 });
 

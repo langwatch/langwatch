@@ -806,6 +806,7 @@ export class MemoryProjectRepository implements ProjectRepository {
         teamId: project.teamId,
         projectName: project.name,
         projectSlug: project.slug,
+        isPersonal: project.isPersonal,
         lastUsedAt: this.#database.findLegacyKeyUse(project.id) ?? null,
       }));
   }

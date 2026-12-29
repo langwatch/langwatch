@@ -48,35 +48,35 @@
 
 ## Constants
 
-| Name | Value | Purpose |
-| --- | --- | --- |
-| `legacyApiKeyRefusedAt` | `TIMESTAMP(3)`, nullable | First refusal of a personal project's own old key |
-| `legacyApiKeyNoticeClosedAt` | `TIMESTAMP(3)`, nullable | When the owner closed the notice |
+| Name                         | Value                    | Purpose                                           |
+| ---------------------------- | ------------------------ | ------------------------------------------------- |
+| `legacyApiKeyRefusedAt`      | `TIMESTAMP(3)`, nullable | First refusal of a personal project's own old key |
+| `legacyApiKeyNoticeClosedAt` | `TIMESTAMP(3)`, nullable | When the owner closed the notice                  |
 
 ## Invariants
 
-| Invariant | How |
-| --- | --- |
-| A refusal is written at most once per project | `updateMany ... where legacyApiKeyRefusedAt: null`; a per-process set stops repeat calls |
-| The refusal is never slower or failed by the write | not awaited; errors caught and logged |
-| Only the owner of that personal project sees it | owner check in the project service; shared projects answer `due: false` |
-| Closed or revoked stays gone | `due` needs closed time null and a live old key |
-| What is refused does not change | the scope service still returns the same error; only a call is added |
+| Invariant                                          | How                                                                                      |
+| -------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| A refusal is written at most once per project      | `updateMany ... where legacyApiKeyRefusedAt: null`; a per-process set stops repeat calls |
+| The refusal is never slower or failed by the write | not awaited; errors caught and logged                                                    |
+| Only the owner of that personal project sees it    | owner check in the project service; shared projects answer `due: false`                  |
+| Closed or revoked stays gone                       | `due` needs closed time null and a live old key                                          |
+| What is refused does not change                    | the scope service still returns the same error; only a call is added                     |
 
 ## Assumptions
 
-| Assumption | What breaks if false |
-| --- | --- |
-| A personal project has one owner (ADR-272) | With no owner, nobody sees the notice |
-| The old key's revoked state stays readable on `Project.apiKey` | "replaced" would need its own column |
+| Assumption                                                     | What breaks if false                  |
+| -------------------------------------------------------------- | ------------------------------------- |
+| A personal project has one owner (ADR-272)                     | With no owner, nobody sees the notice |
+| The old key's revoked state stays readable on `Project.apiKey` | "replaced" would need its own column  |
 
 ## Gates
 
-| Path | Reversible? | Blast radius | Gate |
-| --- | --- | --- | --- |
-| Migration adding two nullable columns | Irreversible (columns are never dropped) | Small | Human review of the SQL; re-runnable `ADD COLUMN IF NOT EXISTS` |
-| Refusal path calls api-key | Reversible | Large (every refused request) | Test: a failing write leaves the refusal unchanged |
-| Notice query and close | Reversible | Small | Tests: owner, other member, shared project, closed, revoked |
+| Path                                  | Reversible?                              | Blast radius                  | Gate                                                            |
+| ------------------------------------- | ---------------------------------------- | ----------------------------- | --------------------------------------------------------------- |
+| Migration adding two nullable columns | Irreversible (columns are never dropped) | Small                         | Human review of the SQL; re-runnable `ADD COLUMN IF NOT EXISTS` |
+| Refusal path calls api-key            | Reversible                               | Large (every refused request) | Test: a failing write leaves the refusal unchanged              |
+| Notice query and close                | Reversible                               | Small                         | Tests: owner, other member, shared project, closed, revoked     |
 
 ## Schema
 
@@ -114,3 +114,9 @@ None.
   notice; the API keys page asks the notice for each project whose old key it lists, not the page's
   current project, since the owner reads that page from any project. The two new columns are left
   out of the project value, as the last-used stamp already is.
+- v3, 2026-12-29 (captain: the owner's review and the PR review): the old-key list says whether
+  each project is personal, and only a personal project, the only kind that can be due, is asked
+  for its notice, on the API keys page and on a home whose team is known; the notice's button opens
+  a personal key for its own project; closing sets the closed project's cache. A first refusal
+  pushes no live update to an open tab: it would take a new stored lifecycle event, and the owner
+  sees the notice on the next page they open.

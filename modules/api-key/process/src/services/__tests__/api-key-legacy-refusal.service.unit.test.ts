@@ -3,6 +3,8 @@
  * script that keeps sending with the old key never turns into a write per request.
  * @see modules/project/specs/legacy-key-refusal-notice.feature
  */
+import type { ProjectApi } from "@langwatch/project-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
 import { ApiKeyLegacyRefusalService } from "../api-key-legacy-refusal.service.ts";
@@ -10,9 +12,9 @@ import { ApiKeyLegacyRefusalService } from "../api-key-legacy-refusal.service.ts
 function service() {
   const marked: string[] = [];
   const refusals = ApiKeyLegacyRefusalService.create({
-    projects: {
+    projects: createApiFixture<ProjectApi>({
       markLegacyApiKeyRefused: async ({ projectId }) => void marked.push(projectId),
-    },
+    }),
   });
 
   return { refusals, marked };
@@ -34,12 +36,12 @@ describe("given a project whose old key was refused in this process", () => {
     let fail = true;
     const marked: string[] = [];
     const refusals = ApiKeyLegacyRefusalService.create({
-      projects: {
+      projects: createApiFixture<ProjectApi>({
         markLegacyApiKeyRefused: async ({ projectId }) => {
           if (fail) throw new Error("database is down");
           marked.push(projectId);
         },
-      },
+      }),
     });
 
     await expect(refusals.record({ projectId: "project-1" })).rejects.toThrow("database is down");

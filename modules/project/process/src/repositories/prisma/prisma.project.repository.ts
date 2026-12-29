@@ -1021,6 +1021,7 @@ export class PrismaProjectRepository
         teamId: true,
         name: true,
         slug: true,
+        isPersonal: true,
         apiKey: true,
         legacyApiKeyLastUsedAt: true,
       },
@@ -1034,6 +1035,7 @@ export class PrismaProjectRepository
         teamId: project.teamId,
         projectName: project.name,
         projectSlug: project.slug,
+        isPersonal: project.isPersonal,
         lastUsedAt: project.legacyApiKeyLastUsedAt
           ? fromDate(project.legacyApiKeyLastUsedAt)
           : null,

@@ -5,6 +5,7 @@
  * @see modules/project/specs/legacy-key-refusal-notice.feature
  */
 import type { Project, ProjectWithTeam } from "@langwatch/project-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { fromDate, toDate, type Instant } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
@@ -19,42 +20,30 @@ const ADA = "user_ada";
 const BEN = "user_ben";
 
 /** Projects as the notice reads them; refusals kept by the memory repository itself. */
-class NoticeDirectory implements LegacyKeyNoticeDirectory {
-  readonly #memory = MemoryProjectDatabase.create();
-  readonly #refusals = MemoryProjectRepository.create({ memory: this.#memory });
+function noticeDirectory(rows: readonly Project[], owners: ReadonlyMap<string, string>) {
+  const memory = MemoryProjectDatabase.create();
+  const refusals = MemoryProjectRepository.create({ memory });
+  for (const row of rows) memory.putProject(row);
 
-  constructor(
-    rows: readonly Project[],
-    private readonly owners: Map<string, string>,
-  ) {
-    for (const row of rows) this.#memory.putProject(row);
-  }
-
-  findWithTeam: LegacyKeyNoticeDirectory["findWithTeam"] = async (id) => {
-    const row = this.#memory.findProject(id);
-    return row ? withTeam(row) : null;
+  const directory = createApiFixture<LegacyKeyNoticeDirectory>({
+    findWithTeam: async (id) => {
+      const row = memory.findProject(id);
+      return row ? withTeam(row) : null;
+    },
+    findPersonalWorkspaceOwner: async ({ scopeId }) => {
+      const owner = owners.get(scopeId);
+      return owner ? { ownerUserId: owner } : null;
+    },
+    markLegacyApiKeyRefused: (input) => refusals.markLegacyApiKeyRefused(input),
+    closeLegacyApiKeyNotice: (input) => refusals.closeLegacyApiKeyNotice(input),
+    getLegacyApiKeyRefusal: (input) => refusals.getLegacyApiKeyRefusal(input),
+  });
+  const revoke = (projectId: string): void => {
+    const row = memory.findProject(projectId);
+    if (row) memory.putProject({ ...row, apiKey: "lw-revoked-1" });
   };
 
-  findPersonalWorkspaceOwner: LegacyKeyNoticeDirectory["findPersonalWorkspaceOwner"] = async ({
-    scopeId,
-  }) => {
-    const owner = this.owners.get(scopeId);
-    return owner ? { ownerUserId: owner } : null;
-  };
-
-  markLegacyApiKeyRefused: LegacyKeyNoticeDirectory["markLegacyApiKeyRefused"] = (input) =>
-    this.#refusals.markLegacyApiKeyRefused(input);
-
-  closeLegacyApiKeyNotice: LegacyKeyNoticeDirectory["closeLegacyApiKeyNotice"] = (input) =>
-    this.#refusals.closeLegacyApiKeyNotice(input);
-
-  getLegacyApiKeyRefusal: LegacyKeyNoticeDirectory["getLegacyApiKeyRefusal"] = (input) =>
-    this.#refusals.getLegacyApiKeyRefusal(input);
-
-  revoke(projectId: string): void {
-    const row = this.#memory.findProject(projectId);
-    if (row) this.#memory.putProject({ ...row, apiKey: "lw-revoked-1" });
-  }
+  return { directory, revoke };
 }
 
 const AT = new Date("2026-01-01T00:00:00.000Z");
@@ -112,7 +101,7 @@ function withTeam(row: Project): ProjectWithTeam {
 
 function world() {
   const clock = { now: fromDate(new Date("2026-12-29T08:00:00Z")) };
-  const directory = new NoticeDirectory(
+  const { directory, revoke } = noticeDirectory(
     [project("personal-ada", ADA), project("shared", null)],
     new Map([["personal-ada", ADA]]),
   );
@@ -123,7 +112,7 @@ function world() {
   const shownTo = async (projectId: string, userId: string) =>
     (await notices.getNotice({ projectId, by: { id: userId } })).due;
 
-  return { clock, directory, notices, shownTo };
+  return { clock, directory, revoke, notices, shownTo };
 }
 
 describe("given a personal project owned by Ada", () => {
@@ -196,10 +185,10 @@ describe("given a personal project owned by Ada", () => {
 
   /** @scenario "Revoking the old key ends the notice" */
   it("ends the notice once the old key is revoked", async () => {
-    const { directory, notices, shownTo } = world();
+    const { revoke, notices, shownTo } = world();
     await notices.markRefused({ projectId: "personal-ada" });
 
-    directory.revoke("personal-ada");
+    revoke("personal-ada");
     await expect(shownTo("personal-ada", ADA)).resolves.toBe(false);
   });
 });

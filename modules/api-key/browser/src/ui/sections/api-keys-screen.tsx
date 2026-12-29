@@ -395,6 +395,11 @@ export default function ApiKeysScreen() {
   const [apiKeyToRotate, setApiKeyToRotate] = useState<ApiKeyRow | null>(null);
   const [legacyKeyToRevoke, setLegacyKeyToRevoke] = useState<LegacyProjectKey | null>(null);
   const [legacyReplacement, setLegacyReplacement] = useState<CreateApiKeyInput | null>(null);
+  // A refusal notice's key: a personal one, for the personal project the notice is about.
+  const [noticeKey, setNoticeKey] = useState<Pick<
+    CreateApiKeyInput,
+    "name" | "description" | "scopeId" | "keyType"
+  > | null>(null);
 
   // The scopes the reader can see: the filter's options, and the names the
   // per-row chips resolve their ids to.
@@ -621,14 +626,23 @@ export default function ApiKeysScreen() {
         </Text>
 
         <LegacyProjectKeyBanner keys={legacyKeys.keys} onRevoke={setLegacyKeyToRevoke} />
-        {/* Only the owner of a personal project is ever due, so one notice shows at most. */}
-        {legacyKeys.keys.map((legacyKey) => (
-          <LegacyKeyRefusalNotice
-            key={legacyKey.projectId}
-            projectId={legacyKey.projectId}
-            onCreateKey={onCreateOpen}
-          />
-        ))}
+        {/* Only a personal project's owner is ever due: no call for a shared project's key. */}
+        {legacyKeys.keys
+          .filter((legacyKey) => legacyKey.isPersonal)
+          .map((legacyKey) => (
+            <LegacyKeyRefusalNotice
+              key={legacyKey.projectId}
+              projectId={legacyKey.projectId}
+              onCreateKey={() =>
+                setNoticeKey({
+                  name: "Personal key",
+                  description: "",
+                  scopeId: legacyKey.projectId,
+                  keyType: "personal",
+                })
+              }
+            />
+          ))}
 
         <VStack gap={8} width="full" align="stretch">
           {/* Personal + service keys (ingestSourceType == null); the page heading titles them. */}
@@ -703,7 +717,7 @@ export default function ApiKeysScreen() {
         </VStack>
 
         <CreateApiKeyDrawer
-          isOpen={(isCreateOpen || legacyReplacement !== null) && !newToken}
+          isOpen={(isCreateOpen || legacyReplacement !== null || noticeKey !== null) && !newToken}
           isCreating={createMutation.isPending}
           myBindings={myBindings}
           orgProjects={availableProjects}
@@ -712,13 +726,19 @@ export default function ApiKeysScreen() {
           organizationName={scope.organizationName}
           currentTeamId={scope.teamId}
           currentProjectId={scope.projectId}
-          prefill={legacyReplacement ?? undefined}
+          prefill={legacyReplacement ?? noticeKey ?? undefined}
           notice={legacyReplacement ? <LegacyKeyRevokedNotice /> : undefined}
           onClose={() => {
             setLegacyReplacement(null);
+            setNoticeKey(null);
             onCreateClose();
           }}
-          onCreate={(input) => handleCreate(input, () => setLegacyReplacement(null))}
+          onCreate={(input) =>
+            handleCreate(input, () => {
+              setLegacyReplacement(null);
+              setNoticeKey(null);
+            })
+          }
         />
 
         <EditApiKeyDrawer

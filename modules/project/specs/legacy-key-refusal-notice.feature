@@ -82,10 +82,22 @@ Feature: The owner of a personal project is told once that its old key was refus
     Then Ada is not shown the notice
 
   @integration
-  Scenario: The API keys page asks the notice for each project whose old key it lists
-    Given the reader sees the old keys of two projects on the API keys page
-    Then the notice is asked for each of those projects
-    And only the owner's personal project can answer that it is due
+  Scenario: The API keys page asks the notice only for personal projects whose old key it lists
+    Given an admin sees the old keys of many shared projects and one personal project
+    Then the notice is asked for the personal project alone
+    And no call is made for the shared projects
+
+  @integration
+  Scenario: The notice's button opens a personal key for its own project
+    Given the API keys page shows the notice of a personal project that is not the one in view
+    When the owner presses "Create a personal key"
+    Then the create drawer opens with that project and a personal key
+
+  @integration
+  Scenario: The home asks for the notice only when its project may be personal
+    Given the home knows its project is shared
+    Then it does not ask for the notice
+    And on a personal project, or one whose kind is not read yet, it asks
 
   @integration
   Scenario: The notice says what stopped working and how to replace the key

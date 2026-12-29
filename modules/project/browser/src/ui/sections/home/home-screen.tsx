@@ -35,7 +35,10 @@ import { useProjectReach } from "./components/use-project-reach.ts";
 export function HomePage() {
   const host = useProjectHomeHost();
   const langyResolving = host.langyVisibility().isResolving;
-  const projectId = host.project()?.id;
+  const project = host.project();
+  const projectId = project?.id;
+  // A project known to be shared is never due (ADR-002), so it asks nothing.
+  const mayBeDue = project?.isPersonal !== false;
 
   return (
     <>
@@ -58,7 +61,7 @@ export function HomePage() {
             {/* First, ops' unfinished operator steps for whoever holds ops:view. */}
             <UpgradeActionNeeded />
             {/* The owner alone, once, after the project's own old key was refused (ADR-002). */}
-            {projectId && (
+            {projectId && mayBeDue && (
               <LegacyKeyRefusalNotice
                 projectId={projectId}
                 onCreateKey={() => host.navigate("/settings/api-keys")}
