@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -26,10 +27,12 @@ import (
 // Spec: specs/ai-gateway/streaming.feature
 
 // keptOpenProvider answers every streamed call with a chunked body that ends
-// cleanly, with no [DONE], on a connection the server keeps for reuse.
-func keptOpenProvider(t *testing.T, kind earlyEnd) *httptest.Server {
+// cleanly, with no [DONE], on a connection the server keeps for reuse. ended
+// holds when its last body ended, in Unix nanoseconds.
+func keptOpenProvider(t *testing.T, kind earlyEnd, ended *atomic.Int64) *httptest.Server {
 	t.Helper()
 	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() { ended.Store(time.Now().UnixNano()) }()
 		contentType, head, tail := earlyEndAnswer(t, r.URL.Path)
 		w.Header().Set("Content-Type", contentType)
 		w.WriteHeader(http.StatusOK)
@@ -76,12 +79,12 @@ func runKeptOpenOverTLS(t *testing.T) {
 
 func runKeptOpen(t *testing.T, lane earlyEndLane, route domain.RequestType, kind earlyEnd) earlyEndRun {
 	t.Helper()
-	provider := keptOpenProvider(t, kind)
+	var bodyEnded atomic.Int64
+	provider := keptOpenProvider(t, kind, &bodyEnded)
 	router, err := NewBifrostRouter(context.Background(), BifrostOptions{Logger: zap.NewNop(), InitialPoolSize: 10, AllowedEndpointHosts: []string{"127.0.0.1"}})
 	require.NoError(t, err)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	start := time.Now()
 	var run earlyEndRun
 	if it, err := router.DispatchStream(ctx, lane.request(route), lane.at(provider.URL)); err != nil {
 		run.err = err
@@ -92,7 +95,7 @@ func runKeptOpen(t *testing.T, lane earlyEndLane, route domain.RequestType, kind
 		run.err, run.usage, run.opened = it.Err(), it.Usage(), true
 		_ = it.Close()
 	}
-	run.took = time.Since(start)
+	run.took = time.Since(time.Unix(0, bodyEnded.Load()))
 	require.NoError(t, ctx.Err(), "the stream must end when the provider's body ends, not when the caller leaves")
 	closed := make(chan struct{})
 	go func() { router.Close(); close(closed) }()
@@ -117,7 +120,9 @@ func TestDispatchStream_BodyEndsOnAConnectionKeptOpen(t *testing.T) {
 			for _, route := range earlyEndRoutes {
 				t.Run(string(kind)+"/"+name+"/"+string(route), func(t *testing.T) {
 					run := runKeptOpen(t, lane, route, kind)
-					assert.Less(t, run.took, time.Second, "the stream ends within a second of the provider's body")
+					// Well inside the 5 s the caller waits on main; a race build runs
+					// the first call's setup several times slower than a release one.
+					assert.Less(t, run.took, 3*time.Second, "the stream ends with the provider's body")
 					if kind == streamWhole {
 						require.NoError(t, run.err)
 						require.NotEmpty(t, run.frames)
