@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Flat operations peers may call after the annotation app is composed.
 
-Peers call these through the token, declared at `../contract/src/annotation.api.ts:65`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/annotation.api.ts:66`; nothing else in this package is public.
 
 #### `create`
 
@@ -377,8 +377,8 @@ Contract `../contract/src/annotation.trpc.ts:60`, router `src/transport/annotati
 
 | Procedure                                 | Kind     | Gate                            | Input                                        | Output                              |
 | ----------------------------------------- | -------- | ------------------------------- | -------------------------------------------- | ----------------------------------- |
-| `annotation.create`                       | mutation | Permission `annotations:create` | `annotationApiCreateInputSchema`             | `annotationSchema`                  |
-| `annotation.updateByTraceId`              | mutation | Permission `annotations:update` | `annotationApiUpdateInputSchema`             | `annotationSchema`                  |
+| `annotation.create`                       | mutation | Permission `annotations:create` | `annotationApiCreateInputSchema`             | `annotationReviewSavedSchema`       |
+| `annotation.updateByTraceId`              | mutation | Permission `annotations:update` | `annotationApiUpdateInputSchema`             | `annotationReviewSavedSchema`       |
 | `annotation.getByTraceId`                 | query    | Permission `annotations:view`   | `annotationApiByTraceIdInputSchema`          | inline                              |
 | `annotation.getByTraceIds`                | query    | Permission `annotations:view`   | `annotationApiByTraceIdsInputSchema`         | inline                              |
 | `annotation.getById`                      | query    | Permission `annotations:view`   | `annotationApiAnnotationScopeSchema`         | `annotationSchema`                  |
@@ -400,11 +400,11 @@ Contract `../contract/src/annotation.trpc.ts:60`, router `src/transport/annotati
 ```typescript
 // annotation.create
 type Input = z.infer<typeof annotationApiCreateInputSchema>; // ../contract/src/annotation-trpc.schemas.ts:47
-type Output = z.infer<typeof annotationSchema>; // ../contract/src/annotation.schemas.ts:55
+type Output = z.infer<typeof annotationReviewSavedSchema>; // ../contract/src/annotation.schemas.ts:87
 
 // annotation.updateByTraceId
 type Input = z.infer<typeof annotationApiUpdateInputSchema>; // ../contract/src/annotation-trpc.schemas.ts:64
-type Output = z.infer<typeof annotationSchema>; // ../contract/src/annotation.schemas.ts:55
+type Output = z.infer<typeof annotationReviewSavedSchema>; // ../contract/src/annotation.schemas.ts:87
 
 // annotation.getByTraceId
 // Input: annotationApiByTraceIdInputSchema, ../contract/src/annotation-trpc.schemas.ts:76
