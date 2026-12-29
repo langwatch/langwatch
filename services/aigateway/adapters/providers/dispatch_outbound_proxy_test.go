@@ -110,25 +110,32 @@ func TestDirectClientsGoThroughTheOutboundProxy(t *testing.T) {
 }
 
 // @scenario "A provider call goes through the operator's outbound proxy"
-func TestTheBedrockClientUsesHTTPProxyWithoutHTTPSProxy(t *testing.T) {
-	port, hits := loopbackProvider(t)
-	proxyURL, targets := corporateProxy(t, port)
+func TestABedrockGPTRequestUsesHTTPProxyWithoutHTTPSProxy(t *testing.T) {
+	// The proxy asks a closed port, so the call fails after it chose its way out.
+	proxyURL, targets := corporateProxy(t, "1")
 	setOutboundProxy(t, "")
 	t.Setenv("HTTP_PROXY", proxyURL)
-	proxy, _ := egress.OutboundProxyFromEnvironment(zap.NewNop())
-	policy := newCustomerEndpointPolicy(true, false, nil).withLookup(
-		func(_ context.Context, host string) ([]netip.Addr, error) {
+	router, err := NewBifrostRouter(t.Context(), BifrostOptions{
+		Logger: zap.NewNop(), InitialPoolSize: 10, BlockLocalHTTPCalls: true,
+		lookup: func(_ context.Context, host string) ([]netip.Addr, error) {
 			return nil, &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}
-		})
-	policy.egress = policy.egress.WithOutboundProxy(proxy)
-
-	resp, err := newBedrockHTTPClient(policy).Post(
-		"http://bedrock-runtime.eu-central-1.amazonaws.com:8000", "application/json", nil)
-
+		},
+	})
 	require.NoError(t, err)
-	_ = resp.Body.Close()
-	assert.Equal(t, int32(1), hits.Load())
-	assert.Equal(t, "bedrock-runtime.eu-central-1.amazonaws.com:8000", <-targets)
+	t.Cleanup(router.Close)
+
+	_, err = router.Dispatch(t.Context(), &domain.Request{
+		Type:  domain.RequestTypeChat,
+		Model: "global.openai.gpt-5.5",
+		Body:  []byte(`{"messages":[{"role":"user","content":"hi"}]}`),
+	}, domain.Credential{
+		ID: "mp-bedrock", ProviderID: domain.ProviderBedrock,
+		Extra: map[string]string{"access_key": "AKIAEXAMPLE", "secret_key": "secretexample", "region": "eu-central-1"},
+	})
+
+	require.Error(t, err)
+	require.NotEmpty(t, targets, "the proxy is asked")
+	assert.Equal(t, "bedrock-runtime.eu-central-1.amazonaws.com:443", <-targets)
 }
 
 // @scenario "A failed lookup sends the call to the proxy and is logged"
