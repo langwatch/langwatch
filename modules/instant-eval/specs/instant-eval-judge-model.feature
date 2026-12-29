@@ -932,6 +932,13 @@ Feature: Instant Evals answers an LLM-as-a-judge evaluator as its model
       When the evaluation runs
       Then the judge leaf is called with that model
 
+    @unit @regression
+    Scenario: A verdict from an own decision model carries no cost, never 0
+      Given an LLM judge answered by an own decision model, whose provider bills the call
+      When the evaluation runs
+      Then the result has its verdict and no cost, as the price is not known
+      And no cost row is written for it
+
     @unit
     Scenario: A judge whose own decision model cannot run is an error, never moved onto the hosted model
       Given an LLM judge whose model is an own decision model with no key

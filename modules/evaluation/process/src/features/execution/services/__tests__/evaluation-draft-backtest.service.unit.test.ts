@@ -274,6 +274,18 @@ describe("Feature: Backtest an unsaved online evaluation on a dataset", () => {
     expect(result.rows.map((row) => row.costUsd)).toEqual([null, null]);
   });
 
+  /** @scenario "A backtest whose judge answers at no known price has no total, never 0" */
+  it("answers a null total when the judge's verdicts carry no cost", async () => {
+    const { service } = harness({ run: async () => ({ status: "processed", passed: true }) });
+    const result = await service.backtest({ input: inputOf(), by: USER });
+
+    expect(result.rows).toMatchObject([
+      { passed: true, costUsd: null },
+      { passed: true, costUsd: null },
+    ]);
+    expect(result.totalCostUsd).toBeNull();
+  });
+
   /** @scenario "A failing call is that row's error, not the whole backtest's" */
   it("answers a failed call as that row's error", async () => {
     const { service } = harness({

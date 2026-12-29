@@ -13,6 +13,8 @@ export type VerdictReading = Readonly<{
   isCategory: boolean;
   /** Whether the result needs no model call, as a query result and an exact check do. */
   isDeterministic?: boolean;
+  /** Whether a judge model answers, so a verdict without a cost has one that is not known. */
+  asksJudge?: boolean;
 }>;
 
 export const VERDICT_PALETTE = { good: "green", bad: "red", neutral: "gray" } as const;
@@ -24,6 +26,7 @@ export function verdictReadingOf(judge: JudgeDraft): VerdictReading {
     failOn: isJudge && judge.resultType !== "score" ? judge.failOn : [],
     isCategory: isJudge && judge.resultType === "category",
     isDeterministic: callsNoModel(judge),
+    asksJudge: isJudge,
   };
 }
 

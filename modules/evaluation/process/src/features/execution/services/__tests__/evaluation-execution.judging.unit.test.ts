@@ -545,6 +545,38 @@ describe("EvaluationExecutionService with a judge on an own decision model", () 
       expect(calls[0]?.decisionModel).toMatchObject({ model: OWN.model, apiKey: "customer-key" });
     });
 
+    /** @scenario "A verdict from an own decision model carries no cost, never 0" */
+    it("answers the verdict without a cost, so no cost row is written", async () => {
+      const ownPrice: Judge = async (input) => {
+        const answer = await judgedTrue(input);
+        return answer.outcome === "judged" ? { ...answer, priceUsd: 0 } : answer;
+      };
+      const { service } = buildService({ decisionModel: OWN, judge: ownPrice });
+
+      const result = await service.executeForTrace({
+        projectId: PROJECT_ID,
+        traceId: "trace-1",
+        evaluatorType: "langevals/llm_boolean",
+        settings: OWN_SETTINGS,
+        mappings: null,
+      });
+
+      expect(result).toMatchObject({ status: "processed", passed: true });
+      expect(result.cost).toBeUndefined();
+
+      const { check, costs } = guardrailCheckWith(service);
+      const outcome = await check.check({
+        projectId: PROJECT_ID,
+        evaluatorType: "langevals/llm_boolean",
+        settings: OWN_SETTINGS,
+        data: { input: "hello", output: "hi" },
+        direction: "request",
+        guardrail,
+      });
+      expect(outcome).toMatchObject({ status: "evaluated", result: { status: "processed" } });
+      expect(costs).toEqual([]);
+    });
+
     /** @scenario "A judge whose own decision model cannot run is an error, never moved onto the hosted model" */
     it("answers an error naming the key and never calls LangWatch's classifier", async () => {
       const { service, judge, resolveDecisionModel } = buildService({

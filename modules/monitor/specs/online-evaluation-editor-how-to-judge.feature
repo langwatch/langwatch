@@ -582,6 +582,19 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And an opened trace shows no cost
 
   @integration
+  Scenario: Test it says a cost is not known when the judge's provider bills it
+    Given a member who holds cost:view and a judge that answers without a cost
+    When Test it runs on the listed traces or on one of them
+    Then the total reads "cost not known", not "cost hidden" and not "$0.00"
+    And a check that calls no model still reads "$0.00"
+
+  @integration
+  Scenario: A backtest says a cost is not known when the judge's provider bills it
+    Given a member who holds cost:view and a judge that answers without a cost
+    When the backtest on past traces or on a dataset finishes
+    Then its notes read "Cost not known."
+
+  @integration
   Scenario: Test it waits for a query that parses and a finished judge
     Given no engine is picked
     Then Run is disabled and the panel says to finish How to judge

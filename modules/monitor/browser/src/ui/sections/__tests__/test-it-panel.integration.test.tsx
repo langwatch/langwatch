@@ -143,6 +143,51 @@ describe("TestItPanel at trace level", () => {
   });
 });
 
+describe("TestItPanel on verdicts that carry no cost", () => {
+  const trace = {
+    traceId: TRACE_ID,
+    variables: { input: "hi" },
+    status: "processed" as const,
+    passed: true,
+    score: null,
+    label: null,
+    details: null,
+    costUsd: null,
+  };
+  const whole = (totalCostUsd: number | null) => ({
+    status: "done" as const,
+    result: { window: WINDOW, hasMore: false, totalCostUsd, hasLateCosts: false, traces: [trace] },
+  });
+  const oneRow = { [TRACE_ID]: { status: "done" as const, trace, hasLateCosts: false } };
+  const idle = { status: "idle" as const };
+
+  /** @scenario "Test it says a cost is not known when the judge's provider bills it" */
+  it.each([
+    { name: "a judge's whole run", asksJudge: true, run: whole(null), rows: {}, says: "not known" },
+    { name: "a judge's one trace", asksJudge: true, run: idle, rows: oneRow, says: "not known" },
+    { name: "a check's whole run", asksJudge: false, run: whole(0), rows: {}, says: "$0.00" },
+    { name: "a check's one trace", asksJudge: false, run: idle, rows: oneRow, says: "$0.00" },
+  ])("reads $says for $name", ({ asksJudge, run, rows, says }) => {
+    renderWithMonitorHost(
+      <TestItPanel
+        run={run}
+        rows={rows}
+        preview={{ status: "ready", traces: [{ traceId: TRACE_ID, variables: { input: "hi" } }] }}
+        reads={READS}
+        blockedReason={undefined}
+        reading={{ failOn: [], isCategory: false, asksJudge }}
+        canViewCost
+        onRun={() => undefined}
+        onRunOne={() => undefined}
+      />,
+      new FakeMonitorHost(),
+    );
+
+    const cost = asksJudge ? `cost ${says}` : says;
+    expect(screen.getByTestId("test-summary")).toHaveTextContent(`0 failed · ${cost}`);
+  });
+});
+
 describe("TestItPanel after a trace is judged again", () => {
   /** @scenario "A disagreement does not carry over to a new verdict" */
   it("does not mark the new verdict as disagreed, and starts its note empty", async () => {

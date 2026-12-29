@@ -244,6 +244,14 @@ Feature: Test an unsaved online evaluation on the project's own traces
     And the total cost is null, while the Cost rows are still written
 
   @unit
+  Scenario: A test whose judge answers at no known price has no total, never 0
+    Given a draft whose judge answers without a cost, as an own decision model does
+    When a member who holds cost:view tests it
+    Then each trace's verdict is answered with its cost null
+    And the total cost is null and no Cost row is written
+    And a draft that calls no judge model still answers a total of 0
+
+  @unit
   Scenario: A test reports nothing and never counts toward the daily cap
     When the member tests a draft
     Then no evaluation result is reported for any trace

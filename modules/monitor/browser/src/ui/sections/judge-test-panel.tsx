@@ -299,6 +299,7 @@ export function JudgeTestPanel({
                 reading={reading}
                 totals={test.totals}
                 planWords={planWordsOf({ count: runnable.length, costPerCallUsd })}
+                canViewCost={host.hasPermission("cost:view")}
               />
             }
           />

@@ -18,12 +18,18 @@ const CHIP_PALETTE: Readonly<Record<TallyChip["tone"], string>> = {
 };
 
 /** What a finished run cost and took: "$0.0009 · 3.5 s". */
-function totalsWordsOf(totals: JudgeTestTotals): string {
-  // No cost known, or none to pay: a total of $0.00 would say the first is the second.
-  const cost = totals.costUsd
-    ? costWordsOf({ costUsd: totals.costUsd, canViewCost: true }).text
-    : "";
-  const words = cost !== "" && totals.hasLateCosts ? `at least ${cost}` : cost;
+function totalsWordsOf({
+  totals,
+  canViewCost,
+}: {
+  totals: JudgeTestTotals;
+  canViewCost: boolean;
+}): string {
+  const { costUsd } = totals;
+  // Nothing to pay says nothing; a judge whose price is not known says so.
+  const cost = costUsd ? costWordsOf({ costUsd, canViewCost: true }).text : "";
+  const known = cost !== "" && totals.hasLateCosts ? `at least ${cost}` : cost;
+  const words = canViewCost && costUsd === null ? "cost not known" : known;
   return [words, `${totals.seconds.toFixed(1)} s`].filter((part) => part !== "").join(" · ");
 }
 
@@ -33,6 +39,7 @@ export function JudgeTestSummary({
   reading,
   totals,
   planWords,
+  canViewCost,
 }: {
   /** The answers that still stand. */
   answers: readonly JudgeTestAnswer[];
@@ -40,6 +47,7 @@ export function JudgeTestSummary({
   totals: JudgeTestTotals | undefined;
   /** Said before a run, such as "10 rows · about $0.02 to run". */
   planWords: string;
+  canViewCost: boolean;
 }) {
   const agreement = agreementWordsOf(answers);
   if (answers.length === 0) {
@@ -63,7 +71,7 @@ export function JudgeTestSummary({
       ))}
       {totals && (
         <Text textStyle="xs" color="fg.muted" marginInlineStart="auto">
-          {totalsWordsOf(totals)}
+          {totalsWordsOf({ totals, canViewCost })}
         </Text>
       )}
     </HStack>

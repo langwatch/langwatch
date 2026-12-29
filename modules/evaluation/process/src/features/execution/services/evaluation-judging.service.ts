@@ -100,6 +100,17 @@ type JudgedAnswer = {
   judgedOn?: JudgeMediaView["judgedOn"];
 };
 
+/** The call's price; none for an own model, whose provider bills it at a price not known here. */
+function pricedAs({
+  resolved,
+  answer: { priceUsd },
+}: {
+  resolved: DecisionResolution;
+  answer: Readonly<{ priceUsd: number }>;
+}): { priceUsd?: number } {
+  return resolved.kind === "own" ? {} : { priceUsd };
+}
+
 /** A verdict with the files its judge did not read named after its details. */
 function withUnreadNote({
   result,
@@ -391,8 +402,13 @@ export class EvaluationJudgingService {
       return { result: await this.refusals.resultOf({ answer, projectId, organizationOf }) };
     }
     await this.keepMissed({ recall, answer });
-    const { judgement, priceUsd } = answer;
-    const result = instantEvalJudgeResult({ judge, judgement, priceUsd, fitting: request.fitting });
+    const { judgement } = answer;
+    const result = instantEvalJudgeResult({
+      judge,
+      judgement,
+      ...pricedAs({ resolved, answer }),
+      fitting: request.fitting,
+    });
     const noted = withUnreadNote({ result, note: view.note });
     return {
       result: decisionJudgeResultOf({ resolved, result: noted }),

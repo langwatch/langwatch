@@ -17,7 +17,7 @@ import { runInRequests } from "./use-online-evaluation-test.ts";
 type Draft = EvaluatorTestInput["draft"];
 type SentRow = EvaluatorTestInput["rows"][number];
 
-/** What the last finished run took; a cost the member may not see is null. */
+/** What the last finished run took; a cost not known or not theirs to see is null. */
 export type JudgeTestTotals = Readonly<{
   costUsd: number | null;
   seconds: number;
@@ -42,7 +42,7 @@ function withAnswer({
   return { ...answers, [result.rowId]: { key, result, previous } };
 }
 
-/** The costs of a run's requests as one: a single hidden cost hides them all. */
+/** The costs of a run's requests as one: one that is null leaves the total null. */
 function costOf(costs: readonly (number | null)[]): number | null {
   if (costs.length === 0 || costs.includes(null)) return null;
   return costs.reduce<number>((sum, cost) => sum + (cost ?? 0), 0);
