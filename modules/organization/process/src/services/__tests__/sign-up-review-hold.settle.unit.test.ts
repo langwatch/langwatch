@@ -66,7 +66,7 @@ describe("SignUpReviewHoldService", () => {
 
     /** @scenario "An allow that frees an unlinked screening's hold records its accepted fact" */
     it("records the unlinked screening accepted when a later allow frees the account", async () => {
-      await unlinkedAttempt();
+      await unlinkedAttempt({ signalIds: ["random_address"] });
       w.accounts.set("user_sam", { id: "user_sam", email: "sam.jones@acme.io", name: null });
       await expect(w.hold().findHeld({ userIds: ["user_sam"] })).resolves.toEqual(["user_sam"]);
       w.clock = START.add({ minutes: 31 });
@@ -322,7 +322,7 @@ describe("SignUpReviewHoldService", () => {
     /** @scenario "A member who joins a paying organization after sign-up is not held" */
     it("holds no key of a free organization for that member", async () => {
       await w.signUp({ email: "xkqzvbtw@gmail.com", userId: "user_unsure" });
-      w.member({ userId: "user_unsure", organizationId: "org_free" });
+      w.founded({ userId: "user_unsure", organizationId: "org_free" });
       w.member({ userId: "user_unsure", organizationId: "org_paid" });
       w.paidOrganizations.add("org_paid");
 

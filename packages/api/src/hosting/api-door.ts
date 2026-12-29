@@ -101,6 +101,8 @@ export type RestCaller = Readonly<{
   session?: unknown;
   /** The key a module-bound door resolved, for the access record; key doors record theirs. */
   key?: RestKeyCredential;
+  /** The key's own id, where no person is behind it: the review hold reads who made it. */
+  ownerlessKeyId?: string;
   /** A person in a browser session, the caller the second-factor gate holds (Q184). */
   browserSession?: Readonly<{ id: string | null }>;
 }>;

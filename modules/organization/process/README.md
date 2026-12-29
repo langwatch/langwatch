@@ -94,10 +94,10 @@ findHeldSignUps(input: Readonly<{ userIds: readonly string[] }>): Promise<string
 
 #### `isOrganizationUnderReview`
 
-Whether a key with no person behind it is held in this organization: while any member waits on sign-up review (or, at a `runsCode` door, fails the runner gate), unscreened members screened first, never in a paying organization. Never throws: a failed read answers as `isUnderReview`.
+Whether a key with no person behind it is held in this organization: while its founder, or the person who made the key, waits on sign-up review (at a `runsCode` door, fails the runner gate), screened first, never in a paying organization. A failed read answers as `isUnderReview`.
 
 ```typescript
-isOrganizationUnderReview(input: Readonly<{ organizationId: string; failClosed?: boolean; runsCode?: boolean }>): Promise<boolean>;
+isOrganizationUnderReview(input: Readonly<{ organizationId: string; /** Who made the key; null when it is a project's own key or its maker is not known. */ keyMadeByUserId?: string | null; failClosed?: boolean; runsCode?: boolean; }>): Promise<boolean>;
 ```
 
 #### `checkSignUpScreeningGatewayKeys`

@@ -134,6 +134,76 @@ describe("a decision model that could not answer", () => {
     });
   });
 
+  describe("when the held sign-up was never linked to its account", () => {
+    beforeEach(async () => {
+      const service = h.screening(ENFORCED);
+      const result = await service.screen({ email: EMAIL, door: "email" });
+      if (result.outcome !== "screened") throw new Error(`no screening: ${result.outcome}`);
+      h.accounts.set("user_sam", { id: "user_sam", email: EMAIL, name: null });
+      h.clock = h.clock.add({ hours: 24 });
+      h.decide = async () => ({
+        outcome: "answered",
+        answer: "allow",
+        refuseProbability: 0.1,
+        prompt: { handle: "screening/account-question", version: 1 },
+      });
+    });
+
+    /** @scenario "A hold for a missing answer outlives a link to the account that was never written" */
+    it("holds the account at its first gated door a day later, on the sign-up's screening", async () => {
+      const gate = h.hold(ENFORCED);
+
+      await expect(gate.isUnderReview({ userId: "user_sam" })).resolves.toBe(true);
+
+      expect(h.screened).toHaveLength(1);
+      await expect(h.reviews.find({ userId: "user_sam" })).resolves.toMatchObject({
+        screeningId: h.screened[0]?.screeningId,
+        underReview: true,
+      });
+      expect(h.accepted).toEqual([]);
+
+      await h.accept({ userId: "user_sam" });
+      await expect(gate.isUnderReview({ userId: "user_sam" })).resolves.toBe(false);
+    });
+
+    /** @scenario "A hold for a missing answer outlives a link to the account that was never written" */
+    it("holds the account when its founder creates a company the model allows", async () => {
+      await h
+        .screening(ENFORCED)
+        .screenCompany({ userId: "user_sam", companyName: "Northwind Traders" });
+
+      expect(h.accepted).toEqual([]);
+      await expect(h.hold(ENFORCED).isUnderReview({ userId: "user_sam" })).resolves.toBe(true);
+    });
+
+    /** @scenario "A hold for a missing answer outlives a link to the account that was never written" */
+    it("lets the account through once it holds a paid seat", async () => {
+      h.member({ userId: "user_sam", organizationId: "org_paid" });
+      h.paidOrganizations.add("org_paid");
+
+      await expect(h.hold(ENFORCED).isUnderReview({ userId: "user_sam" })).resolves.toBe(false);
+    });
+  });
+
+  describe("when the held address signs up again within the reuse window", () => {
+    /** @scenario "An invitation sent after a missing answer lets the same sign-up through" */
+    it("answers from the same screening, and screens again only once the address is invited", async () => {
+      const held = await verdictOf(ENFORCED);
+      expect(held).toMatchObject({ decision: "unsure", underReview: true });
+      expect((await verdictOf(ENFORCED)).screeningId).toBe(held.screeningId);
+      expect(w.sent).toHaveLength(1);
+
+      w.invites.invites.push({ email: EMAIL, inviteCode: "code", status: "PENDING" });
+
+      expect(await verdictOf(ENFORCED)).toMatchObject({
+        decision: "allow",
+        signalIds: ["invited"],
+        underReview: false,
+      });
+      expect(w.sent).toHaveLength(2);
+    });
+  });
+
   describe("when the hold is not meant to apply", () => {
     /** @scenario "The hold for a missing answer stays off outside LangWatch Cloud, in watch and without a model" */
     it.each([

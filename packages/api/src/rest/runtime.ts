@@ -1667,6 +1667,7 @@ function handlerMiddleware<Api>({
       await assertAccountGates({
         actor: caller.actor,
         scopes: [resolved, caller.scope, signedTenantOf({ route, caller, context })],
+        ownerlessKeyId: caller.ownerlessKeyId,
         marks: route,
         input,
         authorize,

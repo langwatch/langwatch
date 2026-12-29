@@ -49,6 +49,7 @@ describe("organizationFromRecord", () => {
       id: "organization_1",
       name: "Acme",
       kind: "customer",
+      foundedByUserId: null,
       phoneNumber: null,
       slug: "acme",
       privateClickHouseLabel: null,

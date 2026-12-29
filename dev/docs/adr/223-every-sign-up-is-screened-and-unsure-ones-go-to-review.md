@@ -76,8 +76,8 @@ providerFacts? })` runs the score and the model, and is called **once, at the la
    a new check in auth's door that asks organization's review state by `userId` through a contract operation
    (`isUnderReview`), cached per request. A person's own key is held as that person. A key with no person
    behind it (a project's own key, made with every project, or a key no person owns) acts for its
-   organization: it is held while any member of that organization waits on review (`isOrganizationUnderReview`,
-   in enforce, never in a paying organization; v10). Such a key keeps sending traces, as ingestion carries
+   organization: it is held while the organization's founder, or the person who made the key, waits on review
+   (`isOrganizationUnderReview`, in enforce, never in a paying organization; v10, v27). Such a key keeps sending traces, as ingestion carries
    no mark, but it mints no credential, spends nothing and sends to no URL. tRPC takes no key at all. It does not depend on PR #10242 (owner, v3): where a door lacks the
    `spends`, `sendsToUrl` or `mintsCredential` mark, this work adds the mark itself. **Existing accounts:** an account with no screening record is screened the first time it
    reaches one of those doors, with the same layers, so old, dormant free accounts are
@@ -546,3 +546,14 @@ userId, operatorId }` and `SignUpScreeningSwitchedOff { screeningId, userId }`, 
   accounts that already work would stop free customers in the middle of their work. The hold does not end by
   itself when the model answers again. The card says "AI check could not answer, so the account is
   held". Rejected: asking again later and releasing on its own (a second path to an accept). Amends v18.
+- v27 (2026-12-29): the hold follows the person, not the team. A key with no person behind it is
+  held for the organization's founder and for the account that made it (`ApiKey.createdByUserId`);
+  a held person who joins somebody else's free organization no longer holds that team's keys. They
+  gain nothing there: they mint no key while held, a key they made earlier is held with them, and
+  their own requests are held as before. The founder is kept in `Organization.foundedByUserId`, so
+  leaving, being removed or being disabled frees nothing; an organization made earlier records its
+  earliest member, on the first read or in the `organization:record-founders` step. A key with no maker
+  recorded answers for the founder alone. Erasing an account deletes its review, which ends its hold.
+  A hold for a missing answer (v26) also survives the `existing` and `company` checks when its link to
+  the account was never written, and an address invited since is screened again at the next sign-up.
+  Rejected: every member holds the keys (one held person stops a whole team). Amends decision 3, v10 and v26.

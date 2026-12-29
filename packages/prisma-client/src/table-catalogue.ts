@@ -782,6 +782,7 @@ export const prismaModelFieldCatalogue = {
     "createdAt",
     "updatedAt",
     "OrganizationInvite",
+    "foundedByUserId",
     "usageSpendingMaxLimit",
     "datasetAttachmentMaxMb",
     "privateClickHouseLabel",

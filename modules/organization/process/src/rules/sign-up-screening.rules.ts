@@ -134,10 +134,19 @@ export function screenByRules({
   }
 
   const signalIds = scoreSignalsOf({ email, invited: facts.invited, providerFacts, now });
-  const score = signalIds.reduce((sum, id) => sum + SIGN_UP_SIGNAL_WEIGHTS[id], 0);
-  if (score <= SIGN_UP_SCORE_BANDS.allow) return { kind: "scored", decision: "allow", signalIds };
-  if (score >= SIGN_UP_SCORE_BANDS.refuse) return { kind: "scored", decision: "refuse", signalIds };
-  return { kind: "scored", decision: "unsure", signalIds };
+  return { kind: "scored", decision: scoreDecisionOf({ signalIds }), signalIds };
+}
+
+/** The band the signals' weights add up to; a signal the table does not weigh adds nothing. */
+function scoreDecisionOf({
+  signalIds,
+}: {
+  signalIds: readonly SignUpSignalId[];
+}): SignUpScreeningDecision {
+  const weights: Partial<Record<SignUpSignalId, number>> = SIGN_UP_SIGNAL_WEIGHTS;
+  const score = signalIds.reduce((sum, id) => sum + (weights[id] ?? 0), 0);
+  if (score <= SIGN_UP_SCORE_BANDS.allow) return "allow";
+  return score >= SIGN_UP_SCORE_BANDS.refuse ? "refuse" : "unsure";
 }
 
 /** An invited sign-up that would be refused gets the switch's answer instead. */
@@ -183,6 +192,24 @@ export function decisionWithoutAnswer({
   if (!holds || scored !== "allow" || reason === "model_unavailable") return scored;
   if (!NEW_ACCOUNT_DOORS.has(door)) return scored;
   return signalIds.some((id) => VOUCHING_SIGNALS.has(id)) ? scored : "unsure";
+}
+
+/**
+ * Whether a verdict is the hold for a missing answer (ADR-223 v26): `unsure` on the score, from
+ * signals the score alone allows. An unsure the signals add up to is the score's own.
+ */
+export function isHeldForMissingAnswer({
+  decision,
+  decidedBy,
+  signalIds,
+}: {
+  decision: SignUpScreeningDecision | undefined;
+  decidedBy: SignUpScreeningDecider | undefined;
+  signalIds: readonly SignUpSignalId[];
+}): boolean {
+  return (
+    decision === "unsure" && decidedBy === "score" && scoreDecisionOf({ signalIds }) === "allow"
+  );
 }
 
 /**

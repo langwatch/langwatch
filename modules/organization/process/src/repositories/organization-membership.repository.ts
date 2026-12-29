@@ -278,6 +278,13 @@ export interface UpdateTeamMemberRoleInput {
   caller: AuthzGrantCaller;
 }
 
+/** One page of the founders step; `recorded` counts the organizations that had none. */
+export type FoundersPage = {
+  lastOrganizationId: string | null;
+  organizations: number;
+  recorded: number;
+};
+
 export abstract class OrganizationMembershipRepository {
   abstract findUserOrgRoleByTeamId(params: {
     userId: string;
@@ -440,8 +447,21 @@ export abstract class OrganizationMembershipRepository {
   /** Every member of the organization, disabled ones included. */
   abstract findMemberUserIds(params: { organizationId: string }): Promise<string[]>;
 
-  /** Every member who can act in the organization: disabled and seat-waiting ones left out. */
-  abstract findEnabledMemberUserIds(params: { organizationId: string }): Promise<string[]>;
+  /**
+   * Who created the organization, still a member or not. With none recorded, its earliest member
+   * is recorded and answered, so the answer never moves to somebody else; null with no member.
+   */
+  abstract findFounderUserId(params: { organizationId: string }): Promise<string | null>;
+
+  /** Records the earliest member as founder of each organization without one; answers how many. */
+  abstract recordMissingFounders(params: { organizationIds: readonly string[] }): Promise<number>;
+
+  /** The same for one page of organizations by id; a dry run counts them and records nothing. */
+  abstract recordFoundersPage(params: {
+    afterOrganizationId: string | null;
+    limit: number;
+    dryRun: boolean;
+  }): Promise<FoundersPage>;
 
   /** Which of these people arrived on an invitation this organization sent and they accepted. */
   abstract findInvitedMemberIds(params: {

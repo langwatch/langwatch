@@ -124,6 +124,34 @@ export const organizationProcessModule: PublishedProcessModule<
         return { ...report, opened: changed, dryRun };
       },
     }),
+    // An organization keeps its founder from ADR-223 v27 on; this records one for the earlier ones
+    // from their first member, before that person can leave.
+    defineMigrationStep({
+      id: "organization:record-founders",
+      kind: "data",
+      mode: "background",
+      // An old pod creates organizations without a founder.
+      needsOldWritersGone: true,
+      description: "Records who created each organization, from its earliest member.",
+      run: async ({ checkpoint, dryRun, signal }) => {
+        const resumed = checkpoint.resumeFrom?.afterOrganizationId;
+        const { changed, ...report } = await OrganizationPageBackfillService.create({
+          peers: {
+            page: async (input) => {
+              const { recorded, ...page } = await app.recordFoundersPage(input);
+              return { ...page, changed: recorded };
+            },
+          },
+          pageSize: 200,
+        }).backfill({
+          after: typeof resumed === "string" ? resumed : undefined,
+          dryRun,
+          signal,
+          onPage: (page) => checkpoint.save({ report: page }),
+        });
+        return { ...report, recorded: changed, dryRun };
+      },
+    }),
     // Peers kept their own member copies before organization recorded member facts; this lists
     // the memberships from then, so a peer's copy can be rebuilt from organization's log.
     defineMigrationStep({

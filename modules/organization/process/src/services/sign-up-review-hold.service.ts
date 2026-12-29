@@ -28,7 +28,7 @@ type SignUpReviewHoldDependencies = Readonly<{
   /** The account's attempts staff have not settled, whose verdicts the runner gate reads. */
   attempts: Pick<SignUpAttemptRepository, "findOpenReviewsForUser">;
   memberships: Readonly<{
-    findEnabledMemberUserIds(input: { organizationId: string }): Promise<string[]>;
+    findFounderUserId(input: { organizationId: string }): Promise<string | null>;
   }>;
   plans: Readonly<{
     getActivePlan(input: { organizationId: string }): Promise<Readonly<{ free: boolean }>>;
@@ -115,16 +115,19 @@ export class SignUpReviewHoldService {
   }
 
   /**
-   * Whether a key with no person behind it is held in this organization: while any member is held
-   * as `isUnderReview` holds them, never in a paying organization, which is answered first. Members
-   * with no review (made before screening) are screened before answering.
+   * Whether a key with no person behind it is held (ADR-223 v27): while the organization's founder,
+   * or the person who made the key, is held as `isUnderReview` holds them, screened first when they
+   * have no review. Other members count for nothing, and a paying organization is never held.
    */
   async isOrganizationUnderReview({
     organizationId,
+    keyMadeByUserId = null,
     failClosed = false,
     runsCode = false,
   }: {
     organizationId: string;
+    /** Who made the key; null for a project's own key and one made before makers were kept. */
+    keyMadeByUserId?: string | null;
     failClosed?: boolean;
     runsCode?: boolean;
   }): Promise<boolean> {
@@ -132,9 +135,8 @@ export class SignUpReviewHoldService {
     if (this.dependencies.mode !== "enforce" && !gate) return false;
     try {
       if (!(await this.dependencies.plans.getActivePlan({ organizationId })).free) return false;
-      const userIds = await this.dependencies.memberships.findEnabledMemberUserIds({
-        organizationId,
-      });
+      const founder = await this.dependencies.memberships.findFounderUserId({ organizationId });
+      const userIds = [...new Set([founder, keyMadeByUserId])].filter((id) => id !== null);
       if (userIds.length === 0) return false;
       const reviews = await this.dependencies.reviews.findForUsers({ userIds });
       const reviewed = new Set(reviews.map((review) => review.userId));

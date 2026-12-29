@@ -195,8 +195,10 @@ describe("applyCardEvent verdicts", () => {
       kind: "rule",
       words: "Numbered suffix · AI check could not answer, so the account is held",
     });
+    // The score alone was unsure of a random-looking address, so the missing answer held nobody.
     for (const input of [
       {},
+      { modelReason: "model_failed" },
       { modelReason: "model_unavailable" },
       { modelReason: "model_failed", mode: "watch" },
     ] as const) {

@@ -29,6 +29,7 @@ import { addressOf, attemptOf } from "../rules/sign-up-attempt.rules.ts";
 import {
   companySeriesKeyOf,
   foldedCompanyNameOf,
+  isHeldForMissingAnswer,
   reviewRowOf,
   refusalIsEnforced,
   type SignUpScreeningFacts,
@@ -79,6 +80,8 @@ type ReuseKey = Readonly<{
   email: string;
   userId: string | null;
   foldedName: string;
+  /** A paying member: a hold for a missing answer no longer binds the account. */
+  exempt: boolean;
   now: Instant;
 }>;
 
@@ -201,6 +204,7 @@ export class SignUpScreeningService {
       // is read again before writing, so the attempt, the fact, the card and the hold all agree.
       const exempt =
         (await this.#wasAccepted({ userId })) || (await this.holdsPaidMembership({ userId }));
+      if (!exempt) await this.#keepMissingAnswerHold({ userId, email: account.email });
       const screened = await this.#screen({
         email: account.email,
         name: account.name,
@@ -230,6 +234,15 @@ export class SignUpScreeningService {
     } catch (failure) {
       this.dependencies.signals.reportError(failure, { tags: { part: "sign-up-company-check" } });
     }
+  }
+
+  /** A founder whose hold was never linked gets its review first, so the company cannot end it. */
+  async #keepMissingAnswerHold({ userId, email }: { userId: string; email: string }) {
+    if (this.dependencies.mode !== "enforce") return;
+    if (await this.dependencies.reviews.find({ userId })) return;
+    const now = this.dependencies.now();
+    const held = await this.#openMissingAnswerHold({ email: addressOf(email), userId, now });
+    if (held) await this.screenExisting({ userId });
   }
 
   /**
@@ -345,7 +358,14 @@ export class SignUpScreeningService {
     const companyName = request.companyName?.trim().slice(0, SIGN_UP_DECISION_INPUT_CAP) || null;
     const foldedName = companyName ? foldedCompanyNameOf({ companyName }) : "";
     const userId = request.userId ?? null;
-    const found = await this.#reuseOrFacts({ door: request.door, email, userId, foldedName, now });
+    const found = await this.#reuseOrFacts({
+      door: request.door,
+      email,
+      userId,
+      foldedName,
+      exempt: request.exempt === true,
+      now,
+    });
     if ("recent" in found) {
       return {
         verdict: this.#verdictOf(found.recent),
@@ -401,15 +421,20 @@ export class SignUpScreeningService {
   }
 
   /**
-   * The attempt to answer again with, or the facts to screen afresh with: a sign-up refusal whose
-   * address was invited since is screened again, so everything records the invitation's "unsure".
+   * The attempt to answer again with, or the facts to screen afresh with: a sign-up refused, or
+   * held for a missing answer, is screened again once its address was invited, so everything
+   * records what the invitation changes. An account already held waits on staff instead.
    */
   async #reuseOrFacts(
     input: ReuseKey,
   ): Promise<{ recent: SignUpAttemptRow } | { facts: SignUpScreeningFacts }> {
     const recent = await this.#reusable(input);
     const read = () => this.dependencies.facts.readScreeningFacts({ email: input.email });
-    const recheck = recent?.decision === "refuse" && recent.door !== "company";
+    const recheck =
+      recent !== null &&
+      recent.door !== "company" &&
+      (recent.decision === "refuse" ||
+        (input.door !== "existing" && isHeldForMissingAnswer(recent)));
     const facts = !recent || recheck ? await read() : null;
     if (recent && !facts?.invited) return { recent };
     return { facts: facts ?? (await read()) };
@@ -417,27 +442,48 @@ export class SignUpScreeningService {
 
   /**
    * Inside the reuse window a sign-up answers again for its address, and a company for its
-   * founder and folded name, so renaming back and forth adds no attempt, fact or model call.
+   * founder and folded name, so renaming back and forth adds no attempt, fact or model call. An
+   * existing account also answers from its hold for a missing answer, however old (ADR-223 v27).
    */
   async #reusable({
     door,
     email,
     userId,
     foldedName,
+    exempt,
     now,
-  }: ReuseKey): Promise<SignUpAttemptRow | undefined> {
+  }: ReuseKey): Promise<SignUpAttemptRow | null> {
     const since = now.subtract({ milliseconds: SIGN_UP_SCREENING_REUSE_MS });
     if (door !== "company") {
-      return (await this.dependencies.attempts.findLatestSince({ email, since })) ?? undefined;
+      const recent = await this.dependencies.attempts.findLatestSince({ email, since });
+      if (recent || door !== "existing" || exempt) return recent;
+      return this.#openMissingAnswerHold({ email, userId, now });
     }
-    if (!userId || !foldedName) return undefined;
+    if (!userId || !foldedName) return null;
     const [recent] = await this.dependencies.attempts.findCompanyScreeningsSince({
       userId,
       foldedName,
       since,
       limit: 1,
     });
-    return recent;
+    return recent ?? null;
+  }
+
+  /**
+   * The hold a sign-up was given for a missing answer and staff have not settled, when its link to
+   * the account was never written: screening the account again must not end it.
+   */
+  async #openMissingAnswerHold({
+    email,
+    userId,
+    now,
+  }: Pick<ReuseKey, "email" | "userId" | "now">): Promise<SignUpAttemptRow | null> {
+    const latest = await this.dependencies.attempts.findLatestSince({
+      email,
+      since: now.subtract({ milliseconds: SIGN_UP_ATTEMPT_RETENTION_MS }),
+    });
+    if (!latest?.underReview || !isHeldForMissingAnswer(latest)) return null;
+    return latest.userId === null || latest.userId === userId ? latest : null;
   }
 
   /** A fact that cannot be sent drops its attempt, so the next sign-up screens anew. */

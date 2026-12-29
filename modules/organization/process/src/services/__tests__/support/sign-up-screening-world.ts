@@ -187,7 +187,7 @@ export function screeningWorld() {
       runnerGate: false,
       reviews: world.reviews,
       attempts: world.attempts,
-      memberships: { findEnabledMemberUserIds: async () => [] },
+      memberships: { findFounderUserId: async () => null },
       plans: { getActivePlan: async () => ({ free: true }) },
       screening: service,
       awaiting: awaiting(),

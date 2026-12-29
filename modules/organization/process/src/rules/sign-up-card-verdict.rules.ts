@@ -5,6 +5,7 @@
 import type { Move, SignUpCardEvent, SignUpCardState } from "./sign-up-card-state.rules.ts";
 import { type CardVerdict, REFUSAL_WORDS } from "./sign-up-card-words.rules.ts";
 import { heldWithoutAnswerReasonOf, reasonOf } from "./sign-up-screening-reason.rules.ts";
+import { isHeldForMissingAnswer } from "./sign-up-screening.rules.ts";
 
 /** Same moment: a review beats a company check, which beats a screening, which beats a refusal. */
 export const RANK = { refused: 0, screened: 1, company: 2, review: 3 } as const;
@@ -67,12 +68,18 @@ export function decidedByOf(event: SignUpCardEvent): SignUpCardState["decidedBy"
   };
 }
 
-/** Held in enforce on the score, with the model asked and no answer; no key is no question. */
+/**
+ * Held in enforce because the model was asked and gave no answer; no key is no question. An
+ * account its own signals hold keeps their words, answer or not.
+ */
 function heldWithoutAnswer(event: SignUpCardEvent): boolean {
   const { modelReason } = event.details;
   return (
-    event.decidedBy === "score" &&
-    event.decision === "unsure" &&
+    isHeldForMissingAnswer({
+      decision: event.decision,
+      decidedBy: event.decidedBy,
+      signalIds: event.signalIds ?? [],
+    }) &&
     event.underReview === true &&
     event.mode === "enforce" &&
     modelReason !== undefined &&

@@ -116,6 +116,7 @@ function world({
     identity: { getOrganizationMfaStanding: refuseEverything },
     apiKeys: {
       getOrgProjects: () => Promise.resolve([]),
+      findById: () => Promise.resolve(null),
       findResolvedToken: ({ token }: ApiKeyTokenResolutionInput) =>
         Promise.resolve(tokens.get(token) ?? null),
       resolveOrganizationToken: () =>

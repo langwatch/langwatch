@@ -165,6 +165,13 @@ export class OrganizationMembershipService {
     return this.provisioning.createForProvisioning(params);
   }
 
+  /** Records who created each organization on one page, where it is missing (ADR-223 v27). */
+  recordFoundersPage(
+    params: Parameters<OrganizationMembershipRepository["recordFoundersPage"]>[0],
+  ): ReturnType<OrganizationMembershipRepository["recordFoundersPage"]> {
+    return this.repo.recordFoundersPage(params);
+  }
+
   ensureSystemOrganization(): ReturnType<
     OrganizationProvisioningService["ensureSystemOrganization"]
   > {

@@ -44,6 +44,7 @@ export function emailCheckDoorPeers({
     identity: { getOrganizationMfaStanding: refuseEverything },
     apiKeys: {
       getOrgProjects: refuseEverything,
+      findById: refuseEverything,
       findResolvedToken: refuseEverything,
       resolveOrganizationToken: refuseEverything,
       markUsed: () => {},

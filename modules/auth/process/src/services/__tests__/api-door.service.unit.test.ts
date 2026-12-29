@@ -3,6 +3,7 @@
  * owns (ARCHITECTURE §8).
  */
 import type {
+  ApiKey,
   ApiKeyTokenResolutionInput,
   OrganizationApiKeyResolution,
   ResolvedApiKeyCredential,
@@ -69,6 +70,7 @@ const peers: ApiDoorPeers = {
   identity: { getOrganizationMfaStanding: refuseEverything },
   apiKeys: {
     getOrgProjects: () => Promise.resolve([]),
+    findById: refuseEverything,
     findResolvedToken: ({ token }: ApiKeyTokenResolutionInput) =>
       Promise.resolve(projectTokens.get(token) ?? null),
     resolveOrganizationToken: ({ token }) =>
@@ -182,6 +184,29 @@ describe("the key doors' actor", () => {
   describe("given a legacy project key", () => {
     it("is no one on the project door", async () => {
       expect(await actorThrough(identities.project, { "x-auth-token": "legacy-key" })).toBeNull();
+    });
+  });
+
+  describe("given a key no person owns, whose review hold asks who made it", () => {
+    const keyThrough = async (door: RestIdentity, headers: Record<string, string>) => {
+      if (!door.identify) throw new Error("every key door identifies a caller");
+      const request = new Request("http://localhost/api/who", { headers });
+      return (await door.identify({ request })).ownerlessKeyId;
+    };
+    const unowned = { authorization: "Bearer sk-lw-unowned", "x-project-id": "project-1" };
+    const owned = { authorization: "Bearer sk-lw-owned", "x-project-id": "project-1" };
+
+    /** @scenario "A key made by a person who is held later is held with them" */
+    it("names the key on every key door, and none for a person's or a project's own key", async () => {
+      expect(await keyThrough(identities.project, unowned)).toBe("key-unowned");
+      expect(await keyThrough(identities.api_key, unowned)).toBe("key-unowned");
+      expect(
+        await keyThrough(identities.organization, { authorization: "Bearer sk-lw-org-unowned" }),
+      ).toBe("key-org-unowned");
+      expect(await keyThrough(identities.project, owned)).toBeUndefined();
+      expect(
+        await keyThrough(identities.project, { "x-auth-token": "legacy-key" }),
+      ).toBeUndefined();
     });
   });
 
@@ -1172,8 +1197,8 @@ describe("the door's review hold (ADR-223 decision 3)", () => {
     });
   });
 
-  describe("given a key with no person behind it, in an organization a member holds", () => {
-    /** @scenario "A key with no person behind it is held while a member of its organization waits on review" */
+  describe("given a key with no person behind it, in an organization its founder holds", () => {
+    /** @scenario "A key with no person behind it is held while the organization's founder waits on review" */
     it("refuses with account_under_review, asking organization by organization id", async () => {
       const { assertReviewSettled, asked } = held(["org-held"]);
 
@@ -1183,6 +1208,51 @@ describe("the door's review hold (ADR-223 decision 3)", () => {
       });
       await expect(assertReviewSettled({ organizationId: "org-free" })).resolves.toBeUndefined();
       expect(asked).toEqual(["org-held", "org-free"]);
+    });
+  });
+
+  describe("given a key with no person behind it that somebody made", () => {
+    const madeBy = (findById: ApiDoorPeers["apiKeys"]["findById"]) => {
+      const asked: (string | null | undefined)[] = [];
+      const { authz } = ApiDoorService.create({
+        ...peers,
+        apiKeys: { ...peers.apiKeys, findById },
+        organizations: {
+          ...peers.organizations,
+          isOrganizationUnderReview: async ({ keyMadeByUserId }) => {
+            asked.push(keyMadeByUserId);
+            return keyMadeByUserId === "user-maker";
+          },
+        },
+      }).door();
+      return { authz, asked };
+    };
+
+    /** @scenario "A key made by a person who is held later is held with them" */
+    it("asks organization about the person who made it", async () => {
+      const { authz, asked } = madeBy(async ({ id }) =>
+        createApiFixture<ApiKey>({ id, createdByUserId: id === "key-1" ? "user-maker" : null }),
+      );
+
+      await expect(
+        authz.assertReviewSettled({ organizationId: "org-1", apiKeyId: "key-1" }),
+      ).rejects.toMatchObject({ code: "account_under_review" });
+      await expect(
+        authz.assertReviewSettled({ organizationId: "org-1", apiKeyId: "key-old" }),
+      ).resolves.toBeUndefined();
+      expect(asked).toEqual(["user-maker", null]);
+    });
+
+    /** @scenario "A key's maker who cannot be read refuses a mint and lets spending through" */
+    it("refuses a mint and answers for the founder alone when the maker cannot be read", async () => {
+      const { authz, asked } = madeBy(() => Promise.reject(new Error("the key store is down")));
+      const key = { organizationId: "org-1", apiKeyId: "key-1" };
+
+      await expect(authz.assertReviewSettled({ ...key, failClosed: true })).rejects.toThrow(
+        "the key store is down",
+      );
+      await expect(authz.assertReviewSettled(key)).resolves.toBeUndefined();
+      expect(asked).toEqual([null]);
     });
   });
 
@@ -1213,7 +1283,7 @@ describe("the door's review hold (ADR-223 decision 3)", () => {
       expect(asked).toEqual([
         { userId: "user-1", failClosed: true, runsCode: false },
         { userId: "user-1", failClosed: false, runsCode: false },
-        { organizationId: "org-1", failClosed: true, runsCode: false },
+        { organizationId: "org-1", keyMadeByUserId: null, failClosed: true, runsCode: false },
       ]);
     });
 
@@ -1242,7 +1312,7 @@ describe("the door's review hold (ADR-223 decision 3)", () => {
       await expect(authz.assertReviewSettled({ userId: "user-1" })).resolves.toBeUndefined();
       expect(asked).toEqual([
         { userId: "user-1", failClosed: false, runsCode: true },
-        { organizationId: "org-1", failClosed: false, runsCode: true },
+        { organizationId: "org-1", keyMadeByUserId: null, failClosed: false, runsCode: true },
         { userId: "user-1", failClosed: false, runsCode: false },
       ]);
     });

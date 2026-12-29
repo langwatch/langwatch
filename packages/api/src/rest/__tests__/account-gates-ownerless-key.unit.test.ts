@@ -18,7 +18,7 @@ type ThingsApi = { run(input: { projectId: string }): Promise<{ ok: boolean }> }
 
 const ThingsApi = moduleApi<ThingsApi>()("workflow");
 
-function mounted() {
+function mounted({ ownerlessKeyId }: { ownerlessKeyId?: string } = {}) {
   const asked: string[] = [];
   const organizationOf = vi.fn<Authorize["organizationOf"]>(async () => "org_acme");
   const assertEmailConfirmed = vi.fn<Authorize["assertEmailConfirmed"]>(async () => {
@@ -54,7 +54,11 @@ function mounted() {
     .router();
   const server = createRestRuntime({
     identity: {
-      authenticate: () => ({ actor: null, scope: { tier: "project", id: "project_1" } }),
+      authenticate: () => ({
+        actor: null,
+        scope: { tier: "project", id: "project_1" },
+        ...(ownerlessKeyId ? { ownerlessKeyId } : {}),
+      }),
       identify: () => ({ actor: null, scope: null }),
       authorize: () => ({ permitted: true, organizationRole: "MEMBER" }),
     },
@@ -87,6 +91,18 @@ describe("given a project key with no person behind it", () => {
       });
       expect(assertReviewSettled).toHaveBeenCalledExactlyOnceWith({ organizationId: "org_acme" });
       expect(asked).toEqual(["address", "review"]);
+    });
+
+    /** @scenario "An ownerless key is judged by one organization for both gates" */
+    it("hands the review the key's own id where the door resolved one", async () => {
+      const { post, assertReviewSettled } = mounted({ ownerlessKeyId: "key_1" });
+
+      expect((await post("/api/things/project_1/run")).status).toBe(200);
+
+      expect(assertReviewSettled).toHaveBeenCalledExactlyOnceWith({
+        organizationId: "org_acme",
+        apiKeyId: "key_1",
+      });
     });
   });
 });

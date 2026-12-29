@@ -91,7 +91,7 @@ describe("SignUpReviewHoldService runner gate", () => {
     /** @scenario "In watch, an account the screening would refuse is refused at the doors that reach the workflow runner" */
     it("refuses a key no person owns in the account's free organization, and none in a paying one", async () => {
       await w.signUp({ email: "xkqzvbt4471@gmail.com", userId: "user_refused", mode: "watch" });
-      w.member({ userId: "user_refused", organizationId: "org_acme" });
+      w.founded({ userId: "user_refused", organizationId: "org_acme" });
       const hold = w.hold({ mode: "watch" });
 
       await expect(

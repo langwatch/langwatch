@@ -43,7 +43,7 @@ Feature: One sign-up card per person in #new-signups
     Then the card reads "⚠️ *Held* · sam.jones@acme.example" then "Email · AI check could not answer, so the account is held"
     And its buttons are "Accept" and "Switch off"
     And a warning sign the address carries is named first
-    But an account the score alone was unsure of, with no AI check to ask, names only its warning signs
+    But an account its warning signs hold by themselves names only those, whether the AI check answered or not
 
   @unit
   Scenario: A banned domain is called banned on the card, and the person sees the usual refusal

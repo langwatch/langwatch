@@ -441,6 +441,7 @@ export interface LwqlPrismaRows {
     readonly slug: "String";
     readonly createdAt: "DateTime";
     readonly updatedAt: "DateTime";
+    readonly foundedByUserId: "String?";
     readonly usageSpendingMaxLimit: "Int?";
     readonly datasetAttachmentMaxMb: "Int?";
     readonly privateClickHouseLabel: "String?";

@@ -1202,7 +1202,12 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
 
   /** Whether the gated doors hold this organization's ownerless keys, as `isUnderReview` asks. */
   async isOrganizationUnderReview(
-    input: Readonly<{ organizationId: string; failClosed?: boolean; runsCode?: boolean }>,
+    input: Readonly<{
+      organizationId: string;
+      keyMadeByUserId?: string | null;
+      failClosed?: boolean;
+      runsCode?: boolean;
+    }>,
   ): Promise<boolean> {
     return (await this.#signUpReviewHold?.isOrganizationUnderReview(input)) ?? false;
   }
@@ -2644,6 +2649,15 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
   /** The member listing's sender, from the same pipeline. */
   connectMemberListing(senders: OrganizationMemberListingSenders): void {
     this.#memberListing.connect(senders);
+  }
+
+  /** The `organization:record-founders` step's page: each organization's founder, where missing. */
+  recordFoundersPage(input: {
+    afterOrganizationId: string | null;
+    limit: number;
+    dryRun: boolean;
+  }): Promise<{ lastOrganizationId: string | null; organizations: number; recorded: number }> {
+    return this.#dependencies.membership.recordFoundersPage(input);
   }
 
   /**
