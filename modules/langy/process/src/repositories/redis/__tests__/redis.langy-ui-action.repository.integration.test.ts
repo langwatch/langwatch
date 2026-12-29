@@ -4,6 +4,7 @@
  * Spec: specs/langy/langy-ui-actions.feature
  */
 import { type RedisConnection, RedisConnectionService } from "@langwatch/redis-client";
+import { RedisContainer, type StartedRedisContainer } from "@testcontainers/redis";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { testRedisUrl } from "../../../__tests__/support/test-redis-url.ts";
@@ -15,26 +16,29 @@ import {
   uiActionKeys,
 } from "../redis.langy-ui-action.repository.ts";
 
-const redisUrl = testRedisUrl();
 const RUN = `test-${Date.now()}`;
 const TTL_SECONDS = 60;
+const CONNECTION_LOST = "Connection is closed.";
 
 let redis: RedisConnection;
+let redisContainer: StartedRedisContainer | undefined;
 
 beforeAll(async () => {
-  if (!redisUrl) return;
+  const configuredUrl = testRedisUrl();
+  if (!configuredUrl) redisContainer = await new RedisContainer("redis:alpine").start();
   redis = new RedisConnectionService().connect({
-    url: redisUrl,
+    url: configuredUrl ?? redisContainer?.getConnectionUrl(),
     clusterEndpoints: undefined,
     dbIndex: undefined,
   })!;
   await redis.ping();
-});
+}, 60_000);
 
 afterAll(async () => {
   const keys = await redis?.keys(`langy:ui:*${RUN}*`);
   if (keys && keys.length > 0) await redis.del(...keys);
   await redis?.quit();
+  await redisContainer?.stop();
 });
 
 const TIERS: { tier: string; open: () => LangyUiActionRepository }[] = [
@@ -42,8 +46,8 @@ const TIERS: { tier: string; open: () => LangyUiActionRepository }[] = [
   { tier: "Redis", open: () => RedisLangyUiActionRepository.create({ redis }) },
 ];
 
-/** The connection drops after its first command: that one lands and every later one fails. */
-function droppedAfterOneCommand(): UiActionRedis {
+/** The connection drops as its first command is answered: that one lands, its answer is lost. */
+function droppedBeforeFirstAnswer(): UiActionRedis {
   let commands = 0;
   return new Proxy(redis as UiActionRedis, {
     get: (target, name) => {
@@ -51,14 +55,14 @@ function droppedAfterOneCommand(): UiActionRedis {
       if (typeof member !== "function") return member;
       return async (...args: unknown[]) => {
         commands += 1;
-        if (commands > 1) throw new Error("Connection is closed.");
-        return Reflect.apply(member, target, args);
+        if (commands === 1) await Reflect.apply(member, target, args);
+        throw new Error(CONNECTION_LOST);
       };
     },
   });
 }
 
-describe.skipIf(!redisUrl)("the claim of a page action", () => {
+describe("the claim of a page action", () => {
   describe.each(TIERS)("given the $tier repository", ({ tier, open }) => {
     const claimOf = (name: string) => ({
       actionId: `${RUN}-${tier}-${name}`,
@@ -94,7 +98,7 @@ describe.skipIf(!redisUrl)("the claim of a page action", () => {
     });
   });
 
-  describe("when the connection drops right after the claim was written", () => {
+  describe("when the claim is written and its answer is lost", () => {
     /** @scenario "A claim whose answer is lost is asked once more" */
     it("still knows the attempt that won, under a claim that names the claimant alone", async () => {
       const claim = {
@@ -103,9 +107,8 @@ describe.skipIf(!redisUrl)("the claim of a page action", () => {
         attemptId: "tab-1",
         ttlSeconds: TTL_SECONDS,
       };
-      await RedisLangyUiActionRepository.create({ redis: droppedAfterOneCommand() })
-        .claim(claim)
-        .catch(() => undefined);
+      const dropped = RedisLangyUiActionRepository.create({ redis: droppedBeforeFirstAnswer() });
+      await expect(dropped.claim(claim)).rejects.toThrow(CONNECTION_LOST);
 
       const uiActions = RedisLangyUiActionRepository.create({ redis });
       expect(await uiActions.claim({ ...claim, attemptId: "tab-2" })).toEqual({ isClaimed: false });
