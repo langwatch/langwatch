@@ -12,6 +12,7 @@ export {
   type OtlpKeyValue,
 } from "./any-value.ts";
 export { normalizeOtlpAttributeMap, otlpScalarValue } from "./attribute-map.ts";
+export { collectOtlpStringRefs, type OtlpStringRef, type OtlpTooDeepRef } from "./string-refs.ts";
 export {
   OTLP_MAX_BODY_BYTES,
   otlpProtobufRoot,

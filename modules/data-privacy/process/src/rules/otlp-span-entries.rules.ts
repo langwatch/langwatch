@@ -6,6 +6,7 @@ import type {
 } from "@langwatch/otlp/trace-request";
 import { reservesModelOrToolName } from "@langwatch/redaction/pii";
 
+import { nestedValueOf } from "./otlp-span-nested-values.rules.ts";
 import { spanAttributeSetsOf } from "./otlp-span-strings.rules.ts";
 import { isHeldOut } from "./pii-held-out.rules.ts";
 import { type PiiModelScope, type ScopedText, scopedTextOf } from "./pii-model-scope.rules.ts";
@@ -18,7 +19,7 @@ import {
 /** A collected string value with a back-reference for applying the redacted result. */
 type StringEntry = {
   /** The object containing the string value */
-  owner: OtlpAnyValue | { message?: string | null };
+  owner: OtlpAnyValue | Record<string, unknown> | { message?: string | null };
   /** The property name on owner that holds the string value */
   field: "stringValue" | "message";
   /** The parts of the value the model reads: the whole value unless a field rule applies */
@@ -33,6 +34,8 @@ type StringEntry = {
 type Reading = Readonly<{
   scope: PiiModelScope;
   isPolicyUnread: boolean;
+  /** Texts inside lists and objects are read only after the in-process floor ran on them. */
+  readsNested: boolean;
   budget: number;
   used: { characters: number };
 }>;
@@ -46,15 +49,23 @@ export function spanEntriesOf({
   resource,
   scope,
   isPolicyUnread,
+  readsNested,
   budget,
 }: {
   span: OtlpSpan;
   resource: OtlpResource | null;
   scope: PiiModelScope;
   isPolicyUnread: boolean;
+  readsNested: boolean;
   budget: number;
 }): StringEntry[] {
-  const reading: Reading = { scope, isPolicyUnread, budget, used: { characters: 0 } };
+  const reading: Reading = {
+    scope,
+    isPolicyUnread,
+    readsNested,
+    budget,
+    used: { characters: 0 },
+  };
   const entries = spanAttributeSetsOf(span).flatMap((attributes) =>
     attributeEntriesOf({ attributes, reading }),
   );
@@ -74,7 +85,7 @@ export function spanEntriesOf({
   return entries;
 }
 
-/** A set's string attribute values, identifiers held out. */
+/** A set's texts, inside lists and objects too, identifiers held out. */
 function attributeEntriesOf({
   attributes,
   reading,
@@ -82,15 +93,41 @@ function attributeEntriesOf({
   attributes: readonly OtlpKeyValue[];
   reading: Reading;
 }): StringEntry[] {
+  return attributes.flatMap((attribute) => [
+    ...textEntryOf({ key: attribute.key, owner: attribute.value, reading }),
+    ...(reading.readsNested && sendsNestedTexts({ key: attribute.key, scope: reading.scope })
+      ? nestedValueOf(attribute).texts.flatMap(({ owner, name }) =>
+          textEntryOf({ key: name, owner, reading }),
+        )
+      : []),
+  ]);
+}
+
+/**
+ * Texts inside a list or object go to the model only under no field rule or skipped role, and
+ * not under a skipped key: those rules read JSON text, and text left out keeps the native floor.
+ */
+function sendsNestedTexts({ key, scope }: { key: string; scope: PiiModelScope }): boolean {
+  return scope.fields.size === 0 && scope.skippedRoles.size === 0 && !scope.skippedKeys.has(key);
+}
+
+/** One text value as an entry, unless it is empty or an identifier held out. */
+function textEntryOf({
+  key,
+  owner,
+  reading,
+}: {
+  key: string;
+  owner: OtlpAnyValue | Record<string, unknown>;
+  reading: Reading;
+}): StringEntry[] {
   const { scope, isPolicyUnread } = reading;
-  return attributes.flatMap(({ key, value: owner }) => {
-    const value = owner.stringValue;
-    if (value === undefined || value === null || value.length === 0) return [];
-    if (isHeldOut({ key, value, isPolicyUnread })) return [];
-    const scoped = scopedTextOf({ key, value, scope });
-    const isNameExempt = scoped.whole && reservesModelOrToolName({ key, value });
-    return [budgetedEntryOf({ owner, field: "stringValue", scoped, isNameExempt, reading })];
-  });
+  const value = owner.stringValue;
+  if (typeof value !== "string" || value.length === 0) return [];
+  if (isHeldOut({ key, value, isPolicyUnread })) return [];
+  const scoped = scopedTextOf({ key, value, scope });
+  const isNameExempt = scoped.whole && reservesModelOrToolName({ key, value });
+  return [budgetedEntryOf({ owner, field: "stringValue", scoped, isNameExempt, reading })];
 }
 
 /** Each part of one value within what is left of the span's budget, which a cut part uses up. */
