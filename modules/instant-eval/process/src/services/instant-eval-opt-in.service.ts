@@ -39,7 +39,8 @@ export class InstantEvalOptInService {
 
   /**
    * Whether a run may start, and what the popover offers when it may not; the same for every
-   * member, since nobody switches Instant Evals on. Unpaid is not released, and offered payment.
+   * member, since nobody switches Instant Evals on. A free plan past its dollar stays released
+   * and is offered a paid plan.
    */
   async getAccess({ projectId }: { projectId: string }): Promise<InstantEvalOptInAccess> {
     const organizationId = await this.organizationOf(projectId);

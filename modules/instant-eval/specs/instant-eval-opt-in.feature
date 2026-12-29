@@ -266,9 +266,9 @@ Feature: Instant Evals run where they are released and someone pays for them
     Scenario: Every read a run makes carries Instant Evals' own answer to whether eval functions may run
       Given a project whose statement calls an eval function
       When a run reads its rows through Analytics
-      Then each read states whether the project may judge: released by the flag or the license, and on the hosted service paid for
+      Then each read states whether the project may judge: released by the flag or the license
       And a connected install whose license names Instant Evals is allowed without the flag
-      And a released organization on the hosted service that pays is allowed, and one that can't pay is refused
+      And a released organization on the hosted service is allowed, also a free plan past its free dollar, whose next judgement the run budget refuses
       And an install whose license does not name them, with the flag off, is refused "lwql_not_permitted"
       And Analytics never reads the release flag for that read itself
 

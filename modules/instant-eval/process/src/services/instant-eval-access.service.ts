@@ -1,7 +1,7 @@
 /**
  * Whether a project may run Instant Evals: its own decision model, or else the flag or license
- * (main #8416) is the product decision, a judge for the organization the operational one, and on
- * the hosted service the free allowance or something to charge pays for it; rollout is per PROJECT.
+ * (main #8416) is the product decision and a judge for the organization the operational one; the
+ * run budget, not this, refuses a free plan past its dollar. Rollout is per PROJECT.
  * @see modules/instant-eval/specs/instant-eval-opt-in.feature
  */
 

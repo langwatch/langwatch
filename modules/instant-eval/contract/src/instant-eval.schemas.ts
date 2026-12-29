@@ -650,7 +650,7 @@ export type InstantEvalOptInOffer = z.infer<typeof instantEvalOptInOfferSchema>;
  * "can't run right now" popover names the two addresses it needs (main #8416).
  */
 const instantEvalOptInAccessSchemaDefinition = z.object({
-  /** Released, and on the hosted service within the free allowance or on a paid plan. */
+  /** Released by the flag or the license; payment shows only in `offer`, never here. */
   released: z.boolean(),
   /** LangWatch's own model may judge; `released` alone can mean an own decision model only. */
   hostedReleased: z.boolean(),
