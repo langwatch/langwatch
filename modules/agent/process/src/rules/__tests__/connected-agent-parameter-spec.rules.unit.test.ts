@@ -3,9 +3,23 @@
  *
  * @see specs/agents/connected-agents.feature
  */
+import {
+  MAX_PARAMETER_DESCRIPTION_LENGTH,
+  MAX_PARAMETER_VALUE_LENGTH,
+} from "@langwatch/scenario-contract";
 import { describe, expect, it } from "vitest";
 
 import { normalizeParameterSchema } from "../connected-agent-parameter-spec.rules.ts";
+
+function isWellFormed(value: unknown): boolean {
+  if (typeof value !== "string") return false;
+  try {
+    encodeURIComponent(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 describe("normalizeParameterSchema", () => {
   describe("when the schema declares scalar properties", () => {
@@ -171,6 +185,42 @@ describe("normalizeParameterSchema", () => {
           }),
         ).toThrow(expect.objectContaining({ code: "agent_parameter_invalid" }));
       }
+    });
+  });
+
+  describe("when an emoji straddles the text caps", () => {
+    const atValueCap = "a".repeat(MAX_PARAMETER_VALUE_LENGTH - 1) + "🚀";
+
+    it("does not leave half a surrogate pair in the default", () => {
+      const { parameters } = normalizeParameterSchema({
+        properties: { note: { type: "string", default: atValueCap } },
+      });
+
+      expect(isWellFormed(parameters[0]?.defaultValue)).toBe(true);
+      expect(parameters[0]?.defaultValue).toBe("a".repeat(MAX_PARAMETER_VALUE_LENGTH - 1));
+    });
+
+    it("does not leave half a surrogate pair in an option", () => {
+      const { parameters } = normalizeParameterSchema({
+        properties: { note: { type: "string", enum: [atValueCap] } },
+      });
+
+      expect(isWellFormed(parameters[0]?.options?.[0])).toBe(true);
+      expect(parameters[0]?.options).toEqual(["a".repeat(MAX_PARAMETER_VALUE_LENGTH - 1)]);
+    });
+
+    it("does not leave half a surrogate pair in the description", () => {
+      const { parameters } = normalizeParameterSchema({
+        properties: {
+          note: {
+            type: "string",
+            description: "a".repeat(MAX_PARAMETER_DESCRIPTION_LENGTH - 1) + "🚀",
+          },
+        },
+      });
+
+      expect(isWellFormed(parameters[0]?.description)).toBe(true);
+      expect(parameters[0]?.description).toBe("a".repeat(MAX_PARAMETER_DESCRIPTION_LENGTH - 1));
     });
   });
 

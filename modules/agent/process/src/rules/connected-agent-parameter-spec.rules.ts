@@ -99,10 +99,17 @@ function findJsonDefault({
   return undefined;
 }
 
+/** Cuts at a code point, never between the two halves of a surrogate pair. */
+function sliceAtCodePoint(value: string, max: number): string {
+  const cut = value.slice(0, max);
+  const last = cut.charCodeAt(cut.length - 1);
+  return last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut;
+}
+
 /** A string the text type accepts, cut to the cap, or nothing. */
 function findCoercedString(value: unknown): string | undefined {
   if (typeof value === "string") {
-    return value.slice(0, MAX_PARAMETER_VALUE_LENGTH);
+    return sliceAtCodePoint(value, MAX_PARAMETER_VALUE_LENGTH);
   }
 
   if (typeof value === "number" || typeof value === "boolean") {
@@ -252,7 +259,7 @@ function normalizeProperty({
   assertNotSecret({ name, property });
   const description =
     typeof property.description === "string"
-      ? property.description.slice(0, MAX_PARAMETER_DESCRIPTION_LENGTH)
+      ? sliceAtCodePoint(property.description, MAX_PARAMETER_DESCRIPTION_LENGTH)
       : undefined;
   if (isJsonProperty(property)) {
     const jsonDefault = findJsonDefault({ name, property, notes });
