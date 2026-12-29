@@ -132,13 +132,15 @@ describe("canReadDocuments", () => {
     catalogue: { permissions: [] },
   };
 
-  /** @scenario "The documents an app used are refused when a rule hides them" */
-  it.each<[string, Partial<LangWatchQLProtections>]>([
+  const rules: [string, Partial<LangWatchQLProtections>][] = [
     ["captured input", { canSeeCapturedInput: false }],
     ["captured output", { canSeeCapturedOutput: false }],
     ["the documents' attribute", { hiddenAttributes: ["langwatch.rag.*"] }],
     ["tool calls", { contentCategories: { tools: { canSee: false } } }],
-  ])("shows no document under a rule on %s", (_, rule) => {
+  ];
+
+  /** @scenario "The documents an app used are refused when a rule hides them" */
+  it.each(rules)("shows no document under a rule on %s", (_, rule) => {
     expect(canReadDocuments({ ...open, ...rule })).toBe(false);
     expect(canReadDocuments({ ...open, hiddenAttributes: ["acme.*"] })).toBe(true);
   });
