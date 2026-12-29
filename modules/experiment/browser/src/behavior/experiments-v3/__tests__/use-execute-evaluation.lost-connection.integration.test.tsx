@@ -62,6 +62,13 @@ const output = (rowIndex: number) => ({
   output: `answer ${rowIndex}`,
   cost: 0.5,
 });
+const verdict = (score: number) => ({
+  type: "evaluator_result",
+  rowIndex: 0,
+  targetId: "t1",
+  evaluatorId: "e1",
+  result: { status: "processed", score },
+});
 const lost = new TypeError("network error");
 
 /** Starts a run and lets the page follow it for a minute. */
@@ -145,6 +152,44 @@ describe("a run whose page lost its connection", () => {
       "answer of the newer run",
       "answer 1",
     ]);
+  });
+
+  /** @scenario "A followed run leaves a cell that a newer run filled" */
+  it("keeps a newer run's verdict over one of the older run that was never heard", async () => {
+    boundary.streams = [
+      ({ onEvent, onError }) => {
+        for (const event of [started, output(0)]) onEvent(event);
+        onError(lost);
+      },
+      ({ onEvent }) => {
+        for (const event of [{ ...started, runId: "run-b" }, verdict(1), { type: "done" }]) {
+          onEvent(event);
+        }
+      },
+      ({ onEvent }) => {
+        for (const event of [started, output(0), verdict(0), output(1), { type: "done" }]) {
+          onEvent(event);
+        }
+      },
+    ];
+    const hook = renderHook(() => useExecuteEvaluation());
+
+    await act(async () => {
+      const older = hook.result.current.execute();
+      await vi.advanceTimersByTimeAsync(0);
+      const newer = hook.result.current.execute();
+      await vi.advanceTimersByTimeAsync(60_000);
+      await Promise.all([older, newer]);
+    });
+
+    const { evaluatorResults, targetOutputs } = useEvaluationsV3Store.getState().results;
+    expect(boundary.opened.map(({ payload }) => payload.runId)).toEqual([
+      undefined,
+      undefined,
+      "run-a",
+    ]);
+    expect(evaluatorResults.t1?.e1?.[0]).toMatchObject({ score: 1 });
+    expect(targetOutputs.t1?.[1]).toBe("answer 1");
   });
 
   /** @scenario "The experiment page shows an error only when the run failed" */

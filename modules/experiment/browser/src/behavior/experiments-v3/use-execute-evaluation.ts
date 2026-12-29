@@ -325,20 +325,51 @@ const wasRefused = (err: unknown): boolean =>
   // A gateway's 502 or 504 says only that its server's answer was lost.
   err instanceof FetchSSERefusedError && ![502, 504].includes(err.httpStatus);
 
+/** The runs this page follows, and which of them, by start order, filled each cell last. */
+const followedRuns = { started: 0, open: 0, lastToFill: new Map<string, number>() };
+
+/** The part of the table an event fills, or undefined for one that fills none. */
+const filledBy = (event: EvaluationV3Event): string | undefined => {
+  if (event.type === "target_result") return JSON.stringify([event.rowIndex, event.targetId]);
+  if (event.type !== "evaluator_result" && event.type !== "error") return undefined;
+  if (event.rowIndex === undefined || !event.targetId) return undefined;
+  return JSON.stringify([event.rowIndex, event.targetId, event.evaluatorId]);
+};
+
 /**
- * Folds a run's events, each result once. A followed run sends its results again, and by then a
- * newer run may have filled the cell; a repeat would undo that and count its cost twice.
+ * Folds a run's events, each result once and none over a newer run's. A followed run sends all its
+ * results again, seen or not, and by then a newer run may have filled the cell.
  */
-const foldingEachResultOnce = (sink: ExecutionSink) => {
+const foldingInRunOrder = ({
+  sink,
+  experimentId,
+}: {
+  sink: ExecutionSink;
+  experimentId: string | undefined;
+}) => {
+  followedRuns.open += 1;
+  followedRuns.started += 1;
+  const order = followedRuns.started;
   const heard = new Set<string>();
-  return (event: EvaluationV3Event): void => {
-    if (event.type === "target_result" || event.type === "evaluator_result") {
-      const evaluatorId = event.type === "evaluator_result" ? event.evaluatorId : null;
-      const key = JSON.stringify([event.rowIndex, event.targetId, evaluatorId]);
-      if (heard.has(key)) return;
-      heard.add(key);
-    }
-    applyExecutionEvent(event, sink);
+  const isWanted = ({ cell, type }: { cell: string; type: EvaluationV3Event["type"] }) => {
+    if (type !== "error" && heard.has(cell)) return false;
+    heard.add(cell);
+    const key = `${experimentId}:${cell}`;
+    if ((followedRuns.lastToFill.get(key) ?? 0) > order) return false;
+    followedRuns.lastToFill.set(key, order);
+    return true;
+  };
+  return {
+    fold: (event: EvaluationV3Event): void => {
+      const cell = filledBy(event);
+      if (cell === undefined || isWanted({ cell, type: event.type })) {
+        applyExecutionEvent(event, sink);
+      }
+    },
+    close: (): void => {
+      followedRuns.open -= 1;
+      if (followedRuns.open === 0) followedRuns.lastToFill.clear();
+    },
   };
 };
 
@@ -570,7 +601,7 @@ const streamExecution = async ({
   const view = watchOpenExperiment(experimentId);
   const { isOpen } = view;
   const completion = trackCompletion();
-  const fold = foldingEachResultOnce(sink);
+  const { fold, close } = foldingInRunOrder({ sink, experimentId });
   let runId: string | undefined;
   const onEvent = (event: EvaluationV3Event): void => {
     if (event.type === "execution_started") {
@@ -584,6 +615,7 @@ const streamExecution = async ({
     if (isOpen()) fold(event);
   };
   const release = () => {
+    close();
     if (!isOpen()) return;
     useEvaluationsV3Store.setState((state) => ({
       results: resultsAfterRun({ results: state.results, executingCells }),

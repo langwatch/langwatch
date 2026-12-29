@@ -520,7 +520,7 @@ Feature: An experiment run executes on its pipeline
   Scenario: A followed run leaves a cell that a newer run filled
     Given a run whose connection was lost after one cell's result
     And a newer run that filled that cell since
-    When the page follows the older run and is sent that result again
+    When the page follows the older run and is sent its result for that cell, heard before or not
     Then the cell keeps the newer run's result
     And the older run still fills its other cells
 
