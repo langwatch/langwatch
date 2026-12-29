@@ -2703,6 +2703,12 @@ func (it *bifrostStreamIterator) take(chunk *bfschemas.BifrostStreamChunk) bool 
 	if chunk.BifrostError != nil && it.showHeld(chunk) {
 		return true
 	}
+	if cutRead(chunk.BifrostError) {
+		it.err = streamEndedEarly()
+		it.done = true
+		it.readHeld()
+		return false
+	}
 	if chunk.BifrostError != nil {
 		it.err = upstreamStreamError(chunk.BifrostError)
 		it.done = true

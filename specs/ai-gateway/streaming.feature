@@ -68,6 +68,16 @@ Feature: SSE streaming — exact byte preservation post-first-chunk
       And the call is recorded as failed
 
     @unit
+    Scenario: A stream whose body ends on a connection the provider keeps open ends with it
+      Given a streamed call on /v1/chat/completions, /v1/responses or /v1/messages to OpenAI, Gemini or a custom provider
+      And the provider ends its body cleanly, sends no [DONE] and keeps the connection open for its next request
+      When the caller streams it
+      Then the caller's stream ends within a second of the provider's body
+      And an empty or cut answer ends with the error of a stream that ended too early
+      And a whole answer with its finish reason ends as a success
+      And the provider connection is given back, so the gateway holds no connection after the stream
+
+    @unit
     Scenario: A stream that ends with its final event is unchanged
       Given a streamed call whose provider ends with its finish reason or final event
       Then the caller's stream is the same as before

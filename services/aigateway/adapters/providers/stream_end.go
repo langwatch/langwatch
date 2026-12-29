@@ -3,6 +3,8 @@ package providers
 import (
 	"bytes"
 	"context"
+	"errors"
+	"io"
 	"net/http"
 
 	bfschemas "github.com/maximhq/bifrost/core/schemas"
@@ -37,6 +39,13 @@ func endedEarly(ctx context.Context, finished bool) error {
 		return err
 	}
 	return streamEndedEarly()
+}
+
+// cutRead reports Bifrost's read error for a body the provider closed before
+// its stated length or inside a chunk: the same early end as a stream closed
+// before its final event. Read only on an open stream.
+func cutRead(e *bfschemas.BifrostError) bool {
+	return e != nil && e.Error != nil && errors.Is(e.Error.Error, io.ErrUnexpectedEOF)
 }
 
 // emptyStream refuses the stream bifrost opens with no channel and no error,

@@ -1,0 +1,150 @@
+package providers
+
+import (
+	"bytes"
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
+
+	"github.com/langwatch/langwatch/services/aigateway/domain"
+)
+
+// A provider that ends its chunked body cleanly and keeps the connection open
+// for the next request (HTTP keep-alive) has ended its stream: the caller's
+// stream ends with it, an error when the answer was empty or cut, a success when
+// its final event came, even with no [DONE] after it.
+// Spec: specs/ai-gateway/streaming.feature
+
+// keptOpenProvider answers every streamed call with a chunked body that ends
+// cleanly, with no [DONE], on a connection the server keeps for reuse.
+func keptOpenProvider(t *testing.T, kind earlyEnd) *httptest.Server {
+	t.Helper()
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		contentType, head, tail := earlyEndAnswer(t, r.URL.Path)
+		w.Header().Set("Content-Type", contentType)
+		w.WriteHeader(http.StatusOK)
+		switch kind {
+		case streamEmpty:
+		case streamCut:
+			_, _ = w.Write(head)
+		case streamWhole:
+			_, _ = w.Write(head)
+			_, _ = w.Write(bytes.Replace(tail, []byte("data: [DONE]\n\n"), nil, 1))
+		}
+		// A flush before the handler returns makes the body chunked; returning
+		// then writes its last chunk and keeps the connection open.
+		w.(http.Flusher).Flush()
+	}))
+	server.Start()
+	t.Cleanup(server.Close)
+	return server
+}
+
+func runKeptOpen(t *testing.T, lane earlyEndLane, route domain.RequestType, kind earlyEnd) earlyEndRun {
+	t.Helper()
+	provider := keptOpenProvider(t, kind)
+	router, err := NewBifrostRouter(context.Background(), BifrostOptions{Logger: zap.NewNop(), InitialPoolSize: 10, AllowedEndpointHosts: []string{"127.0.0.1"}})
+	require.NoError(t, err)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	start := time.Now()
+	var run earlyEndRun
+	if it, err := router.DispatchStream(ctx, lane.request(route), lane.at(provider.URL)); err != nil {
+		run.err = err
+	} else {
+		for it.Next(ctx) {
+			run.frames = append(run.frames, string(it.Chunk()))
+		}
+		run.err, run.usage, run.opened = it.Err(), it.Usage(), true
+		_ = it.Close()
+	}
+	run.took = time.Since(start)
+	require.NoError(t, ctx.Err(), "the stream must end when the provider's body ends, not when the caller leaves")
+	closed := make(chan struct{})
+	go func() { router.Close(); close(closed) }()
+	select {
+	case <-closed:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the provider connection is still held after the stream ended")
+	}
+	return run
+}
+
+var keptOpenLanes = []string{"OpenAI", "Gemini", "custom"}
+
+// @scenario "A stream whose body ends on a connection the provider keeps open ends with it"
+func TestDispatchStream_BodyEndsOnAConnectionKeptOpen(t *testing.T) {
+	for _, kind := range []earlyEnd{streamEmpty, streamCut, streamWhole} {
+		for _, name := range keptOpenLanes {
+			lane := earlyEndLanes()[name]
+			for _, route := range earlyEndRoutes {
+				t.Run(string(kind)+"/"+name+"/"+string(route), func(t *testing.T) {
+					run := runKeptOpen(t, lane, route, kind)
+					assert.Less(t, run.took, time.Second, "the stream ends within a second of the provider's body")
+					if kind == streamWhole {
+						require.NoError(t, run.err)
+						require.NotEmpty(t, run.frames)
+						return
+					}
+					require.Error(t, run.err, "an empty or cut stream must not read as whole: %v", run.frames)
+					upstream := run.upstream(t)
+					assert.Equal(t, http.StatusBadGateway, upstream.StatusCode)
+					assert.Contains(t, []string{streamEndedEarlyMessage, streamEmptyMessage}, upstream.Message, "the error of a stream that ended too early")
+				})
+			}
+		}
+	}
+}
+
+// framedCutProvider states a Content-Length, sends the events before the final
+// one and closes the connection before the stated length.
+func framedCutProvider(t *testing.T) *httptest.Server {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		contentType, head, _ := earlyEndAnswer(t, r.URL.Path)
+		w.Header().Set("Content-Type", contentType)
+		w.Header().Set("Content-Length", "100000")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(head)
+		w.(http.Flusher).Flush()
+		if conn, _, err := w.(http.Hijacker).Hijack(); err == nil {
+			_ = conn.Close()
+		}
+	}))
+	t.Cleanup(server.Close)
+	return server
+}
+
+// A body cut before its stated length is the same early end as a chunked one.
+// @scenario "A stream the provider cuts off halfway ends with an error"
+func TestDispatchStream_BodyCutBeforeItsLengthEndsWithTheEarlyEndError(t *testing.T) {
+	for _, name := range keptOpenLanes {
+		lane := earlyEndLanes()[name]
+		for _, route := range earlyEndRoutes {
+			t.Run(name+"/"+string(route), func(t *testing.T) {
+				provider := framedCutProvider(t)
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				it, err := newLocalRouter(t).DispatchStream(ctx, lane.request(route), lane.at(provider.URL))
+				require.NoError(t, err)
+				t.Cleanup(func() { _ = it.Close() })
+				var frames int
+				for it.Next(ctx) {
+					frames++
+				}
+				require.NoError(t, ctx.Err())
+				assert.Positive(t, frames, "the events before the cut reach the caller")
+				var upstream *domain.UpstreamError
+				require.ErrorAs(t, it.Err(), &upstream)
+				assert.Equal(t, http.StatusBadGateway, upstream.StatusCode)
+				assert.Equal(t, streamEndedEarlyMessage, upstream.Message)
+			})
+		}
+	}
+}

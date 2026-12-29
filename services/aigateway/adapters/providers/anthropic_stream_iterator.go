@@ -159,6 +159,9 @@ func (it *anthropicTranslatedStreamIterator) Next(ctx context.Context) bool {
 				it.flushHeldReasoning()
 				it.emit(it.framer.closeAllBlocks(nil))
 				it.err = anthropicErrorFromBifrost(chunk.BifrostError)
+				if cutRead(chunk.BifrostError) {
+					it.err = anthropicEndedEarly(ctx)
+				}
 				it.drained = true
 				continue
 			}
