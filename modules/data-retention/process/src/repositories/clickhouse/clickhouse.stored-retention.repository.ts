@@ -12,7 +12,11 @@ import {
   type StoredRetentionStampRow,
   type StoredRetentionTable,
 } from "../stored-retention.repository.ts";
-import { storedClassSql, storedDaysSql } from "./clickhouse.stored-retention-columns.mapper.ts";
+import {
+  storedClassSql,
+  storedDaysSql,
+  storedSettingRowsSql,
+} from "./clickhouse.stored-retention-columns.mapper.ts";
 
 const DAY_SECONDS = 86_400;
 /** A few threads: the count runs beside customer queries. */
@@ -152,6 +156,7 @@ export class ClickHouseStoredRetentionRepository implements StoredRetentionRepos
           ${withDays ? `, groupUniqArrayIf(intDiv(${seconds}, ${DAY_SECONDS}), ${isDated}) AS storedDays` : ""}
         FROM ${quotedName(table)}
         WHERE TenantId IN {projectIds:Array(String)}
+          ${storedSettingRowsSql({ table, eventLogRetention: this.eventLogRetention })}
           ${narrowed.sql}
         GROUP BY projectId, retentionClass, retentionDays
         ORDER BY projectId, retentionClass, retentionDays

@@ -3,6 +3,7 @@
  * Spec: modules/data-retention/specs/stored-retention-count.feature
  */
 import { ID_INDEX_KEPT_FOREVER_DAYS } from "@langwatch/clickhouse-client";
+import { FIXED_RETENTION_DAYS_BY_AGGREGATE_TYPE } from "@langwatch/data-retention-contract/event-log-retention-policy";
 import type { EventLogRetention } from "@langwatch/eventing/server";
 
 import { EVENT_LOG_RETENTION_CLASSIFICATION } from "../../rules/event-log-retention.rules.ts";
@@ -33,4 +34,17 @@ export function storedClassSql({
       ? eventLogRetention.idIndexRetentionClassSql()
       : eventLogRetention.retentionClassSql();
   return `replaceOne(${classSql}, '${EVENT_LOG_RETENTION_CLASSIFICATION.indefiniteClass}', 'forever')`;
+}
+
+/** Leaves out the event log's rows that follow no setting; empty for every other table. */
+export function storedSettingRowsSql({
+  table,
+  eventLogRetention,
+}: {
+  table: string;
+  eventLogRetention: Pick<EventLogRetention, "tables">;
+}): string {
+  if (!eventLogRetention.tables.includes(table)) return "";
+  const fixed = Object.keys(FIXED_RETENTION_DAYS_BY_AGGREGATE_TYPE).map((type) => `'${type}'`);
+  return `AND AggregateType NOT IN (${fixed.join(", ")})`;
 }

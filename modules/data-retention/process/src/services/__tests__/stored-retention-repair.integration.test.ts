@@ -40,6 +40,11 @@ const TABLES = {
       "AggregateType String, AggregateId String, EventType String, EventTimestamp UInt64, _retention_days UInt16",
     storage: "MergeTree ORDER BY (TenantId, AggregateId)",
   },
+  event_log_id_index: {
+    columns:
+      "AggregateType String, AggregateId String, ToAt SimpleAggregateFunction(max, UInt64), _retention_days SimpleAggregateFunction(max, UInt16)",
+    storage: "AggregatingMergeTree ORDER BY (TenantId, AggregateType, AggregateId)",
+  },
   stored_spans_id_index: {
     columns:
       "TraceId String, ToAt SimpleAggregateFunction(max, DateTime64(3, 'UTC')), _retention_days SimpleAggregateFunction(max, UInt16)",
@@ -199,6 +204,50 @@ describe.skipIf(!scratchClickHouseUrl)("repairing stored retention over ClickHou
         ["4", 0],
         ["5", 49],
       ]);
+    });
+  });
+
+  describe("given the event log and its id index hold kinds with a fixed period", () => {
+    /** @scenario "An event of a kind with a fixed period keeps it" */
+    it("raises the project's other events and leaves the fixed kinds on their days", async () => {
+      const kinds = [
+        { TenantId: "platform", AggregateType: "signup_card", _retention_days: 90 },
+        { TenantId: LONG, AggregateType: "signup_card", _retention_days: 90 },
+        { TenantId: "organization-1", AggregateType: "digest_send", _retention_days: 49 },
+        { TenantId: LONG, AggregateType: "digest_send", _retention_days: 49 },
+        { TenantId: LONG, AggregateType: "trace", _retention_days: 49 },
+      ].map((kind) => ({ ...kind, AggregateId: "1" }));
+      await insert(
+        "event_log",
+        kinds.map((kind) => ({ ...kind, EventType: "made_up", EventTimestamp: NOW })),
+      );
+      await insert(
+        "event_log_id_index",
+        kinds.map((kind) => ({ ...kind, ToAt: NOW })),
+      );
+
+      const report = await repair();
+
+      expect(report).toMatchObject({
+        partitions: [
+          { table: "event_log", shortRows: 1, leftRows: 0 },
+          { table: "event_log_id_index", shortRows: 1, leftRows: 0 },
+        ],
+        skippedProjects: {},
+      });
+      for (const table of ["event_log", "event_log_id_index"]) {
+        expect(
+          await read(
+            `SELECT AggregateType, TenantId, _retention_days FROM ${table} ORDER BY AggregateType, _retention_days, TenantId = '${LONG}'`,
+          ),
+        ).toEqual([
+          ["digest_send", "organization-1", 49],
+          ["digest_send", LONG, 49],
+          ["signup_card", "platform", 90],
+          ["signup_card", LONG, 90],
+          ["trace", LONG, 371],
+        ]);
+      }
     });
   });
 

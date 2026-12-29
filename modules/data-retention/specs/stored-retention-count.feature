@@ -44,6 +44,12 @@ Feature: Stored retention is counted per project and table
     Then the trace events are compared with the traces setting
     And the kind that is never deleted is compared with forever
 
+  @integration
+  Scenario: An event of a kind with a fixed period is not counted
+    Given the event log and its id index hold a project's sign-up card and digest send events
+    When its stored retention is counted
+    Then none of them is compared with the project's setting
+
   @unit
   Scenario: An id index that copies no retention is compared with forever
     Given an id index of the gateway stamps every row as kept forever

@@ -54,6 +54,15 @@ Feature: An operator puts stored rows on their project's retention without losin
     Then each event is put on its own category's setting
     And an event of a kind that is never deleted is kept forever
 
+  # A sign-up card lives 90 days and a digest send 49, whatever the project's setting.
+  @integration
+  Scenario: An event of a kind with a fixed period keeps it
+    Given the event log and its id index hold sign-up card events on 90 days and digest send events on 49
+    And some of them are stored under a project whose setting is longer
+    When the repair is applied
+    Then each of them stays on its own days
+    And the project's other events are raised
+
   @integration
   Scenario: An id index is raised with its source
     Given an id index holds rows below the setting of its source

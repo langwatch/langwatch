@@ -23,7 +23,11 @@ import type {
   StoredRetentionRepairRepository,
 } from "../stored-retention-repair.repository.ts";
 import { StoredRetentionReadOverLimitError } from "../stored-retention.repository.ts";
-import { storedClassSql, storedDaysSql } from "./clickhouse.stored-retention-columns.mapper.ts";
+import {
+  storedClassSql,
+  storedDaysSql,
+  storedSettingRowsSql,
+} from "./clickhouse.stored-retention-columns.mapper.ts";
 
 /** The repair reads one partition at a time beside customer queries. */
 const READ_SETTINGS = { ...COUNT_SETTINGS, max_threads: 4 };
@@ -148,6 +152,7 @@ export class ClickHouseStoredRetentionRepairRepository implements StoredRetentio
         FROM ${table}
         WHERE _partition_id = {partitionId:String}
           ${part === undefined ? "" : "AND _part = {part:String}"}
+          ${storedSettingRowsSql({ table, eventLogRetention: this.eventLogRetention })}
         GROUP BY projectId, retentionClass, part, retentionDays
       `,
       params: { partitionId, ...(part === undefined ? {} : { part }) },
@@ -253,7 +258,9 @@ export class ClickHouseStoredRetentionRepairRepository implements StoredRetentio
       kind: "write",
       sql:
         `ALTER TABLE ${table} UPDATE _retention_days = ${days} IN PARTITION ID {partitionId:String} ` +
-        `WHERE (${isNamed}) AND (${isShorter}) AND length('${updateId}') > 0`,
+        `WHERE (${isNamed}) AND (${isShorter}) ` +
+        `${storedSettingRowsSql({ table, eventLogRetention: this.eventLogRetention })} ` +
+        `AND length('${updateId}') > 0`,
       params: { ...params, partitionId },
       settings: { mutations_sync: 0 },
       // One update per partition raises every named project, and those span organizations.

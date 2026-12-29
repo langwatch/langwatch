@@ -121,6 +121,8 @@ describe.skipIf(!scratchClickHouseUrl)("counting stored retention over ClickHous
       event({ AggregateType: "simulation_run", _retention_days: 49 }),
       event({ AggregateType: "trace", EventType: INDEFINITE_EVENT_TYPES[0], _retention_days: 49 }),
       event({ AggregateType: "made_up_kind", _retention_days: 0 }),
+      event({ AggregateType: "signup_card", _retention_days: 90 }),
+      event({ AggregateType: "digest_send", _retention_days: 49 }),
     ]);
     const span = { TraceId: "trace-1" };
     await insert("stored_spans_id_index", [
@@ -132,6 +134,8 @@ describe.skipIf(!scratchClickHouseUrl)("counting stored retention over ClickHous
     await insert("event_log_id_index", [
       { ...indexed, AggregateType: "trace", _retention_days: 371 },
       { ...indexed, AggregateType: "made_up_kind", _retention_days: 49 },
+      { ...indexed, AggregateType: "signup_card", _retention_days: 90 },
+      { ...indexed, AggregateType: "digest_send", _retention_days: 49 },
     ]);
     await insert("made_up_sessions", [{ StartedAt: at(60), _retention_days: 49 }]);
 
@@ -249,6 +253,16 @@ describe.skipIf(!scratchClickHouseUrl)("counting stored retention over ClickHous
         },
       ]),
     );
+  });
+
+  /** @scenario "An event of a kind with a fixed period is not counted" */
+  it("leaves out the kinds that follow no setting", () => {
+    const stamps = ["event_log", "event_log_id_index"].map((table) =>
+      countOf(table)
+        .filter((count) => count.retentionClass === "traces")
+        .flatMap((count) => count.stamps.map((stamp) => stamp.retentionDays)),
+    );
+    expect(stamps).toEqual([[371], [371]]);
   });
 
   /** @scenario "An id index is counted beside its source's setting" */
