@@ -1679,7 +1679,7 @@ const registry = {
   },
   instant_eval_payment_required: {
     tips: [
-      "On the hosted service, usage is charged as it goes: an organization judges within its free allowance, then on a paid plan that bills its usage monthly",
+      "On the hosted service, a free plan judges within its free allowance, and a paid plan judges on",
       "An organization admin or billing member picks a paid plan in Settings, then Plan & billing; prepaid credits pay for API calls, not Instant Evals in the app; nothing was judged or charged",
       "A project on its own decision model is never asked: pick one in the Instant Evals column of Default models",
     ],

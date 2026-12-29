@@ -79,6 +79,8 @@ interface InstantEvalRefusalPopoverProps {
   offersOwnModel?: boolean;
   /** The reader may set the project's default models, so the decision model is picked in place. */
   canPickDecisionModel?: boolean;
+  /** The reader may change the plan, so Plan & billing is offered; anyone else asks an admin. */
+  canManageBilling?: boolean;
   /** The project's runnable decision models, for the in-place picker; undefined while loading. */
   decisionModels?: readonly { value: string; label: string }[] | undefined;
   /** Saves the picked model as the project's Instant Evals default, then runs the eval. */
@@ -162,6 +164,7 @@ type RefusalCopyOptions = {
   viaConnect?: boolean;
   offersOwnModel?: boolean;
   canPickDecisionModel?: boolean;
+  canManageBilling?: boolean;
 };
 
 /**
@@ -180,7 +183,12 @@ export function instantEvalRefusalCopy(
 
 function refusalCopyFor(
   refusal: InstantEvalRefusal,
-  { viaConnect = false, offersOwnModel = false, canPickDecisionModel = false }: RefusalCopyOptions,
+  {
+    viaConnect = false,
+    offersOwnModel = false,
+    canPickDecisionModel = false,
+    canManageBilling = false,
+  }: RefusalCopyOptions,
 ): InstantEvalRefusalCopy | InstantEvalLicenseLockCopy {
   const what =
     "An Instant Eval reads every result in this view and keeps the ones that answer your question, which no filter can do.";
@@ -209,6 +217,15 @@ function refusalCopyFor(
   }
   if (isSelfHostedRefusal(refusal.kind)) {
     return SELF_HOSTED_REFUSAL_COPY[refusal.kind];
+  }
+  if (refusal.kind === "payment_required" && !canManageBilling) {
+    // Plan & billing offers a member nothing to do, so the member is sent to an admin instead.
+    return {
+      title: "Instant Evals need a paid plan",
+      body: `${what} Your organization's free allowance is used up. Ask an organization admin to pick a paid plan in Settings, Plan & billing. ${skip}`,
+      ownModel: OWN_MODEL_LINK,
+      dismiss: "Skip",
+    };
   }
   if (refusal.kind === "payment_required") {
     return {
@@ -256,13 +273,19 @@ export function InstantEvalRefusalPopover({
   canActivateLicense = false,
   offersOwnModel = false,
   canPickDecisionModel = false,
+  canManageBilling = false,
   decisionModels,
   onPickDecisionModel,
   pickingDecisionModel = null,
   children,
 }: InstantEvalRefusalPopoverProps) {
   const refusalCopy = refusal
-    ? instantEvalRefusalCopy(refusal, { viaConnect, offersOwnModel, canPickDecisionModel })
+    ? instantEvalRefusalCopy(refusal, {
+        viaConnect,
+        offersOwnModel,
+        canPickDecisionModel,
+        canManageBilling,
+      })
     : null;
   const lockCopy = refusalCopy && "lock" in refusalCopy ? refusalCopy : null;
   const copy = refusalCopy && !("lock" in refusalCopy) ? refusalCopy : null;

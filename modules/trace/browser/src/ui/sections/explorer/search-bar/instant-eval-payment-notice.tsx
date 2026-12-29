@@ -4,6 +4,7 @@ import { Sparkles } from "lucide-react";
 import type React from "react";
 
 import { useFilterStore } from "../../../../behavior/explorer.store.ts";
+import { useOptionalTraceHost } from "../../../../behavior/trace-host.ts";
 import { useOrganizationTeamProject } from "../../../../behavior/use-organization-team-project.ts";
 import { useInstantEvalAccess } from "../../../../features/instant-eval/behavior/use-instant-eval-access.ts";
 import { UPGRADE_HREF } from "../instant-eval-refusal-popover.tsx";
@@ -12,12 +13,20 @@ import { UPGRADE_HREF } from "../instant-eval-refusal-popover.tsx";
 export const SEARCHED_NOT_JUDGED =
   "That reads like an Instant Eval, but your free allowance is used up, so it was searched instead.";
 
+/** A member without billing rights is told to ask an admin rather than sent to Plan & billing. */
+export const ASK_AN_ADMIN = "Ask an organization admin for a paid plan.";
+
 /**
- * The one-line strip under the bar after a would-be Instant Eval was searched because the free
- * allowance is used and nothing can be charged (bug B8). Other reasons are the popover's.
+ * The strip under the bar after a would-be Instant Eval was searched because a free plan used its
+ * allowance (bug B8). Other reasons are the popover's.
  * Spec: specs/traces-v2/instant-eval-search.feature
  */
-export const InstantEvalPaymentNotice: React.FC = () => {
+
+export const InstantEvalPaymentNotice: React.FC<{ canManageBilling?: boolean }> = (props) => {
+  // Plan & billing acts only for an admin or a Billing member, as the page itself checks.
+  const traceHost = useOptionalTraceHost();
+  const canManageBilling =
+    props.canManageBilling ?? traceHost?.hasPermission("subscription:manage") ?? false;
   const { project } = useOrganizationTeamProject();
   // The read the search bar already made, answered from the same cache.
   const { isAvailable, optInOffer } = useInstantEvalAccess({ projectId: project?.id });
@@ -41,12 +50,15 @@ export const InstantEvalPaymentNotice: React.FC = () => {
       data-testid="instant-eval-payment-notice"
     >
       <Sparkles size={11} />
-      <Text textStyle="xs" color="fg.muted" flex={1} truncate>
-        {SEARCHED_NOT_JUDGED}
+      {/* Wraps rather than truncates, so a narrow bar still reads why. */}
+      <Text textStyle="xs" color="fg.muted" flex={1}>
+        {canManageBilling ? SEARCHED_NOT_JUDGED : `${SEARCHED_NOT_JUDGED} ${ASK_AN_ADMIN}`}
       </Text>
-      <Button asChild size="2xs" variant="outline">
-        <RoutedLink href={UPGRADE_HREF}>Plan & billing</RoutedLink>
-      </Button>
+      {canManageBilling && (
+        <Button asChild size="2xs" variant="outline" flexShrink={0}>
+          <RoutedLink href={UPGRADE_HREF}>Plan & billing</RoutedLink>
+        </Button>
+      )}
     </HStack>
   );
 };

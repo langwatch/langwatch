@@ -45,9 +45,9 @@ describe("given a released organization on the hosted service that can't pay", (
   });
 });
 
-describe("given a released organization on the hosted service within its allowance or billed by the meter", () => {
+describe("given a released organization on the hosted service within its allowance or on a paid plan", () => {
   describe("when the explorer asks for its Instant Evals access", () => {
-    /** @scenario "A released organization the meter bills may judge past its free allowance" */
+    /** @scenario "A released organization on a paid plan keeps judging past its free allowance" */
     it("is released", async () => {
       const { optIns } = service({
         isReleased: async () => true,

@@ -293,6 +293,8 @@ export const SearchBar: React.FC = () => {
   const canActivateLicense = traceHost?.hasPermission("organization:manage") ?? false;
   // The in-place pick writes the project's default models, so only a project admin gets it.
   const canPickDecisionModel = traceHost?.hasPermission("project:manage") ?? false;
+  // Plan & billing acts only for an admin or a Billing member, as the page itself checks.
+  const canManageBilling = traceHost?.hasPermission("subscription:manage") ?? false;
   // Asked of the organization only, as Default models asks it (ADR-182 decision 4).
   const { enabled: offersOwnModel } = useFeatureFlag(
     FrontendFlags.release_instant_evals_own_decision_model,
@@ -394,6 +396,7 @@ export const SearchBar: React.FC = () => {
         canActivateLicense={canActivateLicense}
         offersOwnModel={offersOwnModel}
         canPickDecisionModel={canPickDecisionModel}
+        canManageBilling={canManageBilling}
         decisionModels={decisionModels}
         onPickDecisionModel={instantEval.pickDecisionModel}
         pickingDecisionModel={instantEval.pickingDecisionModel}

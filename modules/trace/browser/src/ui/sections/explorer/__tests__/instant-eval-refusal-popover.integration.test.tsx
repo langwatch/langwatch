@@ -229,6 +229,7 @@ describe("given a released organization past its free allowance with nothing to 
         refusal={{ kind: "payment_required" }}
         onClose={vi.fn()}
         onSkip={onSkip}
+        canManageBilling
       >
         <span>anchor</span>
       </InstantEvalRefusalPopover>,
@@ -248,6 +249,29 @@ describe("given a released organization past its free allowance with nothing to 
 
     fireEvent.click(screen.getByRole("button", { name: "Skip" }));
     expect(onSkip).toHaveBeenCalledTimes(1);
+  });
+
+  /** @scenario "A member past the free allowance is told to ask an admin, never sent to Plan & billing" */
+  it("tells a member who can't change the plan to ask an admin, with no Plan & billing link", () => {
+    render(
+      <InstantEvalRefusalPopover
+        refusal={{ kind: "payment_required" }}
+        onClose={vi.fn()}
+        onSkip={vi.fn()}
+      >
+        <span>anchor</span>
+      </InstantEvalRefusalPopover>,
+      { wrapper },
+    );
+
+    expect(screen.getByText("Instant Evals need a paid plan")).toBeTruthy();
+    expect(
+      screen.getByText(
+        /Ask an organization admin to pick a paid plan in Settings, Plan & billing\./,
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Plan & billing" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Skip" })).toBeTruthy();
   });
 });
 

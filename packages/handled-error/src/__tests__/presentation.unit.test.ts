@@ -1276,7 +1276,7 @@ describe("instant_eval_payment_required", () => {
 
       expect(title).toBe("Pick a paid plan to keep judging");
       expect(description).toBe(
-        "This organization has used its free Instant Evals allowance. Past it, Instant Evals are billed monthly on a paid plan, which an organization admin picks in Settings, Plan & billing. Nothing was judged or charged.",
+        "This organization has used its free Instant Evals allowance. An organization admin can pick a paid plan in Settings, Plan & billing to keep judging. Nothing was judged or charged.",
       );
     });
   });

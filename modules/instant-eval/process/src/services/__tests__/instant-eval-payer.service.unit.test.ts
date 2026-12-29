@@ -1,5 +1,5 @@
 /**
- * Whether a hosted organization may run: the judge's own free-budget rule, kept ten seconds.
+ * Whether a hosted organization may run: a paid plan always, a free plan within its dollar.
  * @see modules/instant-eval/specs/instant-eval-opt-in.feature
  */
 
@@ -7,11 +7,15 @@ import { describe, expect, it } from "vitest";
 
 import { InstantEvalPayerService } from "../instant-eval-payer.service.ts";
 
-function payers({ isPast = (): boolean => false }: { isPast?: () => boolean } = {}) {
+function payers({
+  isFreePlan = true,
+  isPast = (): boolean => false,
+}: { isFreePlan?: boolean; isPast?: () => boolean } = {}) {
   let nowMs = 0;
   const asked: string[] = [];
   const service = InstantEvalPayerService.create({
     peers: {
+      isFreePlan: async () => isFreePlan,
       isPastFreeAllowance: async (organizationId) => {
         asked.push(organizationId);
         return isPast();
@@ -29,25 +33,34 @@ function payers({ isPast = (): boolean => false }: { isPast?: () => boolean } = 
 }
 
 describe("given an organization on the hosted service", () => {
-  describe("when the judge would still admit it", () => {
+  describe("when it is on a free plan within its free dollar", () => {
     /** @scenario "A released organization within its free allowance may judge, with nothing to charge" */
     it("may run", async () => {
       await expect(payers().service.mayRun("organization-1")).resolves.toBe(true);
     });
   });
 
-  describe("when the judge would refuse it for the free budget", () => {
+  describe("when it is on a free plan past its free dollar", () => {
     /** @scenario "A released organization past its free allowance with nothing to charge may not judge, and is told to pay" */
     it("may not run", async () => {
       const { service } = payers({ isPast: () => true });
       await expect(service.mayRun("organization-1")).resolves.toBe(false);
     });
   });
+
+  describe("when it is on a paid plan past its free dollar, metered or tiered", () => {
+    /** @scenario "A released organization on a paid plan keeps judging past its free allowance" */
+    it("may run, and its spend is never asked", async () => {
+      const { service, asked } = payers({ isFreePlan: false, isPast: () => true });
+      await expect(service.mayRun("organization-1")).resolves.toBe(true);
+      expect(asked).toEqual([]);
+    });
+  });
 });
 
 describe("given an answer already read", () => {
   describe("when the organization then picks a paid plan", () => {
-    /** @scenario "The judge's answer is kept ten seconds, so a new plan is honoured within seconds" */
+    /** @scenario "The answer is kept ten seconds, so a new plan is honoured within seconds" */
     it("is asked again after ten seconds and then may run", async () => {
       let isPast = true;
       const { service, asked, advance } = payers({ isPast: () => isPast });

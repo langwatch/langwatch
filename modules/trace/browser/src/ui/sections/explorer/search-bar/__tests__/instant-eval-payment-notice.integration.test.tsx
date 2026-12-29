@@ -54,7 +54,7 @@ describe("given a sentence that would have been an Instant Eval was searched whi
     /** @scenario "A sentence that would have been an Instant Eval says the free allowance is used up" */
     it("says in one line it was searched rather than judged, and links Plan & billing", () => {
       searchedWhileUnavailable();
-      render(<InstantEvalPaymentNotice />, { wrapper });
+      render(<InstantEvalPaymentNotice canManageBilling />, { wrapper });
 
       expect(screen.getByRole("status")).toHaveTextContent(
         "That reads like an Instant Eval, but your free allowance is used up, so it was searched instead.",
@@ -67,10 +67,23 @@ describe("given a sentence that would have been an Instant Eval was searched whi
 
     it("is one link, with no button nested inside it", () => {
       searchedWhileUnavailable();
-      render(<InstantEvalPaymentNotice />, { wrapper });
+      render(<InstantEvalPaymentNotice canManageBilling />, { wrapper });
       const link = screen.getByRole("link", { name: "Plan & billing" });
       expect(link.querySelector("button")).toBeNull();
       expect(link.closest("button")).toBeNull();
+    });
+  });
+
+  describe("when the reader is a member who can't change the plan", () => {
+    /** @scenario "A member past the free allowance is told to ask an admin, never sent to Plan & billing" */
+    it("asks them to ask an admin, with no Plan & billing link", () => {
+      searchedWhileUnavailable();
+      render(<InstantEvalPaymentNotice />, { wrapper });
+
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "searched instead. Ask an organization admin for a paid plan.",
+      );
+      expect(screen.queryByRole("link", { name: "Plan & billing" })).toBeNull();
     });
   });
 

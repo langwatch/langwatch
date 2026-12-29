@@ -249,10 +249,12 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
     const repositories = setup.repositories;
     // A project on its own decision model judges through the leaf with its key (ADR-182).
     const hostedSwitch = InstantEvalModule.hostedSwitchOf(setup);
-    // Usage is charged as it goes: refused only where the judge would refuse for the free budget.
+    // Main's free-plan rule for runs (ADR-174 decision 12): only a free plan past its dollar.
     const payers = setup.config.isSaas
       ? InstantEvalPayerService.create({
           peers: {
+            isFreePlan: async (organizationId) =>
+              (await setup.dependencies.plans.getActivePlan({ organizationId })).free,
             isPastFreeAllowance: (organizationId) =>
               setup.channels.judges.isPastFreeAllowance({ organizationId }),
           },

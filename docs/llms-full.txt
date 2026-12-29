@@ -46437,9 +46437,9 @@ When a run starts, LangWatch sends the judge the text of each row: the inputs, o
 
 The judge is run by a third-party provider under a data processing agreement. It processes the text on LangWatch's instructions, answers the questions, and does not use it to train its models. The provider is listed as a sub-processor in the [privacy policy](https://langwatch.ai/legal/privacy-policy) and the [trust center](https://langwatch.ai/trust-center).
 
-LangWatch sends judged text only after someone in your organization starts a run or a judged query. On LangWatch Cloud, usage is charged as it goes: an organization judges within its free allowance, then on a paid plan that bills its usage monthly.
+LangWatch sends judged text only after someone in your organization starts a run or a judged query. On LangWatch Cloud, a free plan judges within its free allowance, and a paid plan judges on.
 
-Prepaid credits pay for API calls to LangWatch models, not for Instant Evals in the app. Past the allowance without a paid plan, the search bar searches your words instead and says so, with a link to Plan & billing.
+Prepaid credits pay for API calls to LangWatch models, not for Instant Evals in the app. Past the allowance on a free plan, the search bar searches your words instead and says so, with a link to Plan & billing.
 
 A self-hosted install sends the text through [Connect](/self-hosting/connect) to LangWatch, which passes it on as above.
 

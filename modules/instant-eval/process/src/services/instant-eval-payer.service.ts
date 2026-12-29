@@ -1,16 +1,18 @@
 /**
- * Whether a hosted organization may run Instant Evals: usage is charged as it goes, so it may
- * until the judge would refuse it for the free budget, its free dollar spent with no meter billing
- * it (ADR-174 decision 8). The judge's answer is kept ten seconds, as spend moves.
+ * Whether a hosted organization may run Instant Evals: a paid plan always may, as main's free-plan
+ * rule for runs keeps it (ADR-174 decision 12); a free plan may until its free dollar is spent.
+ * The answer is kept ten seconds, as spend moves.
  * @see modules/instant-eval/specs/instant-eval-opt-in.feature
  */
 import type { InstantEvalPayerReader } from "./instant-eval-access.service.ts";
 
 const KEPT_MS = 10_000;
 
-/** The judge's budget read the answer is made of. */
+/** The plan and budget reads the answer is made of, each one question wide. */
 export interface InstantEvalPayerPeers {
-  /** Whether a metered judge call would be refused for the free budget. */
+  /** Whether the organization is on a plan without a subscription. */
+  isFreePlan(organizationId: string): Promise<boolean>;
+  /** Whether the organization has spent its free dollar, as the judge counts it. */
   isPastFreeAllowance(organizationId: string): Promise<boolean>;
 }
 
@@ -34,12 +36,14 @@ export class InstantEvalPayerService implements InstantEvalPayerReader {
     return new InstantEvalPayerService(peers, now);
   }
 
-  /** Within the free allowance, or billed by the meter; a failed read throws and is not kept. */
+  /** A paid plan, or a free one within its dollar; a failed read throws and is not kept. */
   async mayRun(organizationId: string): Promise<boolean> {
     const nowMs = this.now();
     const hit = this.#kept.get(organizationId);
     if (hit && hit.expiresAtMs > nowMs) return hit.mayRun;
-    const mayRun = !(await this.peers.isPastFreeAllowance(organizationId));
+    const mayRun =
+      !(await this.peers.isFreePlan(organizationId)) ||
+      !(await this.peers.isPastFreeAllowance(organizationId));
     this.#kept.set(organizationId, { mayRun, expiresAtMs: nowMs + KEPT_MS });
     return mayRun;
   }

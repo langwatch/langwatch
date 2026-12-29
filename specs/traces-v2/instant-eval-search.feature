@@ -635,7 +635,8 @@ Feature: Instant Evals inside the Trace Explorer
       Given a route marked as one that would have been an Instant Eval
       And the project's access says Instant Evals need payment
       When the search lands
-      Then a one-line strip under the bar says it reads like an Instant Eval and was searched rather than judged, because the free Instant Evals allowance is used up
-      And it links "Plan & billing" to the organization's billing settings
+      Then a strip under the bar says it reads like an Instant Eval and was searched rather than judged, because the free Instant Evals allowance is used up
+      And the words wrap on a narrow bar rather than being cut short
+      And a reader who may change the plan gets a "Plan & billing" link, and anyone else is told to ask an organization admin
       And the strip shows only while the bar holds the query it is about
       And a project held back for any other reason sees no strip

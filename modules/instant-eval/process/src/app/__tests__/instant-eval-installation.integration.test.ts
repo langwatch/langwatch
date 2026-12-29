@@ -344,16 +344,19 @@ describe("given a process that installs Instant Evals over the memory tier", () 
     });
   });
 
-  describe("when a project's flag is on and the meter bills its organization past the dollar", () => {
-    /** @scenario "A released organization the meter bills may judge past its free allowance" */
-    it("may judge", async () => {
-      await withInstallation({ isFreePlan: false }, async (api) => {
+  describe("when a project's flag is on and a paid plan, metered or tiered, is past the dollar", () => {
+    /** @scenario "A released organization on a paid plan keeps judging past its free allowance" */
+    it("may judge, and is offered nothing to pay", async () => {
+      await withInstallation({ isFreePlan: false, isPastFreeAllowance: true }, async (api) => {
         await expect(api.isEnabled({ projectId: PROJECT })).resolves.toBe(true);
+        await expect(api.getOptInAccess({ projectId: PROJECT })).resolves.toMatchObject({
+          released: true,
+        });
       });
     });
   });
 
-  describe("when a project's flag is on and the judge would refuse it for the free budget", () => {
+  describe("when a project's flag is on and a free plan has spent its dollar", () => {
     /** @scenario "A released organization past its free allowance with nothing to charge may not judge, and is told to pay" */
     it("may not judge, stays released, and is offered a paid plan", async () => {
       await withInstallation({ isPastFreeAllowance: true }, async (api) => {

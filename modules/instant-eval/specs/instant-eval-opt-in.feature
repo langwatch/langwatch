@@ -8,13 +8,14 @@ Feature: Instant Evals run where they are released and someone pays for them
   The judged text goes to a decision model hosted in the EU under LangWatch's data processors, so
   no organization is asked to agree to that flow on its own (the opt-in switch of main #8348 is
   gone; its columns stay unread until a later change drops them). Instead:
-  - on the hosted service the release flag is the launch gate for every plan. Usage is charged as
-    it goes, by the same rule the Instant Evals judge admits a metered call with (ADR-174 decision
-    8): a released project judges while its organization's free dollar lasts, and past it only
-    when the meter bills the organization monthly on a paid plan. Prepaid credits pay for API calls
-    to LangWatch models (ADR-252), not for Instant Evals in the app, so they lift nothing here. One
-    the judge would refuse is refused up front as payment required, and told to pick a paid plan in
-    Settings, Plan & billing. Its past runs stay readable: reading judges and charges nothing;
+  - on the hosted service the release flag is the launch gate for every plan. Runs and judged
+    queries keep main's free-plan rule (ADR-174 decision 12): a free plan judges until its free
+    dollar is spent, and a paid plan judges on. A metered paid plan is billed monthly; a paid plan on
+    tiered pricing is not charged per call yet, as on main, until the tiered work lands. Prepaid
+    credits pay for API calls to LangWatch models (ADR-252), not for Instant Evals in the app. A free
+    plan past its dollar is refused up front as payment required, and told to pick a paid plan. Its
+    past runs stay readable: reading judges and charges nothing. Online evaluations keep the judge's
+    own cap, unchanged;
   - a self-hosted install that judges through LangWatch is released by its license alone, and an
     organization admin can still switch hosted judging off in Settings, Connect; the operator's
     release flag never releases it. It is never asked to pay: its license is the agreement;
@@ -25,26 +26,27 @@ Feature: Instant Evals run where they are released and someone pays for them
     development checkout with its own key, is released by the operator's release flag, which is
     on by default off LangWatch Cloud, so only an operator who switched it off holds it back.
 
-  Rule: On the hosted service the release flag releases a project, which runs until the judge would refuse it for the free budget
+  Rule: On the hosted service the release flag releases a project; a free plan runs within its free dollar, a paid plan runs on
 
     @unit @integration
-    Scenario: A released organization the meter bills may judge past its free allowance
-      Given an organization on the hosted service on a paid plan the meter bills monthly
+    Scenario: A released organization on a paid plan keeps judging past its free allowance
+      Given an organization on the hosted service on a paid plan, metered or on tiered pricing
       And it has spent more than its free dollar
       And the release flag is on for the project
       When the project asks whether it may judge
-      Then it may, and its usage is billed on the monthly bill
+      Then it may, and its spend is never read for the answer
+      And a metered plan's usage is billed monthly, while a tiered plan is not charged per call, as on main
 
     @unit @integration
     Scenario: A released organization within its free allowance may judge, with nothing to charge
-      Given an organization on the hosted service that the meter does not bill
+      Given an organization on the hosted service on a free plan
       And some of its free dollar is left
       When the project asks whether it may judge
       Then it may
 
     @unit @integration
     Scenario: A released organization past its free allowance with nothing to charge may not judge, and is told to pay
-      Given an organization on the hosted service that the meter does not bill, even one holding credits
+      Given an organization on the hosted service on a free plan, even one holding credits
       And its free dollar is spent
       And the release flag is on for the project
       When the project asks whether it may judge
@@ -52,8 +54,8 @@ Feature: Instant Evals run where they are released and someone pays for them
       And the access read offers a paid plan, the same for every member
 
     @unit
-    Scenario: The judge's answer is kept ten seconds, so a new plan is honoured within seconds
-      Given the judge's free-budget answer for an organization was read
+    Scenario: The answer is kept ten seconds, so a new plan is honoured within seconds
+      Given the answer for an organization was read
       When the project asks again
       Then the answer is kept ten seconds, then read again
 
@@ -100,11 +102,20 @@ Feature: Instant Evals run where they are released and someone pays for them
     @integration
     Scenario: Instant Evals that need payment open the payment popover
       Given a project whose access offers a paid plan
+      And a reader who may change the plan
       When the reader submits an eval chip
       Then a closable popover anchored under the search bar says the free allowance is used and Instant Evals need a paid plan
       And it links "Plan & billing" to the organization's billing settings
       And it offers no "Enable" and no switch, and never names a backend model
       And no estimate is requested and the typed query stays in the bar
+
+    @integration
+    Scenario: A member past the free allowance is told to ask an admin, never sent to Plan & billing
+      Given a project whose access offers a paid plan
+      And a reader who may not change the plan
+      When the reader submits an eval chip, or a sentence is searched instead of judged
+      Then the words ask them to ask an organization admin for a paid plan
+      And no "Plan & billing" link is offered, since that page lets them do nothing
 
   Rule: A self-hosted install is released by its license alone, and told why when it is not
 

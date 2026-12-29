@@ -5112,7 +5112,7 @@ const presentations = {
   instant_eval_payment_required: {
     title: "Pick a paid plan to keep judging",
     describe: () =>
-      "This organization has used its free Instant Evals allowance. Past it, Instant Evals are billed monthly on a paid plan, which an organization admin picks in Settings, Plan & billing. Nothing was judged or charged.",
+      "This organization has used its free Instant Evals allowance. An organization admin can pick a paid plan in Settings, Plan & billing to keep judging. Nothing was judged or charged.",
   },
   instant_eval_query_budget_exceeded: {
     title: "That's too much text to judge in one query",
