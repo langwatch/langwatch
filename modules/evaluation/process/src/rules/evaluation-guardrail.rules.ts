@@ -49,10 +49,16 @@ const NEVER_SET_UP: ReadonlySet<string> = new Set([
   OPENAI_MODERATION_NOT_SET_UP,
 ]);
 
+/** What a judge says of a call that sent no text: an LLM judge's words, then a decision model's. */
+const NO_TEXT_SENT: ReadonlySet<string> = new Set([
+  "No content to evaluate",
+  "Instant Evals skipped this evaluation: nothing_to_judge",
+]);
+
 /**
- * Whether a guardrail whose evaluator skipped passes. PII detection skips only when it is unpaid or
- * has no model, and a retired id whose service was never set up never blocked (ADR-288): both let
- * the text through. Another skip of a retired id, or of a call that fails closed, does not.
+ * Whether a guardrail whose evaluator skipped passes. PII detection skips only when unpaid or
+ * without a model, and a retired id never blocked where its service was not set up (ADR-288) or,
+ * unless the call fails closed, no text was sent. Any other skip of a retired id does not pass.
  */
 export function guardrailPassesWhenSkipped({
   evaluatorType,
@@ -66,7 +72,10 @@ export function guardrailPassesWhenSkipped({
   failsClosed: boolean;
 }): boolean {
   if (evaluatorType === PII_DETECTION_EVALUATOR) return true;
-  if (isRetiredEvaluatorType(evaluatorType)) return NEVER_SET_UP.has(details ?? "");
+  if (isRetiredEvaluatorType(evaluatorType)) {
+    const reason = details ?? "";
+    return NEVER_SET_UP.has(reason) || (!failsClosed && NO_TEXT_SENT.has(reason));
+  }
   return !failsClosed;
 }
 

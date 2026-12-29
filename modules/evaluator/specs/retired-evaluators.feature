@@ -22,7 +22,8 @@ Feature: A retired evaluator is a judge with a prompt you can read
 
   @unit
   Scenario: A call by the old id runs the judge the upgrade writes
-    Given a call that names "lingua/language_detection" and no expected language
+    Given a Cloud project with the new online evaluation editor on
+    And a call that names "lingua/language_detection" and no expected language
     When it is evaluated
     Then LangWatch Instant is asked the template's question over the input and the output
     And a reply in the wrong language answers not passed, and one in the right language passed
@@ -70,7 +71,7 @@ Feature: A retired evaluator is a judge with a prompt you can read
     Given a guardrail by one of the "azure/" ids in a project with no Azure Safety keys
     When a text is checked, with the new online evaluation editor on or off
     Then the guardrail answers passed, as it did before
-    And a guardrail of a retired id that skipped for any other reason answers not passed
+    And a guardrail of a retired id that skipped for another reason, except no text with the editor off, answers not passed
     And one that has its keys and whose judge fails answers not passed
 
   @unit
@@ -133,6 +134,41 @@ Feature: A retired evaluator is a judge with a prompt you can read
     Then the normal model is sent the conversation
     And a call with an empty conversation is skipped
 
+  # On Cloud an older check runs on the project's own models until the new editor is on.
+  @unit
+  Scenario: With the new editor off an older check runs on its saved model
+    Given a Cloud project with the new online evaluation editor off, or whose flag cannot be read
+    And no decision model of its own, and an older check saved with a model the project can call
+    When the check is evaluated by a call or an online evaluation
+    Then the saved model is asked the question as an LLM judge, and the details name it
+    And LangWatch Instant is not asked
+
+  @unit
+  Scenario: With the new editor off an older check falls back to the normal model
+    Given a Cloud project with the new online evaluation editor off and no decision model of its own
+    When a check is evaluated that names no model, as language detection never does
+    Then the project's normal evaluator model is asked, and LangWatch Instant is not
+    And the same holds when its saved model is shut down, is not served by the project's providers, or is a decision model
+
+  @unit
+  Scenario: With the new editor off the project's own decision model still comes first
+    Given a Cloud project with the new online evaluation editor off whose Instant Evals run on its own ready decision model
+    When an older check saved with another model is evaluated
+    Then the project's decision model is asked
+
+  @unit
+  Scenario: With the new editor off a project with no model is told what to set up
+    Given a Cloud project with the new online evaluation editor off and no model it can call
+    When an older check is evaluated
+    Then the result is an error that says the project has no model, and no model is asked
+
+  @integration
+  Scenario: With the new editor off a guardrail that is sent no text passes
+    Given a "langevals/competitor_llm" guardrail called with an empty input and output
+    When the new online evaluation editor is off
+    Then the guardrail answers passed and no model is asked
+    But with the editor on it answers not passed
+
   @unit
   Scenario: With no model at all the result says what to set up
     Given a self-hosted install whose project has no decision model and no normal model
@@ -149,7 +185,8 @@ Feature: A retired evaluator is a judge with a prompt you can read
 
   @unit
   Scenario: A used-up allowance is an error, not a free answer
-    Given an organization whose LangWatch Instant allowance is used
+    Given a Cloud project with the new online evaluation editor on
+    And its organization's LangWatch Instant allowance is used
     When a call by the old id is evaluated
     Then the result is an error that says so and no other model is asked
 
@@ -194,7 +231,8 @@ Feature: A retired evaluator is a judge with a prompt you can read
 
   @unit
   Scenario: The BLEU and ROUGE scores ask whether the two texts say the same
-    Given a call that names "ragas/bleu_score" or "ragas/rouge_score"
+    Given a Cloud project with the new online evaluation editor on
+    And a call that names "ragas/bleu_score" or "ragas/rouge_score"
     When it is evaluated
     Then LangWatch Instant is asked whether the output says the same as the expected output
     And one that does answers passed with a score of 1, and one that does not a score of 0

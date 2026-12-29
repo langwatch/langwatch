@@ -23,7 +23,7 @@ import {
 type EvaluationModelJudgeDeps = EvaluationRetiredEvaluatorDeps &
   Readonly<{
     /** Absent on a process that runs no LLM judge. */
-    llmJudge?: Pick<EvaluationLlmJudgeService, "assertModelEnabled" | "judge"> | undefined;
+    llmJudge?: Pick<EvaluationLlmJudgeService, "assertModelEnabled" | "judge" | "isOn"> | undefined;
   }>;
 
 export class EvaluationModelJudgeService {

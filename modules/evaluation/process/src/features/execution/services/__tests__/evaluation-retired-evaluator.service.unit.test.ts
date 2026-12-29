@@ -18,7 +18,11 @@ import {
   type InstantEvalJudgeApi,
   type InstantEvalJudgeCall,
 } from "@langwatch/instant-eval-judge-contract";
-import type { BuiltInModel, ModelProviderApi } from "@langwatch/model-provider-contract";
+import {
+  type BuiltInModel,
+  EvaluatorConfigError,
+  type ModelProviderApi,
+} from "@langwatch/model-provider-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { Trace, TraceApi } from "@langwatch/trace-contract";
@@ -112,10 +116,14 @@ function setup({
   env = {},
   projectModel = null,
   isWrongLanguage = true,
-  isEditorOn = false,
+  // Cloud projects that asked for LangWatch Instant have the editor; self-hosted runs either way.
+  isEditorOn = isSaas,
+  callable = [],
 }: {
-  /** The project has the new online evaluations editor, whose LLM judges run in TypeScript. */
-  isEditorOn?: boolean;
+  /** The project has the new online evaluations editor. */
+  isEditorOn?: boolean | "unreadable";
+  /** The models the project's providers serve, beside its normal model. */
+  callable?: string[];
   /** The project's normal evaluator model, and what it answers the question. */
   projectModel?: string | null;
   isWrongLanguage?: boolean;
@@ -138,7 +146,11 @@ function setup({
       outputTokens: 1,
       reasoningTokens: 0,
     };
-    const object = input.schema.parse({ reasoning: "Fine", result: isWrongLanguage });
+    const object = input.schema.parse({
+      reasoning: "Fine",
+      result: isWrongLanguage,
+      label: "other",
+    });
     return { object, model: PROJECT_MODEL, usage, costUsd: 0 };
   };
   const projects = createApiFixture<ProjectApi>({
@@ -192,10 +204,18 @@ function setup({
     privacy: createApiFixture<DataPrivacyApi>(),
     llmJudge: EvaluationLlmJudgeService.create({
       models: createApiFixture<ModelProviderApi>({
-        assertEvaluatorModelEnabled: async () => undefined,
+        assertEvaluatorModelEnabled: async ({ model }) => {
+          if (model === projectModel || callable.includes(model)) return;
+          throw new EvaluatorConfigError(`Model ${model} is not enabled`);
+        },
         judgeStructured,
       }),
-      flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => isEditorOn }),
+      flags: createApiFixture<FeatureFlagApi>({
+        isEnabled: async () => {
+          if (isEditorOn === "unreadable") throw new Error("flags are down");
+          return isEditorOn;
+        },
+      }),
       projects,
       evaluators,
       media: judgeFiles(),
@@ -380,6 +400,91 @@ describe("a run that names a retired evaluator", () => {
       expect(evaluatorResultFailureOf(result)).toMatchObject({ cause: "evaluator_model_disabled" });
       expect(result).not.toHaveProperty("passed");
       expect(calls).toEqual([]);
+    });
+  });
+
+  describe("given a Cloud project with the new editor off", () => {
+    const SAVED_MODEL = "anthropic/claude-sonnet-5-5";
+    const COMPETITOR = {
+      evaluatorType: "langevals/competitor_llm",
+      settings: { model: SAVED_MODEL, max_tokens: 4096 },
+    };
+    const editorOff = {
+      judge: answering(0.9),
+      isEditorOn: false,
+      projectModel: PROJECT_MODEL,
+      callable: [SAVED_MODEL, "openai/gpt-5", "langwatch/instant-evals"],
+    };
+
+    /** @scenario "With the new editor off an older check runs on its saved model" */
+    it.each([
+      { evaluatorType: "langevals/off_topic" },
+      { evaluatorType: "langevals/competitor_llm" },
+      { evaluatorType: "langevals/competitor_llm_function_call" },
+      { evaluatorType: "langevals/llm_answer_match" },
+      { evaluatorType: "langevals/query_resolution" },
+    ])("asks the model $evaluatorType was saved with", async ({ evaluatorType }) => {
+      const { run, calls, sent } = setup(editorOff);
+
+      await run({
+        ...COMPETITOR,
+        evaluatorType,
+        data: { ...TEXTS, expected_output: "Tomorrow.", conversation: "user: hi" },
+      });
+
+      expect(sent.map(({ model }) => model)).toEqual([SAVED_MODEL]);
+      expect(calls).toEqual([]);
+    });
+
+    /** @scenario "With the new editor off an older check runs on its saved model" */
+    it("names the saved model for an online run, and when the flag cannot be read", async () => {
+      const { runOnline, calls, sent } = setup({ ...editorOff, isEditorOn: "unreadable" });
+
+      const result = await runOnline(COMPETITOR);
+
+      expect(sent.map(({ model }) => model)).toEqual([SAVED_MODEL]);
+      expect(calls).toEqual([]);
+      expect(result).toMatchObject({
+        status: "processed",
+        passed: false,
+        details: expect.stringContaining(`on ${SAVED_MODEL}.`),
+      });
+    });
+
+    /** @scenario "With the new editor off an older check falls back to the normal model" */
+    it.each([
+      { why: "it names none", evaluatorType: LANGUAGE_DETECTION, settings: {} },
+      { why: "its model is not served", settings: { model: "groq/llama" } },
+      { why: "its model was shut down", settings: { model: "openai/gpt-5" } },
+      { why: "it names a hosted one", settings: { model: "langwatch/instant-evals" } },
+    ])("asks the project's normal model when $why", async ({ why: _why, ...check }) => {
+      const { run, calls, sent } = setup(editorOff);
+
+      const result = await run({ ...COMPETITOR, ...check });
+
+      expect(sent.map(({ model }) => model)).toEqual([PROJECT_MODEL]);
+      expect(calls).toEqual([]);
+      expect(result).toMatchObject({ status: "processed" });
+    });
+
+    /** @scenario "With the new editor off the project's own decision model still comes first" */
+    it("asks the project's own ready decision model first", async () => {
+      const { run, calls, sent } = setup({ ...editorOff, ownColumn: true });
+
+      await run(COMPETITOR);
+
+      expect(calls.map((call) => call.decisionModel?.model)).toEqual([OWN_MODEL]);
+      expect(sent).toEqual([]);
+    });
+
+    /** @scenario "With the new editor off a project with no model is told what to set up" */
+    it("answers an error when the project has no model at all", async () => {
+      const { run, calls, sent } = setup({ ...editorOff, projectModel: null, callable: [] });
+
+      const result = await run(COMPETITOR);
+
+      expect(result).toMatchObject({ status: "error", error_type: "model_not_configured" });
+      expect([...calls, ...sent]).toEqual([]);
     });
   });
 
