@@ -10,7 +10,7 @@ import { GROUP_QUEUE_CONFIG } from "@langwatch/group-queue";
 import { createLogger } from "@langwatch/observability";
 import type { OperatorReadMint } from "@langwatch/prisma-client";
 
-import { buildClickHouse } from "./clickhouse-member.ts";
+import { buildClickHouse, canFollowMoves } from "./clickhouse-member.ts";
 import {
   aesEncryption,
   loggedTelemetry,
@@ -185,10 +185,9 @@ function clickhouseMember({
     );
   }
   // Read only where an organization can move: every other process keeps its one lookup path.
-  const moveRecords =
-    (clickhouse.stagedRoutes?.length ?? 0) > 0
-      ? prismaOrganizationMoveRecords(read("prisma"))
-      : undefined;
+  const moveRecords = canFollowMoves(clickhouse)
+    ? prismaOrganizationMoveRecords(read("prisma"))
+    : undefined;
   return buildClickHouse({
     config: clickhouse,
     directory: tenantDirectory(),

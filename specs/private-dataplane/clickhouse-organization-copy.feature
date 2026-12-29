@@ -379,6 +379,12 @@ Feature: Moving an organization's ClickHouse data to its own server
     And it names those four tenants as the ones to pause while the route changes
     And none of the other organization's
 
+  @unit
+  Scenario: An organization on a placement is not copied from the shared server
+    Given "org_1" is recorded on a placement, so the shared server holds none of its rows
+    When the task runs, as a dry run or not
+    Then it is refused with the placement named, before anything is copied
+
   @integration
   Scenario: An empty shared password file is refused
     Given CLICKHOUSE_PASSWORD_FILE names an empty file

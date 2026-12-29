@@ -1,3 +1,5 @@
+import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+
 import type { AccessNoticeMailChannel } from "./access-notice-mail.channel.ts";
 import type { AccessNoticePushChannel } from "./access-notice-push.channel.ts";
 import type { BlockedSignUpChannel } from "./blocked-sign-up.channel.ts";
@@ -24,4 +26,6 @@ export interface OrganizationChannels {
   readonly humanCheck: HumanCheckChannel;
   /** Auth's own refusals, read once by `blockId` for the person's card (ADR-228). */
   readonly blockedSignUps: BlockedSignUpChannel;
+  /** Asks the operator's switch that starts new organizations on a placement (ADR-293). */
+  readonly flags: Pick<FeatureFlagApi, "isEnabled">;
 }

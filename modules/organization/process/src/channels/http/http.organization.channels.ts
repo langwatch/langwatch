@@ -1,4 +1,5 @@
 import { AuthApi } from "@langwatch/auth-contract";
+import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
 import { NotificationService } from "@langwatch/notification-contract";
 import type { OrganizationServerConfig } from "@langwatch/organization-contract";
@@ -32,8 +33,8 @@ import { HttpSignUpScreeningTraceChannel } from "./http.sign-up-screening-trace.
 
 /**
  * Sign-up cards reach our Slack by the bot or the webhook; notification sends invites, auth the
- * human check and blocked sign-ups, instant-eval-judge the model, prompt its question, trace (§5).
- * Bound, not peers: auth depends on organization, and a binding adds no peer edge to this hub.
+ * human check and blocked sign-ups, instant-eval-judge the model, prompt its question, trace,
+ * feature-flag a switch (§5). Bound, not peers: some depend on organization (cycle).
  */
 export class HttpOrganizationChannels {
   static readonly requires = [] as const;
@@ -43,6 +44,7 @@ export class HttpOrganizationChannels {
     auth: AuthApi,
     prompts: PromptApi,
     traces: TraceApi,
+    flags: FeatureFlagApi,
   } as const;
 
   static async create({
@@ -87,6 +89,7 @@ export class HttpOrganizationChannels {
       blockedSignUps: HttpBlockedSignUpChannel.create({ auth: bound.auth }),
       signUpDecisionPrompt: HttpSignUpDecisionPromptChannel.create({ prompts: bound.prompts }),
       signUpScreeningTraces: HttpSignUpScreeningTraceChannel.create({ traces: bound.traces }),
+      flags: bound.flags,
     };
   }
 }

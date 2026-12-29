@@ -29,10 +29,14 @@ export function fenceLabelOf({
 
 export interface MoveFence {
   /**
-   * Whether the server itself refuses a write that goes around the move. Where it does not, the
-   * driver waits until a process that fell silent must have died.
+   * Whether the server itself refuses a write that goes around the move while the move runs.
    */
   readonly refusesDirectWrites: boolean;
+  /**
+   * Whether it goes on refusing them after the switch. A server that others write to opens again,
+   * so a process that fell silent could then store rows there.
+   */
+  readonly staysClosed: boolean;
   /** Throws, before anything is copied, where a write could be lost or get past the fence. */
   assertReady(): Promise<void>;
   /** Makes the way of move `number` on every replica. */
@@ -53,6 +57,7 @@ export interface MoveFence {
 export class AliasFence implements MoveFence {
   /** The organization shares its server and its user, so a direct write cannot be told apart. */
   readonly refusesDirectWrites = false;
+  readonly staysClosed = false;
 
   private constructor(
     private readonly server: OrganizationMoveServer,

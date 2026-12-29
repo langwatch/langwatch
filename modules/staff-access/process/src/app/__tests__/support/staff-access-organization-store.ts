@@ -99,6 +99,8 @@ async function organizationsOn({ stores }: { stores: StoresMemberSource }) {
       role: createApiFixture(),
       auth: createApiFixture(),
       "stored-object": createApiFixture(),
+      // The placement switch's channel binds here; no scan founds an organization by sign-up.
+      "feature-flag": createApiFixture({}, "FeatureFlagApi"),
       // The sign-up decision model's channel binds here; no scan asks it.
       "instant-eval-judge": createApiFixture({}, "InstantEvalJudgeApi"),
       // The sign-up decision prompt's channel binds here; no scan asks it.

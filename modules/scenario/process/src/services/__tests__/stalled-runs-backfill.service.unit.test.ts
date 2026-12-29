@@ -23,8 +23,8 @@ function makeRun(overrides: Partial<SimulationStalledRun> = {}): SimulationStall
   };
 }
 
-function makeFinder(runs: SimulationStalledRun[]) {
-  return { findStalledRuns: vi.fn().mockResolvedValue(runs) };
+function makeFinder(runs: SimulationStalledRun[], { everyServerRead = true } = {}) {
+  return { findStalledRuns: vi.fn().mockResolvedValue({ runs, everyServerRead }) };
 }
 
 class TestScenarioExecutionService extends ScenarioExecutionService {
@@ -108,6 +108,21 @@ describe("StalledRunsBackfillService", () => {
     });
   });
 
+  describe("when a ClickHouse server could not be read", () => {
+    /** @scenario "A ClickHouse server that does not answer fails the step after the others' runs are closed" */
+    it("closes the runs of the other servers, then throws so the step retries", async () => {
+      const execution = new TestScenarioExecutionService();
+
+      await expect(
+        StalledRunsBackfillService.create({
+          finder: makeFinder([makeRun()], { everyServerRead: false }),
+          execution,
+        }).backfill({ dryRun: false }),
+      ).rejects.toThrow("A ClickHouse server could not be read for stalled runs (1 closed)");
+      expect(execution.finishUnsuccessfulRun).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe("when running in dry-run mode", () => {
     /** @scenario "A dry run of the step closes nothing" */
     it("reports the population and writes nothing", async () => {
@@ -119,6 +134,21 @@ describe("StalledRunsBackfillService", () => {
       }).backfill({ dryRun: true });
 
       expect(outcome).toEqual({ found: 2, closed: 0, failed: 0, dryRun: true });
+      expect(execution.finishUnsuccessfulRun).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when a dry run could not read a ClickHouse server", () => {
+    /** @scenario "A dry run that could not read a ClickHouse server fails" */
+    it("throws instead of reporting too few runs, and writes nothing", async () => {
+      const execution = new TestScenarioExecutionService();
+
+      await expect(
+        StalledRunsBackfillService.create({
+          finder: makeFinder([], { everyServerRead: false }),
+          execution,
+        }).backfill({ dryRun: true }),
+      ).rejects.toThrow("could not be read for stalled runs (0 found on the others)");
       expect(execution.finishUnsuccessfulRun).not.toHaveBeenCalled();
     });
   });

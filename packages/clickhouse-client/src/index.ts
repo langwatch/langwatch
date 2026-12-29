@@ -121,6 +121,7 @@ export type {
   StagedServer,
 } from "./organizationMoves.ts";
 export { OrganizationMoves } from "./organizationMoves.ts";
+export { readBetweenMoves } from "./readBetweenMoves.ts";
 export {
   DEFAULT_CLIENTS_PER_PROCESS,
   DEFAULT_SERVER_MAX_CONCURRENT_QUERIES,
@@ -151,6 +152,8 @@ export type {
 } from "./retry.ts";
 export { RetryPolicy, runWithRetry } from "./retry.ts";
 export type {
+  ClickHouseServingServer,
+  PrivateClickHouseServer,
   PrivateRouteProblem,
   PrivateRouteRefusal,
   PrivateRouteVariable,
@@ -167,6 +170,11 @@ export {
   createTenantRouter,
   DuplicateRouteError,
   PLATFORM_TENANT,
+  isPlacementId,
+  isServedBy,
+  PLACEMENT_ID_PREFIX,
+  placementIdsOf,
+  privateServersOf,
   PRIVATE_ROUTE_ENV_PREFIX,
   parseRetiredRoutingTable,
   parseRoutingTable,

@@ -4,29 +4,16 @@
  */
 import process from "node:process";
 
-import type { ClickHouseClient } from "@clickhouse/client";
 import {
-  AliasFence,
   alignShapes,
-  fenceLabelOf,
-  assertDistinctCopyServers,
-  assertSameShapes,
-  ClickHouseOrganizationCopy,
   describeEstimate,
-  findManagedCopyTarget,
+  fenceLabelOf,
   migrateClickHouseEndpoint,
-  type MoveCopyRequest,
-  type MoveFence,
   type MoveStep,
   type MoveTiming,
   OrganizationMove,
-  OrganizationMoveContents,
   type OrganizationMoveEndpoints,
-  OrganizationMoveServer,
   resolveOrganizationMoveEndpoints,
-  RoleFence,
-  ServerMemoryGate,
-  sayShapesToAlign,
 } from "@langwatch/clickhouse-migrations";
 import {
   OrganizationMoveLedger,
@@ -34,12 +21,9 @@ import {
 } from "@langwatch/process-stores/organization-move-ledger";
 import { ledgerTables, type UpgradePostgres } from "@langwatch/upgrade";
 
-import { readLimitSettingsOf } from "./clickhouse-copy-organization.arguments.ts";
 import {
   type CopyOrganizationInput,
-  clientOf,
   databaseOf,
-  serverUrlOf,
   sharedPasswordOf,
   tenantIdsOf,
 } from "./clickhouse-copy-organization.ts";
@@ -47,6 +31,7 @@ import {
   type MoveOrganizationArguments,
   parseMoveOrganizationArguments,
 } from "./clickhouse-move-organization.arguments.ts";
+import { type OpenSides, openMoveDriver, withMoveSides } from "./clickhouse-move-servers.ts";
 import type { TaskInput } from "./config.ts";
 import { type LwqlProvisioningDatabase, openStagedLwql } from "./lwql-provision.ts";
 import type { LeasedRun } from "./migration-lock.ts";
@@ -68,19 +53,8 @@ export interface MoveOrganizationInput extends CopyOrganizationInput {
   };
 }
 
-/** Tables beside each other while writes run, and while they wait. */
-const TABLES_AT_ONCE = { full: 1, delta: 2, last: 8, late: 1 } as const;
-
 /** Projects made since the copy began: most before writes wait, the rest once they run again. */
 const KEYS_ARE_FILLED_AFTER: ReadonlySet<MoveStep> = new Set(["prepared", "switched"]);
-
-interface Side {
-  readonly server: OrganizationMoveServer;
-  /** The same server for statements that keep to the read limits. */
-  readonly limited: ClickHouseClient;
-  /** What closes this server for the organization's writes. */
-  readonly fence: MoveFence;
-}
 
 /** The task, with the timing, the steps and the LangWatchQL a test may change. */
 export async function clickhouseMoveOrganization({
@@ -117,7 +91,7 @@ export async function clickhouseMoveOrganization({
 interface Servers {
   readonly endpoints: OrganizationMoveEndpoints;
   readonly ledger: OrganizationMoveLedger;
-  readonly open: Readonly<Record<"shared" | "staged", () => Promise<Side>>>;
+  readonly open: OpenSides;
 }
 
 const say = (line: string) => void process.stdout.write(`${line}\n`);
@@ -145,32 +119,22 @@ async function withServers({
     isUndo: parsed.action === "undo",
     sharedPassword,
   });
-  const clients: ClickHouseClient[] = [];
-  const open: OpenClient = ({ url, password, isLimited }) => {
-    // What writes wait for reads at full speed, but keeps to the memory limit too.
-    const limits = isLimited ? parsed : { ...parsed, maxThreads: 0, maxReadMibPerSecond: 0 };
-    const client = clientOf({ url, password, limits });
-    clients.push(client);
-    return client;
-  };
-  try {
-    const ledger = OrganizationMoveLedger.create({
-      prisma: database.client,
-      organizationId,
-      label,
-      rosterTable: (await ledgerTables({ postgres: database.sql })).roster,
-    });
-    await use({
-      endpoints,
-      ledger,
-      open: {
-        staged: () => stagedSideOf({ endpoints, label: ways, open }),
-        shared: () => sharedSideOf({ endpoints, label: ways, open, sharedPassword, environment }),
-      },
-    });
-  } finally {
-    await Promise.allSettled(clients.map((client) => client.close()));
-  }
+  await withMoveSides({
+    endpoints,
+    fenceLabel: ways,
+    sharedPassword,
+    environment,
+    limits: parsed,
+    use: async (open) => {
+      const ledger = OrganizationMoveLedger.create({
+        prisma: database.client,
+        organizationId,
+        label,
+        rosterTable: (await ledgerTables({ postgres: database.sql })).roster,
+      });
+      await use({ endpoints, ledger, open });
+    },
+  });
 }
 
 /** Opens the organization with the server that serves it first: the other one may be down. */
@@ -220,40 +184,16 @@ async function move({
     action === "run" && direction === "out"
       ? await makeStagedReady({ servers: { endpoints, open }, input, organizationId, openLwql })
       : undefined;
-  const [staged, shared] = [await open.staged(), await open.shared()];
-  const [source, target] = direction === "out" ? [shared, staged] : [staged, shared];
-  await assertDistinctCopyServers({
-    source: source.server.client,
-    target: target.server.client,
-    sourceDatabase: source.server.database,
-    targetDatabase: target.server.database,
-  });
-  const servers = { source: source.server, target: target.server };
-  if (action === "plan" && direction === "out") await sayShapesToAlign({ ...servers, say });
-  else await assertSameShapes(servers);
-  const memory = ServerMemoryGate.create({
-    servers: [source.server, target.server],
-    maxPercent: parsed.maxServerMemoryPercent,
-    say,
-  });
   let areKeysLate = false;
-  const driver = OrganizationMove.create({
+  const driver = await openMoveDriver({
+    endpoints,
+    sides: { shared: await open.shared(), staged: await open.staged() },
+    isPlan: action === "plan",
+    limits: parsed,
+    say,
     ledger,
-    direction,
     label,
     tenantIds: () => tenantIdsOf({ database: databaseOf(input), organizationId }),
-    source: source.server,
-    target: target.server,
-    fences: { source: source.fence, target: target.fence },
-    contents: await OrganizationMoveContents.open({
-      source: source.server,
-      target: target.server,
-      settings: readLimitSettingsOf(parsed),
-      tablesAtOnce: TABLES_AT_ONCE.last,
-    }),
-    copyOf: (request) => copyOf({ request, source, target, endpoints, memory, parsed }),
-    memory,
-    say,
     copyBeganAt: parsed.copyBeganAt,
     timing: { ...timing, ...(goneAfterMs === undefined ? {} : { goneAfterMs }) },
     signal,
@@ -333,16 +273,18 @@ async function planMove({
   say("dry run: nothing was written");
 }
 
-async function runMove({
+/** Runs a move to its end, and throws where rows of the old server were not brought over. */
+export async function runMove({
   driver,
   areKeysLate,
 }: {
-  driver: OrganizationMove;
+  driver: Pick<OrganizationMove, "run">;
   /** Whether the keys LangWatchQL reads were not written after the last step that writes them. */
   areKeysLate: () => boolean;
 }): Promise<void> {
-  const { late, unchecked, isLateWatched } = await driver.run();
+  const { late, missing, unchecked, isLateWatched } = await driver.run();
   if (areKeysLate()) say("LangWatchQL still waits for the app to write the keys of new projects");
+  if (missing.length > 0) throw new MissingRowsError(missing);
   if (late.length > 0) throw new LateRowsError(late);
   if (!isLateWatched)
     say("The organization is switched, and late rows were not looked for: its record has no time");
@@ -350,8 +292,21 @@ async function runMove({
   else say(`The move has ended; late changes are not known for ${unchecked.join(", ")}`);
 }
 
+/** The switch is done, and the new server lacks rows that the old one has. */
+export class MissingRowsError extends Error {
+  readonly code = "rows_missing_on_the_new_server";
+
+  constructor(missing: readonly { readonly table: string; readonly rows: number }[]) {
+    const tables = missing.map(({ table, rows }) => `${table} ${rows}`).join(", ");
+    super(
+      `The switch is done, but the new server lacks rows that the old one still has: ${tables}. Run the move again for the same organizations to bring them over`,
+    );
+    this.name = "MissingRowsError";
+  }
+}
+
 /** The switch is done, and the old server changed in a way that no added row brings over. */
-class LateRowsError extends Error {
+export class LateRowsError extends Error {
   readonly code = "late_rows_on_the_old_server";
 
   constructor(late: readonly { readonly table: string }[]) {
@@ -361,114 +316,4 @@ class LateRowsError extends Error {
     );
     this.name = "LateRowsError";
   }
-}
-
-type OpenClient = (options: {
-  url: string;
-  password?: string | undefined;
-  isLimited: boolean;
-}) => ClickHouseClient;
-
-async function stagedSideOf({
-  endpoints: { staged, isStagedManaged },
-  label,
-  open,
-}: {
-  endpoints: OrganizationMoveEndpoints;
-  label: string;
-  open: OpenClient;
-}): Promise<Side> {
-  const url = serverUrlOf({ url: staged.url });
-  const client = open({ url, isLimited: false });
-  const cluster = isStagedManaged
-    ? (await findManagedCopyTarget({ client })).targetCluster
-    : undefined;
-  const { database } = staged;
-  const server = await OrganizationMoveServer.open({ client, database, cluster });
-  return {
-    server,
-    limited: open({ url, isLimited: true }),
-    fence:
-      staged.appUrl === undefined
-        ? AliasFence.create({ server, label })
-        : RoleFence.create({
-            server,
-            app: open({ url: staged.appUrl, isLimited: false }),
-            user: decodeURIComponent(new URL(staged.appUrl).username),
-            label,
-          }),
-  };
-}
-
-async function sharedSideOf({
-  endpoints: { shared },
-  label,
-  open,
-  sharedPassword: password,
-  environment,
-}: {
-  endpoints: OrganizationMoveEndpoints;
-  label: string;
-  open: OpenClient;
-  sharedPassword: string | undefined;
-  environment: MoveOrganizationInput["environment"];
-}): Promise<Side> {
-  const server = await OrganizationMoveServer.open({
-    client: open({ url: shared.url, password, isLimited: false }),
-    database: shared.database,
-    cluster: environment.CLICKHOUSE_CLUSTER,
-  });
-  return {
-    server,
-    limited: open({ url: shared.url, password, isLimited: true }),
-    fence: AliasFence.create({ server, label }),
-  };
-}
-
-function copyOf({
-  request,
-  source,
-  target,
-  endpoints,
-  memory,
-  parsed: { minFreeDiskPercent },
-}: {
-  request: MoveCopyRequest;
-  source: Side;
-  target: Side;
-  endpoints: OrganizationMoveEndpoints;
-  memory: ServerMemoryGate;
-  parsed: MoveOrganizationArguments;
-}): ClickHouseOrganizationCopy {
-  const { kind, tenantIds, window, only, written, later, replaced, again, limit, signal } = request;
-  const isLast = kind === "last";
-  const { cluster, replicas } = target.server;
-  return ClickHouseOrganizationCopy.create({
-    source: isLast ? source.server.client : source.limited,
-    target: isLast ? target.server.client : target.limited,
-    sourceDatabase: source.server.database,
-    targetDatabase: target.server.database,
-    access: endpoints.access,
-    push: endpoints.direction === "out" && endpoints.isStagedManaged,
-    tenantIds,
-    window,
-    // The last copy adds to what the deltas left and deletes nothing, so it is short.
-    targetTakesWrites: isLast || kind === "late",
-    replaceExisting: kind === "full",
-    again,
-    say,
-    targetMigrated: true,
-    tablesAtOnce: TABLES_AT_ONCE[kind],
-    signal,
-    sourceCluster: source.server.cluster,
-    // The move says what the full copy fell short of, and compares every other one itself.
-    isComparedLater: kind !== "full",
-    ...(isLast ? {} : { memory, minFreeDiskPercent }),
-    ...(cluster === undefined ? {} : { targetCluster: cluster, targetReplicas: replicas }),
-    ...(only === undefined ? {} : { only }),
-    ...(written === undefined ? {} : { written }),
-    ...(later === undefined ? {} : { later }),
-    ...(replaced === undefined ? {} : { replaced }),
-    ...(limit === undefined ? {} : { limit }),
-  });
 }

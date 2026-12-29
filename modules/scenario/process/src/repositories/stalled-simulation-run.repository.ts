@@ -10,9 +10,12 @@ export interface StalledHistoricalRun {
   status: string;
 }
 
+/** One sweep's runs, and whether every server that stores runs could be read. */
+export interface StalledRunsFound {
+  runs: StalledHistoricalRun[];
+  everyServerRead: boolean;
+}
+
 export abstract class StalledSimulationRunRepository {
-  abstract findStalledRuns(params: {
-    now: number;
-    thresholdMs: number;
-  }): Promise<StalledHistoricalRun[]>;
+  abstract findStalledRuns(params: { now: number; thresholdMs: number }): Promise<StalledRunsFound>;
 }

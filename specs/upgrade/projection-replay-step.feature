@@ -78,9 +78,9 @@ Feature: A module fills a new read model at deploy by replaying a projection lan
     When the step replays the lane
     Then every tenant is discovered and replayed in one pass, as before
 
-  # Round 51 (Alex, 2026-10-08): the shared log lists only the shared server's tenants, so the
-  # tenant directory lists the tenants of privately routed organisations from Postgres and the
-  # replay discovery unions the two. Each tenant is still replayed through its routed target.
+  # Round 51 (Alex, 2026-10-08): the event log of every server is asked for its tenants, and the
+  # tenant directory lists the tenants of privately routed organisations from Postgres. The
+  # replay discovery unions them. Each tenant is still replayed through its routed target.
 
   @unit
   Scenario: A tenant held only on a private dataplane is replayed

@@ -2,7 +2,7 @@
  * Isolated endpoints for routing tests: native (databases per endpoint) or
  * containers. Schemas persist across runs.
  */
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer, type Server } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -350,6 +350,36 @@ export async function startTestClickHouseEndpoints({
   return baseUrl
     ? startNativeEndpoints({ suite, names, baseUrl })
     : startContainerEndpoints({ suite, names, image });
+}
+
+/** The endpoint whose server every suite may use, which has databases of its own there. */
+const SHARED_SERVER = { suite: "migrated-schema", names: ["server"] };
+
+/** The one test server that suites share, by the endpoint it was made for. */
+export async function startSharedTestServer({
+  environment,
+}: {
+  environment: Readonly<Record<string, string | undefined>>;
+}): Promise<TestClickHouseEndpoint> {
+  const [server] = await startTestClickHouseEndpoints({ ...SHARED_SERVER, environment });
+  if (!server) throw new Error("No shared ClickHouse test server was provisioned");
+  return server;
+}
+
+/**
+ * An empty database of a new name on the server that suites share. An endpoint with a random
+ * name would start a container of its own each time, which takes most of a test's time in CI.
+ */
+export async function startTestDatabase({
+  suite,
+  environment,
+}: {
+  suite: string;
+  environment: Readonly<Record<string, string | undefined>>;
+}): Promise<TestClickHouseEndpoint> {
+  const { url } = await startSharedTestServer({ environment });
+  const name = randomBytes(8).toString("hex");
+  return ensureEndpoint({ baseUrl: url, database: databaseName({ suite, name }) });
 }
 
 /** One database per endpoint on the shared native server. */

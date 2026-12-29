@@ -92,6 +92,7 @@ describe.skipIf(!HAS_CLICKHOUSE)("given an organization that leaves the shared s
             throw new Error("Not every replica has the rows");
           },
           // A replica that is behind does not show the row that came back.
+          countLacking: (input) => copy.countLacking(input),
           dropReturned: async (input) => (finds ? copy.dropReturned(input) : undefined),
           dropHelperTables: () => copy.dropHelperTables(),
         }),
@@ -103,6 +104,32 @@ describe.skipIf(!HAS_CLICKHOUSE)("given an organization that leaves the shared s
       expect(afterFirst).toEqual(first);
       expect(outcome).toMatchObject({ unchecked: [], isLateWatched: true });
       expect(await harness.tracesOn(own)).toEqual(["late 2", "t1", "t2"]);
+    },
+    180_000,
+  );
+
+  /** @scenario "A row stored again before the organization left is kept on the way back" */
+  it.each([{ dies: false }, { dies: true }])(
+    "keeps a row that was stored again after a delete, where the driver dies: $dies",
+    async ({ dies }) => {
+      const { shared, own } = harness;
+      await harness.remove({ from: shared, trace: "t1" });
+      await harness.add({ into: shared, trace: "t1" });
+      await (await harness.driver({ direction: "out" })).run();
+      if (dies) {
+        await harness.dieAfter({ direction: "back", step: "switched" });
+        await harness.add({ into: own, trace: "late 1" });
+      }
+      const driver = await harness.driver({
+        direction: "back",
+        timing: LATE_WATCHED,
+        afterStep: async (step) => {
+          if (step === "switched") await harness.add({ into: own, trace: "late 1" });
+        },
+      });
+      await driver.run();
+
+      expect(await harness.tracesOn(shared)).toEqual(["g1", "late 1", "t1", "t2"]);
     },
     180_000,
   );
@@ -144,6 +171,7 @@ describe.skipIf(!HAS_CLICKHOUSE)("given an organization that leaves the shared s
           if (request.kind === "late") lease.abort(new Error("another run took it"));
           return copy.addLacking(input);
         },
+        countLacking: (input) => copy.countLacking(input),
         dropReturned: (input) => copy.dropReturned(input),
         dropHelperTables: () => copy.dropHelperTables(),
       }),

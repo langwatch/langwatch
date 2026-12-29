@@ -18,10 +18,10 @@ const INSTALLED_MODULES = join(REPO_ROOT, "apps", "tasks", "src", "process-modul
 
 /**
  * The runner's own sources and tests included. A ceiling, not a target: lower it when earned, never
- * raise it without saying why. It was 100 until the task that moves an organization to another
- * ClickHouse server, which adds four files: the task, its arguments, its ledger and its test.
+ * raise it without saying why. The ClickHouse moves are the last to raise it: four files of one
+ * organization's move, ten of a group's and its placement's (tasks, ledgers and tests).
  */
-const CEILING = 110;
+const CEILING = 120;
 
 const workspaceSource = (files: ReadonlySet<string>) =>
   new Set([...files].filter((file) => !file.includes(`${sep}node_modules${sep}`)));

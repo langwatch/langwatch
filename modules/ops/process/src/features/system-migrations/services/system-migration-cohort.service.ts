@@ -7,9 +7,8 @@ import { organizationMigrates } from "../../../rules/ops-system-migration-cohort
 type OrganizationCohortAdmission = Readonly<{
   admitted: boolean;
   /**
-   * Named on every admission, not only the private ones: an operator reading a
-   * pass has to be able to tell which instance the work landed on, and "the
-   * shared one" is an answer rather than a gap.
+   * Named on every admission. "no-own-route" is an answer too: the shared server or a placement,
+   * so it never claims the shared one.
    */
   dataplane: OrganizationDataplane;
 }>;

@@ -53,6 +53,25 @@ function writeAtFirstHold(harness: MoveHarness): (step: MoveStep) => Promise<voi
   };
 }
 
+/** Lets a process begin to serve in the first hold, and counts the holds. */
+function beginInFirstHold(harness: MoveHarness): {
+  holds: () => number;
+  afterStep: (step: MoveStep) => Promise<void>;
+} {
+  let held = 0;
+  return {
+    holds: () => held,
+    afterStep: async (step) => {
+      if (step !== "held") return;
+      held += 1;
+      if (held > 1) return;
+      harness.ledger.began = [
+        { processId: "api-8", role: "api", image: "new", state: "behind", silentForMs: 0 },
+      ];
+    },
+  };
+}
+
 describe.skipIf(!HAS_CLICKHOUSE)("given a move whose driver stops", () => {
   let harness: MoveHarness;
 
@@ -163,6 +182,24 @@ describe.skipIf(!HAS_CLICKHOUSE)("given a move whose driver stops", () => {
     await expect(driver.run()).rejects.toThrow("do not follow the move: api-7 (old, behind)");
     expect(await harness.ledger.read()).toMatchObject(SERVED_AS_BEFORE);
     expect(await harness.moveDatabases()).toEqual([]);
+  }, 180_000);
+
+  /** @scenario "A process that begins to serve during the hold is waited for" */
+  it("opens the old server again for a process that began since, then switches", async () => {
+    const { holds, afterStep } = beginInFirstHold(harness);
+    const driver = await harness.driver({
+      direction: "out",
+      timing: { holdAgainAfterMs: 100 },
+      afterStep,
+    });
+
+    await driver.run();
+
+    expect(holds()).toBe(2);
+    expect(harness.said).toContainEqual(
+      expect.stringMatching(/tries again: .*do not follow the move: api-8 \(new, behind\)/),
+    );
+    expect(await harness.ledger.read()).toMatchObject({ phase: "open", recordedLabel: "acme" });
   }, 180_000);
 
   /** @scenario "A move that may not read what it needs changes nothing" */

@@ -4,6 +4,7 @@
  * tier). A wrong route is a data-leak bug, not a slow query, so refuse.
  */
 import {
+  isPlacementId,
   PLATFORM_TENANT,
   type RecordedPrivateDataplane,
   type TenantDirectory,
@@ -33,7 +34,8 @@ export type TenantDirectoryRows = {
   user: RowById<{ id: true }, { id: string }>;
 };
 
-const NOTHING_RECORDED: RecordedPrivateDataplane = { clickhouseLabel: null, s3Label: null };
+/** What an organization answers before its row exists; never cached, as it may name a placement. */
+const NO_ROW_YET: RecordedPrivateDataplane = { clickhouseLabel: null, s3Label: null };
 
 /**
  * The three reads that place a tenant: a project by its team's organization,
@@ -75,7 +77,7 @@ export function prismaTenantDirectory(prisma: TenantDirectoryRows): TenantDirect
         where: { id: organizationId },
         select: { privateClickHouseLabel: true, privateS3Label: true },
       });
-      if (row === null) return NOTHING_RECORDED;
+      if (row === null) return NO_ROW_YET;
       return { clickhouseLabel: row.privateClickHouseLabel, s3Label: row.privateS3Label };
     },
   };
@@ -96,9 +98,9 @@ export type PrivateTenantRows = {
 const DEFAULT_TENANT_PAGE_SIZE = 500;
 
 /**
- * The tenants of privately routed organisations, each organisation then its projects a page at
- * a time after the last id (Round 49 paging rule), so a replay lists tenants the shared server
- * does not hold (Round 51). No private or staged route: undefined, and Postgres is never asked.
+ * The tenants of privately routed organisations, each organisation then its projects a page at a
+ * time after the last id, so a replay lists tenants the shared server does not hold. Undefined
+ * without a private route. A placement is no tenant: its own event log lists those on it.
  */
 export function privateTenantListing({
   prisma,
@@ -114,7 +116,7 @@ export function privateTenantListing({
 }): (() => AsyncIterable<string>) | undefined {
   if (!canBePrivate) return undefined;
   return async function* listPrivateTenants() {
-    const organizations = [...organizationIds()];
+    const organizations = organizationIds().filter((id) => !isPlacementId(id));
     if (organizations.length === 0) return;
     yield* organizations;
     let after: string | undefined;
@@ -141,35 +143,199 @@ const DEFAULT_MAX_CACHE_ENTRIES = 10_000;
 const RECORDED_LABEL_TTL_MS = 60_000;
 
 /**
- * An organization's recorded private labels, bounded like the tenant cache. No record is kept for
- * the process: one only appears while its route is present. A record is kept for a minute: the
- * copy back to shared releases it, and the organization is served from shared soon after.
+ * How long "no label" is kept before it is read again. A process that follows no placement hears
+ * of no move, and one stops to look for late rows on the server a group left after 11 minutes.
  */
-function cachedRecords({
-  read,
-  maxCacheEntries,
-  now,
+const NO_LABEL_TTL_MS = 5 * 60_000;
+
+/** How long after Postgres last gave a label it still counts while Postgres does not answer. */
+const LABEL_WITHOUT_POSTGRES_MS = 5 * 60_000;
+
+/** How long that label is used before Postgres is asked again, so not each statement waits. */
+const LABEL_RETRY_MS = 5_000;
+
+/** How long an organization that was not used for a while may wait for "no label" to be read. */
+const UNUSED_WAIT_MS = 1_000;
+
+/** How long one read of an organization may run before a statement begins another. */
+const READ_LIMIT_MS = 30_000;
+
+interface RecordedAnswer {
+  readonly answer: RecordedPrivateDataplane;
+  /** Until then it is not asked for again. */
+  until: number;
+  /** Until then it stands in for Postgres while that does not answer. */
+  readonly usableUntil: number;
+  /** When a statement last went by it. */
+  usedAt: number;
+}
+
+/** What was last read, for a while. One never read stays an error: its data may be elsewhere. */
+function answerWithoutPostgres({
+  kept,
+  at,
+  error,
 }: {
-  read: (organizationId: string) => Promise<RecordedPrivateDataplane>;
-  maxCacheEntries: number;
-  now: () => number;
-}): (organizationId: string) => Promise<RecordedPrivateDataplane> {
-  const recorded = new Map<string, { answer: RecordedPrivateDataplane; until: number }>();
-  return async (organizationId) => {
-    const kept = recorded.get(organizationId);
-    if (kept !== undefined && kept.until > now()) return kept.answer;
-    const answer = await read(organizationId);
-    if (recorded.size >= maxCacheEntries) {
-      const oldest = recorded.keys().next();
-      if (!oldest.done) recorded.delete(oldest.value);
-    }
-    const none = answer.clickhouseLabel === null && answer.s3Label === null;
-    recorded.set(organizationId, {
-      answer,
-      until: none ? Number.POSITIVE_INFINITY : now() + RECORDED_LABEL_TTL_MS,
-    });
-    return answer;
+  kept: RecordedAnswer | undefined;
+  at: number;
+  error: unknown;
+}): RecordedPrivateDataplane {
+  if (kept === undefined || kept.usableUntil <= at) throw error;
+  kept.until = Math.min(at + LABEL_RETRY_MS, kept.usableUntil);
+  return kept.answer;
+}
+
+const hasLabel = ({ clickhouseLabel, s3Label }: RecordedPrivateDataplane): boolean =>
+  clickhouseLabel !== null || s3Label !== null;
+
+/** An answer of Postgres, and for how long it holds with and without Postgres. */
+function recordedNow({
+  answer,
+  askedAt,
+  at,
+}: {
+  answer: RecordedPrivateDataplane;
+  askedAt: number;
+  at: number;
+}): RecordedAnswer {
+  if (!hasLabel(answer)) {
+    const usableUntil = Number.POSITIVE_INFINITY;
+    return { answer, until: at + NO_LABEL_TTL_MS, usableUntil, usedAt: at };
+  }
+  return {
+    answer,
+    until: at + RECORDED_LABEL_TTL_MS,
+    usableUntil: askedAt + LABEL_WITHOUT_POSTGRES_MS,
+    usedAt: at,
   };
+}
+
+function dropOldest(kept: Map<string, unknown>): void {
+  const oldest = kept.keys().next();
+  if (!oldest.done) kept.delete(oldest.value);
+}
+
+/** A read of Postgres that runs, which every statement for its organization shares until then. */
+interface RecordRead {
+  readonly until: number;
+  /** Until then a statement waits for the answer although an old one is kept. */
+  readonly awaitedUntil: number;
+  readonly answer: Promise<RecordedPrivateDataplane>;
+}
+
+/** What `answer` gives within `ms`, and `otherwise` after that. */
+async function within<Answer>({
+  answer,
+  ms,
+  otherwise,
+}: {
+  answer: Promise<Answer>;
+  ms: number;
+  otherwise: Answer;
+}): Promise<Answer> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<Answer>((resolve) => {
+    timer = setTimeout(() => resolve(otherwise), ms);
+  });
+  try {
+    return await Promise.race([answer, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * An organization's recorded private labels, bounded like the tenant cache. A label is kept for a
+ * minute and "no label" for five, then read again beside the statements. Only an organization that
+ * was not used for five minutes waits, so that its first write does not miss a move.
+ */
+class RecordedLabels {
+  private readonly recorded = new Map<string, RecordedAnswer>();
+  private readonly reads = new Map<string, RecordRead>();
+
+  constructor(
+    private readonly options: {
+      read: (organizationId: string) => Promise<RecordedPrivateDataplane>;
+      maxCacheEntries: number;
+      now: () => number;
+    },
+  ) {}
+
+  async of(organizationId: string): Promise<RecordedPrivateDataplane> {
+    const kept = this.recorded.get(organizationId);
+    const now = this.options.now();
+    if (kept === undefined) return this.ask({ organizationId }).answer;
+    const isUnused = now - kept.usedAt > NO_LABEL_TTL_MS;
+    kept.usedAt = now;
+    if (kept.until > now) return kept.answer;
+    if (hasLabel(kept.answer)) return this.ask({ organizationId }).answer;
+    const read = this.ask({ organizationId, awaitedForMs: isUnused ? UNUSED_WAIT_MS : 0 });
+    const answer = read.answer.catch(() => kept.answer);
+    if (read.awaitedUntil <= now) return kept.answer;
+    return within({ answer, ms: read.awaitedUntil - now, otherwise: kept.answer });
+  }
+
+  /** Drops them all. What a read that already runs answers is not kept either. */
+  forget(): void {
+    this.recorded.clear();
+    this.reads.clear();
+  }
+
+  /** One read at a time, which every statement that needs the answer shares. */
+  private ask({
+    organizationId,
+    awaitedForMs = 0,
+  }: {
+    organizationId: string;
+    awaitedForMs?: number;
+  }): RecordRead {
+    const askedAt = this.options.now();
+    const running = this.reads.get(organizationId);
+    if (running !== undefined && running.until > askedAt) return running;
+    const isLatest = () => this.reads.get(organizationId) === read;
+    const read: RecordRead = {
+      until: askedAt + READ_LIMIT_MS,
+      awaitedUntil: askedAt + awaitedForMs,
+      answer: this.answered({ organizationId, askedAt, isLatest }),
+    };
+    this.reads.set(organizationId, read);
+    return read;
+  }
+
+  private async answered({
+    organizationId,
+    askedAt,
+    isLatest,
+  }: {
+    organizationId: string;
+    askedAt: number;
+    isLatest: () => boolean;
+  }): Promise<RecordedPrivateDataplane> {
+    const { read, now } = this.options;
+    try {
+      const answer = await Promise.resolve(organizationId).then(read);
+      if (answer !== NO_ROW_YET && isLatest()) {
+        this.keep({ organizationId, answer: recordedNow({ answer, askedAt, at: now() }) });
+      }
+      return answer;
+    } catch (error) {
+      const kept = isLatest() ? this.recorded.get(organizationId) : undefined;
+      return answerWithoutPostgres({ kept, at: now(), error });
+    } finally {
+      if (isLatest()) this.reads.delete(organizationId);
+    }
+  }
+
+  private keep({
+    organizationId,
+    answer,
+  }: {
+    organizationId: string;
+    answer: RecordedAnswer;
+  }): void {
+    if (this.recorded.size >= this.options.maxCacheEntries) dropOldest(this.recorded);
+    this.recorded.set(organizationId, answer);
+  }
 }
 
 /**
@@ -188,11 +354,15 @@ export function cachedTenantDirectory(
 
   const cache = new Map<string, string>();
   const read = directory.recordedPrivateDataplaneOf?.bind(directory);
+  const records = read && new RecordedLabels({ read, maxCacheEntries, now });
 
   return {
-    ...(read === undefined
+    ...(records === undefined
       ? {}
-      : { recordedPrivateDataplaneOf: cachedRecords({ read, maxCacheEntries, now }) }),
+      : {
+          recordedPrivateDataplaneOf: (organizationId) => records.of(organizationId),
+          forgetRecorded: () => records.forget(),
+        }),
     async organizationForTenant(tenantId: string): Promise<string | null> {
       const remembered = cache.get(tenantId);
       if (remembered !== undefined) return remembered;

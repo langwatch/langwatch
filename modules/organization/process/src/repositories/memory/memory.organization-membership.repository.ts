@@ -181,6 +181,7 @@ export class MemoryOrganizationMembershipRepository implements OrganizationMembe
       stripeCustomerId: null,
       signupData: input.signUpData ?? null,
       pricingModel: input.pricingModel,
+      privateClickHouseLabel: input.privateClickHouseLabel ?? null,
       createdAt: now,
       updatedAt: now,
     });

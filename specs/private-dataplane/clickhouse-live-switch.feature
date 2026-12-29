@@ -451,6 +451,34 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     When another organization deletes a row on the old server before writes stop
     Then the move waits until that delete has ended, and the hold is estimated again
 
+  # An organization with a delete every few seconds has one after each estimate.
+  @integration
+  Scenario: Deletes that never stop do not stop the move
+    Given an organization that deletes a row after each estimate of the hold
+    When it moves to the staged server, or back from it
+    Then the hold begins after the first estimate that counts the week of those rows in full
+    And both servers hold the same rows
+
+  @integration
+  Scenario: A delete that takes long makes another estimate, though its week is counted
+    Given an estimate that counts a week in full
+    When a delete in that week takes longer than the hold has left
+    Then the hold is estimated again before it begins
+
+  # A project that is deleted loses its rows table by table.
+  @integration
+  Scenario: Deletes in one table after the other are each counted
+    Given another organization whose rows go from one more table after each estimate
+    When that lasts for more estimates than may compare the servers again
+    Then the move goes on until an estimate counts them all
+
+  # What changed since the last comparison grows with each estimate, and so does the hold.
+  @integration
+  Scenario: A long estimate after several deletes compares both servers again
+    Given three estimates that a delete made invalid
+    When the fourth one says that the hold takes too long
+    Then both servers are compared again, and the move goes on
+
   # The operator decides by these numbers whether a table comes near the most keys the hold leaves out.
   @integration
   Scenario: A dry run says how many rows were written lately
@@ -603,6 +631,14 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     When a process of an earlier release starts to serve
     Then the flip is refused and names that process
     And no label is recorded for "org_1"
+
+  @integration
+  Scenario: A process that begins to serve during the hold is waited for
+    Given the move of "org_1" is held
+    When a process of the same release begins to serve, with or without the staged route
+    Then the flip is refused and names that process, and writes run again on the old server
+    And the move is held again only once that process says that it follows
+    And the move stops, and names the process, when it never says so
 
   # An upgrade provisions LangWatchQL, and it waits for the lease a move holds until the move ends.
   @integration
@@ -935,6 +971,34 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     Given "org_1" was switched to "acme" and two of its rows reached the shared server after that
     When the staged server deletes one of them just before the driver adds both
     Then the staged server has the other one only
+
+  # Such a delete is of the earlier stay: the row stored after it is the one that counts.
+  @integration
+  Scenario: A row stored again before the organization left is kept on the way back
+    Given a row of "org_1" that the shared server deleted and stored again
+    And "org_1" was switched to "acme" right after that
+    When "org_1" moves back at once and a late row of the same table comes over
+    Then the shared server has both rows
+
+  # The last step of every move, so no move depends on its other steps to be right.
+  @integration
+  Scenario: A move that lost rows names them and fails
+    Given a step of the move that deletes a row of "org_1" on the staged server after the switch
+    When the move ends
+    Then it says how many rows of which table the staged server lacks
+    And the same move, run again, brings the row over
+
+  @integration
+  Scenario: A row the app deleted on the new server is not missing
+    Given "org_1" was switched to "acme"
+    When the app deletes a row of "org_1" on the staged server
+    Then the move ends, and says how many rows of which table were deleted there
+
+  @unit
+  Scenario: Missing rows fail the task
+    Given a move that ends with rows the new server lacks
+    When the task reports its end
+    Then it fails, and names the tables, the number of rows and what to do
 
   @integration
   Scenario: A deleted row that came back is deleted again after a failure

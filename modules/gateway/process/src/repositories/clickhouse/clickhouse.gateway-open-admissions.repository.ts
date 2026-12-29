@@ -32,6 +32,30 @@ export class ClickHouseGatewayOpenAdmissionsRepository extends GatewayOpenAdmiss
     super();
   }
 
+  /** Every organization with an admission in the window, open or not, on this server. */
+  async findAdmittingOrganizations({
+    now,
+    graceMs,
+    lookbackMs,
+  }: OpenAdmissionQuery): Promise<string[]> {
+    const result = await this.client.query({
+      query: `
+        SELECT DISTINCT OrganizationId AS organizationId
+        FROM ${TABLE_NAME}
+        WHERE OccurredAt >= fromUnixTimestamp64Milli({fromMs:Int64})
+          AND OccurredAt < fromUnixTimestamp64Milli({openBeforeMs:Int64})
+          AND Status = 'admitted'
+      `,
+      query_params: { fromMs: now - lookbackMs, openBeforeMs: now - graceMs },
+      format: "JSONEachRow",
+      // The install-wide settlement sweep: it names the organizations whose rows are here, so
+      // that those another server serves now can be left out.
+      SKIP_TENANT_CHECK: true,
+    });
+    const rows = await result.json<{ organizationId: string }>();
+    return rows.map(({ organizationId }) => organizationId);
+  }
+
   async findOpenAdmissions({
     now,
     graceMs,
@@ -70,7 +94,7 @@ export class ClickHouseGatewayOpenAdmissionsRepository extends GatewayOpenAdmiss
           AND OccurredAt >= fromUnixTimestamp64Milli({fromMs:Int64})
           AND OccurredAt < fromUnixTimestamp64Milli({openBeforeMs:Int64})
           AND Status = 'admitted'
-          -- isServedHere, before the cap: rows a moved organization left must not fill it.
+          -- Before the cap: rows a moved organization left must not fill it.
           AND (OrganizationId = ''
             OR has({organizationIds:Array(String)}, OrganizationId) = {onlyListed:Bool})
         ORDER BY OccurredAt ASC
