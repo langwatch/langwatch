@@ -312,7 +312,7 @@ Feature: Every trace-linked Instant Evals result is kept, and recalled before ju
     Given a monitor that already judged a trace whose mapped text was cut before the judge read it
     When it evaluates the same trace again with the same question and judge
     Then the kept verdict's details say the input was shortened, with the same sizes as the first
-    And its raw response carries the size before and after, as original_tokens and fitted_tokens
+    And the judge result it is reported from carries the size before and after in its raw response, as original_tokens and fitted_tokens
     And a kept verdict for a text that fitted whole carries no such notice
 
   # The kept row holds the verdict's own columns only, so a kept verdict tells the cut the evaluation
