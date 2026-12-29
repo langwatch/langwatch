@@ -49,6 +49,8 @@ vi.mock("@langwatch/experiment-contract", async (importOriginal) => ({
   buildExecutionRequest: () => ({ request: { projectId: "project_1" }, executionCells: [] }),
 }));
 
+import { FetchSSERefusedError } from "@langwatch/browser-host/fetch-sse";
+
 import { useEvaluationsV3Store } from "../use-evaluations-v3-store.ts";
 import { useExecuteEvaluation } from "../use-execute-evaluation.ts";
 
@@ -145,6 +147,29 @@ describe("a run whose page lost its connection", () => {
     expect(boundary.toast).toHaveBeenCalledWith(
       expect.objectContaining({ title: "Lost the connection while starting the run" }),
     );
+  });
+
+  /** @scenario "A run the server does not know is never called a run that did not start" */
+  it.each([
+    ["nothing but its name", [], "Lost the connection while starting the run"],
+    ["a result", [output(0)], "Lost the connection to this run"],
+  ])("says that it lost a run it heard %s of", async (_heard, events, title) => {
+    const unknown = new FetchSSERefusedError({ message: "Run not found", httpStatus: 404 });
+    const { hook } = await runFor([
+      ({ onEvent }) => {
+        for (const event of [started, ...events]) onEvent(event);
+      },
+      ...Array.from(
+        { length: 10 },
+        () =>
+          ({ onError }: StreamRequest) =>
+            onError(unknown),
+      ),
+    ]);
+
+    expect(hook.result.current.status).toBe("idle");
+    expect(boundary.toast).toHaveBeenCalledTimes(1);
+    expect(boundary.toast).toHaveBeenCalledWith(expect.objectContaining({ title }));
   });
 
   it("stops trying after five minutes and says that the run goes on", async () => {

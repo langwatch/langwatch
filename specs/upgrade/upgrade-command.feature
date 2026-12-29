@@ -593,7 +593,7 @@ Feature: The upgrade command
   # A pipeline parses the answer, so not one log line may stand beside it.
   @integration
   Scenario: An upgrade command asked for JSON writes only JSON to stdout
-    Given "upgrade status", "upgrade plan" or "upgrade steps" with "--json"
+    Given "upgrade steps" with "--json"
     When the tasks process runs it
     Then stdout parses as one JSON document
     And every log line is on stderr

@@ -29,7 +29,7 @@ import {
 } from "../../model/experiments-v3/execution/results-fold.ts";
 import type { EvaluationsV3Store } from "../../model/experiments-v3/types.ts";
 import { RUN_NOT_ALLOWED_TITLE } from "../../model/experiments-v3/workbench-access.ts";
-import { type FollowOutcome, followExperimentRun } from "./follow-experiment-run.ts";
+import { followExperimentRun } from "./follow-experiment-run.ts";
 import { useEvaluationsV3Store } from "./use-evaluations-v3-store.ts";
 import { readWorkbenchAccess } from "./use-workbench-access.ts";
 
@@ -293,16 +293,12 @@ const failExecution = ({ err, sink }: { err: unknown; sink: ExecutionSink }): vo
 
 /** What the page says when it stopped hearing of a run that may still be going on. */
 const LOST_RUN_COPY: Record<
-  Exclude<FollowOutcome, "ended"> | "unconfirmed",
+  "out_of_reach" | "unconfirmed",
   { title: string; description: string }
 > = {
   out_of_reach: {
     title: "Lost the connection to this run",
     description: "The run goes on without this page. Reload the page later to see its results.",
-  },
-  unknown_run: {
-    title: "The run did not start",
-    description: "The connection was lost before it began, so nothing was run.",
   },
   unconfirmed: {
     title: "Lost the connection while starting the run",
@@ -463,11 +459,13 @@ const reportLiteMemberRestriction = ({
 
 /** Follows one stream's own `done` and failures, not the store's shared run status. */
 const trackCompletion = () => {
+  let hasBegun = false;
   let sawDone = false;
   let runFailed = false;
   let wasStopped = false;
   return {
     see: (event: EvaluationV3Event): void => {
+      if (event.type !== "execution_started") hasBegun = true;
       if (event.type === "done") sawDone = true;
       if (event.type === "stopped") wasStopped = true;
       if (event.type === "error" && (event.rowIndex === undefined || !event.targetId)) {
@@ -475,6 +473,7 @@ const trackCompletion = () => {
       }
     },
     isCompleted: () => sawDone && !runFailed,
+    hasBegun: () => hasBegun,
     hasEnded: () => sawDone || runFailed || wasStopped,
   };
 };
@@ -491,13 +490,18 @@ const reportRefusal = (refusal: {
 /** Follows a run whose stream closed before its end; one the page never heard named cannot be. */
 const followUntilEnd = async ({
   runId,
+  hasBegun,
   ...followed
 }: Omit<Parameters<typeof followExperimentRun>[0], "runId"> & {
   runId: string | undefined;
-}): Promise<FollowOutcome | "unconfirmed"> => {
+  /** Whether the page heard more of the run than its name. */
+  hasBegun: () => boolean;
+}): Promise<"ended" | keyof typeof LOST_RUN_COPY> => {
   if (followed.hasEnded()) return "ended";
   if (runId === undefined) return "unconfirmed";
-  return followExperimentRun({ ...followed, runId });
+  const outcome = await followExperimentRun({ ...followed, runId });
+  if (outcome !== "unknown_run") return outcome;
+  return hasBegun() ? "out_of_reach" : "unconfirmed";
 };
 
 /** Starts the run and reads its stream until it closes; answers why it failed when it did. */
@@ -528,6 +532,18 @@ const readExecution = async ({
 };
 
 /**
+ * Whether the editor still holds the experiment as the run found it. The run goes on at the
+ * server after another one is opened; coming back loads the experiment anew, so it stays closed.
+ */
+const watchOpenExperiment = (experimentId: string | undefined) => {
+  let isOpen = useEvaluationsV3Store.getState().experimentId === experimentId;
+  const stop = useEvaluationsV3Store.subscribe((state) => {
+    if (state.experimentId !== experimentId) isOpen = false;
+  });
+  return { isOpen: () => isOpen, stop };
+};
+
+/**
  * Stream one execution's events into the hook and store, then release only
  * this execution's cells, so concurrent executions keep theirs. A stream that
  * breaks is opened again: only the server says that a run failed.
@@ -548,9 +564,8 @@ const streamExecution = async ({
   /** The experiment the run was started on. */
   experimentId: string | undefined;
 }): Promise<{ completed: boolean }> => {
-  // The run goes on at the server after another experiment is opened, but the editor
-  // now holds that one: only a load sets an id, so a different id means a switch.
-  const isOpen = () => useEvaluationsV3Store.getState().experimentId === experimentId;
+  const view = watchOpenExperiment(experimentId);
+  const { isOpen } = view;
   const completion = trackCompletion();
   const sink = withCostsOnce(hookSink);
   let runId: string | undefined;
@@ -575,14 +590,16 @@ const streamExecution = async ({
   if (wasRefused(failure)) {
     if (isOpen()) failExecution({ err: failure, sink });
     release();
+    view.stop();
     reportRefusal({ err: failure, openLiteMemberRestriction });
     return { completed: false };
   }
   const { projectId } = request;
-  const { hasEnded } = completion;
-  const outcome = await followUntilEnd({ projectId, runId, onEvent, hasEnded });
+  const { hasBegun, hasEnded } = completion;
+  const outcome = await followUntilEnd({ projectId, runId, onEvent, hasBegun, hasEnded });
   if (outcome !== "ended") reportLostRun({ reason: outcome, sink: isOpen() ? sink : undefined });
   release();
+  view.stop();
   return { completed: completion.isCompleted() };
 };
 

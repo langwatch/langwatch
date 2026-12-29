@@ -299,6 +299,23 @@ describe("a streamed run over three rows that answer at the same moment", () => 
     expect(frames).toEqual([...FRAMES.slice(0, 2), FRAMES[3], FRAMES[2], ...FRAMES.slice(4)]);
   });
 
+  /** @scenario "A late result that arrives with the run's last frame is sent before it" */
+  it("sends a result that arrives right behind the end before it", async () => {
+    const frames = await streamed({
+      published: [1, 2, 4, 5, 6, 7],
+      publishedLater: [
+        { atMs: 3_000, seq: 8 },
+        { atMs: 3_000, seq: 3 },
+      ],
+    });
+
+    expect(frames).toEqual([
+      ...FRAMES.filter((_frame, index) => index !== 2 && index !== 7),
+      answer(1),
+      FRAMES[7],
+    ]);
+  });
+
   /** @scenario "A result the stream never carried is sent before the run's last frame" */
   it("fills the result it missed from the stored ones, before done", async () => {
     const frames = await streamed({

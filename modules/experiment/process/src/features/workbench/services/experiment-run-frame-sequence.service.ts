@@ -93,11 +93,17 @@ export class ExperimentRunFrameSequenceService {
     }
     const frames = this.#ready;
     this.#ready = [];
-    for (const frame of frames) this.#noteSent(frame);
     const end = frames.findIndex(endsRun);
-    if (end === -1) return frames;
+    if (end === -1) {
+      for (const frame of frames) this.#noteSent(frame);
+      return frames;
+    }
+    // Nothing is read after the run's last frame, so a late result goes before it.
+    const late = frames.slice(end + 1).filter((frame) => findRunResultKeys(frame).length > 0);
+    const before = [...frames.slice(0, end), ...late];
+    for (const frame of before) this.#noteSent(frame);
     // The run is over, so a result still missing arrives with its last frame or not at all.
-    return [...frames.slice(0, end), ...(await this.#missingResults()), ...frames.slice(end)];
+    return [...before, ...(await this.#missingResults()), frames[end]!];
   }
 
   #noteSent(frame: EvaluationV3Event): void {

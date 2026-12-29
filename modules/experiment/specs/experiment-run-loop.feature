@@ -473,6 +473,18 @@ Feature: An experiment run executes on its pipeline
     Then it is sent every stored result and the run's last frame
 
   @unit
+  Scenario: A run started from the page keeps every result until the page has read it
+    Given a run started from the experiment page that does not write the board
+    When its cells finish
+    Then the run's progress keeps each cell's result, however many frames came after it
+
+  @unit
+  Scenario: A late result that arrives with the run's last frame is sent before it
+    Given a streamed run that went on without one row's result
+    When that result arrives right behind the run's last frame
+    Then the stream carries the result, then the last frame
+
+  @unit
   Scenario: A stream that fails after the run started does not say that the run failed
     Given a workbench run whose start was sent
     When the api can no longer read the run's frames
@@ -483,6 +495,18 @@ Feature: An experiment run executes on its pipeline
     Given a run of another project
     When the page follows it by its id
     Then it is refused as run_not_found, as a run that does not exist is
+
+  @integration
+  Scenario: A page does not follow a run whose experiment was archived
+    Given a run of an experiment that was archived since
+    When the page follows it by its id
+    Then it is refused as run_not_found
+
+  @integration
+  Scenario: Only a member who may run evaluations follows a run
+    Given a person who may not manage evaluations on the project
+    When they follow a run of it by its id
+    Then the door refuses them before the run is read
 
   @integration
   Scenario: The experiment page keeps following its run when the connection is lost
@@ -504,6 +528,12 @@ Feature: An experiment run executes on its pipeline
     When the connection is lost before the page hears the run's id
     Then the page says the run may have started and to check the run history first
     And it shows no "Couldn't run the evaluation" error
+
+  @integration
+  Scenario: A run the server does not know is never called a run that did not start
+    Given a run started from the experiment page whose connection was lost
+    When the server answers that it does not know the run
+    Then the page says the connection was lost, and asks to check the run history when no result came
 
   @integration
   Scenario: A workbench run against someone else's personal agent streams its refusal and starts nothing

@@ -20,6 +20,9 @@ export interface FetchSSEOptions<T> {
   /** Function to determine if processing should stop */
   shouldStopProcessing?: (event: T) => boolean;
 
+  /** How long the server may take to answer at all, in milliseconds; no limit when absent. */
+  answerTimeout?: number;
+
   /** Timeout in milliseconds (default: 10_000) */
   timeout?: number;
 
@@ -144,6 +147,7 @@ export async function fetchSSE<T>({
   payload,
   onEvent,
   shouldStopProcessing,
+  answerTimeout,
   timeout = 10_000,
   chunkTimeout = 480_000,
   headers = {},
@@ -156,6 +160,7 @@ export async function fetchSSE<T>({
       return;
     }
     const request = SseRequest.create({ signal, resolve, reject, onError });
+    if (answerTimeout !== undefined) request.waitForNextEvent(answerTimeout);
 
     fetchEventSource(endpoint, {
       openWhenHidden: true,

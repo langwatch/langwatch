@@ -126,7 +126,7 @@ a run id is never reused, so a finished run's flag stops nothing else.
 experimentSlug, status, progress, total, startedAt, finishedAt, summary` with `runUrl`, `error,
 domainError, traceId`), `recentEvents` (last 50, each `{seq, eventId, frame}`), `seq`, `failed`,
     the finished-cell bitmap, each row's target outputs, traces and scored verdicts for comparison
-    cells, and each result's frame when the run writes its cells back. A cell is counted once, so a
+    cells, and each result's frame when the run writes its cells back or a page watches it. A cell is counted once, so a
     redelivered finish neither recounts nor streams; a redelivered start or completion changes nothing.
   - A comparison cell waits (throws, the queue retries) until every target cell's finish is folded,
     exact because a cell appends its results before its finish.

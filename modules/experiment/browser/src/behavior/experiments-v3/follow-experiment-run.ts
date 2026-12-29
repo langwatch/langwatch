@@ -32,6 +32,7 @@ const readStream = async ({
     payload: { projectId, runId },
     onEvent,
     shouldStopProcessing: (event) => event.type === "done" || event.type === "stopped",
+    answerTimeout: 30_000,
     timeout: 30_000,
     chunkTimeout: 300_000,
     onError: (error) => {

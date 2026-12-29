@@ -300,13 +300,7 @@ export class ExperimentWorkbenchRunService {
     if (!run || run.projectId !== input.projectId) throw new RunNotFoundError(runId);
 
     // A run whose owning experiment was archived must not keep serving status from the cache.
-    if (run.experimentId) {
-      const stillLive = await this.experiments.isActive({
-        projectId: input.projectId,
-        id: run.experimentId,
-      });
-      if (!stillLive) throw new RunNotFoundError(runId);
-    }
+    await this.#refuseArchived(run);
 
     // Started, not yet folded by the worker: main's just-registered run (spec section 7).
     // The concurrency the run's plan fixed; a run started without a plan answers none.
@@ -393,11 +387,23 @@ export class ExperimentWorkbenchRunService {
   }: Readonly<{ projectId: string; runId: string }>): Promise<WorkbenchRunAnswer> {
     const run = (await this.#progressOf(runId)) ?? (await this.#startOf(runId));
     if (!run || run.projectId !== projectId) throw new RunNotFoundError(runId);
+    await this.#refuseArchived(run);
 
     return {
       kind: "streaming",
       events: this.#runsOn().followRun({ runId, total: run.total }),
     };
+  }
+
+  /** A run whose experiment was archived reads as a run that does not exist. */
+  async #refuseArchived(
+    run: Readonly<{ projectId: string; runId: string; experimentId: string }>,
+  ): Promise<void> {
+    if (!run.experimentId) return;
+    const { projectId, experimentId: id } = run;
+    if (!(await this.experiments.isActive({ projectId, id }))) {
+      throw new RunNotFoundError(run.runId);
+    }
   }
 
   /** The run's progress fold, by runId alone as main's poller keyed it. */
