@@ -1599,6 +1599,7 @@ describe("given a hidden attribute that holds a short word of the captured outpu
 
 type Params = Record<string, unknown>;
 type ChangeCase = [string, (params: Params) => void];
+type NeighbourCase = [string, (temperature: number) => Params];
 const RESULT_ONE = "private result one";
 const RESULT_TWO = "private result two";
 const WRAPPED = "private wrapped text";
@@ -2409,7 +2410,7 @@ describe("given a stored correction holding a system message or a system prompt"
   });
 
   /** @scenario "An edit beside a hidden system message keeps the message" */
-  it.each<[string, (temperature: number) => Params]>([
+  it.each<NeighbourCase>([
     ["nested", (temperature) => ({ app: { messages: SYSTEM_MESSAGES, temperature } })],
     ["flat", (value) => ({ "app.messages": SYSTEM_MESSAGES, "app.temperature": value })],
   ])("keeps it beside an edit of its neighbour in a %s record", async (shape, holding) => {
@@ -2473,7 +2474,7 @@ describe("given a captured system message and no correction yet", () => {
   };
 
   /** @scenario "A first save keeps a captured system message its saver may not see" */
-  it.each<[string, (input: Params) => void]>([
+  it.each<ChangeCase>([
     ["sent back as shown", (input) => (input.messages = withoutSystem(input.messages))],
     ["left out", (input) => delete input.messages],
   ])("keeps the messages %s, beside another change", async (_how, change) => {
@@ -3397,7 +3398,7 @@ describe("given a stored correction repeating output text an output-barred saver
   });
 
   /** @scenario "A save changing a hidden corrected output beside a copy of it is refused" */
-  it.each<[string, Record<string, unknown>]>([
+  it.each<[string, Params]>([
     ["beside a copy of it", params],
     ["that nothing else repeats", { ...params, app: { own: "before" } }],
   ])("refuses a changed corrected output %s, leaving the correction", async (_name, held) => {
