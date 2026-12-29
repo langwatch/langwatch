@@ -169,11 +169,35 @@ describe("given the LangWatchQL schema catalog when a column is withheld from th
   });
 
   it("marks a costs column available for a caller who holds only that permission", () => {
-    const costs = columnsOf(WITHOUT_CONTENT).filter((column) => column.gates.includes("costs"));
+    const costs = columnsOf(WITHOUT_CONTENT).filter(
+      (column) =>
+        column.gates.includes("costs") &&
+        column.gates.every((gate) => gate === "costs" || gate === "cost:view"),
+    );
     expect(costs.length).toBeGreaterThan(0);
     for (const column of costs) {
       expect(column.available, `${column.dataset}.${column.name}`).toBe(true);
     }
+  });
+
+  it("marks a column that needs costs and content available only to a caller who holds both", () => {
+    const costsAndContent = (protections: LangWatchQLProtections) =>
+      columnsOf(protections)
+        .filter(
+          ({ gates }) =>
+            gates.includes("costs") && (gates.includes("input") || gates.includes("output")),
+        )
+        .map((column) => ({
+          name: `${column.dataset}.${column.name}`,
+          available: column.available,
+        }));
+    const withoutContent = costsAndContent(WITHOUT_CONTENT);
+    const fullyPermitted = costsAndContent(FULLY_PERMITTED);
+
+    expect(withoutContent).toContainEqual({ name: "trace_edit_overlays.Patch", available: false });
+    expect(withoutContent.filter((column) => column.available)).toEqual([]);
+    expect(fullyPermitted).toContainEqual({ name: "trace_edit_overlays.Patch", available: true });
+    expect(fullyPermitted.filter((column) => !column.available)).toEqual([]);
   });
 
   it("withholds every gated column when permissions are unresolved", () => {
