@@ -29,12 +29,13 @@ Anything else data-retention needs belongs to another module and is reached thro
 
 ## Peers (static dependencies)
 
-| Name          | Token            | Module                                                |
-| ------------- | ---------------- | ----------------------------------------------------- |
-| `billing`     | `BillingApi`     | [billing](../../enterprise/modules/billing/README.md) |
-| `entitlement` | `EntitlementApi` | [entitlement](../entitlement/README.md)               |
-| `permissions` | `AuthzApi`       | [authz](../authz/README.md)                           |
-| `users`       | `UserApi`        | [user](../user/README.md)                             |
+| Name           | Token            | Module                                                |
+| -------------- | ---------------- | ----------------------------------------------------- |
+| `billing`      | `BillingApi`     | [billing](../../enterprise/modules/billing/README.md) |
+| `entitlement`  | `EntitlementApi` | [entitlement](../entitlement/README.md)               |
+| `featureFlags` | `FeatureFlagApi` | [feature-flag](../feature-flag/README.md)             |
+| `permissions`  | `AuthzApi`       | [authz](../authz/README.md)                           |
+| `users`        | `UserApi`        | [user](../user/README.md)                             |
 
 ## Who depends on data-retention
 
