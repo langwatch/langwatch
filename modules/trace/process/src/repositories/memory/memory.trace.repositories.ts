@@ -37,6 +37,7 @@ import { MemoryTraceEvaluationAnalyticsRepository } from "./memory.trace-evaluat
 import { MemoryTraceEvaluationRunsRepository } from "./memory.trace-evaluation-runs.repository.ts";
 import { MemoryTraceExistenceRepository } from "./memory.trace-existence.repository.ts";
 import { MemoryTraceExportSlotRepository } from "./memory.trace-export-slot.repository.ts";
+import { MemoryTraceImportClaimRepository } from "./memory.trace-import-claim.repository.ts";
 import { MemoryTraceIndexMaterialisationRepository } from "./memory.trace-index-materialisation.repository.ts";
 import { MemoryTraceIngestSourceBillingRepository } from "./memory.trace-ingest-source-billing.repository.ts";
 import { MemoryTraceInstantEvalRunsRepository } from "./memory.trace-instant-eval-runs.repository.ts";
@@ -44,6 +45,7 @@ import { MemoryTraceLabelRepository } from "./memory.trace-label.repository.ts";
 import { MemoryTraceModelSpendRepository } from "./memory.trace-model-spend.repository.ts";
 import { MemoryTracePlanLimitRefusalsRepository } from "./memory.trace-plan-limit-refusals.repository.ts";
 import { MemoryTraceRateLimitRepository } from "./memory.trace-rate-limit.repository.ts";
+import { MemoryTraceRecordedSpanRepository } from "./memory.trace-recorded-span.repository.ts";
 import { MemoryTraceRemovalRepository } from "./memory.trace-removal.repository.ts";
 import { MemoryTraceSpanDedupRepository } from "./memory.trace-span-dedup.repository.ts";
 import { MemoryTraceSpanStore } from "./memory.trace-span.store.ts";
@@ -170,6 +172,7 @@ export class MemoryTraceRepositories {
       erasureRequests: MemoryTraceErasureRequestRepository.create(),
       ingestSourceBilling: MemoryTraceIngestSourceBillingRepository.create(),
       planLimitRefusals: MemoryTracePlanLimitRefusalsRepository.create(),
+      recordedSpans: MemoryTraceRecordedSpanRepository.create(),
       summaryProjection: MemoryTraceSummaryProjectionRepository.create(),
       analyticsProjection: MemoryTraceAnalyticsRepository.create(),
       analyticsRollup: MemoryTraceAnalyticsRollupRepository.create(),
@@ -211,6 +214,7 @@ export class MemoryTraceRepositories {
       attributedRollup: MemoryNullTraceAttributedRollupRepository.create(),
       braidReads: MemoryNullTraceBraidReadsRepository.create(),
       spanDedup: MemoryTraceSpanDedupRepository.create(),
+      importClaims: MemoryTraceImportClaimRepository.create(),
       spoolObjects: ObjectStorageTraceSpoolObjectsRepository.create({
         objectStorage: memoryObjectStorage(),
       }),

@@ -9,6 +9,7 @@ import { toEpochMs } from "@langwatch/time";
 
 import type { BillableEventRecord } from "../repositories/billable-events-meter.repository.ts";
 import { BILLABLE_EVENT_TYPES, metricSeriesHourKey } from "../rules/billable-event.rules.ts";
+import { isUncountedImport } from "../rules/uncounted-import.rules.ts";
 
 /**
  * Frozen: the name is half of the routing key `global:handler:orgBillableEventsMeter`, so
@@ -21,10 +22,11 @@ export const BILLABLE_EVENTS_METER_PROJECTION_NAME = "orgBillableEventsMeter";
  * The store resolves the organization and writes through its organization-keyed ClickHouse
  * client, so a private-instance customer's rows stay on their own cluster.
  */
-const UNBILLED_REPORTS = [
+const UNBILLED_EVENTS = [
   isUnreactedEvaluationReport,
   isSystemCreatedEvaluationReport,
   isSpendLimitSkippedEvaluationReport,
+  isUncountedImport,
 ] as const;
 
 export class BillableEventsMeterProjection {
@@ -70,10 +72,10 @@ export class BillableEventsMeterProjection {
         groupKeyFn: (event: Event) => BillableEventsMeterProjection.groupKey(event),
       },
 
-      // A backfill or audit result, one from an evaluation the system created, or one skipped by
-      // the daily cap with nothing judged, is not billed.
+      // A backfill or audit result, one from an evaluation the system created, one skipped by
+      // the daily cap with nothing judged, or an imported span of an earlier month, is not billed.
       map: (event: Event): BillableEventRecord | null =>
-        UNBILLED_REPORTS.some((isUnbilled) => isUnbilled(event))
+        UNBILLED_EVENTS.some((isUnbilled) => isUnbilled(event))
           ? null
           : {
               organizationId: "", // resolved by the store

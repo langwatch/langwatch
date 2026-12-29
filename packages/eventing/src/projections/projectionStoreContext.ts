@@ -60,6 +60,12 @@ export interface ProjectionStoreContext {
   bypassReadCache?: boolean;
 
   /**
+   * Keep no cached copy of what is written, only drop the old one: many old aggregates written at
+   * once, which nothing reads back soon, would fill the cache (ADR-289).
+   */
+  leavesNoCopy?: boolean;
+
+  /**
    * Resolved retention policy for the tenant. Absent/null means the resolver
    * could not produce a value; the write path then stamps the platform
    * default, NOT indefinite — retention is default-on, never unbounded.

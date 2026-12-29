@@ -9,6 +9,7 @@ import {
   type AnnotationAddedEventData,
   type AnnotationRemovedEventData,
   type AssignTopicCommandData,
+  type ImportTracesCommandData,
   type LogTraceContribution,
   type RecordEvaluationOutcomeCommandData,
   type RecordMetricCorrelationCommandData,
@@ -39,6 +40,7 @@ type TraceProcessingSenders = Readonly<{
   recordLogContribution: EventingCommandSender<LogTraceContribution>;
   recordMetricCorrelation: EventingCommandSender<RecordMetricCorrelationCommandData>;
   recordEvaluationOutcome: EventingCommandSender<RecordEvaluationOutcomeCommandData>;
+  importTraces: EventingCommandSender<ImportTracesCommandData>;
 }>;
 
 /** trace_processing's senders, bound on connect; unbound, each refuses by name. */
@@ -61,6 +63,11 @@ export class TraceProcessingCommandsService implements TraceProcessingCommands {
 
   recordSpans(data: readonly RecordSpanCommandData[]): Promise<QueueSendResult[]> {
     return sendEach({ processor: this.#connected("recordSpan").recordSpan, payloads: [...data] });
+  }
+
+  /** Whole old traces in one command: no evaluator, automation or alert follows (ADR-289). */
+  async importTraces(data: ImportTracesCommandData): Promise<void> {
+    await this.#connected("importTraces").importTraces.send(data);
   }
 
   async changeTraceName(data: TraceNameChangedEventData & CommandEnvelope): Promise<void> {

@@ -121,9 +121,11 @@ export class TraceAnalyticsRollupClickHouseRepository extends TraceAnalyticsRoll
   async insertRows({
     rows,
     retentionDays,
+    deduplicationToken,
   }: {
     rows: TraceAnalyticsRollupRow[];
     retentionDays: number;
+    deduplicationToken?: string | undefined;
   }): Promise<void> {
     if (rows.length === 0) return;
 
@@ -155,7 +157,14 @@ export class TraceAnalyticsRollupClickHouseRepository extends TraceAnalyticsRoll
         table: TABLE_NAME,
         values: rows.map((row) => toClickHouseRecord(row, retentionDays)),
         format: "JSONEachRow",
-        clickhouse_settings: ROLLUP_INSERT_SETTINGS,
+        clickhouse_settings:
+          deduplicationToken === undefined
+            ? ROLLUP_INSERT_SETTINGS
+            : {
+                async_insert: 0,
+                insert_deduplicate: 1,
+                insert_deduplication_token: deduplicationToken,
+              },
       });
     } catch (error) {
       logger.warn(

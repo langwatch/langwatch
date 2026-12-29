@@ -59,6 +59,13 @@ export function anchorStorageTime<State extends AnchorableTraceState>({
   return { ...state, storageAnchorMs: candidate };
 }
 
+/** What a rebuild keeps of a stored state: the anchor its row is filed under. */
+export function storedAnchorOf({
+  storageAnchorMs = 0,
+}: Pick<AnchorableTraceState, "storageAnchorMs">): Pick<AnchorableTraceState, "storageAnchorMs"> {
+  return storageAnchorMs > 0 ? { storageAnchorMs } : {};
+}
+
 /**
  * The pre-split stamp — DECODED in place, not a store miss: rejecting it
  * would re-anchor the whole population from replay (ADR-071 consequences

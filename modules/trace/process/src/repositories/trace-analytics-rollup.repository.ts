@@ -7,5 +7,7 @@ export abstract class TraceAnalyticsRollupRepository {
   abstract insertRows(input: {
     rows: TraceAnalyticsRollupRow[];
     retentionDays: number;
+    /** Names the batch when a retry sends the same rows again: the second copy is dropped. */
+    deduplicationToken?: string | undefined;
   }): Promise<void>;
 }

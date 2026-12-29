@@ -37,6 +37,7 @@ import {
 import { TraceIngestionMetricsService } from "./trace-ingestion-metrics.service.ts";
 import {
   type NormalizedSpanInput,
+  type SpanHandOff,
   type SpanIngestionResult,
   type SpanIngestionStatus,
   type TraceIngressCommand,
@@ -340,6 +341,14 @@ export class TraceIngestionService {
    */
   ingestNormalizedSpan(input: NormalizedSpanInput): Promise<SpanIngestionResult> {
     return this.collection.ingestNormalizedSpan(input);
+  }
+
+  /** The import door's spans: normalized already, collected as one batch, one answer each. */
+  ingestNormalizedSpans(
+    inputs: readonly NormalizedSpanInput[],
+    options: { handOff?: SpanHandOff } = {},
+  ): Promise<SpanIngestionResult[]> {
+    return this.collection.ingestNormalizedSpans(inputs, options);
   }
 
   /** Validates and filters one raw span: a final result, or the normalized span to collect. */

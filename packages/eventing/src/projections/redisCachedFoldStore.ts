@@ -417,15 +417,19 @@ export class RedisCachedFoldStore<State> implements FoldProjectionStore<State> {
     );
   }
 
-  /** Caches each replayed aggregate's rebuilt row; one it cannot write fails the replay write. */
+  /**
+   * Caches each replayed aggregate's rebuilt row; one it cannot write fails the replay write. One
+   * whose writer asked for no copy stays out.
+   */
   private async refill(
     entries: readonly { state: State; context: ProjectionStoreContext }[],
   ): Promise<void> {
+    const copied = entries.filter(({ context }) => !context.leavesNoCopy);
     try {
       // One SET per key: a cluster refuses a multi-key write whose keys span slots. NX keeps
       // a live fold that cached its row while this write stalled past the lease (never ours).
       const results = await Promise.allSettled(
-        entries.map(({ state, context }) =>
+        copied.map(({ state, context }) =>
           this.redis.set(
             this.redisKey(context.key ?? context.aggregateId, context),
             this.entryOf(state, context),

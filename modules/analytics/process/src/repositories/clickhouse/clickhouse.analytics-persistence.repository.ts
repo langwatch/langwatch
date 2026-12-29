@@ -383,7 +383,14 @@ export class ClickHouseAnalyticsEvaluationRepository extends AnalyticsEvaluation
         toRollupRecord(row, parsed.retentionDays ?? this.defaultRetentionDays()),
       ),
       format: "JSONEachRow",
-      clickhouse_settings: { async_insert: 1, wait_for_async_insert: 1 },
+      clickhouse_settings:
+        parsed.deduplicationToken === undefined
+          ? { async_insert: 1, wait_for_async_insert: 1 }
+          : {
+              async_insert: 0,
+              insert_deduplicate: 1,
+              insert_deduplication_token: parsed.deduplicationToken,
+            },
     });
   }
 

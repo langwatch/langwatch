@@ -1010,6 +1010,13 @@ const registry = {
     ],
     docsPath: "/evaluations/overview",
   },
+  trace_import_disabled: {
+    tips: [
+      "On a self-hosted install, set LANGWATCH_TRACE_IMPORT_ENABLED=true on the app, restart it, and unset it when the import is done",
+      "LangWatch Cloud never accepts trace imports",
+    ],
+    docsPath: "/self-hosting/upgrade-v3",
+  },
   trace_label_invalid: {
     tips: ["Send labels of 1 to 200 characters, at most 50 to add and 50 to remove per write"],
   },

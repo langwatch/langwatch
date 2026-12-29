@@ -18,6 +18,8 @@ import {
 } from "../stores/event-log-page-order.ts";
 import { eventEraseScope, isErasedBy } from "../stores/eventEraseScope.ts";
 import { compareOrdinal } from "../utils/compareOrdinal.ts";
+import { LoopTurns } from "../utils/loopTurns.ts";
+import type { AggregateSpan } from "./aggregateRefold.ts";
 import {
   type AppliedArrival,
   appliedTokenOf,
@@ -84,6 +86,30 @@ function compareFoldEvents<State, E extends Event>(
   // earlier one.
   if (a.occurredAt !== b.occurredAt) return a.occurredAt - b.occurredAt;
   return compareArrival(a, b);
+}
+
+/**
+ * Warns once per projection and process, then logs at debug: a width that is always wrong would
+ * warn per event, and the fallback metric's `recovered` count is the ongoing signal.
+ */
+function warnOfReadOutsideWindow({
+  projectionName,
+  context,
+}: {
+  projectionName: string;
+  context: ProjectionStoreContext;
+}): void {
+  const level = readWindowRecoveryWarned.has(projectionName) ? "debug" : "warn";
+  readWindowRecoveryWarned.add(projectionName);
+  logger[level](
+    {
+      projection: projectionName,
+      tenantId: String(context.tenantId),
+      aggregateId: context.aggregateId,
+      readWindow: context.readWindow,
+    },
+    "Fold state found outside the declared read window — the window missed a live aggregate; widen readWindow.widthMs if this recurs",
+  );
 }
 
 /** The context a state is stored with, naming what the fold cache answered when it was loaded. */
@@ -168,6 +194,27 @@ function withReadHints<State, E extends Event>({
     readWindow: {
       fromMs: Math.min(around.fromMs, anchorMs - readWindow.widthMs),
       toMs: Math.max(around.toMs, anchorMs + readWindow.widthMs),
+    },
+  };
+}
+
+/** The same read, with its window wide enough for a row filed anywhere in the aggregate's span. */
+function withSpan({
+  context,
+  widthMs,
+  span,
+}: {
+  context: ProjectionStoreContext;
+  widthMs: number;
+  span: AggregateSpan | undefined;
+}): ProjectionStoreContext {
+  const { readWindow } = context;
+  if (!span || !readWindow) return context;
+  return {
+    ...context,
+    readWindow: {
+      fromMs: Math.min(readWindow.fromMs, span.firstAtMs - widthMs),
+      toMs: Math.max(readWindow.toMs, span.lastAtMs + widthMs),
     },
   };
 }
@@ -282,7 +329,7 @@ function foldIntoRebuildPass<State, E extends Event>({
 }
 
 /** Accounts one page against the pass's fences and folds its unseen consumed events. */
-function foldRebuildPage<State, E extends Event>({
+async function foldRebuildPage<State, E extends Event>({
   projection,
   consumes,
   pass,
@@ -292,8 +339,10 @@ function foldRebuildPage<State, E extends Event>({
   consumes: (event: E) => boolean;
   pass: RebuildPass<State>;
   page: readonly Event[];
-}): void {
+}): Promise<void> {
+  const turns = LoopTurns.start();
   for (const event of page) {
+    await turns.whenDue();
     for (const token of appliedTokensOf(event)) pass.unaccounted.delete(token);
     pass.maxOccurredAt = Math.max(pass.maxOccurredAt, event.occurredAt ?? 0);
     const token = appliedTokenOf(event);
@@ -304,7 +353,7 @@ function foldRebuildPage<State, E extends Event>({
 }
 
 /** Closes a paged rebuild pass: the missed events and fences, as `rebuildBatch` decides them. */
-function finishRebuildPass<State, E extends Event>({
+async function finishRebuildPass<State, E extends Event>({
   projection,
   consumes,
   pass,
@@ -318,12 +367,14 @@ function finishRebuildPass<State, E extends Event>({
   missed: readonly E[];
   vouching: readonly E[];
   stateFrontierOccurredAtMs: number;
-}): RebuildPass<State> & { hasGap: boolean } {
+}): Promise<RebuildPass<State> & { hasGap: boolean }> {
+  const turns = LoopTurns.start();
   for (const event of vouching) {
     for (const token of appliedTokensOf(event)) pass.unaccounted.delete(token);
     pass.maxOccurredAt = Math.max(pass.maxOccurredAt, event.occurredAt ?? 0);
   }
   for (const event of foldedCopies(projection, missed.toSorted(compareArrival))) {
+    await turns.whenDue();
     const alreadyRead = pass.seen.has(appliedTokenOf(event));
     if (!alreadyRead && consumes(event)) foldIntoRebuildPass({ projection, pass, event });
   }
@@ -348,6 +399,19 @@ function startsBeforeCheckpoint({
     typeof prevLastOccurred === "number" &&
     earliestOccurredAt < prevLastOccurred
   );
+}
+
+/** The state a rebuild folds onto: init(), with what the fold keeps of the stored state. */
+function rebuildBase<State, E extends Event>({
+  projection,
+  loaded,
+}: {
+  projection: FoldProjectionDefinition<State, E>;
+  loaded: State | null;
+}): State {
+  const base = projection.init();
+  if (loaded === null) return base;
+  return { ...base, ...projection.options?.keptOnRebuild?.(loaded) };
 }
 
 export class FoldProjectionExecutor {
@@ -387,10 +451,13 @@ export class FoldProjectionExecutor {
     projection,
     key,
     context,
+    isStored = false,
   }: {
     projection: FoldProjectionDefinition<State, E>;
     key: string;
     context: ProjectionStoreContext;
+    /** The caller knows of a row, so a miss in the window means it is filed outside it. */
+    isStored?: boolean;
   }): Promise<{
     state: State | null;
     appliedEventIds: string[];
@@ -431,7 +498,7 @@ export class FoldProjectionExecutor {
     if (windowed.miss === "undecodable") {
       return windowed;
     }
-    if (this.trustsAbsentMiss(projection)) {
+    if (!isStored && this.trustsAbsentMiss(projection)) {
       incrementEsFoldAbsentMissTrustedTotal(projectionName, "fallback_read");
       return windowed;
     }
@@ -456,24 +523,7 @@ export class FoldProjectionExecutor {
       projectionName,
       unwindowed.state !== null ? "recovered" : "absent",
     );
-    if (unwindowed.state !== null) {
-      // A chronically-wrong width would otherwise warn per event; the metric's
-      // `recovered` counter is the ongoing signal, so warn once per projection
-      // per process and drop to debug after that.
-      const level = readWindowRecoveryWarned.has(projectionName)
-        ? ("debug" as const)
-        : ("warn" as const);
-      readWindowRecoveryWarned.add(projectionName);
-      logger[level](
-        {
-          projection: projectionName,
-          tenantId: String(context.tenantId),
-          aggregateId: context.aggregateId,
-          readWindow: context.readWindow,
-        },
-        "Fold state found outside the declared read window — the window missed a live aggregate; widen readWindow.widthMs if this recurs",
-      );
-    }
+    if (unwindowed.state !== null) warnOfReadOutsideWindow({ projectionName, context });
     // The wider read passes the cache by, so what the first one learned of it is carried on.
     return windowed.cacheRead === undefined
       ? unwindowed
@@ -1132,16 +1182,17 @@ export class FoldProjectionExecutor {
     missed: E,
     context: ProjectionStoreContext,
   ): Promise<State> {
-    return this.rebuildBatch(projection, [missed], context);
+    return this.rebuildBatch(projection, { missed: [missed] }, context);
   }
 
   /**
    * `rebuild` for several missed events of one aggregate, from one read of its history. The
-   * read reaches back from the earliest of them, so it holds what each one's own would.
+   * read reaches back from the earliest of them, so it holds what each one's own would; the
+   * aggregate's `span`, where known, takes it and the read of the stored state as far as needed.
    */
   async rebuildBatch<State, E extends Event>(
     projection: FoldProjectionDefinition<State, E>,
-    missed: readonly E[],
+    { missed, span }: { missed: readonly E[]; span?: AggregateSpan | undefined },
     context: ProjectionStoreContext,
   ): Promise<State> {
     const key = context.key ?? context.aggregateId;
@@ -1153,7 +1204,13 @@ export class FoldProjectionExecutor {
     } = await this.loadWithApplied({
       projection,
       key,
-      context: withReadHints({ context, event: earliest, projection }),
+      context: withSpan({
+        context: withReadHints({ context, event: earliest, projection }),
+        widthMs: projection.options?.readWindow?.widthMs ?? 0,
+        span,
+      }),
+      // A span is known of an aggregate that another command wrote to before.
+      isStored: span !== undefined,
     });
     const storeContext = withFoldCacheRead(context, cacheRead);
     incrementEsProjectionRebuildTotal({
@@ -1177,11 +1234,13 @@ export class FoldProjectionExecutor {
     // Only the earliest vouches otherwise, so a later one cannot hide a history that lags
     // behind the stored state: the batch is fenced as strictly as each event alone.
     const vouching = redeliversAppliedKey ? [] : [earliest];
+    const readFromMs = Math.min(earliest.occurredAt, span?.firstAtMs ?? earliest.occurredAt);
     if (readsKeyOrderedPages(projection)) {
       return this.streamRebuild({
         projection,
         missed,
-        earliest,
+        base: rebuildBase({ projection, loaded }),
+        readFrom: { ...earliest, occurredAt: readFromMs },
         vouching,
         context: storeContext,
         loadedAppliedIds: appliedEventIds,
@@ -1192,7 +1251,7 @@ export class FoldProjectionExecutor {
       projection,
       delivered: vouching,
       context,
-      occurredAtMs: earliest.occurredAt,
+      occurredAtMs: readFromMs,
       loadedAppliedIds: appliedEventIds,
       stateFrontierOccurredAtMs: typeof frontier === "number" ? frontier : 0,
     });
@@ -1207,8 +1266,10 @@ export class FoldProjectionExecutor {
     const combined = [...history.filter(consumes), ...unread].toSorted((a, b) =>
       compareFoldEvents(projection, a, b),
     );
-    let state = projection.init();
+    let state = rebuildBase({ projection, loaded });
+    const turns = LoopTurns.start();
     for (const event of combined) {
+      await turns.whenDue();
       state = projection.apply(state, event);
     }
     await projection.store.store(
@@ -1240,7 +1301,8 @@ export class FoldProjectionExecutor {
   private async streamRebuild<State, E extends Event>(request: {
     projection: FoldProjectionDefinition<State, E>;
     missed: readonly E[];
-    earliest: E;
+    base: State;
+    readFrom: E;
     vouching: readonly E[];
     context: ProjectionStoreContext;
     loadedAppliedIds: readonly string[];
@@ -1287,7 +1349,8 @@ export class FoldProjectionExecutor {
   private async streamHistoryForRebuild<State, E extends Event>({
     projection,
     missed,
-    earliest,
+    base,
+    readFrom,
     vouching,
     context,
     loadedAppliedIds,
@@ -1295,19 +1358,21 @@ export class FoldProjectionExecutor {
   }: {
     projection: FoldProjectionDefinition<State, E>;
     missed: readonly E[];
-    earliest: E;
+    base: State;
+    /** Names when the aggregate's history starts. */
+    readFrom: E;
     vouching: readonly E[];
     context: ProjectionStoreContext;
     loadedAppliedIds: readonly string[];
     stateFrontierOccurredAtMs: number;
   }): Promise<RebuildPass<State> & { hasGap: boolean }> {
     // Upper bound past every event, so queued live jobs skip themselves on the applied
-    // set. `occurredAt` stays the earliest missed event's: it is the only predicate that prunes
+    // set. `occurredAt` is where the history starts: it is the only predicate that prunes
     // partitions on the paged read, and zeroing it makes every page a full cold scan.
-    const logHead: E = { ...earliest, createdAt: Number.MAX_SAFE_INTEGER };
+    const logHead: E = { ...readFrom, createdAt: Number.MAX_SAFE_INTEGER };
     const consumes = projectionConsumes<E, Event>(projection);
     const pass: RebuildPass<State> = {
-      state: projection.init(),
+      state: base,
       appliedTail: [],
       appliedCount: 0,
       maxOccurredAt: 0,
@@ -1320,7 +1385,7 @@ export class FoldProjectionExecutor {
       upToEvent: logHead,
       reader: "streamRebuild",
     })) {
-      foldRebuildPage({ projection, consumes, pass, page });
+      await foldRebuildPage({ projection, consumes, pass, page });
     }
     return finishRebuildPass({
       projection,

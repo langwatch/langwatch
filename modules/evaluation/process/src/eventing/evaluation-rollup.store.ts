@@ -15,6 +15,8 @@ export type EvaluationRollupWrites = Pick<
  * Stamps per-tenant retention onto the row's `_retention_days` column.
  */
 export class EvaluationAnalyticsRollupStore implements AppendStore<EvaluationAnalyticsRollupRow> {
+  readonly addsUp = true;
+
   static create(input: {
     analytics: EvaluationRollupWrites;
     defaultRetentionDays: () => number;
@@ -38,6 +40,11 @@ export class EvaluationAnalyticsRollupStore implements AppendStore<EvaluationAna
     context: BulkAppendContext,
   ): Promise<void> {
     const retentionDays = context.retentionPolicy?.traces ?? this.defaultRetentionDays();
-    await this.analytics.appendEvaluationAnalyticsRollupBatch({ rows, retentionDays });
+    const { deduplicationToken } = context;
+    await this.analytics.appendEvaluationAnalyticsRollupBatch({
+      rows,
+      retentionDays,
+      ...(deduplicationToken !== undefined && { deduplicationToken }),
+    });
   }
 }

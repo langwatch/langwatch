@@ -256,7 +256,8 @@ export type CollectorIngestOutcome =
       evaluations: EvaluationDispatchOutcome;
     }>;
 
-function splitMetadata(metadata: Record<string, unknown>): CollectorMetadata {
+/** A body's metadata: the fields LangWatch names, and the sender's own. */
+export function splitCollectorMetadata(metadata: Record<string, unknown>): CollectorMetadata {
   const reservedTraceMetadata = Object.fromEntries(
     Object.entries(reservedTraceMetadataSchema.parse(metadata)).filter(
       ([_key, value]) => value !== null && value !== undefined,
@@ -277,7 +278,7 @@ export function parseCollectorMetadata(
   if (!params.metadata) return { reservedTraceMetadata: {}, customMetadata: {}, ...origin };
 
   try {
-    return { ...splitMetadata(params.metadata), ...origin };
+    return { ...splitCollectorMetadata(params.metadata), ...origin };
   } catch (error) {
     const validationError = fromZodError(error as ZodError);
     const validation = validationMeta(error);

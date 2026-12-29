@@ -3,7 +3,9 @@ import type {
   ExecuteEvaluationCommandData,
   ReportEvaluationCommandData,
 } from "@langwatch/evaluation-contract";
-import type { EventingCommands, QueueSendOptions } from "@langwatch/eventing";
+import { type EventingCommands, historyBatches, type QueueSendOptions } from "@langwatch/eventing";
+import { generate } from "@langwatch/ksuid";
+import { nowEpochMs } from "@langwatch/time";
 
 import { ExecuteEvaluationCommand } from "../eventing/evaluation-execution.intent.ts";
 import type { EvaluationProcessingPipeline } from "../eventing/evaluation-processing-definition.pipeline.ts";
@@ -18,6 +20,11 @@ import { microbatchMatchJobId } from "../rules/evaluation-microbatch.rules.ts";
 const TRACE_EVALUATION_DEDUP_TTL_MS = 6 * 60 * 1000;
 /** How long a retried attempt's job id still absorbs a resend once it has run. */
 const RETRY_DEDUP_MARGIN_MS = 60 * 1000;
+/** What one import command holds at most: enough to share its inserts, little enough to queue. */
+const EVALUATIONS_PER_COMMAND = 1_000;
+const CHARACTERS_PER_COMMAND = 4_000_000;
+/** Names one batch of old evaluations on its way to the pipeline. */
+const EVALUATION_IMPORT_KSUID_RESOURCE = "evalimport";
 
 /**
  * evaluation_processing's own command senders, which exist only once the
@@ -46,6 +53,30 @@ export class EvaluationCommandDispatcherService {
     }
 
     await this.#commands.reportEvaluation.send(data);
+  }
+
+  /** Sends old evaluations on in batches the queue can carry (ADR-289). */
+  async importEvaluations({
+    projectId,
+    evaluations,
+  }: {
+    projectId: string;
+    evaluations: readonly ReportEvaluationCommandData[];
+  }): Promise<void> {
+    if (!this.#commands) {
+      throw new Error(
+        "evaluation_processing registered no importEvaluations sender; this process hosts no evaluation pipeline",
+      );
+    }
+
+    for (const batch of evaluationImportBatches(evaluations)) {
+      await this.#commands.importEvaluations.send({
+        tenantId: projectId,
+        batchId: generate(EVALUATION_IMPORT_KSUID_RESOURCE).toString(),
+        occurredAt: nowEpochMs(),
+        evaluations: batch,
+      });
+    }
   }
 
   /** Ends a run as completed; its job id and event key make a resend the same completion. */
@@ -154,6 +185,19 @@ export class EvaluationCommandDispatcherService {
       },
     });
   }
+}
+
+/** The evaluations in order, cut where a command would pass a bound or cover too many weeks. */
+function evaluationImportBatches(
+  evaluations: readonly ReportEvaluationCommandData[],
+): ReportEvaluationCommandData[][] {
+  return historyBatches({
+    items: evaluations,
+    maxItems: EVALUATIONS_PER_COMMAND,
+    maxCharacters: CHARACTERS_PER_COMMAND,
+    charactersOf: (evaluation) => JSON.stringify(evaluation).length,
+    timesMsOf: ({ occurredAt }) => [occurredAt],
+  });
 }
 
 /** A thread-level monitor waits out the thread's idle window; a trace-level one keeps the delay. */

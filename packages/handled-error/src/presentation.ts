@@ -614,6 +614,11 @@ const presentations = {
     title: "Trace ID is ambiguous",
     describe: () => "That prefix matches more than one trace. Use a longer prefix.",
   },
+  trace_import_disabled: {
+    title: "Trace import is switched off",
+    describe: () =>
+      "This install does not accept imports of old traces. An administrator of a self-hosted install can switch it on for the time of the import. It is not available on LangWatch Cloud.",
+  },
   trace_ids_too_many: {
     title: "Too many traces requested at once",
     describe: (error) => {

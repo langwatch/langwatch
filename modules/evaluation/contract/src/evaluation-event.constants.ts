@@ -65,6 +65,7 @@ export const EVALUATION_COMMAND_TYPES = {
   START: "lw.evaluation.start",
   COMPLETE: "lw.evaluation.complete",
   REPORT: "lw.evaluation.report",
+  IMPORT: "lw.evaluation.import",
 } as const;
 
 // Legacy exports for backwards compatibility
@@ -80,6 +81,7 @@ export const EVALUATION_PROCESSING_COMMAND_TYPES = [
   EVALUATION_COMMAND_TYPES.START,
   EVALUATION_COMMAND_TYPES.COMPLETE,
   EVALUATION_COMMAND_TYPES.REPORT,
+  EVALUATION_COMMAND_TYPES.IMPORT,
 ] as const;
 
 export type EvaluationProcessingCommandType = (typeof EVALUATION_PROCESSING_COMMAND_TYPES)[number];

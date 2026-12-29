@@ -16,6 +16,7 @@ import type {
   EventKeyHolder,
   EventLogProbe,
   EventOccurredAtWindow,
+  EventKeyRecord,
   EventRecord,
   EventRepository,
 } from "./eventRepository.types.ts";
@@ -121,6 +122,19 @@ export class EventRepositoryMemory implements EventRepository {
         )
         .map((record) => ({ ...record })),
     );
+  }
+
+  async findEventKeysOfAggregates(request: {
+    aggregates: readonly { tenantId: string; aggregateId: string }[];
+    aggregateType: string;
+  }): Promise<EventKeyRecord[]> {
+    const records = await this.findEventRecordsOfAggregates(request);
+    return records.map(({ AggregateId, EventId, IdempotencyKey, EventOccurredAt }) => ({
+      AggregateId,
+      EventId,
+      IdempotencyKey,
+      EventOccurredAt,
+    }));
   }
 
   async findAggregateIdsOfTraces({

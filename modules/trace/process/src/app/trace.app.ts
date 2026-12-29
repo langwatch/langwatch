@@ -55,7 +55,7 @@ import type { FeatureSetup } from "@langwatch/process";
 import { ProjectApi } from "@langwatch/project-contract";
 import { type ShareViewer, ShareApi } from "@langwatch/share-contract";
 import { isObjectRetentionConfirmed, StoredObjectApi } from "@langwatch/stored-object-contract";
-import { nowInstant, toEpochMs } from "@langwatch/time";
+import { nowEpochMs, nowInstant, toEpochMs } from "@langwatch/time";
 import {
   TraceCapabilityUnavailableError,
   traceRecordSchema,
@@ -280,6 +280,10 @@ import {
   UNKNOWN_SPAN_ANALYTICS_FLOOR,
 } from "@langwatch/trace-contract";
 import type { ConversationView } from "@langwatch/trace-contract/conversation";
+import {
+  type TraceImportResponse,
+  type TraceImportSettings,
+} from "@langwatch/trace-contract/trace-import";
 import { UserApi } from "@langwatch/user-contract";
 import type { z } from "zod";
 
@@ -352,6 +356,9 @@ import type { TraceRateLimitRepository } from "../features/ingestion/repositorie
 import { TraceCollectorEvaluationsService } from "../features/ingestion/services/trace-collector-evaluations.service.ts";
 import { TraceCollectorSpanService } from "../features/ingestion/services/trace-collector-span.service.ts";
 import { TraceEdgeSpoolService } from "../features/ingestion/services/trace-edge-spool.service.ts";
+import { TraceHistoryHandOffService } from "../features/ingestion/services/trace-history-hand-off.service.ts";
+import { TraceImportClaimService } from "../features/ingestion/services/trace-import-claim.service.ts";
+import { TraceImportService } from "../features/ingestion/services/trace-import.service.ts";
 import { TraceIngestAllowanceService } from "../features/ingestion/services/trace-ingest-allowance.service.ts";
 import { TraceIngestCredentialService } from "../features/ingestion/services/trace-ingest-credential.service.ts";
 import { TraceIngestSourceBillingService } from "../features/ingestion/services/trace-ingest-source-billing.service.ts";
@@ -362,7 +369,10 @@ import {
 } from "../features/ingestion/services/trace-ingestion.service.ts";
 import {
   TraceIngressCommand,
+  type NormalizedSpanInput,
   type RecordSpanOutcome,
+  type SpanHandOff,
+  type SpanIngestionResult,
 } from "../features/ingestion/services/trace-span-collection.service.ts";
 import { TraceLabelService } from "../features/label/services/trace-label.service.ts";
 import type {
@@ -580,6 +590,9 @@ import type {
  * server file may import one.
  */
 const TRACKED_EVENT_KSUID_RESOURCE = "trackedevent";
+
+/** Names one batch of old traces on its way to the pipeline. */
+const TRACE_IMPORT_KSUID_RESOURCE = "traceimport";
 import type * as traceContractModule from "@langwatch/trace-contract";
 
 import { TraceExportProgressService } from "../features/export/services/trace-export-progress.service.ts";
@@ -1271,7 +1284,27 @@ export class TraceModule implements TraceApi, CollectorApp {
       storedObjects: setup.dependencies.storedObjects,
       retention: setup.dependencies.dataRetention,
     });
-    app.#collectorEvaluations = TraceCollectorEvaluationsService.create({ role });
+    const collectorEvaluations = TraceCollectorEvaluationsService.create({ role });
+    app.#collectorEvaluations = collectorEvaluations;
+    const history = TraceHistoryHandOffService.create({
+      collect: (input) => app.ingestImportedSpans(input),
+      commands,
+      mintBatchId: () => generate(TRACE_IMPORT_KSUID_RESOURCE).toString(),
+      now: nowEpochMs,
+    });
+    app.#imports = TraceImportService.create({
+      config: setup.config,
+      ingestSpans: (spans) => app.ingestImportedSpans({ spans }),
+      ingestHistory: (traces) => history.ingest(traces),
+      claims: TraceImportClaimService.create(setup.repositories.importClaims),
+      recordEvaluation: (evaluation) => collectorEvaluations.record(evaluation),
+      recorded: setup.repositories.recordedSpans,
+      importEvaluations: (input) => setup.channels.evaluations.importEvaluations(input),
+      hasTraces: async ({ projectId }) =>
+        (await setup.dependencies.projects.findById(projectId))?.firstMessage ?? false,
+      assertWithinAllowance: ({ projectId }) => app.assertImportAllowance({ projectId }),
+      retention: setup.dependencies.dataRetention,
+    });
     app.composeRemoval({ role, setup });
     const authorizeFoldRead = foldReadAuthorizer({
       authz: setup.dependencies.authz,
@@ -1668,6 +1701,7 @@ export class TraceModule implements TraceApi, CollectorApp {
   #retention: RetentionPolicyResolver | null = null;
   #otlpTracesMaxBodyBytes = DEFAULT_OTLP_TRACES_MAX_BODY_BYTES;
   #collectorEvaluations: TraceCollectorEvaluationsService | null = null;
+  #imports: TraceImportService | null = null;
   #processingCommands: TraceProcessingCommandsService | null = null;
   #modelSpend: TraceModelSpendRepository | null = null;
   #attributeSpend: TraceAttributeSpendRepository | null = null;
@@ -5058,6 +5092,45 @@ export class TraceModule implements TraceApi, CollectorApp {
     }
 
     return ingestion.ingestNormalizedSpan(input);
+  }
+
+  // -- the import door's own members (transport/trace-import.rest.ts) --------
+
+  traceImportMaxBodyBytes(): number {
+    return this.#otlpTracesMaxBodyBytes;
+  }
+
+  getTraceImportSettings(input: { projectId: string }): Promise<TraceImportSettings> {
+    return this.#importDoor().getSettings(input);
+  }
+
+  async importTraces(input: {
+    projectId: string;
+    traces: readonly Record<string, unknown>[];
+  }): Promise<TraceImportResponse> {
+    return { results: await this.#importDoor().importTraces(input) };
+  }
+
+  #importDoor(): TraceImportService {
+    if (!this.#imports) throw new TraceIngestionUnavailableError();
+    return this.#imports;
+  }
+
+  private ingestImportedSpans({
+    spans,
+    handOff,
+  }: {
+    spans: readonly NormalizedSpanInput[];
+    handOff?: SpanHandOff;
+  }): Promise<SpanIngestionResult[]> {
+    const { ingestion } = this.#dependencies;
+    if (!ingestion) throw new TraceIngestionUnavailableError();
+    return ingestion.ingestNormalizedSpans(spans, handOff ? { handOff } : {});
+  }
+
+  private async assertImportAllowance({ projectId }: { projectId: string }): Promise<void> {
+    const organizationId = await this.#dependencies.projects.getOrganizationId(projectId);
+    await this.#dependencies.ingestAllowance?.assertWithinAllowance({ projectId, organizationId });
   }
 
   /**

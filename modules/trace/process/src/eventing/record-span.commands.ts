@@ -25,10 +25,15 @@ import {
   type PIIRedactionLevel,
   TRUNCATED_ATTRIBUTES_KEY,
 } from "@langwatch/trace-contract";
+import { importedSpanAttribute } from "@langwatch/trace-contract/trace-import";
 import { SpanKind } from "@opentelemetry/api";
 import { getLangWatchTracer } from "langwatch";
 import { z } from "zod";
 
+import {
+  recordedSpanKey,
+  type TraceRecordedSpanRepository,
+} from "../features/ingestion/repositories/trace-recorded-span.repository.ts";
 import {
   attributesWithVerifiedMarks,
   type VerifiedEntry,
@@ -153,6 +158,8 @@ export type RecordSpanCommandOptions = {
   tokenEstimation: TraceSpanTokenEstimation;
   contentDrop: TraceSpanContentDrop;
   spool?: TraceSpanSpool;
+  /** Absent where commands are only sent, never handled. */
+  recordedSpans?: Pick<TraceRecordedSpanRepository, "findRecordedAts">;
   /** Absent, no span is marked verified: the safe direction (ADR-201 §4, no forged mark). */
   signatures?: TraceSpanSignatureVerification;
 };
@@ -253,8 +260,11 @@ export class EventingRecordSpanAdapter implements CommandHandler<
   private async recordAll(
     commands: readonly Command<RecordSpanCommandData>[],
   ): Promise<SpanReceivedEvent[][]> {
+    const repeated = await this.repeatedImports(commands);
     const prepared: (PreparedSpan | null)[] = [];
-    for (const command of commands) prepared.push(await this.prepare(command));
+    for (const command of commands) {
+      prepared.push(repeated.has(command) ? null : await this.prepare(command));
+    }
     const byTenant = new Map<TenantId, PreparedSpan[]>();
     for (const each of prepared) {
       if (each) byTenant.set(each.tenantId, [...(byTenant.get(each.tenantId) ?? []), each]);
@@ -263,6 +273,39 @@ export class EventingRecordSpanAdapter implements CommandHandler<
     const events: SpanReceivedEvent[][] = [];
     for (const each of prepared) events.push(each ? await this.finish(each) : []);
     return events;
+  }
+
+  /**
+   * The imported spans an earlier command recorded: their tokens and cost are in the trace
+   * already, and the live projections would add them again (ADR-289). A retry of the command
+   * that recorded them is let through by its time, since its projections may still wait.
+   */
+  private async repeatedImports(
+    commands: readonly Command<RecordSpanCommandData>[],
+  ): Promise<ReadonlySet<Command<RecordSpanCommandData>>> {
+    const { recordedSpans } = this.options;
+    const repeated = new Set<Command<RecordSpanCommandData>>();
+    if (!recordedSpans) return repeated;
+    const byTenant = new Map<string, Command<RecordSpanCommandData>[]>();
+    for (const command of commands) {
+      if (!command.data.imported) continue;
+      byTenant.set(command.tenantId, [...(byTenant.get(command.tenantId) ?? []), command]);
+    }
+    for (const [tenantId, imported] of byTenant) {
+      const recordedAts = await recordedSpans.findRecordedAts({
+        tenantId,
+        spans: imported.map(({ data }) => data.span),
+      });
+      const seen = new Set<string>();
+      for (const command of imported) {
+        const { traceId, spanId } = command.data.span;
+        const key = recordedSpanKey({ tenantId, traceId, spanId });
+        const known = recordedAts.get(key)?.includes(command.data.occurredAt) === false;
+        if (known || seen.has(key)) repeated.add(command);
+        seen.add(key);
+      }
+    }
+    return repeated;
   }
 
   /** The span read, cloned, stripped and capped, with its signature check started. */
@@ -357,6 +400,8 @@ export class EventingRecordSpanAdapter implements CommandHandler<
       attributes: span.attributes,
       verified: await verifiedEntries,
     });
+    // After the strip and the drop rules: only the command's own flag writes it (ADR-289).
+    if (commandData.imported) span.attributes = [...span.attributes, importedSpanAttribute()];
 
     const spanReceivedEvent = EventUtils.createEvent<SpanReceivedEvent>({
       aggregateType: "trace",
@@ -372,7 +417,7 @@ export class EventingRecordSpanAdapter implements CommandHandler<
       },
       metadata: { traceId, spanId },
       occurredAt: commandData.occurredAt,
-      idempotencyKey: `${command.tenantId}:${traceId}:${spanId}`,
+      idempotencyKey: recordedSpanKey({ tenantId: command.tenantId, traceId, spanId }),
     });
 
     this.logger.debug(

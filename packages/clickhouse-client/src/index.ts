@@ -330,6 +330,7 @@ export type { IdIndexRetentionBatch } from "./idIndexRetention.ts";
 export {
   ID_INDEX_KEPT_FOREVER_DAYS,
   ID_INDEX_RAISE_PARAM_BYTES,
+  idIndexRaiseParamBytes,
   ID_INDEX_RETENTION_RAISE,
   idIndexRetentionDays,
   idIndexRetentionRaises,

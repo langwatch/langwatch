@@ -58,6 +58,7 @@ import { sharedTraceTrpcTransport } from "./transport/shared-trace.trpc.ts";
 import { spansTrpcTransport } from "./transport/spans.trpc.ts";
 import { traceEditOverlayTrpcTransport } from "./transport/trace-edit-overlay.trpc.ts";
 import { traceExportRest } from "./transport/trace-export.rest.ts";
+import { traceImportRest } from "./transport/trace-import.rest.ts";
 import { traceLegacyRest } from "./transport/trace-legacy.rest.ts";
 import { traceRemovalTrpcTransport } from "./transport/trace-removal.trpc.ts";
 import { tracesRest } from "./transport/traces.rest.ts";
@@ -115,6 +116,8 @@ export const traceProcessModule: PublishedProcessModule<"trace", TraceApi, Trace
       // SDK release still posts to. Hidden from the document, and answering over
       // the canonical route's own body rather than forwarding into it.
       trackedEventLegacyPathRest,
+      // `/api/trace-import`, old traces of a self-hosted install; closed by default (ADR-289).
+      traceImportRest,
       // `POST /api/collector`, the one address a released SDK posts a trace to.
       // Public and resolves the project credential inside the handler, since
       // its refusal bodies predate the framework envelope. Mounted after the

@@ -46017,6 +46017,30 @@ func (e RunTestSuite200JSONResponseBodyItemsTargetType) Valid() bool {
 	}
 }
 
+// Defines values for PostApiTraceImport200JSONResponseBodyResultsStatus.
+const (
+	Failed    PostApiTraceImport200JSONResponseBodyResultsStatus = "failed"
+	Imported  PostApiTraceImport200JSONResponseBodyResultsStatus = "imported"
+	OverLimit PostApiTraceImport200JSONResponseBodyResultsStatus = "over_limit"
+	Rejected  PostApiTraceImport200JSONResponseBodyResultsStatus = "rejected"
+)
+
+// Valid indicates whether the value is a known member of the PostApiTraceImport200JSONResponseBodyResultsStatus enum.
+func (e PostApiTraceImport200JSONResponseBodyResultsStatus) Valid() bool {
+	switch e {
+	case Failed:
+		return true
+	case Imported:
+		return true
+	case OverLimit:
+		return true
+	case Rejected:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetApiTracesFacets200JSONResponseBody0Facets0Group.
 const (
 	GetApiTracesFacets200JSONResponseBody0Facets0GroupEvaluation GetApiTracesFacets200JSONResponseBody0Facets0Group = "evaluation"
@@ -74307,6 +74331,14 @@ type RunTestSuite200JSONResponseBody_Items_Target_ScenarioMappings_AdditionalPro
 // RunTestSuite200JSONResponseBodyItemsTargetType defines parameters for RunTestSuite.
 type RunTestSuite200JSONResponseBodyItemsTargetType string
 
+// PostApiTraceImportJSONBody defines parameters for PostApiTraceImport.
+type PostApiTraceImportJSONBody struct {
+	Traces []map[string]interface{} `json:"traces"`
+}
+
+// PostApiTraceImport200JSONResponseBodyResultsStatus defines parameters for PostApiTraceImport.
+type PostApiTraceImport200JSONResponseBodyResultsStatus string
+
 // GetApiTracesFacetsParams defines parameters for GetApiTracesFacets.
 type GetApiTracesFacetsParams struct {
 	Field  *string `form:"field,omitempty" json:"field,omitempty"`
@@ -78728,6 +78760,9 @@ type UpdateTestSuiteJSONRequestBody UpdateTestSuiteJSONBody
 
 // RunTestSuiteJSONRequestBody defines body for RunTestSuite for application/json ContentType.
 type RunTestSuiteJSONRequestBody RunTestSuiteJSONBody
+
+// PostApiTraceImportJSONRequestBody defines body for PostApiTraceImport for application/json ContentType.
+type PostApiTraceImportJSONRequestBody PostApiTraceImportJSONBody
 
 // PostApiTracesSearchJSONRequestBody defines body for PostApiTracesSearch for application/json ContentType.
 type PostApiTracesSearchJSONRequestBody PostApiTracesSearchJSONBody
@@ -163719,6 +163754,14 @@ type ClientInterface interface {
 
 	RunTestSuite(ctx context.Context, id string, body RunTestSuiteJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetApiTraceImport request
+	GetApiTraceImport(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PostApiTraceImportWithBody request with any body
+	PostApiTraceImportWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	PostApiTraceImport(ctx context.Context, body PostApiTraceImportJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetApiTracesFacets request
 	GetApiTracesFacets(ctx context.Context, params *GetApiTracesFacetsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -171483,6 +171526,42 @@ func (c *Client) RunTestSuiteWithBody(ctx context.Context, id string, contentTyp
 
 func (c *Client) RunTestSuite(ctx context.Context, id string, body RunTestSuiteJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewRunTestSuiteRequest(c.Server, id, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetApiTraceImport(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetApiTraceImportRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) PostApiTraceImportWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPostApiTraceImportRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) PostApiTraceImport(ctx context.Context, body PostApiTraceImportJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPostApiTraceImportRequest(c.Server, body)
 	if err != nil {
 		return nil, err
 	}
@@ -192472,6 +192551,73 @@ func NewRunTestSuiteRequestWithBody(server string, id string, contentType string
 	return req, nil
 }
 
+// NewGetApiTraceImportRequest generates requests for GetApiTraceImport
+func NewGetApiTraceImportRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/trace-import")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewPostApiTraceImportRequest calls the generic PostApiTraceImport builder with application/json body
+func NewPostApiTraceImportRequest(server string, body PostApiTraceImportJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewPostApiTraceImportRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewPostApiTraceImportRequestWithBody generates requests for PostApiTraceImport with any type of body
+func NewPostApiTraceImportRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/trace-import")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewGetApiTracesFacetsRequest generates requests for GetApiTracesFacets
 func NewGetApiTracesFacetsRequest(server string, params *GetApiTracesFacetsParams) (*http.Request, error) {
 	var err error
@@ -195948,6 +196094,14 @@ type ClientWithResponsesInterface interface {
 	RunTestSuiteWithBodyWithResponse(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RunTestSuiteResponse, error)
 
 	RunTestSuiteWithResponse(ctx context.Context, id string, body RunTestSuiteJSONRequestBody, reqEditors ...RequestEditorFn) (*RunTestSuiteResponse, error)
+
+	// GetApiTraceImportWithResponse request
+	GetApiTraceImportWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetApiTraceImportResponse, error)
+
+	// PostApiTraceImportWithBodyWithResponse request with any body
+	PostApiTraceImportWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PostApiTraceImportResponse, error)
+
+	PostApiTraceImportWithResponse(ctx context.Context, body PostApiTraceImportJSONRequestBody, reqEditors ...RequestEditorFn) (*PostApiTraceImportResponse, error)
 
 	// GetApiTracesFacetsWithResponse request
 	GetApiTracesFacetsWithResponse(ctx context.Context, params *GetApiTracesFacetsParams, reqEditors ...RequestEditorFn) (*GetApiTracesFacetsResponse, error)
@@ -228623,6 +228777,111 @@ func (r RunTestSuiteResponse) ContentType() string {
 	return ""
 }
 
+type GetApiTraceImportResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *struct {
+		MaxBodyBytes  int    `json:"max_body_bytes"`
+		MaxPastDays   int    `json:"max_past_days"`
+		MaxTraces     int    `json:"max_traces"`
+		ProjectId     string `json:"project_id"`
+		RetentionDays int    `json:"retention_days"`
+	}
+	JSON400 *struct {
+		Error   string  `json:"error"`
+		Message *string `json:"message,omitempty"`
+	}
+	JSON401 *struct {
+		Error   string  `json:"error"`
+		Message *string `json:"message,omitempty"`
+	}
+	JSON422 *struct {
+		Error   string  `json:"error"`
+		Message *string `json:"message,omitempty"`
+	}
+	JSON500 *struct {
+		Error   string  `json:"error"`
+		Message *string `json:"message,omitempty"`
+	}
+}
+
+// Status returns HTTPResponse.Status
+func (r GetApiTraceImportResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetApiTraceImportResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetApiTraceImportResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type PostApiTraceImportResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *struct {
+		Results []struct {
+			Counted bool                                               `json:"counted"`
+			Error   *string                                            `json:"error,omitempty"`
+			Status  PostApiTraceImport200JSONResponseBodyResultsStatus `json:"status"`
+			TraceId string                                             `json:"trace_id"`
+		} `json:"results"`
+	}
+	JSON400 *struct {
+		Error   string  `json:"error"`
+		Message *string `json:"message,omitempty"`
+	}
+	JSON401 *struct {
+		Error   string  `json:"error"`
+		Message *string `json:"message,omitempty"`
+	}
+	JSON422 *struct {
+		Error   string  `json:"error"`
+		Message *string `json:"message,omitempty"`
+	}
+	JSON500 *struct {
+		Error   string  `json:"error"`
+		Message *string `json:"message,omitempty"`
+	}
+}
+
+// Status returns HTTPResponse.Status
+func (r PostApiTraceImportResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PostApiTraceImportResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PostApiTraceImportResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type GetApiTracesFacetsResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -235934,6 +236193,32 @@ func (c *ClientWithResponses) RunTestSuiteWithResponse(ctx context.Context, id s
 		return nil, err
 	}
 	return ParseRunTestSuiteResponse(rsp)
+}
+
+// GetApiTraceImportWithResponse request returning *GetApiTraceImportResponse
+func (c *ClientWithResponses) GetApiTraceImportWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetApiTraceImportResponse, error) {
+	rsp, err := c.GetApiTraceImport(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetApiTraceImportResponse(rsp)
+}
+
+// PostApiTraceImportWithBodyWithResponse request with arbitrary body returning *PostApiTraceImportResponse
+func (c *ClientWithResponses) PostApiTraceImportWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PostApiTraceImportResponse, error) {
+	rsp, err := c.PostApiTraceImportWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePostApiTraceImportResponse(rsp)
+}
+
+func (c *ClientWithResponses) PostApiTraceImportWithResponse(ctx context.Context, body PostApiTraceImportJSONRequestBody, reqEditors ...RequestEditorFn) (*PostApiTraceImportResponse, error) {
+	rsp, err := c.PostApiTraceImport(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePostApiTraceImportResponse(rsp)
 }
 
 // GetApiTracesFacetsWithResponse request returning *GetApiTracesFacetsResponse
@@ -271880,6 +272165,151 @@ func ParseRunTestSuiteResponse(rsp *http.Response) (*RunTestSuiteResponse, error
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetApiTraceImportResponse parses an HTTP response from a GetApiTraceImportWithResponse call
+func ParseGetApiTraceImportResponse(rsp *http.Response) (*GetApiTraceImportResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetApiTraceImportResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			MaxBodyBytes  int    `json:"max_body_bytes"`
+			MaxPastDays   int    `json:"max_past_days"`
+			MaxTraces     int    `json:"max_traces"`
+			ProjectId     string `json:"project_id"`
+			RetentionDays int    `json:"retention_days"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest struct {
+			Error   string  `json:"error"`
+			Message *string `json:"message,omitempty"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest struct {
+			Error   string  `json:"error"`
+			Message *string `json:"message,omitempty"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest struct {
+			Error   string  `json:"error"`
+			Message *string `json:"message,omitempty"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest struct {
+			Error   string  `json:"error"`
+			Message *string `json:"message,omitempty"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParsePostApiTraceImportResponse parses an HTTP response from a PostApiTraceImportWithResponse call
+func ParsePostApiTraceImportResponse(rsp *http.Response) (*PostApiTraceImportResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PostApiTraceImportResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			Results []struct {
+				Counted bool                                               `json:"counted"`
+				Error   *string                                            `json:"error,omitempty"`
+				Status  PostApiTraceImport200JSONResponseBodyResultsStatus `json:"status"`
+				TraceId string                                             `json:"trace_id"`
+			} `json:"results"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest struct {
+			Error   string  `json:"error"`
+			Message *string `json:"message,omitempty"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest struct {
+			Error   string  `json:"error"`
+			Message *string `json:"message,omitempty"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest struct {
+			Error   string  `json:"error"`
+			Message *string `json:"message,omitempty"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest struct {
+			Error   string  `json:"error"`
+			Message *string `json:"message,omitempty"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
 
 	}
 

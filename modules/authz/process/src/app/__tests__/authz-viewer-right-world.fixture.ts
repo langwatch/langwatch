@@ -266,6 +266,8 @@ export async function viewerRightWorld(
       permissions: [...permissions],
       kind: "custom",
       actor: seed,
+      // An edit in the millisecond of the definition is dropped as not newer.
+      occurredAtMs: nowInstant().epochMilliseconds - 60_000,
     });
   }
 

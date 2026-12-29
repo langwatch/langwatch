@@ -24,6 +24,15 @@ import type { ProjectionRegistry } from "../projections/projectionRegistry.ts";
 import { ProjectionRouter } from "../projections/projectionRouter.ts";
 import { DispatchError } from "../queues/dispatchError.ts";
 import type { DeduplicationConfig, EventSourcedQueueProcessor } from "../queues/index.ts";
+import {
+  foldHistory,
+  type HistoryCommand,
+  historyToken,
+  insertsOf,
+  splitHistory,
+  withStableIds,
+} from "../replay/historyFold.ts";
+import type { RetentionPolicyResolver } from "../runtime.types.ts";
 import type { EventAdmission } from "../stores/eventAdmission.types.ts";
 import type { EventStore, EventStoreReadContext } from "../stores/eventStore.types.ts";
 import type { EventStoreGate } from "../stores/eventStoreGate.types.ts";
@@ -80,6 +89,7 @@ export class EventSourcingService<
   private readonly handoffStore?: ProcessStore;
   private readonly prepareEventForProjection: (event: EventType) => EventType;
   private readonly eventStoreGate: EventStoreGate<EventType> | undefined;
+  private readonly retentionPolicyResolver: RetentionPolicyResolver | undefined;
   private readonly eventAdmission: EventAdmission<EventType> | undefined;
 
   constructor({
@@ -119,6 +129,7 @@ export class EventSourcingService<
     this.handoffStore = handoffStore;
     this.prepareEventForProjection = prepareEventForProjection ?? ((event) => event);
     this.eventStoreGate = eventStoreGate;
+    this.retentionPolicyResolver = retentionPolicyResolver;
     this.eventAdmission = eventAdmission;
 
     // Process composition opts into this production-safety warning. Eventing
@@ -181,7 +192,10 @@ export class EventSourcingService<
     if (globalQueue && commandRegistrations && commandRegistrations.length > 0) {
       this.queueManager.initializeCommandQueues(
         commandRegistrations,
-        this.storeEvents.bind(this),
+        (events, context, history) =>
+          history
+            ? this.storeHistory({ events, context, command: history })
+            : this.storeEvents(events, context),
         pipelineName,
       );
     }
@@ -361,28 +375,134 @@ export class EventSourcingService<
           "event.types": [...new Set(events.map((e) => e.type))].join(","),
         },
       },
-      (span) => this.storeAdmittedEvents(events, context, span),
+      (span) =>
+        this.storeAdmittedEvents({
+          produced: events,
+          context,
+          store: (admitted) => this.storeEventsWithinSpan(admitted, context, span),
+        }),
     );
   }
 
+  /**
+   * Stores the events of old aggregates brought in whole: one append, then each projection
+   * written once from memory (ADR-289). An aggregate another command wrote to is folded again
+   * from the log, in its own lane, so neither a retry nor a live event counts twice or is lost.
+   */
+  async storeHistory({
+    events,
+    context,
+    command,
+  }: {
+    events: readonly EventType[];
+    context: EventStoreReadContext<EventType>;
+    command: HistoryCommand;
+  }): Promise<void> {
+    const produced = withStableIds({ events, command });
+    return this.tracer.withActiveSpan(
+      "EventSourcingService.storeHistory",
+      {
+        kind: SpanKind.INTERNAL,
+        attributes: {
+          "aggregate.type": this.aggregateType,
+          "event.count": events.length,
+          "tenant.id": context.tenantId,
+        },
+      },
+      (span) =>
+        this.storeAdmittedEvents({
+          produced,
+          context,
+          store: (admitted) =>
+            this.storeHistoryWithinSpan({ events: admitted, produced, context, command, span }),
+        }),
+    );
+  }
+
+  private async storeHistoryWithinSpan({
+    events,
+    produced,
+    context,
+    command,
+    span,
+  }: {
+    events: readonly EventType[];
+    /** Every event of the command, with those its pipeline refused. */
+    produced: readonly EventType[];
+    context: EventStoreReadContext<EventType>;
+    command: HistoryCommand;
+    span: Span;
+  }): Promise<void> {
+    const projections = this.router.historyProjections();
+    const storeStart = performance.now();
+    const { taken, missing, shared } = await this.splitByStored({ events, context });
+    if (taken.length === 0) return;
+    // Never an event twice: a second copy would replace a later report under the same key.
+    if (missing.length > 0) await this.appendEvents({ events: missing, context, span });
+    const leanedEvents = taken.map((event) => this.prepareEventForProjection(event));
+    span.addEvent("history.fold.start");
+    await foldHistory({
+      ...projections,
+      events: leanedEvents,
+      shared,
+      inserts: insertsOf({ events: produced }),
+      deduplicationToken: historyToken({ tenantId: String(context.tenantId), ...command }),
+      retentionResolver: this.retentionPolicyResolver,
+      refoldShared: () => this.refoldShared({ events: leanedEvents, context }),
+    });
+    span.addEvent("history.fold.complete");
+    this.countStored({ events: missing, storeStart });
+  }
+
+  /** Asks the log again, so an event recorded while the folds were written is folded in too. */
+  private async refoldShared({
+    events,
+    context,
+  }: {
+    events: readonly EventType[];
+    context: EventStoreReadContext<EventType>;
+  }): Promise<void> {
+    const { shared } = await this.splitByStored({ events, context });
+    await this.router.rebuildAggregatesOf({ events, spans: shared });
+  }
+
+  private async splitByStored({
+    events,
+    context,
+  }: {
+    events: readonly EventType[];
+    context: EventStoreReadContext<EventType>;
+  }): Promise<ReturnType<typeof splitHistory<EventType>>> {
+    const aggregateIds = [...new Set(events.map(({ aggregateId }) => aggregateId))];
+    const stored = await this.eventStore.findEventKeysOfAggregates({
+      aggregates: aggregateIds.map((aggregateId) => ({ tenantId: context.tenantId, aggregateId })),
+      aggregateType: this.aggregateType,
+    });
+    return splitHistory({ events, stored });
+  }
+
   /** Stores what the pipeline's admission and gate let through; with neither, every event. */
-  private async storeAdmittedEvents(
-    produced: readonly EventType[],
-    context: EventStoreReadContext<EventType>,
-    span: Span,
-  ): Promise<void> {
+  private async storeAdmittedEvents({
+    produced,
+    context,
+    store,
+  }: {
+    produced: readonly EventType[];
+    context: EventStoreReadContext<EventType>;
+    store: (admitted: readonly EventType[]) => Promise<void>;
+  }): Promise<void> {
     EventUtils.validateTenantId(context, "storeEvents");
     const events =
       this.eventAdmission && produced.length > 0
         ? await this.eventAdmission({ tenantId: String(context.tenantId), events: produced })
         : produced;
     if (events.length === 0 && produced.length > 0) return;
-    if (!this.eventStoreGate) return this.storeEventsWithinSpan(events, context, span);
+    if (!this.eventStoreGate) return store(events);
     await this.eventStoreGate({
       tenantId: String(context.tenantId),
       events,
       store: async (admitted) => {
-        if (admitted.length > 0) await this.storeEventsWithinSpan(admitted, context, span);
+        if (admitted.length > 0) await store(admitted);
       },
     });
   }
@@ -394,6 +514,52 @@ export class EventSourcingService<
     span: Span,
   ): Promise<void> {
     const storeStart = performance.now();
+    const leanedEvents = await this.appendEvents({ events, context, span });
+    await this.handOver({ leanedEvents, context, span });
+    this.countStored({ events, storeStart });
+  }
+
+  /** Stages stored events onto every lane; a lane that fails is left to the hand-off outbox. */
+  private async handOver({
+    leanedEvents,
+    context,
+    span,
+  }: {
+    leanedEvents: EventType[];
+    context: EventStoreReadContext<EventType>;
+    span: Span;
+  }): Promise<void> {
+    const failures = [
+      ...(await this.dispatchToRouter({ leanedEvents, context, span })),
+      ...(await this.dispatchToGlobalRegistry({ leanedEvents, context, span })),
+    ];
+    await this.recordFailedHandoffs({ failures, context });
+  }
+
+  private countStored({
+    events,
+    storeStart,
+  }: {
+    events: readonly EventType[];
+    storeStart: number;
+  }): void {
+    incrementEventSourcingEventsStored({ pipelineName: this.pipelineName, count: events.length });
+    observeEventSourcingStoreDuration({
+      pipelineName: this.pipelineName,
+      durationMs: performance.now() - storeStart,
+    });
+  }
+
+  /** Appends the full events to the log and answers the lean ones its projections read. */
+  private async appendEvents({
+    events,
+    context,
+    span,
+  }: {
+    events: readonly EventType[];
+    context: EventStoreReadContext<EventType>;
+    span: Span;
+  }): Promise<EventType[]> {
     EventUtils.validateTenantId(context, "storeEvents");
     this.assertEventsBelongToPipeline(events);
 
@@ -412,22 +578,7 @@ export class EventSourcingService<
     // ADR-022: Derive lean shapes for projection dispatch.
     // storeEvents has already persisted the FULL events to event_log.
     // Map to new array — do NOT mutate enrichedEvents in place.
-    const leanedEvents = enrichedEvents.map((event) => this.prepareEventForProjection(event));
-
-    const failures = [
-      ...(await this.dispatchToRouter({ leanedEvents, context, span })),
-      ...(await this.dispatchToGlobalRegistry({ leanedEvents, context, span })),
-    ];
-    await this.recordFailedHandoffs({ failures, context });
-
-    incrementEventSourcingEventsStored({
-      pipelineName: this.pipelineName,
-      count: enrichedEvents.length,
-    });
-    observeEventSourcingStoreDuration({
-      pipelineName: this.pipelineName,
-      durationMs: performance.now() - storeStart,
-    });
+    return enrichedEvents.map((event) => this.prepareEventForProjection(event));
   }
 
   /** Throws if any event was mis-routed to this pipeline. */

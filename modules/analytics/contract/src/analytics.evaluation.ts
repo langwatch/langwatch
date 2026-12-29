@@ -125,6 +125,8 @@ export type AnalyticsEvaluationRollupAppendInput = z.infer<
 const analyticsEvaluationRollupAppendBatchInputSchemaDefinition = z.object({
   rows: z.array(analyticsEvaluationRollupRowSchema),
   retentionDays: retentionDaysSchema,
+  /** Names the batch when a retry sends the same rows again: the second copy is dropped. */
+  deduplicationToken: z.string().min(1).optional(),
 });
 export interface AnalyticsEvaluationRollupAppendBatchInputSchema extends Named<
   typeof analyticsEvaluationRollupAppendBatchInputSchemaDefinition

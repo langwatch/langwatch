@@ -29,7 +29,7 @@ import {
   projectMetadataGroupKey,
 } from "./project-metadata.subscriber.ts";
 import { SPAN_STORAGE_BROADCAST_DEDUP_TTL_MS } from "./span-storage-broadcast.subscriber.ts";
-import { isNewlyFailedTrace, TRACE_FAILED_DEDUP } from "./trace-failed.subscriber.ts";
+import { recordsTraceFailed, TRACE_FAILED_DEDUP } from "./trace-failed.subscriber.ts";
 import type {
   TraceProcessingPipelineDefinition,
   EventingTracePipelineAdapter,
@@ -158,7 +158,7 @@ export function buildTraceProcessingConsumer(
       events: [SPAN_RECEIVED_EVENT_TYPE],
       runIn: ["worker"],
       when: (event, context) =>
-        isNewlyFailedTrace({ event, state: context.state, now: nowInstant().epochMilliseconds }),
+        recordsTraceFailed({ event, state: context.state, now: nowInstant().epochMilliseconds }),
       dedup: TRACE_FAILED_DEDUP,
       // One fact per trace, read from its committed summary: order is not load-bearing (§9).
       onExhausted: "dead-letter",

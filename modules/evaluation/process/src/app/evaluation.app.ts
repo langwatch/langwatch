@@ -1441,6 +1441,14 @@ export class EvaluationModule implements EvaluationApiContract {
     await this.#report.reportEvaluation(data);
   }
 
+  async importEvaluations(input: {
+    projectId: string;
+    evaluations: readonly ReportEvaluationCommandData[];
+  }): Promise<void> {
+    if (!this.#commands) throw new Error("this evaluation app was composed with its own report");
+    await this.#commands.importEvaluations(input);
+  }
+
   async queueTraceEvaluation(data: ExecuteEvaluationCommandData): Promise<void> {
     if (!this.#commands) throw new Error("this evaluation app was composed with its own report");
     await this.#commands.queueTraceEvaluation(data);

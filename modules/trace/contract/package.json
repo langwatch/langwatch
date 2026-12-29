@@ -22,6 +22,10 @@
       "types": "./dist/otlp-decoding/index.d.ts",
       "default": "./src/otlp-decoding/index.ts"
     },
+    "./trace-import": {
+      "types": "./dist/trace-import/index.d.ts",
+      "default": "./src/trace-import/index.ts"
+    },
     "./transcript": {
       "types": "./dist/transcript/index.d.ts",
       "default": "./src/transcript/index.ts"

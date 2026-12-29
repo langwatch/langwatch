@@ -108,7 +108,7 @@ export type FoldEnqueueDispatchOptions<E extends Event = Event> = Pick<
  * Options for configuring fold projection processing behavior. Generic in the
  * projection's own event type for typed filters.
  */
-export interface FoldProjectionOptions<E extends Event = Event> {
+export interface FoldProjectionOptions<E extends Event = Event, State = unknown> {
   /** Disable this projection in the assembled runtime. */
   disabled?: boolean;
   // `occurredAt` (default) follows business time; `acceptedAt` follows
@@ -141,6 +141,11 @@ export interface FoldProjectionOptions<E extends Event = Event> {
   // "acceptedAt"` and an apply that tells an older copy arriving late and changes nothing for a
   // repeated one. The log merges one week's copies into the last accepted, never across weeks.
   lastCopyWins?: boolean;
+  /**
+   * What a rebuild starts from beside init(): the fields that say where the stored row stands. It
+   * reads the log in another order than events arrived, and a row filed elsewhere is a second one.
+   */
+  keptOnRebuild?(stored: State): Partial<State>;
   // Keyed folds can't rebuild from one aggregate, so a missed hand-off retires dead.
   // True re-sends the single event onto the live lane instead: only safe when applying
   // an event twice changes nothing. Ignored for unkeyed folds, which always rebuild.

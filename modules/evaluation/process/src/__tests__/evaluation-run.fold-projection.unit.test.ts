@@ -493,7 +493,7 @@ describe("evaluationRun foldProjection", () => {
         });
         projection.eventLoader = async () => [failed, passed];
 
-        await new FoldProjectionExecutor().rebuildBatch(projection, [failed], context);
+        await new FoldProjectionExecutor().rebuildBatch(projection, { missed: [failed] }, context);
 
         expect(rebuilt.map(withoutClock)).toEqual([await runOf([[failed], [passed]])]);
       });

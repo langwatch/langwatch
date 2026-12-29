@@ -88,7 +88,7 @@ async function foldedRun(
         events.at(-1)!,
         context,
       ),
-    rebuild: () => executor.rebuildBatch(fold, [events[0]!], context),
+    rebuild: () => executor.rebuildBatch(fold, { missed: [events[0]!] }, context),
     erase,
   };
 }

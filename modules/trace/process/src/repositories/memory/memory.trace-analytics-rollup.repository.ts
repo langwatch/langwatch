@@ -8,6 +8,7 @@ import { TraceAnalyticsRollupRepository } from "../trace-analytics-rollup.reposi
  */
 export class MemoryTraceAnalyticsRollupRepository extends TraceAnalyticsRollupRepository {
   readonly appended: TraceAnalyticsRollupRow[] = [];
+  readonly #tokens = new Set<string>();
 
   static create(): MemoryTraceAnalyticsRollupRepository {
     return new MemoryTraceAnalyticsRollupRepository();
@@ -20,7 +21,13 @@ export class MemoryTraceAnalyticsRollupRepository extends TraceAnalyticsRollupRe
   async insertRows(input: {
     rows: TraceAnalyticsRollupRow[];
     retentionDays: number;
+    deduplicationToken?: string | undefined;
   }): Promise<void> {
+    const { deduplicationToken } = input;
+    if (deduplicationToken !== undefined) {
+      if (this.#tokens.has(deduplicationToken)) return;
+      this.#tokens.add(deduplicationToken);
+    }
     this.appended.push(...input.rows);
   }
 }

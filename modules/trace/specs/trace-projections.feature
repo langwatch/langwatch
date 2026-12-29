@@ -86,6 +86,11 @@ Feature: Trace rollups and span storage fold idempotently
     And the row records the layout "v1-legacy"
 
   @unit
+  Scenario: A rebuilt trace summary keeps the id layout of its row
+    Given a stored trace summary in the legacy layout, or one stored before layouts were recorded
+    When the trace is folded again from its event log
+    Then the summary is written in the legacy layout
+  @unit
   Scenario: A new trace summary mints a corrected id and records its layout
     Given a trace that was never stored
     When its first span is folded and the summary written

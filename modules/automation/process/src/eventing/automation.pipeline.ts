@@ -38,8 +38,8 @@ import {
   ORIGIN_RESOLVED_EVENT_TYPE,
   originResolvedEventDataSchema,
   SPAN_RECEIVED_EVENT_TYPE,
-  spanReceivedEventDataSchema,
 } from "@langwatch/trace-contract";
+import { importedSpanDataSchema, isImportedSpan } from "@langwatch/trace-contract/trace-import";
 import { z } from "zod";
 
 import type { BatchAlertService } from "../features/batch-alert/services/batch-alert.service.ts";
@@ -470,14 +470,15 @@ const buildAutomationsPipeline = (deps: AutomationsPipelineDeps) => {
     )
     .withPeerSubscriber("traceSpanTriggerMatch", {
       eventType: SPAN_RECEIVED_EVENT_TYPE,
-      // Reads no span field: the folded summary is read through TraceApi at handling.
-      data: spanReceivedEventDataSchema.pick({}),
+      // Reads only the imported mark: the folded summary is read through TraceApi at handling.
+      data: importedSpanDataSchema,
       options: {
         ...settlePerAggregate({
           lane: "traceSpanTriggerMatch",
           delay: TRACE_MATCH_SETTLE_MS,
           ttlMs: TRACE_MATCH_SETTLE_MS,
         }),
+        enqueue: { filter: (data) => !isImportedSpan(data) },
         // Matches against the trace's folded summary when it runs: order is not load-bearing (§9).
         onExhausted: "dead-letter",
       },
@@ -575,8 +576,11 @@ const buildAutomationsPipeline = (deps: AutomationsPipelineDeps) => {
     })
     .withPeerSubscriber("traceSpanGraphActivity", {
       eventType: SPAN_RECEIVED_EVENT_TYPE,
-      data: spanReceivedEventDataSchema.pick({}),
-      options: GRAPH_ACTIVITY_OPTIONS,
+      data: importedSpanDataSchema,
+      options: {
+        ...GRAPH_ACTIVITY_OPTIONS,
+        enqueue: { filter: (data) => !isImportedSpan(data) },
+      },
       handle: (_data, context) =>
         deps.peerReactions.handleEvaluationGraphTriggerActivity(
           { occurredAt: context.occurredAt },

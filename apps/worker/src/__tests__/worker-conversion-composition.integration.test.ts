@@ -13,6 +13,7 @@ const SPEND_KEYS = [
   "gateway_spend_processing:projection:gatewaySpend",
   "gateway_spend_processing:projectionRebuild:gatewaySpend",
   "gateway_spend_processing:projectionRefold:gatewaySpend",
+  "gateway_spend_processing:projectionHistoryRebuild:gatewaySpend",
   "gateway_spend_processing:subscriber:pm:gatewayDebits",
   "gateway_spend_processing:command:admitSpend",
   "gateway_spend_processing:command:confirmSpend",

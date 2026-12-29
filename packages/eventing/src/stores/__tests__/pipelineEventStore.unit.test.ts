@@ -106,6 +106,7 @@ function logWithoutErasure(): EventStore {
     getEvent: (input) => memory.getEvent(input),
     getEvents: (request) => memory.getEvents(request),
     findEventsOfAggregates: (request) => memory.findEventsOfAggregates(request),
+    findEventKeysOfAggregates: (request) => memory.findEventKeysOfAggregates(request),
     getEventsOccurredSince: (request) => memory.getEventsOccurredSince(request),
     getEventsUpTo: (request) => memory.getEventsUpTo(request),
     countEventsBefore: (request) => memory.countEventsBefore(request),

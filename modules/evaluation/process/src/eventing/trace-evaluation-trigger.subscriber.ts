@@ -18,6 +18,7 @@ import {
   type TraceSummaryLookupInput,
   withResolvedOrigin,
 } from "@langwatch/trace-contract";
+import { isImportedSpan } from "@langwatch/trace-contract/trace-import";
 import { z } from "zod";
 
 import type {
@@ -104,11 +105,14 @@ const CAUSALITY_DEPTH_ATTR = "langwatch.reserved.causality_depth";
 
 const logger = createLogger("langwatch:evaluation:trace-evaluation-trigger");
 
-/** Pre-enqueue relevance: a synthetic span (feedback via /api/track_event) never re-triggers. */
+/**
+ * Pre-enqueue relevance: a synthetic span (feedback via /api/track_event) never re-triggers, and
+ * no online evaluation runs on an imported old trace, however young (ADR-289).
+ */
 export function isDispatchableTraceSpan(
   data: z.output<typeof traceEvaluationTriggerSpanSchema>,
 ): boolean {
-  return !SYNTHETIC_TRACE_SPAN_NAMES.has(data.span.name);
+  return !SYNTHETIC_TRACE_SPAN_NAMES.has(data.span.name) && !isImportedSpan(data);
 }
 
 /**

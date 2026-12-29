@@ -51,7 +51,7 @@ import type {
 } from "../subscribers/subscriber.types.ts";
 import { toError } from "../utils/errors.ts";
 import { EventUtils } from "../utils/event.utils.ts";
-import type { AggregateRefold } from "./aggregateRefold.ts";
+import type { AggregateRefold, AggregateSpan } from "./aggregateRefold.ts";
 import { appliedTokenOf } from "./appliedToken.ts";
 import { MAX_APPLIED_EVENT_IDS } from "./foldCache/foldCacheEntry.ts";
 import type { FoldProjectionDefinition, FoldStateRead } from "./foldProjection.types.ts";
@@ -765,6 +765,13 @@ export class ProjectionRouter<
       onRebuildBatch: (projectionName, missed, context) =>
         this.rebuildFold({ projectionName, missed, context }),
       onRefold: (projectionName, job) => this.refoldFold({ projectionName, job }),
+      onHistoryRebuild: (projectionName, { events, firstAtMs, lastAtMs }, context) =>
+        this.rebuildFold({
+          projectionName,
+          missed: events,
+          context,
+          span: { firstAtMs, lastAtMs },
+        }),
     });
   }
 
@@ -1063,14 +1070,7 @@ export class ProjectionRouter<
     lane: string;
     event: EventType;
   }): Promise<void> {
-    const blocker =
-      kind === "fold" ? this.foldRebuildBlocker(lane) : this.stateRebuildBlocker(lane);
-    if (blocker) {
-      throw new DispatchError({
-        message: `The ${kind} lane "${lane}" cannot rebuild aggregate ${String(event.aggregateId)}: ${blocker}`,
-        retryable: false,
-      });
-    }
+    this.assertRebuildable({ kind, lane, aggregateId: String(event.aggregateId) });
     const queue = this.queueManager.getRebuildQueue({ kind, projectionName: lane });
     if (queue) {
       await queue.send(event);
@@ -1079,6 +1079,68 @@ export class ProjectionRouter<
     const context = { tenantId: event.tenantId };
     if (kind === "fold") await this.rebuildFold({ projectionName: lane, missed: [event], context });
     else await this.rebuildState({ projectionName: lane, missed: event, context });
+  }
+
+  /**
+   * Rebuilds the folds of the aggregates in `spans` from the log, each in its own ordered lane.
+   * Each takes every event given of its aggregate, so one the log does not show yet is folded in.
+   */
+  async rebuildAggregatesOf({
+    events,
+    spans,
+  }: {
+    events: readonly EventType[];
+    spans: ReadonlyMap<string, AggregateSpan>;
+  }): Promise<void> {
+    for (const [lane, { definition: fold }] of this.foldProjections) {
+      if (fold.options?.disabled) continue;
+      const taken = foldEventsFor(fold, events).filter((event) =>
+        this.foldEnqueueAccepts({ fold, name: lane, event }),
+      );
+      for (const [aggregateId, span] of spans) {
+        const missed = taken.filter((event) => event.aggregateId === aggregateId);
+        await this.requestHistoryRebuild({ lane, missed, span });
+      }
+    }
+  }
+
+  private async requestHistoryRebuild({
+    lane,
+    missed,
+    span,
+  }: {
+    lane: string;
+    missed: EventType[];
+    span: AggregateSpan;
+  }): Promise<void> {
+    const [first] = missed;
+    if (!first) return;
+    const { tenantId, aggregateType, aggregateId } = first;
+    this.assertRebuildable({ kind: "fold", lane, aggregateId });
+    const queue = this.queueManager.getHistoryRebuildQueue(lane);
+    if (queue) {
+      await queue.send({ tenantId, aggregateType, aggregateId, ...span, events: missed });
+      return;
+    }
+    await this.rebuildFold({ projectionName: lane, missed, context: { tenantId }, span });
+  }
+
+  private assertRebuildable({
+    kind,
+    lane,
+    aggregateId,
+  }: {
+    kind: "fold" | "state";
+    lane: string;
+    aggregateId: string;
+  }): void {
+    const blocker =
+      kind === "fold" ? this.foldRebuildBlocker(lane) : this.stateRebuildBlocker(lane);
+    if (!blocker) return;
+    throw new DispatchError({
+      message: `The ${kind} lane "${lane}" cannot rebuild aggregate ${aggregateId}: ${blocker}`,
+      retryable: false,
+    });
   }
 
   /** Why one aggregate's history cannot rebuild this fold, if it cannot. */
@@ -1104,10 +1166,13 @@ export class ProjectionRouter<
     projectionName,
     missed,
     context,
+    span,
   }: {
     projectionName: string;
     missed: EventType[];
     context: EventStoreReadContext<EventType>;
+    /** Given for events a history command brought in: old ones, so subscribers hear of one. */
+    span?: AggregateSpan;
   }): Promise<void> {
     await this.getFoldProjection(projectionName).open(async (fold) => {
       const kept = await this.eventsToApply({ projectionName, events: missed });
@@ -1119,8 +1184,13 @@ export class ProjectionRouter<
         event: first,
         deliveryAttempt: context.deliveryAttempt,
       });
-      const foldState = await this.foldExecutor.rebuildBatch(fold, events, storeContext);
-      await this.dispatchSubscribersAfterStore({ projectionName, events, foldState });
+      const foldState = await this.foldExecutor.rebuildBatch(
+        fold,
+        { missed: events, span },
+        storeContext,
+      );
+      const told = span ? [first] : events;
+      await this.dispatchSubscribersAfterStore({ projectionName, events: told, foldState });
     });
   }
 
@@ -2623,6 +2693,22 @@ export class ProjectionRouter<
    */
   getProjectionNames(): string[] {
     return Array.from(this.foldProjections.keys());
+  }
+
+  /** What a history command folds whole; a keyed fold or a state row may hold more than it. */
+  historyProjections(): {
+    folds: SealedFoldProjection<EventType>[];
+    maps: SealedMapProjection<EventType>[];
+  } {
+    const keyed = [...this.foldProjections.values()].find(({ definition }) => definition.key);
+    if (keyed || this.hasStateProjections) {
+      throw new ConfigurationError(
+        "ProjectionRouter",
+        `Pipeline "${this.pipelineName}" keeps rows that span aggregates, so no command may fold its aggregates whole`,
+        { projectionName: keyed?.definition.name },
+      );
+    }
+    return { folds: [...this.foldProjections.values()], maps: [...this.mapProjections.values()] };
   }
 
   get hasFoldProjections(): boolean {

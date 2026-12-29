@@ -13,6 +13,7 @@ import { readEventRecord } from "./eventReadSeat.ts";
 import type {
   EventStore as BaseEventStore,
   EventStoreAggregateKey,
+  StoredEventKey,
   EventStoreEventReadInput,
   EventStoreReadContext,
 } from "./eventStore.types.ts";
@@ -215,6 +216,35 @@ export abstract class AbstractEventStore<
           this.logError(label, { aggregateType, aggregateCount: asked.length }, error);
           throw error;
         }
+      },
+    );
+  }
+
+  async findEventKeysOfAggregates({
+    aggregates,
+    aggregateType,
+  }: {
+    aggregates: readonly EventStoreAggregateKey[];
+    aggregateType: AggregateType;
+  }): Promise<readonly StoredEventKey[]> {
+    const label = `${this.constructor.name}.findEventKeysOfAggregates`;
+    for (const { tenantId } of aggregates) EventUtils.validateTenantId({ tenantId }, label);
+    const asked = aggregates.filter(({ aggregateId }) => !this.hasMissingAggregateId(aggregateId));
+    if (asked.length === 0) return [];
+    return this.instrument(
+      label,
+      { "aggregate.type": aggregateType, "aggregate.count": asked.length },
+      async () => {
+        const records = await this.repository.findEventKeysOfAggregates({
+          aggregates: asked,
+          aggregateType,
+        });
+        return records.map(({ AggregateId, EventId, IdempotencyKey, EventOccurredAt }) => ({
+          aggregateId: AggregateId,
+          id: EventId,
+          idempotencyKey: IdempotencyKey || undefined,
+          occurredAt: EventOccurredAt ?? 0,
+        }));
       },
     );
   }

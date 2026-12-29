@@ -14,11 +14,14 @@ import type {
 } from "../../commands/sealedCommand.ts";
 import type { AggregateType } from "../../domain/aggregateType.ts";
 import type { CommandType } from "../../domain/commandType.ts";
+import { createTenantId } from "../../domain/tenantId.ts";
 import type { Event } from "../../domain/types.ts";
 import {
   type AggregateRefold,
   type AggregateRefoldJob,
   aggregateRefoldJobSchema,
+  type HistoryRebuildJob,
+  historyRebuildJobSchema,
 } from "../../projections/aggregateRefold.ts";
 import type {
   DeduplicationConfig,
@@ -29,6 +32,7 @@ import type {
 } from "../../queues/index.ts";
 import { resolveDeduplicationStrategy, sendEach } from "../../queues/index.ts";
 import type { JobDelivery, LimitedSlots } from "../../queues/queue.types.ts";
+import type { HistoryCommand } from "../../replay/historyFold.ts";
 import type { EventStoreReadContext } from "../../stores/eventStore.types.ts";
 import {
   type CompactSubscriberJob,
@@ -65,6 +69,13 @@ function occurredAtScore(payload: { occurredAt?: unknown }): number {
 }
 
 export type { JobRegistryEntry } from "./jobLane.ts";
+
+/** Stores a command's events; `history` names a command that brings in old aggregates whole. */
+export type StoreCommandEvents<EventType extends Event> = (
+  events: EventType[],
+  context: EventStoreReadContext<EventType>,
+  history?: HistoryCommand,
+) => Promise<void>;
 
 /** The facade a lane hands its callers: sends a typed payload, routed before it is queued. */
 interface JobSender<P> {
@@ -209,6 +220,34 @@ function resolveCommandDomainKey<EventType extends Event, Payload extends Tenant
   return cmdEntry.getAggregateId(payload);
 }
 
+/** The command's own append; for a command that brings in history, stored and folded as such. */
+function storeEventsOf<EventType extends Event, Payload extends TenantScopedPayload>({
+  storeEvents,
+  options,
+  getAggregateId,
+  payload,
+}: {
+  storeEvents: StoreCommandEvents<EventType>;
+  options: CommandHandlerOptions<Payload>;
+  getAggregateId: (payload: Payload) => string;
+  payload: Payload;
+}): StoreCommandEvents<EventType> {
+  if (!options.history) return storeEvents;
+  const command = {
+    commandId: getAggregateId(payload),
+    sentAtMs: occurredAtScore(toRecord(payload)),
+  };
+  return (events, context) => storeEvents(events, context, command);
+}
+
+function historyCannotCoalesce(commandName: string): ConfigurationError {
+  return new ConfigurationError(
+    "QueueManager",
+    `Command "${commandName}" brings in history whole, so it cannot coalesce its appends`,
+    { commandName },
+  );
+}
+
 /** The payload as the command's schema reads it; a `ValidationError` when it fails the schema. */
 function validateCommandPayload<EventType extends Event, Payload extends TenantScopedPayload>(
   cmdEntry: CommandRegistryEntry<EventType, Payload>,
@@ -346,6 +385,10 @@ export class QueueManager<EventType extends Event = Event> {
   private readonly parseEvent: (value: unknown) => EventType;
   private readonly eventQueues = new Map<string, EventSourcedQueueProcessor<EventType>>();
   private readonly refoldQueues = new Map<string, JobSender<AggregateRefoldJob>>();
+  private readonly historyRebuildQueues = new Map<
+    string,
+    JobSender<HistoryRebuildJob<EventType>>
+  >();
   private readonly projectionSubscriberQueues = new Map<
     string,
     EventSourcedQueueProcessor<ProjectionSubscriberJob<EventType>>
@@ -680,6 +723,7 @@ export class QueueManager<EventType extends Event = Event> {
     onRebuild,
     onRebuildBatch,
     onRefold,
+    onHistoryRebuild,
     lane = { queueType: "projection", jobPath: "fold" },
   }: {
     projections: Record<
@@ -718,6 +762,12 @@ export class QueueManager<EventType extends Event = Event> {
     ) => Promise<void>;
     /** Refolds one aggregate after an erasure; its job shares the aggregate's group. */
     onRefold?: (projectionName: string, job: AggregateRefold) => Promise<void>;
+    /** Rebuilds one aggregate old events were brought into, as a job in the aggregate's group. */
+    onHistoryRebuild?: (
+      projectionName: string,
+      job: HistoryRebuildJob<EventType>,
+      context: EventStoreReadContext<EventType>,
+    ) => Promise<void>;
     lane?: {
       queueType: "projection" | "stateProjection";
       jobPath: "fold" | "state";
@@ -796,7 +846,13 @@ export class QueueManager<EventType extends Event = Event> {
         onRebuild,
         onRebuildBatch,
       });
-      this.registerRefoldQueue({ projectionName, lane, keyed: customGroupKeyFn, onRefold });
+      this.registerAggregateQueues({
+        projectionName,
+        lane,
+        keyed: customGroupKeyFn,
+        onRefold,
+        onHistoryRebuild,
+      });
       if (lane.queueType === "stateProjection") {
         this.stateProjectionCount++;
       } else {
@@ -860,35 +916,41 @@ export class QueueManager<EventType extends Event = Event> {
     this.eventQueues.set(this.key(rebuildType, projectionName), facade);
   }
 
-  /**
-   * Registers a fold lane's refold job kind, grouped exactly as the lane groups its aggregate, so
-   * the refold runs behind every fold job of that aggregate already queued and before any later.
-   * A keyed fold and a state lane get none.
-   */
-  private registerRefoldQueue({
+  /** The job kinds that name one aggregate of a fold: a keyed fold and a state lane get none. */
+  private registerAggregateQueues({
     projectionName,
     lane,
     keyed,
     onRefold,
-  }: {
+    onHistoryRebuild,
+  }: Pick<ProjectionQueueRequest<EventType>, "onRefold" | "onHistoryRebuild"> & {
     projectionName: string;
     lane: { queueType: "projection" | "stateProjection"; jobPath: string };
     keyed: unknown;
+  }): void {
+    if (keyed || lane.queueType !== "projection") return;
+    const jobPath = `${lane.jobPath}/${projectionName}`;
+    this.registerRefoldQueue({ projectionName, jobPath, onRefold });
+    this.registerHistoryRebuildQueue({ projectionName, jobPath, onHistoryRebuild });
+  }
+
+  /**
+   * Registers a fold lane's refold job kind, grouped exactly as the lane groups its aggregate, so
+   * the refold runs behind every fold job of that aggregate already queued and before any later.
+   */
+  private registerRefoldQueue({
+    projectionName,
+    jobPath,
+    onRefold,
+  }: {
+    projectionName: string;
+    jobPath: string;
     onRefold: ((projectionName: string, job: AggregateRefold) => Promise<void>) | undefined;
   }): void {
-    if (!onRefold || keyed || lane.queueType !== "projection") return;
-    const jobPath = `${lane.jobPath}/${projectionName}`;
-    const getTenantId = (job: AggregateRefoldJob) => job.tenantId;
+    if (!onRefold) return;
     const facade = this.createFacade<AggregateRefoldJob>("projectionRefold", projectionName, {
+      ...this.aggregateJobRouting(jobPath),
       parse: (payload) => aggregateRefoldJobSchema.parse(payload),
-      groupKeyFn: this.buildGroupKey({
-        jobPath,
-        getTenantId,
-        domainKeyFn: (job: AggregateRefoldJob) => `${job.aggregateType}:${job.aggregateId}`,
-      }),
-      getTenantId,
-      preflightGroupKey: this.buildPreflightGroupKey(jobPath),
-      scoreFn: () => nowEpochMs(),
       exemptFromBacklogBound: true,
       // A live fold that ran between the delete and the rebuild would store the erased state again.
       keepsPlace: true,
@@ -905,6 +967,61 @@ export class QueueManager<EventType extends Event = Event> {
       }),
     });
     this.refoldQueues.set(projectionName, facade);
+  }
+
+  /** Registers a fold lane's job kind for an aggregate a history command brought events into. */
+  private registerHistoryRebuildQueue({
+    projectionName,
+    jobPath,
+    onHistoryRebuild,
+  }: {
+    projectionName: string;
+    jobPath: string;
+    onHistoryRebuild: ProjectionQueueRequest<EventType>["onHistoryRebuild"];
+  }): void {
+    if (!onHistoryRebuild) return;
+    const jobType = "projectionHistoryRebuild";
+    const facade = this.createFacade<HistoryRebuildJob<EventType>>(jobType, projectionName, {
+      ...this.aggregateJobRouting(jobPath),
+      parse: (payload) => {
+        const job = historyRebuildJobSchema.parse(payload);
+        return { ...job, events: job.events.map((event) => this.parseEvent(event)) };
+      },
+      process: (job, delivery) =>
+        onHistoryRebuild(projectionName, job, {
+          tenantId: createTenantId(job.tenantId),
+          deliveryAttempt: delivery?.attempt,
+        }),
+      spanAttributes: (job) => ({
+        "projection.name": projectionName,
+        "projection.rebuild": true,
+        "event.count": job.events.length,
+        "event.aggregate_id": job.aggregateId,
+      }),
+    });
+    this.historyRebuildQueues.set(projectionName, facade);
+  }
+
+  /** Routes a job that names one aggregate behind what the aggregate's own lane already holds. */
+  private aggregateJobRouting(jobPath: string) {
+    const getTenantId = (job: AggregateRefoldJob) => job.tenantId;
+    return {
+      groupKeyFn: this.buildGroupKey({
+        jobPath,
+        getTenantId,
+        domainKeyFn: (job: AggregateRefoldJob) => `${job.aggregateType}:${job.aggregateId}`,
+      }),
+      getTenantId,
+      preflightGroupKey: this.buildPreflightGroupKey(jobPath),
+      scoreFn: () => nowEpochMs(),
+    };
+  }
+
+  /** The job lane that rebuilds one aggregate old events were brought into, in its group. */
+  getHistoryRebuildQueue(
+    projectionName: string,
+  ): Pick<JobSender<HistoryRebuildJob<EventType>>, "send"> | undefined {
+    return this.historyRebuildQueues.get(projectionName);
   }
 
   /** The job lane that refolds one aggregate of a fold after an erasure, in its group. */
@@ -926,7 +1043,7 @@ export class QueueManager<EventType extends Event = Event> {
 
   initializeCommandQueues(
     commands: readonly SealedCommand<EventType>[],
-    storeEvents: (events: EventType[], context: EventStoreReadContext<EventType>) => Promise<void>,
+    storeEvents: StoreCommandEvents<EventType>,
     _pipelineName: string,
   ): void {
     if (!this.globalQueue) {
@@ -954,7 +1071,7 @@ export class QueueManager<EventType extends Event = Event> {
   >(
     registration: CommandRegistration<Payload, Type, EventType>,
     commandRegistry: Map<string, () => void>,
-    storeEvents: (events: EventType[], context: EventStoreReadContext<EventType>) => Promise<void>,
+    storeEvents: StoreCommandEvents<EventType>,
   ): void {
     const handlerClass = registration.handlerClass;
     const schema = handlerClass.schema;
@@ -998,7 +1115,7 @@ export class QueueManager<EventType extends Event = Event> {
   private registerCommandQueueEntry<Payload extends TenantScopedPayload>(
     cmdName: string,
     cmdEntry: CommandRegistryEntry<EventType, Payload>,
-    storeEvents: (events: EventType[], context: EventStoreReadContext<EventType>) => Promise<void>,
+    storeEvents: StoreCommandEvents<EventType>,
   ): void {
     const lane = this.buildCommandJobLane(cmdName, cmdEntry, storeEvents);
     const baseFacade = this.createFacade("command", cmdName, lane);
@@ -1013,7 +1130,7 @@ export class QueueManager<EventType extends Event = Event> {
   private buildCommandJobLane<Payload extends TenantScopedPayload>(
     cmdName: string,
     cmdEntry: CommandRegistryEntry<EventType, Payload>,
-    storeEvents: (events: EventType[], context: EventStoreReadContext<EventType>) => Promise<void>,
+    storeEvents: StoreCommandEvents<EventType>,
   ): JobLane<Payload> {
     const rawDedup = resolveDeduplicationStrategy(
       cmdEntry.options.deduplication,
@@ -1039,6 +1156,8 @@ export class QueueManager<EventType extends Event = Event> {
     // A resolver decides per payload, so whether it coalesces is only known at
     // dispatch — its presence is the opt-in. A plain number opts in above 1.
     const coalescesAppends = typeof coalesceMaxBatch === "function" || (coalesceMaxBatch ?? 1) > 1;
+
+    if (cmdEntry.options.history && coalescesAppends) throw historyCannotCoalesce(cmdName);
 
     // ADR-066 (bounded coalescing): a grouped producer (`serializeByAggregate`
     // or a custom `getGroupKey`) that doesn't coalesce can flood the event
@@ -1081,7 +1200,17 @@ export class QueueManager<EventType extends Event = Event> {
         ? () => nowEpochMs()
         : (payload: Payload) => occurredAtScore(toRecord(payload)),
       process: async (payload: Payload, delivery?: JobDelivery) => {
-        await processCommand({ ...commandProcessParams, payload, jobId: delivery?.jobId });
+        await processCommand({
+          ...commandProcessParams,
+          payload,
+          jobId: delivery?.jobId,
+          storeEventsFn: storeEventsOf({
+            storeEvents,
+            options: cmdEntry.options,
+            getAggregateId: cmdEntry.getAggregateId,
+            payload,
+          }),
+        });
       },
       // ADR-066 pillar 2: when the command opts into coalescing, fold a hot
       // aggregate's queued same-command jobs into one multi-row insert. The

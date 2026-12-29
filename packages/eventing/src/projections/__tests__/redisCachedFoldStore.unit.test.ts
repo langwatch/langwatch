@@ -614,6 +614,22 @@ describe("RedisCachedFoldStore", () => {
       });
     });
 
+    describe("when the writer asks for no copy", () => {
+      /** @scenario "An import leaves no copies of what it stored in the cache" */
+      it("drops the old entry and keeps no new one", async () => {
+        const redis = createRedis();
+        const { store, inner } = createStore(redis);
+        await store.store({ count: 5, UpdatedAt: 200 }, CONTEXT);
+
+        await store
+          .replayTier()
+          .store({ count: 9, UpdatedAt: 300 }, { ...REPLAY_CONTEXT, leavesNoCopy: true });
+
+        expect(inner.calls.store.at(-1)).toEqual({ count: 9, UpdatedAt: 300 });
+        expect(redis.values.has(CACHE_KEY)).toBe(false);
+      });
+    });
+
     describe("when the cache write fails", () => {
       it("fails the write so the replay retries, after the durable write landed", async () => {
         const redis = createRedis();

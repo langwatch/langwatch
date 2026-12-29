@@ -201,6 +201,20 @@ export const reportEvaluationCommandDataSchema: ReportEvaluationCommandDataSchem
 
 export type ReportEvaluationCommandData = z.infer<typeof reportEvaluationCommandDataSchema>;
 
+/** Finished evaluations of old traces, brought in together: nothing reacts to them (ADR-289). */
+const importEvaluationsCommandDataSchemaDefinition = z.object({
+  tenantId: z.string(),
+  batchId: z.string().min(1),
+  occurredAt: z.number(),
+  evaluations: z.array(reportEvaluationCommandDataSchema).min(1),
+});
+export interface ImportEvaluationsCommandDataSchema extends Named<
+  typeof importEvaluationsCommandDataSchemaDefinition
+> {}
+export const importEvaluationsCommandDataSchema: ImportEvaluationsCommandDataSchema =
+  importEvaluationsCommandDataSchemaDefinition;
+export type ImportEvaluationsCommandData = z.infer<typeof importEvaluationsCommandDataSchema>;
+
 /**
  * The reports of one request or span, which share one time. A report of an evaluation reported
  * before it is timed a millisecond later, so the order they were sent in still shows when an

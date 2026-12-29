@@ -133,6 +133,7 @@ export {
   EventLogErasure,
   type EventLogErasureClient,
 } from "./tables/event-log-erasure.ts";
+export { EventLogKeys } from "./tables/event-log-keys.ts";
 export {
   EVENT_TABLES,
   type EventTable,

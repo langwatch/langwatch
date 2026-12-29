@@ -20,6 +20,12 @@ export interface EventRecord {
   _retention_days?: number;
 }
 
+/** What names one stored record in its aggregate. */
+export type EventKeyRecord = Pick<
+  EventRecord,
+  "AggregateId" | "EventId" | "IdempotencyKey" | "EventOccurredAt"
+>;
+
 /** Inclusive EventOccurredAt bounds, in epoch milliseconds. */
 export interface EventOccurredAtWindow {
   fromMs: number;
@@ -88,6 +94,12 @@ export interface EventRepository {
     aggregates: readonly { tenantId: string; aggregateId: string }[];
     aggregateType: string;
   }): Promise<EventRecord[]>;
+
+  /** What names each of the same records, without reading a payload. */
+  findEventKeysOfAggregates(request: {
+    aggregates: readonly { tenantId: string; aggregateId: string }[];
+    aggregateType: string;
+  }): Promise<EventKeyRecord[]>;
 
   /**
    * The ids of one tenant's aggregates of one type with a record whose payload names one of

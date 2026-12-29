@@ -6,6 +6,7 @@ import type { TraceExportSlotRepository } from "../features/export/repositories/
 import type { TraceIngestSourceBillingRepository } from "../features/ingestion/repositories/trace-ingest-source-billing.repository.ts";
 import type { TracePlanLimitRefusalsRepository } from "../features/ingestion/repositories/trace-plan-limit-refusals.repository.ts";
 import type { TraceRateLimitRepository } from "../features/ingestion/repositories/trace-rate-limit.repository.ts";
+import type { TraceRecordedSpanRepository } from "../features/ingestion/repositories/trace-recorded-span.repository.ts";
 import type { TraceLabelRepository } from "../features/label/repositories/trace-label.repository.ts";
 import type { TraceLegacyReadRepository } from "../features/legacy/repositories/trace-legacy-read.repository.ts";
 import type { TraceErasureRequestRepository } from "../features/removal/repositories/trace-erasure-request.repository.ts";
@@ -32,6 +33,7 @@ import type { TraceDerivationSpanReaderRepository } from "./trace-derivation-spa
 import type { TraceEvaluationAnalyticsRepository } from "./trace-evaluation-analytics.repository.ts";
 import type { TraceEvaluationRunsReadRepository } from "./trace-evaluation-runs.repository.ts";
 import type { TraceExistenceRepository } from "./trace-existence.repository.ts";
+import type { TraceImportClaimRepository } from "./trace-import-claim.repository.ts";
 import type { TraceIndexMaterialisationRepository } from "./trace-index-materialisation.repository.ts";
 import type { TraceInstantEvalRunsReadRepository } from "./trace-instant-eval-runs.repository.ts";
 import type { TraceModelSpendRepository } from "./trace-model-spend.repository.ts";
@@ -64,6 +66,8 @@ export interface TraceRepositories {
   readonly ingestSourceBilling: TraceIngestSourceBillingRepository;
   /** The ingestion doors' plan-limit refusals per project and day, for staff investigations. */
   readonly planLimitRefusals: TracePlanLimitRefusalsRepository;
+  /** Which spans the event log holds, so an import that is repeated adds nothing. */
+  readonly recordedSpans: TraceRecordedSpanRepository;
   readonly summaryProjection: TraceSummaryProjectionRepository;
   readonly analyticsProjection: TraceAnalyticsProjectionRepository;
   readonly analyticsRollup: TraceAnalyticsRollupRepository;
@@ -116,6 +120,8 @@ export interface TraceRepositories {
   readonly attributedRollup: TraceAttributedRollupRepository;
   /** The ingestion doors' duplicate claim, so an SDK's retry is not a second span. */
   readonly spanDedup: TraceSpanDedupRepository;
+  /** The import door's duplicate claim, one key a trace. */
+  readonly importClaims: TraceImportClaimRepository;
   /** The transient spool an over-threshold command rides in, door to worker (ADR-022). */
   readonly spoolObjects: TraceSpoolObjectsRepository;
   /** The export door's in-flight slots. */

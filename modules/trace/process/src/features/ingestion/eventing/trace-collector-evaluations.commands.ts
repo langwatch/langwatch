@@ -2,6 +2,7 @@ import type { Command, CommandHandler } from "@langwatch/eventing";
 import { createTenantId, defineCommandSchema, EventUtils } from "@langwatch/eventing";
 import { COLLECTOR_EVALUATION_RECEIVED_EVENT_TYPE } from "@langwatch/trace-contract";
 
+import { recordedEvaluationKey } from "../repositories/trace-recorded-span.repository.ts";
 import {
   type CollectorEvaluationReceivedEvent,
   RECORD_COLLECTOR_EVALUATION_COMMAND_TYPE,
@@ -35,7 +36,7 @@ export class RecordCollectorEvaluationCommand implements CommandHandler<
         version: TRACE_COLLECTOR_EVALUATIONS_EVENT_VERSION,
         data,
         occurredAt: data.occurredAt,
-        idempotencyKey: `${data.traceId}:${data.evaluationId}:collector_evaluation:${data.occurredAt}`,
+        idempotencyKey: recordedEvaluationKey(data),
       }),
     ];
   }

@@ -49,6 +49,11 @@ export interface CommandSerializationOptions<Payload> {
    */
   onExhausted?: ExhaustedOutcome;
   /**
+   * The command brings in old aggregates whole: they are folded in memory and each projection is
+   * written once, and no subscriber or other pipeline is told (ADR-289). Never coalesced.
+   */
+  history?: boolean;
+  /**
    * `true` for a command that calls slow services, so the tenant's other work always finds a
    * slot; see {@link LimitedSlots}. With `serializeByAggregate` the group is shared, so every
    * such command of the aggregate is held to it.

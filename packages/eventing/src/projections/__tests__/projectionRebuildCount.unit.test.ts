@@ -82,7 +82,7 @@ describe("counting rebuilds from an aggregate's history", () => {
 
   /** @scenario "One rebuild for several missed events is counted once" */
   it("counts one rebuild for several missed events", async () => {
-    await executor.rebuildBatch(seenFold(upToSecond), [first, second], context);
+    await executor.rebuildBatch(seenFold(upToSecond), { missed: [first, second] }, context);
 
     expect(meter.valueOf("es_projection_rebuild_total")).toBe(1);
   });

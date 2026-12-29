@@ -1146,6 +1146,7 @@ export const APP_ERROR_CODES = [
   "trace_export_rate_limited",
   "trace_id_ambiguous",
   "trace_ids_too_many",
+  "trace_import_disabled",
   "trace_label_invalid",
   "trace_not_evaluatable",
   "trace_not_found",

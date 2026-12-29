@@ -12,6 +12,7 @@ import type {
   EventKeyHolder,
   EventLogProbe,
   EventOccurredAtWindow,
+  EventKeyRecord,
   EventRecord,
   EventRepository,
 } from "../../../stores/repositories/eventRepository.types.ts";
@@ -89,6 +90,12 @@ interface EventLogRow {
   EventVersion: string;
   ProcessingTraceparent: string;
   IdempotencyKey: string;
+}
+
+/** What names a row's stream in a read of many. */
+interface AggregateColumns {
+  TenantId: string;
+  AggregateId: string;
 }
 
 /**
@@ -414,6 +421,41 @@ export class EventingClickHouseEventRepository implements EventRepository {
     aggregates: readonly { tenantId: string; aggregateId: string }[];
     aggregateType: string;
   }): Promise<EventRecord[]> {
+    const rows = await this.rowsOfAggregates<EventLogRow & AggregateColumns>({
+      aggregates,
+      aggregateType,
+      columns: EVENT_LOG_SELECT_COLUMNS,
+    });
+    return rows.flatMap((row) =>
+      mapEventLogRows({
+        rows: [row],
+        tenantId: row.TenantId,
+        aggregateType,
+        aggregateId: row.AggregateId,
+      }),
+    );
+  }
+
+  async findEventKeysOfAggregates(request: {
+    aggregates: readonly { tenantId: string; aggregateId: string }[];
+    aggregateType: string;
+  }): Promise<EventKeyRecord[]> {
+    return this.rowsOfAggregates<EventKeyRecord & AggregateColumns>({
+      ...request,
+      columns: "EventId, IdempotencyKey, EventOccurredAt",
+    });
+  }
+
+  /** The asked columns of every stored event of many aggregates, in log order per aggregate. */
+  private async rowsOfAggregates<Row extends AggregateColumns>({
+    aggregates,
+    aggregateType,
+    columns,
+  }: {
+    aggregates: readonly { tenantId: string; aggregateId: string }[];
+    aggregateType: string;
+    columns: string;
+  }): Promise<Row[]> {
     const tenantIds = [...new Set(aggregates.map(({ tenantId }) => tenantId))];
     const aggregateIds = [...new Set(aggregates.map(({ aggregateId }) => String(aggregateId)))];
     const [resolvingTenantId] = tenantIds;
@@ -433,7 +475,7 @@ export class EventingClickHouseEventRepository implements EventRepository {
           SELECT
             TenantId,
             AggregateId,
-            ${EVENT_LOG_SELECT_COLUMNS}
+            ${columns}
           FROM event_log
           WHERE TenantId IN ({tenantIds:Array(String)})
             AND AggregateType = {aggregateType:String}
@@ -452,20 +494,11 @@ export class EventingClickHouseEventRepository implements EventRepository {
         // Unbounded, each aggregate's whole history by its key, as in `getEventRecords`.
         ...(hasLowerBound ? {} : { SKIP_COLD_SCAN_CHECK: true as const }),
       });
-      const rows = await result.json<EventLogRow & { TenantId: string; AggregateId: string }>();
+      const rows = await result.json<Row>();
       const asked = new Set(
         aggregates.map(({ tenantId, aggregateId }) => `${tenantId}\n${aggregateId}`),
       );
-      return rows
-        .filter((row) => asked.has(`${row.TenantId}\n${row.AggregateId}`))
-        .flatMap((row) =>
-          mapEventLogRows({
-            rows: [row],
-            tenantId: row.TenantId,
-            aggregateType,
-            aggregateId: row.AggregateId,
-          }),
-        );
+      return rows.filter((row) => asked.has(`${row.TenantId}\n${row.AggregateId}`));
     } catch (error) {
       this.logger.warn(
         {

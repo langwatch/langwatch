@@ -290,6 +290,32 @@ export class ClickHouseOverloadedError extends HandledError {
     this.name = "ClickHouseOverloadedError";
   }
 }
+/** The import door is closed: its setting is off, or this is LangWatch Cloud (ADR-289). */
+export class TraceImportDisabledError extends HandledError {
+  declare readonly code: "trace_import_disabled";
+
+  constructor() {
+    super("trace_import_disabled", "Importing old traces is switched off on this install.", {
+      httpStatus: 403,
+      fault: "customer",
+      ...remediation("trace_import_disabled"),
+    });
+    this.name = "TraceImportDisabledError";
+  }
+}
+
+/** An import sent more than the queue's store has room for; the sender waits and goes on. */
+export class TraceImportHeldBackError extends HandledError {
+  constructor() {
+    super(
+      "service_unavailable",
+      "Redis uses more than 80% of its memory limit, so the import waits. Give Redis more memory when this does not pass.",
+      { httpStatus: 503, fault: "platform", meta: { retryAfterMs: 30_000 } },
+    );
+    this.name = "TraceImportHeldBackError";
+  }
+}
+
 export class TraceIngestionUnavailableError extends HandledError {
   constructor() {
     super("service_unavailable", "Trace ingestion is not available on this deployment.", {

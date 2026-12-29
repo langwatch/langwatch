@@ -39,6 +39,16 @@ describe("trace server configuration", () => {
     });
   });
 
+  describe("given the import door's setting", () => {
+    /** @scenario "The import setting is read from the environment" */
+    it("reads LANGWATCH_TRACE_IMPORT_ENABLED as true only for 'true', beside the Cloud fact", () => {
+      expect(read({})).toMatchObject({ traceImportEnabled: false, isSaas: false });
+      expect(read({ LANGWATCH_TRACE_IMPORT_ENABLED: "true" }).traceImportEnabled).toBe(true);
+      expect(read({ LANGWATCH_TRACE_IMPORT_ENABLED: "1" }).traceImportEnabled).toBe(false);
+      expect(read({ IS_SAAS: "true" }).isSaas).toBe(true);
+    });
+  });
+
   describe("given the span pipeline's lane count", () => {
     /** @scenario "One variable has one owner across every process" */
     it("carries it as written, so producer and consumer clamp it identically", () => {

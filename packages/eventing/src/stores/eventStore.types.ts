@@ -72,6 +72,15 @@ export interface EventStoreAggregateKey {
   aggregateId: string;
 }
 
+/** What names one stored event, without its data. */
+export interface StoredEventKey {
+  aggregateId: string;
+  id: string;
+  idempotencyKey?: string | undefined;
+  /** 0 where the log holds no occurred time. */
+  occurredAt: number;
+}
+
 /**
  * Read-only event store; enforces tenant isolation and returns readonly arrays.
  */
@@ -106,6 +115,15 @@ export interface ReadOnlyEventStore<EventType extends Event = Event> {
     aggregates: readonly EventStoreAggregateKey[];
     aggregateType: AggregateType;
   }): Promise<readonly EventType[]>;
+
+  /**
+   * What names every event of many aggregates of one type, every copy under one key too,
+   * without reading their data. Validates every tenant; the tenants must share one server.
+   */
+  findEventKeysOfAggregates(request: {
+    aggregates: readonly EventStoreAggregateKey[];
+    aggregateType: AggregateType;
+  }): Promise<readonly StoredEventKey[]>;
 
   /**
    * Retrieves events with explicit occurred-at lower bound; caller must provide sufficient

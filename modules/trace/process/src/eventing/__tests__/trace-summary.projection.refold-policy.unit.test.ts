@@ -105,3 +105,39 @@ describe("TraceSummaryFoldProjection re-fold policy", () => {
     });
   });
 });
+
+describe("given a stored trace summary in the legacy id layout", () => {
+  describe("when the trace is folded again from its event log", () => {
+    /** @scenario "A rebuilt trace summary keeps the id layout of its row" */
+    it.each([
+      ["recorded with its row", "v1-legacy" as const],
+      ["from before layouts were recorded", undefined],
+    ])("writes it in that layout, %s", async (_, idLayout) => {
+      const event = createSpanReceivedEvent({
+        eventId: "evt-1",
+        traceId: TRACE_ID,
+        occurredAt: CHECKPOINT_MS,
+      });
+      const stored = { ...stateWithSpanCount(1), idLayout };
+      const store = vi.fn(async () => undefined);
+      const projection = Object.assign(
+        buildProjection({
+          store,
+          get: async () => ({ kind: "folded", state: stored }),
+          getWithApplied: async () => ({ state: stored, appliedEventIds: [] }),
+        }),
+        { eventLoader: async () => [event] },
+      );
+
+      await new FoldProjectionExecutor().rebuild(projection, event, {
+        aggregateId: TRACE_ID,
+        tenantId: TENANT_ID,
+      });
+
+      expect(store).toHaveBeenCalledWith(
+        expect.objectContaining({ idLayout: "v1-legacy", spanCount: 1 }),
+        expect.anything(),
+      );
+    });
+  });
+});

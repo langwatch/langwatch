@@ -294,6 +294,11 @@ export interface EvaluationApi {
   recordDatasetEvaluationRow(input: DatasetEvaluationRow): Promise<void>;
   /** Reports one verdict onto the evaluation processing pipeline. */
   reportEvaluation(data: ReportEvaluationCommandData): Promise<void>;
+  /** Reports one project's finished evaluations of old traces: stored, and nothing reacts. */
+  importEvaluations(input: {
+    projectId: string;
+    evaluations: readonly ReportEvaluationCommandData[];
+  }): Promise<void>;
   /** Queues a trace's online evaluation with the trigger's delay and dedup. */
   queueTraceEvaluation(data: ExecuteEvaluationCommandData): Promise<void>;
   /** The evaluation half of a trigger's legacy filters against a trace's runs. */

@@ -21,7 +21,7 @@ import type { RetentionPolicy, RetentionPolicyResolver } from "../runtime.types.
 import type { ReplayEvent } from "./replayEventSource.ts";
 
 /** Default number of projection entries per ClickHouse INSERT batch. */
-const DEFAULT_WRITE_BATCH_SIZE = 5000;
+export const DEFAULT_WRITE_BATCH_SIZE = 5000;
 
 /** Resolves a tenant's effective retention for a replay-built store context. */
 export type ReplayRetentionResolver = (tenantId: string) => Promise<RetentionPolicy | null>;
@@ -90,11 +90,18 @@ export class FoldAccumulator<State, E extends Event = Event> {
   private readonly resolveRetention: ReplayRetentionResolver;
   private readonly consumes: (event: Event) => event is Event & E;
   private readonly beforeWrite: ReplayBeforeWrite;
+  private readonly leavesNoCopy: boolean;
 
   constructor(
     private readonly projection: FoldProjectionDefinition<State, E>,
-    opts?: { retentionResolver?: RetentionPolicyResolver; beforeWrite?: ReplayBeforeWrite },
+    opts?: {
+      retentionResolver?: RetentionPolicyResolver;
+      beforeWrite?: ReplayBeforeWrite;
+      /** Whether the written states stay out of the fold cache. */
+      leavesNoCopy?: boolean;
+    },
   ) {
+    this.leavesNoCopy = opts?.leavesNoCopy ?? false;
     this.eventTypeSet = new Set(projection.eventTypes);
     this.consumes = projectionConsumes<E, Event>(projection);
     this.resolveRetention = makeRetentionResolver(opts?.retentionResolver);
@@ -156,6 +163,7 @@ export class FoldAccumulator<State, E extends Event = Event> {
         // policy, matching the live dispatch path (buildStoreContext).
         retentionPolicy: await this.resolveRetention(tenantId),
         isReplay: true,
+        ...(this.leavesNoCopy && { leavesNoCopy: true }),
         appliedEventIds: newestApplied(this.keyApplied.get(scopedKey) ?? []).map(
           ({ token }) => token,
         ),
@@ -224,6 +232,8 @@ export class MapAccumulator<MapRecord, Own extends Event> {
   private readonly resolveRetention: ReplayRetentionResolver;
   private readonly consumes: (event: Event) => event is Event & Own;
   private readonly beforeWrite: ReplayBeforeWrite;
+  private readonly deduplicationToken: string | undefined;
+  private writtenChunks = 0;
 
   constructor(
     private readonly projection: MapProjectionDefinition<MapRecord, Own>,
@@ -231,8 +241,11 @@ export class MapAccumulator<MapRecord, Own extends Event> {
       writeBatchSize?: number;
       retentionResolver?: RetentionPolicyResolver;
       beforeWrite?: ReplayBeforeWrite;
+      /** Names this run's records, for a caller that applies the same events again on a retry. */
+      deduplicationToken?: string;
     },
   ) {
+    this.deduplicationToken = opts?.deduplicationToken;
     this.eventTypeSet = new Set(projection.eventTypes);
     this.consumes = projectionConsumes<Own, Event>(projection);
     this.writeBatchSize = opts?.writeBatchSize ?? DEFAULT_WRITE_BATCH_SIZE;
@@ -287,6 +300,12 @@ export class MapAccumulator<MapRecord, Own extends Event> {
     await this.drain(writeBatchSize);
   }
 
+  /** One token per insert: two chunks under one token would keep only the first. */
+  private nextChunkToken(): Pick<BulkAppendContext, "deduplicationToken"> {
+    if (this.deduplicationToken === undefined) return {};
+    return { deduplicationToken: `${this.deduplicationToken}:${this.writtenChunks++}` };
+  }
+
   private async drain(writeBatchSize: number): Promise<void> {
     if (this.byTenant.size === 0) return;
 
@@ -316,7 +335,7 @@ export class MapAccumulator<MapRecord, Own extends Event> {
         for (let i = 0; i < entries.length; i += writeBatchSize) {
           const chunk = entries.slice(i, i + writeBatchSize).map((e) => e.record);
           await this.beforeWrite();
-          await store.bulkAppend(chunk, context);
+          await store.bulkAppend(chunk, { ...context, ...this.nextChunkToken() });
         }
       } else {
         // Sequential fallback: pass each record's original per-event context

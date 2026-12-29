@@ -4,6 +4,7 @@ import { compareEventLogPageOrder } from "../stores/event-log-page-order.ts";
 import type { EventEraseScope } from "../stores/eventEraseScope.ts";
 import type {
   EventStore,
+  StoredEventKey,
   EventStoreEventReadInput,
   EventStoreReadContext,
 } from "../stores/eventStore.types.ts";
@@ -108,6 +109,17 @@ class UpcastingEventStore<EventType extends Event> implements EventStore<EventTy
     return this.#merged(request.aggregateType, (aggregateType) =>
       this.store.findEventsOfAggregates({ ...request, aggregateType }),
     );
+  }
+
+  async findEventKeysOfAggregates(
+    request: Parameters<EventStore<EventType>["findEventKeysOfAggregates"]>[0],
+  ): Promise<readonly StoredEventKey[]> {
+    const reads = await Promise.all(
+      this.#aggregateTypes(request.aggregateType).map((aggregateType) =>
+        this.store.findEventKeysOfAggregates({ ...request, aggregateType }),
+      ),
+    );
+    return reads.flat();
   }
 
   getEventsOccurredSince(request: Parameters<EventStore<EventType>["getEventsOccurredSince"]>[0]) {

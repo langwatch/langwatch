@@ -8,10 +8,12 @@ import type { TriggerContext } from "@langwatch/eventing";
 import { createLogger } from "@langwatch/observability";
 import {
   BLANK_TRACE_ID_SKIPPED,
+  isSpanReceivedEvent,
   traceAddressingOf,
   type TraceProcessingEvent,
   type TraceSummaryData,
 } from "@langwatch/trace-contract";
+import { isImportedSpan } from "@langwatch/trace-contract/trace-import";
 
 import type { TraceProjectMilestonesService } from "../services/trace-project-milestones.service.ts";
 
@@ -56,6 +58,20 @@ export function isNewlyFailedTrace({
     now - event.occurredAt < TRACE_FAILED_WINDOW_MS &&
     event.occurredAt - state.createdAt < TRACE_FAILED_WINDOW_MS
   );
+}
+
+/** Whether trace_failed is recorded: a newly failed trace, never an imported one (ADR-289). */
+export function recordsTraceFailed({
+  event,
+  state,
+  now,
+}: {
+  event: TraceProcessingEvent;
+  state: Pick<TraceSummaryData, "containsErrorStatus" | "createdAt">;
+  now: number;
+}): boolean {
+  if (isSpanReceivedEvent(event) && isImportedSpan(event.data)) return false;
+  return isNewlyFailedTrace({ event, state, now });
 }
 
 /**

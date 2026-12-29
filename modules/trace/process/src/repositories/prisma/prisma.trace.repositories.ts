@@ -14,6 +14,7 @@ import { ClickHouseTraceIndexMaterialisationRepository } from "../clickhouse/cli
 import { ClickHouseTraceLabelRepository } from "../clickhouse/clickhouse.trace-label.repository.ts";
 import { MemberTraceClickHouseClientRepository } from "../clickhouse/clickhouse.trace-member-client.repository.ts";
 import { ClickHouseTraceModelSpendRepository } from "../clickhouse/clickhouse.trace-model-spend.repository.ts";
+import { ClickHouseTraceRecordedSpanRepository } from "../clickhouse/clickhouse.trace-recorded-span.repository.ts";
 import { ClickHouseTraceRemovalRepository } from "../clickhouse/clickhouse.trace-removal.repository.ts";
 import { ClickHouseTraceStoredContentRepository } from "../clickhouse/clickhouse.trace-stored-content.repository.ts";
 import { LogRecordStorageClickHouseRepository } from "../clickhouse/log-record-storage.repository.ts";
@@ -63,6 +64,7 @@ export class PostgresTraceRepositories {
     | "summaryFoldCache"
     | "analyticsFoldCache"
     | "spanDedup"
+    | "importClaims"
     | "exportSlots"
     | "rateLimits"
     | "clickhouseClients"
@@ -85,6 +87,7 @@ export class PostgresTraceRepositories {
         prisma: members.prisma,
       }),
       planLimitRefusals: PrismaTracePlanLimitRefusalsRepository.create({ prisma: members.prisma }),
+      recordedSpans: ClickHouseTraceRecordedSpanRepository.create(members.clickhouse),
       summaryProjection: TraceSummaryProjectionClickHouseRepository.create(storage),
       analyticsProjection: TraceAnalyticsClickHouseRepository.create(storage),
       analyticsRollup: TraceAnalyticsRollupClickHouseRepository.create({

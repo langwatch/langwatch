@@ -132,6 +132,8 @@ export const CHANGE_TRACE_NAME_COMMAND_TYPE = "lw.obs.trace.change_trace_name" a
 export const RECORD_EVALUATION_OUTCOME_COMMAND_TYPE =
   "lw.obs.trace.record_evaluation_outcome" as const;
 
+export const IMPORT_TRACES_COMMAND_TYPE = "lw.obs.trace.import_traces" as const;
+
 export const TRACE_PROCESSING_COMMAND_TYPES = [
   RECORD_SPAN_COMMAND_TYPE,
   RECORD_TRACE_SPAN_COMMAND_TYPE,
@@ -144,6 +146,7 @@ export const TRACE_PROCESSING_COMMAND_TYPES = [
   BULK_SYNC_ANNOTATIONS_COMMAND_TYPE,
   CHANGE_TRACE_NAME_COMMAND_TYPE,
   RECORD_EVALUATION_OUTCOME_COMMAND_TYPE,
+  IMPORT_TRACES_COMMAND_TYPE,
 ] as const;
 
 /**

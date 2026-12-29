@@ -10,6 +10,7 @@ import {
   evaluationCompletedEventSchema,
   evaluationReportedEventSchema,
   type ExecuteEvaluationCommandData,
+  type ImportEvaluationsCommandData,
   isEvaluationReportedEvent,
   isUnreactedEvaluationReport,
   type ReportEvaluationCommandData,
@@ -43,6 +44,7 @@ import {
 } from "./evaluation-analytics-rollup.projection.ts";
 import type { EvaluationAnalyticsData } from "./evaluation-analytics-row.projection.ts";
 import { ExecuteEvaluationCommand } from "./evaluation-execution.intent.ts";
+import { ImportEvaluationsCommand } from "./evaluation-import.commands.ts";
 import { EvaluationOfKeptTraceCommand } from "./evaluation-of-kept-trace.intent.ts";
 import { EvaluationRunFoldProjection } from "./evaluation-run.projection.ts";
 import {
@@ -110,6 +112,7 @@ export type EvaluationProcessingPipeline = StaticPipelineDefinition<
   | { name: "startEvaluation"; payload: StartEvaluationCommandData }
   | { name: "completeEvaluation"; payload: CompleteEvaluationCommandData }
   | { name: "reportEvaluation"; payload: ReportEvaluationCommandData }
+  | { name: "importEvaluations"; payload: ImportEvaluationsCommandData }
 >;
 
 interface EvaluationProcessingPipelineDeps {
@@ -118,7 +121,7 @@ interface EvaluationProcessingPipelineDeps {
   evaluationAnalyticsRollupAppendStore: AppendStore<EvaluationAnalyticsRollupRow>;
   executeEvaluationCommand: ExecuteEvaluationCommand;
   /** Which started and reported evaluations are of a trace deleted forever, and go unrecorded. */
-  erasedTraces: Pick<EvaluationErasedTraceService, "isErased">;
+  erasedTraces: Pick<EvaluationErasedTraceService, "isErased" | "withoutErased">;
   /** Records evaluation's lifecycle facts; absent where nothing composes a lifecycle. */
   lifecycle?: Pick<EvaluationLifecycleService, "completed">;
   /** Each tenant's retention; absent where the process projects nothing. */
@@ -273,6 +276,13 @@ export class EvaluationProcessingPipelineAdapter {
           erasedTraces,
         }),
         options: { serializeByAggregate: true },
+      })
+      .withCommandInstance({
+        name: "importEvaluations",
+        handlerClass: ImportEvaluationsCommand,
+        instance: ImportEvaluationsCommand.create({ report: new commands.report(), erasedTraces }),
+        // Each batch holds whole evaluations of its own: order between batches means nothing.
+        options: { history: true, onExhausted: "dead-letter" },
       });
     const { retention, peerReactions, dependents } = this.deps;
     const reacting =

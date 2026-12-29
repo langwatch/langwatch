@@ -3777,6 +3777,11 @@ from .get_api_trace_id_response_200_spans_item_type_2_params_type_0_tools_type_0
     GetApiTraceIdResponse200SpansItemType2ParamsType0ToolsType0Item,
 )
 from .get_api_trace_id_response_200_spans_item_type_2_timestamps import GetApiTraceIdResponse200SpansItemType2Timestamps
+from .get_api_trace_import_response_200 import GetApiTraceImportResponse200
+from .get_api_trace_import_response_400 import GetApiTraceImportResponse400
+from .get_api_trace_import_response_401 import GetApiTraceImportResponse401
+from .get_api_trace_import_response_422 import GetApiTraceImportResponse422
+from .get_api_trace_import_response_500 import GetApiTraceImportResponse500
 from .get_api_traces_by_trace_id_response_200 import GetApiTracesByTraceIdResponse200
 from .get_api_traces_by_trace_id_response_400 import GetApiTracesByTraceIdResponse400
 from .get_api_traces_by_trace_id_response_401 import GetApiTracesByTraceIdResponse401
@@ -10368,6 +10373,15 @@ from .post_api_teams_by_id_members_response_201 import PostApiTeamsByIdMembersRe
 from .post_api_teams_response_201 import PostApiTeamsResponse201
 from .post_api_trace_id_share_response_200 import PostApiTraceIdShareResponse200
 from .post_api_trace_id_unshare_response_200 import PostApiTraceIdUnshareResponse200
+from .post_api_trace_import_body import PostApiTraceImportBody
+from .post_api_trace_import_body_traces_item import PostApiTraceImportBodyTracesItem
+from .post_api_trace_import_response_200 import PostApiTraceImportResponse200
+from .post_api_trace_import_response_200_results_item import PostApiTraceImportResponse200ResultsItem
+from .post_api_trace_import_response_200_results_item_status import PostApiTraceImportResponse200ResultsItemStatus
+from .post_api_trace_import_response_400 import PostApiTraceImportResponse400
+from .post_api_trace_import_response_401 import PostApiTraceImportResponse401
+from .post_api_trace_import_response_422 import PostApiTraceImportResponse422
+from .post_api_trace_import_response_500 import PostApiTraceImportResponse500
 from .post_api_traces_search_body import PostApiTracesSearchBody
 from .post_api_traces_search_body_date_field import PostApiTracesSearchBodyDateField
 from .post_api_traces_search_body_filters import PostApiTracesSearchBodyFilters
@@ -15295,6 +15309,11 @@ __all__ = (
     "GetApiTraceIdResponse200SpansItemType2ParamsType0ToolChoiceType0Type0",
     "GetApiTraceIdResponse200SpansItemType2ParamsType0ToolsType0Item",
     "GetApiTraceIdResponse200SpansItemType2Timestamps",
+    "GetApiTraceImportResponse200",
+    "GetApiTraceImportResponse400",
+    "GetApiTraceImportResponse401",
+    "GetApiTraceImportResponse422",
+    "GetApiTraceImportResponse500",
     "GetApiTracesByTraceIdResponse200",
     "GetApiTracesByTraceIdResponse400",
     "GetApiTracesByTraceIdResponse401",
@@ -18368,6 +18387,15 @@ __all__ = (
     "PostApiTeamsResponse201",
     "PostApiTraceIdShareResponse200",
     "PostApiTraceIdUnshareResponse200",
+    "PostApiTraceImportBody",
+    "PostApiTraceImportBodyTracesItem",
+    "PostApiTraceImportResponse200",
+    "PostApiTraceImportResponse200ResultsItem",
+    "PostApiTraceImportResponse200ResultsItemStatus",
+    "PostApiTraceImportResponse400",
+    "PostApiTraceImportResponse401",
+    "PostApiTraceImportResponse422",
+    "PostApiTraceImportResponse500",
     "PostApiTracesSearchBody",
     "PostApiTracesSearchBodyDateField",
     "PostApiTracesSearchBodyFilters",

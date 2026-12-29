@@ -89,6 +89,21 @@ describe("EventingClickHouseEventRepository.findEventRecordsOfAggregates", () =>
       expect(records[0]).toMatchObject({ AggregateType: "user", EventPayload: { note: "kept" } });
     });
 
+    it("answers the keys of the asked pairs without reading a payload", async () => {
+      const { repository, query } = repositoryAnswering([
+        rowOf({ tenantId: "user-1", aggregateId: "user-1" }),
+        rowOf({ tenantId: "user-1", aggregateId: "user-2" }),
+      ]);
+
+      const keys = await repository.findEventKeysOfAggregates({
+        aggregates: [{ tenantId: "user-1", aggregateId: "user-1" }],
+        aggregateType: "user",
+      });
+
+      expect(keys.map(({ EventId }) => EventId)).toEqual(["evt-user-1-user-1"]);
+      expect(String(query.mock.calls[0]?.[0]?.query)).not.toContain("EventPayload");
+    });
+
     it("asks nothing when no aggregate is asked", async () => {
       const { repository, query } = repositoryAnswering([]);
 

@@ -128,6 +128,7 @@ const SIMULATION_KEYS = [
   "command:textMessageStart",
   "handler:simulationRunMetrics",
   "projection:simulationRunState",
+  "projectionHistoryRebuild:simulationRunState",
   "projectionRebuild:simulationRunState",
   "projectionRefold:simulationRunState",
   "subscriber:pm:scenario_evaluations",

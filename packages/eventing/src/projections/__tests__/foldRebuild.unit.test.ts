@@ -22,6 +22,9 @@ import {
   type EventLogPageCursor,
   eventLogPagePositionOf,
 } from "../../stores/event-log-page-order.ts";
+import { EventStoreMemory } from "../../stores/eventStoreMemory.ts";
+import { EventRepositoryMemory } from "../../stores/repositories/eventRepositoryMemory.ts";
+import { wireFoldEventLoaders } from "../eventLogLoaders.ts";
 import { MAX_APPLIED_EVENT_IDS } from "../foldCache/foldCacheEntry.ts";
 import { FoldProjectionExecutor } from "../foldProjectionExecutor.ts";
 import type { ProjectionStoreContext } from "../projectionStoreContext.ts";
@@ -315,6 +318,77 @@ describe("rebuilding a fold's aggregate for a missed hand-off", () => {
     });
   });
 
+  describe("given an aggregate that started long before the event its fold missed", () => {
+    const [first, missed] = [at(1_000), at(9_000)];
+    const log = [first, missed];
+
+    /** Notes where each read of the history starts. */
+    function notingFold({ isPaged }: { isPaged: boolean }) {
+      const counting = countingFold({ log: () => log });
+      const starts = new Set<number | undefined>();
+      counting.fold.eventLoader = async ({ occurredAtMs }) => {
+        starts.add(occurredAtMs);
+        return log;
+      };
+      if (isPaged) {
+        counting.fold.options = { ...counting.fold.options, refoldOnOutOfOrder: false };
+        counting.fold.eventLoaderUpToPaged = async ({ upToEvent }) => {
+          starts.add(upToEvent.occurredAt);
+          return log;
+        };
+      }
+      return { ...counting, starts };
+    }
+
+    describe.each([{ isPaged: false }, { isPaged: true }])("when paged is $isPaged", (shape) => {
+      /** @scenario "A rebuild for old events reads the log from the aggregate's first event" */
+      it("reads from the first event on, and finds the state filed under the last", async () => {
+        const { fold, starts } = notingFold(shape);
+        const windows: ProjectionStoreContext["readWindow"][] = [];
+        fold.options = { ...fold.options, trustAbsentMiss: true, readWindow: { widthMs: 100 } };
+        fold.store.getWithApplied = async (_key, { readWindow }) => {
+          windows.push(readWindow);
+          return { state: null, appliedEventIds: [], miss: "absent" };
+        };
+        const span = { firstAtMs: first.occurredAt, lastAtMs: 20_000 };
+
+        await executor.rebuildBatch(fold, { missed: [missed], span }, context);
+
+        expect([...starts]).toEqual([first.occurredAt]);
+        // A row filed under a time no event occurred at is found by the read with no window.
+        expect(windows).toEqual([{ fromMs: first.occurredAt - 100, toMs: 20_100 }, undefined]);
+      });
+
+      /** @scenario "A rebuild for a missed hand-off reads the log from the event it missed" */
+      it("reads from the missed event on, and asks the log for no more than its history", async () => {
+        const { fold, starts } = notingFold(shape);
+        const eventStore = EventStoreMemory.createForTesting(
+          EventRepositoryMemory.createForTesting(),
+        );
+        const keysRead = vi.spyOn(eventStore, "findEventKeysOfAggregates");
+        wireFoldEventLoaders({ fold, log: { aggregateType, eventStore } });
+
+        await executor.rebuild(fold, missed, context);
+
+        expect([...starts]).toEqual([missed.occurredAt]);
+        expect(keysRead).not.toHaveBeenCalled();
+      });
+
+      /** @scenario "A rebuild leaves the stored row where it is filed" */
+      it("keeps the named fields of the stored state and folds the rest again", async () => {
+        const { fold, current } = notingFold(shape);
+        const { apply } = fold;
+        fold.apply = (state, event) => ({ ...state, ...apply(state, event) });
+        fold.options = { ...fold.options, keptOnRebuild: () => ({ filedAt: 7 }) };
+        await executor.execute(fold, first, context);
+
+        await executor.rebuild(fold, missed, context);
+
+        expect(current()?.state).toMatchObject({ filedAt: 7, seen: [first.id, missed.id] });
+      });
+    });
+  });
+
   describe("given a fold that missed several events of one aggregate", () => {
     const log = Array.from({ length: 9 }, (_, i) => ({
       ...at(1_000 * (i + 1)),
@@ -344,7 +418,7 @@ describe("rebuilding a fold's aggregate for a missed hand-off", () => {
         it("ends with the state and applied set of one rebuild per event", async () => {
           const once = foldOver({ history: () => history, isPaged });
           await executor.execute(once.fold, log[0]!, context);
-          await executor.rebuildBatch(once.fold, missed, context);
+          await executor.rebuildBatch(once.fold, { missed }, context);
 
           let landed = history;
           const inTurn = foldOver({ history: () => landed, isPaged });
@@ -376,9 +450,9 @@ describe("rebuilding a fold's aggregate for a missed hand-off", () => {
         const strict = new FoldProjectionExecutor({ refoldHistoryRetryDelaysMs: [] });
         await strict.execute(fold, folded, context);
 
-        await expect(strict.rebuildBatch(fold, [after, before], context)).rejects.toThrow(
-          "read an incomplete history; retrying",
-        );
+        await expect(
+          strict.rebuildBatch(fold, { missed: [after, before] }, context),
+        ).rejects.toThrow("read an incomplete history; retrying");
         expect(current()?.state.seen).toEqual([folded.id]);
       });
     });

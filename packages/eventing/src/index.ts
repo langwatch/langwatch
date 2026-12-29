@@ -232,6 +232,7 @@ export * from "./queues/dispatchError.ts";
 export * from "./queues/groupQueueFactory.ts";
 export * from "./queues/queue.types.ts";
 export * from "./projections/replayMarkerCheck.ts";
+export * from "./replay/historyBatches.ts";
 export * from "./replay/pMapLimited.ts";
 export * from "./replay/replayConstants.ts";
 export * from "./replay/replayEngine.ts";

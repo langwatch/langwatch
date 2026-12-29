@@ -255,12 +255,12 @@ Measured with 1.8 traces per second and 10 LLM evaluations on each trace, on 3 w
 | Most active parts in one weekly partition | 13 to 19 | 14 | 13 |
 | ClickHouse CPU used | 2.6 to 2.9 | 3.5 to 4.3 | 4.8 to 4.9 |
 
-With the default of 50 slots per project, `200` completed about 14 evaluations per second for that project, and its new traces took 2.7 s at p95.
+With the default of 50 slots per project, `200` completed about 14 evaluations per second for that project, and its new traces took 2.7 s at p95. The rates in [Throughput by size](#throughput-by-size) were measured with a wait of `1000` ms.
 
 - **More, smaller parts.** A shorter wait makes ClickHouse store more parts, each with fewer rows, and merge them in the background. Merges kept up at every setting here, and at `200` ClickHouse delayed and rejected no inserts in 30 minutes.
 - **CPU.** Each evaluation costs the same ClickHouse CPU at every setting. ClickHouse uses more in total at `200` because it completes more work, so give it room.
 - **When to raise it.** The bundled ClickHouse slows writes down at 150 active parts in one partition and refuses them at 250 with `Too many parts`. If you get near 150, give it more CPU first, then raise the wait.
-- **Object storage.** With the default settings the chart stores new parts on the local disk, with cold storage on too, so a shorter wait adds no S3 request for each write. New parts go straight to S3 in two cases: the local disk is almost full, or you set `MAX_DATA_PART_SIZE_BYTES` and the part is larger than that.
+- **Object storage.** With the default settings the chart stores new parts on the local disk, with cold storage on too, so a shorter wait adds no S3 request for each write. New parts go straight to S3 in three cases: the local disk is almost full, the part is larger than a `MAX_DATA_PART_SIZE_BYTES` you set, or cold storage is on and the data is already older than `clickhouse.cold.defaultTtlDays`. Raise the wait before you [import old traces](/self-hosting/upgrade-v3) with cold storage on.
 - **Your own ClickHouse.** The chart value doesn't apply: set `async_insert_busy_timeout_ms` on that server. If its new data goes straight to object storage, every part costs at least one write request, and 77 parts per second is about 6.7 million a day. Keep `1000` there.
 
 An `ASYNC_INSERT_BUSY_TIMEOUT_MS` under `clickhouse.env` wins over the chart value. Changing either restarts the ClickHouse pods.

@@ -70,6 +70,7 @@ var (
 		"tools/ecrtag",
 		"tools/docsdeploy",
 		"tools/chartheap",
+		"tools/esimport",
 		"tools/lambdaboot",
 		"tools/charts3region",
 		"tools/chartdeps",
