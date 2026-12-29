@@ -235,7 +235,7 @@ func NewBifrostRouter(ctx context.Context, opts BifrostOptions) (*BifrostRouter,
 		bf:              bf,
 		egressProxy:     egressProxy,
 		logger:          opts.Logger,
-		voyageClient:    newVoyageClient(),
+		voyageClient:    newVoyageClient(endpointPolicy),
 		endpointPolicy:  endpointPolicy,
 		anthropicCompat: compatEndpoints,
 		codexClient:     newCodexClient(endpointPolicy),
@@ -262,8 +262,16 @@ func NewBifrostRouter(ctx context.Context, opts BifrostOptions) (*BifrostRouter,
 // newVoyageClient builds the direct Voyage HTTP client. Shares the
 // gateway-wide request-timeout ceiling so no dispatch path keeps a shorter
 // hidden limit.
-func newVoyageClient() *http.Client {
-	return &http.Client{Timeout: ProviderRequestTimeoutSeconds * time.Second}
+func newVoyageClient(policy customerEndpointPolicy) *http.Client {
+	return &http.Client{
+		Timeout: ProviderRequestTimeoutSeconds * time.Second,
+		Transport: &http.Transport{
+			DialContext:         policy.operatorEgress().Dialer(30 * time.Second).DialContext,
+			TLSHandshakeTimeout: 10 * time.Second,
+			IdleConnTimeout:     90 * time.Second,
+			ForceAttemptHTTP2:   true,
+		},
+	}
 }
 
 // Close releases the underlying Bifrost connection pool. Safe to call

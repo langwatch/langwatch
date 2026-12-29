@@ -42,17 +42,46 @@ func proxiedDialer(t *testing.T, blockLocal bool, proxyURL string) Dialer {
 // @scenario "A provider call goes through the operator's outbound proxy"
 func TestADialTakesTheProxyOnlyForWhatIsOutside(t *testing.T) {
 	for target, viaProxy := range map[string]bool{
-		"api.provider.test:443":  true,
-		"api.provider.test:80":   true,
-		"unknown.elsewhere:443":  true,
-		"llm.corp.test:4000":     false,
-		"localhost:11434":        false,
-		"direct.partner.dev:443": false,
+		"api.provider.test:443":   true,
+		"api.provider.test:80":    true,
+		"unknown.elsewhere:443":   true,
+		"llm.corp.test:4000":      false,
+		"localhost:11434":         false,
+		"127.0.0.1.:11434":        false,
+		"llm.corp.test.:4000":     false,
+		"direct.partner.dev:443":  false,
+		"Direct.Partner.dev.:443": false,
 	} {
-		proxyURL, err := proxiedDialer(t, false, "http://proxy.corp.test:3128").proxyForDial(t.Context(), target)
+		proxyURL, _, err := proxiedDialer(t, false, "http://proxy.corp.test:3128").proxyForDial(t.Context(), target)
 		require.NoError(t, err, target)
 		assert.Equal(t, viaProxy, proxyURL != nil, target)
 	}
+}
+
+// The name has a public address too, and answers with that one alone when it
+// is asked again.
+//
+// @scenario "A provider call goes through the operator's outbound proxy"
+func TestADirectDialUsesThePrivateAddressItJudged(t *testing.T) {
+	server := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(server.Close)
+	_, port, err := net.SplitHostPort(server.Listener.Addr().String())
+	require.NoError(t, err)
+	proxy, _ := newOutboundProxy(&httpproxy.Config{HTTPSProxy: "http://127.0.0.1:1"})
+	var lookups int
+	policy := NewPolicy(true, []string{"llm.corp.test"}).WithOutboundProxy(proxy).WithLookup(
+		func(context.Context, string) ([]netip.Addr, error) {
+			lookups++
+			addrs := []netip.Addr{netip.MustParseAddr("93.184.216.34"), netip.MustParseAddr("127.0.0.1")}
+			return addrs[:min(len(addrs), 3-lookups)], nil
+		})
+
+	conn, err := policy.Dialer(time.Second).DialContext(t.Context(), "tcp", "llm.corp.test:"+port)
+
+	require.NoError(t, err)
+	assert.Equal(t, server.Listener.Addr().String(), conn.RemoteAddr().String())
+	_ = conn.Close()
+	assert.Equal(t, 1, lookups)
 }
 
 // @scenario "An outbound proxy opens no refused address"
@@ -99,7 +128,7 @@ func TestAFailedLookupGoesToTheProxyAndIsLogged(t *testing.T) {
 				return nil, &net.DNSError{Err: reason, Name: host, IsNotFound: logged == 0}
 			})
 
-		proxyURL, err := policy.Dialer(time.Second).proxyForDial(t.Context(), "api.provider.test:443")
+		proxyURL, _, err := policy.Dialer(time.Second).proxyForDial(t.Context(), "api.provider.test:443")
 
 		require.NoError(t, err, reason)
 		assert.NotNil(t, proxyURL, reason)

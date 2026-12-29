@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -24,9 +25,9 @@ import (
 // with errors.Is.
 var ErrOutboundProxy = errors.New("the outbound proxy did not connect")
 
-// proxiedLookupTimeout bounds the local lookup of a name the proxy resolves
+// ProxiedLookupTimeout bounds the local lookup of a name the proxy resolves
 // itself: a closed network's resolver may never answer for a public one.
-const proxiedLookupTimeout = 5 * time.Second
+const ProxiedLookupTimeout = 5 * time.Second
 
 // tunnelTimeout bounds connecting to the proxy and its answer to CONNECT.
 const tunnelTimeout = 30 * time.Second
@@ -117,6 +118,17 @@ func IsMetadataHost(host string) bool {
 		host == "metadata.goog" || strings.HasSuffix(host, ".compute.internal")
 }
 
+// RefusedName is the refusal of a normalized host that no lookup may lift.
+func RefusedName(host string) error {
+	if IsMetadataHost(host) {
+		return Refuse("metadata_endpoint")
+	}
+	if IsNumericHost(host) {
+		return Refuse("numeric_host")
+	}
+	return nil
+}
+
 // IsNumericHost reports a host that is no IP address as written but that some
 // proxies read as one: "2130706433", "0x7f000001", "127.1". Its last label is a
 // number, which no public name has.
@@ -133,44 +145,50 @@ func IsNumericHost(host string) bool {
 	return label != "" && strings.Trim(label, digits) == ""
 }
 
-// proxyForDial judges address as a direct dial would, then picks its way out.
-// A private address the policy admits is inside the network, so the
-// dial is direct. A name nothing answers for here is the proxy's to resolve,
-// a lookup that failed included: a closed network's resolver often answers so.
-func (d Dialer) proxyForDial(ctx context.Context, address string) (*url.URL, error) {
-	proxyURL := d.policy.proxy.proxyFor(address)
-	if proxyURL == nil {
-		return nil, nil
-	}
-	host, _, err := net.SplitHostPort(address)
+// proxyForDial judges address as a direct dial would, then picks its way out:
+// the proxy, or the judged addresses inside the network, or neither for a host
+// that takes no proxy. A name nothing answers for here is the proxy's to
+// resolve, a failed lookup included: a closed network's resolver often fails.
+func (d Dialer) proxyForDial(ctx context.Context, address string) (*url.URL, []netip.Addr, error) {
+	host, port, err := net.SplitHostPort(address)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	if IsMetadataHost(NormalizeHost(host)) {
-		return nil, Refuse("metadata_endpoint")
+	host = NormalizeHost(host)
+	proxyURL := d.policy.proxy.proxyFor(net.JoinHostPort(host, port))
+	if proxyURL == nil {
+		return nil, nil, nil
 	}
-	if IsNumericHost(host) {
-		return nil, Refuse("numeric_host")
+	if err := RefusedName(host); err != nil {
+		return nil, nil, err
 	}
 	addrs, err := d.policy.resolve(ctx, host)
 	if len(addrs) == 0 {
-		if err != nil && !ssrf.NameNotFound(err) {
-			d.policy.proxy.logger.Warn("outbound_proxy_lookup_failed", zap.String("host", host), zap.Error(err))
-		}
-		return proxyURL, nil
+		d.policy.proxy.logFailedLookup(host, err)
+		return proxyURL, nil, nil
 	}
 	if err := d.policy.check(host, addrs); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	for _, addr := range addrs {
-		if ssrf.Classify(addr.Unmap()) != ssrf.CategoryGlobal {
-			return nil, nil
-		}
+	inside := slices.DeleteFunc(slices.Clone(addrs), isOutside)
+	if len(inside) > 0 {
+		return nil, inside, nil
 	}
-	return proxyURL, nil
+	return proxyURL, nil, nil
 }
 
-// resolve is host's addresses, waiting no longer than proxiedLookupTimeout.
+func isOutside(addr netip.Addr) bool {
+	return ssrf.Classify(addr.Unmap()) == ssrf.CategoryGlobal
+}
+
+// logFailedLookup tells a resolver that failed from one that knows no such name.
+func (o *OutboundProxy) logFailedLookup(host string, err error) {
+	if err != nil && !ssrf.NameNotFound(err) {
+		o.logger.Warn("outbound_proxy_lookup_failed", zap.String("host", host), zap.Error(err))
+	}
+}
+
+// resolve is host's addresses, waiting no longer than ProxiedLookupTimeout.
 func (p Policy) resolve(ctx context.Context, host string) ([]netip.Addr, error) {
 	if addr, err := netip.ParseAddr(host); err == nil {
 		return []netip.Addr{addr}, nil
@@ -179,7 +197,7 @@ func (p Policy) resolve(ctx context.Context, host string) ([]netip.Addr, error) 
 	if lookup == nil {
 		lookup = ssrf.SystemLookup
 	}
-	ctx, cancel := context.WithTimeout(ctx, proxiedLookupTimeout)
+	ctx, cancel := context.WithTimeout(ctx, ProxiedLookupTimeout)
 	defer cancel()
 	return lookup(ctx, host)
 }

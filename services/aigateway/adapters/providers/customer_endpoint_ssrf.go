@@ -93,11 +93,15 @@ func validateCustomerEndpoint(ctx context.Context, rawURL string, policy custome
 	if parsed := net.ParseIP(host); parsed != nil {
 		return policy.egress.AddressError(parsed, host)
 	}
-	err = checkResolvedEndpoint(ctx, host, policy)
-	if isUnresolvedEndpoint(err) && policy.egress.Proxied(host, endpointPort(u, scheme)) {
-		return nil
+	if !policy.egress.Proxied(host, endpointPort(u, scheme)) {
+		return checkResolvedEndpoint(ctx, host, policy)
 	}
-	return err
+	ctx, cancel := context.WithTimeout(ctx, egress.ProxiedLookupTimeout)
+	defer cancel()
+	if err := checkResolvedEndpoint(ctx, host, policy); !isUnresolvedEndpoint(err) {
+		return err
+	}
+	return nil
 }
 
 // isUnresolvedEndpoint reports a host no address was found for here, which the
@@ -136,11 +140,8 @@ func parseCustomerEndpoint(rawURL string) (*url.URL, string, string, error) {
 	if host == "" {
 		return nil, "", "", fmt.Errorf("customer endpoint has no host")
 	}
-	if egress.IsMetadataHost(host) {
-		return nil, "", "", egress.Refuse("metadata_endpoint")
-	}
-	if egress.IsNumericHost(host) {
-		return nil, "", "", egress.Refuse("numeric_host")
+	if err := egress.RefusedName(host); err != nil {
+		return nil, "", "", err
 	}
 	return u, scheme, host, nil
 }

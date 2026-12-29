@@ -118,7 +118,7 @@ spec:
               pkg/config/otel.go.
             */}}
             {{- range .Values.extraEnvs }}
-            {{- if or (hasPrefix "LW_GATEWAY_" .name) (has .name (list "METRICS_API_KEY" "SSL_CERT_DIR" "SERVER_ADDR" "SERVER_DRAIN_DELAY_SECONDS" "SERVER_GRACEFUL_SECONDS" "BLOCK_LOCAL_HTTP_CALLS" "REQUIRE_HTTPS_CUSTOM_ENDPOINTS" "ALLOWED_PROXY_HOSTS")) }}
+            {{- if or (hasPrefix "LW_GATEWAY_" .name) (has .name (list "METRICS_API_KEY" "SSL_CERT_DIR" "SERVER_ADDR" "SERVER_DRAIN_DELAY_SECONDS" "SERVER_GRACEFUL_SECONDS" "BLOCK_LOCAL_HTTP_CALLS" "REQUIRE_HTTPS_CUSTOM_ENDPOINTS" "ALLOWED_PROXY_HOSTS" "BEDROCK_UNSAFE_ALLOW_AMBIENT_CREDENTIALS" "SERVER_MAX_REQUEST_BODY_BYTES" "A2A_PUBLIC_BASE_URL" "LOG_LEVEL" "OTEL_METRICS_EXPORTER" "OTEL_EXPORTER_PROMETHEUS_PORT" "OTEL_EXPORTER_OTLP_ENDPOINT" "OTEL_OTLP_ENDPOINT")) }}
             {{- fail (printf "gateway extraEnvs sets %s, which the chart sets itself; use the chart value that controls it" .name) }}
             {{- end }}
             {{- end }}
