@@ -241,8 +241,13 @@ describe("given an evaluator text checked on the PII model", () => {
     });
 
     /** @scenario "A deployment without the model fails the check" */
-    it("answers failed as not configured when the deployment names no model", async () => {
-      const org = await dataPrivacyOverMemory({ modelConfigured: false });
+    it.each([
+      { where: "on Cloud" },
+      { where: "self-hosted with the licence", selfHosted: true },
+      { where: "self-hosted without a licence", selfHosted: true, paid: false },
+    ])("answers failed as not configured when no model is named, $where", async (given) => {
+      const { where: _, ...organization } = given;
+      const org = await dataPrivacyOverMemory({ ...organization, modelConfigured: false });
 
       const answer = await org.app.evaluatePiiOnModel(CHECK);
 

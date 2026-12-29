@@ -65,10 +65,11 @@ export function guardrailFailureVerdict({
 }
 
 /**
- * PII detection skips only when it is not paid for. That never blocks the traffic, whatever the
- * failure mode, and the answer names the guardrail with why its text was not checked.
+ * PII detection skips only when it is not paid for or the server has no PII model. That never
+ * blocks the traffic, whatever the failure mode, and the answer names the guardrail with why its
+ * text was not checked.
  */
-function piiNotPaidVerdict({
+function piiNotCheckedVerdict({
   guardrail,
   result,
 }: {
@@ -107,7 +108,7 @@ export function guardrailVerdictOf({
 
   // PII detection skips with a text of LangWatch's own.
   if (given.status === "skipped" && checkType === PII_DETECTION_EVALUATOR) {
-    return piiNotPaidVerdict({ guardrail, result: given });
+    return piiNotCheckedVerdict({ guardrail, result: given });
   }
 
   const onRequest = direction === "request";

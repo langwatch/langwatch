@@ -303,6 +303,90 @@ describe("EvaluatorEngineMoveService", () => {
     });
   });
 
+  describe("when a check of a retired service runs", () => {
+    const TOPICS = [{ topic: "billing", description: "Invoices and payments" }];
+
+    /** @scenario "The checks of a retired service become a question on a decision model" */
+    it("asks what its settings said, with the labels a category question needs", async () => {
+      const { repository, service, create } = setup({ isSaas: true });
+      const settings = { allowed_topics: TOPICS };
+      await create({ id: "topic", config: { evaluatorType: "langevals/off_topic", settings } });
+      await create({
+        id: "competitor",
+        config: { evaluatorType: "langevals/competitor_llm", settings: { name: "ACME" } },
+      });
+
+      const report = await service.moveToEngines({ projectId, dryRun: false });
+
+      expect(report.items.map(({ evaluatorId, after }) => [evaluatorId, after])).toEqual([
+        [
+          "competitor",
+          { evaluatorType: "langevals/llm_boolean", engineKind: "decision", version: 2 },
+        ],
+        ["topic", { evaluatorType: "langevals/llm_category", engineKind: "decision", version: 2 }],
+      ]);
+      const topic = await repository.findById({ id: "topic", projectId });
+      expect(topic).toMatchObject({
+        config: {
+          evaluatorType: "langevals/llm_category",
+          settings: { categories: [{ name: "billing" }, { name: "other" }] },
+        },
+        engine: { kind: "decision", resultType: "category", failOn: ["other"] },
+      });
+    });
+
+    /** @scenario "The checks of a retired service become a question on a decision model" */
+    it("leaves an evaluator whose online evaluations set different topics", async () => {
+      const { service, create } = setup();
+      await create({ id: "topic", config: { evaluatorType: "langevals/off_topic" } });
+
+      const { items } = await service.moveToEngines({
+        projectId,
+        dryRun: false,
+        monitorParameters: {
+          topic: [{ allowed_topics: TOPICS }, { allowed_topics: [{ topic: "delivery" }] }],
+        },
+      });
+
+      expect(items[0]).toMatchObject({ outcome: "left", reason: "monitor_settings_differ" });
+    });
+
+    /** @scenario "A check that never judged is not switched on by the move" */
+    it("says that it never judged before it says that its online evaluations differ", async () => {
+      const { service, create } = setup();
+      await create({ id: "safety", config: { evaluatorType: "azure/content_safety" } });
+
+      const { items } = await service.moveToEngines({
+        projectId,
+        dryRun: false,
+        monitorParameters: { safety: [{ severity_threshold: 1 }, { severity_threshold: 6 }] },
+      });
+
+      expect(items[0]).toMatchObject({ outcome: "left", reason: "never_judged" });
+    });
+
+    /** @scenario "A check that never judged is not switched on by the move" */
+    it.each([
+      { type: "azure/content_safety", install: {}, moves: false },
+      { type: "azure/content_safety", install: { azureSafety: true, isSaas: true }, moves: true },
+      { type: "openai/moderation", install: { isSaas: true, isOpenAiKeySet: true }, moves: false },
+      { type: "openai/moderation", install: {}, moves: false },
+      { type: "openai/moderation", install: { isOpenAiKeySet: true }, moves: true },
+    ])("moves $type with $install: $moves", async ({ type, install, moves }) => {
+      const { repository, service, create } = setup(install);
+      await create({ id: "safety", config: { evaluatorType: type, settings: { categories: {} } } });
+
+      const { items } = await service.moveToEngines({ projectId, dryRun: false });
+
+      expect(items[0]).toMatchObject(
+        moves ? { outcome: "moved" } : { outcome: "left", reason: "never_judged" },
+      );
+      expect(await repository.findVersions({ projectId, evaluatorId: "safety" })).toHaveLength(
+        moves ? 2 : 1,
+      );
+    });
+  });
+
   describe("when a PII detection evaluator runs", () => {
     /** @scenario "PII detection moves to the specialised engine with the same entities" */
     it("keeps the entity selection and stores the specialised engine", async () => {
@@ -333,15 +417,10 @@ describe("EvaluatorEngineMoveService", () => {
     it("leaves each with its reason and does not report non-candidates", async () => {
       const { repository, service, create } = setup();
       const cases: [string, string][] = [
-        ["ragas/faithfulness", "ragas_port_pending"],
-        ["ragas/bleu_score", "no_exact_engine"],
-        ["ragas/rouge_score", "no_exact_engine"],
-        ["azure/jailbreak", "billing_would_change"],
-        ["openai/moderation", "billing_would_change"],
         ["langevals/exact_match", "no_exact_engine"],
         ["langevals/basic", "no_exact_engine"],
         ["langevals/valid_format", "no_exact_engine"],
-        ["langevals/sentiment", "no_move_defined"],
+        ["langevals/pairwise_compare", "no_move_defined"],
       ];
       for (const [evaluatorType, _] of cases) {
         await create({ id: evaluatorType, config: { evaluatorType } });
@@ -350,6 +429,7 @@ describe("EvaluatorEngineMoveService", () => {
         id: "native",
         config: { evaluatorType: "langwatch/api_keys_and_secrets_detection" },
       });
+      await create({ id: "ragas", config: { evaluatorType: "ragas/faithfulness" } });
       await create({ id: "query", config: { evaluatorType: "langwatch/query" } });
       await create({ id: "code", type: "code", config: { code: "x" } });
 

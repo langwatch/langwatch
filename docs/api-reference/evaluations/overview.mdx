@@ -21,10 +21,22 @@ The `{evaluator}` segment takes any of three things:
 
 `POST /api/v1/guardrails/{evaluator}/evaluate` is the same call in gating mode. Every evaluator outcome carries `passed`, including a skip, an evaluator error and a timeout. A refused request, such as a bad API key or invalid input, carries none. Let the request through only when `passed` is true.
 
-What a guard that could not run answers depends on the project. On a project without the new online evaluations editor, a skipped or failed evaluator usually answers `passed: true`, so a judge outage does not block your traffic. PII detection that failed, an evaluator that ran out of time, an evaluator whose code found no free slot to run, and a retired evaluator answer `passed: false`.
+The call answers within 30 seconds. An evaluator that skips, fails or runs out of time answers HTTP 200 with `passed: false` and a `code`, such as `evaluator_timeout`. This holds while the online evaluations editor is on, as it is by default.
 
-With the new online evaluations editor, the call answers within 30 seconds, and an evaluator that skips, fails or runs out of time answers HTTP 200 with `passed: false` and a `code`, such as `evaluator_timeout`. When LangWatch cannot read that setting within 2 seconds, the call is answered as on a project without the editor.
+The editor is off on a server that sets `RELEASE_ONLINE_EVALUATIONS_EDITOR=0`, or for one project through a targeting rule. A guardrail call also runs as if the editor were off when LangWatch cannot read the flag, or not within 2 seconds.
 
-On either kind of project, PII detection that is not paid for, or a guardrail that is switched off, answers `status: "skipped"` with `passed: true` and no `code`, and its text goes through unchecked.
+With the editor off, most evaluators that skip or fail answer `passed: true`. These still answer `passed: false`:
 
-On a project without the editor, a plain JSON call whose judge is still working after 95 seconds answers HTTP 504 `evaluation_response_timeout` with `passed: false`. To tell an error from a verdict, check the HTTP status and the result's `status`: an evaluator error can also answer HTTP 200 with `status: "error"`.
+- PII detection that failed.
+- Any evaluator that ran out of time.
+- Code that got no free slot to run in (`evaluator_busy`).
+- An evaluator this server cannot run, such as an LLM judge or code without the NLP service.
+- A retired evaluator, also when it skips.
+
+A server cannot run an LLM judge without the NLP service. It cannot run a code or workflow evaluator, a regex rule or a format check without the NLP service either, or where running code is switched off. An NLP service that is only down for a moment counts as a failed evaluator.
+
+With the editor off, a plain JSON request can also stay open longer than 30 seconds. After 95 seconds it answers HTTP 504 with `code: "evaluation_response_timeout"` and `passed: false`, and without a result `status`.
+
+PII detection that is not paid for or has no PII model on the server, or a guardrail that is switched off, answers `status: "skipped"` with `passed: true` and no `code`, and its text goes through unchecked. So does a check by a retired `azure/*` or `openai/moderation` id whose keys were never set up.
+
+To tell an error from a verdict, check the HTTP status first, then the result's `status`: an evaluator error can also answer HTTP 200 with `status: "error"`.

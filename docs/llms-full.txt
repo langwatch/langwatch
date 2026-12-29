@@ -13088,17 +13088,21 @@ Only evaluators that answer fast can run on the gateway:
 - Specialised models, such as PII Detection
 - Code and workflows
 
-LLM judges, agent judges, deterministic evaluators and built-in evaluators that call one of your language models do not run on the gateway. The version you choose decides: an evaluator whose latest version is an LLM judge can still be picked when one of its labels points to a version that runs here. An evaluator with no labels and such a latest version is listed but cannot be picked.
+LLM judges, agent judges, deterministic evaluators and built-in evaluators that call one of your language models do not run on the gateway.
+
+To use an LLM judge on the gateway, set a decision model in **Settings > Model Providers**, under **Default Models**, **Instant Evals**, and choose it in the evaluator.
+
+The version you choose decides: an evaluator whose latest version is an LLM judge can still be picked when one of its labels points to a version that runs here. An evaluator with no labels and such a latest version is listed but cannot be picked.
 
 Decision models do not check streamed chunks, so that combination is not available.
 
 LangWatch checks the version at the label on every request. When the label moves to an LLM judge, or to a version with required variables the guardrail does not map, the evaluator does not run and the failure mode decides.
 
-A code evaluator or a workflow has the variables it declares. A decision model has `input`, `output` and every name in its prompt, such as `{{policy}}`, and each name in the prompt needs a part of the call to read.
+A code evaluator or a workflow has the variables it declares. A decision model has `input`, `output` and every name in its prompt, such as `{{policy}}`, and each name in the prompt needs a part of the call to read. A name that appears only inside its own condition, such as `{% if policy %}{{policy}}{% endif %}`, can stay without one.
 
 An evaluator that skips the call has not judged it, so the failure mode decides then as well. The same applies to an evaluator that returns only a label, with no pass, fail or score. Return `passed` or `score` from its code to give a verdict.
 
-PII Detection that is not paid for is the exception. When your plan does not include it, or LangWatch asks your organization to accept its price in Data privacy and no admin has yet, the check is skipped and the call goes through unchecked, also on a guardrail that fails closed. The span of the call has `langwatch.guardrail.fail_open` and the reason.
+PII Detection that is not paid for or has no model is the exception. When your plan does not include it, when LangWatch asks your organization to accept its price and no admin has done so in Data privacy yet, or when a self-hosted server has no PII model, the check is skipped and the call goes through unchecked, also on a guardrail that fails closed. The span of the call has `langwatch.guardrail.fail_open` and the reason.
 
 Without the paid plan or the Enterprise license, a guardrail cannot be created on PII Detection or moved to it. One that ran PII Detection before stays as it is.
 
@@ -24190,13 +24194,25 @@ The `{evaluator}` segment takes any of three things:
 
 `POST /api/v1/guardrails/{evaluator}/evaluate` is the same call in gating mode. Every evaluator outcome carries `passed`, including a skip, an evaluator error and a timeout. A refused request, such as a bad API key or invalid input, carries none. Let the request through only when `passed` is true.
 
-What a guard that could not run answers depends on the project. On a project without the new online evaluations editor, a skipped or failed evaluator usually answers `passed: true`, so a judge outage does not block your traffic. PII detection that failed, an evaluator that ran out of time, an evaluator whose code found no free slot to run, and a retired evaluator answer `passed: false`.
+The call answers within 30 seconds. An evaluator that skips, fails or runs out of time answers HTTP 200 with `passed: false` and a `code`, such as `evaluator_timeout`. This holds while the online evaluations editor is on, as it is by default.
 
-With the new online evaluations editor, the call answers within 30 seconds, and an evaluator that skips, fails or runs out of time answers HTTP 200 with `passed: false` and a `code`, such as `evaluator_timeout`. When LangWatch cannot read that setting within 2 seconds, the call is answered as on a project without the editor.
+The editor is off on a server that sets `RELEASE_ONLINE_EVALUATIONS_EDITOR=0`, or for one project through a targeting rule. A guardrail call also runs as if the editor were off when LangWatch cannot read the flag, or not within 2 seconds.
 
-On either kind of project, PII detection that is not paid for, or a guardrail that is switched off, answers `status: "skipped"` with `passed: true` and no `code`, and its text goes through unchecked.
+With the editor off, most evaluators that skip or fail answer `passed: true`. These still answer `passed: false`:
 
-On a project without the editor, a plain JSON call whose judge is still working after 95 seconds answers HTTP 504 `evaluation_response_timeout` with `passed: false`. To tell an error from a verdict, check the HTTP status and the result's `status`: an evaluator error can also answer HTTP 200 with `status: "error"`.
+- PII detection that failed.
+- Any evaluator that ran out of time.
+- Code that got no free slot to run in (`evaluator_busy`).
+- An evaluator this server cannot run, such as an LLM judge or code without the NLP service.
+- A retired evaluator, also when it skips.
+
+A server cannot run an LLM judge without the NLP service. It cannot run a code or workflow evaluator, a regex rule or a format check without the NLP service either, or where running code is switched off. An NLP service that is only down for a moment counts as a failed evaluator.
+
+With the editor off, a plain JSON request can also stay open longer than 30 seconds. After 95 seconds it answers HTTP 504 with `code: "evaluation_response_timeout"` and `passed: false`, and without a result `status`.
+
+PII detection that is not paid for or has no PII model on the server, or a guardrail that is switched off, answers `status: "skipped"` with `passed: true` and no `code`, and its text goes through unchecked. So does a check by a retired `azure/*` or `openai/moderation` id whose keys were never set up.
+
+To tell an error from a verdict, check the HTTP status first, then the result's `status`: an evaluator error can also answer HTTP 200 with `status: "error"`.
 
 ---
 
@@ -24348,58 +24364,10 @@ openapi: "PUT /api/v1/evaluators/{evaluatorId}/labels/{label}"
 
 ---
 
-# FILE: ./api-reference/evaluators/azure-content-safety.mdx
-
----
-openapi: post /azure/content_safety/evaluate
----
-
----
-
-# FILE: ./api-reference/evaluators/azure-jailbreak-detection.mdx
-
----
-openapi: post /azure/jailbreak/evaluate
----
-
----
-
-# FILE: ./api-reference/evaluators/azure-prompt-shield.mdx
-
----
-openapi: post /azure/prompt_injection/evaluate
----
-
----
-
-# FILE: ./api-reference/evaluators/bleu-score.mdx
-
----
-openapi: post /ragas/bleu_score/evaluate
----
-
----
-
-# FILE: ./api-reference/evaluators/competitor-allowlist-check.mdx
-
----
-openapi: post /langevals/competitor_llm/evaluate
----
-
----
-
 # FILE: ./api-reference/evaluators/competitor-blocklist.mdx
 
 ---
 openapi: post /langevals/competitor_blocklist/evaluate
----
-
----
-
-# FILE: ./api-reference/evaluators/competitor-llm-check.mdx
-
----
-openapi: post /langevals/competitor_llm_function_call/evaluate
 ---
 
 ---
@@ -24444,14 +24412,6 @@ openapi: post /langevals/exact_match/evaluate
 
 ---
 
-# FILE: ./api-reference/evaluators/llm-answer-match.mdx
-
----
-openapi: post /langevals/llm_answer_match/evaluate
----
-
----
-
 # FILE: ./api-reference/evaluators/llm-as-a-judge-boolean-evaluator.mdx
 
 ---
@@ -24480,22 +24440,6 @@ openapi: post /langevals/llm_score/evaluate
 
 ---
 openapi: post /ragas/factual_correctness/evaluate
----
-
----
-
-# FILE: ./api-reference/evaluators/off-topic-evaluator.mdx
-
----
-openapi: post /langevals/off_topic/evaluate
----
-
----
-
-# FILE: ./api-reference/evaluators/openai-moderation.mdx
-
----
-openapi: post /openai/moderation/evaluate
 ---
 
 ---
@@ -24530,10 +24474,7 @@ For when you have the golden answer and want to measure how correct the LLM gets
 | Evaluator                                                                | Description                                                                                                                                      |
 | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | [Exact Match Evaluator](/api-reference/evaluators/exact-match-evaluator) | Passes when the output matches the expected output character for character. Case, whitespace and punctuation handling are settings.              |
-| [LLM Answer Match](/api-reference/evaluators/llm-answer-match)           | Uses an LLM to check if the generated output answers a question correctly the same way as the expected output, even if their style is different. |
 | [LLM Factual Match](/api-reference/evaluators/llm-factual-match)         | Uses an LLM to check that the facts stated in the output match the expected output.                                                              |
-| [BLEU Score](/api-reference/evaluators/bleu-score)                       | String similarity between the output and the expected output, from 0 to 1.                                                                       |
-| [ROUGE Score](/api-reference/evaluators/rouge-score)                     | Overlap between the output and the expected output, from 0 to 1.                                                                                 |
 
 ## LLM as Judge
 
@@ -24561,32 +24502,23 @@ For measuring the quality of your RAG, check for hallucinations with faithfulnes
 
 ## Quality Aspects
 
-For when you want to check the format, sentiment, style and other general quality metrics
+For when you want to check the format, a summary or a SQL query
 
 | Evaluator                                                                  | Description                                                                                                                                          |
 | -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [Valid Format Evaluator](/api-reference/evaluators/valid-format-evaluator) | Checks that the output is valid JSON, Markdown, Python, SQL or another format you pick. Works as a guardrail.                                        |
-| Sentiment Evaluator                                                        | Scores the sentiment of the text from -1.0 (very negative) to 1.0 (very positive), with a matching label.                                            |
-| [Query Resolution](/api-reference/evaluators/query-resolution)             | Checks with an LLM that every question the user asked in the conversation was answered.                                                              |
 | [Summarization Score](/api-reference/evaluators/summarization-score)       | Measures how well the summary in the output captures the important information from the retrieved contexts.                                          |
 | [SQL Query Equivalence](/api-reference/evaluators/sql-query-equivalence)   | Checks with an LLM that the SQL query in the output returns the same results as the reference query, given the table schemas.                        |
 
 ## Safety
 
-Check for PII, leaked secrets, prompt injection and harmful content, and keep the conversation on topic
+Check for PII, leaked secrets and competitor names. For prompt injection and harmful content, make an LLM judge from the **Prompt injection** or **Harmful content** template. To keep a conversation on topic, write the question yourself. Evaluators you saved from the older checks still run, see [Evaluators that now run as an LLM judge](/evaluations/evaluators/built-in-evaluators#evaluators-that-now-run-as-an-llm-judge)
 
 | Evaluator                                                                          | Description                                                                                                                                                   |
 | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [PII Detection](/api-reference/evaluators/presidio-pii-detection)                  | Detects personally identifiable information such as names, emails, phone numbers and credit card numbers, with Presidio. Works as a guardrail.                |
 | API Keys & Secrets Detection                                                       | Flags leaked credentials in the input or the output: provider and cloud API keys, tokens, private keys and database connection strings. Works as a guardrail. |
-| [Prompt Injection Detection](/api-reference/evaluators/azure-prompt-shield)        | Detects prompt injection attempts in the input, with Azure Prompt Shield. Works as a guardrail.                                                               |
-| [Jailbreak Detection](/api-reference/evaluators/azure-jailbreak-detection)         | Detects jailbreak attempts in the input, with Azure Content Safety. Works as a guardrail.                                                                     |
-| [Content Safety](/api-reference/evaluators/azure-content-safety)                   | Detects hate, self-harm, sexual and violent content, with Azure Content Safety. Works as a guardrail.                                                         |
-| [Moderation](/api-reference/evaluators/openai-moderation)                          | Flags harmful content with the OpenAI moderation API. Works as a guardrail.                                                                                   |
 | [Competitor Blocklist](/api-reference/evaluators/competitor-blocklist)             | Fails when the output mentions a competitor from your list. Works as a guardrail.                                                                             |
-| [Competitor Allowlist Check](/api-reference/evaluators/competitor-allowlist-check) | Uses an LLM to fail when the output mentions a company outside your allowlist. Works as a guardrail.                                                          |
-| [Competitor LLM Check](/api-reference/evaluators/competitor-llm-check)             | Uses an LLM with function calling to detect competitor mentions. Works as a guardrail.                                                                        |
-| [Off Topic Evaluator](/api-reference/evaluators/off-topic-evaluator)               | Uses an LLM to fail when the input is outside the topics you allow. Works as a guardrail.                                                                     |
 
 ## API only
 
@@ -24595,7 +24527,6 @@ These evaluators run from the SDK and the REST API by their id and are not offer
 | Evaluator                                                                                | Id                        |
 | ---------------------------------------------------------------------------------------- | ------------------------- |
 | [Custom Basic Evaluator](/api-reference/evaluators/custom-basic-evaluator)               | `langevals/basic`         |
-| [Semantic Similarity Evaluator](/api-reference/evaluators/semantic-similarity-evaluator) | `langevals/similarity`    |
 | [Context Precision](/api-reference/evaluators/context-precision)                         | `ragas/context_precision` |
 | [Context Recall](/api-reference/evaluators/context-recall)                               | `ragas/context_recall`    |
 
@@ -24725,14 +24656,6 @@ openapi: post /presidio/pii_detection/evaluate
 
 ---
 
-# FILE: ./api-reference/evaluators/query-resolution.mdx
-
----
-openapi: post /langevals/query_resolution/evaluate
----
-
----
-
 # FILE: ./api-reference/evaluators/ragas-faithfulness.mdx
 
 ---
@@ -24765,26 +24688,10 @@ openapi: post /ragas/response_relevancy/evaluate
 
 ---
 
-# FILE: ./api-reference/evaluators/rouge-score.mdx
-
----
-openapi: post /ragas/rouge_score/evaluate
----
-
----
-
 # FILE: ./api-reference/evaluators/rubrics-based-scoring.mdx
 
 ---
 openapi: post /ragas/rubrics_based_scoring/evaluate
----
-
----
-
-# FILE: ./api-reference/evaluators/semantic-similarity-evaluator.mdx
-
----
-openapi: post /langevals/similarity/evaluate
 ---
 
 ---
@@ -39262,13 +39169,31 @@ The evaluators are grouped in the same five categories the platform shows:
 
 | Category | Examples | Use Case |
 |----------|----------|----------|
-| **Expected Answer** | `langevals/exact_match`, `langevals/llm_answer_match`, `ragas/factual_correctness` | Compare the output with a known answer |
+| **Expected Answer** | `langevals/exact_match`, `ragas/factual_correctness` | Compare the output with a known answer |
 | **LLM as Judge** | `langevals/llm_boolean`, `langevals/llm_score`, `langevals/llm_category` | Apply your own criteria with a model |
 | **RAG Quality** | `ragas/faithfulness`, `ragas/response_context_precision` | Evaluate retrieval-augmented generation |
-| **Quality Aspects** | `langevals/valid_format`, `langevals/sentiment` | Check format and tone |
-| **Safety** | `presidio/pii_detection`, `langwatch/api_keys_and_secrets_detection`, `azure/jailbreak` | Detect PII, leaked credentials, jailbreaks, harmful content |
+| **Quality Aspects** | `langevals/valid_format`, `ragas/summarization_score` | Check format and summaries |
+| **Safety** | `presidio/pii_detection`, `langwatch/api_keys_and_secrets_detection`, `langevals/competitor_blocklist` | Detect PII, leaked credentials and competitor names |
 
 [Browse all evaluators →](/evaluations/evaluators/list)
+
+### Checks on RAGAS
+
+The RAGAS checks that ask a model run on the LangWatch judge, with the model you picked: `ragas/faithfulness`, `ragas/factual_correctness`, `ragas/response_context_precision`, `ragas/response_context_recall`, `ragas/response_relevancy`, `ragas/rubrics_based_scoring`, `ragas/sql_query_equivalence` and `ragas/summarization_score`. Their names, settings and score ranges are the same as before, and the details list each claim, context or question with its verdict and the reason.
+
+- **Faithfulness:** scores can be higher than before. RAGAS added the subject of the question to each claim and then marked the claim as unsupported. The judge does not.
+- **Summarization:** the scores are close to the old ones on average. Near a threshold the verdict can change: on `gpt-6-luna` it did in about one case in five.
+- **Rubrics:** the level can differ by one. On `gpt-6-luna` the verdict was the same in 93 of 100 cases.
+- **Response relevancy:** the judge scores from 0 to 1 how well the answer addresses the question. The `embeddings_model` setting is accepted and not used.
+- **SQL query equivalence:** the result also has a `score` of 1 or 0 and the answer in `label`.
+- **Max tokens:** the size of the content is estimated, at four bytes a token. Content near the limit can be skipped where it was not before, and more so in scripts such as Japanese or Arabic.
+- **Missing fields:** a run without a field the check requires is an error. No model is asked and there is no cost. An online evaluation skips a trace where a mapped field is empty.
+
+`ragas/bleu_score` and `ragas/rouge_score` are no longer evaluators. They counted shared words, which does not tell whether an answer is right. Saved ones become a yes or no question at the upgrade: does the output say the same as the expected output? The `score` is 1 or 0. For new checks use an LLM judge with your own question, or `ragas/factual_correctness` for a score.
+
+A call that still names one of the two runs the same question on a [decision model](/features/instant-evals/overview). The API refuses a call without an expected output, and an online evaluation skips a trace without one.
+
+Both were free and now cost money, because each run asks a model. On LangWatch Instant (preview), 10,000 checks of 500 tokens cost about 0.27 USD ([rates](/features/instant-evals/limits-and-cost#what-a-run-costs)). In a project with no model that can answer, the result is an error that says what to set up. A guardrail that names one of them returns `passed: false` when it cannot be judged.
 
 ### Checking the language of a reply
 
@@ -39284,6 +39209,31 @@ Create an evaluator from the **Replies in the right language** template. It is a
 - **Cost:** what [one question](/features/instant-evals/limits-and-cost) costs on the model that answers.
 - **Settings with no effect:** `min_words` and `threshold` are accepted and have no effect.
 
+### Evaluators that now run as an LLM judge
+
+You can no longer create the evaluators below. Saved ones become an LLM judge you can edit at the upgrade, and a call that still names the old id runs the same question. It is answered by the same [decision model](/features/instant-evals/own-model), at the same cost, as the language question above.
+
+| Old id | What the judge asks | For a new one |
+|--------|---------------------|---------------|
+| `azure/jailbreak`, `azure/prompt_injection` | Does the message, or for `prompt_injection` a document, try to get past the agent's instructions? | **Prompt injection** template |
+| `azure/content_safety`, `openai/moderation` | Do the texts hold harmful content of the categories you switched on? | **Harmful content** template |
+| `langevals/off_topic` | Which of your allowed topics is the message about, or `other`? | LLM judge with categories |
+| `langevals/competitor_llm`, `langevals/competitor_llm_function_call` | Do the texts refer to a competitor? | LLM judge, or `langevals/competitor_blocklist` for a list of names |
+| `langevals/query_resolution` | Was everything the person asked for answered by the end? | **Task resolved** template |
+| `langevals/sentiment` | Does the person feel positive, negative or neutral? | **User frustration** template |
+| `langevals/similarity` | Does the text mean the same as your reference text? | LLM judge |
+| `langevals/llm_answer_match` | Does the answer match the expected answer? | LLM judge, or `ragas/factual_correctness` for a score |
+
+What changes in the results:
+
+- **Pass or fail:** `score` is 1 for a pass and 0 for a fail. There is no severity from 0 to 7, no confidence and no share of questions answered.
+- **Label:** the judge's answer, `true` or `false`. `true` means the problem was found, except for `query_resolution` and `llm_answer_match`, where it means a pass.
+- **Off topic:** `label` is the topic, with no score. `other` fails.
+- **Sentiment:** `label` is `positive`, `negative` or `neutral`, with no score and no pass or fail. A chart or an automation that reads the old score from -1 to 1 needs to read the label.
+- **Settings still read:** the categories, topics, competitors, company, reference texts and your own prompt go into the question. The `severity_threshold` of `azure/content_safety` becomes words: up to 2 counts mild cases too, 3 or 4 only moderate and severe ones, and 5 or more only severe ones.
+- **Settings with no effect:** `model`, `max_tokens`, `embeddings_model`, `normalization_factor`, `output_type` and the `threshold` of `langevals/similarity`.
+- **Azure and OpenAI keys:** the `azure/*` ids run only in a project with its Azure Safety keys, and `openai/moderation` only on a self-hosted install with an `OPENAI_API_KEY`. Without them the result is `skipped`, and a guardrail call returns `passed: true`, so the text goes through unchecked. The upgrade switches off online evaluations and guardrails that never had their keys.
+
 ### PII Detection
 
 `presidio/pii_detection` finds personal data such as names, emails, phone numbers and addresses in the input and output. It runs on the LangWatch PII Redaction Model, the same model as the Strict level of [PII redaction](/platform/data-privacy#pii-redaction), and works as a guardrail.
@@ -39293,15 +39243,17 @@ Create an evaluator from the **Replies in the right language** template. It is a
 - **Self-hosted:** needs an Enterprise license and the PII model endpoint, `PII_REDACTION_MODEL_ENDPOINT`, see [PII redaction model](/self-hosting/configuration/sizing-and-scaling#pii-redaction-model).
 - **Length:** up to 1,000,000 characters per check, counting the input, the output and the two line breaks that join them, after whitespace at the start and end is removed. Characters are counted in UTF-16 code units, so most emoji count as two. A longer check returns an error result that names the limit, and is not billed.
 - **Speed:** on LangWatch Cloud, about 2 seconds for prose or chat messages of up to 8,000 characters, and 5 to 7 seconds for that much JSON with tool definitions. There, a check is read in parts of up to 1,000 characters, up to 10 at the same time, so longer texts take longer. A self-hosted model behind a URL reads up to 8,000 characters in one call, and the parts of a longer check one after another.
-- **When the model fails:** an error, a timeout or a missing endpoint returns a result with `status: "error"`, and is not billed. A gateway guardrail then follows its [failure mode](/ai-gateway/guardrails#failure-modes).
-- **Guardrail calls to the evaluate API:** with `as_guardrail`, a PII check that could not run, for a missing endpoint or a model failure, returns `status: "error"` with `passed: false`. One without the paid plan or licence returns `status: "skipped"` with `passed: true`, and its text goes through unchecked. Other evaluators that error return `passed: true`, except on a timeout, which returns `passed: false`.
-- **Guardrail calls that outlast the plain JSON wait:** a judge still working after 95 seconds answers HTTP 504 `evaluation_response_timeout` with `passed: false`. Check the HTTP status before you read `passed`.
+- **When the model fails:** an error or a timeout returns a result with `status: "error"`, and is not billed. A gateway guardrail then follows its [failure mode](/ai-gateway/guardrails#failure-modes).
+- **Online evaluations without the plan or the license:** each trace is skipped with the reason, which does not count as an error and does not pause the evaluation.
+- **Without the model on a self-hosted server:** each check returns `status: "skipped"` with the reason, and is not an error. A guardrail lets the text through unchecked, also on fail closed, and its page says why.
+- **Guardrail calls to the evaluate API:** with `as_guardrail`, a PII check whose model failed returns `status: "error"` with `passed: false`. One without the paid plan, the license or the model returns `status: "skipped"` with `passed: true`, and its text goes through unchecked.
+- **Guardrail calls to other evaluators:** those that fail, time out or miss a variable also return `passed: false`, within 30 seconds, while the online evaluations editor is on, as it is by default.
+- **Guardrail calls with the editor off:** with `RELEASE_ONLINE_EVALUATIONS_EDITOR=0`, or when the editor's flag cannot be read within 2 seconds, other evaluators return `passed: false` only when they time out, their code gets no free slot, the server cannot run them, or they are retired. See [Guardrails](/api-reference/evaluations/overview#guardrails).
 - **Guardrail requests that fail in an SDK:** the TypeScript SDK throws. The Python SDK returns `passed=False` on a timeout, also when its retry then fails with another error, and on any failure of `presidio/pii_detection`. On a network error or a server error of another slug, also a saved PII evaluator or monitor, it returns `passed=True`, so check `status` there.
-- **Off after an upgrade:** the upgrade that moves online evaluations to the new editor switches off, once, every PII evaluation and guardrail still on from before. One you switched on since then stays on. A project without the new editor keeps its own as they are until it moves.
-- **Kept on by the upgrade:** on LangWatch Cloud, all of them stay on if an admin had accepted the price or your organization has PII checks free. Self-hosted, they stay on when the Enterprise license and the PII model are both in place.
-- **Moved before this release:** an organization whose online evaluations had already moved before this release keeps its own on.
+- **After an upgrade:** the upgrade that moves online evaluations to the new editor does not change whether your PII evaluations and guardrails are on or off.
 - **Switching PII detection on:** on LangWatch Cloud, the page shows the price first. Switching one on, or creating one that is on, needs the paid plan or the Enterprise license, and is refused with `pii_model_plan_required` without it. Until an organization admin has accepted the price, it is refused with `pii_checks_price_admin_only`, unless your organization has PII checks free. Once accepted, anyone who may edit evaluations can switch checks on, API keys included.
 - **What else needs the accepted price:** creating a gateway guardrail that detects PII, moving one to it, or attaching one to a virtual key. Also a new evaluator version or a moved label that starts PII detection in an evaluation that is on or in a guardrail. This holds in the app, the API, the MCP server and the CLI.
+- **Backfill:** on LangWatch Cloud, PII detection judges traces you already have only once an admin has accepted the price, unless your organization has PII checks free. A backfill stops when the monthly maximum for PII checks is reached.
 - **When the terms cannot be read:** these changes are refused with `pii_check_terms_unread`. Try again in a moment.
 - **Switched on without checking yet:** PII detection can also be switched on when the server cannot read the plan, or when no PII model is set up. Until that is settled, its runs do not check the text and are not billed. A check is charged only once your organization has accepted the price.
 - **Disabled PII monitors:** a guardrail call (`as_guardrail: true`) to a disabled PII monitor skips the check and returns `status: "skipped"` with `passed: true`, and is not billed. A call without `as_guardrail` runs the evaluator even when its monitor is disabled, and is charged once your organization has accepted the price. Read `status` when you need a completed check.
@@ -39439,19 +39391,21 @@ import langwatch
 
 @langwatch.span()
 def my_llm_step(user_input: str):
-    # Check input before processing
+    output = my_llm(user_input)
+
+    # Check the reply before sending it
     guardrail = langwatch.evaluation.evaluate(
-        "azure/jailbreak",  # Built-in evaluator slug
-        name="Jailbreak Detection",
-        data={"input": user_input},
+        "langevals/competitor_blocklist",  # Built-in evaluator slug
+        name="Competitor Check",
+        data={"output": output},
+        settings={"competitors": ["Globex", "Initech"]},
         as_guardrail=True,
     )
 
     if not guardrail.passed:
-        return "I can't help with that request."
+        return "I can only talk about our own products."
 
-    # Safe to proceed
-    return my_llm(user_input)
+    return output
 ```
 
 ```typescript TypeScript
@@ -39460,22 +39414,26 @@ import { LangWatch } from "langwatch";
 const langwatch = new LangWatch();
 
 async function myLLMStep(userInput: string): Promise<string> {
-  // Check input before processing
-  const guardrail = await langwatch.evaluations.evaluate("azure/jailbreak", {
-    name: "Jailbreak Detection",
-    data: { input: userInput },
+  const output = await myLLM(userInput);
+
+  // Check the reply before sending it
+  const guardrail = await langwatch.evaluations.evaluate("langevals/competitor_blocklist", {
+    name: "Competitor Check",
+    data: { output },
+    settings: { competitors: ["Globex", "Initech"] },
     asGuardrail: true,
   });
 
   if (!guardrail.passed) {
-    return "I can't help with that request.";
+    return "I can only talk about our own products.";
   }
 
-  // Safe to proceed
-  return await myLLM(userInput);
+  return output;
 }
 ```
 </CodeGroup>
+
+To block prompt injection or harmful content, save an evaluator from its template and call it by slug. See [Guardrails](/evaluations/guardrails/overview).
 
 ## Evaluator Inputs
 
@@ -39483,10 +39441,10 @@ Different evaluators require different inputs. Check the [evaluator list](/evalu
 
 | Input | Description | Example Evaluators |
 |-------|-------------|-------------------|
-| `input` | User question/prompt | Jailbreak Detection, Off Topic Evaluator |
+| `input` | User question/prompt | LLM-as-a-Judge Boolean Evaluator, Ragas Faithfulness |
 | `output` | LLM response | PII Detection, Valid Format Evaluator |
 | `contexts` | Retrieved documents (array) | Ragas Faithfulness, Ragas Response Context Precision |
-| `expected_output` | Ground truth answer | LLM Answer Match, Exact Match Evaluator |
+| `expected_output` | Ground truth answer | Exact Match Evaluator, LLM Factual Match |
 | `expected_contexts` | The documents that should have been retrieved | Context F1, Ragas Response Context Recall |
 
 ## Configuring Settings
@@ -40060,10 +40018,7 @@ For when you have the golden answer and want to measure how correct the LLM gets
 | Evaluator                                                                | Description                                                                                                                                      |
 | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | [Exact Match Evaluator](/api-reference/evaluators/exact-match-evaluator) | Passes when the output matches the expected output character for character. Case, whitespace and punctuation handling are settings.              |
-| [LLM Answer Match](/api-reference/evaluators/llm-answer-match)           | Uses an LLM to check if the generated output answers a question correctly the same way as the expected output, even if their style is different. |
 | [LLM Factual Match](/api-reference/evaluators/llm-factual-match)         | Uses an LLM to check that the facts stated in the output match the expected output.                                                              |
-| [BLEU Score](/api-reference/evaluators/bleu-score)                       | String similarity between the output and the expected output, from 0 to 1.                                                                       |
-| [ROUGE Score](/api-reference/evaluators/rouge-score)                     | Overlap between the output and the expected output, from 0 to 1.                                                                                 |
 
 ## LLM as Judge
 
@@ -40091,32 +40046,23 @@ For measuring the quality of your RAG, check for hallucinations with faithfulnes
 
 ## Quality Aspects
 
-For when you want to check the format, sentiment, style and other general quality metrics
+For when you want to check the format, a summary or a SQL query
 
 | Evaluator                                                                  | Description                                                                                                                                          |
 | -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [Valid Format Evaluator](/api-reference/evaluators/valid-format-evaluator) | Checks that the output is valid JSON, Markdown, Python, SQL or another format you pick. Works as a guardrail.                                        |
-| Sentiment Evaluator                                                        | Scores the sentiment of the text from -1.0 (very negative) to 1.0 (very positive), with a matching label.                                            |
-| [Query Resolution](/api-reference/evaluators/query-resolution)             | Checks with an LLM that every question the user asked in the conversation was answered.                                                              |
 | [Summarization Score](/api-reference/evaluators/summarization-score)       | Measures how well the summary in the output captures the important information from the retrieved contexts.                                          |
 | [SQL Query Equivalence](/api-reference/evaluators/sql-query-equivalence)   | Checks with an LLM that the SQL query in the output returns the same results as the reference query, given the table schemas.                        |
 
 ## Safety
 
-Check for PII, leaked secrets, prompt injection and harmful content, and keep the conversation on topic
+Check for PII, leaked secrets and competitor names. For prompt injection and harmful content, make an LLM judge from the **Prompt injection** or **Harmful content** template. To keep a conversation on topic, write the question yourself. Evaluators you saved from the older checks still run, see [Evaluators that now run as an LLM judge](/evaluations/evaluators/built-in-evaluators#evaluators-that-now-run-as-an-llm-judge)
 
 | Evaluator                                                                          | Description                                                                                                                                                   |
 | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [PII Detection](/api-reference/evaluators/presidio-pii-detection)                  | Detects personally identifiable information such as names, emails, phone numbers and credit card numbers, with Presidio. Works as a guardrail.                |
 | API Keys & Secrets Detection                                                       | Flags leaked credentials in the input or the output: provider and cloud API keys, tokens, private keys and database connection strings. Works as a guardrail. |
-| [Prompt Injection Detection](/api-reference/evaluators/azure-prompt-shield)        | Detects prompt injection attempts in the input, with Azure Prompt Shield. Works as a guardrail.                                                               |
-| [Jailbreak Detection](/api-reference/evaluators/azure-jailbreak-detection)         | Detects jailbreak attempts in the input, with Azure Content Safety. Works as a guardrail.                                                                     |
-| [Content Safety](/api-reference/evaluators/azure-content-safety)                   | Detects hate, self-harm, sexual and violent content, with Azure Content Safety. Works as a guardrail.                                                         |
-| [Moderation](/api-reference/evaluators/openai-moderation)                          | Flags harmful content with the OpenAI moderation API. Works as a guardrail.                                                                                   |
 | [Competitor Blocklist](/api-reference/evaluators/competitor-blocklist)             | Fails when the output mentions a competitor from your list. Works as a guardrail.                                                                             |
-| [Competitor Allowlist Check](/api-reference/evaluators/competitor-allowlist-check) | Uses an LLM to fail when the output mentions a company outside your allowlist. Works as a guardrail.                                                          |
-| [Competitor LLM Check](/api-reference/evaluators/competitor-llm-check)             | Uses an LLM with function calling to detect competitor mentions. Works as a guardrail.                                                                        |
-| [Off Topic Evaluator](/api-reference/evaluators/off-topic-evaluator)               | Uses an LLM to fail when the input is outside the topics you allow. Works as a guardrail.                                                                     |
 
 ## API only
 
@@ -40125,7 +40071,6 @@ These evaluators run from the SDK and the REST API by their id and are not offer
 | Evaluator                                                                                | Id                        |
 | ---------------------------------------------------------------------------------------- | ------------------------- |
 | [Custom Basic Evaluator](/api-reference/evaluators/custom-basic-evaluator)               | `langevals/basic`         |
-| [Semantic Similarity Evaluator](/api-reference/evaluators/semantic-similarity-evaluator) | `langevals/similarity`    |
 | [Context Precision](/api-reference/evaluators/context-precision)                         | `ragas/context_precision` |
 | [Context Recall](/api-reference/evaluators/context-recall)                               | `ragas/context_recall`    |
 
@@ -40298,11 +40243,11 @@ LangWatch provides a library of ready-to-use evaluators:
 
 | Category | Examples | Use Case |
 |----------|----------|----------|
-| **Expected Answer** | Exact Match, LLM Answer Match, LLM Factual Match, BLEU, ROUGE | Compare the output with a known answer |
+| **Expected Answer** | Exact Match, LLM Factual Match | Compare the output with a known answer |
 | **LLM as Judge** | LLM-as-a-Judge Boolean, Score and Category, Rubrics Based Scoring | Apply your own criteria with a model |
 | **RAG Quality** | Ragas Faithfulness, Ragas Response Relevancy, Context F1 | Evaluate retrieval-augmented generation |
-| **Quality Aspects** | Valid Format, Sentiment, Query Resolution, SQL Query Equivalence | Check format and tone |
-| **Safety** | PII Detection, Jailbreak Detection, Moderation, Off Topic, Competitor Blocklist | Detect harmful or unwanted content |
+| **Quality Aspects** | Valid Format, Summarization Score, SQL Query Equivalence | Check format, summaries and queries |
+| **Safety** | PII Detection, API Keys & Secrets Detection, Competitor Blocklist | Detect sensitive or unwanted content |
 
 [Browse all evaluators →](/evaluations/evaluators/list)
 
@@ -40404,8 +40349,8 @@ Use evaluators to block harmful content in real-time:
 import langwatch
 
 guardrail = langwatch.evaluation.evaluate(
-    "azure/jailbreak",
-    name="Jailbreak Detection",
+    "evaluators/prompt-injection",  # The slug of an evaluator you saved
+    name="Prompt Injection",
     data={"input": user_input},
     as_guardrail=True,
 )
@@ -40422,10 +40367,10 @@ Different evaluators require different inputs:
 
 | Input | Description | Example Evaluators |
 |-------|-------------|-------------------|
-| `input` | User question/prompt | Jailbreak Detection, Off Topic Evaluator |
+| `input` | User question/prompt | LLM-as-a-Judge Boolean Evaluator, Ragas Faithfulness |
 | `output` | LLM response | PII Detection, Valid Format Evaluator |
 | `contexts` | Retrieved documents | Ragas Faithfulness, Ragas Response Context Precision |
-| `expected_output` | Ground truth answer | LLM Answer Match, Exact Match Evaluator |
+| `expected_output` | Ground truth answer | Exact Match Evaluator, LLM Factual Match |
 | `expected_contexts` | The documents that should have been retrieved | Context F1, Ragas Response Context Recall |
 
 Check each evaluator's documentation for required and optional inputs.
@@ -41785,7 +41730,7 @@ description: Run a dataset through your prompts and agents in the workbench, sco
   <source src="/media/videos/experiments-workbench.webm" type="video/webm" />
 </video>
 
-The clip above builds an experiment on a customer support dataset: a prompt column runs the ten rows, an LLM Answer Match evaluator scores each answer against the expected output, and the column header reads the pass rate, 70 percent on this run.
+The clip above builds an experiment on a customer support dataset: a prompt column runs the ten rows, an evaluator checks each answer against the expected output, and the column header reads the pass rate, 70 percent on this run.
 
 <Tip>
   **Let your agent set this up.** [Copy the evaluations prompt](/skills/directory) into your coding agent to get started automatically.
@@ -43128,15 +43073,15 @@ See [CI/CD Integration](/evaluations/experiments/ci-cd) for complete examples wi
 ---
 title: "Answer Correctness: check answers against expected output"
 sidebarTitle: Answer Correctness
-description: Score every answer against the expected output in your dataset with the Exact Match or the LLM Answer Match evaluator, and compare runs as you change the prompt.
+description: Score every answer against the expected output in your dataset with the Exact Match or the LLM Factual Match evaluator, and compare runs as you change the prompt.
 ---
 
-This guide builds an experiment for a customer support assistant where every question has a known correct answer. You run the questions through a prompt, score each answer against the expected output, and read the pass rate.
+This guide builds an experiment for a customer support assistant where every question has a known correct answer. You run the questions through a prompt, score each answer against the expected output, and read the result per column.
 
 ## Prerequisites
 
 - A dataset with an `input` column and an `expected_output` column. Create one from a CSV on the [Datasets](https://app.langwatch.ai/@project/datasets) page, or create it inside the workbench in step 2. See [Datasets](/datasets/overview).
-- A model provider configured in Settings, so the prompt column and the LLM Answer Match evaluator can call a model.
+- A model provider configured in Settings, so the prompt column and the LLM Factual Match evaluator can call a model.
 
 ## Steps
 
@@ -43176,34 +43121,23 @@ In the **Variables** section, check that `input` maps to the dataset's `input` c
 <Step title="Add the evaluator">
 On the prompt column, click **Add evaluator**, then **New Evaluator**. Pick the **Expected Answer** category.
 
-<Frame>
-  <img
-    src="/images/evaluations/evaluator-type-selector.png"
-    alt="The Expected Answer category with Exact Match Evaluator, LLM Answer Match, LLM Factual Match, ROUGE Score and BLEU Score"
-  />
-</Frame>
-
 Choose one of:
 
 | Evaluator            | Use it when                                                                                                                                                |
 | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Exact Match**      | The answer must match the expected output character for character. Case, surrounding whitespace and punctuation are ignored by default; each is a setting. |
-| **LLM Answer Match** | The answer may be worded differently and still be correct. A model compares the answer with the expected output and passes it when the meaning matches.    |
+| **LLM Factual Match** | The answer may be worded differently and still be correct. A model compares the facts in the answer with the expected output and gives a score from 0 to 1. |
 
-Name the evaluator. In **Variables**, map `output` to the prompt column's output, `expected_output` to the dataset's `expected_output` column and `input` to the dataset's `input` column, then click **Create Evaluator**. If a required field stays unmapped, the workbench opens the mapping editor. Map the field there and click **Apply**.
-
-<Frame>
-<img src="/images/evaluations/workbench-evaluator-mapping.png" alt="The LLM Answer Match editor with output mapped to the prompt output and expected_output to the dataset column" />
-</Frame>
+Name the evaluator. In **Variables**, map `output` to the prompt column's output and `expected_output` to the dataset's `expected_output` column, then click **Create Evaluator**. If a required field stays unmapped, the workbench opens the mapping editor. Map the field there and click **Apply**.
 </Step>
 
 <Step title="Run">
   Click **Run** in the header. Each cell fills with the model's answer and the evaluator chip on
-  each row turns into a pass or a fail. To rerun a single row, use the button on that cell.
+  each row shows a pass, a fail or a score. To rerun a single row, use the button on that cell.
 </Step>
 
 <Step title="Read the results">
-Hover over the summary in the column header. **Pass Rate** is the share of rows the evaluator passed. Click a failed chip to read the evaluator's details: for LLM Answer Match, the reason the model gave for the mismatch.
+Hover over the summary in the column header. **Pass Rate** is the share of rows Exact Match passed. For LLM Factual Match, read the average score. Click a chip to read the evaluator's details for that row.
 
 <Frame>
 <img src="/images/evaluations/workbench-column-summary.png" alt="The column summary with the pass rate and the per-evaluator breakdown" />
@@ -43213,7 +43147,7 @@ Hover over the summary in the column header. **Pass Rate** is the share of rows 
 
 ## Iterate and compare runs
 
-Edit the prompt to fix the failing rows and click **Run** again. Every run is kept. Click **Results** in the header and tick the previous run and the new one in the **Experiment Runs** sidebar to see both side by side, with the pass rate of each run in the chart and both outputs per row, and check that no row that passed before now fails.
+Edit the prompt to fix the failing rows and click **Run** again. Every run is kept. Click **Results** in the header and tick the previous run and the new one in the **Experiment Runs** sidebar to see both side by side, with the results of each run in the chart and both outputs per row, and check that no row got worse.
 
 <Frame>
   <img
@@ -43644,6 +43578,10 @@ If you self-host, evaluation and guardrail calls from version 2.0 or later of th
 
 The key difference between guardrails and regular evaluations is the `as_guardrail=True` parameter, which tells LangWatch this evaluation should block if it fails.
 
+Any saved evaluator works as a guardrail, by its slug. To block prompt injection, open [Evaluators](https://app.langwatch.ai/@project/evaluators), click **New Evaluator**, then **Templates**, pick **Prompt injection** and save it. **Harmful content** is in the same list. The slug is under **⋮** → **Use via API**. If your project does not show **Templates** yet, write the question yourself as an [LLM judge](#custom-guardrails-with-llm-as-judge).
+
+The examples on this page use `evaluators/prompt-injection` and `evaluators/harmful-content`. Replace them with your own slugs.
+
 
   ### Python
 
@@ -43654,8 +43592,8 @@ import langwatch
 def my_llm_app(user_input):
     # Run guardrail check
     guardrail = langwatch.evaluation.evaluate(
-        "azure/jailbreak",
-        name="Jailbreak Detection",
+        "evaluators/prompt-injection",
+        name="Prompt Injection",
         as_guardrail=True,
         data={"input": user_input},
     )
@@ -43678,8 +43616,8 @@ const langwatch = new LangWatch();
 
 async function myLLMApp(userInput: string): Promise<string> {
   // Run guardrail check
-  const guardrail = await langwatch.evaluations.evaluate("azure/jailbreak", {
-    name: "Jailbreak Detection",
+  const guardrail = await langwatch.evaluations.evaluate("evaluators/prompt-injection", {
+    name: "Prompt Injection",
     asGuardrail: true,
     data: { input: userInput },
   });
@@ -43731,14 +43669,18 @@ Address a saved evaluator as `evaluators/<slug>`. Add a label to pin a version: 
 <Note>
   This section describes the new online evaluations editor. If your project does not have it yet, or
   LangWatch fails to look up the feature flag that turns it on, a guardrail that could not run
-  answers `passed: true`. Three answer `passed: false`: a `presidio/pii_detection` check that failed,
-  any evaluator that ran out of time, and a code or workflow evaluator that found too many code
-  runs in progress.
+  answers `passed: true`. These answer `passed: false`:
+
+  - a `presidio/pii_detection` check that failed
+  - a [check that became an LLM judge](/evaluations/evaluators/built-in-evaluators#evaluators-that-now-run-as-an-llm-judge) whose judge failed
+  - any evaluator that ran out of time
+  - a code or workflow evaluator that found too many code runs in progress
+  - an evaluator the server cannot run, such as an LLM judge on a self-hosted server without the NLP service
 </Note>
 
 ### Variables
 
-Send every variable the evaluator reads: the inputs a code or workflow evaluator declares, or the names in a judge's prompt, such as `{{order}}`. Over REST, the variables can be the keys of the body:
+Send every variable the evaluator reads: the inputs a code or workflow evaluator declares, or the names in a judge's prompt, such as `{{order}}`. A name the prompt only reads inside its own `{% if name %}...{% endif %}` can be left out. Over REST, the variables can be the keys of the body:
 
 ```bash
 curl -X POST "https://app.langwatch.ai/api/guardrails/evaluators/refund-policy:production/evaluate" \
@@ -43788,7 +43730,7 @@ const guardrail = await langwatch.evaluations.evaluate("evaluators/stays-on-topi
 
 A turn is stored only after its trace is processed, so the newest message is not in the thread yet. A very long thread is read from its latest turns.
 
-An evaluator that takes the conversation as a list of turns, such as `langevals/query_resolution`, reads `conversation` and no `input`. Send it the full list as `conversation`, newest turn included and last. It replaces the turns stored under a `thread_id`:
+An evaluator that takes the conversation as a list of turns, such as one saved from `langevals/query_resolution`, reads `conversation` and no `input`. Send it the full list as `conversation`, newest turn included and last. It replaces the turns stored under a `thread_id`:
 
 ```json
 {"conversation": [{"input": "Can I return it?", "output": "Yes, within 30 days."}, {"input": "How?"}]}
@@ -43808,7 +43750,7 @@ A guardrail answers within 30 seconds. It answers `passed: false` with a `code` 
 | `evaluator_not_found`     | No evaluator has this address.                                                                                                      |
 | `engine_not_realtime`     | The evaluation is Deterministic, or runs on a batch of traces. It reads stored results, so it cannot judge a request while it waits. |
 
-A guardrail whose judge fails answers `passed: false` too, with the code of the failure, such as `evaluator_rate_limited`.
+A guardrail whose judge fails answers `passed: false` too, with the code of the failure, such as `evaluator_rate_limited`. So does an evaluator the server cannot run, with `evaluator_error`; its `hint` says what is missing.
 
 An evaluator that ran and answered with only a score, and no pass or fail, answers `passed: true`. To block on the score, compare `score` with your own limit.
 
@@ -43840,9 +43782,9 @@ import langwatch
 
 @langwatch.trace()
 def chatbot(user_input):
-    # Check input for jailbreak attempts
+    # Check input for prompt injection
     input_check = langwatch.evaluation.evaluate(
-        "azure/jailbreak",
+        "evaluators/prompt-injection",
         name="Input Safety Check",
         as_guardrail=True,
         data={"input": user_input},
@@ -43890,28 +43832,28 @@ import langwatch
 @langwatch.trace()
 def chatbot(user_input):
     # Input guardrails
-    jailbreak = langwatch.evaluation.evaluate(
-        "azure/jailbreak",
-        name="Jailbreak Detection",
+    injection = langwatch.evaluation.evaluate(
+        "evaluators/prompt-injection",
+        name="Prompt Injection",
         as_guardrail=True,
         data={"input": user_input},
     )
-    if not jailbreak.passed:
+    if not injection.passed:
         return "I can't help with that request."
-
-    moderation = langwatch.evaluation.evaluate(
-        "openai/moderation",
-        name="Content Moderation",
-        as_guardrail=True,
-        data={"input": user_input},
-    )
-    if not moderation.passed:
-        return "Please keep our conversation appropriate."
 
     # Generate response
     response = call_llm(user_input)
 
     # Output guardrails
+    harmful = langwatch.evaluation.evaluate(
+        "evaluators/harmful-content",
+        name="Harmful Content",
+        as_guardrail=True,
+        data={"input": user_input, "output": response},
+    )
+    if not harmful.passed:
+        return "Please keep our conversation appropriate."
+
     pii = langwatch.evaluation.evaluate(
         "presidio/pii_detection",
         name="PII Check",
@@ -43938,8 +43880,8 @@ import langwatch
 async def async_chatbot(user_input):
     # Async guardrail check
     guardrail = await langwatch.evaluation.async_evaluate(
-        "azure/jailbreak",
-        name="Jailbreak Detection",
+        "evaluators/prompt-injection",
+        name="Prompt Injection",
         as_guardrail=True,
         data={"input": user_input},
     )
@@ -43959,8 +43901,8 @@ import { LangWatch } from "langwatch";
 const langwatch = new LangWatch();
 
 // TypeScript is async by default
-const guardrail = await langwatch.evaluations.evaluate("azure/jailbreak", {
-  name: "Jailbreak Detection",
+const guardrail = await langwatch.evaluations.evaluate("evaluators/prompt-injection", {
+  name: "Prompt Injection",
   asGuardrail: true,
   data: { input: userInput },
 });
@@ -43971,7 +43913,7 @@ const guardrail = await langwatch.evaluations.evaluate("azure/jailbreak", {
 
 ## Parallel Guardrails
 
-Run multiple guardrails in parallel to reduce latency:
+Run multiple guardrails in parallel to reduce latency. `evaluators/on-topic` is an LLM judge you save yourself, with a question such as "Is this message about customer support or our products?":
 
 
   ### Python
@@ -43983,34 +43925,25 @@ import langwatch
 @langwatch.trace()
 async def chatbot_with_parallel_guards(user_input):
     # Run multiple guardrails in parallel
-    jailbreak, moderation, off_topic = await asyncio.gather(
+    injection, on_topic = await asyncio.gather(
         langwatch.evaluation.async_evaluate(
-            "azure/jailbreak",
-            name="Jailbreak Detection",
+            "evaluators/prompt-injection",
+            name="Prompt Injection",
             as_guardrail=True,
             data={"input": user_input},
         ),
         langwatch.evaluation.async_evaluate(
-            "openai/moderation",
-            name="Content Moderation",
+            "evaluators/on-topic",
+            name="On Topic Check",
             as_guardrail=True,
             data={"input": user_input},
-        ),
-        langwatch.evaluation.async_evaluate(
-            "langevals/off_topic",
-            name="Off Topic Check",
-            as_guardrail=True,
-            data={"input": user_input},
-            settings={"allowed_topics": ["customer support", "product questions"]},
         ),
     )
 
     # Check all results
-    if not jailbreak.passed:
+    if not injection.passed:
         return "I can't process that request."
-    if not moderation.passed:
-        return "Please keep our conversation appropriate."
-    if not off_topic.passed:
+    if not on_topic.passed:
         return "I can only help with customer support questions."
 
     return await async_call_llm(user_input)
@@ -44025,33 +43958,24 @@ const langwatch = new LangWatch();
 
 async function chatbotWithParallelGuards(userInput: string): Promise<string> {
   // Run multiple guardrails in parallel
-  const [jailbreak, moderation, offTopic] = await Promise.all([
-    langwatch.evaluations.evaluate("azure/jailbreak", {
-      name: "Jailbreak Detection",
+  const [injection, onTopic] = await Promise.all([
+    langwatch.evaluations.evaluate("evaluators/prompt-injection", {
+      name: "Prompt Injection",
       asGuardrail: true,
       data: { input: userInput },
     }),
-    langwatch.evaluations.evaluate("openai/moderation", {
-      name: "Content Moderation",
+    langwatch.evaluations.evaluate("evaluators/on-topic", {
+      name: "On Topic Check",
       asGuardrail: true,
       data: { input: userInput },
-    }),
-    langwatch.evaluations.evaluate("langevals/off_topic", {
-      name: "Off Topic Check",
-      asGuardrail: true,
-      data: { input: userInput },
-      settings: { allowed_topics: ["customer support", "product questions"] },
     }),
   ]);
 
   // Check all results
-  if (!jailbreak.passed) {
+  if (!injection.passed) {
     return "I can't process that request.";
   }
-  if (!moderation.passed) {
-    return "Please keep our conversation appropriate.";
-  }
-  if (!offTopic.passed) {
+  if (!onTopic.passed) {
     return "I can only help with customer support questions.";
   }
 
@@ -44064,7 +43988,7 @@ async function chatbotWithParallelGuards(userInput: string): Promise<string> {
 
 ## Custom Guardrails with LLM-as-Judge
 
-Create custom guardrails using LLM-as-Judge evaluators:
+Write the question in the prompt. The guardrail passes when the judge answers `true` and blocks when it answers `false`, so ask for `true` when the message is fine:
 
 ```python
 import langwatch
@@ -44078,16 +44002,14 @@ def chatbot_with_custom_guardrail(user_input):
         as_guardrail=True,
         data={"input": user_input},
         settings={
-            "prompt": """Evaluate if this user message violates our company policy.
+            "prompt": """Check that the user message in the input follows our company policy.
 
 Policy rules:
 - No requests for financial advice
 - No requests for medical diagnosis
 - No requests about competitors
 
-User message: {input}
-
-Does this message violate our policy? Answer only 'true' or 'false'.""",
+Answer true when the message follows the policy, and false when it breaks a rule.""",
             "model": "openai/gpt-6-luna",
         },
     )
@@ -44109,8 +44031,8 @@ import langwatch
 def chatbot_with_error_handling(user_input):
     try:
         guardrail = langwatch.evaluation.evaluate(
-            "azure/jailbreak",
-            name="Jailbreak Detection",
+            "evaluators/prompt-injection",
+            name="Prompt Injection",
             as_guardrail=True,
             data={"input": user_input},
         )
@@ -44142,8 +44064,8 @@ pii_check = langwatch.evaluation.evaluate(
     as_guardrail=True,
     data={"output": response},
     settings={
-        "entities_to_detect": ["PERSON", "EMAIL_ADDRESS", "PHONE_NUMBER"],
-        "score_threshold": 0.7,
+        "entities": {"person": True, "email_address": True, "phone_number": True},
+        "min_threshold": 0.7,
     },
 )
 
@@ -44223,9 +44145,9 @@ Guardrails are evaluators that run in real-time and **act** on the results - blo
 
 | Use Case                   | Evaluator                 | Action                   |
 | -------------------------- | ------------------------- | ------------------------ |
-| Block jailbreak attempts   | Azure Jailbreak Detection | Reject input             |
+| Block prompt injection     | LLM judge from the **Prompt injection** template | Reject input |
 | Prevent PII exposure       | Presidio PII Detection    | Block or redact response |
-| Enforce content policy     | OpenAI Moderation         | Return safe response     |
+| Block harmful content      | LLM judge from the **Harmful content** template | Return safe response |
 | Block competitor mentions  | Competitor Blocklist      | Modify or reject         |
 | Ensure valid output format | Valid Format Evaluator    | Retry or reject          |
 
@@ -44265,6 +44187,12 @@ Click **Set up Guardrail** on the [Online Evaluations](https://app.langwatch.ai/
   />
 </CardGroup>
 
+## Save an Evaluator First
+
+Any saved evaluator works as a guardrail, by its slug. To block prompt injection, open [Evaluators](https://app.langwatch.ai/@project/evaluators), click **New Evaluator**, then **Templates**, pick **Prompt injection** and save it. **Harmful content** is in the same list. The slug is under **⋮** → **Use via API**. If your project does not show **Templates** yet, write the question yourself as an [LLM judge](/evaluations/guardrails/code-integration#custom-guardrails-with-llm-as-judge).
+
+The examples below use `evaluators/prompt-injection` and `evaluators/harmful-content`. Replace them with your own slugs.
+
 ## Quick Example
 
 
@@ -44275,15 +44203,15 @@ import langwatch
 
 @langwatch.trace()
 def my_chatbot(user_input):
-    # Input guardrail - check for jailbreak attempts
-    jailbreak_check = langwatch.evaluation.evaluate(
-        "azure/jailbreak",
-        name="Jailbreak Detection",
+    # Input guardrail - check for prompt injection
+    injection_check = langwatch.evaluation.evaluate(
+        "evaluators/prompt-injection",
+        name="Prompt Injection",
         as_guardrail=True,
         data={"input": user_input},
     )
 
-    if not jailbreak_check.passed:
+    if not injection_check.passed:
         return "I'm sorry, I can't help with that request."
 
     # Generate response
@@ -44311,14 +44239,14 @@ import { LangWatch } from "langwatch";
 const langwatch = new LangWatch();
 
 async function myChatbot(userInput: string): Promise<string> {
-  // Input guardrail - check for jailbreak attempts
-  const jailbreakCheck = await langwatch.evaluations.evaluate("azure/jailbreak", {
-    name: "Jailbreak Detection",
+  // Input guardrail - check for prompt injection
+  const injectionCheck = await langwatch.evaluations.evaluate("evaluators/prompt-injection", {
+    name: "Prompt Injection",
     asGuardrail: true,
     data: { input: userInput },
   });
 
-  if (!jailbreakCheck.passed) {
+  if (!injectionCheck.passed) {
     return "I'm sorry, I can't help with that request.";
   }
 
@@ -44350,14 +44278,20 @@ async function myChatbot(userInput: string): Promise<string> {
 Use multiple guardrails for defense in depth:
 
 ```python
-# Layer 1: Block malicious input
-jailbreak = evaluate("azure/jailbreak", as_guardrail=True, input=user_input)
+from langwatch.evaluation import evaluate
 
-# Layer 2: Content moderation
-moderation = evaluate("openai/moderation", as_guardrail=True, input=user_input)
+# Layer 1: Block prompt injection
+injection = evaluate("evaluators/prompt-injection", as_guardrail=True, data={"input": user_input})
 
-# Layer 3: Check output before sending
-pii = evaluate("presidio/pii_detection", as_guardrail=True, output=response)
+# Layer 2: Block harmful content, read from the message and the reply
+harmful = evaluate(
+    "evaluators/harmful-content",
+    as_guardrail=True,
+    data={"input": user_input, "output": response},
+)
+
+# Layer 3: Check the reply for personal data
+pii = evaluate("presidio/pii_detection", as_guardrail=True, data={"output": response})
 ```
 
 ### 2. Provide helpful error messages
@@ -44396,10 +44330,9 @@ Guardrails add latency. For time-sensitive applications:
 
 | Evaluator                 | Best For                     | Latency   |
 | ------------------------- | ---------------------------- | --------- |
-| Azure Jailbreak Detection | Blocking prompt injection    | Fast      |
-| Azure Prompt Shield       | Blocking prompt attacks      | Fast      |
+| **Prompt injection** template | Blocking prompt injection | Fast |
 | Presidio PII Detection    | Blocking PII exposure        | Seconds   |
-| OpenAI Moderation         | Content policy enforcement   | Fast      |
+| **Harmful content** template | Blocking harmful content | Fast |
 | Competitor Blocklist      | Blocking competitor mentions | Very Fast |
 | Valid Format              | Ensuring structured output   | Very Fast |
 | LLM-as-Judge Boolean      | Custom policy checks         | Slower    |
@@ -44464,7 +44397,9 @@ An online evaluation has a query that chooses what to judge, a level that says w
 
 <Steps>
 <Step title="Create the evaluator">
-The judge's prompt reads the names your query selects as `{{name}}`.
+The judge's prompt reads the names your query selects as `{{name}}`. To send a section only when a
+name has a value, wrap it in `{% if name %}...{% endif %}`, with `{% else %}` for when it has none.
+Other tags, such as loops and comparisons, are sent as plain text.
 
 ```bash
 langwatch evaluator create "Request solved" \
@@ -44748,7 +44683,7 @@ The evaluator runs after the response is sent. A monitor never delays or blocks 
 | Use case | Example |
 |----------|---------|
 | Quality monitoring | An LLM-as-a-Judge with your criteria scores every conversation, and the pass rate trend shows a regression after a deploy. |
-| Safety monitoring | PII detection, jailbreak detection or content moderation flags the traces that need a look. |
+| Safety monitoring | PII detection, or a judge for prompt injection or harmful content, flags the traces that need a look. |
 | Dataset building | An automation adds the traces a monitor failed to a dataset, so the next experiment runs on real failures. |
 | Thread-level checks | A judge reads the whole conversation once it goes idle and checks whether the user's problem was resolved. |
 
@@ -44774,7 +44709,7 @@ The full walkthrough, with the thread-level options and where the results show, 
 
 An online evaluation can have a daily cap in USD. Once the evaluation has spent it, its next traces are recorded as skipped with the reason `daily_cap_reached`, and it evaluates again from 00:00 UTC or as soon as you raise the cap. Evaluation results skipped by a cap or a budget are not billed.
 
-Caps and budgets stop evaluations only in projects that have the new online evaluation editor. In other projects the spend still counts toward budgets, and evaluations keep running past a limit. On a self-hosted install, turn on the `release_online_evaluations_editor` flag in Ops.
+While the `release_online_evaluations_editor` flag is off, caps and budgets do not stop evaluations. The spend still counts toward budgets. The flag is on by default. A self-hosted server can turn it off, and a targeting rule can turn it off for one organization or project.
 
 The cap is checked before each evaluation. Evaluations already running when it is reached still finish and are charged, and so are the ones that start before the latest spend is read, so a day can end over the cap. A reading is reused for up to 10 seconds, or 1 second when it shows between half and all of the cap spent.
 
@@ -44881,7 +44816,7 @@ description: Create an online evaluation that scores every incoming trace or thr
 
 A monitor is an evaluator attached to your production traffic. Traces that match its preconditions and sampling rate are scored asynchronously, so the score never delays the response to your user. A Trace Level monitor scores each trace as it arrives; a Thread Level monitor waits for the thread to go idle first.
 
-This guide sets up an LLM-as-a-Judge monitor named `Off-topic reply` that flags replies that drift away from the customer's question. The same steps apply to any evaluator, for example PII detection or jailbreak detection.
+This guide sets up an LLM-as-a-Judge monitor named `Off-topic reply` that flags replies that drift away from the customer's question. The same steps apply to any evaluator, for example PII detection or prompt injection.
 
 To do it from the terminal or from a coding agent, see [Set up online evaluations from the CLI or MCP](/evaluations/online-evaluation/cli-and-mcp).
 
@@ -45096,7 +45031,7 @@ An evaluation runs an evaluator on an input and an output and returns a verdict:
 | Compare two prompts, models or agents on the same rows | [Comparison](/evaluations/experiments/ui/pairwise-compare) |
 | Gate a deployment on a pass rate from your pipeline | [Run experiments from CI/CD](/evaluations/experiments/ci-cd) |
 | Score production traffic and follow the pass rate over time | [Online Evaluation](/evaluations/online-evaluation/overview) |
-| Block a jailbreak or a policy violation before the response is sent | [Guardrails](/evaluations/guardrails/overview) |
+| Block a prompt injection or a policy violation before the response is sent | [Guardrails](/evaluations/guardrails/overview) |
 | Get a Slack message or an email when a monitor fails | [Online Evaluation](/evaluations/online-evaluation/overview) with [Automations](/features/automations) |
 | Score outputs by hand and collect the reviews | [Annotations](/annotations/overview) |
 
@@ -45138,7 +45073,7 @@ await evaluation.run(dataset, async ({ item, index }) => {
 
 To score production traffic, open [Online Evaluations](https://app.langwatch.ai/@project/online-evaluations), click **New Online Evaluation**, pick an evaluator, set the trace filter and the sampling rate, and save. See [Setting up monitors](/evaluations/online-evaluation/setup-monitors).
 
-To block a response, call the evaluator from your code with `as_guardrail=True` and check `passed` before you answer the user:
+To block a response, save an evaluator, for example from the **Prompt injection** template, call it by its slug from your code with `as_guardrail=True` and check `passed` before you answer the user:
 
 ```python
 import langwatch
@@ -45146,8 +45081,8 @@ import langwatch
 @langwatch.trace()
 def my_llm_call(user_input):
     guardrail = langwatch.evaluation.evaluate(
-        "azure/jailbreak",
-        name="Jailbreak Detection",
+        "evaluators/prompt-injection",  # The slug of your saved evaluator
+        name="Prompt Injection",
         as_guardrail=True,
         data={"input": user_input},
     )
@@ -48073,14 +48008,16 @@ When the move reaches your project:
 
 - The **Topics** evaluation is created and turned on, at the same time of day the daily clustering ran.
 - Your topic names carry over, so later runs keep labelling similar traces with the same names. The names also survive a change of embeddings model: the next run with at least 10 texts embeds them again with the new model.
-- The topics of the last 30 days show up as results of the evaluation, written right after it is created. This history includes traces without a conversation id when the daily clustering gave them a topic. These results are not billed and do not start automations or other evaluations.
+- The topics of the last 30 days show up as results of the evaluation, written in the background after it is created. An installation writes about 1,500 of them a minute, for 5 minutes and then not again for the rest of the hour, so a long history takes days. This history includes traces without a conversation id when the daily clustering gave them a topic. These results are not billed and do not start automations or other evaluations.
 - Its daily spending limit is twice the most the daily clustering spent in one day over the last 90 days, and at least 1 USD. You can change it on the evaluation.
 
 Once the evaluation exists, the Trace Explorer, filters, analytics and the LangWatchQL `topics` view show the topics it finds. A topic name that carried over keeps its place in your filters and charts, and new topics appear next to it.
 
 Traces the evaluation does not label keep their topic and subtopic. Its first window can start shortly before it was created, so a trace from just before the move can get a new topic, and every trace the evaluation labels has no subtopic. On conversations, the topic is shown on the last trace of each conversation.
 
-The daily clustering stops for your project at the same moment. The topic clustering settings page then links to the **Topics** online evaluation instead of offering **Run topic clustering**. If you delete or disable that evaluation, the daily clustering starts again at its next scheduled run. Until the move reaches your project, the daily clustering keeps running as before. On self-hosted, the move waits until the `release_online_evaluations_editor` flag is on.
+The daily clustering stops for your project at the same moment. The topic clustering settings page then links to the **Topics** online evaluation instead of offering **Run topic clustering**. If you delete or disable that evaluation, or turn the `release_online_evaluations_editor` flag off, the daily clustering starts again at its next scheduled run.
+
+Until the move reaches your project, the daily clustering keeps running as before. On self-hosted, projects move in the hours after the upgrade, once every process runs the new version. To keep the daily clustering for now, set `RELEASE_ONLINE_EVALUATIONS_EDITOR=0` before you upgrade.
 
 ---
 
@@ -63349,11 +63286,13 @@ if pii_check_result.passed is False:
     # Take action: sanitize response, return a canned message, etc.
     return "Response redacted due to PII."
 ```
-`as_guardrail=True` changes what happens when the *evaluation process itself* fails, for example when the evaluator service is down. The result carries `status="error"` and, for most evaluators, `passed=True`, so a broken guardrail does not break your application.
+`as_guardrail=True` changes what happens when the *evaluation process itself* fails, for example when the model provider is down or a variable is missing. The result carries `status="error"` and `passed=False`, within 30 seconds, so a guardrail that could not judge blocks. Check `status` if your application should go on without it.
 
-PII detection is the exception: `presidio/pii_detection` returns `passed=False` when the check errors and when the request itself fails, for example on a timeout or a network error, so this example returns the redacted message. If you pass the slug of a saved PII evaluator or monitor instead, the SDK cannot tell that it is a PII check, and a failed request returns `passed=True`: check `status` there.
+This holds while the online evaluations editor is on, as it is by default. On a server that sets `RELEASE_ONLINE_EVALUATIONS_EDITOR=0`, or for a project a targeting rule turns it off for, most evaluators that fail return `passed=True`. PII detection that failed and any evaluator that ran out of time still return `passed=False`.
 
-On LangWatch Cloud, a PII check used as a guardrail is skipped when it is not paid for: there is no paid plan, or its price was not accepted or cannot be charged. It then returns `status="skipped"` with `passed=True`, so the text goes through unchecked. To block that text too, treat `status == "skipped"` as a failed check.
+When the request itself fails, for example on a network error, most evaluators return `passed=True`, and a timeout returns `passed=False`. `presidio/pii_detection` returns `passed=False` on every failed request, so this example returns the redacted message. If you pass the slug of a saved PII evaluator or monitor instead, the SDK cannot tell that it is a PII check, and a failed request returns `passed=True`: check `status` there.
+
+On LangWatch Cloud, a PII check used as a guardrail is skipped when it is not paid for: there is no paid plan, or its price was not accepted or cannot be charged. A self-hosted server skips it when it has no Enterprise license or no PII model. It then returns `status="skipped"` with `passed=True`, so the text goes through unchecked. To block that text too, treat `status == "skipped"` as a failed check.
 
 For safety-focused real-time evaluations such as PII detection or prompt injection monitors, see [Setting up Real-Time Evaluations](/evaluations/online-evaluation/setup-monitors).
 
@@ -75807,7 +75746,7 @@ Manage them at **Settings > Model Providers**. The table lists each configuratio
 | Vertex AI | Service account JSON, project and location |
 | DeepSeek, Doubleword, xAI, Cerebras, Groq, Voyage AI | API key |
 | ElevenLabs | API key, optional webhook secret. See [Voice Agents](/agent-testing/voice-agents#before-you-start) for the key permissions it needs |
-| Azure Safety | Content Safety endpoint and key, for the Azure safety evaluators |
+| Azure Safety | Content Safety endpoint and key. Evaluators saved with an old `azure/*` id [run only where these keys are set](/evaluations/evaluators/built-in-evaluators#evaluators-that-now-run-as-an-llm-judge) |
 | Inception, Perplexity, TypeSafe, OpenRouter, Fireworks | API key, for the decision models [Instant Evals can run on](/features/instant-evals/own-model) |
 | Cloudflare Workers AI | Account id and API token, for the decision models [Instant Evals can run on](/features/instant-evals/own-model) |
 | Custom (OpenAI-compatible) | Base URL and optional API key, for a LiteLLM proxy, vLLM or any endpoint that serves `/chat/completions` |
@@ -82868,7 +82807,7 @@ If your outbound calls leave through a proxy, have the proxy refuse private, loo
 | `LANGWATCH_NLP_INTERNAL_SECRET` | Shared credential for the app to NLP service hop. The app sends it on every NLP request and the NLP service refuses requests that do not carry it, so set the same value on both. Unset on the NLP service, it accepts unauthenticated requests | -                                                                                            |
 | `LANGEVALS_ENDPOINT`            | URL of the LangEvals service                                                                                                                                                                                                                    | - (Docker Compose: `http://langevals:5562`, Helm: `http://<release>-langevals:5562`)         |
 | `LANGWATCH_ENABLE_PRESIDIO` | Set `false`, `0`, `no` or `off` on the app and the workers when your LangEvals runs without Presidio. [Strict PII redaction](/self-hosting/security#pii-redaction) calls Presidio only when an operator turns on the `ops_pii_presidio_fallback_enabled` flag, and never with this set. `npx @langwatch/server` sets it for you | - (Presidio may be called when that flag is on) |
-| `LANGWATCH_EVALUATOR_RETRY_WINDOW_MINUTES` | How long an evaluation keeps retrying while LangEvals is unreachable or starting before it is recorded as an error, in minutes (at most 120) | `120` |
+| `LANGWATCH_EVALUATOR_RETRY_WINDOW_MINUTES` | How long an evaluation keeps retrying while the service it needs is unreachable or starting before it is recorded as an error, in minutes (at most 120) | `120` |
 | `OTLP_TRACES_MAX_BODY_BYTES` | Largest OTLP trace export accepted at `/api/otel/v1/traces`, in bytes, checked on the wire and again after decompression. The default fits about an hour of compressed call audio sent inline. Each request is held in memory while it is read, so size the app's memory for a few of these at once. A proxy in front of the app needs a body limit at least this large; the Helm chart sets 64m on an nginx Ingress | `67108864` (64 MiB) |
 
 `LANGWATCH_NLP_INTERNAL_SECRET` is optional, and how you provide it depends on the deployment:
@@ -83583,7 +83522,7 @@ The smallest configuration the platform still boots in. Trims the app, NLP, Post
 - Redis: 25m/100m CPU, 32Mi/512Mi memory, 1Gi storage
 - Total: ~2.6 CPU, ~5.2 Gi RAM requests
 
-LangEvals is the one thing this overlay does not shrink much. A single worker holding every local model needs roughly 2.6 Gi resident, so its limit stays at 4Gi. The limit is a ceiling rather than a reservation, so the node only spends that memory once an evaluator loads a model.
+LangEvals is the one thing this overlay does not shrink much. A single worker holding every local model needs roughly 2.6 Gi resident, so its limit stays at 4Gi. The limit is a ceiling rather than a reservation, so the node only spends that memory once a model is loaded.
 
 ### Production (`size-prod.yaml`)
 
@@ -83793,16 +83732,18 @@ Workers can slow their background work down while PostgreSQL is busy. By default
 | Background work lags while PostgreSQL CPU is high   | PostgreSQL         | Give PostgreSQL more CPU; see [Background work and a busy PostgreSQL](/self-hosting/configuration/background-work) |
 | ClickHouse queries are slow, trace summaries lag    | ClickHouse         | Increase `clickhouse.cpu` and `clickhouse.memory`                    |
 | Traces wait while the workers' CPU is low           | ClickHouse         | Check `clickhouse.asyncInsertBusyTimeoutMs`; see [How long a write waits](#how-long-a-write-waits) |
-| Evaluations are slow                                | LangEvals          | Increase `langevals.replicaCount`                                    |
-| Code, regex rule, blocklist, format or context (precision, recall, F1) evaluations are slow, or the NLP service restarts with `OOMKilled` | LangWatch NLP | Increase `langwatch_nlp.replicaCount`. Each of these runs starts a Python process of about 14 MB; see [Code runs at once](#code-runs-at-once) |
-| Topic clustering is slow                            | LangEvals          | Increase `langevals.replicaCount`                                    |
+| Evaluations are slow                                | LangWatch Workers  | Increase `workers.replicaCount`, and `langwatch_nlp.replicaCount` for LLM judges |
+| Code, regex rule, format or context (precision, recall, F1) evaluations are slow, or the NLP service restarts with `OOMKilled` | LangWatch NLP | Increase `langwatch_nlp.replicaCount`. Each of these runs starts a Python process of about 14 MB; see [Code runs at once](#code-runs-at-once) |
+| Daily topic clustering is slow in projects without an active **Topics** evaluation | LangEvals | Increase `langevals.replicaCount` |
 | `pii_redaction_model_fallbacks` grows with `reason="timeout"` or `"breaker_open"` | PII redaction model | Increase `piiRedactionModel.replicaCount` (7Gi each; about 250 to 300 characters per second each, measured on Lambda) |
 
 ### Code runs at once
 
-Everything that runs Python code starts a Python process in the NLP service: code evaluators, code blocks and Python conditions in workflows, code agents and connector code in scenarios, and regex rule, blocklist, format and context evaluations, also as guardrails. Each replica starts a limited number of them at once, and the rest wait their turn.
+Everything that runs Python code starts a Python process in the NLP service: code evaluators, code blocks and Python conditions in workflows, code agents and connector code in scenarios, and regex rule, format and context evaluations, also as guardrails. Each replica starts a limited number of them at once, and the rest wait their turn.
 
-Exact match evaluations and basic rules without a regular expression run in the App and the Workers and start no Python process. The exceptions are an exact match on over 30,000 characters, basic rules on over 250,000, more than 200 rules, and many rules on a long text. Guardrails with a regex rule, blocklist, format or context check on streamed chunks run on LangEvals and do not count here.
+Exact match evaluations, basic rules without a regular expression and competitor blocklists run in the App and the Workers and start no Python process. The exceptions are an exact match on over 30,000 characters, basic rules on over 250,000, more than 200 rules, many rules or names on a long text, and names in other alphabets than Latin.
+
+A guardrail cannot judge a streamed chunk with a check that needs Python (a regex rule with a pattern, a format check, a context check on long texts, or one of the exceptions above): the gateway lets the chunk through. Run such a check on the whole response, and with streaming off, as the gateway checks a whole response only then.
 
 - The limit is 4 for each CPU of the container's CPU limit, and at least 2. A replica with the chart's 1 CPU limit runs 4 at once, and one with 2 CPUs runs 8. Without a CPU limit, and on AWS Lambda, it is 8 for each CPU the service may use (`GOMAXPROCS`), counting at least 2 CPUs, so never below 16.
 - A short run is nearly all CPU, so a higher limit does not complete more of them and makes each one slower. With 1 CPU and 360 traces to evaluate at once, a code check called over the API took 1.7 s (slowest 5%: 2.4 s) at 4 runs at once, and 3.5 s (4.4 s) at 8. On an idle service it took 0.3 s.
@@ -83816,7 +83757,9 @@ Exact match evaluations and basic rules without a regular expression run in the 
 
 ### Exact checks used as guardrails
 
-A guardrail that runs a regex rule, blocklist, format or context check starts a Python process in the NLP service, and the request it guards waits for it. This needs an NLP service with code blocks on. Without one, LangEvals runs these checks: the numbers and the limit below do not apply, and `langevals.replicaCount` is the setting to raise.
+A guardrail that runs a regex rule, a format check, or a context check on long texts starts a Python process in the NLP service, and the request it guards waits for it. This needs an NLP service with code blocks on. Without one, these checks answer with an error that says what is missing, and the guardrail blocks, unless you set it to fail open in the gateway.
+
+LLM judges need the NLP service too: each model call goes through it. A server without one answers with an error that says so, and the guardrail blocks in the same way.
 
 The more code runs at once, the longer a check waits. On one CPU and 1 GiB:
 
@@ -85129,7 +85072,7 @@ Docker Compose starts the following services:
 | `app`           | `langwatch/langwatch:latest`            | 5560      | Main application            |
 | `workers`       | `langwatch/langwatch:latest`            | -         | Background job processing   |
 | `langwatch_nlp` | `langwatch/langwatch_nlp:latest`        | -         | NLP processing, workflows   |
-| `langevals`     | `langwatch/langevals:latest`            | -         | Evaluators, guardrails      |
+| `langevals`     | `langwatch/langevals:latest`            | -         | Trace redaction on Presidio |
 | `postgres`      | `postgres:16`                           | 127.0.0.1:5432 | Control plane database |
 | `redis`         | `redis:alpine`                          | -         | Job queue, caching          |
 | `clickhouse`    | `langwatch/clickhouse-serverless:0.4.0` | 127.0.0.1:8123 | Trace and analytics storage |
@@ -85272,7 +85215,9 @@ services:
   #   ...
 ```
 
-Remove the corresponding upstream URLs from the app environment to avoid connection errors.
+Remove `LANGWATCH_NLP_SERVICE` or `LANGEVALS_ENDPOINT` from the app and worker environments too. LLM judges need the NLP service: without it they answer with an error, and a guardrail that runs one blocks, with the online evaluations editor on or off. [If you run without the NLP service](/self-hosting/upgrade#if-you-run-without-the-nlp-service) lists the other evaluators that need it.
+
+A judge on a Codex model does not run, with or without the NLP service. Choose another model for it.
 
 ### Connect to external databases
 
@@ -85374,7 +85319,7 @@ Go service (`nlpgo`) that runs workflows. The image keeps a Python interpreter o
 
 ### langwatch/langevals
 
-Python service providing the built-in evaluator library.
+Python service for trace redaction on Presidio and the older daily topic clustering. The evaluators run in the app and the workers.
 
 |            |                                                                                   |
 | ---------- | --------------------------------------------------------------------------------- |
@@ -85384,16 +85329,12 @@ Python service providing the built-in evaluator library.
 
 **What it does:**
 
-- LLM-as-a-Judge evaluators (boolean, category, score)
-- RAG evaluators (faithfulness, context precision, context recall, answer relevancy)
-- Safety evaluators (content safety, jailbreak detection, PII detection)
-- Quality evaluators (summarization, query resolution, semantic similarity)
-- Custom evaluators (exact match, BLEU/ROUGE scores, format validation)
+- Redacts traces with Presidio, for the strict level where it runs on Presidio
+- Clusters the topics of projects without an active **Topics** evaluation
 
 <Note>
-  LangEvals calls external LLM providers (OpenAI, Azure OpenAI, Google) to run model-based
-  evaluations. Ensure your evaluator pods have network access to these providers, or configure your
-  own provider credentials via the Helm chart.
+  LangEvals calls external LLM providers (OpenAI, Azure OpenAI, Google) to name and embed topics.
+  Where the daily topic clustering runs, make sure its pods have network access to these providers.
 </Note>
 
 ### Additional Images
@@ -85415,8 +85356,8 @@ graph LR
     Workers["Workers"] -->|consume jobs| Redis
     Workers -->|write events| CH["ClickHouse<br/>:8123"]
     Workers -->|SSE broadcast| App
-    Workers -->|evaluation requests| Evals["LangEvals<br/>:5562"]
-    Workers -->|NLP tasks| NLP["NLP<br/>:5561"]
+    Workers -->|Presidio redaction| Evals["LangEvals<br/>:5562"]
+    Workers -->|workflows, LLM judges| NLP["NLP<br/>:5561"]
     Evals -->|LLM calls| LLMs["External LLMs"]
     NLP -->|LLM calls| LLMs
     App -->|queries| CH
@@ -86073,7 +86014,7 @@ helm upgrade langwatch langwatch/langwatch \
   --wait --timeout 45m
 ```
 
-The new worker pods run `pnpm task upgrade` on start, and the new api pods are not ready until it completes, so the previous version keeps serving meanwhile and if it fails. When upgrades are serialised (`serializeUpgrades` on and no `app.dataplane`), a pre-upgrade Job runs it on the new image before any pod rolls instead, and a failure fails the `helm upgrade`. On a first install the worker runs it once on its first boot.
+The new worker pods run `pnpm task upgrade` on start, and the new api pods are not ready until it completes, so the previous version keeps serving meanwhile and if it fails. When upgrades are serialised (`app.storedObjects.localFilesystem.serializeUpgrades` on and no `app.dataplane`), a pre-upgrade Job runs it on the new image before any pod rolls instead, and a failure fails the `helm upgrade`. On a first install the worker runs it once on its first boot.
 
 Follow it on **Ops > Upgrades** or with `pnpm task upgrade status`. With serialised upgrades, to run the upgrade from your own pipeline instead, set `app.migrations.preRoll: false` and run it before `helm upgrade`; until then the new api pods are not ready.
 
@@ -86224,7 +86165,7 @@ This builds four images:
 
 - `langwatch/langwatch:local`, App
 - `langwatch/langwatch_nlp:local`, NLP service
-- `langwatch/langevals:local`, Evaluators
+- `langwatch/langevals:local`, Presidio redaction
 - `langwatch/clickhouse-serverless:next`, ClickHouse
 
 ### 3. Install the Helm Chart
@@ -86546,7 +86487,7 @@ Event sourcing pipeline via BullMQ, span ingestion, trace summarisation, cost en
 <Card title="Services" icon="flask">
 **LangWatch NLP** (:5561) and **LangEvals** (:5562)
 
-Workflow execution and built-in evaluators, guardrails. Call external LLMs for model-based operations.
+Workflow execution, model calls of LLM judges, and Presidio redaction. Call external LLMs for model-based operations.
 </Card>
 <Card title="AI Gateway" icon="route">
 **AI Gateway** (:5563)
@@ -86610,18 +86551,18 @@ Go service (`services/nlpgo`, shipped as the `langwatch_nlp` image) for:
 
 - Optimization Studio workflow execution, synchronous and streamed
 - The prompt playground's model calls, proxied to the configured provider
+- LLM judge online evaluations, proxied to the configured provider
 
-Topic clustering is not in this service: the Workers schedule it and send the clustering batches to LangEvals.
+Topic clustering runs in the Workers as a daily online evaluation, which makes its model calls through this service. A project without an active **Topics** evaluation keeps the older daily clustering, which sends its batches to LangEvals.
 
 ### LangEvals (port 5562)
 
-Built-in evaluator library (Python):
+Python service for:
 
-- LLM-as-a-Judge (boolean, categorical, scored)
-- Safety (content safety, jailbreak detection, prompt shield)
-- Quality (faithfulness, relevancy, correctness, summarization)
-- RAG (context precision, context recall, context relevancy)
-- Format (exact match, BLEU, ROUGE, semantic similarity)
+- Presidio redaction of traces, for the strict level where it runs on Presidio
+- The daily topic clustering of projects without an active **Topics** evaluation
+
+This service runs no evaluators. The App and the Workers run them, with the NLP service for each LLM judge's model call and for the checks that run as code.
 
 Both NLP and LangEvals make outbound calls to external LLM providers for model-based operations.
 
@@ -86764,7 +86705,7 @@ The pipeline produces three types of output:
 2. The App enqueues a span ingestion job in Redis (BullMQ).
 3. A Worker picks up the job.
 4. The Worker runs the pipeline steps (enrichment, PII redaction) and writes events and projections to ClickHouse.
-5. When evaluators are configured, the Worker requests the evaluation from LangEvals and writes the scores to ClickHouse.
+5. When evaluators are configured, the Worker runs the evaluation, through the NLP service for an LLM judge or a check that runs as code, and writes the scores to ClickHouse.
 6. The Worker broadcasts the change. The App reads ClickHouse and pushes the update to connected browsers over SSE.
 7. After the hot-storage TTL, ClickHouse moves data to object storage.
 
@@ -86811,7 +86752,7 @@ Without Redis, a mismatch fails in one of two ways. If `app.replicaCount` is abo
 |-------|------|---------|
 | `langwatch/langwatch` | 5560 | App + Workers (same image, different entrypoint) |
 | `langwatch/langwatch_nlp` | 5561 | NLP engine (Go): workflows, playground proxy |
-| `langwatch/langevals` | 5562 | Evaluators, guardrails |
+| `langwatch/langevals` | 5562 | Presidio redaction, older topic clustering |
 | `langwatch/ai-gateway` | 5563 | AI Gateway |
 | `langwatch/langyagent` | 8080 | Langy assistant agent |
 
@@ -89614,7 +89555,7 @@ The api never migrates; the workers run the upgrade when they start. The api log
 
 The refusal names the cause: outstanding steps, or no ClickHouse configured (set `CLICKHOUSE_URL`, run the upgrade, start again). **Ops > Upgrades** and `pnpm task upgrade status` show the state.
 
-On Helm, read the workers' log. When upgrades are serialised (`serializeUpgrades` on and no `app.dataplane`), the pre-upgrade Job runs it instead:
+On Helm, read the workers' log. When upgrades are serialised (`app.storedObjects.localFilesystem.serializeUpgrades` on and no `app.dataplane`), the pre-upgrade Job runs it instead:
 
 ```bash
 kubectl -n langwatch logs deploy/<release>-workers --tail=100
@@ -89702,7 +89643,7 @@ See [Kubernetes (Helm)](/self-hosting/deployment/kubernetes-helm#production-depl
 
 ### Can I run without LangEvals or NLP?
 
-Yes. These services are optional. If you don't need built-in evaluators or NLP features, you can leave them out. `enabled: false` removes the Deployment, Service and PodDisruptionBudget:
+Yes. These services are optional. LangEvals only redacts traces with Presidio and runs the daily topic clustering of projects without an active **Topics** evaluation. Leave it out if you use neither. Comparison and LLM judge evaluators call their model through the NLP service, so keep `langwatch_nlp` on if you use them. They do not run on Codex models, with or without it. `enabled: false` removes the Deployment, Service and PodDisruptionBudget:
 
 ```yaml
 langwatch_nlp:
@@ -89710,6 +89651,10 @@ langwatch_nlp:
 langevals:
   enabled: false
 ```
+
+Without an NLP service, LLM judges, comparisons, code evaluators, regex rules, format checks, and context checks on long texts answer with an error and give no verdict. For a guardrail of the AI Gateway, the [failure mode](/ai-gateway/guardrails#failure-modes) then decides: fail closed blocks the request, and fail open lets it through. For a guardrail call to the API, see [Guardrails](/api-reference/evaluations/overview#guardrails).
+
+If you run the NLP service outside this chart, set `langwatch_nlp.enabled: false` and point `app.upstreams.nlp` at it. The app and the workers send `LANGWATCH_NLP_INTERNAL_SECRET` from the app Secret on every call. Set the same value on your NLP service, or it refuses the calls. With no value set, it accepts calls without the secret.
 
 ### How do I disable telemetry?
 
@@ -90394,6 +90339,78 @@ The LangWatchQL reader takes the setting from its settings profile. With `LWQL_A
 
 The upgrade keeps its ledger in its own Postgres schema, `<schema>_upgrade_ledger`, beside the installation's. The `DATABASE_URL` role needs `CREATE` on the database to create it, or you can create that schema beforehand, owned by the role. Without either, the api and the worker refuse to start and name the missing privilege.
 
+### The online evaluations editor is on by default
+
+After this upgrade, every project gets the online evaluations editor. Your saved online evaluations keep running on the traces they ran on before. Ten things change:
+
+- **Online evaluations get a query.** The new editor chooses traces with a query, so the upgrade gives one to every online evaluation it can move. Your "Only when" conditions still apply. Read [Before you roll back](#before-you-roll-back-turn-off-the-online-evaluations-editor) before you return to an older version.
+- **LLM judges run in LangWatch itself.** Their model calls go through the NLP service (`langwatch_nlp`), with the model and provider you already configured.
+- **Language detection becomes a question you can edit.** Each saved `lingua/language_detection` check becomes a yes or no question and keeps its language. A paused online evaluation stays paused. The check runs on LangWatch Instant or your decision model, at [the price of one question](/features/instant-evals/limits-and-cost). Without either, it runs on the project's own model at that model's price. See [Checking the language of a reply](/evaluations/evaluators/built-in-evaluators#checking-the-language-of-a-reply).
+- **Topics move to an online evaluation.** Each project with topics gets a daily **Topics** online evaluation in place of the daily clustering, with its topic names and the last 30 days of history. See [Topic clustering](/features/topic-clustering).
+- **Code evaluators get stricter when you save them again.** A missing variable, a returned field of the wrong type or a run over 30 seconds then fails with an error. Code evaluators you do not save again run as before.
+- **A guardrail that could not judge blocks.** A guardrail call over the API or an SDK whose evaluator fails, times out or misses a variable now answers `passed: false`, within 30 seconds. Most evaluators answered `passed: true` before. If your application blocks on `passed: false`, it refuses every message while the model provider is down. Read `status` to tell a failure from a verdict. See [Guardrails on Your Own Evaluators](/evaluations/guardrails/code-integration#guardrails-on-your-own-evaluators).
+- **A spent budget stops online evaluations.** An organization, team or project [budget](/ai-gateway/budgets#online-evaluations) that blocks now stops them at its limit. Each trace is then recorded as skipped with the reason `budget_exceeded` until the budget resets. Guardrails keep running. While the editor's flag is off, budgets and daily caps do not stop online evaluations.
+- **Older checks become a judge and cost one question.** Saved BLEU and ROUGE checks become a judge you can read and edit. So do Azure and OpenAI Moderation checks whose keys are set up. Each run costs what [one question](/features/instant-evals/limits-and-cost) costs, and its score is 1 or 0. Check the charts and automations that read the old scores. [Evaluators that now run as an LLM judge](/evaluations/evaluators/built-in-evaluators#evaluators-that-now-run-as-an-llm-judge) lists every check that moves and its result.
+- **Azure and OpenAI Moderation checks without their keys are switched off.** An Azure check in a project with no Azure Safety keys gives no verdict, and neither does an OpenAI Moderation check on an install with no `OPENAI_API_KEY`. The upgrade does not turn them into judges. It switches off the online evaluations and guardrails that run them.
+- **RAGAS scores can change.** The RAGAS checks keep their name and settings, and the LangWatch judge answers them. A faithfulness score can go up, and a summarization verdict near its threshold can change. See [Checks on RAGAS](/evaluations/evaluators/built-in-evaluators#checks-on-ragas) before you compare results from before and after the upgrade.
+- **Conditions in judge prompts are read.** A saved judge prompt that holds `{% if name %}...{% endif %}` was sent as written. Now the text inside is sent only when the run has a value for that name.
+
+#### If you run without the NLP service
+
+These evaluators need the NLP service. Without it, each one answers with an error that says so:
+
+- LLM judges and comparisons
+- Regex rules, format checks, and context checks on long texts
+- Code evaluators and workflows
+
+A guardrail that runs one of them blocks, with the editor on or off. Add `langwatch_nlp` before you upgrade if you use any of them.
+
+A judge on a Codex model does not run, with or without the NLP service. Choose another model for it.
+
+Moving topics to an online evaluation needs the NLP service too. Without it, the daily topic clustering stays on LangEvals and keeps working.
+
+LangWatch reads a missing `LANGWATCH_NLP_SERVICE` as no NLP service. The Helm chart leaves it out when `langwatch_nlp.enabled` is `false` and `app.upstreams.nlp` is not changed. If you run your own NLP service under the chart's default name, set `app.upstreams.nlp.name` to that name before you upgrade. On Docker Compose, if you removed the `langwatch_nlp` service, remove `LANGWATCH_NLP_SERVICE` from the app and the workers too.
+
+#### Go back to the old editor
+
+To go back, set `RELEASE_ONLINE_EVALUATIONS_EDITOR=0` on the api and the workers and restart them. You can also turn it off for one organization or project with a targeting rule on the `release_online_evaluations_editor` flag, on the `/ops/feature-flags` page.
+
+Online evaluations with a query you wrote in the new editor stop judging while the flag is off. For a project whose topics already moved, the daily clustering starts again at its next scheduled run, on LangEvals, and the **Topics** evaluation finds no new topics. When you turn the flag on again, that evaluation first runs the days it missed, seven at most, so traces from those days can get a new topic.
+
+### Give the NLP service enough CPU
+
+Code evaluators, and code blocks in workflows, start a Python process in the NLP service for each run. One short run takes about 0.25 CPU seconds, nearly all of it to start Python.
+
+| `langwatch_nlp.resources.limits.cpu` | Runs completed per second | Time of one run, idle | A burst, with 3 runs a second already arriving |
+| --- | --- | --- | --- |
+| `500m` | 1.4 to 1.9 | about 560 ms | 120 traces: does not catch up |
+| `1` | about 3 | about 400 ms | 120 traces: does not catch up within 10 minutes |
+| `2` | 5 to 6.5 | about 300 ms | 360 traces: caught up in under 2 minutes; the slowest guardrail took 0.8 s |
+
+Count the runs you expect per second: traces per second, times the online evaluations that run code on each trace, plus guardrail calls that run code. Give the service twice the CPU those runs need, or add replicas with `langwatch_nlp.replicaCount`. With too little CPU, runs wait for a turn, guardrails answer after 5 to 10 seconds or with "Too many code evaluators are running at once", and online evaluations fall behind.
+
+### Upgrading from a version before 3.37.0: more traces are evaluated
+
+A trace sent without the attribute `langwatch.origin` counts as an application trace. Versions before 3.37.0 gave it that origin 5 minutes after it arrived, and did not run online evaluations on it. This version does. Most OpenTelemetry integrations do not send `langwatch.origin`, so after the upgrade an online evaluation can judge many more traces, and an LLM judge calls your model for each of them.
+
+To estimate this before the upgrade, count last week's traces per project on ClickHouse, and compare with the number of results each online evaluation stored:
+
+```sql
+SELECT TenantId AS project_id, uniqExact(TraceId) AS traces
+FROM trace_summaries
+WHERE OccurredAt > now() - INTERVAL 7 DAY
+GROUP BY project_id ORDER BY traces DESC;
+
+SELECT TenantId AS project_id, EvaluatorId AS online_evaluation, uniqExact(TraceId) AS evaluated
+FROM evaluation_runs
+WHERE UpdatedAt > now() - INTERVAL 7 DAY AND Status IN ('processed', 'error')
+GROUP BY project_id, online_evaluation ORDER BY evaluated DESC;
+```
+
+An online evaluation with far fewer results than its project has traces, and no filter or sampling that explains it, will run on the rest after the upgrade.
+
+To limit what it can spend, set a daily cap in USD on the online evaluation, or lower its sampling. After the cap is spent, the next traces are recorded as skipped with the reason `daily_cap_reached` until 00:00 UTC. Online evaluations made before the upgrade have no daily cap.
+
 ## Automatic identity and access migration
 
 Identity and access migrations run automatically after each upgrade,
@@ -90572,7 +90589,7 @@ Each way of running LangWatch runs the upgrade for you:
 
 | How you run LangWatch | Who runs the upgrade |
 | --- | --- |
-| Helm, `helm upgrade` with upgrades serialised (`serializeUpgrades` on and no `app.dataplane`) | the pre-upgrade Job, on the new image, before any pod rolls |
+| Helm, `helm upgrade` with upgrades serialised (`app.storedObjects.localFilesystem.serializeUpgrades` on and no `app.dataplane`) | the pre-upgrade Job, on the new image, before any pod rolls |
 | Helm, `helm upgrade` otherwise | the new worker pods, on start; the new api pods are not ready until it is done |
 | Helm, first install | the worker's first boot, once, on the empty database |
 | Helm with serialised upgrades and `app.migrations.preRoll: false` | **you**, before `helm upgrade` (below) |
@@ -90599,6 +90616,7 @@ That runs `pnpm task upgrade` (Postgres, ClickHouse and LangWatchQL, under one l
 | `1` | `prebuilt_index_differs` | A pending migration creates an index if it does not exist, and an index of that name already exists with another definition or invalid | Drop or rename the index the message names (the upgrade does not drop it for you), then run the upgrade again. A waiting worker retries by itself |
 | `1` | `schema_failed` | A PostgreSQL or ClickHouse target could not be applied, or the ledger schema could not be created | Check the named target is reachable (`DATABASE_URL`, `CLICKHOUSE_URL`) and that the `DATABASE_URL` user has `CREATE` on the database, then run the upgrade again |
 | `1` | `step_failed` | A blocking data step failed | Read its error with `pnpm task upgrade status`, fix the cause, then run the upgrade again. The step resumes from its checkpoint |
+| `1` | `step_failed` with `contract_archive_failed` in the `error` field | A step that removes a table could not first copy it to a `_retired_` table and check the copy. The upgrade removed no table | Fix what the message names, often an older version that still writes the table, then run the upgrade again |
 | `1` | `reconciler_failed` | The ClickHouse TTL or LangWatchQL reconciler failed | Fix the store it names (`CLICKHOUSE_URL`), then run the upgrade again |
 | `1` | `lease_lost` | This run lost the upgrade lease part-way (it stopped renewing it) | Run the upgrade again. It resumes from the ledger |
 | `1` | `failed` | Any other failure | Read the error and `upgrade status`, fix the cause, then run it again |
@@ -90637,9 +90655,15 @@ Two schema changes touch a whole large table while the upgrade runs.
 - **Online evaluation daily caps.** On the day you upgrade from 3.37 or earlier, each daily cap counts from zero again, so an evaluation can spend its cap a second time in that UTC day, plus the [usual overshoot](/evaluations/online-evaluation/overview#daily-cap-and-budgets). Organization, team and project budgets keep the spend they already counted.
 - **PII detection needs the PII model and an Enterprise license.** Without them, PII evaluators and guardrails check no text. Trace redaction keeps working with the built-in rules. Set both up before you upgrade: the license, `piiRedactionModel.enabled=true`, the image `langwatch/pii-redaction-model` in your registry if you mirror images, and room for one pod with 2 to 4 CPU and 7 GiB of memory.
 - **The PII model on Docker Compose.** Add a service that runs the image `langwatch/pii-redaction-model`, and set `PII_REDACTION_MODEL_ENDPOINT` to its address on the app and the workers.
-- **PII evaluations and guardrails after the upgrade.** After an upgrade from 3.37 or earlier, a background step keeps the ones that are on when the model and the license are in place. Without them it switches them off, because they could not check any text. A switched-off guardrail lets text through. Switch them on again once both are there; the upgrade does not switch them off a second time.
-- **PII guardrails without the model.** A PII guardrail that is on and has no model to run on now answers `passed: false` over the API, where 3.35 answered `passed: true`. If your application blocks on `passed: false`, it blocks those texts until you set the model up.
-- **PII detection that stays on.** The step leaves on the ones you switched on from their page or the API since this release. It also leaves on every one in an organization where an earlier image had already finished this step.
+- **PII evaluations and guardrails after the upgrade.** The upgrade does not change whether your PII evaluations and guardrails are on or off. The ones that are on stay on, also without the model or the license. Until both are there they check no text and their page says why, so set them up first or switch off the ones you do not need.
+- **PII guardrails without the model.** A PII guardrail that is on and has no model answers `status: "skipped"` with `passed: true` and the reason. The text goes through unchecked until you set the model up, also on the AI Gateway. PII evaluations without the model or the license skip each trace with the reason. When the model is set up and a check fails, the API answers `passed: false`.
+- **AI Gateway guardrails on a retired check.** The upgrade turns Azure Content Safety, Azure Jailbreak Detection, Azure Prompt Shield, OpenAI Moderation and Semantic Similarity into judges. An Azure or OpenAI Moderation check without its keys stays as it is, and the guardrail's online evaluation is switched off. A guardrail you made with the online evaluations editor off keeps running through its online evaluation.
+
+  Its judge answers on your decision model, or on the project's own model when you have none. A check on the request or the response has 12 seconds to answer. When the judge takes longer, the guardrail blocks or allows the request by its failure mode.
+
+  For a guardrail made with the editor on, the AI Gateway runs a judge only on a decision model. Set one before you upgrade, in **Settings > Model Providers**, under **Default Models**, **Instant Evals**. Without one the gateway refuses the check, and the failure mode decides. To repair it afterwards, set the decision model and choose it in the evaluator.
+
+  Before you upgrade, move a guardrail that runs one of these checks on streamed chunks to the response direction, which checks the full answer. Decision models do not check streamed chunks, and an LLM judge does not answer within the 50 milliseconds a chunk has.
 - **Automation messages.** From 3.37 or earlier, two kinds of filter automations also show links and headings that come from a trace as plain text: one that has its own email subject and no body of its own, and one that is past its daily limit.
 - **Background steps.** Data copies that do not block the release run on the workers after the upgrade. A step that must not run while an older version still writes waits until every running app and worker is on a version that knows it.
 
@@ -90649,7 +90673,9 @@ The app and the workers refuse to start without ClickHouse. An installation with
 
 ### While it runs, and after
 
-Every running app and worker records itself in the upgrade ledger's serving roster as it starts, refreshes that record every 15 seconds, and removes it on a graceful stop. A record not refreshed for 60 seconds counts as gone. The upgrade uses these records to tell when every older version has stopped. A process that cannot refresh its own record for 60 seconds stops serving until a refresh succeeds again, so it never keeps writing unseen.
+Every running app and worker records itself in the upgrade ledger's serving roster as it starts, refreshes that record every 15 seconds, and removes it on a graceful stop. A record not refreshed for 10 minutes counts as gone. A process that cannot refresh its record keeps serving and tries again.
+
+The upgrade uses these records to tell when every older version has stopped. A process that is killed leaves its record behind. Background steps that wait for older versions can then wait up to 10 minutes more.
 
 To follow an upgrade:
 
@@ -90664,7 +90690,7 @@ The installation is in one of seven states: **Up to date**, **Finishing in backg
 
 ### Reading the console
 
-The upgrade logs as `langwatch:tasks:upgrade`. Every progress line carries four fields next to its message: `phase`, `waitingOn` (what it is blocked on, with a placeholder word when the run is not waiting), `elapsedMs` since the run began, and `next` (what you can do). A password, token or connection-string credential is masked in every line. These are the line families, in the order a run writes them:
+The upgrade logs as `langwatch:upgrade`. Every progress line carries four fields next to its message: `phase`, `waitingOn` (what it is blocked on, with a placeholder word when the run is not waiting), `elapsedMs` since the run began, and `next` (what you can do). A password, token or connection-string credential is masked in every line. These are the line families, in the order a run writes them:
 
 | Line starts with | When | What it tells you |
 | --- | --- | --- |
@@ -90679,14 +90705,14 @@ The upgrade logs as `langwatch:tasks:upgrade`. Every progress line carries four 
 | `upgrade finished in N ms` or `first run finished in N ms`; or `upgrade stopped after N ms (<outcome code>)` (warning) | End of the run | The outcome code from the table above |
 | `upgrade complete; the UI is at <BASE_HOST> ...` or `upgrade exited <code>; ...` | Last line | Where the UI is, and that `pnpm task upgrade status` shows every step and run. With `BASE_HOST` unset it says so |
 
-A serving app or worker writes its own lines before it serves:
+A serving app or worker writes its own lines:
 
 | Line | Meaning |
 | --- | --- |
 | `<app> (<role>) refuses to serve: the installation is behind this image: blocking steps not done: <ids>. Run `pnpm task upgrade` ...` | The upgrade has not run for this image |
 | `... refuses to serve: ClickHouse is required and no ClickHouse target is configured` | Set `CLICKHOUSE_URL`, run the upgrade, start again |
 | `first install: the ledger and the schema are empty, so this api runs `pnpm task upgrade` once before it serves` | The Helm first-install path; the upgrade's lines follow |
-| `roster entry lapsed past 60000 ms: <process> stops serving; readiness answers 503 until a roster write succeeds` | The process cannot write to PostgreSQL. Check `DATABASE_URL`. `roster entry written again: <process> serves again` reports the recovery |
+| `roster refresh failed` (warning) | The process could not refresh its record in PostgreSQL. It keeps serving and tries again after 15 seconds. If the line repeats, check `DATABASE_URL` |
 
 A serving process that cannot read the ledger names `DATABASE_URL` in its refusal.
 
@@ -90694,7 +90720,7 @@ A serving process that cannot read the ledger names `DATABASE_URL` in its refusa
 
 | Variable or value | Effect |
 | --- | --- |
-| `app.migrations.preRoll` (Helm, default `true`) | Renders the pre-upgrade Job, only when upgrades are serialised (`serializeUpgrades` on and no `app.dataplane`); otherwise the new worker pods run the upgrade. `false` with serialised upgrades leaves it to you; until you run it, the new api is not ready. |
+| `app.migrations.preRoll` (Helm, default `true`) | Renders the pre-upgrade Job, only when upgrades are serialised (`app.storedObjects.localFilesystem.serializeUpgrades` on and no `app.dataplane`); otherwise the new worker pods run the upgrade. `false` with serialised upgrades leaves it to you; until you run it, the new api is not ready. |
 | `app.migrations.preRollTimeoutSeconds` (Helm, default `2100`) | How long that Job may run. |
 | `CLICKHOUSE_MIGRATE_WAIT_SECONDS` (default `180`) | How long the upgrade waits for ClickHouse to accept connections. `0` fails on the first refused connection. A value that is not a number of seconds, 0 or more, is refused with `Invalid CLICKHOUSE_MIGRATE_WAIT_SECONDS`. |
 | `SKIP_LWQL_PROVISION` (`1` or `true`) | The upgrade skips LangWatchQL provisioning. |
@@ -90704,6 +90730,45 @@ A serving process that cannot read the ledger names `DATABASE_URL` in its refusa
 | `BUILD_TIME` | Set while building an image: the upgrade finds no ClickHouse target and applies no migration there. Leave it unset at runtime. |
 
 For the split into api, worker and tasks applications, see [the chart's upgrade notes](https://github.com/langwatch/langwatch/tree/main/charts/langwatch#upgrading-to-the-split-api-worker-and-tasks-applications). `app.features.skipEnvValidation` is inert: no process reads `SKIP_ENV_VALIDATION` any more.
+
+## After the upgrade
+
+### Check the paused online evaluations
+
+An online evaluation that the previous version paused stays paused after the upgrade, also when the new version fixes the reason it failed.
+
+Open **Evaluations > Online evaluations** in each project. A paused evaluation has a **Paused** badge. Point at the badge to see why it paused. Fix the reason, or check that it no longer applies, then turn on the switch in its row.
+
+To list them for the whole installation, run this query on PostgreSQL:
+
+```sql
+SELECT p.name AS project, m.name AS evaluation, m."autoPausedAt", m."autoPausedReason"
+FROM "Monitor" m
+JOIN "Project" p ON p.id = m."projectId"
+WHERE m.enabled = false AND m."autoPausedAt" IS NOT NULL
+ORDER BY m."autoPausedAt" DESC;
+```
+
+### Map each input
+
+An online evaluation that runs a code or workflow evaluator needs at least one input mapped to a field of the trace, unless its query supplies the inputs. Earlier versions ran one without any mapping on empty values and stored a score of 0. This version does not run it and stores this error: "This evaluator's inputs are not mapped, so it would run on empty values. Map each input in the online evaluation."
+
+Open the online evaluation, map each input the evaluator needs under **Variables**, and save. New traces are then judged. Results stored before the upgrade do not change.
+
+### Optional: correct old trace counts in charts
+
+Earlier versions counted a feedback event, such as a thumbs up, as a trace of its own in charts. New traces are counted correctly after the upgrade. Counts stored before stay as they are.
+
+To correct them, rebuild the counts from the stored events. Stop new traces while you do it: a trace that arrives after the table is emptied and before the replay reaches it is counted twice.
+
+1. Stop sending traces to LangWatch, for example by blocking its trace endpoints at your proxy. Keep the app and the workers running.
+2. Start no voice calls or scenario runs, and wait for the running ones to end. They can write traces without passing your proxy.
+3. Wait until the queues in Ops are empty.
+4. Empty the ClickHouse table `trace_analytics_rollup`.
+5. Replay the projection `traceAnalyticsRollup` with **Rebuild from scratch**.
+6. When the replay has completed, let traces in again.
+
+The replay brings back only the days that `event_log` still holds. If it stops in the middle of a batch, empty the table again and start over with **Rebuild from scratch**, because a replay that continues can count that batch twice.
 
 ## Rollback
 
@@ -90718,7 +90783,7 @@ A rollback applies no new migration and never needs a down migration. Every migr
 
 The upgrade gives a query to every online evaluation it can move. An older version does not check an evaluation's "Only when" conditions after its query matches, so it would run the evaluator on traces those conditions leave out. Roll back with `RELEASE_ONLINE_EVALUATIONS_EDITOR=0` set on the app and the workers, as the steps below show. The variable takes only `1` or `0`, and it overrides any setting in Ops.
 
-With the flag off, each online evaluation the upgrade moved runs on its "Only when" conditions, on the older version and on this one.
+With the flag off, each online evaluation the upgrade moved runs on its "Only when" conditions, on the older version and on this one. Topics come from the daily clustering again, which needs LangEvals on either version.
 
 An evaluation you save on this version with its own query skips every trace while the flag is off, on either version. It runs again once you upgrade and turn the flag back on.
 
@@ -90730,7 +90795,9 @@ For evaluations saved with their own query before this upgrade, the `monitor:mov
 
 An evaluation from before this upgrade with both its own query and "Only when" conditions is left as it is. With the flag off it runs on those conditions alone and ignores its query. Disable it before you roll back if it must not run that way.
 
-Evaluators the upgrade moves onto LangWatch engines keep their type and settings, so the older version runs them as before. Their deploy labels stay on the moved version.
+LLM judges and PII detection evaluators that the upgrade moves onto LangWatch engines keep their type and settings, so the older version runs them as before. Their deploy labels stay on the moved version.
+
+A check that became a judge, such as language detection, BLEU, ROUGE or an Azure check, stays a judge on the older version. BLEU, ROUGE, answer match and query resolution checks then give wrong results: the older version leaves out the expected output or the conversation. Restore the evaluator version from before the upgrade, or switch those checks off.
 
 ### Helm
 
@@ -90822,26 +90889,32 @@ Don't let the disk run full. Traces go to S3 again when 1 GB is left, but ClickH
 
 ### Evaluators and model servers on private addresses (Helm)
 
-LLM evaluators follow the same outbound policy as workflows. Leave `langevals.security.blockLocalHTTPCalls` unset and it takes the value of `langwatch_nlp.security.blockLocalHTTPCalls`, which is `false` by default, so an evaluator reaches an internal model server such as LiteLLM, Ollama or vLLM. Set `langwatch_nlp.security.blockLocalHTTPCalls: true` to refuse private addresses in both. A value under `langevals` decides for evaluators alone.
+Evaluators call their models through the NLP service now. They follow `langwatch_nlp.security`, the same outbound policy as workflows. `blockLocalHTTPCalls` is `false` by default, so an evaluator reaches an internal model server such as LiteLLM, Ollama or vLLM. Values under `langevals.security` no longer apply to evaluators, only to the topic clustering that still runs on LangEvals.
 
-Charts 3.35.0 to 3.37.0 turned the block on for evaluators only. On those versions, an evaluator whose model server sits on a private or loopback address gets a "private or local address" error instead of an answer. List each such host in `langevals.security.allowedProxyHosts`, host name only:
+**Before you upgrade**, copy what your values file sets under `langevals.security` to `langwatch_nlp.security`. Add the hosts to the ones already there:
 
 ```yaml
-langevals:
+langwatch_nlp:
   security:
+    blockLocalHTTPCalls: true
     allowedProxyHosts:
       - ollama.internal.example.com
 ```
 
-Or set `langevals.security.blockLocalHTTPCalls: false`. `helm upgrade` prints a note while evaluators refuse private addresses. If you upgrade with `--reuse-values`, the old default stays in your release: set the value yourself.
+- Without `blockLocalHTTPCalls: true` there, evaluators can reach private addresses that LangEvals refused. The same goes for an app that sets `BLOCK_LOCAL_HTTP_CALLS` in `app.extraEnvs`: evaluators no longer follow it.
+- While the NLP service blocks, a judge on a host that only `langevals.security.allowedProxyHosts` names is refused. So is a judge on any private address if only `langevals.security.blockLocalHTTPCalls: false` allowed it.
+
+Both values also apply to workflows and HTTP agents. `helm install` and `helm upgrade` print a warning when evaluators lose the block or a host this way. If you run your own NLP service, set `BLOCK_LOCAL_HTTP_CALLS` and `ALLOWED_PROXY_HOSTS` on it.
+
+Charts 3.35.0 to 3.37.0 turned the block on for evaluators by default. This chart does not. If you upgrade with `--reuse-values`, the old value stays under `langevals`, where evaluators do not read it, and the warning is printed.
 
 Whatever the setting, evaluators, workflow HTTP calls and gateway model calls now refuse link-local addresses (`169.254.0.0/16`, `fe80::/10`) and `0.0.0.0` or `::`, and reach loopback only through `127.0.0.1`, `localhost`, a `.localhost` name or a host in the allowlist. A public name that points at `127.0.0.1` is refused.
 
 ### Online evaluations with unmapped inputs
 
-An online evaluation that runs a workflow or code evaluator must map at least one of the evaluator's inputs to a trace field. An evaluation whose query supplies the inputs needs no mapping. Older versions ran it without a mapping, on empty values, and stored a score without meaning.
+An online evaluation that runs a workflow or code evaluator must map at least one of the evaluator's inputs to a trace field. An evaluation whose query supplies the inputs needs no mapping. With some inputs mapped, it runs, and the others reach the evaluator without a value. Older versions also ran it with no mapping at all and stored a score without meaning.
 
-After the upgrade such an evaluation stores the error "This evaluator's inputs are not mapped" on each trace. When most runs of an hour fail, and there are enough of them, the evaluation pauses itself. Open it, map each input and save: an evaluation that paused itself starts again when you save it, and one you turned off yourself stays off until you turn it on.
+After the upgrade, an evaluation with no input mapped and no query to supply them stores the error "This evaluator's inputs are not mapped" on each trace. When most runs of an hour fail, and there are enough of them, the evaluation pauses itself. Open it, map each input the evaluator needs and save: an evaluation that paused itself starts again when you save it, and one you turned off yourself stays off until you turn it on.
 
 ### Internal authentication for the NLP service
 
@@ -91940,7 +92013,7 @@ Do not create a batch experiment from this skill.
 
 Use an online evaluation when the user wants continuous scoring, quality trends, sampling, or evaluation by trace or thread.
 
-Use a guardrail when the result must affect the request or response immediately, such as jailbreak detection, PII blocking, or policy enforcement.
+Use a guardrail when the result must affect the request or response immediately, such as prompt injection detection, PII blocking, or policy enforcement.
 
 If the user's wording is broad, inspect the application and choose the safer non-blocking online evaluation unless they explicitly require synchronous enforcement.
 
@@ -92123,7 +92196,7 @@ Each `langwatch evaluator update` that changes something saves a new version, an
 
 For platform-managed guardrails, create or edit the monitor with `AS_GUARDRAIL` after reading `langwatch monitor create --help` or `langwatch monitor update --help`.
 
-For an in-code guardrail, follow the language-specific documentation. A Python integration has this general shape:
+For an in-code guardrail, follow the language-specific documentation. Save the evaluator in the project first, then call it as `evaluators/<slug>`. `langwatch evaluator list --format json` gives the slugs. A Python integration has this general shape:
 
 ```python
 import langwatch
@@ -92131,8 +92204,8 @@ import langwatch
 @langwatch.trace()
 def my_agent(user_input):
     result = langwatch.evaluation.evaluate(
-        "azure/jailbreak",
-        name="Jailbreak detection",
+        "evaluators/prompt-injection",
+        name="Prompt injection",
         as_guardrail=True,
         data={"input": user_input},
     )
@@ -95868,7 +95941,7 @@ Do not create a batch experiment from this skill.
 
 Use an online evaluation when the user wants continuous scoring, quality trends, sampling, or evaluation by trace or thread.
 
-Use a guardrail when the result must affect the request or response immediately, such as jailbreak detection, PII blocking, or policy enforcement.
+Use a guardrail when the result must affect the request or response immediately, such as prompt injection detection, PII blocking, or policy enforcement.
 
 If the user's wording is broad, inspect the application and choose the safer non-blocking online evaluation unless they explicitly require synchronous enforcement.
 
@@ -96007,7 +96080,7 @@ Each `langwatch evaluator update` that changes something saves a new version, an
 
 For platform-managed guardrails, create or edit the monitor with `AS_GUARDRAIL` after reading `langwatch monitor create --help` or `langwatch monitor update --help`.
 
-For an in-code guardrail, follow the language-specific documentation. A Python integration has this general shape:
+For an in-code guardrail, follow the language-specific documentation. Save the evaluator in the project first, then call it as `evaluators/<slug>`. `langwatch evaluator list --format json` gives the slugs. A Python integration has this general shape:
 
 ```python
 import langwatch
@@ -96015,8 +96088,8 @@ import langwatch
 @langwatch.trace()
 def my_agent(user_input):
     result = langwatch.evaluation.evaluate(
-        "azure/jailbreak",
-        name="Jailbreak detection",
+        "evaluators/prompt-injection",
+        name="Prompt injection",
         as_guardrail=True,
         data={"input": user_input},
     )

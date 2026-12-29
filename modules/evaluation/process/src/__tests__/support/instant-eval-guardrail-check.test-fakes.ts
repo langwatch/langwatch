@@ -35,6 +35,7 @@ export function instantEvalGuardrailCheckOver({
   isHostedOff?: boolean;
 }): Pick<EvaluationApi, "checkGuardrail"> {
   const execution = EvaluationExecutionService.create({
+    comparisons: createApiFixture(),
     isSaas: true,
     media: judgeFiles(),
     runs: { findTraceEvaluations: async () => [] },

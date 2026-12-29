@@ -43,16 +43,6 @@ export function EvaluatorTypeSelectorContent({
         onClose?.();
         void router.push({ pathname: "/settings/plans" });
       }}
-      onConfigureAzureSafety={() => {
-        onClose?.();
-        void router.push({
-          pathname: "/settings/model-providers",
-          query: {
-            "drawer.open": "editModelProvider",
-            "drawer.providerKey": "azure_safety",
-          },
-        });
-      }}
     />
   );
 }

@@ -19,7 +19,11 @@ import {
   passesEvaluatorDataThrough,
   TraceNotEvaluatableError,
 } from "@langwatch/evaluation-contract";
-import { findEvaluatorDefinitions, isLlmJudgeEvaluator } from "@langwatch/evaluator-contract";
+import {
+  findEvaluatorDefinitions,
+  isLlmJudgeEvaluator,
+  promptVariablesOf,
+} from "@langwatch/evaluator-contract";
 import { EvaluatorConfigError } from "@langwatch/model-provider-contract";
 import type { Trace } from "@langwatch/trace-contract";
 
@@ -32,6 +36,10 @@ import {
   evaluatorDataOfVariables,
 } from "../rules/evaluation-dispatch.rules.ts";
 import {
+  type JudgeTraceMedia,
+  judgeTraceMediaOf,
+} from "../rules/evaluation-judge-media-scan.rules.ts";
+import {
   INTERNAL_PROTECTIONS,
   type ReadProtections,
 } from "../rules/evaluation-read-protections.rules.ts";
@@ -40,6 +48,7 @@ import {
   hasThreadMappings,
   resolveThreadMappingsIntoData,
 } from "../rules/evaluation-thread-mapping-service.rules.ts";
+import { settledJudgePromptOf } from "../rules/judge-prompt-conditions.rules.ts";
 
 /**
  * What a built-in judge's prompt may name beyond its canonical fields: the statement's variables
@@ -76,6 +85,32 @@ function emptyReadFieldsOf({
   data: Record<string, unknown>;
 }): string[] {
   return [...required, ...mapped].filter((field) => isEmptyValue({ field, value: data[field] }));
+}
+
+/**
+ * The fields an LLM judge's prompt names that a mapping fills beside the ones its type declares: a
+ * retired check moved to a judge still reads the expected output or the conversation it was given.
+ */
+function promptFieldsOf({
+  prompt,
+  mapped,
+  declared,
+  data,
+  traceMedia,
+}: {
+  prompt: string;
+  mapped: readonly string[];
+  declared: readonly string[];
+  data: Record<string, unknown>;
+  traceMedia: JudgeTraceMedia;
+}): { read: string[]; required: string[] } {
+  const isRead = (field: string) => mapped.includes(field) && !declared.includes(field);
+  // Only the side of a condition this run takes: a field the other side names may be empty.
+  const settled = settledJudgePromptOf({ prompt, data, traceMedia });
+  return {
+    read: promptVariablesOf(prompt).filter(isRead),
+    required: promptVariablesOf(settled).filter(isRead),
+  };
 }
 
 export class EvaluationDataService {
@@ -127,6 +162,8 @@ export class EvaluationDataService {
     protections?: ReadProtections;
     /** Tokens the AI-readable trace and thread sources are rendered under. */
     renderBudgetTokens: number;
+    /** The judge's own text, which may name a mapped field its type does not declare. */
+    prompt?: string;
   }): Promise<DataForEvaluation> {
     const {
       evaluatorType,
@@ -168,10 +205,19 @@ export class EvaluationDataService {
       throw new EvaluatorNotFoundError(evaluatorType);
     }
 
-    const fields = [...evaluator.requiredFields, ...evaluator.optionalFields];
+    const declared = [...evaluator.requiredFields, ...evaluator.optionalFields];
+    const mapped = Object.keys(mappings.mapping);
+    const prompt = isLlmJudgeEvaluator(evaluatorType) ? (params.prompt ?? "") : "";
+    const named = promptFieldsOf({
+      prompt,
+      mapped,
+      declared,
+      data: { ...params.upstream, ...data },
+      traceMedia: isThreadLevel ? {} : judgeTraceMediaOf(trace),
+    });
+    const fields = [...declared, ...named.read];
     const filtered = Object.fromEntries(fields.map((field) => [field, data[field] ?? ""]));
     // A required field nothing maps fails every trace alike: a setup error the user can see.
-    const mapped = Object.keys(mappings.mapping);
     const unmapped = evaluator.requiredFields.find((field) => !mapped.includes(field));
     if (unmapped) {
       throw new EvaluatorConfigError(
@@ -182,8 +228,10 @@ export class EvaluationDataService {
     // A mapped field empty on this trace is skipped: a verdict on half the data reads as bad
     // quality. Spec: modules/evaluation/specs/evaluator-error-taxonomy.feature
     const [empty] = emptyReadFieldsOf({
-      required: evaluator.requiredFields,
-      mapped: Object.keys(params.mappings?.mapping ?? {}).filter((field) => fields.includes(field)),
+      required: [...evaluator.requiredFields, ...named.required],
+      mapped: Object.keys(params.mappings?.mapping ?? {}).filter((field) =>
+        declared.includes(field),
+      ),
       data: filtered,
     });
     if (empty) throw new EvaluatorMissingFieldError(empty, evaluator.name, { onTrace: true });
