@@ -48,6 +48,15 @@ func cutRead(e *bfschemas.BifrostError) bool {
 	return e != nil && e.Error != nil && errors.Is(e.Error.Error, io.ErrUnexpectedEOF)
 }
 
+// openError is the error of a stream Bifrost could not open: a body cut before
+// its first event is an empty stream, refused as emptyStream refuses it.
+func openError(ctx context.Context, berr *bfschemas.BifrostError, headers map[string]string) error {
+	if cutRead(berr) {
+		return emptyStream(nil)
+	}
+	return errFromBifrost(ctx, berr, headers)
+}
+
 // emptyStream refuses the stream bifrost opens with no channel and no error,
 // which it does when the provider closes before its first event
 // (core/providers/utils/stream.go). Refused before the first byte, it takes the

@@ -142,12 +142,20 @@ func TestDispatchStream_BodyEndsOnAConnectionKeptOpen(t *testing.T) {
 // one and closes the connection before the stated length.
 func framedCutProvider(t *testing.T) *httptest.Server {
 	t.Helper()
+	return framedCut(t, true)
+}
+
+// framedCut is framedCutProvider, with or without the events before the cut.
+func framedCut(t *testing.T, events bool) *httptest.Server {
+	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		contentType, head, _ := earlyEndAnswer(t, r.URL.Path)
 		w.Header().Set("Content-Type", contentType)
 		w.Header().Set("Content-Length", "100000")
 		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write(head)
+		if events {
+			_, _ = w.Write(head)
+		}
 		w.(http.Flusher).Flush()
 		if conn, _, err := w.(http.Hijacker).Hijack(); err == nil {
 			_ = conn.Close()
@@ -203,4 +211,31 @@ func TestPassthroughStream_GeminiNativeBodyCutStaysAnError(t *testing.T) {
 	err = drainRaw(t, it)
 	require.Error(t, err, "a cut passthrough must not read as a whole answer")
 	assert.NotContains(t, err.Error(), streamEndedEarlyMessage, "an unjudged stream keeps the provider's own error")
+}
+
+// A body cut before its first event is an empty stream, whatever its framing.
+// @scenario "A stream the provider closes without one event ends with an error"
+func TestDispatchStream_BodyCutBeforeItsFirstEventIsAnEmptyStream(t *testing.T) {
+	for _, name := range keptOpenLanes {
+		lane := earlyEndLanes()[name]
+		for _, route := range earlyEndRoutes {
+			t.Run(name+"/"+string(route), func(t *testing.T) {
+				provider := framedCut(t, false)
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				it, err := newLocalRouter(t).DispatchStream(ctx, lane.request(route), lane.at(provider.URL))
+				if err == nil {
+					t.Cleanup(func() { _ = it.Close() })
+					for it.Next(ctx) {
+					}
+					err = it.Err()
+				}
+				require.NoError(t, ctx.Err())
+				var upstream *domain.UpstreamError
+				require.ErrorAs(t, err, &upstream)
+				assert.Equal(t, http.StatusBadGateway, upstream.StatusCode)
+				assert.Contains(t, []string{streamEmptyMessage, streamEndedEarlyMessage}, upstream.Message)
+			})
+		}
+	}
 }
