@@ -275,7 +275,7 @@ export class StoredRetentionRepairService {
       }
       const unread = parts.filter(({ part }) => !read.has(part));
       const isAskedAgain = unread.some(({ part }) => empty.has(part));
-      if (isAskedAgain) await this.#sleep(EMPTY_PART_PAUSE_MS, signal);
+      if (isAskedAgain) await this.#sleep(Math.min(EMPTY_PART_PAUSE_MS, deadline.leftMs), signal);
       for (const { part } of unread) {
         signal.throwIfAborted();
         if (deadline.isPast) throw cause;

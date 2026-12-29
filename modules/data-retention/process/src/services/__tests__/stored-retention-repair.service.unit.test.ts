@@ -3,12 +3,10 @@
  * What the repair plans, when it refuses to write, and where it stops.
  * @see modules/data-retention/specs/stored-retention-repair.feature
  */
-import { setTimeout as delay } from "node:timers/promises";
-
 import type { ResolvedRetention } from "@langwatch/data-retention-contract";
 import { createTestLogger } from "@langwatch/test-harness";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { DataRetentionModule } from "../../app/data-retention.app.ts";
 import {
@@ -27,6 +25,7 @@ import {
 
 const GIB = 1024 ** 3;
 const PROJECT = "project-1";
+const LIMIT = { maxMinutes: 5 };
 const NO_ROW = "project-without-row";
 const SETTING: ResolvedRetention = { traces: 371, scenarios: 91, experiments: 0 };
 
@@ -340,9 +339,19 @@ describe("given a partition with more rows than one read may take", () => {
 });
 
 describe("given the repair's time is over", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const passTheLimit = () => vi.setSystemTime(Date.now() + LIMIT.maxMinutes * 60_000);
+
   /** @scenario "A run ends at its time limit" */
   it("begins no partition and names them, and leaves a running update", async () => {
-    const { repository, run } = harness();
+    const { repository, run, sleep } = harness();
 
     await expect(run({ maxMinutes: 0 })).resolves.toMatchObject({
       partitions: [],
@@ -351,7 +360,11 @@ describe("given the repair's time is over", () => {
     expect(repository.raised).toEqual([]);
 
     repository.isUpdateDone = false;
-    await expect(run({ maxMinutes: 0.005 })).rejects.toThrow("still runs at the time limit");
+    sleep.mockImplementation(async () => {
+      passTheLimit();
+      return undefined;
+    });
+    await expect(run(LIMIT)).rejects.toThrow("still runs at the time limit");
     expect(repository.raised).toHaveLength(1);
   });
 
@@ -380,11 +393,11 @@ describe("given the repair's time is over", () => {
     repository.rowLimit = 10;
     const countPartition = repository.countPartition.bind(repository);
     const read = vi.spyOn(repository, "countPartition").mockImplementation(async (input) => {
-      if (input.part !== undefined) await delay(400);
+      if (input.part !== undefined) passTheLimit();
       return countPartition(input);
     });
 
-    await expect(run({ maxMinutes: 0.005 })).resolves.toMatchObject({
+    await expect(run(LIMIT)).resolves.toMatchObject({
       unread: [{ table: "stored_spans", partitionId: "202640" }],
     });
     expect(read).toHaveBeenCalledTimes(2);
@@ -394,11 +407,11 @@ describe("given the repair's time is over", () => {
     const { repository, run, sleep } = harness();
     repository.disks = [{ name: "replica-1/default", freeBytes: GIB, totalBytes: 100 * GIB }];
     sleep.mockImplementation(async () => {
-      await delay(400);
+      passTheLimit();
       return undefined;
     });
 
-    await expect(run({ maxMinutes: 0.005 })).resolves.toMatchObject({
+    await expect(run(LIMIT)).resolves.toMatchObject({
       partitions: [{ shortRows: 10, leftRows: 10 }],
     });
     expect(repository.raised).toEqual([]);
@@ -408,11 +421,11 @@ describe("given the repair's time is over", () => {
   it("sends no further update once the limit has passed, and answers the rows left", async () => {
     const { repository, run } = harness();
     repository.findDisks = async () => {
-      await delay(400);
+      passTheLimit();
       return [{ name: "replica-1/default", freeBytes: 90 * GIB, totalBytes: 100 * GIB }];
     };
 
-    await expect(run({ maxMinutes: 0.005 })).resolves.toMatchObject({
+    await expect(run(LIMIT)).resolves.toMatchObject({
       partitions: [{ shortRows: 10, leftRows: 10 }],
     });
     expect(repository.raised).toEqual([]);
