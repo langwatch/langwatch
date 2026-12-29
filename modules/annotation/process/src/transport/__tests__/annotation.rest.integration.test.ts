@@ -2,8 +2,12 @@ import type { AnnotationApi } from "@langwatch/annotation-contract";
 import { canonicalErrorResponse, createRestRuntime } from "@langwatch/api/rest";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
+import {
+  createAnnotationTestApp,
+  createAnnotationTestTraces,
+} from "../../app/__tests__/annotation.fixture.ts";
 import { annotationRest } from "../annotation.rest.ts";
 
 const DRIVER_MESSAGE = "Can't reach database server at `postgres.internal.langwatch:5432` (P1001)";
@@ -59,6 +63,63 @@ describe("annotation REST transport declaration", () => {
     );
     expect(remove?.output.validate(void 0)).toBe(false);
   });
+});
+
+describe("annotation REST writes", () => {
+  /** @scenario "The annotations REST routes never change a trace correction" */
+  it.each([["my answer"], [""]])(
+    "saves the rest and leaves the suggestion and the correction alone, sent %j",
+    async (expectedOutput) => {
+      const traces = createAnnotationTestTraces();
+      const writeSuggestion = vi.fn(async () => ({ outcome: "written" as const }));
+      traces.writeSuggestion = writeSuggestion;
+      traces.recordAnnotation = async () => undefined;
+      const annotations = createAnnotationTestApp({ dependencies: { traces } });
+      const caller = {
+        actor: { type: "api_key" as const, id: "key-1" },
+        scope: { tier: "project" as const, id: "project-1" },
+      };
+      const rest = createRestRuntime({
+        authorization: restTestAuthorization(),
+        audit: { record: () => {} },
+        identity: { authenticate: () => caller, identify: () => caller },
+      }).mount(annotationRest.router(), {
+        app: () => annotations,
+        onError: canonicalErrorResponse,
+      });
+      const send = ({ path, method, body }: { path: string; method: string; body: unknown }) =>
+        rest.fetch(
+          new Request(`http://api.test/api/annotations${path}`, {
+            method,
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(body),
+          }),
+        );
+      const stored = await annotations.createReview({
+        actorId: "user-1",
+        projectId: "project-1",
+        traceId: "trace-1",
+        comment: "looks wrong",
+        expectedOutput: "the first answer",
+        scoreOptions: {},
+      });
+      writeSuggestion.mockClear();
+      const body = { comment: "still wrong", isThumbsUp: false, expectedOutput };
+
+      const patched = await send({ path: `/${stored.id}`, method: "PATCH", body });
+      const posted = await send({ path: "/trace/trace-1", method: "POST", body });
+
+      expect(patched.ok).toBe(true);
+      expect(await patched.json()).toMatchObject({
+        data: { comment: "still wrong", expectedOutput: "the first answer" },
+      });
+      expect(posted.ok).toBe(true);
+      expect(await posted.json()).toMatchObject({
+        data: { comment: "still wrong", expectedOutput: null },
+      });
+      expect(writeSuggestion).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe("annotation REST read failures", () => {

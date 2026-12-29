@@ -421,6 +421,21 @@ describe("saving over a correction whose metadata was read redacted", () => {
     });
   });
 
+  describe("given a reviewer who may read the metadata but not the output", () => {
+    /** @scenario "A second save keeps every edit sent beside a hidden stored value" */
+    it("lets them clear the metadata and keeps the withheld output", () => {
+      const output = { value: "corrected trace output" };
+
+      const merged = restoreWithheldEdits({
+        incoming: patchOf({ trace: { metadata: null } }),
+        stored: patchOf({ trace: { ...storedMetadataPatch.trace, output } }),
+        protections: { ...openProtections, canSeeCapturedOutput: false },
+      });
+
+      expect(merged.trace).toEqual({ metadata: null, output });
+    });
+  });
+
   describe("given a reviewer who may read all of it", () => {
     it("lets them remove a metadata key they could see", () => {
       const incoming = patchOf({

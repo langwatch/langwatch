@@ -3,6 +3,7 @@
  * Tests correction row writes: dual-constraint upserts can race into duplicate inserts.
  */
 
+import type { Prisma } from "@langwatch/prisma-client/generated";
 import { prismaDouble } from "@langwatch/test-harness/client-doubles/prisma";
 import { Temporal } from "@langwatch/time";
 import type { TraceEditOverlayPatch } from "@langwatch/trace-contract";
@@ -15,6 +16,8 @@ const patch: TraceEditOverlayPatch = {
   spans: [{ spanId: "span-1", name: "cleaned up" }],
   deletedSpanIds: [],
 };
+
+type RawSql = (query: Prisma.Sql | TemplateStringsArray, ...values: unknown[]) => Promise<number>;
 
 const uniqueViolation = () =>
   Object.assign(new Error("Unique constraint failed"), { code: "P2002" });
@@ -111,4 +114,51 @@ describe("removing a correction only while it is unchanged", () => {
       });
     },
   );
+});
+
+describe("saving a correction only while it is unchanged", () => {
+  const write = { projectId: "project-1", traceId: "trace-1", patch, userId: "user-1" };
+  const changed = { code: "trace_edit_changed_meanwhile" };
+
+  /** @scenario "A suggestion is stored only over the correction it was checked against" */
+  it("asks for the version that was read, and refuses when no row is that version", async () => {
+    const executeRaw = vi.fn<RawSql>().mockResolvedValueOnce(1).mockResolvedValueOnce(0);
+    const transaction = prismaDouble({
+      $executeRaw: executeRaw,
+      traceEditOverlay: { findUniqueOrThrow: vi.fn().mockResolvedValue(row) },
+    });
+    const repository = PrismaTraceEditOverlayRepository.create(
+      prismaDouble({
+        $transaction: (run: (tx: typeof transaction) => Promise<unknown>) => run(transaction),
+      }),
+    );
+    const updatedAt = Temporal.Instant.from("2026-08-04T00:00:01.000Z");
+
+    expect(await repository.upsertIfUnchanged({ ...write, updatedAt })).toMatchObject({ patch });
+    await expect(repository.upsertIfUnchanged({ ...write, updatedAt })).rejects.toMatchObject(
+      changed,
+    );
+    expect(executeRaw.mock.calls[0]?.slice(1)).toEqual([
+      JSON.stringify(patch),
+      "user-1",
+      expect.any(Date),
+      "project-1",
+      "trace-1",
+      row.updatedAt,
+    ]);
+  });
+
+  /** @scenario "A suggestion is stored only over the correction it was checked against" */
+  it("inserts a first correction, and refuses when another was inserted first", async () => {
+    const create = vi.fn().mockResolvedValueOnce(row).mockRejectedValueOnce(uniqueViolation());
+    const repository = PrismaTraceEditOverlayRepository.create(
+      prismaDouble({ traceEditOverlay: { create } }),
+    );
+
+    const first = await repository.upsertIfUnchanged({ ...write, updatedAt: null });
+    expect(first).toMatchObject({ patch });
+    await expect(repository.upsertIfUnchanged({ ...write, updatedAt: null })).rejects.toMatchObject(
+      changed,
+    );
+  });
 });

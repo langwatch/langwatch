@@ -31,6 +31,8 @@ import {
   type AnnotationQueuePageItem,
   type AnnotationReviewQueueItem,
   type AnnotationReviewCreateInput,
+  type AnnotationReviewSaved,
+  type AnnotationSuggestionNotice,
   type AnnotationSuggestionSource,
   type AnnotationUsageCount,
   type AnnotationOptimizedQueues,
@@ -61,7 +63,7 @@ import {
 } from "@langwatch/organization-contract";
 import { ProjectApi } from "@langwatch/project-contract";
 import { fromDate, nowInstant } from "@langwatch/time";
-import { TraceApi } from "@langwatch/trace-contract";
+import { REDACTED_MARKER, TraceApi } from "@langwatch/trace-contract";
 import { UserApi, type UserFullProfile } from "@langwatch/user-contract";
 import { z } from "zod";
 
@@ -99,6 +101,37 @@ type AnnotationSetup = Readonly<{
   config: undefined;
 }>;
 const logger = createLogger("langwatch:annotation:app");
+/** Why a save left its suggestion out, in the words its author reads. */
+const SUGGESTION_LEFT_OUT = {
+  withheld: {
+    code: "suggestion_not_saved_over_hidden_value",
+    because: "it would change a value you can't see",
+  },
+  placeholder: {
+    code: "suggestion_not_saved_over_hidden_value",
+    because: "it holds a placeholder for a hidden value",
+  },
+  changed: {
+    code: "suggestion_not_saved_correction_changed",
+    because: "someone else changed the correction at the same time",
+  },
+} as const;
+
+function noticeOfSuggestionLeftOut({
+  field,
+  reason,
+}: {
+  field: AnnotationSuggestionNotice["field"];
+  reason: keyof typeof SUGGESTION_LEFT_OUT;
+}): AnnotationSuggestionNotice {
+  const { code, because } = SUGGESTION_LEFT_OUT[reason];
+  return {
+    code,
+    field,
+    message: `Your suggested ${field} was not saved, because ${because}. The rest of your annotation was saved.`,
+  };
+}
+
 const annotatorReferenceSchema = z.string().transform((reference, context) => {
   if (reference.startsWith("queue-") && reference.length > 6) {
     return { type: "queue" as const, id: reference.slice(6) };
@@ -471,8 +504,8 @@ export class AnnotationModule implements AnnotationApi {
     return new Map(profiles.map((profile) => [profile.id, profile]));
   }
 
-  async createReview(input: AnnotationReviewCreateInput): Promise<Annotation> {
-    await this.#syncTraceSuggestion(input);
+  async createReview(input: AnnotationReviewCreateInput): Promise<AnnotationReviewSaved> {
+    const suggestionNotice = await this.#syncTraceSuggestion(input);
 
     const created = await this.create({
       userId: input.actorId,
@@ -482,7 +515,7 @@ export class AnnotationModule implements AnnotationApi {
       comment: input.comment ?? "",
       isThumbsUp: input.isThumbsUp ?? null,
       scoreOptions: input.scoreOptions,
-      expectedOutput: input.expectedOutput ?? null,
+      expectedOutput: suggestionNotice ? null : (input.expectedOutput ?? null),
       anchorKind: input.anchorKind,
       anchorId: input.anchorId,
       anchorPath: input.anchorPath,
@@ -491,10 +524,10 @@ export class AnnotationModule implements AnnotationApi {
 
     await this.#recordMarkerBestEffort(created);
 
-    return created;
+    return suggestionNotice ? { ...created, suggestionNotice } : created;
   }
 
-  async updateReview(input: AnnotationReviewUpdateInput): Promise<Annotation> {
+  async updateReview(input: AnnotationReviewUpdateInput): Promise<AnnotationReviewSaved> {
     const existing = await this.getById({
       id: input.id,
       projectId: input.projectId,
@@ -504,7 +537,7 @@ export class AnnotationModule implements AnnotationApi {
       throw new AnnotationNotFoundError(input.id);
     }
 
-    await this.#syncTraceSuggestion(
+    const suggestionNotice = await this.#syncTraceSuggestion(
       {
         ...input,
         anchorKind: existing.anchorKind,
@@ -514,16 +547,18 @@ export class AnnotationModule implements AnnotationApi {
       existing.expectedOutput,
     );
 
-    return this.update({
+    const updated = await this.update({
       id: input.id,
       projectId: input.projectId,
       traceId: input.traceId,
       comment: input.comment ?? "",
       isThumbsUp: input.isThumbsUp,
       scoreOptions: input.scoreOptions,
-      expectedOutput: input.expectedOutput,
+      expectedOutput: suggestionNotice ? void 0 : input.expectedOutput,
       correction: input.correction,
     });
+
+    return suggestionNotice ? { ...updated, suggestionNotice } : updated;
   }
 
   async deleteReview(input: AnnotationReviewDeleteInput): Promise<Annotation> {
@@ -533,18 +568,19 @@ export class AnnotationModule implements AnnotationApi {
     });
   }
 
+  /** Answers a notice when Trace left the suggestion out: the annotation then leaves it out too. */
   async #syncTraceSuggestion(
     input: AnnotationSuggestionSource & { actorId: string; projectId: string; traceId: string },
     previousExpectedOutput?: string | null,
-  ): Promise<void> {
-    if (input.expectedOutput === void 0) return;
+  ): Promise<AnnotationSuggestionNotice | undefined> {
+    if (input.expectedOutput === void 0) return void 0;
 
     const next = input.expectedOutput ?? "";
     const previous = previousExpectedOutput ?? "";
-    if (next === previous) return;
+    if (next === previous) return void 0;
 
     const [target] = findAnnotationSuggestionTargets(input);
-    if (!target) return;
+    if (!target) return void 0;
 
     const mayUpdate = await this.#permissions.hasProjectPermission({
       userId: input.actorId,
@@ -552,15 +588,23 @@ export class AnnotationModule implements AnnotationApi {
       permission: "annotations:update",
     });
 
-    if (!mayUpdate) return;
+    // Trace never sees this suggestion, so its text is checked here before the annotation keeps it.
+    if (!mayUpdate) {
+      return next.includes(REDACTED_MARKER)
+        ? noticeOfSuggestionLeftOut({ field: target.field, reason: "placeholder" })
+        : void 0;
+    }
 
-    await this.#traces.writeSuggestion({
+    const { outcome } = await this.#traces.writeSuggestion({
       projectId: input.projectId,
       traceId: input.traceId,
       target,
       text: next,
       userId: input.actorId,
     });
+    return outcome === "written"
+      ? void 0
+      : noticeOfSuggestionLeftOut({ field: target.field, reason: outcome });
   }
 
   async #recordMarkerBestEffort(annotation: Annotation): Promise<void> {

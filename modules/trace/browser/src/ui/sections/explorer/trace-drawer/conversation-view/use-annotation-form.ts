@@ -3,6 +3,7 @@ import {
   type AnnotationDraftValues,
   type AnnotationFormState,
   type AnnotationMutations,
+  type AnnotationReviewSaved,
   type PopoverAnnotationFormInput,
   type TraceAnnotation,
   type AnnotationAnchorColumns,
@@ -31,11 +32,13 @@ function saveCallbacks({
   onDone: () => void;
 }) {
   return {
-    onSuccess: () => {
+    onSuccess: (saved?: Pick<AnnotationReviewSaved, "suggestionNotice">) => {
       invalidateTraceReads();
+      const notice = saved?.suggestionNotice;
       toaster.create({
         title: isEdit ? "Annotation updated" : "Annotation saved",
-        type: "success",
+        type: notice ? "warning" : "success",
+        ...(notice ? { description: notice.message } : {}),
       });
       onDone();
     },
@@ -143,9 +146,9 @@ export function useAnnotationMutations({
       create.mutate(
         { ...payload, anchorKind, anchorId, anchorPath },
         {
-          onSuccess: () => {
+          onSuccess: (saved) => {
             recordCreatedAnnotation(traceId);
-            onSuccess();
+            onSuccess(saved);
           },
           onError,
         },

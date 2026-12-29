@@ -7,6 +7,7 @@ import type {
   AnnotationQueueDetail,
   AnnotationQueueListEntry,
   AnnotationQueueRecord,
+  AnnotationReviewSaved,
   AnnotationScore,
 } from "@langwatch/annotation-contract";
 import { createModuleApi, type ContractApiMap, type OutputsFromMap } from "@langwatch/api/web";
@@ -476,7 +477,7 @@ export type TraceApiMap = {
           anchorId?: string | null;
           anchorPath?: string | null;
         };
-        output: TraceAnnotationRead;
+        output: TraceAnnotationSaved;
       };
     };
     updateByTraceId: {
@@ -492,7 +493,7 @@ export type TraceApiMap = {
           anchorId?: string | null;
           anchorPath?: string | null;
         };
-        output: TraceAnnotationRead;
+        output: TraceAnnotationSaved;
       };
     };
     deleteById: {
@@ -762,6 +763,9 @@ type TraceAnnotationRead = Omit<Annotation, "anchorKind"> & {
   /** The reviewer, joined on. Absent on a row read without the join. */
   user?: { id: string; name: string | null; image?: string | null } | null;
 };
+
+/** A saved annotation, with a notice when its suggestion was left out. */
+type TraceAnnotationSaved = TraceAnnotationRead & Pick<AnnotationReviewSaved, "suggestionNotice">;
 
 /** One frame of the export progress stream — the export module's own event. */
 type TraceExportProgressFrame = ExportProgressEvent;

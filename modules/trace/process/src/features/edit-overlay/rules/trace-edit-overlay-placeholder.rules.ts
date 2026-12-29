@@ -40,7 +40,8 @@ function quotesPlaceholder(value: unknown): boolean {
   return holdsPlaceholderText(value) && !isPlaceholder(value);
 }
 
-function holdsPlaceholderText(value: unknown): boolean {
+/** A text holding a placeholder anywhere in it. */
+export function holdsPlaceholderText(value: unknown): boolean {
   return typeof value === "string" && value.includes("[REDACTED]");
 }
 
@@ -81,7 +82,7 @@ function sourceAt({
 }
 
 /** `node` with each value written at its path; every record on the way is copied once. */
-function withValuesAt<T>(node: T, writes: Write[]): T {
+export function withValuesAt<T>(node: T, writes: Write[]): T {
   if (writes.length === 0) return node;
   const fresh = new WeakSet<object>();
   const copyOf = (value: unknown): Record<string | number, unknown> => {
