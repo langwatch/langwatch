@@ -278,6 +278,10 @@ func TestFindAppLinksReadsObjectsMapsAndEndsLinksCleanly(t *testing.T) {
 		`}`,
 		`"see https://langwatch.ai/docs/platform/scim#security\n",`,
 		`Read https://langwatch.ai/docs/platform/scim#security, then go on.`,
+		`const UPGRADE_DOCS_PATH = "/self-hosting/upgrade";`,
+		`export const CHECKUP_DOCS = {`,
+		`  upgrade: "/self-hosting/upgrade",`,
+		`} as const;`,
 	}, "\n")
 	got := []string{}
 	for _, found := range docsscan.FindAppLinks("x.ts", source) {
@@ -285,7 +289,8 @@ func TestFindAppLinksReadsObjectsMapsAndEndsLinksCleanly(t *testing.T) {
 	}
 	want := []string{
 		"7 /platform/scim#security", "8 /platform/scim#security",
-		"2 /integration/python/integrations/open-ai-agents", "5 /ai-gateway/providers/openai",
+		"2 /integration/python/integrations/open-ai-agents", "9 /self-hosting/upgrade",
+		"5 /ai-gateway/providers/openai", "11 /self-hosting/upgrade",
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("FindAppLinks() = %q, want %q", got, want)

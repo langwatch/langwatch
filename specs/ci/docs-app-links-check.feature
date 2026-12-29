@@ -40,7 +40,7 @@ Feature: Docs links in the product open a real docs page
   @unit
   Scenario: The forms a docs link is written in are all read
     Given a full address on langwatch.ai/docs or docs.langwatch.ai
-    Or a docs path given to docsPath, docHref, docsUrl or a docs object's internal, or kept in a Go DocsPath map
+    Or a docs path given to docsPath, docHref, docsUrl or a docs object's internal, or kept in a Go DocsPath map, a *_DOCS object or a *_DOCS_PATH constant
     Or a path or #heading joined to a constant holding a docs address, defined in the file or once in the product
     When docscheck reads the source
     Then each one is held against the pages, Markdown exports and site files included

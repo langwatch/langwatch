@@ -47,12 +47,15 @@ var docsPathForms = []*regexp.Regexp{
 	regexp.MustCompile(`\$\{docsBaseUrl\(\)\}` + linkTail),
 	// docs: { internal: "/integration/…" }, the onboarding registries' form.
 	regexp.MustCompile(`\bdocs\s*:\s*\{[^}]*?\binternal\s*:\s*["'](/[^"']+)["']`),
+	// const UPGRADE_DOCS_PATH = "/self-hosting/upgrade", a path kept for a helper.
+	regexp.MustCompile(`\b\w*(?:DOCS_PATH|DocsPath)\s*(?::\s*\w+\s*)?=\s*["'` + "`" + `](/[^"'` + "`" + `$]+)["'` + "`" + `]`),
 }
 
 // docsPathGuards are a text each docsPathForms entry needs, in the same
 // order: a cheap test before a pattern that is slow on a whole file.
 var docsPathGuards = [][]string{
 	{"docsPath", "DocPath", "docHref"}, {"docsUrl("}, {"docsBaseUrl()"}, {"internal"},
+	{"DOCS_PATH", "DocsPath"},
 }
 
 func containsAny(text string, parts []string) bool {
@@ -69,10 +72,11 @@ func namesTheDocs(text string) bool {
 	return strings.Contains(text, "langwatch.ai/docs") || strings.Contains(text, "docs.langwatch.ai")
 }
 
-// docsPathMap is a Go map of docs paths joined to a docs base where it is
-// used (services/aigateway/domain/remediation.go).
+// docsPathMap is a set of docs paths joined to a docs base where it is used:
+// a Go *DocsPath map (services/aigateway/domain/remediation.go) or a
+// *_DOCS object (modules/ops/contract/src/features/checkup/checkup.ts).
 var (
-	docsPathMap   = regexp.MustCompile(`DocsPath\s*=\s*map\[string\]string\s*\{([^}]*)\}`)
+	docsPathMap   = regexp.MustCompile(`(?:DocsPath\s*=\s*map\[string\]string|\b[A-Z][A-Z0-9_]*_DOCS\s*=)\s*\{([^}]*)\}`)
 	docsPathValue = regexp.MustCompile(`:\s*"(/[^"]+)"`)
 )
 
@@ -136,7 +140,7 @@ func helperLinks(file, text string) []AppLink {
 }
 
 func mapLinks(file, text string) []AppLink {
-	if !strings.Contains(text, "DocsPath") {
+	if !containsAny(text, []string{"DocsPath", "_DOCS"}) {
 		return nil
 	}
 	var links []AppLink
