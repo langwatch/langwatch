@@ -15283,9 +15283,6 @@ importers:
       '@langwatch/module':
         specifier: workspace:*
         version: link:../../../packages/module
-      '@langwatch/react-rum':
-        specifier: workspace:*
-        version: link:../../../packages/react-rum
       '@langwatch/secrets':
         specifier: workspace:*
         version: link:../../../packages/secrets
