@@ -21,11 +21,31 @@ export type StoredRetentionStampRow = Readonly<{
   storedDays?: readonly number[];
 }>;
 
+/** A read stopped at its time or memory limit; one of fewer rows may answer. */
+export class StoredRetentionReadOverLimitError extends Error {
+  constructor({ table, cause }: { table: string; cause: unknown }) {
+    super(`A stored retention read of ${table} stopped at its limit.`, { cause });
+    this.name = "StoredRetentionReadOverLimitError";
+  }
+}
+
 /** Reads the stamps rows were stored with, on one ClickHouse target. Never what a row holds. */
 export interface StoredRetentionRepository {
   /** Every table on the target that carries a retention stamp per project, id indexes too. */
-  findTables(input: { target: ClickHouseTarget }): Promise<StoredRetentionTable[]>;
-  /** The named projects' rows in one table, counted by stamp. */
+  findTables(input: {
+    target: ClickHouseTarget;
+    signal?: AbortSignal;
+  }): Promise<StoredRetentionTable[]>;
+  /** The ids of every partition the table holds rows in. */
+  findPartitions(input: {
+    target: ClickHouseTarget;
+    table: string;
+    signal?: AbortSignal;
+  }): Promise<string[]>;
+  /**
+   * The named projects' rows in one table, counted by stamp.
+   * @throws {StoredRetentionReadOverLimitError} when the read stops at its time or memory limit
+   */
   countStamps(input: {
     target: ClickHouseTarget;
     table: StoredRetentionTable;
@@ -35,5 +55,10 @@ export interface StoredRetentionRepository {
     storedBeforeMs?: number;
     /** Names every day a row is of, too. */
     withDays?: boolean;
+    /** Counts the rows of this partition only. */
+    partitionId?: string;
+    /** Stops the read sooner than the longest one statement may take. */
+    maxSeconds?: number;
+    signal?: AbortSignal;
   }): Promise<StoredRetentionStampRow[]>;
 }

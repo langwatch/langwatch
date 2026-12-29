@@ -21,23 +21,32 @@ import {
 } from "../rules/stored-apply-status.rules.ts";
 import { groupedBy } from "../rules/stored-retention-count.rules.ts";
 import type { DataRetentionService } from "./data-retention.service.ts";
-import type { StoredRetentionCountService } from "./stored-retention-count.service.ts";
+import { StoredRetentionDeadlineService } from "./stored-retention-deadline.service.ts";
 import type { StoredRetentionHoldService } from "./stored-retention-hold.service.ts";
+import type { StoredRetentionReadService } from "./stored-retention-read.service.ts";
 
 /** Rows newer than a day are left out: a save made during the check is not drift. */
 const SETTLED_AFTER_MS = 86_400_000;
+/** The longest one organization's stored rows are read for, retries and smaller reads included. */
+const READ_MS = 4 * 60 * 1000;
 
 export const RETENTION_DRIFT_METRIC_NAME = "langwatch_data_retention_drift_projects_total";
+export const RETENTION_DRIFT_UNREAD_METRIC_NAME =
+  "langwatch_data_retention_drift_unread_projects_total";
+/** How the metric names a server whose tables could not be listed. */
+const EVERY_TABLE = "*";
 
 type Options = Readonly<{
   /** Archived projects included: their stored rows are still kept on their stamps. */
   projects: Pick<DataRetentionService, "findScopeProjectIds" | "getResolvedForProjects">;
-  stored: Pick<StoredRetentionCountService, "readStamps">;
+  stored: Pick<StoredRetentionReadService, "readStamps">;
   applyStatus: Pick<RetentionApplyStatusRepository, "findForOrganization">;
   directory: Pick<DataRetentionDirectoryReader, "findOrganizationDirectory">;
   hold: Pick<StoredRetentionHoldService, "isHeld">;
   logger?: Logger;
   drifts?: CounterHandle;
+  unchecked?: CounterHandle;
+  readMs?: number;
 }>;
 
 /** Whether a project's category sits under a shorter save still waiting for its apply. */
@@ -46,6 +55,7 @@ type DeferredLookup = (input: { projectId: string; category: RetentionCategory }
 export class RetentionDriftCheckService {
   private readonly logger: Logger;
   private readonly drifts: CounterHandle;
+  private readonly unchecked: CounterHandle;
 
   static create(options: Options): RetentionDriftCheckService {
     return new RetentionDriftCheckService(options);
@@ -60,9 +70,16 @@ export class RetentionDriftCheckService {
         description:
           "Projects whose stored rows carry a retention other than their current setting",
       });
+    this.unchecked =
+      options.unchecked ??
+      counter({
+        name: RETENTION_DRIFT_UNREAD_METRIC_NAME,
+        description:
+          "Projects whose rows in a table the retention drift check could not read whole",
+      });
   }
 
-  /** Every stored row of the organization's projects; a table that cannot be read is skipped. */
+  /** Every stored row of the organization's projects; what cannot be read is counted and logged. */
   async check({
     organizationId,
     at,
@@ -82,11 +99,15 @@ export class RetentionDriftCheckService {
       nowMs: at,
       storedBeforeMs: at - SETTLED_AFTER_MS,
       listedOnly: true,
+      deadline: StoredRetentionDeadlineService.create({
+        ms: this.options.readMs ?? READ_MS,
+      }),
     });
     for (const { table, projectIds: skipped } of unread) {
-      this.logger.warn(
+      this.unchecked.inc({ table: table ?? EVERY_TABLE }, skipped.length);
+      this.logger.error(
         { organizationId, table, projectId: skipped[0], projects: skipped.length },
-        "Retention drift check could not read stored rows",
+        "Retention drift check could not read every stored row, so these are unchecked",
       );
     }
     const stampsOf = groupedBy(stamps, (each) => `${each.projectId}/${each.retentionClass}`);

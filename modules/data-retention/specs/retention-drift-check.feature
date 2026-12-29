@@ -4,7 +4,12 @@ Feature: A daily check flags stored rows on a period other than the setting
   changed period that was never applied leaves old rows on the old stamp, and
   ClickHouse deletes them on that stamp. Once a day the worker counts the stamps
   of every row each project stores, in every table on the retention table list,
-  and compares them with the period the project resolves to now. It reads the
+  and compares them with the period the project resolves to now. The checks are spread
+  over the day, so they run one after another. A read of many projects that stops at its
+  limit is asked again for fewer projects, then for one partition at a time, and a check
+  reads for at most four minutes. Projects still unread in a table are counted on the
+  langwatch_data_retention_drift_unread_projects_total metric and logged as an error, so
+  an unchecked table never looks clean. It reads the
   stamp and the time of a row, never what the row holds. Rows newer than a day
   are left out, so a save made while the check runs is not mistaken for drift. A project
   whose rows differ is recorded as a retention_drift_detected fact, counted on
@@ -24,6 +29,13 @@ Feature: A daily check flags stored rows on a period other than the setting
     When the drift check wakes
     Then one check command is sent per organization holding a retention rule
     And a repeated wake for the same instant asks for the same sweep once
+
+  @unit
+  Scenario: The day's checks are spread, so they run one after another
+    Given several organizations hold a retention rule
+    When the drift check sweeps
+    Then each check is due five minutes after the one before
+    And more checks than fit in twenty hours are spread evenly over them
 
   @unit
   Scenario: An organization whose check cannot be sent is counted, not fatal
@@ -156,4 +168,27 @@ Feature: A daily check flags stored rows on a period other than the setting
     Given reading one table fails
     When the drift check runs for the organization
     Then the other tables are still checked
-    And the failure is logged
+    And the table's projects are counted as unchecked and logged as an error
+
+  @unit
+  Scenario: A read that is too large is split until every row is checked
+    Given reading one table for twelve projects at once stops at its limit
+    And one of them holds too many rows for one read
+    When the drift check runs for the organization
+    Then the table is read for fewer projects at a time
+    And the large project's rows are read one partition at a time
+    And its drift is recorded over all its rows, and no project is counted as unchecked
+
+  @unit
+  Scenario: A partition that is still too large is counted as unchecked
+    Given one partition of a project's rows still stops at the limit
+    When the drift check runs for the organization
+    Then the drift in the other partitions is recorded
+    And the project is counted as unchecked and logged as an error
+
+  @unit
+  Scenario: A check that runs out of time counts what it did not reach
+    Given one table does not answer in the time a check may read for
+    When the drift check runs for the organization
+    Then the drift in the tables it read is recorded
+    And that table and the ones not reached are counted as unchecked and logged as an error

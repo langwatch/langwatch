@@ -89,6 +89,7 @@ import { StorageMeterService } from "../services/storage-meter.service.ts";
 import { StoredPastRetentionService } from "../services/stored-past-retention.service.ts";
 import { StoredRetentionCountService } from "../services/stored-retention-count.service.ts";
 import { StoredRetentionHoldService } from "../services/stored-retention-hold.service.ts";
+import { StoredRetentionReadService } from "../services/stored-retention-read.service.ts";
 import {
   type DataRetentionFactSenders,
   StoredRetentionWriteService,
@@ -254,9 +255,12 @@ export class DataRetentionModule implements DataRetentionApiContract {
       featureFlags: dependencies.featureFlags,
       targets: repositories.retroactive,
     });
-    const storedCount = StoredRetentionCountService.create({
+    const storedReads = StoredRetentionReadService.create({
       stored: repositories.storedRetention,
       targets: repositories.retroactive,
+    });
+    const storedCount = StoredRetentionCountService.create({
+      reads: storedReads,
       projects: retention,
       placements: repositories.projectScopes,
       meter: dependencies.entitlement,
@@ -302,7 +306,7 @@ export class DataRetentionModule implements DataRetentionApiContract {
       applyStatus: repositories.applyStatus,
       driftCheck: RetentionDriftCheckService.create({
         projects: retention,
-        stored: storedCount,
+        stored: storedReads,
         applyStatus: repositories.applyStatus,
         directory: repositories.directory,
         hold: rewriteHold,
@@ -387,7 +391,9 @@ export class DataRetentionModule implements DataRetentionApiContract {
   }
 
   connectDriftCheckCommands(commands: EventingCommands<RetentionDriftPipelineDefinition>): void {
-    this.#driftRequests.connect((data) => commands.checkRetentionDrift.send(data));
+    this.#driftRequests.connect((data, options) =>
+      commands.checkRetentionDrift.send(data, options),
+    );
   }
 
   /** Sends a drift check now, for one organization or for every one with rules. */
@@ -493,7 +499,10 @@ export class DataRetentionModule implements DataRetentionApiContract {
     return this.#retention.raiseIdIndexRetention(input);
   }
 
-  countStoredRetention(input: { projectIds: readonly string[] }): Promise<StoredRetentionReport> {
+  countStoredRetention(input: {
+    projectIds: readonly string[];
+    deadlineAtMs: number;
+  }): Promise<StoredRetentionReport> {
     return this.#storedCount.count(input);
   }
 

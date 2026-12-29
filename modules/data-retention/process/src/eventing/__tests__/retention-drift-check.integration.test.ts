@@ -30,7 +30,7 @@ import { MemoryDataRetentionRepositories } from "../../repositories/memory/memor
 import { MemoryRetroactiveRetentionRepository } from "../../repositories/memory/memory.retroactive-retention.repository.ts";
 import type { RetentionApplyStatusRepository } from "../../repositories/retention-apply-status.repository.ts";
 import { RetentionDriftCheckService } from "../../services/retention-drift-check.service.ts";
-import { StoredRetentionCountService } from "../../services/stored-retention-count.service.ts";
+import { StoredRetentionReadService } from "../../services/stored-retention-read.service.ts";
 import {
   RETENTION_DRIFT_AGGREGATE_TYPE,
   RETENTION_DRIFT_DETECTED_EVENT_TYPE,
@@ -154,12 +154,9 @@ describe.skipIf(!scratchClickHouseUrl)("the drift check over stored rows", () =>
     };
     const checker = RetentionDriftCheckService.create({
       projects,
-      stored: StoredRetentionCountService.create({
-        meter: { countBillableDays: async () => [] },
+      stored: StoredRetentionReadService.create({
         stored: ClickHouseStoredRetentionRepository.create({ clickhouse: clickhouse.queryClient }),
         targets: MemoryRetroactiveRetentionRepository.create(),
-        projects,
-        placements: { findProjectPlacements: async () => [] },
         logger,
       }),
       applyStatus: createApiFixture<RetentionApplyStatusRepository>({

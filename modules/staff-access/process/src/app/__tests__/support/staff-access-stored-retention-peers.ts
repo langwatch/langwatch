@@ -12,6 +12,8 @@ export interface StoredRetentionPeerState {
   unread: StoredRetentionUnread[];
   /** The projects each count was asked for. */
   asks: string[][];
+  /** When each count had to answer by. */
+  deadlinesAtMs: number[];
 }
 
 export const storedRetentionPeerState = (): StoredRetentionPeerState => ({
@@ -19,13 +21,15 @@ export const storedRetentionPeerState = (): StoredRetentionPeerState => ({
   counts: [],
   unread: [],
   asks: [],
+  deadlinesAtMs: [],
 });
 
 export const storedRetentionPeer = (
   state: StoredRetentionPeerState,
 ): Pick<DataRetentionApi, "countStoredRetention"> => ({
-  countStoredRetention: async ({ projectIds }) => {
+  countStoredRetention: async ({ projectIds, deadlineAtMs }) => {
     state.asks.push([...projectIds]);
+    state.deadlinesAtMs.push(deadlineAtMs);
     return {
       counts: state.counts.filter((count) => projectIds.includes(count.projectId)),
       unread: state.unread,

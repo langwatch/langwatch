@@ -633,9 +633,12 @@ the two differ without reading the servers directly.
   (`billable_events`, 13 months) counted events of the table's kind and the table holds no row.
 - **data-retention counts**, on whichever ClickHouse server holds the project. It asks the server
   which tables have a retention column, so a table missing from the retention table list is counted
-  too, and marked, as is a table without a rule that deletes by the stamp.
+  too, and marked, as is a table where no rule deletes rows.
 - **A page of projects per call:** 100 by default, at most 200, archived projects included. A read is
-  one table for at most 100 projects, three at a time, on four threads and at most 45 seconds.
+  one table for at most 100 projects, three at a time, on four threads and at most 25 seconds. One
+  that stops at its limit is asked again for ten projects, for one, then for one partition at a time.
+- **A call reads for at most 20 seconds** and names what it did not reach in `unread`. The cursor is
+  answered all the same; ask for the unread projects again, fewer at a time.
 - **Days, dates and counts only:** no text and no row id. A project id can contain the project's name.
 
 ### Consequences
@@ -644,8 +647,10 @@ the two differ without reading the servers directly.
   in the oldest ones.
 - `maxMissingDays` is an upper bound: a project that sent nothing on those days lost nothing. It counts
   from the project's creation when that is later than the first day the setting covers.
-- `gone` names days to check, not proof: a day that kept one row counts as kept, a day whose events all
-  started two days or more before they arrived counts as gone, and only the trace, span, evaluation,
+- `gone` names days to check, not proof. A day that kept one row counts as kept. A day counts as gone
+  though its rows may be stored when its events all started two days or more before they arrived,
+  when they were new events on a trace or run that started that much earlier, or when its evaluations
+  were written again later (that table is dated by its last write). Only the trace, span, evaluation,
   scenario run and experiment run tables are followed. It reads the setting as it is now, so days
   that rightly left under an earlier, shorter setting count too, as do days whose traces were deleted
   on request or sent with an older date. A self-hosted install has no meter, so it answers no gone day.
@@ -653,4 +658,5 @@ the two differ without reading the servers directly.
 - An id index is compared with the setting of the table it indexes. Its rows are counted as stored, before
   parts merge, so a trace can count more than once, and they rightly stay longer after a shorter apply:
   an index row is never lowered. The daily drift check leaves the id indexes out for that reason.
-- A table that could not be read is named in `unread`.
+- A table that could not be read whole for a project is named in `unread`, and none of that project's
+  rows in it are counted.

@@ -437,6 +437,7 @@ export class StaffAccessModule implements StaffAccessApiContract {
         storedRetention: StaffAccessStoredRetentionFunctionService.create({
           projects: dependencies.projects,
           dataRetention: dependencies.dataRetention,
+          now,
         }),
       }),
       refusals,

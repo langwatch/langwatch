@@ -2,10 +2,11 @@ import { INDEFINITE_RETENTION_DAYS } from "@langwatch/data-retention-contract";
 import { nowEpochMs, Temporal } from "@langwatch/time";
 
 import { isIdIndex } from "../../rules/stored-retention-count.rules.ts";
-import type {
-  StoredRetentionRepository,
-  StoredRetentionStampRow,
-  StoredRetentionTable,
+import {
+  StoredRetentionReadOverLimitError,
+  type StoredRetentionRepository,
+  type StoredRetentionStampRow,
+  type StoredRetentionTable,
 } from "../stored-retention.repository.ts";
 
 const DAY_MS = 86_400_000;
@@ -45,6 +46,12 @@ export class MemoryStoredRetentionRepository implements StoredRetentionRepositor
 
   /** Tables whose read fails as an unreachable server would; tests set them. */
   readonly refuseTables = new Set<string>();
+  /** Tables whose read never answers, as one still running at a deadline; tests set them. */
+  readonly stallTables = new Set<string>();
+  /** The most rows a read of a table goes through before it stops at its limit; tests set it. */
+  readonly rowLimits = new Map<string, number>();
+  /** What each count was asked for, in order. */
+  readonly counted: { table: string; projectIds: string[]; partitionId?: string }[] = [];
 
   async findTables({
     target,
@@ -60,6 +67,17 @@ export class MemoryStoredRetentionRepository implements StoredRetentionRepositor
       }));
   }
 
+  /** A partition per month of the rows' own days. */
+  async findPartitions({
+    target,
+    table,
+  }: Parameters<StoredRetentionRepository["findPartitions"]>[0]): Promise<string[]> {
+    const held = this.rows.filter(
+      (row) => serverOf(row) === serverOf(target) && row.table === table,
+    );
+    return [...new Set(held.map((row) => monthOf(this.#storedAt(row))))].toSorted();
+  }
+
   async countStamps({
     target,
     table: { table, graceDays },
@@ -67,14 +85,24 @@ export class MemoryStoredRetentionRepository implements StoredRetentionRepositor
     nowMs,
     storedBeforeMs,
     withDays = false,
+    partitionId,
   }: Parameters<StoredRetentionRepository["countStamps"]>[0]): Promise<StoredRetentionStampRow[]> {
-    if (this.refuseTables.has(table)) throw new Error(`${table} could not be read`);
+    this.counted.push({
+      table,
+      projectIds: [...projectIds],
+      ...(partitionId === undefined ? {} : { partitionId }),
+    });
+    await this.#answer(table);
     const groups = new Map<string, StoredRetentionStampRow>();
     const read = this.rows
       .filter((row) => serverOf(row) === serverOf(target) && row.table === table)
       .filter((row) => projectIds.includes(row.projectId))
-      .map((row) => ({ row, storedAt: this.now() - row.ageDays * DAY_MS }))
-      .filter(({ storedAt }) => storedBeforeMs === undefined || storedAt < storedBeforeMs);
+      .map((row) => ({ row, storedAt: this.#storedAt(row) }))
+      .filter(({ storedAt }) => storedBeforeMs === undefined || storedAt < storedBeforeMs)
+      .filter(({ storedAt }) => partitionId === undefined || monthOf(storedAt) === partitionId);
+    if (read.length > (this.rowLimits.get(table) ?? Infinity)) {
+      throw new StoredRetentionReadOverLimitError({ table, cause: undefined });
+    }
     for (const { row, storedAt } of read) {
       const retentionClass = row.retentionClass ?? null;
       const retentionDays = stampOf(row);
@@ -96,6 +124,19 @@ export class MemoryStoredRetentionRepository implements StoredRetentionRepositor
     }
     return [...groups.values()];
   }
+
+  async #answer(table: string): Promise<void> {
+    if (this.refuseTables.has(table)) throw new Error(`${table} could not be read`);
+    if (this.stallTables.has(table)) await new Promise<never>(() => undefined);
+  }
+
+  #storedAt({ ageDays }: MemoryStoredRow): number {
+    return this.now() - ageDays * DAY_MS;
+  }
+}
+
+function monthOf(storedAt: number): string {
+  return Temporal.Instant.fromEpochMilliseconds(storedAt).toString().slice(0, 7);
 }
 
 /** An id index stamps a row kept forever with its own number. */

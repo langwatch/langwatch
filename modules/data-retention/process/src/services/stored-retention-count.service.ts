@@ -1,6 +1,6 @@
 /**
- * Counts the stamps stored rows carry, per project and table, on whichever ClickHouse server holds
- * them, and sets them beside the project's setting.
+ * Counts the stamps stored rows carry, per project and table, beside the project's setting and the
+ * days the usage meter counted.
  * Spec: modules/data-retention/specs/stored-retention-count.feature
  */
 import type {
@@ -15,62 +15,24 @@ import type {
   DataRetentionProjectPlacement,
   DataRetentionProjectScopeRepository,
 } from "../repositories/data-retention-project-scope.repository.ts";
-import type {
-  ClickHouseTarget,
-  RetroactiveRetentionRepository,
-} from "../repositories/retroactive-retention.repository.ts";
-import type {
-  StoredRetentionRepository,
-  StoredRetentionTable,
-} from "../repositories/stored-retention.repository.ts";
-import {
-  groupedBy,
-  isIdIndex,
-  retentionClassOfTable,
-} from "../rules/stored-retention-count.rules.ts";
+import { groupedBy, retentionClassOfTable } from "../rules/stored-retention-count.rules.ts";
 import { firstMeteredDay, METERED_TABLES } from "../rules/stored-retention-gone.rules.ts";
-import {
-  countOf,
-  type Measured,
-  type StampGroup,
-  type StoredRetentionStamps,
-} from "../rules/stored-retention-report.rules.ts";
+import { countOf, type Measured, type StampGroup } from "../rules/stored-retention-report.rules.ts";
 import type { DataRetentionService } from "./data-retention.service.ts";
+import { StoredRetentionDeadlineService } from "./stored-retention-deadline.service.ts";
+import type { StampsRead, StoredRetentionReadService } from "./stored-retention-read.service.ts";
 
-/** Bounds the ids one statement names. */
-const PROJECTS_PER_READ = 100;
 /** How a refused meter is named beside the tables that could not be read. */
 const METER = "usage_meter";
-/** Tables read at once on one server. */
-const TABLES_AT_ONCE = 3;
 
 type Options = Readonly<{
-  stored: StoredRetentionRepository;
-  targets: Pick<RetroactiveRetentionRepository, "getProjectTarget">;
+  reads: Pick<StoredRetentionReadService, "readStamps">;
   projects: Pick<DataRetentionService, "getResolvedForProjects">;
   placements: Pick<DataRetentionProjectScopeRepository, "findProjectPlacements">;
   /** What each project was metered for per day; none on an install without the meter. */
   meter: Pick<EntitlementApi, "countBillableDays">;
   now?: () => number;
   logger?: Pick<Logger, "warn">;
-}>;
-
-/** One table read for these projects, whether or not it holds a row of theirs. */
-type TableRead = Readonly<{ table: string; hasDeleteRule: boolean; projectIds: string[] }>;
-type StampsRead = {
-  stamps: StoredRetentionStamps[];
-  tables: TableRead[];
-  unread: StoredRetentionUnread[];
-};
-type ReadInput = Readonly<{
-  projectIds: readonly string[];
-  nowMs: number;
-  /** Counts only rows older than this instant. */
-  storedBeforeMs?: number;
-  /** Leaves out the tables no retention list names, and the id indexes. */
-  listedOnly?: boolean;
-  /** Names every stored day of the tables the usage meter follows. */
-  withDays?: boolean;
 }>;
 
 export class StoredRetentionCountService {
@@ -86,8 +48,16 @@ export class StoredRetentionCountService {
     this.#logger = options.logger ?? createLogger("langwatch:data-retention:stored-count");
   }
 
-  async count({ projectIds }: { projectIds: readonly string[] }): Promise<StoredRetentionReport> {
+  /** What is not read by `deadlineAtMs` is named unread. */
+  async count({
+    projectIds,
+    deadlineAtMs,
+  }: {
+    projectIds: readonly string[];
+    deadlineAtMs: number;
+  }): Promise<StoredRetentionReport> {
     const nowMs = this.#now();
+    const deadline = StoredRetentionDeadlineService.create({ ms: deadlineAtMs - nowMs });
     const [resolved, placements] = await Promise.all([
       this.options.projects.getResolvedForProjects({ projectIds }),
       this.options.placements.findProjectPlacements({ projectIds }),
@@ -95,8 +65,13 @@ export class StoredRetentionCountService {
     // With no project row there is no setting to compare with, so its rows are named unread.
     const unplaced = projectIds.filter((projectId) => !resolved.has(projectId));
     const [{ stamps, tables, unread }, meter] = await Promise.all([
-      this.readStamps({ projectIds: [...resolved.keys()], nowMs, withDays: true }),
-      this.#readMeter({ placements, nowMs }),
+      this.options.reads.readStamps({
+        projectIds: [...resolved.keys()],
+        nowMs,
+        deadline,
+        withDays: true,
+      }),
+      this.#readMeter({ placements, nowMs, deadline }),
     ]);
     const measured: Measured = {
       resolved,
@@ -105,7 +80,12 @@ export class StoredRetentionCountService {
       nowMs,
     };
 
-    const counts = this.#groupsOf({ stamps, tables })
+    // A table read in part would count too few rows, so only its unread entry is answered.
+    const partial = new Set(
+      unread.flatMap((each) => each.projectIds.map((projectId) => `${projectId}/${each.table}`)),
+    );
+    const whole = stamps.filter(({ projectId, table }) => !partial.has(`${projectId}/${table}`));
+    const counts = this.#groupsOf({ stamps: whole, tables })
       .map((group) => countOf({ group, measured }))
       .filter(({ stamps: held, gone }) => held.length > 0 || (gone?.goneDays ?? 0) > 0);
     return {
@@ -146,9 +126,11 @@ export class StoredRetentionCountService {
   async #readMeter({
     placements,
     nowMs,
+    deadline,
   }: {
     placements: readonly DataRetentionProjectPlacement[];
     nowMs: number;
+    deadline: StoredRetentionDeadlineService;
   }): Promise<{ metered: Map<string, BillableDayCount[]>; unread: StoredRetentionUnread[] }> {
     const metered = new Map<string, BillableDayCount[]>();
     const unread: StoredRetentionUnread[] = [];
@@ -156,120 +138,19 @@ export class StoredRetentionCountService {
     for (const [organizationId, placed] of groupedBy(placements, (each) => each.organizationId)) {
       const projectIds = placed.map((each) => each.projectId);
       try {
-        const days = await this.options.meter.countBillableDays({
-          organizationId,
-          projectIds,
-          fromDay,
-        });
+        const days = await deadline.settle(() =>
+          this.options.meter.countBillableDays({ organizationId, projectIds, fromDay }),
+        );
         const byProject = groupedBy(days, (each) => each.projectId);
         for (const projectId of projectIds) metered.set(projectId, byProject.get(projectId) ?? []);
       } catch (error) {
-        this.#refused({ read: { unread }, table: METER, projectIds, error });
+        unread.push({ table: METER, projectIds });
+        this.#logger.warn(
+          { table: METER, projects: projectIds.length, projectId: projectIds[0], error },
+          "Stored retention could not be read",
+        );
       }
     }
     return { metered, unread };
-  }
-
-  /** The projects' stamps on every server that holds them; what cannot be read is named. */
-  async readStamps({ projectIds, ...input }: ReadInput): Promise<StampsRead> {
-    const read: StampsRead = { stamps: [], tables: [], unread: [] };
-    const servers = new Map<string, { target: ClickHouseTarget; projectIds: string[] }>();
-    for (const projectId of projectIds) {
-      try {
-        const target = await this.options.targets.getProjectTarget({ projectId });
-        const key = target.organizationId ?? "";
-        const server = servers.get(key) ?? { target, projectIds: [] };
-        server.projectIds.push(projectId);
-        servers.set(key, server);
-      } catch (error) {
-        this.#refused({ read, table: null, projectIds: [projectId], error });
-      }
-    }
-    for (const server of servers.values()) await this.#readServer({ ...input, ...server, read });
-    return read;
-  }
-
-  async #readServer({
-    target,
-    projectIds,
-    read,
-    listedOnly,
-    ...input
-  }: ReadInput & { target: ClickHouseTarget; read: StampsRead }): Promise<void> {
-    let tables: StoredRetentionTable[];
-    try {
-      tables = await this.options.stored.findTables({ target });
-    } catch (error) {
-      this.#refused({ read, table: null, projectIds, error });
-      return;
-    }
-    const wanted = tables.filter(
-      ({ table }) => !listedOnly || (!isIdIndex(table) && retentionClassOfTable(table).isListed),
-    );
-    for (let start = 0; start < wanted.length; start += TABLES_AT_ONCE) {
-      await Promise.all(
-        wanted
-          .slice(start, start + TABLES_AT_ONCE)
-          .map((table) => this.#readTable({ ...input, target, projectIds, read, table })),
-      );
-    }
-  }
-
-  async #readTable({
-    target,
-    projectIds,
-    read,
-    table,
-    nowMs,
-    storedBeforeMs,
-    withDays,
-  }: ReadInput & {
-    target: ClickHouseTarget;
-    read: StampsRead;
-    table: StoredRetentionTable;
-  }): Promise<void> {
-    const { retentionClass, isListed } = retentionClassOfTable(table.table);
-    for (let start = 0; start < projectIds.length; start += PROJECTS_PER_READ) {
-      const chunk = projectIds.slice(start, start + PROJECTS_PER_READ);
-      try {
-        const rows = await this.options.stored.countStamps({
-          target,
-          table,
-          projectIds: chunk,
-          nowMs,
-          ...(storedBeforeMs === undefined ? {} : { storedBeforeMs }),
-          withDays: withDays === true && METERED_TABLES.includes(table.table),
-        });
-        read.tables.push({
-          table: table.table,
-          hasDeleteRule: table.hasDeleteRule,
-          projectIds: chunk,
-        });
-        read.stamps.push(
-          ...rows.map((row) => ({
-            ...row,
-            table: table.table,
-            retentionClass: row.retentionClass ?? retentionClass,
-            isListed,
-            hasDeleteRule: table.hasDeleteRule,
-          })),
-        );
-      } catch (error) {
-        this.#refused({ read, table: table.table, projectIds: chunk, error });
-      }
-    }
-  }
-
-  #refused({
-    read,
-    table,
-    projectIds,
-    error,
-  }: StoredRetentionUnread & { read: Pick<StampsRead, "unread">; error: unknown }): void {
-    read.unread.push({ table, projectIds: [...projectIds] });
-    this.#logger.warn(
-      { table, projects: projectIds.length, projectId: projectIds[0], error },
-      "Stored retention could not be read",
-    );
   }
 }

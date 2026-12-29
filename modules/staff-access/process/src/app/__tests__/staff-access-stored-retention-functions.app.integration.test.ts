@@ -4,7 +4,10 @@
  * @see modules/staff-access/specs/staff-access-functions-stored-retention.feature
  */
 import type { StoredRetentionCount } from "@langwatch/data-retention-contract";
-import type { StaffAccessFunctionOutput } from "@langwatch/staff-access-contract";
+import {
+  STAFF_ACCESS_STORED_RETENTION_LIMITS,
+  type StaffAccessFunctionOutput,
+} from "@langwatch/staff-access-contract";
 import { describe, expect, it } from "vitest";
 
 import { MemoryStaffAccessRepositories } from "../../repositories/memory/memory.staff-access.repositories.ts";
@@ -67,7 +70,7 @@ async function caller() {
   const { storedRetention } = world.state;
   storedRetention.projectIds = ["project_1", "project_2", "project_3"];
   storedRetention.counts = [SHORTER, EXACT, LONGER];
-  return { call, storedRetention };
+  return { call, storedRetention, world };
 }
 
 describe("platform.stored_retention", () => {
@@ -146,6 +149,23 @@ describe("platform.stored_retention", () => {
     await call({ projectId: "project_2" });
 
     expect(storedRetention.asks).toEqual([["project_2"]]);
+  });
+
+  /** @scenario "platform.stored_retention answers in its time and names what it did not reach" */
+  it("reads for twenty seconds, names the rest and keeps the cursor", async () => {
+    const { call, storedRetention, world } = await caller();
+    storedRetention.unread = [{ table: "simulation_runs", projectIds: ["project_1", "project_2"] }];
+
+    const answer = await call({ limit: 2 });
+
+    expect(storedRetention.deadlinesAtMs).toEqual([
+      world.state.at.epochMilliseconds + STAFF_ACCESS_STORED_RETENTION_LIMITS.deadlineMs,
+    ]);
+    expect(answer).toMatchObject({
+      items: [{ table: "stored_spans" }],
+      unread: { simulation_runs: ["project_1", "project_2"] },
+      nextCursor: expect.any(String),
+    });
   });
 
   /** @scenario "platform.stored_retention names a table it could not read" */

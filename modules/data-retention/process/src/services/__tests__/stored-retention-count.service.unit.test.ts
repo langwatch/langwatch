@@ -15,9 +15,11 @@ import {
   type MemoryStoredRow,
 } from "../../repositories/memory/memory.stored-retention.repository.ts";
 import { StoredRetentionCountService } from "../stored-retention-count.service.ts";
+import { StoredRetentionReadService } from "../stored-retention-read.service.ts";
 
 const NOW = Date.UTC(2026, 11, 20, 12);
 const DAY_MS = 86_400_000;
+const IN_TIME = NOW + 60_000;
 const PROJECT = "project-1";
 const OTHER = "project-2";
 const RESOLVED: ResolvedRetention = { traces: 371, scenarios: 91, experiments: 0 };
@@ -40,8 +42,7 @@ function harness({
   const { logger, lines } = createTestLogger();
   const known = (projectIds: readonly string[]) => projectIds.filter((id) => !unknown.includes(id));
   const service = StoredRetentionCountService.create({
-    stored,
-    targets,
+    reads: StoredRetentionReadService.create({ stored, targets, logger }),
     projects: {
       getResolvedForProjects: async ({ projectIds }) =>
         new Map(known(projectIds).map((projectId) => [projectId, RESOLVED])),
@@ -78,7 +79,7 @@ describe("given a project keeps its traces for 371 days", () => {
         rows: [row({ ageDays: 308, retentionDays: 308 }), row({ ageDays: 5 })],
       });
 
-      const { counts } = await service.count({ projectIds: [PROJECT] });
+      const { counts } = await service.count({ projectIds: [PROJECT], deadlineAtMs: IN_TIME });
       expect(counts).toEqual([
         expect.objectContaining({
           settingDays: 371,
@@ -110,7 +111,7 @@ describe("given a project keeps its traces for 371 days", () => {
     it("answers no missing day", async () => {
       const { service } = harness({ rows: [row({ ageDays: 100 })], createdDaysAgo: 100 });
 
-      const { counts } = await service.count({ projectIds: [PROJECT] });
+      const { counts } = await service.count({ projectIds: [PROJECT], deadlineAtMs: IN_TIME });
       expect(counts).toEqual([expect.objectContaining({ maxMissingDays: 0 })]);
     });
   });
@@ -124,7 +125,7 @@ describe("given a project keeps its traces for 371 days", () => {
         ],
       });
 
-      const { counts } = await service.count({ projectIds: [PROJECT] });
+      const { counts } = await service.count({ projectIds: [PROJECT], deadlineAtMs: IN_TIME });
       expect(counts[0]?.stamps.map((stamp) => [stamp.retentionDays, stamp.keepsShorter])).toEqual([
         [0, false],
         [371, true],
@@ -150,7 +151,7 @@ describe("given the usage meter counted events on days the table holds no row of
       metered: [371, 200, 100, 41, 40, 39, 10, 0].map((ageDays) => sent(ageDays)),
     });
 
-    const { counts } = await service.count({ projectIds: [PROJECT] });
+    const { counts } = await service.count({ projectIds: [PROJECT], deadlineAtMs: IN_TIME });
     expect(counts).toEqual([
       expect.objectContaining({
         gone: {
@@ -176,7 +177,7 @@ describe("given the usage meter counted events on days the table holds no row of
       metered: [sent(60), sent(60, { projectId: OTHER, category: "logs" })],
     });
 
-    const { counts } = await service.count({ projectIds: [PROJECT, OTHER] });
+    const { counts } = await service.count({ projectIds: [PROJECT, OTHER], deadlineAtMs: IN_TIME });
     expect(counts.filter((count) => count.projectId === PROJECT)).toEqual([
       expect.objectContaining({
         table: "stored_spans",
@@ -193,7 +194,10 @@ describe("given the usage meter counted events on days the table holds no row of
     const { service, meter } = harness({ rows: [row({})] });
     meter.countBillableDays.mockRejectedValue(new Error("ClickHouse is unreachable"));
 
-    const { counts, unread } = await service.count({ projectIds: [PROJECT] });
+    const { counts, unread } = await service.count({
+      projectIds: [PROJECT],
+      deadlineAtMs: IN_TIME,
+    });
     expect(counts).toEqual([expect.objectContaining({ table: "stored_spans", gone: null })]);
     expect(unread).toEqual([{ table: "usage_meter", projectIds: [PROJECT] }]);
   });
@@ -207,7 +211,7 @@ describe("given the rows are an id index's", () => {
         .concat(row({ table: "stored_spans_id_index", retentionDays: 65_535 })),
     });
 
-    const { counts } = await service.count({ projectIds: [PROJECT] });
+    const { counts } = await service.count({ projectIds: [PROJECT], deadlineAtMs: IN_TIME });
     expect(
       counts[0]?.stamps.map((stamp) => [stamp.retentionDays, stamp.rows, stamp.pastDateRows]),
     ).toEqual([
@@ -226,7 +230,7 @@ describe("given rows are stamped with more days than the setting", () => {
       ),
     });
 
-    const { counts } = await service.count({ projectIds: [PROJECT] });
+    const { counts } = await service.count({ projectIds: [PROJECT], deadlineAtMs: IN_TIME });
     expect(counts[0]?.stamps.map((stamp) => [stamp.retentionDays, stamp.keepsLonger])).toEqual([
       [0, true],
       [49, false],
@@ -244,10 +248,66 @@ describe("given one table cannot be read", () => {
     });
     stored.refuseTables.add("stored_spans");
 
-    const { counts, unread } = await service.count({ projectIds: [PROJECT] });
+    const { counts, unread } = await service.count({
+      projectIds: [PROJECT],
+      deadlineAtMs: IN_TIME,
+    });
     expect(counts.map((count) => count.table)).toEqual(["simulation_runs"]);
     expect(unread).toEqual([{ table: "stored_spans", projectIds: [PROJECT] }]);
     expect(lines.findLine("warn", "could not be read")).toMatchObject({ table: "stored_spans" });
+  });
+});
+
+describe("given a table holds more rows than one read goes through", () => {
+  const rows = [5, 6, 70, 200].map((ageDays) => row({ ageDays, retentionDays: 308 }));
+
+  /** @scenario "A table read in parts is counted as one read whole" */
+  it("answers the same counts a partition at a time", async () => {
+    const metered = [70, 100].map((ageDays) => sent(ageDays));
+    const whole = harness({ rows, metered });
+    const split = harness({ rows, metered });
+    split.stored.rowLimits.set("stored_spans", 2);
+
+    const input = { projectIds: [PROJECT], deadlineAtMs: IN_TIME };
+    const report = await split.service.count(input);
+    expect(report).toEqual(await whole.service.count(input));
+    expect(report.counts[0]?.stamps).toEqual([expect.objectContaining({ rows: 4 })]);
+    expect(split.stored.counted.length).toBeGreaterThan(1);
+  });
+
+  it("names the project unread, and counts none of its rows, when a part cannot be read", async () => {
+    const { service, stored } = harness({ rows });
+    stored.rowLimits.set("stored_spans", 1);
+
+    const report = await service.count({ projectIds: [PROJECT], deadlineAtMs: IN_TIME });
+    expect(report).toEqual({
+      counts: [],
+      unread: [{ table: "stored_spans", projectIds: [PROJECT] }],
+    });
+  });
+});
+
+describe("given the reads take longer than the call may", () => {
+  /** @scenario "What a count does not reach in its time is named" */
+  it("answers what it counted and names the tables and the meter it did not reach", async () => {
+    const { service, stored, meter } = harness({
+      rows: ["experiment_runs", "log_records", "simulation_runs", "stored_spans"].map((table) =>
+        row({ table, retentionDays: 91 }),
+      ),
+    });
+    stored.stallTables.add("log_records");
+    meter.countBillableDays.mockImplementation(() => new Promise(() => undefined));
+
+    const { counts, unread } = await service.count({
+      projectIds: [PROJECT],
+      deadlineAtMs: NOW + 40,
+    });
+    expect(counts.map((count) => count.table)).toEqual(["experiment_runs", "simulation_runs"]);
+    expect(unread).toEqual([
+      { table: "log_records", projectIds: [PROJECT] },
+      { table: "stored_spans", projectIds: [PROJECT] },
+      { table: "usage_meter", projectIds: [PROJECT] },
+    ]);
   });
 });
 
@@ -264,7 +324,7 @@ describe("given one project's organization has its own ClickHouse server", () =>
     });
     targets.privateProjects.set(PROJECT, "organization-own");
 
-    const { counts } = await service.count({ projectIds: [PROJECT, OTHER] });
+    const { counts } = await service.count({ projectIds: [PROJECT, OTHER], deadlineAtMs: IN_TIME });
     expect(
       Object.fromEntries(
         counts.map(({ projectId, stamps }) => [
@@ -285,7 +345,7 @@ describe("given a project has no row, or its server cannot be resolved", () => {
     });
     targets.refuseTargetFor.add(PROJECT);
 
-    expect(await service.count({ projectIds: [PROJECT, OTHER] })).toEqual({
+    expect(await service.count({ projectIds: [PROJECT, OTHER], deadlineAtMs: IN_TIME })).toEqual({
       counts: [],
       unread: [
         { table: null, projectIds: [PROJECT] },

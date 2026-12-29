@@ -69,8 +69,12 @@ export interface DataRetentionApi {
   /**
    * Each named project's stored rows per table and stamped days, beside its setting now. Reads
    * every partition of every table with a retention column, so it takes a bounded set of projects.
+   * What is not read by `deadlineAtMs` is named in `unread`.
    */
-  countStoredRetention(input: { projectIds: readonly string[] }): Promise<StoredRetentionReport>;
+  countStoredRetention(input: {
+    projectIds: readonly string[];
+    deadlineAtMs: number;
+  }): Promise<StoredRetentionReport>;
   getTotalStorageBytes(input: StorageMeterTenantInput): Promise<number>;
   getTotalStorageBytesForTenants(input: StorageMeterTenantsInput): Promise<number>;
 

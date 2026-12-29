@@ -88,6 +88,7 @@ Feature: Stored retention is counted per project and table
   # The usage meter keeps the day of every billed event for 13 months, on LangWatch Cloud. It is the
   # day the event arrived, and a row's day is the day it started. So a day whose events all started
   # two days or more earlier reads as gone while its rows are stored: check it before acting on it.
+  # So does a day of new events on an older trace or run, or of evaluations written again later.
   @unit @integration
   Scenario: Days with metered events and no stored row are answered as gone
     Given the usage meter counted a project's events on a day its setting still keeps
@@ -115,6 +116,21 @@ Feature: Stored retention is counted per project and table
     When stored retention is counted
     Then the other tables are counted
     And the failed table is named as not read
+
+  @unit
+  Scenario: A table read in parts is counted as one read whole
+    Given reading a project's rows in one table stops at its limit
+    When its stored retention is counted
+    Then the table is read one partition at a time
+    And the counts, days and gone days are those of one read
+    And a project with a partition that cannot be read is named as not read, without a count
+
+  @unit
+  Scenario: What a count does not reach in its time is named
+    Given one table and the usage meter do not answer in time
+    When stored retention is counted
+    Then the tables read by then are counted
+    And that table, the ones not reached and the meter are named as not read
 
   @unit
   Scenario: Projects on their own ClickHouse server are counted there

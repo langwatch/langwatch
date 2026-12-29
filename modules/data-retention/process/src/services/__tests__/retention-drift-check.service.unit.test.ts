@@ -26,7 +26,7 @@ import type { RetentionApplyStatusRepository } from "../../repositories/retentio
 import type { ScopeApplyRecord } from "../../rules/stored-apply-status.rules.ts";
 import { RetentionDriftCheckService } from "../retention-drift-check.service.ts";
 import { RetentionDriftRequestService } from "../retention-drift-request.service.ts";
-import { StoredRetentionCountService } from "../stored-retention-count.service.ts";
+import { StoredRetentionReadService } from "../stored-retention-read.service.ts";
 
 const AT = Date.UTC(2026, 10, 22, 4);
 const DAY_MS = 86_400_000;
@@ -36,9 +36,17 @@ const resolved = (days: number): ResolvedRetention => ({
   experiments: days,
 });
 
-function recordingCounter(): CounterHandle & { calls: Record<string, unknown>[] } {
+function recordingCounter(): CounterHandle & {
+  calls: Record<string, unknown>[];
+  amounts: number[];
+} {
   const calls: Record<string, unknown>[] = [];
-  return { calls, inc: (attributes) => void calls.push({ ...attributes }) };
+  const amounts: number[] = [];
+  const inc: CounterHandle["inc"] = (attributes, amount) => {
+    calls.push({ ...attributes });
+    amounts.push(amount ?? 1);
+  };
+  return { calls, amounts, inc };
 }
 
 const ORGANIZATION = { scopeType: "ORGANIZATION" as const, scopeId: "organization-1" };
@@ -56,6 +64,8 @@ function harness({
   organizationIds = ["organization-1"],
   records = [] as ScopeApplyRecord[] | "unreadable",
   heldProjectIds = [] as string[],
+  projectIds = ["project-1", "project-2"],
+  readMs = 60_000,
 } = {}) {
   const stored = MemoryStoredRetentionRepository.create({ now: () => AT });
   /** Stores rows of `project/category`, older than a day, with the given stamps. */
@@ -72,23 +82,21 @@ function harness({
   };
   const { logger, lines } = createTestLogger();
   const drifts = recordingCounter();
+  const unchecked = recordingCounter();
   const requests = RetentionDriftRequestService.create({
     policies: { findOrganizationIdsWithRules: async () => organizationIds },
     logger,
   });
   const projects = {
-    findScopeProjectIds: async () => ["project-1", "project-2"],
-    getResolvedForProjects: async ({ projectIds }: { projectIds: readonly string[] }) =>
-      new Map(projectIds.map((projectId) => [projectId, resolved(91)])),
+    findScopeProjectIds: async () => projectIds,
+    getResolvedForProjects: async (input: { projectIds: readonly string[] }) =>
+      new Map(input.projectIds.map((projectId) => [projectId, resolved(91)])),
   };
   const service = RetentionDriftCheckService.create({
     projects,
-    stored: StoredRetentionCountService.create({
-      meter: { countBillableDays: async () => [] },
+    stored: StoredRetentionReadService.create({
       stored,
       targets: MemoryRetroactiveRetentionRepository.create(),
-      projects,
-      placements: { findProjectPlacements: async () => [] },
       logger,
     }),
     applyStatus: createApiFixture<RetentionApplyStatusRepository>(
@@ -115,8 +123,10 @@ function harness({
     hold: { isHeld: async ({ projectId }) => heldProjectIds.includes(projectId) },
     logger,
     drifts,
+    unchecked,
+    readMs,
   });
-  return { service, requests, stamps, stored, lines, drifts };
+  return { service, requests, stamps, stored, lines, drifts, unchecked };
 }
 
 describe("the drift check's daily wake", () => {
@@ -172,6 +182,30 @@ describe("the drift check's daily wake", () => {
       } finally {
         await eventing.close();
       }
+    });
+  });
+
+  describe("when several organizations hold rules", () => {
+    const delaysFor = async (organizations: number) => {
+      const { requests } = harness({
+        organizationIds: Array.from({ length: organizations }, (_, index) => `org-${index}`),
+      });
+      const delays: number[] = [];
+      requests.connect(async (_data, { delay }) => void delays.push(delay));
+      await requests.requestAll({ at: AT });
+      return delays;
+    };
+
+    /** @scenario "The day's checks are spread, so they run one after another" */
+    it("makes each check due five minutes after the one before", async () => {
+      const minute = 60_000;
+      expect(await delaysFor(3)).toEqual([0, 5 * minute, 10 * minute]);
+    });
+
+    it("spreads more checks than fit at that pace evenly over twenty hours", async () => {
+      const delays = await delaysFor(480);
+      expect(delays.slice(0, 2)).toEqual([0, 150_000]);
+      expect(delays.at(-1)).toBeLessThan(20 * 60 * 60_000);
     });
   });
 
@@ -371,17 +405,100 @@ describe("an organization's check", () => {
 
   describe("when reading one table fails", () => {
     /** @scenario "A table that cannot be read is skipped and the rest are checked" */
-    it("still checks the other tables and logs the failure", async () => {
-      const { service, stamps, stored, lines } = harness();
+    it("still checks the other tables, counts the failure and logs an error", async () => {
+      const { service, stamps, stored, lines, unchecked } = harness();
       stamps.set("project-1/traces", [{ retentionDays: 7, rows: 1 }]);
       stored.refuseTables.add("trace_summaries");
       stamps.set("project-2/scenarios", [{ retentionDays: 7, rows: 1 }]);
 
       const drifted = await service.check({ organizationId: "organization-1", at: AT });
       expect(drifted).toEqual([expect.objectContaining({ projectId: "project-2" })]);
-      expect(lines.findLine("warn", "could not read stored rows")).toMatchObject({
+      expect(lines.findLine("error", "these are unchecked")).toMatchObject({
         table: "trace_summaries",
+        projects: 2,
       });
+      expect(unchecked.calls).toEqual([{ table: "trace_summaries" }]);
+      expect(unchecked.amounts).toEqual([2]);
+    });
+  });
+
+  describe("when a table is too large to read for every project at once", () => {
+    const twelve = Array.from({ length: 12 }, (_, index) => `project-${index + 1}`);
+    const large = () => {
+      const world = harness({ projectIds: twelve });
+      const row = { projectId: "project-1", table: "trace_summaries", retentionDays: 30 };
+      world.stored.rows.push(...[200, 201, 240, 280].map((ageDays) => ({ ...row, ageDays })));
+      for (const projectId of twelve.slice(1)) {
+        world.stamps.set(`${projectId}/traces`, [{ retentionDays: 91, rows: 1 }]);
+      }
+      return world;
+    };
+
+    /** @scenario "A read that is too large is split until every row is checked" */
+    it("reads fewer projects at a time, then the large one a partition at a time", async () => {
+      const { service, stored, lines, unchecked } = large();
+      stored.rowLimits.set("trace_summaries", 2);
+
+      const drifted = await service.check({ organizationId: "organization-1", at: AT });
+
+      expect(drifted).toEqual([
+        expect.objectContaining({
+          projectId: "project-1",
+          found: [{ retentionDays: 30, rows: 4 }],
+        }),
+      ]);
+      const reads = stored.counted.map((read) => [read.projectIds.length, read.partitionId]);
+      expect(reads.slice(0, 3)).toEqual([
+        [12, undefined],
+        [10, undefined],
+        [1, undefined],
+      ]);
+      expect(reads.filter(([, partitionId]) => partitionId)).toHaveLength(3);
+      expect(unchecked.calls).toEqual([]);
+      expect(lines.findLine("error", "these are unchecked")).toBeUndefined();
+    });
+
+    /** @scenario "A partition that is still too large is counted as unchecked" */
+    it("reports what the other partitions hold, and the project as unchecked", async () => {
+      const { service, stored, lines, unchecked } = large();
+      stored.rowLimits.set("trace_summaries", 1);
+
+      const drifted = await service.check({ organizationId: "organization-1", at: AT });
+
+      expect(drifted).toEqual([
+        expect.objectContaining({
+          projectId: "project-1",
+          found: [{ retentionDays: 30, rows: 2 }],
+        }),
+      ]);
+      expect(unchecked.calls).toEqual([{ table: "trace_summaries" }]);
+      expect(unchecked.amounts).toEqual([1]);
+      expect(lines.findLine("error", "these are unchecked")).toMatchObject({
+        table: "trace_summaries",
+        projectId: "project-1",
+      });
+    });
+  });
+
+  describe("when the reads take longer than the check may", () => {
+    /** @scenario "A check that runs out of time counts what it did not reach" */
+    it("reports what it read and counts the tables it did not reach as unchecked", async () => {
+      const { service, stamps, stored, lines, unchecked } = harness({ readMs: 40 });
+      for (const table of ["experiment_runs", "stored_spans", "trace_summaries"]) {
+        stored.rows.push({ projectId: "project-1", table, ageDays: 200, retentionDays: 7 });
+      }
+      stamps.set("project-2/scenarios", [{ retentionDays: 7, rows: 1 }]);
+      stored.stallTables.add("experiment_runs");
+
+      const drifted = await service.check({ organizationId: "organization-1", at: AT });
+
+      expect(drifted.map(({ projectId, category }) => [projectId, category])).toEqual([
+        ["project-1", "traces"],
+        ["project-2", "scenarios"],
+      ]);
+      expect(unchecked.calls).toEqual([{ table: "experiment_runs" }, { table: "trace_summaries" }]);
+      expect(unchecked.amounts).toEqual([2, 2]);
+      expect(lines.findLine("error", "these are unchecked")).toBeDefined();
     });
   });
 

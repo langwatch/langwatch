@@ -53,6 +53,7 @@ function queryClientOver(client: ClickHouseClient): ClickHouseQueryClient {
       const result = await client.query({
         query: request.sql,
         format: "JSONEachRow",
+        ...(request.settings === undefined ? {} : { clickhouse_settings: request.settings }),
         ...(request.params === undefined ? {} : { query_params: request.params }),
       });
       return { rows: await result.json() };

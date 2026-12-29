@@ -16,6 +16,8 @@ import {
 export const STAFF_ACCESS_STORED_RETENTION_LIMITS = {
   defaultProjects: 100,
   maxProjects: 200,
+  /** The longest one call reads, over all its tables. */
+  deadlineMs: 20_000,
 } as const;
 
 const days = z.number().int().nonnegative();
@@ -58,7 +60,7 @@ const storedRetentionTableSchema = z
       })
       .strict()
       .nullable(),
-    /** False when no rule on the table deletes by the stamp. */
+    /** False when no rule on the table deletes rows. */
     hasDeleteRule: z.boolean(),
     /** False when the table is missing from the retention table list. */
     isListed: z.boolean(),
@@ -78,7 +80,8 @@ export const STAFF_ACCESS_STORED_RETENTION_FUNCTIONS = {
       "no row (13 months back; days to check, not proof of a loss) and at most how many days are missing. Days, " +
       "dates and counts only. Each call counts one page of projects and answers their matching " +
       "tables, so a page can be short or empty; read on while nextCursor is set, and total " +
-      "counts this page.",
+      "counts this page. A call reads for at most 20 seconds and names in `unread` what it did " +
+      "not reach: ask for those projects again, fewer at a time or one by projectId.",
     input: z
       .object({
         /**
@@ -101,7 +104,7 @@ export const STAFF_ACCESS_STORED_RETENTION_FUNCTIONS = {
       .extend({
         /** The projects this call looked at, matching or not. */
         projectsCounted: z.number().int().nonnegative(),
-        /** The projects not read, by table; "*" is every table. */
+        /** The projects not read whole, by table; "*" is every table. */
         unread: z.record(z.string(), z.array(z.string())),
       })
       .strict(),

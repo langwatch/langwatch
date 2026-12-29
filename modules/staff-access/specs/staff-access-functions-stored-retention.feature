@@ -47,6 +47,14 @@ Feature: Stored retention ops function
     Then only that project is counted
 
   @integration
+  Scenario: platform.stored_retention answers in its time and names what it did not reach
+    Given more projects exist than one answer counts, and the count does not reach every table
+    When the agent calls "platform.stored_retention"
+    Then the count is given twenty seconds
+    And the tables it did not reach are named with their projects
+    And the answer carries the tables it counted and the cursor of the next page
+
+  @integration
   Scenario: platform.stored_retention names a table it could not read
     Given one table cannot be read
     When the agent calls "platform.stored_retention"

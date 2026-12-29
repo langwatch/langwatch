@@ -13,6 +13,8 @@ import {
 } from "@langwatch/data-retention-contract/retention-tables";
 import { Temporal } from "@langwatch/time";
 
+import type { StoredRetentionStampRow } from "../repositories/stored-retention.repository.ts";
+
 const DAY_MS = 86_400_000;
 const categoryByTable: ReadonlyMap<string, StoredRetentionClass> = new Map(
   Object.entries(RETENTION_TABLE_CATEGORY_MAP),
@@ -85,6 +87,29 @@ export function maxMissingDaysOf({
 }): number {
   const oldest = dayNumberOf(Temporal.Instant.from(`${oldestDay}T00:00:00Z`).epochMilliseconds);
   return Math.max(0, oldest - Math.max(...firstDays));
+}
+
+/** One table's stamps read in parts, a row per project, kind and stamp as one read answers them. */
+export function mergedStampRows(
+  rows: readonly StoredRetentionStampRow[],
+): StoredRetentionStampRow[] {
+  const groups = groupedBy(rows, ({ projectId, retentionClass, retentionDays }) =>
+    [projectId, retentionClass ?? "", retentionDays].join("/"),
+  );
+  return [...groups.values()].flatMap((parts) => {
+    const [first] = parts;
+    if (!first) return [];
+    const oldestDays = parts.flatMap(({ oldestDay }) => oldestDay ?? []).toSorted();
+    return {
+      ...first,
+      rows: parts.reduce((total, part) => total + part.rows, 0),
+      pastDateRows: parts.reduce((total, part) => total + part.pastDateRows, 0),
+      oldestDay: oldestDays[0] ?? null,
+      ...(first.storedDays
+        ? { storedDays: [...new Set(parts.flatMap(({ storedDays }) => storedDays ?? []))] }
+        : {}),
+    };
+  });
 }
 
 export function groupedBy<Row>(

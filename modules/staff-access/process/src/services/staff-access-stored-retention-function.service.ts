@@ -14,6 +14,7 @@ import {
   type StaffAccessFunctionInput,
   type StaffAccessFunctionOutput,
 } from "@langwatch/staff-access-contract";
+import { type Instant, nowInstant } from "@langwatch/time";
 
 import {
   cursorOf,
@@ -28,6 +29,7 @@ type Output = StaffAccessFunctionOutput<typeof NAME>;
 type StoredRetentionFunctionDeps = Readonly<{
   projects: Pick<ProjectApi, "listAllIds">;
   dataRetention: Pick<DataRetentionApi, "countStoredRetention">;
+  now?: () => Instant;
 }>;
 
 export class StaffAccessStoredRetentionFunctionService {
@@ -50,6 +52,8 @@ export class StaffAccessStoredRetentionFunctionService {
     limit = STAFF_ACCESS_STORED_RETENTION_LIMITS.defaultProjects,
     cursor,
   }: Input): Promise<Output> {
+    const now = this.deps.now ?? nowInstant;
+    const deadlineAtMs = now().epochMilliseconds + STAFF_ACCESS_STORED_RETENTION_LIMITS.deadlineMs;
     const after = cursor === undefined ? undefined : keyOfCursor({ cursor, name: NAME });
     const { ids, next } =
       projectId === undefined
@@ -57,6 +61,7 @@ export class StaffAccessStoredRetentionFunctionService {
         : { ids: [projectId], next: null };
     const { counts, unread } = await this.deps.dataRetention.countStoredRetention({
       projectIds: ids,
+      deadlineAtMs,
     });
     const items = counts.filter((each) => isShown({ count: each, show })).map(itemOf);
     const nextCursor = next === null ? null : cursorOf({ key: next, name: NAME });
