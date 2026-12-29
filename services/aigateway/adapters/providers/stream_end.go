@@ -42,8 +42,8 @@ func endedEarly(ctx context.Context, finished bool) error {
 }
 
 // cutRead reports Bifrost's read error for a body the provider closed before
-// its stated length or inside a chunk: the same early end as a stream closed
-// before its final event. Read only on an open stream.
+// its stated length or inside a chunk: an open stream reads it as the stream
+// closing, judged like any other end.
 func cutRead(e *bfschemas.BifrostError) bool {
 	return e != nil && e.Error != nil && errors.Is(e.Error.Error, io.ErrUnexpectedEOF)
 }

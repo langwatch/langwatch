@@ -3,8 +3,12 @@ package providers
 import (
 	"bytes"
 	"context"
+	"encoding/pem"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -41,9 +45,33 @@ func keptOpenProvider(t *testing.T, kind earlyEnd) *httptest.Server {
 		// then writes its last chunk and keeps the connection open.
 		w.(http.Flusher).Flush()
 	}))
-	server.Start()
+	if os.Getenv(keptOpenTLSChildEnv) != "" {
+		server.StartTLS()
+	} else {
+		server.Start()
+	}
 	t.Cleanup(server.Close)
 	return server
+}
+
+// keptOpenTLSChildEnv marks the child run that serves the stand-in provider
+// over TLS. Go reads SSL_CERT_FILE once per process, so the TLS cases run in a
+// child started trusting the certificate every httptest TLS server shares.
+const keptOpenTLSChildEnv = "LW_TEST_KEPT_OPEN_TLS_CHILD"
+
+// runKeptOpenOverTLS runs the kept-open cases again in a child process whose
+// stand-in provider answers over TLS.
+func runKeptOpenOverTLS(t *testing.T) {
+	probe := httptest.NewTLSServer(http.NotFoundHandler())
+	cert := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: probe.Certificate().Raw})
+	probe.Close()
+	caFile := filepath.Join(t.TempDir(), "ca.pem")
+	require.NoError(t, os.WriteFile(caFile, cert, 0o600))
+	cmd := exec.Command(os.Args[0], "-test.run=^TestDispatchStream_BodyEndsOnAConnectionKeptOpen$", "-test.v") //nolint:gosec // G204: the test binary running itself
+	cmd.Env = append(os.Environ(), keptOpenTLSChildEnv+"=1", "SSL_CERT_FILE="+caFile)
+	out, err := cmd.CombinedOutput()
+	t.Logf("child test output:\n%s", out)
+	require.NoError(t, err, "the TLS cases failed")
 }
 
 func runKeptOpen(t *testing.T, lane earlyEndLane, route domain.RequestType, kind earlyEnd) earlyEndRun {
@@ -76,10 +104,13 @@ func runKeptOpen(t *testing.T, lane earlyEndLane, route domain.RequestType, kind
 	return run
 }
 
-var keptOpenLanes = []string{"OpenAI", "Gemini", "custom"}
+var keptOpenLanes = []string{"OpenAI", "Gemini", "custom", "Anthropic"}
 
 // @scenario "A stream whose body ends on a connection the provider keeps open ends with it"
 func TestDispatchStream_BodyEndsOnAConnectionKeptOpen(t *testing.T) {
+	if os.Getenv(keptOpenTLSChildEnv) == "" {
+		t.Run("over TLS", runKeptOpenOverTLS)
+	}
 	for _, kind := range []earlyEnd{streamEmpty, streamCut, streamWhole} {
 		for _, name := range keptOpenLanes {
 			lane := earlyEndLanes()[name]
