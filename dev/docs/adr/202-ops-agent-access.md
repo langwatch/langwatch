@@ -637,8 +637,9 @@ the two differ without reading the servers directly.
 - **A page of projects per call:** 100 by default, at most 200, archived projects included. A read is
   one table for at most 100 projects, three at a time, on four threads and at most 25 seconds. One
   that stops at its limit is asked again for ten projects, for one, then for one partition at a time.
-- **A call reads for at most 20 seconds** and names what it did not reach in `unread`. The cursor is
-  answered all the same; ask for the unread projects again, fewer at a time.
+- **A call reads stored rows, settings and the meter for at most 20 seconds**, counted from its start,
+  and names what it did not reach in `unread`. The cursor is answered all the same; ask for the unread
+  projects again, fewer at a time.
 - **Days, dates and counts only:** no text and no row id. A project id can contain the project's name.
 
 ### Consequences

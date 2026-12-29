@@ -1,14 +1,17 @@
 /** The stored retention count over memory stores, for the tests of the count and of its reads. */
 import type { ResolvedRetention } from "@langwatch/data-retention-contract";
-import type { BillableDayCount } from "@langwatch/entitlement-contract";
+import type { BillableDayCount, EntitlementApi } from "@langwatch/entitlement-contract";
 import { createTestLogger } from "@langwatch/test-harness";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { vi } from "vitest";
 
+import type { DataRetentionProjectScopeRepository } from "../../repositories/data-retention-project-scope.repository.ts";
 import { MemoryRetroactiveRetentionRepository } from "../../repositories/memory/memory.retroactive-retention.repository.ts";
 import {
   MemoryStoredRetentionRepository,
   type MemoryStoredRow,
 } from "../../repositories/memory/memory.stored-retention.repository.ts";
+import type { DataRetentionService } from "../../services/data-retention.service.ts";
 import { StoredRetentionCountService } from "../../services/stored-retention-count.service.ts";
 import { StoredRetentionReadService } from "../../services/stored-retention-read.service.ts";
 
@@ -40,13 +43,15 @@ export function countHarness({
   const known = (projectIds: readonly string[]) => projectIds.filter((id) => !unknown.includes(id));
   const service = StoredRetentionCountService.create({
     reads: StoredRetentionReadService.create({ stored, targets, logger }),
-    projects: {
+    projects: createApiFixture<Pick<DataRetentionService, "getResolvedForProjects">>({
       getResolvedForProjects: async ({ projectIds }) => {
         if (!areSettingsRead) throw new Error("settings store down");
         return new Map(known(projectIds).map((projectId) => [projectId, RESOLVED]));
       },
-    },
-    placements: {
+    }),
+    placements: createApiFixture<
+      Pick<DataRetentionProjectScopeRepository, "findProjectPlacements">
+    >({
       findProjectPlacements: async ({ projectIds }) =>
         known(projectIds).map((projectId) => ({
           projectId,
@@ -54,8 +59,8 @@ export function countHarness({
           teamId: "team-1",
           createdAtMs: NOW - createdDaysAgo * DAY_MS,
         })),
-    },
-    meter,
+    }),
+    meter: createApiFixture<EntitlementApi>(meter),
     now: () => NOW,
     logger,
   });
