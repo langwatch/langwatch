@@ -53,7 +53,13 @@ type WorkflowStudioDispatchInput = Readonly<{
   waitForEngine?: boolean;
 }>;
 
+/** How long runs fail at once after one waited in vain, so a table's rows do not wait in turn. */
+const ENGINE_AWAY_FOR_MS = 30_000;
+
 export class WorkflowStudioDispatchService {
+  /** Until when no run waits for the engine; one that reaches it ends this. */
+  private engineAwayUntilMs = 0;
+
   static create(options: {
     stream: WorkflowStudioStream;
     modelProviders: ModelProviderApi;
@@ -88,9 +94,9 @@ export class WorkflowStudioDispatchService {
       ...(isAborted ? { isAborted } : {}),
       onEvent(event) {
         meter?.observe(event);
-        for (const nodeId of findEndedNodeIds(event)) awaitedNodes.delete(nodeId);
+        const heard = withFailedNodes({ event, awaitedNodes });
         try {
-          input.onEvent(event);
+          for (const each of heard) input.onEvent(each);
         } catch (error) {
           if (error instanceof Error) consumerFailures.add(error);
           throw error;
@@ -119,7 +125,7 @@ export class WorkflowStudioDispatchService {
     input: WorkflowStudioDispatchInput;
     isAborted: WorkflowStudioDispatchInput["isAborted"];
   }): Promise<ReadableStreamDefaultReader<Uint8Array> | "aborted"> {
-    const maxAttempts = input.waitForEngine === false ? 1 : NLP_CONNECT_MAX_ATTEMPTS;
+    const maxAttempts = this.waitsForEngine(input) ? NLP_CONNECT_MAX_ATTEMPTS : 1;
     let refusal: unknown;
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       // A run stopped while it was prepared, or while the engine was away, never reaches it.
@@ -128,11 +134,13 @@ export class WorkflowStudioDispatchService {
         return "aborted";
       }
       try {
-        return await this.options.stream.open({
+        const reader = await this.options.stream.open({
           projectId: input.projectId,
           body: input.event,
           origin: input.origin ?? "workflow",
         });
+        this.engineAwayUntilMs = 0;
+        return reader;
       } catch (error) {
         if (!connectionNeverMade(error)) throw asDispatchFailure(error);
         refusal = error;
@@ -141,7 +149,16 @@ export class WorkflowStudioDispatchService {
       logger.warn({ error: refusal, attempt }, "The engine did not answer, sending the run again");
       await new Promise((resolve) => setTimeout(resolve, invokeRetryDelayMs(attempt)));
     }
+    if (maxAttempts > 1) {
+      this.engineAwayUntilMs = nowInstant().epochMilliseconds + ENGINE_AWAY_FOR_MS;
+    }
     throw asDispatchFailure(refusal);
+  }
+
+  /** Whether a refused run waits for the engine: a liveness probe asks about this moment only. */
+  private waitsForEngine({ event, waitForEngine }: WorkflowStudioDispatchInput): boolean {
+    if (waitForEngine === false || event.type === "is_alive") return false;
+    return nowInstant().epochMilliseconds >= this.engineAwayUntilMs;
   }
 
   async executeComponent(input: ExecuteWorkflowComponentInput): Promise<ExecutionState> {
@@ -159,6 +176,8 @@ export class WorkflowStudioDispatchService {
           origin: parsed.origin,
         },
       },
+      // A person tries out one component and looks at the page meanwhile.
+      waitForEngine: false,
       onEvent(event) {
         if (
           event.type === "component_state_change" &&
@@ -326,6 +345,24 @@ function findEndedNodeIds(event: StudioServerEvent): string[] {
   return state?.status === "success" || state?.status === "error" ? [nodeId] : [];
 }
 
+/**
+ * The event, and after an engine error the failure of each node still awaited: the engine could
+ * not run them, and its own words say why. Takes the nodes that ended out of `awaitedNodes`.
+ */
+function withFailedNodes({
+  event,
+  awaitedNodes,
+}: {
+  event: StudioServerEvent;
+  awaitedNodes: Set<string>;
+}): StudioServerEvent[] {
+  for (const nodeId of findEndedNodeIds(event)) awaitedNodes.delete(nodeId);
+  if (event.type !== "error") return [event];
+  const failed = [...awaitedNodes].map((nodeId) => failedNodeEvent({ nodeId, event }));
+  awaitedNodes.clear();
+  return [event, ...failed];
+}
+
 /** Refuses a stream that closed, as the engine closes none, before a node it runs had ended. */
 function assertHeardOf({
   awaitedNodes,
@@ -342,23 +379,29 @@ function reportAsStudioEvent(error: unknown, input: WorkflowStudioDispatchInput)
   const message = connectionWasLost(error) ? CONNECTION_LOST_MESSAGE : (error as Error).message;
   const [nodeId] = findNodeIds(input.event);
 
-  if (nodeId) {
-    input.onEvent({
-      type: "component_state_change",
-      payload: {
-        component_id: nodeId,
-        execution_state: {
-          status: "error",
-          error: message,
-          timestamps: { finished_at: nowInstant().epochMilliseconds },
-        },
+  const event = { type: "error", payload: { message } } as const;
+  input.onEvent(nodeId ? failedNodeEvent({ nodeId, event }) : event);
+}
+
+/** A node that failed for the reason an error event gives. */
+function failedNodeEvent({
+  nodeId,
+  event,
+}: {
+  nodeId: string;
+  event: Extract<StudioServerEvent, { type: "error" }>;
+}): StudioServerEvent {
+  return {
+    type: "component_state_change",
+    payload: {
+      component_id: nodeId,
+      execution_state: {
+        status: "error",
+        error: event.payload.message,
+        timestamps: { finished_at: nowInstant().epochMilliseconds },
       },
-    } as StudioServerEvent);
-
-    return;
-  }
-
-  input.onEvent({ type: "error", payload: { message } } as StudioServerEvent);
+    },
+  };
 }
 
 /**

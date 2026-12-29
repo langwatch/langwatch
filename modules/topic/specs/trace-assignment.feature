@@ -100,6 +100,7 @@ Feature: Topic clustering writes trace assignments via the AssignTopic command q
     Given a run whose earlier page recorded topics that a worker backlog keeps from being stored
     When a later page of the run finds them missing, however often
     Then the page is offered again without spending one of its attempts, even its last
+    And a page offered again after its minute looks once, so it holds no slot other projects need
     And no failed run is recorded
     And after 12 hours without them the page fails as any other failure does
 

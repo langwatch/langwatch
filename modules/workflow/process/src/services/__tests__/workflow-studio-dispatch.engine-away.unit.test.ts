@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkflowStudioStream } from "../../channels/nlp-lambda.channel.ts";
 import { WorkflowStudioDispatchService } from "../workflow-studio-dispatch.service.ts";
 
-const cell: StudioClientEvent = {
+const cell: Extract<StudioClientEvent, { type: "execute_component" }> = {
   type: "execute_component",
   payload: {
     trace_id: "trace-1",
@@ -56,6 +56,12 @@ const refused = () =>
     cause: Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" }),
   });
 
+const serviceOver = (open: WorkflowStudioStream["open"]) =>
+  WorkflowStudioDispatchService.create({
+    stream: { open },
+    modelProviders: createApiFixture<ModelProviderApi>({ getForProject: async () => ({}) }),
+  });
+
 /** Runs the cell over an engine and answers what its caller saw a minute later. */
 async function dispatched(
   open: WorkflowStudioStream["open"],
@@ -63,11 +69,7 @@ async function dispatched(
   waitForEngine?: boolean,
 ): Promise<{ events: StudioServerEvent[]; failure: unknown }> {
   const events: StudioServerEvent[] = [];
-  const service = WorkflowStudioDispatchService.create({
-    stream: { open },
-    modelProviders: createApiFixture<ModelProviderApi>({ getForProject: async () => ({}) }),
-  });
-  const running = service
+  const running = serviceOver(open)
     .postEvent({
       projectId: "project-1",
       event: cell,
@@ -132,6 +134,81 @@ describe("given an engine that goes away under a studio run", () => {
 
     expect(open).toHaveBeenCalledTimes(1);
     expect(failure).toMatchObject({ code: "workflow_execution_failed" });
+  });
+
+  /** @scenario "Once one run waited in vain, the next ones fail at once" */
+  it("sends the next runs once each for a while, and waits again once the engine answered", async () => {
+    const open = vi.fn<WorkflowStudioStream["open"]>().mockRejectedValue(refused());
+    const service = serviceOver(open);
+    const attemptsWithin = async (ms: number) => {
+      const before = open.mock.calls.length;
+      const running = service
+        .postEvent({ projectId: "project-1", event: cell, onEvent: () => undefined })
+        .catch(() => undefined);
+      await vi.advanceTimersByTimeAsync(ms);
+      await running;
+      return open.mock.calls.length - before;
+    };
+
+    expect(await attemptsWithin(32_000)).toBe(8);
+    expect(await attemptsWithin(0)).toBe(1);
+    open.mockResolvedValueOnce(readerOf([stateOf("success"), { type: "done" }]));
+    expect(await attemptsWithin(0)).toBe(1);
+    expect(await attemptsWithin(32_000)).toBe(8);
+  });
+
+  /** @scenario "A liveness probe does not wait for an engine that is away" */
+  it("sends a liveness probe once", async () => {
+    const open = vi.fn<WorkflowStudioStream["open"]>().mockRejectedValue(refused());
+
+    await expect(
+      serviceOver(open).postEvent({
+        projectId: "project-1",
+        event: { type: "is_alive", payload: {} },
+        onEvent: () => undefined,
+      }),
+    ).rejects.toMatchObject({ code: "workflow_execution_failed" });
+
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  /** @scenario "A run a person started from a page does not wait for an engine that is away" */
+  it("sends a component a person tries out once", async () => {
+    const open = vi.fn<WorkflowStudioStream["open"]>().mockRejectedValue(refused());
+
+    await expect(
+      serviceOver(open).executeComponent({
+        projectId: "project-1",
+        traceId: "trace-1",
+        nodeId: "node-1",
+        inputs: {},
+        workflow: cell.payload.workflow,
+        origin: "workflow",
+      }),
+    ).rejects.toMatchObject({ code: "workflow_execution_failed" });
+
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  /** @scenario "A run the engine could not start says why in the engine's words" */
+  it("gives the node the engine's own error, not a lost connection", async () => {
+    const open = vi.fn<WorkflowStudioStream["open"]>(async () =>
+      readerOf([{ type: "error", payload: { message: "The graph has a cycle" } }]),
+    );
+
+    const { events, failure } = await dispatched(open);
+
+    expect(failure).toBeUndefined();
+    expect(events).toMatchObject([
+      { type: "error", payload: { message: "The graph has a cycle" } },
+      {
+        type: "component_state_change",
+        payload: {
+          component_id: "node-1",
+          execution_state: { status: "error", error: "The graph has a cycle" },
+        },
+      },
+    ]);
   });
 
   /** @scenario "A run whose connection is lost while it runs is not sent again and says so plainly" */

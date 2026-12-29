@@ -514,15 +514,34 @@ Feature: An experiment run executes on its pipeline
     When the connection is lost while the run goes on
     Then the page still shows the run as running and shows no error
     And it opens the run's stream again, and shows the results and the end it is sent
+    And it gives up only after five minutes without a stream, however long a cell ran without news
     And each cell's cost is counted once
 
   @integration
   Scenario: A followed run leaves a cell that a newer run filled
     Given a run whose connection was lost after one cell's result
     And a newer run that filled that cell since
-    When the page follows the older run and is sent its result for that cell, heard before or not
-    Then the cell keeps the newer run's result
+    When the page follows the older run and is sent its result or error for that cell, heard before or not
+    Then the cell keeps the newer run's result, whether the page streamed or loaded it
     And the older run still fills its other cells
+
+  @integration
+  Scenario: A followed run writes over results that were there before it
+    Given a run started on a table that held an earlier run's results
+    When the connection is lost and a reload brings those earlier results back
+    Then the followed run still fills their cells with its own
+
+  @integration
+  Scenario: A run the page stopped following is not saved over
+    Given a run whose connection was lost for so long that the page stopped following it
+    When the run writes its results to the board
+    Then the page does not take that version for its own, since it lacks some of the run's results
+
+  @unit
+  Scenario: An output that arrives after its verdict waits only for the others
+    Given a cell whose evaluator already answered
+    When the cell's output arrives after the verdict
+    Then only the evaluators that did not answer yet are shown as running
 
   @integration
   Scenario: The experiment page shows an error only when the run failed

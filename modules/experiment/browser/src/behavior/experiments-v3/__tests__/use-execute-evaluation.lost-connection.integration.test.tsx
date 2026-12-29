@@ -16,7 +16,7 @@ type StreamRequest = {
 
 const boundary = vi.hoisted(() => ({
   /** What each stream the page opens does, in order. */
-  streams: [] as ((request: StreamRequest) => void)[],
+  streams: [] as ((request: StreamRequest) => void | Promise<void>)[],
   opened: [] as { endpoint: string; payload: Record<string, unknown> }[],
   showErrorToast: vi.fn(),
   toast: vi.fn(),
@@ -26,7 +26,7 @@ vi.mock("@langwatch/browser-host/fetch-sse", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   fetchSSE: async (request: StreamRequest) => {
     boundary.opened.push({ endpoint: request.endpoint, payload: request.payload });
-    boundary.streams.shift()?.(request);
+    await boundary.streams.shift()?.(request);
   },
 }));
 vi.mock("@langwatch/browser-host/errors", async (importOriginal) => ({
@@ -192,6 +192,82 @@ describe("a run whose page lost its connection", () => {
     expect(targetOutputs.t1?.[1]).toBe("answer 1");
   });
 
+  /** @scenario "A followed run leaves a cell that a newer run filled" */
+  it("keeps a newer run's output over the older run's error for the same cell", async () => {
+    const failed = { type: "error", rowIndex: 0, targetId: "t1", message: "lw.unnamed_failure" };
+    boundary.streams = [
+      ({ onEvent, onError }) => {
+        onEvent(started);
+        onError(lost);
+      },
+      ({ onEvent }) => {
+        for (const event of [{ ...started, runId: "run-b" }, output(0), { type: "done" }]) {
+          onEvent(event);
+        }
+      },
+      ({ onEvent }) => {
+        for (const event of [started, failed, output(1), { type: "done" }]) onEvent(event);
+      },
+    ];
+    const hook = renderHook(() => useExecuteEvaluation());
+
+    await act(async () => {
+      const older = hook.result.current.execute();
+      await vi.advanceTimersByTimeAsync(0);
+      const newer = hook.result.current.execute();
+      await vi.advanceTimersByTimeAsync(60_000);
+      await Promise.all([older, newer]);
+    });
+
+    const { errors, targetOutputs } = useEvaluationsV3Store.getState().results;
+    expect(errors.t1?.[0] ?? null).toBeNull();
+    expect(targetOutputs.t1).toEqual(["answer 0", "answer 1"]);
+  });
+
+  /** @scenario "A followed run leaves a cell that a newer run filled" */
+  it("keeps the results a reload brought, and still fills the cells it brought none for", async () => {
+    await runFor([
+      ({ onEvent, onError }) => {
+        onEvent(started);
+        onError(lost);
+      },
+      ({ onEvent }) => {
+        useEvaluationsV3Store.getState().loadState({
+          results: {
+            targetOutputs: { t1: ["answer of the newer run"] },
+            evaluatorResults: { t1: { e1: [verdict(1).result] } },
+          },
+        });
+        for (const event of [started, output(0), verdict(0), output(1), { type: "done" }]) {
+          onEvent(event);
+        }
+      },
+    ]);
+
+    const { evaluatorResults, targetOutputs } = useEvaluationsV3Store.getState().results;
+    expect(targetOutputs.t1).toEqual(["answer of the newer run", "answer 1"]);
+    expect(evaluatorResults.t1?.e1?.[0]).toMatchObject({ score: 1 });
+  });
+
+  /** @scenario "A followed run writes over results that were there before it" */
+  it("fills a cell again when a reload brought back what it held before the run", async () => {
+    const stored = { results: { targetOutputs: { t1: ["answer of an earlier run"] } } };
+    useEvaluationsV3Store.getState().loadState(stored);
+
+    await runFor([
+      ({ onEvent, onError }) => {
+        onEvent(started);
+        onError(lost);
+      },
+      ({ onEvent }) => {
+        useEvaluationsV3Store.getState().loadState(stored);
+        for (const event of [started, output(0), { type: "done" }]) onEvent(event);
+      },
+    ]);
+
+    expect(useEvaluationsV3Store.getState().results.targetOutputs.t1).toEqual(["answer 0"]);
+  });
+
   /** @scenario "The experiment page shows an error only when the run failed" */
   it("shows the run's own error once the followed run failed", async () => {
     const { hook, statusWhileLost } = await runFor([
@@ -246,5 +322,46 @@ describe("a run whose page lost its connection", () => {
     expect(boundary.toast).toHaveBeenCalledWith(
       expect.objectContaining({ title: "Lost the connection to this run" }),
     );
+  });
+
+  /** @scenario "A run the page stopped following is not saved over" */
+  it("no longer takes the run for its own once it stopped following it", async () => {
+    let ownWhileFollowed: string[] | undefined;
+    await runFor(
+      [
+        ({ onEvent }) => onEvent(started),
+        () => {
+          ownWhileFollowed = useEvaluationsV3Store.getState().runsStartedHere;
+        },
+      ],
+      6 * 60_000,
+    );
+
+    expect(ownWhileFollowed).toEqual(["run-a"]);
+    expect(useEvaluationsV3Store.getState().runsStartedHere).toEqual([]);
+  });
+
+  /** @scenario "The experiment page keeps following its run when the connection is lost" */
+  it("follows again after a stream that broke after minutes without a result", async () => {
+    const { hook } = await runFor(
+      [
+        ({ onEvent, onError }) => {
+          onEvent(started);
+          onError(lost);
+        },
+        async ({ onEvent, onError }) => {
+          onEvent(started);
+          await new Promise((resolve) => setTimeout(resolve, 5 * 60_000));
+          onError(lost);
+        },
+        ({ onEvent }) => {
+          for (const event of [started, output(0), { type: "done" }]) onEvent(event);
+        },
+      ],
+      6 * 60_000,
+    );
+
+    expect(hook.result.current.status).toBe("completed");
+    expect(boundary.toast).not.toHaveBeenCalled();
   });
 });

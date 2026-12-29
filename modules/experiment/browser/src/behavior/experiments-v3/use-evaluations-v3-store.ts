@@ -169,6 +169,7 @@ type MetadataActions = Pick<
   | "setWorkbenchVersion"
   | "setStaleWorkbench"
   | "rememberRunStartedHere"
+  | "forgetRunStartedHere"
 >;
 
 const metadataSlice = (set: StoreSet): MetadataActions => ({
@@ -197,6 +198,12 @@ const metadataSlice = (set: StoreSet): MetadataActions => ({
       const known = state.runsStartedHere ?? [];
       return known.includes(runId) ? {} : { runsStartedHere: [...known, runId] };
     });
+  },
+
+  forgetRunStartedHere: (runId) => {
+    set((state) => ({
+      runsStartedHere: state.runsStartedHere?.filter((known) => known !== runId),
+    }));
   },
 });
 
@@ -931,6 +938,7 @@ const resetSlice = (set: StoreSet): ResetActions => ({
       workbenchVersion: undefined,
       staleWorkbench: undefined,
       runsStartedHere: undefined,
+      loadedResults: undefined,
     });
   },
 

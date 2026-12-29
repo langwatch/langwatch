@@ -64,6 +64,13 @@ Feature: An online evaluation's LLM judge runs in TypeScript
     Then the evaluation is an error that says this server does not allow the address, and to ask the administrator
     And it names neither the host nor the setting
 
+  # It is set up but fails. A guardrail that was never set up lets the text through.
+  @integration
+  Scenario: A guardrail whose model address the server refuses blocks
+    Given a guardrail whose judge has a model address the server's outbound policy refuses
+    When the guardrail is called
+    Then the call answers passed false, and its hint says to check the address first
+
   @unit
   Scenario: The online run hands the execution the engine of the version it resolved
     Given a monitor whose label points at an LLM judge version

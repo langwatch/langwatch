@@ -112,6 +112,33 @@ Feature: Optimization studio execution on a per-project Lambda
     When a member runs a prompt in the playground
     Then the run is sent once and the page is told at once that it failed
 
+  # Stop cannot call back a run that waits, so it would still run and be paid for.
+  @unit
+  Scenario: A run a person started from a page does not wait for an engine that is away
+    Given an engine that refuses connections
+    When a member runs a workflow in the editor, or tries out an HTTP agent
+    Then the run is sent once and the page is told at once that it failed
+
+  @unit
+  Scenario: A liveness probe does not wait for an engine that is away
+    Given an engine that refuses connections
+    When the engine is asked whether it is alive
+    Then the probe is sent once and fails at once
+
+  # A server may run without the engine: the rows of a table must not wait in turn.
+  @unit
+  Scenario: Once one run waited in vain, the next ones fail at once
+    Given a run that waited for the engine until every attempt was refused
+    When more runs are dispatched in the next 30 seconds
+    Then each is sent once and fails at once
+    And after a run that reached the engine, a refused run waits again
+
+  @unit
+  Scenario: A run the engine could not start says why in the engine's words
+    Given a run the engine answers with an error event, closing the stream without a result
+    When the stream is read
+    Then the node fails with the engine's text, not with a lost connection
+
   # Sending it again could run the member's code twice and pay the model twice.
   @unit
   Scenario: A run whose connection is lost while it runs is not sent again and says so plainly

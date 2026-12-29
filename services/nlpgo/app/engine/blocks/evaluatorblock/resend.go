@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"syscall"
 	"time"
@@ -61,7 +62,9 @@ func connectionWasLost(err error) bool {
 
 func neverTaken(resp *http.Response, err error) bool {
 	if err != nil {
-		return errors.Is(err, syscall.ECONNREFUSED)
+		// A stopped container's name does not resolve until it is back.
+		var unresolved *net.DNSError
+		return errors.Is(err, syscall.ECONNREFUSED) || errors.As(err, &unresolved)
 	}
 	return resp.StatusCode == http.StatusServiceUnavailable && resp.Header.Get(notHandledHeader) != ""
 }

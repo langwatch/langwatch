@@ -142,7 +142,7 @@ const CAUSE_RULES: readonly CauseRule[] = [
     cause: "evaluator_cannot_run",
     kind: "evaluator_error",
     pattern: "does not allow the model provider's address|endpoint address is not allowed",
-    hint: "This LangWatch server does not allow the address of the evaluator's model provider. Ask the server's administrator to allow it.",
+    hint: "This LangWatch server does not allow the address of the evaluator's model provider. Check the address first, then ask the server's administrator to allow it.",
   },
   ...Object.values(EXACT_CHECK_UNAVAILABLE_TEXTS).map((hint): CauseRule => ({
     cause: "evaluator_cannot_run",

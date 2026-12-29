@@ -3,6 +3,7 @@ package evaluatorblock_test
 import (
 	"context"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -45,12 +46,13 @@ func TestExecute_SendsAgainWhileTheAppIsAway(t *testing.T) {
 		_, _ = w.Write([]byte(`{"status":"processed","passed":true}`))
 	}))
 	defer srv.Close()
-	refused := false
+	unreached := []error{&net.DNSError{Err: "no such host", Name: "langwatch"}, syscall.ECONNREFUSED}
 
 	result, err := evaluate(srv.URL, roundTrip(func(r *http.Request) (*http.Response, error) {
-		if !refused {
-			refused = true
-			return nil, syscall.ECONNREFUSED
+		if len(unreached) > 0 {
+			err := unreached[0]
+			unreached = unreached[1:]
+			return nil, err
 		}
 		return http.DefaultTransport.RoundTrip(r)
 	}))

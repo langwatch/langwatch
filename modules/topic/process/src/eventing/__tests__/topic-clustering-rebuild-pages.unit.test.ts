@@ -170,6 +170,27 @@ describe("a rebuild that walks several pages, over the real topic-model fold", (
     expect(isCapacityRefusal(await failure)).toBe(isWait);
   });
 
+  /** @scenario "A worker backlog that delays storing the run's topics does not end the run" */
+  it("looks once when the page is offered again after its minute", async () => {
+    vi.useFakeTimers({ now: NOW_MS });
+    const pipeline = topicPipelineOverMemory({ projectId: PROJECT_ID });
+    await foldOlderModel(pipeline, [{ id: "old", name: "Old" }]);
+
+    const failure = clusterTopicsForProject(pipeline.deps, {
+      projectId: PROJECT_ID,
+      searchAfter: [NOW_MS, "trace-20"],
+      runContext: {
+        runId: "run-1",
+        page: 2,
+        recordedSinceMs: NOW_MS - TOPIC_CLUSTERING_RUN_MODEL_WAIT_MS,
+      },
+    }).catch((error: unknown) => error);
+    // Less than one more look away: a page that polled would not have answered.
+    await vi.advanceTimersByTimeAsync(500);
+
+    expect(isCapacityRefusal(await failure)).toBe(true);
+  });
+
   /** @scenario "A rebuild's later page waits for the run's topics to be stored" */
   it("keeps waiting while the store has written the run's topics but not moved its cursor", async () => {
     vi.useFakeTimers({ now: NOW_MS });

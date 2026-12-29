@@ -537,6 +537,9 @@ export type EvaluationsV3State = {
    * from a refusal about somebody else's run.
    */
   runsStartedHere?: string[] | undefined;
+
+  /** What the last load brought, so a run still followed does not write over a newer run's. */
+  loadedResults?: EvaluationResults | undefined;
 };
 
 // ============================================================================
@@ -556,6 +559,8 @@ export type EvaluationsV3Actions = {
   ) => void;
   /** Appends a run id, skipping one already recorded. */
   rememberRunStartedHere: (runId: string) => void;
+  /** Takes a run id out again: the page stopped hearing of the run, so it lacks some cells. */
+  forgetRunStartedHere: (runId: string) => void;
 
   // Dataset management actions
   addDataset: (dataset: DatasetReference) => void;

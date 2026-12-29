@@ -56,7 +56,7 @@ Feature: A Studio evaluation run always closes
   # The engine asks the app to run a row's evaluators, and the app can be away while it restarts.
   @unit
   Scenario: An evaluator call the app never took is sent again until the app is back
-    Given an app that refuses connections, then answers that it is starting
+    Given an app whose name does not resolve, then refuses connections, then answers that it is starting
     When a row's evaluator is called
     Then the call is sent again with growing waits, and its verdict is returned
 

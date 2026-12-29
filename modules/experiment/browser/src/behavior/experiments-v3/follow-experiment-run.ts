@@ -61,16 +61,19 @@ export const followExperimentRun = async ({
     const waitMs = RETRY_WAITS_MS[Math.min(attempt, RETRY_WAITS_MS.length - 1)]!;
     await new Promise((resolve) => setTimeout(resolve, waitMs));
     attempt += 1;
+    let hasHeard = false;
     const failure = await readStream({
       projectId,
       runId,
       onEvent: (event) => {
-        lastHeardAt = nowInstant().epochMilliseconds;
+        hasHeard = true;
         attempt = 0;
         onEvent(event);
       },
     });
     if (hasEnded()) return "ended";
+    // A stream may say nothing for minutes while a cell runs: it was heard of until it broke.
+    if (hasHeard) lastHeardAt = nowInstant().epochMilliseconds;
 
     const refusedWith = failure instanceof FetchSSERefusedError ? failure.httpStatus : undefined;
     if (refusedWith === 401 || refusedWith === 403) return "out_of_reach";

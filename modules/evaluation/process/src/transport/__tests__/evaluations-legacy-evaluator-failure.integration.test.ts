@@ -297,6 +297,17 @@ describe("given a code evaluator or a workflow as a guardrail, on a flag that is
     });
   });
 
+  /** @scenario "A guardrail whose model address the server refuses blocks" */
+  it("answers passed false where the server refuses the judge's model address", async () => {
+    const refusedAddress =
+      "This server does not allow the model provider's address. Ask the server's administrator to allow it.";
+
+    const body = await answerTo({ error_type: "EvaluatorError", details: refusedAddress });
+
+    expect(body).toMatchObject({ status: "error", kind: "evaluator_error", passed: false });
+    expect(body.hint).toMatch(/does not allow the address .* Check the address first/);
+  });
+
   /** @scenario "A guardrail on a code evaluator or a workflow that cannot run blocks" */
   it.each([
     { error_type: "CODE_EVALUATOR_ERROR", details: "ValueError: order has no items" },

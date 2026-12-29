@@ -23,6 +23,10 @@ import {
   resultsBeforePartialRun,
 } from "../../model/experiments-v3/execution/execution-cells.ts";
 import {
+  type ResultCell,
+  wasFilledByLoad,
+} from "../../model/experiments-v3/execution/loaded-cells.ts";
+import {
   applyEvaluatorResult,
   applyTargetError,
   applyTargetOutput,
@@ -310,10 +314,15 @@ const LOST_RUN_COPY: Record<
 const reportLostRun = ({
   reason,
   sink,
+  runId,
 }: {
   reason: keyof typeof LOST_RUN_COPY;
+  /** Absent once another experiment is open. */
   sink: ExecutionSink | undefined;
+  runId: string | undefined;
 }): void => {
+  // The page lacks some of the run's cells, so a save must not go over the board the run writes.
+  if (runId && sink) useEvaluationsV3Store.getState().forgetRunStartedHere(runId);
   const { title, description } = LOST_RUN_COPY[reason];
   sink?.setStatus("idle");
   sink?.setIsAborting(false);
@@ -329,11 +338,20 @@ const wasRefused = (err: unknown): boolean =>
 const followedRuns = { started: 0, open: 0, lastToFill: new Map<string, number>() };
 
 /** The part of the table an event fills, or undefined for one that fills none. */
-const filledBy = (event: EvaluationV3Event): string | undefined => {
-  if (event.type === "target_result") return JSON.stringify([event.rowIndex, event.targetId]);
+const filledBy = (event: EvaluationV3Event): ResultCell | undefined => {
+  if (event.type === "target_result") return { rowIndex: event.rowIndex, targetId: event.targetId };
   if (event.type !== "evaluator_result" && event.type !== "error") return undefined;
-  if (event.rowIndex === undefined || !event.targetId) return undefined;
-  return JSON.stringify([event.rowIndex, event.targetId, event.evaluatorId]);
+  const { rowIndex, targetId, evaluatorId } = event;
+  if (rowIndex === undefined || !targetId) return undefined;
+  return { rowIndex, targetId, ...(evaluatorId ? { evaluatorId } : {}) };
+};
+
+/** What the table held, and what was last loaded into it, when a run starts. */
+type TableBeforeRun = Pick<EvaluationsV3Store, "results" | "loadedResults">;
+
+const readTable = (): TableBeforeRun => {
+  const { results, loadedResults } = useEvaluationsV3Store.getState();
+  return { results, loadedResults };
 };
 
 /**
@@ -343,19 +361,27 @@ const filledBy = (event: EvaluationV3Event): string | undefined => {
 const foldingInRunOrder = ({
   sink,
   experimentId,
+  before,
 }: {
   sink: ExecutionSink;
   experimentId: string | undefined;
+  before: TableBeforeRun;
 }) => {
   followedRuns.open += 1;
   followedRuns.started += 1;
   const order = followedRuns.started;
   const heard = new Set<string>();
-  const isWanted = ({ cell, type }: { cell: string; type: EvaluationV3Event["type"] }) => {
-    if (type !== "error" && heard.has(cell)) return false;
-    heard.add(cell);
-    const key = `${experimentId}:${cell}`;
-    if ((followedRuns.lastToFill.get(key) ?? 0) > order) return false;
+  const wasLoadedSince = (cell: ResultCell): boolean => {
+    const { loadedResults: loaded } = readTable();
+    if (!loaded || loaded === before.loadedResults) return false;
+    return wasFilledByLoad({ cell, before: before.results, loaded });
+  };
+  const isWanted = ({ cell, type }: { cell: ResultCell; type: EvaluationV3Event["type"] }) => {
+    const id = JSON.stringify([cell.rowIndex, cell.targetId, cell.evaluatorId]);
+    if (type !== "error" && heard.has(id)) return false;
+    heard.add(id);
+    const key = `${experimentId}:${id}`;
+    if ((followedRuns.lastToFill.get(key) ?? 0) > order || wasLoadedSince(cell)) return false;
     followedRuns.lastToFill.set(key, order);
     return true;
   };
@@ -589,6 +615,7 @@ const streamExecution = async ({
   onRunStarted,
   openLiteMemberRestriction,
   experimentId,
+  before,
 }: {
   request: NonNullable<ReturnType<typeof buildExecutionRequest>>["request"];
   executingCells: Set<string>;
@@ -597,11 +624,12 @@ const streamExecution = async ({
   openLiteMemberRestriction?: OpenLiteMemberRestriction;
   /** The experiment the run was started on. */
   experimentId: string | undefined;
+  before: TableBeforeRun;
 }): Promise<{ completed: boolean }> => {
   const view = watchOpenExperiment(experimentId);
   const { isOpen } = view;
   const completion = trackCompletion();
-  const { fold, close } = foldingInRunOrder({ sink, experimentId });
+  const { fold, close } = foldingInRunOrder({ sink, experimentId, before });
   let runId: string | undefined;
   const onEvent = (event: EvaluationV3Event): void => {
     if (event.type === "execution_started") {
@@ -632,7 +660,9 @@ const streamExecution = async ({
   const { projectId } = request;
   const { hasBegun, hasEnded } = completion;
   const outcome = await followUntilEnd({ projectId, runId, onEvent, hasBegun, hasEnded });
-  if (outcome !== "ended") reportLostRun({ reason: outcome, sink: isOpen() ? sink : undefined });
+  if (outcome !== "ended") {
+    reportLostRun({ reason: outcome, sink: isOpen() ? sink : undefined, runId });
+  }
   release();
   view.stop();
   return { completed: completion.isCompleted() };
@@ -781,6 +811,7 @@ export const useExecuteEvaluation = (): UseExecuteEvaluationReturn => {
       // Set progress based on actual cells to execute
       setProgress({ completed: 0, total: executionCells.length });
 
+      const before = readTable();
       startRunResults({ scope, executionCells, executingCells: executingCellsSet, setResults });
 
       const { completed } = await streamExecution({
@@ -788,6 +819,7 @@ export const useExecuteEvaluation = (): UseExecuteEvaluationReturn => {
         executingCells: executingCellsSet,
         sink,
         experimentId: experimentId ?? undefined,
+        before,
         onRunStarted: options?.onRunStarted,
         openLiteMemberRestriction: upgradeModal
           ? (request) => upgradeModal.openLiteMemberRestriction(request)

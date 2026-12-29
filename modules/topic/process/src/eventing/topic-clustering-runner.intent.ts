@@ -375,7 +375,10 @@ async function findPageTopics({
   };
 }
 
-/** The project's topics once its model has folded a record this run made; else a retry. */
+/**
+ * The project's topics once its model has folded a record this run made; else a retry. A page
+ * offered again after the wait looks once, so it holds no slot another project's page could use.
+ */
 async function findTopicsWithRunModel({
   deps,
   projectId,
@@ -385,7 +388,9 @@ async function findTopicsWithRunModel({
   projectId: string;
   recordedSinceMs: number;
 }): Promise<TopicClusteringTopicIndexRow[]> {
-  const polls = Math.ceil(TOPIC_CLUSTERING_RUN_MODEL_WAIT_MS / RUN_MODEL_POLL_MS);
+  const sinceRecordedMs = nowInstant().epochMilliseconds - recordedSinceMs;
+  const waitMs = Math.max(0, TOPIC_CLUSTERING_RUN_MODEL_WAIT_MS - sinceRecordedMs);
+  const polls = Math.ceil(waitMs / RUN_MODEL_POLL_MS);
   for (let poll = 0; poll <= polls; poll++) {
     if (poll > 0) await new Promise((resolve) => setTimeout(resolve, RUN_MODEL_POLL_MS));
     // The store moves its cursor after every topic row, so a folded record means a whole model.
