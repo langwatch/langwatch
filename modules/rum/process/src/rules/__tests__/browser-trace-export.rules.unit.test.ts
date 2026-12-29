@@ -387,6 +387,23 @@ describe("a span's size", () => {
     expect(span?.links?.[0]?.attributes).toEqual(kept);
     expect(RUM_MAX_ATTRIBUTES).toBe(128);
   });
+
+  /** @scenario "A long span name and a long attribute list are cut to the door's caps" */
+  it("forwards at most 128 resource attributes once the platform's own are stamped", () => {
+    const many = Array.from({ length: 300 }, (_, index) => attribute(`k${index}`, "v"));
+    const parsed = parseTraceExport(
+      JSON.stringify({ resourceSpans: [{ resource: { attributes: many } }] }),
+    );
+    if (!parsed.walkable) throw new Error("the export was refused");
+
+    const forwarded = withPlatformIdentity(parsed.traceExport).resourceSpans[0]?.resource;
+
+    expect(forwarded?.attributes).toHaveLength(128);
+    expect(forwarded?.attributes?.slice(-2)).toEqual([
+      attribute("service.name", RUM_SERVICE_NAME),
+      attribute("langwatch.origin", "platform_internal"),
+    ]);
+  });
 });
 
 describe("the door's caller key", () => {

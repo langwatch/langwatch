@@ -202,7 +202,8 @@ Feature: The platform's own browser telemetry reaches its collector through the 
 
     `RUM_ENABLED` and `RUM_SAMPLE_RATIO` are rum's config, and rum projects
     its slice of the page's browser config: tracing is on only when switched
-    on AND a collector would receive what the browser sends. See also
+    on AND a collector would receive what the browser sends AND the
+    app's base URL names the pages the door accepts. See also
     specs/ui/browser-errors.feature.
 
     @unit
@@ -223,3 +224,9 @@ Feature: The platform's own browser telemetry reaches its collector through the 
       Given RUM_ENABLED is "true" and neither collector variable is set
       When rum projects its browser config
       Then browser tracing is disabled
+
+    @unit
+    Scenario: Browser tracing stays off when the app's base URL is not set
+      Given RUM_ENABLED is "true", a collector is configured and NEXTAUTH_URL is not set
+      When rum projects its browser config
+      Then browser tracing is disabled, since the door accepts only the app's own pages

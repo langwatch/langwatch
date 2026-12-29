@@ -60,11 +60,14 @@ export const rumWebConfigSchema: RumWebConfigSchema = rumWebConfigSchemaDefiniti
 
 export type RumWebConfig = z.infer<typeof rumWebConfigSchema>;
 
-/** Tracing is on only when switched on, and only while a collector would receive it. */
+/** On only when switched on, a collector would receive it and the door knows the app's pages. */
 export const rumBrowserConfig = defineBrowserConfig({
   schema: rumWebConfigSchema,
   project: (config: RumConfig) => ({
-    enabled: config.enabled && Boolean(config.collectorEndpoint ?? config.telemetryEndpoint),
+    enabled:
+      config.enabled &&
+      Boolean(config.collectorEndpoint ?? config.telemetryEndpoint) &&
+      Boolean(config.appBaseUrl?.trim()),
     sampleRatio: config.sampleRatio,
   }),
 });

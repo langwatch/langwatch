@@ -5,8 +5,13 @@ import { rumBrowserConfig, rumConfig } from "../rum.config.ts";
 
 const COLLECTOR = "http://collector.test:4318";
 
+const APP = "https://langwatch.acme.example";
+
 async function projected(environment: Readonly<Record<string, string | undefined>>) {
-  const config = parseProcessConfig({ owners: [{ name: "rum", config: rumConfig }], environment });
+  const config = parseProcessConfig({
+    owners: [{ name: "rum", config: rumConfig }],
+    environment: { NEXTAUTH_URL: APP, ...environment },
+  });
   return rumBrowserConfig.project(config.rum, undefined);
 }
 
@@ -84,6 +89,18 @@ describe("rum's browser config", () => {
         RUM_ENABLED: "true",
         RUM_COLLECTOR_ENDPOINT: "",
         OTEL_EXPORTER_OTLP_ENDPOINT: "",
+      });
+      expect(projection.enabled).toBe(false);
+    });
+  });
+
+  describe("given the switch is on without the app's base URL", () => {
+    /** @scenario "Browser tracing stays off when the app's base URL is not set" */
+    it("disables browser tracing, since the door would refuse every page's report", async () => {
+      const projection = await projected({
+        RUM_ENABLED: "true",
+        RUM_COLLECTOR_ENDPOINT: COLLECTOR,
+        NEXTAUTH_URL: undefined,
       });
       expect(projection.enabled).toBe(false);
     });

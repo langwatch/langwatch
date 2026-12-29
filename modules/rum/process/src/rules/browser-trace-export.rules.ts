@@ -159,9 +159,9 @@ export function withPlatformIdentity(traceExport: BrowserTraceExport): BrowserTr
         resource: {
           ...resource,
           attributes: [
-            ...(resource.attributes ?? []).filter(
-              ({ key }) => key === undefined || !OWNED_ATTRIBUTES.has(key),
-            ),
+            ...(resource.attributes ?? [])
+              .filter(({ key }) => key === undefined || !OWNED_ATTRIBUTES.has(key))
+              .slice(0, RUM_MAX_ATTRIBUTES - OWNED_ATTRIBUTES.size),
             { key: "service.name", value: { stringValue: RUM_SERVICE_NAME } },
             { key: "langwatch.origin", value: { stringValue: "platform_internal" } },
           ],
