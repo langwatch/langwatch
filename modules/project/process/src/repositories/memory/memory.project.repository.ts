@@ -48,6 +48,7 @@ import {
   legacyKeyHashColumn,
 } from "../../rules/legacy-project-key.rules.ts";
 import type {
+  LegacyApiKeyRefusal,
   LegacyKeyRow,
   LiveLegacyKey,
   ProjectBackfillEntry,
@@ -764,6 +765,25 @@ export class MemoryProjectRepository implements ProjectRepository {
 
   async markLegacyApiKeyUsed(input: { projectId: string; at: Instant }): Promise<void> {
     this.#database.putLegacyKeyUse(input.projectId, input.at);
+  }
+
+  async markLegacyApiKeyRefused(input: { projectId: string; at: Instant }): Promise<void> {
+    const refusal = this.#database.findLegacyKeyRefusal(input.projectId);
+    if (refusal.refusedAt !== null) return;
+    this.#database.putLegacyKeyRefusal(input.projectId, { ...refusal, refusedAt: input.at });
+  }
+
+  async closeLegacyApiKeyNotice(input: { projectId: string; at: Instant }): Promise<void> {
+    const refusal = this.#database.findLegacyKeyRefusal(input.projectId);
+    if (refusal.noticeClosedAt !== null) return;
+    this.#database.putLegacyKeyRefusal(input.projectId, { ...refusal, noticeClosedAt: input.at });
+  }
+
+  async getLegacyApiKeyRefusal(input: { projectId: string }): Promise<LegacyApiKeyRefusal> {
+    if (!this.#database.findProject(input.projectId)) {
+      throw new ProjectNotFoundError("Project not found");
+    }
+    return this.#database.findLegacyKeyRefusal(input.projectId);
   }
 
   async findLegacyApiKeyLastUsedAt(input: { projectId: string }): Promise<Instant | null> {

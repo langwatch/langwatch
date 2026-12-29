@@ -38,7 +38,11 @@ const PROJECT = {
 /** An in-memory key store: tokens it knows resolve, everything else is unusable. */
 class KeyStore implements Pick<
   ApiKeyApi,
-  "findResolvedToken" | "resolveOrganizationToken" | "markUsed" | "getOrgProjects"
+  | "findResolvedToken"
+  | "resolveOrganizationToken"
+  | "markUsed"
+  | "getOrgProjects"
+  | "recordLegacyKeyRefusal"
 > {
   readonly used: string[] = [];
 
@@ -69,6 +73,8 @@ class KeyStore implements Pick<
       this.organizationTokens.get(token) ?? { ok: false, reason: "unusable_credential" },
     );
   }
+
+  async recordLegacyKeyRefusal(): Promise<void> {}
 
   markUsed({ id }: { id: string }): void {
     this.used.push(id);

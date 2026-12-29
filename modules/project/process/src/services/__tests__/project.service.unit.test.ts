@@ -192,6 +192,9 @@ class StubRepository implements ProjectRepository {
   findIdByLegacyApiKey = vi.fn(async (): Promise<string | null> => null);
   markLegacyApiKeyUsed = vi.fn(async (): Promise<void> => undefined);
   findLegacyApiKeyLastUsedAt = vi.fn(async () => null);
+  markLegacyApiKeyRefused = vi.fn(async (): Promise<void> => undefined);
+  closeLegacyApiKeyNotice = vi.fn(async (): Promise<void> => undefined);
+  getLegacyApiKeyRefusal = vi.fn(async () => ({ refusedAt: null, noticeClosedAt: null }));
   findLiveLegacyKeys = vi.fn(async () => []);
   rotateLegacyApiKey = vi.fn(async () => true);
   findLegacyKeyPage = vi.fn(async () => []);

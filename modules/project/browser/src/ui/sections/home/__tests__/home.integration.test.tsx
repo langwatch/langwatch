@@ -29,6 +29,7 @@ vi.mock("../../../../behavior/home-api.ts", () => ({
     },
   },
 }));
+vi.mock("../../legacy-key-refusal-notice.tsx", () => ({ LegacyKeyRefusalNotice: () => null }));
 vi.mock("../../../../behavior/lent-peers.tsx", () => ({
   PendingJoinRequests: () => null,
   UpgradeActionNeeded: () => null,

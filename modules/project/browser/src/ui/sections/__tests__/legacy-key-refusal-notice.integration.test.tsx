@@ -1,0 +1,100 @@
+/**
+ * @vitest-environment jsdom
+ * The owner's notice that the project's own old key was refused: what it says, its way to a
+ * personal key, and closing it for good.
+ * @see modules/project/specs/legacy-key-refusal-notice.feature
+ */
+import { DesignSystemProvider } from "@langwatch/design-system/provider";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+const server = { due: new Set(["project-ada", "project-ben"]), closed: [] as string[] };
+
+vi.mock("../../../behavior/home-api.ts", async () => {
+  const { useState } = await import("react");
+  return {
+    homeApi: {
+      useUtils: () => ({ project: { legacyKeyNotice: { invalidate: async () => {} } } }),
+      project: {
+        legacyKeyNotice: {
+          useQuery: ({ projectId }: { projectId: string }) => ({
+            data: { due: server.due.has(projectId) },
+          }),
+        },
+        closeLegacyKeyNotice: {
+          useMutation: () => {
+            const [variables, setVariables] = useState<{ projectId: string } | undefined>();
+            return {
+              isPending: false,
+              isSuccess: variables !== undefined,
+              variables,
+              mutate: (input: { projectId: string }) => {
+                server.closed.push(input.projectId);
+                setVariables(input);
+              },
+            };
+          },
+        },
+      },
+    },
+  };
+});
+
+import { LegacyKeyRefusalNotice } from "../legacy-key-refusal-notice.tsx";
+
+function notice(projectId: string, onCreateKey = () => {}) {
+  return (
+    <DesignSystemProvider>
+      <LegacyKeyRefusalNotice projectId={projectId} onCreateKey={onCreateKey} />
+    </DesignSystemProvider>
+  );
+}
+
+function draw(onCreateKey = () => {}) {
+  return render(notice("project-ada", onCreateKey));
+}
+
+afterEach(() => {
+  cleanup();
+  server.due = new Set(["project-ada", "project-ben"]);
+  server.closed = [];
+});
+
+describe("given Ada is shown the notice", () => {
+  /** @scenario "The notice says what stopped working and how to replace the key" */
+  it("says what was refused, offers a personal key, and is gone once closed", () => {
+    const onCreateKey = vi.fn();
+    draw(onCreateKey);
+
+    const notice = screen.getByTestId("legacy-key-refusal-notice");
+    expect(notice.textContent).toContain("Scenario runs, experiments and prompts");
+    expect(notice.textContent).toContain("refused");
+
+    fireEvent.click(screen.getByRole("button", { name: "Create a personal key" }));
+    expect(onCreateKey).toHaveBeenCalledOnce();
+
+    fireEvent.click(screen.getByRole("button", { name: /close|dismiss/i }));
+    expect(server.closed).toEqual(["project-ada"]);
+    expect(screen.queryByTestId("legacy-key-refusal-notice")).toBeNull();
+  });
+});
+
+describe("given Ada closed one project's notice and the page moves to another project", () => {
+  it("still shows the other project's notice", () => {
+    const view = draw();
+    fireEvent.click(screen.getByRole("button", { name: /close|dismiss/i }));
+    expect(screen.queryByTestId("legacy-key-refusal-notice")).toBeNull();
+
+    view.rerender(notice("project-ben"));
+    expect(screen.getByTestId("legacy-key-refusal-notice")).toBeTruthy();
+  });
+});
+
+describe("given the server does not answer due", () => {
+  it("draws nothing", () => {
+    server.due = new Set();
+    draw();
+
+    expect(screen.queryByTestId("legacy-key-refusal-notice")).toBeNull();
+  });
+});

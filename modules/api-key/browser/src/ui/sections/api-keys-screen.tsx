@@ -30,6 +30,7 @@ import { Key, Plus } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 
 import { apiKeyApi } from "../../behavior/api-key-api.ts";
+import { LegacyKeyRefusalNotice } from "../../behavior/lent-legacy-key-refusal-notice.tsx";
 import { type LegacyProjectKey, useLegacyKeys } from "../../behavior/use-legacy-keys.ts";
 import { apiKeyRowAnchorId } from "../../model/api-key-anchor.ts";
 import { maskedKeyHint } from "../../model/api-key-details.ts";
@@ -620,6 +621,14 @@ export default function ApiKeysScreen() {
         </Text>
 
         <LegacyProjectKeyBanner keys={legacyKeys.keys} onRevoke={setLegacyKeyToRevoke} />
+        {/* Only the owner of a personal project is ever due, so one notice shows at most. */}
+        {legacyKeys.keys.map((legacyKey) => (
+          <LegacyKeyRefusalNotice
+            key={legacyKey.projectId}
+            projectId={legacyKey.projectId}
+            onCreateKey={onCreateOpen}
+          />
+        ))}
 
         <VStack gap={8} width="full" align="stretch">
           {/* Personal + service keys (ingestSourceType == null); the page heading titles them. */}

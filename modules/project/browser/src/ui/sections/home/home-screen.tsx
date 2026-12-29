@@ -17,6 +17,7 @@ import { homeApi } from "../../../behavior/home-api.ts";
 import { PendingJoinRequests, UpgradeActionNeeded } from "../../../behavior/lent-peers.tsx";
 import { useProjectHomeHost } from "../../../model/project-home-host.ts";
 import { safeReturnToPath } from "../../../model/project-switch.ts";
+import { LegacyKeyRefusalNotice } from "../legacy-key-refusal-notice.tsx";
 import { DocsGuides } from "./components/docs-guides.tsx";
 import { HomePageBanners } from "./components/home-page-banners.tsx";
 import { LangyHomeHero } from "./components/langy-home-hero.tsx";
@@ -32,7 +33,9 @@ import { useProjectReach } from "./components/use-project-reach.ts";
  * than drawing a hero that changes under the reader. Spec: specs/home/langy-home.feature
  */
 export function HomePage() {
-  const langyResolving = useProjectHomeHost().langyVisibility().isResolving;
+  const host = useProjectHomeHost();
+  const langyResolving = host.langyVisibility().isResolving;
+  const projectId = host.project()?.id;
 
   return (
     <>
@@ -54,6 +57,13 @@ export function HomePage() {
 
             {/* First, ops' unfinished operator steps for whoever holds ops:view. */}
             <UpgradeActionNeeded />
+            {/* The owner alone, once, after the project's own old key was refused (ADR-002). */}
+            {projectId && (
+              <LegacyKeyRefusalNotice
+                projectId={projectId}
+                onCreateKey={() => host.navigate("/settings/api-keys")}
+              />
+            )}
             {/* Whoever can answer a join request sees the wait wherever the home
                 opens. Organization draws nothing for anyone else. */}
             <PendingJoinRequests />

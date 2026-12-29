@@ -47,6 +47,12 @@ const mutations = vi.hoisted(() => ({
 }));
 
 // The ceiling is the server's answer; faked here over the seeded bindings.
+vi.mock("../../../behavior/lent-legacy-key-refusal-notice.tsx", () => ({
+  LegacyKeyRefusalNotice: ({ projectId }: { projectId: string }) => (
+    <div data-testid="legacy-key-refusal-notice-asked" data-project-id={projectId} />
+  ),
+}));
+
 vi.mock("../../../behavior/use-grantable-permissions.ts", async () => {
   const { fakeGrantableHook } = await import("./support/fake-grantable.ts");
   return {
@@ -610,6 +616,20 @@ const createReplacementKey = async (user: ReturnType<typeof userEvent.setup>) =>
   await confirmLegacyRevoke(user);
   await user.click(await screen.findByRole("button", { name: "Create secret key" }));
 };
+
+describe("given the reader sees the old keys of two projects", () => {
+  /** @scenario "The API keys page asks the notice for each project whose old key it lists" */
+  it("asks the refusal notice for each of those projects", () => {
+    state.members = ADMIN;
+    state.legacyKeys = [LIVE_LEGACY_KEY, OTHER_LIVE_LEGACY_KEY];
+    renderWithApiKeyHost(<ApiKeysScreen />, new FakeApiKeyHost());
+
+    const asked = screen
+      .getAllByTestId("legacy-key-refusal-notice-asked")
+      .map((notice) => notice.getAttribute("data-project-id"));
+    expect(asked).toEqual(["proj-1", "proj-2"]);
+  });
+});
 
 describe("given the project still has a legacy key", () => {
   describe("when an organization admin opens the keys page", () => {
