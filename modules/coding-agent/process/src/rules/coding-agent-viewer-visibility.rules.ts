@@ -16,6 +16,8 @@ export type CodingAgentViewerVisibility = Readonly<{
   canReadTitles: boolean;
   canSeeCosts: boolean;
   isRestricted: IsAttributeRestricted;
+  /** The rules could not be read, so everything a rule can hide is hidden for now. */
+  hasUnreadRules: boolean;
 }>;
 
 /** What the resolved protections let a viewer read of a session. */
@@ -30,5 +32,6 @@ export function visibilityOf(protections: Protections): CodingAgentViewerVisibil
       !isFieldRestricted({ field: "title", isRestricted }),
     canSeeCosts: protections.canSeeCosts === true,
     isRestricted,
+    hasUnreadRules: protections.policyUnresolved === true,
   };
 }

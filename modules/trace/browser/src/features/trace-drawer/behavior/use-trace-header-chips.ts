@@ -138,11 +138,14 @@ export function useTraceHeaderChips(
       onFilter: addToFilter("service", trace.serviceName),
     });
   }
-  chips.push({
-    kind: "origin",
-    origin: trace.origin,
-    onFilter: addToFilter("origin", trace.origin),
-  });
+  // Empty only where a privacy rule hides it: nothing to name, nothing to filter by.
+  if (trace.origin) {
+    chips.push({
+      kind: "origin",
+      origin: trace.origin,
+      onFilter: addToFilter("origin", trace.origin),
+    });
+  }
   if (scenarioData) {
     chips.push({ kind: "scenario", data: scenarioData });
   }

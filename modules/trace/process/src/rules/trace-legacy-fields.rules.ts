@@ -6,14 +6,17 @@
 import type { Event, Protections, Span, Trace } from "@langwatch/trace-contract";
 
 import { createAttributeRedactor } from "./trace-attribute-redaction.rules.ts";
+import { VENDOR_ATTRIBUTES } from "./trace-field-attributes.rules.ts";
 import { attributeNamesOf, pathsTo } from "./trace-outgoing-content.rules.ts";
 
 type AttributeRules = Pick<Protections, "hiddenAttributes">;
 /** A value as the rules leave it, `names` being every attribute it may have come from. */
 type ReadField = (names: readonly string[], value: unknown) => unknown;
 
-const MODEL_NAMES = attributeNamesOf("model").flatMap(pathsTo);
+export const MODEL_NAMES = attributeNamesOf("model").flatMap(pathsTo);
 const SPAN_TYPE_NAMES = pathsTo("langwatch.span.type");
+const VENDOR_NAMES = VENDOR_ATTRIBUTES.flatMap(pathsTo);
+const CONTEXTS_NAMES = pathsTo("langwatch.rag.contexts");
 /** What a span reads as when its own type is restricted: the type that says nothing. */
 const PLAIN_SPAN_TYPE = "span";
 
@@ -42,7 +45,7 @@ export function redactRestrictedMetadata({
   return Object.fromEntries(shown) as Trace["metadata"];
 }
 
-/** A span without the model or type copied from a restricted attribute. */
+/** A span without the model, vendor, documents or type copied from a restricted attribute. */
 export function redactRestrictedSpanFields<T extends Span>({
   span,
   protections,
@@ -52,14 +55,14 @@ export function redactRestrictedSpanFields<T extends Span>({
 }): T {
   if (!hasRules(protections)) return span;
   const read = fieldReader(protections);
-  const model = "model" in span ? span.model : undefined;
-  const hidesModel = model != null && read(MODEL_NAMES, model) !== model;
-  const hidesType = read(SPAN_TYPE_NAMES, span.type) !== span.type;
-  if (!hidesModel && !hidesType) return span;
+  const hides = (names: readonly string[], value: unknown) =>
+    value != null && read(names, value) !== value;
   return {
     ...span,
-    ...(hidesModel && { model: null }),
-    ...(hidesType && { type: PLAIN_SPAN_TYPE }),
+    ...("model" in span && hides(MODEL_NAMES, span.model) && { model: null }),
+    ...("vendor" in span && hides(VENDOR_NAMES, span.vendor) && { vendor: null }),
+    ...("contexts" in span && hides(CONTEXTS_NAMES, span.contexts) && { contexts: [] }),
+    ...(hides(SPAN_TYPE_NAMES, span.type) && { type: PLAIN_SPAN_TYPE }),
   };
 }
 

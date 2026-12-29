@@ -28,6 +28,7 @@ import type {
 } from "../../../repositories/online-evaluation-results.repository.ts";
 import { batchItemsFieldOf } from "../../../rules/evaluation-batch-item.rules.ts";
 import { countsLatestPerConversation } from "../../../rules/evaluation-conversation.rules.ts";
+import { isConversationHidden } from "../../../rules/evaluation-read-protections.rules.ts";
 import {
   activeDays,
   bucketStartsIn,
@@ -351,9 +352,11 @@ export class OnlineEvaluationResultsService {
     ]);
     const headlines = new Map(found.map((headline) => [headline.traceId, headline]));
     const showsText = canReadEvaluationContent(protections);
+    const showsConversation = !isConversationHidden(protections);
     return {
-      results: stored.map(({ scheduledAt, text, skipCode, ...result }) => ({
+      results: stored.map(({ scheduledAt, text, skipCode, conversationId, ...result }) => ({
         ...result,
+        conversationId: showsConversation ? conversationId : null,
         traceName: headlines.get(result.traceId)?.name ?? null,
         durationMs: headlines.get(result.traceId)?.durationMs ?? null,
         occurredAt: scheduledAt,

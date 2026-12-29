@@ -31,11 +31,32 @@ export function redactedPlaceholder(visibleTo: string): string {
   return `[REDACTED] (visible to ${visibleTo})`;
 }
 
+/** Node's raw JSON values, which the compiler's own library does not type yet. */
+type RawJson = Readonly<{
+  parse: (
+    text: string,
+    reviver: (key: string, value: unknown, context: { source?: string }) => unknown,
+  ) => unknown;
+  rawJSON: (text: string) => unknown;
+  isRawJSON: (value: unknown) => boolean;
+}>;
+const rawJson = JSON as unknown as RawJson;
+
+/** The value a JSON text holds, each number it cannot represent exactly kept as written. */
+function parseJsonExactly(text: string): unknown {
+  return rawJson.parse(text, (_key, value, { source }) =>
+    typeof value === "number" && source !== undefined && String(value) !== source
+      ? rawJson.rawJSON(source)
+      : value,
+  );
+}
+
 /** A plain record; class instances (Date, Map, ...) are values. */
 export function isPlainObject(value: unknown): value is Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return false;
   }
+  if (rawJson.isRawJSON(value)) return false;
 
   // Span params are unflattened into bare records, which may carry a null
   // prototype; class instances (Date, Map, ...) stay leaves.
@@ -83,7 +104,10 @@ function reachesInside({ pattern, path }: { pattern: string; path: string }): bo
   return head.startsWith(record) || (pattern.includes("*") && record.startsWith(head));
 }
 
-/** A JSON object held as text, without the keys a rule hides in it; any other value as it is. */
+/**
+ * A JSON object held as text, without the keys a rule hides in it; any other value as it is. An
+ * object that cannot be walked, nested too deep for one, is hidden whole.
+ */
 function redactJsonText({
   marker,
   matchers,
@@ -96,14 +120,16 @@ function redactJsonText({
   path: string;
 }): unknown {
   if (typeof value !== "string" || !value.trimStart().startsWith("{")) return value;
-  if (!matchers.some(({ pattern }) => reachesInside({ pattern, path }))) return value;
+  const reaching = matchers.find(({ pattern }) => reachesInside({ pattern, path }));
+  if (!reaching) return value;
   try {
-    const node: unknown = JSON.parse(value);
+    const node = parseJsonExactly(value);
     if (!isPlainObject(node)) return value;
     const inside = redactNode({ marker, matchers, node, prefix: path });
     return inside.changed ? JSON.stringify(inside.value) : value;
-  } catch {
-    return value;
+  } catch (error) {
+    if (error instanceof SyntaxError) return value;
+    return marker ?? redactedPlaceholder(reaching.visibleTo);
   }
 }
 

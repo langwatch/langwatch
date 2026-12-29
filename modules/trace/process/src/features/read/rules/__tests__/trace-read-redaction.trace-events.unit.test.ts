@@ -245,3 +245,30 @@ describe("given spans that recorded content in events of their own", () => {
     });
   });
 });
+
+describe("given a rule on the type of an event", () => {
+  /** @scenario "A tracked event's name is hidden by a rule on its type" */
+  it("hides the name copied from the type, and keeps the name of any other event", () => {
+    const [tracked, other] = applyDerivedTraceEventProtections(
+      [
+        {
+          spanId: "app-span",
+          timestamp: 1_000,
+          name: "refund_asked",
+          attributes: { "event.type": "refund_asked" },
+        },
+        { spanId: "app-span", timestamp: 2_000, name: "exception", attributes: {} },
+      ],
+      {
+        ...protectionsWithTools(visible),
+        hiddenAttributes: [{ pattern: "event.type", visibleTo: "Admins" }],
+      },
+    );
+
+    expect(tracked).toMatchObject({
+      name: PLACEHOLDER,
+      attributes: { "event.type": PLACEHOLDER },
+    });
+    expect(other?.name).toBe("exception");
+  });
+});

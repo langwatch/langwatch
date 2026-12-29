@@ -62,6 +62,7 @@ type LogProtections = {
   capturedInputVisibleTo?: string | null;
   capturedOutputVisibleTo?: string | null;
   contentCategories?: Record<ContentCategory, CategoryVisibility>;
+  hiddenAttributes?: { pattern: string; visibleTo: string }[];
 };
 
 function redactTraceLogContent(
@@ -587,6 +588,38 @@ describe("redactTraceLogContent", () => {
     request_id: "req_1",
     body: '{"messages":[{"role":"user","content":"summarise the private repo"}]}',
     "langwatch.gen_ai.input.message_count": "1",
+  });
+
+  describe("given a rule on an attribute of the record", () => {
+    /** @scenario "A captured log record leaves out a restricted attribute" */
+    it.each([true, false])(
+      "leaves it out, with captured input readable: %s",
+      (canSeeCapturedInput) => {
+        const out = redactTraceLogContent(
+          logRow({
+            "event.name": "user_prompt",
+            prompt: "hello",
+            "acme.band": "A",
+            region: "north",
+          }),
+          {
+            canSeeCapturedInput,
+            canSeeCapturedOutput: true,
+            hiddenAttributes: [
+              { pattern: "acme.*", visibleTo: "Admins" },
+              { pattern: "langwatch.origin", visibleTo: "Admins" },
+            ],
+          },
+        );
+
+        expect(out.attributes).toEqual({
+          "event.name": "user_prompt",
+          region: "north",
+          ...(canSeeCapturedInput && { prompt: "hello" }),
+        });
+        expect(out.resourceAttributes["langwatch.origin"]).not.toBe("coding_agent");
+      },
+    );
   });
 
   describe("given a viewer without captured-content visibility", () => {

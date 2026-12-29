@@ -231,6 +231,17 @@ describe("Feature: People correct what an online evaluation answered", () => {
       expect(held).toEqual([]);
     });
 
+    /** @scenario "A person an attribute is restricted from reads no judged text" */
+    it("makes no example where only an attribute is hidden", async () => {
+      const { corrections, held } = setUpReviews({ hiddenAttributes: ["acme.*"] });
+      const { annotationId } = await corrections.correct(SHOULD_FAIL, ANN);
+
+      await expect(
+        corrections.addExample({ projectId: PROJECT_ID, annotationId }, ANN),
+      ).rejects.toMatchObject({ code: "evaluation_example_text_unreadable" });
+      expect(held).toEqual([]);
+    });
+
     /** @scenario "Only a correction of a result makes an example" */
     it.each([
       { what: "a comment on a span", anchorKind: "span" as const, correction: null },
@@ -406,7 +417,8 @@ describe("Feature: People correct what an online evaluation answered", () => {
     });
 
     /** @scenario "A person who may not see tool calls reads no judged text" */
-    it.each([{ readsContent: false }, { readsTools: false }])(
+    /** @scenario "A person an attribute is restricted from reads no judged text" */
+    it.each([{ readsContent: false }, { readsTools: false }, { hiddenAttributes: ["acme.*"] }])(
       "lists the examples without their text for a person who may not read it (%o)",
       async (reads) => {
         const example = { annotationId: "a", variables: { output: "Secret" }, note: "" };

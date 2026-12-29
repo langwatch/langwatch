@@ -26,6 +26,13 @@ const PROOF = ownProof({ projectId: PROJECT_ID });
 const TIME_RANGE = { from: 1_000, to: 2_000 };
 const TOOL_ERROR_TEXT = "acct 4471 missing";
 const ERROR_VALUES = { values: [{ value: TOOL_ERROR_TEXT, count: 1 }], totalDistinct: 1 };
+const METADATA_KEYS = {
+  values: [
+    { value: "metadata.salary_band", count: 1 },
+    { value: "region", count: 1 },
+  ],
+  totalDistinct: 12,
+};
 const ERROR_FACET = {
   key: "errorMessage",
   kind: "categorical" as const,
@@ -66,7 +73,8 @@ function appFor(protections: Protections) {
     traces: {
       list: createApiFixture<TracesListReader>(
         {
-          getFacetValues: async () => ERROR_VALUES,
+          getFacetValues: async ({ facetKey }) =>
+            facetKey === "metadataKeys" ? METADATA_KEYS : ERROR_VALUES,
           resolveFacetKey: (input) => facetValues.resolveFacetKey(input),
           getDiscover: async () => ({ facets: [ERROR_FACET], pending: false }),
           getFacets: async () => [ERROR_FACET],
@@ -202,5 +210,26 @@ describe("given a REST facet read that names a field copied from an attribute", 
       code: "trace_attribute_values_withheld",
     });
     await expect(readUnderRule("customer")).resolves.toMatchObject({ total: 1 });
+  });
+});
+
+describe("given a page of the names of a trace's metadata", () => {
+  const readNames = (pattern: string) =>
+    appFor(protectionsFor(visible)).readFacetValues({
+      authorization: PROOF,
+      protections: { ...protectionsFor(visible), hiddenAttributes: [{ pattern, visibleTo: "x" }] },
+      timeRange: TIME_RANGE,
+      facetKey: "metadataKeys",
+      limit: 20,
+      offset: 0,
+    });
+
+  /** @scenario "The filters offer no value or name of a restricted attribute" */
+  it("leaves out the restricted name, and counts the names it does not show", async () => {
+    await expect(readNames("metadata.salary_band")).resolves.toEqual({
+      values: [{ value: "region", count: 1 }],
+      totalDistinct: 11,
+    });
+    await expect(readNames("acme.*")).resolves.toEqual(METADATA_KEYS);
   });
 });

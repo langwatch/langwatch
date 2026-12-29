@@ -171,7 +171,10 @@ describe("LangWatchQLHydrationReadService", () => {
   });
 
   describe("given thread functions over the same conversations", () => {
-    async function threadReadsFor(calls: readonly { column: string; function: string }[]) {
+    async function threadReadsFor(
+      calls: readonly { column: string; function: string }[],
+      hiddenAttributes: string[] = [],
+    ) {
       const reads: { byTraceId: string[][]; traces: string[][]; traceIds: string[][] } = {
         byTraceId: [],
         traces: [],
@@ -195,6 +198,7 @@ describe("LangWatchQLHydrationReadService", () => {
       });
       const fetched = await service.readTraces({
         ...readInput,
+        protections: { ...readInput.protections, hiddenAttributes },
         resolved: collectLangWatchQLKeys({
           calls: calls.map((call) => ({ ...call, options: [] })),
           rows: ["thread-a", "thread-b"].map((thread) =>
@@ -213,6 +217,17 @@ describe("LangWatchQLHydrationReadService", () => {
 
       expect(reads).toEqual({ byTraceId: [], traces: [], traceIds: [["thread-a", "thread-b"]] });
       expect(fetched.traceIdsByThread.get("thread-b")).toEqual(["thread-b-1"]);
+    });
+
+    /** @scenario "A conversation's traces are not named when its id is restricted" */
+    it("reads no trace id under a rule on the conversation id", async () => {
+      const calls = [{ column: "ids", function: "thread_traces" }];
+      const restricted = await threadReadsFor(calls, ["gen_ai.conversation.id"]);
+      const other = await threadReadsFor(calls, ["acme.*"]);
+
+      expect(restricted.reads.traceIds).toEqual([]);
+      expect(restricted.fetched.traceIdsByThread.get("thread-b")).toBeUndefined();
+      expect(other.reads.traceIds).toEqual([["thread-a", "thread-b"]]);
     });
 
     /** @scenario "A thread function that renders content still reads the traces" */

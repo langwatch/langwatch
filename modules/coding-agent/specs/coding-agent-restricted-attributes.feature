@@ -49,6 +49,12 @@ Feature: Coding agent sessions follow the attribute rules
       When the viewer opens the Sessions page
       Then the page says a rule restricts the attribute and who to ask for access
 
+    @unit
+    Scenario: Sessions are refused for now while the rules cannot be read
+      Given the project's privacy rules cannot be read
+      When a viewer reads the recent sessions, the sessions list, a session's last turn or its events
+      Then the refusal says the rules cannot be read right now, as a temporary fault
+
   Rule: Pull request usage follows the rules of each project that contributed
 
     @unit
@@ -70,3 +76,10 @@ Feature: Coding agent sessions follow the attribute rules
       Given the privacy rules of a project behind a pull request cannot be read
       When a caller reads the pull request's usage
       Then the usage is read again without that project
+
+    @unit
+    Scenario: Personal pull request usage follows the rules read beside its rows
+      Given a project whose branch a viewer may read when the page asks
+      And a rule restricts the branch before the usage is read
+      When the viewer reads the pull request usage of that personal project
+      Then no pull request and no branch is answered

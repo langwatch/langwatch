@@ -74,10 +74,15 @@ import {
   redactedPlaceholder,
 } from "./trace-attribute-redaction.rules.ts";
 import {
+  AGENT_NAME_ATTRIBUTES,
   CONVERSATION_ATTRIBUTE,
   PROMPT_ATTRIBUTES,
   PROMPT_VERSION_ATTRIBUTES,
   restrictedAttributeMatcher,
+  shownEventName,
+  TOOL_NAME_ATTRIBUTES,
+  VENDOR_ATTRIBUTES,
+  withoutRestrictedAttributes,
 } from "./trace-field-attributes.rules.ts";
 
 // ---------------------------------------------------------------------------
@@ -719,7 +724,7 @@ function redactHiddenAttributes<T extends RedactableV2Dto>({
 }): void {
   // Span-detail events carry their own attribute records (list-item events
   // do not, hence the localized cast instead of a constraint field).
-  const { events } = dto as { events?: { attributes?: Record<string, unknown> }[] };
+  const { events } = dto as { events?: ContentCarriers["events"] };
   const hasEventAttributes = events?.some((event) => event.attributes) === true;
   const hasOpenParams = redacted.params != null && !isProtectedSpan;
   if (!redacted.attributes && !hasOpenParams && !hasEventAttributes) return;
@@ -745,7 +750,19 @@ function redactHiddenAttributes<T extends RedactableV2Dto>({
   if (!hasEventAttributes) return;
 
   (redacted as Record<string, unknown>).events = events?.map((event) =>
-    event.attributes ? { ...event, attributes: redactor(event.attributes) } : event,
+    event.attributes
+      ? {
+          ...event,
+          ...(event.name !== undefined && {
+            name: shownEventName({
+              name: event.name,
+              attributes: event.attributes,
+              protections,
+            }),
+          }),
+          attributes: redactor(event.attributes),
+        }
+      : event,
   );
 }
 
@@ -755,11 +772,14 @@ const COPIED_FIELDS: readonly { field: string; attributes: readonly string[]; hi
     { field: "conversationId", attributes: [CONVERSATION_ATTRIBUTE], hidden: null },
     { field: "userId", attributes: ["langwatch.user_id"], hidden: null },
     { field: "serviceName", attributes: ["service.name"], hidden: "" },
-    { field: "origin", attributes: ["langwatch.origin"], hidden: "application" },
+    { field: "origin", attributes: ["langwatch.origin"], hidden: "" },
     { field: "scenarioRunId", attributes: ["scenario.run_id"], hidden: null },
     { field: "models", attributes: ["metadata.model"], hidden: [] },
     { field: "model", attributes: ["metadata.model"], hidden: null },
     { field: "primaryModel", attributes: ["metadata.model"], hidden: "" },
+    { field: "vendor", attributes: VENDOR_ATTRIBUTES, hidden: null },
+    { field: "toolName", attributes: TOOL_NAME_ATTRIBUTES, hidden: null },
+    { field: "agentName", attributes: AGENT_NAME_ATTRIBUTES, hidden: null },
     { field: "type", attributes: ["langwatch.span.type"], hidden: "span" },
     { field: "rootSpanType", attributes: ["langwatch.span.type"], hidden: null },
     { field: "selectedPromptId", attributes: PROMPT_ATTRIBUTES, hidden: null },
@@ -1343,8 +1363,10 @@ export function redactTraceLogContent({
   const shouldHideBody =
     row.body.length > 0 && row.body !== eventName && !canSeeCategory(bodyCategory, protections);
 
+  const shownOf = (attributes: TraceLogRecordDto["attributes"]) =>
+    withoutRestrictedAttributes({ attributes, protections });
   if (hiddenKeys.length === 0 && hiddenDerivedKeys.length === 0 && !shouldHideBody) {
-    return row;
+    return { ...row, attributes: shownOf(row.attributes) };
   }
 
   const attributes = { ...row.attributes };
@@ -1362,7 +1384,7 @@ export function redactTraceLogContent({
   return {
     ...row,
     body: shouldHideBody ? "" : row.body,
-    attributes,
+    attributes: shownOf(attributes),
     bodyRedacted: true,
     bodyVisibleTo: formatVisibleToLabel(hiddenCategories, protections),
   };

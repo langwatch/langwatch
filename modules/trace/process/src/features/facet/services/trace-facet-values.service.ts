@@ -17,13 +17,13 @@ import type {
   SpanAnalyticsFloor,
   TraceListRead,
 } from "@langwatch/trace-contract";
-import { TraceAttributeValuesWithheldError } from "@langwatch/trace-contract";
 
 import type { FacetCatalog, FacetTable } from "#features/facet/rules/trace-facet-registry.rules";
 
 import { hiddenCategoryAudience } from "../../../rules/trace-attribute-redaction.rules.ts";
 import {
   restrictedAttributeMatcher,
+  withheldValues,
   restrictedFieldMatcher,
 } from "../../../rules/trace-field-attributes.rules.ts";
 import {
@@ -62,6 +62,14 @@ function canReadCapturedContent(protections: Protections): boolean {
 /** Registry facets whose values are captured text a hidden tools category can be quoting. */
 const TOOL_TEXT_FACET_KEYS: ReadonlySet<string> = new Set(["errorMessage"]);
 
+/** Registry facets whose values are attribute names; the registry's own kind says the same. */
+export const NAME_FACET_KEYS: ReadonlySet<string> = new Set([
+  "metadataKeys",
+  "metadata",
+  "spanAttributeKeys",
+  "eventAttributeKeys",
+]);
+
 /** Whether a viewer may list one attribute's values: by the same key test as the span reads. */
 function mayReadAttributeValues({
   key,
@@ -81,7 +89,7 @@ function mayReadAttributeValues({
 type FacetTopValues = CategoricalFacetDescriptor["topValues"];
 type FacetTopKeys = DynamicKeysFacetDescriptor["topKeys"];
 
-/** A facet of attribute names, without the names a rule hides, nor any count of them. */
+/** A facet of attribute names without the ones a rule hides, and a total that leaves those out. */
 function withoutRestrictedNames<F extends { topKeys?: FacetTopKeys; totalDistinct?: number }>({
   facet,
   protections,
@@ -195,7 +203,7 @@ export class TraceFacetValuesService {
       if (normalized.length > prefix.length) {
         const key = normalized.slice(prefix.length);
         if (!mayReadAttributeValues({ key, prefix, protections })) {
-          throw new TraceAttributeValuesWithheldError(trimmed);
+          throw withheldValues({ field: trimmed, protections });
         }
         return normalized;
       }
@@ -208,7 +216,7 @@ export class TraceFacetValuesService {
 
     if (drillableKeys.includes(normalized)) {
       if (TraceFacetValuesService.withholdsFacetValues({ facetKey: normalized, protections })) {
-        throw new TraceAttributeValuesWithheldError(trimmed);
+        throw withheldValues({ field: trimmed, protections });
       }
       return normalized;
     }
@@ -248,6 +256,24 @@ export class TraceFacetValuesService {
     return toolsHidden && TOOL_TEXT_FACET_KEYS.has(facetKey);
   }
 
+  /** One facet's page of values; a facet of attribute names is listed without those a rule hides. */
+  static visibleFacetValues({
+    facetKey,
+    result,
+    protections,
+  }: {
+    facetKey: string;
+    result: FacetValuesResult;
+    protections: Protections;
+  }): FacetValuesResult {
+    if (!NAME_FACET_KEYS.has(facetKey)) return result;
+    const isRestricted = restrictedAttributeMatcher(protections);
+    const values = result.values.filter(({ value }) => !isRestricted(value));
+    const hidden = result.values.length - values.length;
+    if (hidden === 0) return result;
+    return { ...result, values, totalDistinct: result.totalDistinct - hidden };
+  }
+
   /** A sidebar payload without the top values, names and event metrics this viewer may not list. */
   static withholdFacetTopValues<
     R extends {
@@ -263,13 +289,14 @@ export class TraceFacetValuesService {
 
     return {
       ...result,
-      facets: result.facets.map((facet) => {
-        if (facet.topKeys) return withoutRestrictedNames({ facet, protections });
-        if (!facet.topValues) return facet;
-        if (withheld.includes(facet)) return { ...facet, topValues: [], totalDistinct: 0 };
-        if (!toolsHidden && !hasRules) return facet;
+      facets: result.facets.flatMap((facet) => {
+        if (facet.topKeys) return [withoutRestrictedNames({ facet, protections })];
+        // A range has no empty form: its bounds are values, so a withheld one is left out.
+        if (!facet.topValues) return withheld.includes(facet) ? [] : [facet];
+        if (withheld.includes(facet)) return [{ ...facet, topValues: [], totalDistinct: 0 }];
+        if (!toolsHidden && !hasRules) return [facet];
         const topValues = withoutHiddenEventMetrics({ topValues: facet.topValues, protections });
-        return { ...facet, topValues };
+        return [{ ...facet, topValues }];
       }),
     };
   }

@@ -26,6 +26,7 @@ const trace: Trace = {
       type: "llm",
       name: "answer",
       model: "model-1",
+      vendor: "acme-ai",
       timestamps: { started_at: 1, finished_at: 2 },
     },
   ],
@@ -42,14 +43,15 @@ const trace: Trace = {
   ],
 };
 
-const readHiding = (...patterns: string[]) => {
+const readHiding = (first: Trace | string = trace, ...rest: string[]) => {
+  const [read, patterns] = typeof first === "string" ? [trace, [first, ...rest]] : [first, rest];
   const protections: Protections = {
     canSeeCapturedInput: true,
     canSeeCapturedOutput: true,
     canSeeCosts: true,
     hiddenAttributes: patterns.map((pattern) => ({ pattern, visibleTo: "Admins" })),
   };
-  return applyTraceProtections(trace, protections);
+  return applyTraceProtections(read, protections);
 };
 
 describe("given a trace read over REST or exported", () => {
@@ -84,12 +86,31 @@ describe("given a trace read over REST or exported", () => {
   });
 
   /** @scenario "A span and an event leave out what is copied from a restricted attribute" */
+  it("leaves out a span's vendor, and the documents it retrieved", () => {
+    const rag = {
+      trace_id: "trace-1",
+      span_id: "span-2",
+      type: "rag" as const,
+      contexts: [{ document_id: "doc-1", chunk_id: "chunk-1", content: "band A" }],
+      timestamps: { started_at: 1, finished_at: 2 },
+    };
+    const read = (pattern: string) =>
+      readHiding({ ...trace, spans: [...(trace.spans ?? []), rag] }, pattern).spans;
+
+    expect(read("gen_ai.system")?.[0]).toMatchObject({ vendor: null, model: "model-1" });
+    expect(read("langwatch.rag.contexts")?.[1]).toMatchObject({ contexts: [] });
+    expect(read("acme.*")).toMatchObject([{ vendor: "acme-ai" }, { contexts: rag.contexts }]);
+  });
+
+  /** @scenario "A span and an event leave out what is copied from a restricted attribute" */
   it("leaves out an event's restricted numbers and hides its details", () => {
-    expect(readHiding("event.metrics.score", "event.details.comment").events?.[0]).toMatchObject({
+    const event = readHiding("event.metrics.score", "event.details.comment").events?.[0];
+
+    expect(event).toMatchObject({
       event_type: "feedback",
-      metrics: { vote: 1 },
       event_details: { comment: PLACEHOLDER, team: "north" },
     });
+    expect(event?.metrics).toEqual({ vote: 1 });
   });
 
   /** @scenario "A span and an event leave out what is copied from a restricted attribute" */

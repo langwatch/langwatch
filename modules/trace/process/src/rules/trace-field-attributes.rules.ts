@@ -4,11 +4,15 @@
  * @see modules/trace/specs/trace-viewer-protection.feature
  */
 import { createAttributeNameMatcher } from "@langwatch/data-privacy-contract";
+import type { HandledError } from "@langwatch/handled-error";
 import {
   type CustomersAndLabelsResult,
   type DistinctFieldNamesResult,
+  EVENT_TYPE_ATTRIBUTE,
   filterAttributeReads,
   type Protections,
+  type TraceEventRollup,
+  DataPrivacyRulesUnavailableError,
   TraceAttributeValuesWithheldError,
 } from "@langwatch/trace-contract";
 
@@ -22,6 +26,10 @@ export const PROMPT_ATTRIBUTES = [
 ];
 export const PROMPT_VERSION_ATTRIBUTES = [...PROMPT_ATTRIBUTES, "langwatch.prompt.version.number"];
 export const CONVERSATION_ATTRIBUTE = "gen_ai.conversation.id";
+const SCENARIO_RUN_ATTRIBUTES = ["scenario.run_id"];
+export const VENDOR_ATTRIBUTES = ["gen_ai.provider.name", "gen_ai.system"];
+export const TOOL_NAME_ATTRIBUTES = ["gen_ai.tool.name", "tool_name", "tool.name"];
+export const AGENT_NAME_ATTRIBUTES = ["gen_ai.agent.name", "gen_ai.agent.id", "agent.name"];
 
 /** The search fields that hold one attribute's values; a facet is named as its field is. */
 const FIELD_ATTRIBUTES: ReadonlyMap<string, readonly string[]> = new Map<
@@ -39,9 +47,15 @@ const FIELD_ATTRIBUTES: ReadonlyMap<string, readonly string[]> = new Map<
   ["selectedPrompt", PROMPT_ATTRIBUTES],
   ["lastUsedPrompt", PROMPT_ATTRIBUTES],
   ["promptVersion", PROMPT_VERSION_ATTRIBUTES],
+  ["event", [EVENT_TYPE_ATTRIBUTE]],
   ["spanType", ["langwatch.span.type"]],
   ["rootSpanType", ["langwatch.span.type"]],
-  ["scenarioRun", ["scenario.run_id"]],
+  ["scenarioRun", SCENARIO_RUN_ATTRIBUTES],
+  ["scenario", SCENARIO_RUN_ATTRIBUTES],
+  ["scenarioSet", SCENARIO_RUN_ATTRIBUTES],
+  ["scenarioBatch", SCENARIO_RUN_ATTRIBUTES],
+  ["scenarioVerdict", SCENARIO_RUN_ATTRIBUTES],
+  ["scenarioStatus", SCENARIO_RUN_ATTRIBUTES],
 ]);
 
 /** What a legacy search groups by, as the filter on the same attribute is named. */
@@ -50,7 +64,7 @@ const GROUP_FIELDS: ReadonlyMap<string, string> = new Map([
   ["thread_id", CONVERSATION_ATTRIBUTE],
 ]);
 
-type AttributeRules = Pick<Protections, "hiddenAttributes">;
+type AttributeRules = Pick<Protections, "hiddenAttributes" | "policyUnresolved">;
 
 /** The attribute rules of a read that carries its protections untyped, every field optional. */
 function attributeRulesOf(protections: unknown): AttributeRules {
@@ -64,10 +78,73 @@ export function restrictedAttributeMatcher(protections: AttributeRules): (key: s
   );
 }
 
+/** A record's attributes without those a rule hides, or the hidden keys inside one's JSON text. */
+export function withoutRestrictedAttributes<T extends Record<string, unknown>>({
+  attributes,
+  protections,
+}: {
+  attributes: T;
+  protections: AttributeRules;
+}): T {
+  if (!protections.hiddenAttributes?.length) return attributes;
+  const isRestricted = restrictedAttributeMatcher(protections);
+  const shown = Object.entries(attributes).filter(([key]) => !isRestricted(key));
+  const redact = createAttributeRedactor({ hidden: protections.hiddenAttributes });
+  return redact(Object.fromEntries(shown)) as T;
+}
+
 /** Whether a search field, or a facet of the same name, holds an attribute hidden by a rule. */
 export function restrictedFieldMatcher(protections: AttributeRules): (field: string) => boolean {
   const isRestricted = restrictedAttributeMatcher(protections);
   return (field) => (FIELD_ATTRIBUTES.get(field) ?? []).some(isRestricted);
+}
+
+/** The refusal of a restricted field: by a rule, or for now while the rules cannot be read. */
+export function withheldValues({
+  field,
+  protections,
+}: {
+  field: string;
+  protections: Pick<Protections, "policyUnresolved">;
+}): HandledError {
+  return protections.policyUnresolved
+    ? new DataPrivacyRulesUnavailableError()
+    : new TraceAttributeValuesWithheldError(field);
+}
+
+/**
+ * An event's name as the viewer may read it. A tracked event is named by its `event.type`, so the
+ * rule on that attribute hides its name too.
+ */
+export function shownEventName<T extends string | undefined>({
+  name,
+  attributes,
+  protections,
+}: {
+  name: T;
+  attributes?: Readonly<Record<string, unknown>> | undefined;
+  protections: AttributeRules;
+}): T | string {
+  if (name === undefined || attributes?.[EVENT_TYPE_ATTRIBUTE] !== name) return name;
+  const redact = createAttributeRedactor({ hidden: protections.hiddenAttributes });
+  return String(redact({ [EVENT_TYPE_ATTRIBUTE]: name })[EVENT_TYPE_ATTRIBUTE]);
+}
+
+/** Each trace's events by name, or their count alone when a rule hides what events are named by. */
+export function visibleEventRollups({
+  rollups,
+  protections,
+}: {
+  rollups: Record<string, TraceEventRollup>;
+  protections: AttributeRules;
+}): Record<string, TraceEventRollup> {
+  if (!restrictedFieldMatcher(protections)("event")) return rollups;
+  return Object.fromEntries(
+    Object.entries(rollups).map(([traceId, rollup]) => [
+      traceId,
+      { ...rollup, names: [], distinctCount: 0 },
+    ]),
+  );
 }
 
 /** Refuses a legacy search narrowed or grouped by an attribute restricted from the viewer. */
@@ -88,20 +165,20 @@ export function refuseRestrictedFilters({
   };
   const grouped = GROUP_FIELDS.get(query.groupBy ?? "");
   if (query.groupBy && grouped && isRestricted(grouped)) {
-    throw new TraceAttributeValuesWithheldError(query.groupBy);
+    throw withheldValues({ field: query.groupBy, protections: rules });
   }
   const refused = filterAttributeReads(query.filters).find(({ attribute, value }) => {
     if (isRestricted(attribute)) return true;
     return value !== undefined && holdsRestricted(attribute, value);
   });
-  if (refused) throw new TraceAttributeValuesWithheldError(refused.field);
+  if (refused) throw withheldValues({ field: refused.field, protections: rules });
 }
 
 /** Refuses a read that finds or lists traces by their conversation, when a rule hides it. */
 export function refuseRestrictedConversation(protections: unknown): void {
-  const isRestricted = restrictedAttributeMatcher(attributeRulesOf(protections));
-  if (isRestricted(CONVERSATION_ATTRIBUTE)) {
-    throw new TraceAttributeValuesWithheldError("conversation");
+  const rules = attributeRulesOf(protections);
+  if (restrictedAttributeMatcher(rules)(CONVERSATION_ATTRIBUTE)) {
+    throw withheldValues({ field: "conversation", protections: rules });
   }
 }
 

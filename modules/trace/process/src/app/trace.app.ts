@@ -521,6 +521,7 @@ import { mapTraceEvaluationsToLegacyEvaluations } from "../rules/trace-evaluatio
 import {
   refuseRestrictedConversation,
   refuseRestrictedFilters,
+  visibleEventRollups,
   restrictedFieldMatcher,
   visibleCustomersAndLabels,
   visibleFieldNames,
@@ -2011,6 +2012,7 @@ export class TraceModule implements TraceApi, CollectorApp {
       readerSpans: async (read) =>
         (await this.readSpanSummaries(read)).map(mapLegacySpanSummaryToTreeNode),
       braids: dependencies.braidDirectory.authz,
+      protectionsOf: (input) => this.resolveViewerProtections(input),
     });
     this.#sharedRead =
       dependencies.protections && dependencies.shareReadLimiter && authorizeRead
@@ -2455,6 +2457,7 @@ export class TraceModule implements TraceApi, CollectorApp {
   }
 
   previewBraid(input: {
+    viewerUserId: string;
     ownerAuthorization: Authorization;
     readerAuthorization: Authorization;
     where?: string | undefined;
@@ -2464,7 +2467,10 @@ export class TraceModule implements TraceApi, CollectorApp {
     return this.#braidPreview.preview(input);
   }
 
-  readBraidAttributeKeys(input: { authorization: Authorization }): Promise<BraidAttributeKeys> {
+  readBraidAttributeKeys(input: {
+    viewerUserId: string;
+    authorization: Authorization;
+  }): Promise<BraidAttributeKeys> {
     return this.#braidPreview.attributeKeys(input);
   }
 
@@ -2479,6 +2485,7 @@ export class TraceModule implements TraceApi, CollectorApp {
   }
 
   readBraidTestTrace(input: {
+    viewerUserId: string;
     ownerAuthorization: Authorization;
     readerAuthorization: Authorization;
     where?: string | undefined;
@@ -2664,6 +2671,7 @@ export class TraceModule implements TraceApi, CollectorApp {
       authorization: input.authorization,
       timeRange: TraceFacetValuesService.visibleWindow({ timeRange, facetKey, protections }),
       facetKey,
+      protections,
       limit,
       offset,
       ...(prefix === undefined ? {} : { prefix }),
@@ -3820,17 +3828,17 @@ export class TraceModule implements TraceApi, CollectorApp {
   }
 
   /** One facet's values, paged; none for a facet the viewer's protections withhold. */
-  readFacetValues({
+  async readFacetValues({
     protections,
     ...params
   }: TraceViewerFacetValuesReadParams): Promise<FacetValuesResult> {
-    if (
-      protections &&
-      TraceFacetValuesService.withholdsFacetValues({ facetKey: params.facetKey, protections })
-    ) {
-      return Promise.resolve({ values: [], totalDistinct: 0 });
+    const { facetKey } = params;
+    if (!protections) return this.#dependencies.traces.list.getFacetValues(params);
+    if (TraceFacetValuesService.withholdsFacetValues({ facetKey, protections })) {
+      return { values: [], totalDistinct: 0 };
     }
-    return this.#dependencies.traces.list.getFacetValues(params);
+    const result = await this.#dependencies.traces.list.getFacetValues(params);
+    return TraceFacetValuesService.visibleFacetValues({ facetKey, result, protections });
   }
 
   // -------------------------------------------------------------------------
@@ -4186,16 +4194,26 @@ export class TraceModule implements TraceApi, CollectorApp {
   }
 
   /** The events column's rollups for one page of the grid. */
-  readTraceEventRollups(input: {
+  async readTraceEventRollups(input: {
     authorization: Authorization;
+    projectId: string;
+    viewerUserId: string;
     traceIds: string[];
     timeRange: { from: number; to: number };
   }): Promise<Record<string, TraceEventRollup>> {
-    return this.#spanReads.read("getTraceEventRollupsByTraceIds", {
-      authorization: input.authorization,
-      traceIds: input.traceIds,
-      timeRange: input.timeRange,
-    });
+    const [protections, rollups] = await Promise.all([
+      this.resolveViewerProtections({
+        projectId: input.projectId,
+        userId: input.viewerUserId,
+        authorization: input.authorization,
+      }),
+      this.#spanReads.read("getTraceEventRollupsByTraceIds", {
+        authorization: input.authorization,
+        traceIds: input.traceIds,
+        timeRange: input.timeRange,
+      }),
+    ]);
+    return visibleEventRollups({ rollups, protections });
   }
 
   // -------------------------------------------------------------------------

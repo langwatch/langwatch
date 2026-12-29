@@ -30,6 +30,7 @@ import {
   isKnownSafeAttribute,
   redactedPlaceholder,
 } from "../../../rules/trace-attribute-redaction.rules.ts";
+import { shownEventName } from "../../../rules/trace-field-attributes.rules.ts";
 import {
   redactRestrictedEvent,
   redactRestrictedMetadata,
@@ -622,11 +623,12 @@ export const applySpanProtections = ({
     isModelStep,
   })(redactObject(span.params as Record<string, unknown> | null | undefined, redactions));
 
+  const shownSpan = redactRestrictedSpanFields({ span, protections });
   const transformed = {
-    ...redactRestrictedSpanFields({ span, protections }),
-    ...(toolsAudience.hidden && "contexts" in span
+    ...shownSpan,
+    ...(toolsAudience.hidden && "contexts" in shownSpan
       ? {
-          contexts: span.contexts.map((chunk) =>
+          contexts: shownSpan.contexts.map((chunk) =>
             protectRagChunk({
               chunk,
               isToolCall,
@@ -778,7 +780,8 @@ export const applyDerivedTraceEventProtections = (
     Object.fromEntries(Object.keys(attrs).map((key) => [key, "[REDACTED]"]));
   const gate = spanEventContentGate({ protections });
 
-  return events.map((event) => {
+  return events.map((stored) => {
+    const event = { ...stored, name: shownEventName({ ...stored, protections }) };
     const beyondCutoff = cutoffMs != null && event.timestamp < cutoffMs;
     if (!contentVisible || beyondCutoff) {
       return { ...event, attributes: blank(event.attributes) };

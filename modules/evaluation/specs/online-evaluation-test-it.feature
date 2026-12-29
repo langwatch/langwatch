@@ -135,6 +135,12 @@ Feature: Test an unsaved online evaluation on the project's own traces
     Then every trace of its window the query matches is judged
 
   @unit
+  Scenario: A condition on a restricted attribute is refused
+    Given a draft that keeps a condition on an attribute a rule restricts from the member
+    When the member previews, counts or tests the draft
+    Then it is refused as withheld attribute values and no trace is read
+
+  @unit
   Scenario: A condition on text the member may not read lists nothing it would reveal
     Given a member who may not read captured input
     When they preview a draft with the condition input contains "order"

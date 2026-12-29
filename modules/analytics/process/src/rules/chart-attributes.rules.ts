@@ -3,8 +3,13 @@
  * attribute a data-privacy rule restricts from the reader.
  * @see specs/lwql/restricted-attributes.feature
  */
-import type { AnalyticsFeedbackEvent, AnalyticsSeries } from "@langwatch/analytics-contract";
+import type {
+  AnalyticsFeedbackEvent,
+  AnalyticsSeries,
+  LangWatchQLProtections,
+} from "@langwatch/analytics-contract";
 import {
+  EVENT_TYPE_ATTRIBUTE,
   type FilterAttributeRead,
   filterAttributeReads,
   filterFieldAttributes,
@@ -38,15 +43,25 @@ const GROUP_ATTRIBUTES: ReadonlyMap<string, readonly string[]> = new Map([
 const readsOf = (field: string, attributes: readonly string[]): FilterAttributeRead[] =>
   attributes.map((attribute) => ({ field, attribute }));
 
-/** A plain count names no value; a number taken out of an event is one of its attributes. */
-function metricReads({ metric, aggregation, subkey }: AnalyticsSeries): FilterAttributeRead[] {
+/** Metrics that are counted without naming a value, and answer one under any other aggregation. */
+const COUNTED_ATTRIBUTES: ReadonlyMap<string, readonly string[]> = new Map([
+  ["metadata.user_id", filterFieldAttributes({ field: "metadata.user_id" })],
+  ["metadata.thread_id", filterFieldAttributes({ field: "metadata.thread_id" })],
+  ["sentiment.thumbs_up_down", [VOTE]],
+]);
+
+/**
+ * A plain count names no value; a number taken out of an event is one of its attributes, and the
+ * key of an event metric is the type of the events it counts.
+ */
+function metricReads({ metric, aggregation, key, subkey }: AnalyticsSeries): FilterAttributeRead[] {
+  const eventType = key && metric.startsWith("events.") ? [EVENT_TYPE_ATTRIBUTE] : [];
   if (metric === "events.event_score") {
-    return readsOf(metric, subkey ? [subkey, `event.metrics.${subkey}`] : [SCORE]);
+    const scores = subkey ? [subkey, `event.metrics.${subkey}`] : [SCORE];
+    return readsOf(metric, [...scores, ...eventType]);
   }
-  if (metric === "sentiment.thumbs_up_down" && aggregation !== "cardinality") {
-    return readsOf(metric, [VOTE]);
-  }
-  return [];
+  const counted = aggregation === "cardinality" ? [] : (COUNTED_ATTRIBUTES.get(metric) ?? []);
+  return readsOf(metric, [...counted, ...eventType]);
 }
 
 /** Every attribute the chart is grouped, filtered or measured by. */
@@ -80,6 +95,21 @@ export function findRestrictedFields({
   return [...new Set(reads.filter(isHidden).map(({ field }) => field))];
 }
 
+/**
+ * Whether the reader may see the documents traces retrieved: they are the text of a tool's answer
+ * and a part of the prompt, so the rules on captured input, output and tools hide them too.
+ */
+export function canReadDocuments({
+  canSeeCapturedInput,
+  canSeeCapturedOutput,
+  contentCategories,
+  hiddenAttributes = [],
+}: LangWatchQLProtections): boolean {
+  if (!canSeeCapturedInput || !canSeeCapturedOutput) return false;
+  if (contentCategories?.tools?.canSee === false) return false;
+  return !isAttributeHidden({ key: "langwatch.rag.contexts", hiddenAttributes });
+}
+
 /** A feedback event without the details and scores restricted from the reader. */
 export function visibleFeedbackEvent({
   event,
@@ -88,8 +118,16 @@ export function visibleFeedbackEvent({
   event: AnalyticsFeedbackEvent;
   hiddenAttributes: readonly string[];
 }): AnalyticsFeedbackEvent {
-  const isVisible = ({ record, key, value }: { record: string; key: string; value: string }) =>
-    [key, `${record}${key}`].every(
+  const isVisible = ({
+    records,
+    key,
+    value,
+  }: {
+    records: readonly string[];
+    key: string;
+    value: string;
+  }) =>
+    [key, ...records.map((record) => `${record}${key}`)].every(
       (name) =>
         !isAttributeHidden({ key: name, hiddenAttributes }) &&
         !isNestedValueHidden({ key: name, value, hiddenAttributes }),
@@ -98,12 +136,12 @@ export function visibleFeedbackEvent({
     ...event,
     ...(event.metrics && {
       metrics: event.metrics.filter(({ key, value }) =>
-        isVisible({ record: "event.metrics.", key, value: String(value) }),
+        isVisible({ records: ["event.metrics.", "metrics."], key, value: String(value) }),
       ),
     }),
     ...(event.event_details && {
       event_details: event.event_details.filter(({ key, value }) =>
-        isVisible({ record: "event.details.", key, value: String(value) }),
+        isVisible({ records: ["event.details."], key, value: String(value) }),
       ),
     }),
   };

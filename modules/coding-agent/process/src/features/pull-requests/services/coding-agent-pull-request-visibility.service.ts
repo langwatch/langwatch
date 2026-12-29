@@ -15,10 +15,11 @@ const NOTHING_VISIBLE: CodingAgentViewerVisibility = {
   canReadTitles: false,
   canSeeCosts: false,
   isRestricted: () => true,
+  hasUnreadRules: true,
 };
 
 /** Whether the caller may learn which repository and branch a project's sessions worked on. */
-const showsPullRequests = ({ isRestricted }: CodingAgentViewerVisibility): boolean =>
+export const showsPullRequests = ({ isRestricted }: CodingAgentViewerVisibility): boolean =>
   !isFieldRestricted({ field: "pullRequests", isRestricted });
 
 /**

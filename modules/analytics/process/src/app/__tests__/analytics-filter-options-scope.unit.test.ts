@@ -45,8 +45,14 @@ const restricting = (
 
 async function appOver({
   policy = PLATFORM_DEFAULT_DATA_PRIVACY,
+  sharedPolicy = policy,
   rows = [],
-}: { policy?: ResolvedDataPrivacy; rows?: Record<string, unknown>[] } = {}) {
+}: {
+  policy?: ResolvedDataPrivacy;
+  /** The policy across an aggregate and the projects it reads. */
+  sharedPolicy?: ResolvedDataPrivacy;
+  rows?: Record<string, unknown>[];
+} = {}) {
   const translateLegacyFilters = vi.fn<TraceApi["translateLegacyFilters"]>(() => ({
     conditions: ["ts.ContainsErrorStatus = true"],
     params: { f0_values: ["otlp2"] },
@@ -70,7 +76,7 @@ async function appOver({
       }).authz,
       dataPrivacy: createApiFixture<DataPrivacyApi>({
         getResolvedForProject: async () => policy,
-        getResolvedForProjects: async () => policy,
+        getResolvedForProjects: async () => sharedPolicy,
       }),
       projects: createApiFixture<ProjectApi>({
         findById: async (id) => ({ id, kind: "application" }) as Project,
@@ -274,6 +280,66 @@ describe("AnalyticsModule.getTimeseries", () => {
       await expect(
         app.getTimeseries(byUser, { authorization: keyProof("key-named") }),
       ).resolves.toBeDefined();
+    });
+
+    /** @scenario "A chart of an aggregate project follows the rules of every project it reads" */
+    it("refuses a key a chart grouped by what a project of the aggregate restricts", async () => {
+      const { app } = await appOver({ sharedPolicy: restricting("langwatch.user_id") });
+      const aggregate = analyticsProof({
+        projectId: "project-1",
+        apiKeyId: "key-1",
+        shared: [{ projectId: "project-2", from: 0 }],
+      });
+
+      await expect(app.getTimeseries(byUser, { authorization: aggregate })).rejects.toMatchObject(
+        REFUSED,
+      );
+      await expect(
+        app.getTimeseries(byUser, { authorization: keyProof("key-1") }),
+      ).resolves.toBeDefined();
+    });
+
+    /** @scenario "A chart of an aggregate project follows the rules of every project it reads" */
+    it("refuses a member feedback filtered by it, read under a cost proof", async () => {
+      const { app } = await appOver({ sharedPolicy: restricting("langwatch.user_id") });
+      const feedbacksWith = (shared: { projectId: string; from: number }[]) =>
+        app.getFeedbacks(
+          {
+            projectId: "project-1",
+            startDate: 1,
+            endDate: 2,
+            filters: { "metadata.user_id": ["u-1"] },
+          },
+          {
+            authorization: analyticsProof({
+              projectId: "project-1",
+              userId: "user-1",
+              permission: "cost:view",
+              shared,
+            }),
+          },
+        );
+
+      await expect(feedbacksWith([{ projectId: "project-2", from: 0 }])).rejects.toMatchObject(
+        REFUSED,
+      );
+      await expect(feedbacksWith([])).resolves.toBeDefined();
+    });
+
+    /** @scenario "The documents an app used are refused when a rule hides them" */
+    it("refuses the top documents under a rule on the retrieved documents", async () => {
+      const input = { projectId: "project-1", startDate: 1, endDate: 2, filters: {} };
+      const authorization = analyticsProof({ projectId: "project-1", userId: "user-1" });
+      const under = async (pattern: string) =>
+        (await appOver({ policy: restricting(pattern) })).app.getTopUsedDocuments(input, {
+          authorization,
+        });
+
+      await expect(under("langwatch.rag.contexts")).rejects.toMatchObject({
+        ...REFUSED,
+        meta: { fields: ["documents"] },
+      });
+      await expect(under("acme.*")).resolves.toBeDefined();
     });
 
     /** @scenario "A scheduled read is refused only when its groups are shown to people" */

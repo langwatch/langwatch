@@ -280,6 +280,7 @@ export const APP_ERROR_CODES = [
   "data_privacy_department_scope_unavailable",
   "data_privacy_pii_model_scope_needs_strict",
   "data_privacy_read_around_staff_only",
+  "data_privacy_rules_unavailable",
   "data_privacy_scope_outside_organization",
   "data_privacy_scope_target_not_found",
   "data_privacy_scope_write_forbidden",

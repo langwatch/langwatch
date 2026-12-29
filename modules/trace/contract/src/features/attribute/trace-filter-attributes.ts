@@ -3,8 +3,12 @@
  * rule restricts from the reader. Shared by the trace search and every chart narrowed by it.
  */
 
+import { customMetadataKeyNames } from "../query/trace-custom-metadata-conditions.ts";
+
 /** One attribute a filter reads: the field that names it, and the value it is compared with. */
 export type FilterAttributeRead = Readonly<{ field: string; attribute: string; value?: string }>;
+
+export const EVENT_TYPE_ATTRIBUTE = "event.type";
 
 /** The attribute each filter field of one attribute's values reads. */
 const FIELD_ATTRIBUTES: ReadonlyMap<string, readonly string[]> = new Map([
@@ -16,12 +20,11 @@ const FIELD_ATTRIBUTES: ReadonlyMap<string, readonly string[]> = new Map([
   ["traces.origin", ["langwatch.origin"]],
   ["spans.type", ["langwatch.span.type"]],
   ["spans.model", ["metadata.model"]],
-  ["events.event_type", ["event.type"]],
+  ["events.event_type", [EVENT_TYPE_ATTRIBUTE]],
 ]);
 
-/** The fields that select attribute names, and the record each strips off the name. */
-const NAME_FIELD_RECORDS: ReadonlyMap<string, string> = new Map([
-  ["metadata.key", ""],
+/** The fields that select names of an event's record, and what each strips off the name. */
+const EVENT_NAME_FIELD_RECORDS: ReadonlyMap<string, string> = new Map([
   ["events.metrics.key", "event.metrics."],
   ["events.event_details.key", "event.details."],
 ]);
@@ -30,7 +33,8 @@ const NAME_FIELD_RECORDS: ReadonlyMap<string, string> = new Map([
 const attributeKeyOf = (key: string): string => key.replaceAll("·", ".");
 
 /** Whether the field selects attribute names rather than one attribute's values. */
-export const isAttributeNameFilter = (field: string): boolean => NAME_FIELD_RECORDS.has(field);
+export const isAttributeNameFilter = (field: string): boolean =>
+  field === "metadata.key" || EVENT_NAME_FIELD_RECORDS.has(field);
 
 /** The attributes a filter field reads; `names` are those a filter of names selects. */
 export function filterFieldAttributes({
@@ -44,10 +48,17 @@ export function filterFieldAttributes({
   subkey?: string | undefined;
   names?: readonly string[];
 }): readonly string[] {
-  const record = NAME_FIELD_RECORDS.get(field);
-  if (record !== undefined) return names.map((name) => `${record}${attributeKeyOf(name)}`);
-  if (field === "metadata.value") return key ? [attributeKeyOf(key)] : [];
-  if (field === "events.metrics.value") return [`event.metrics.${attributeKeyOf(subkey ?? "")}`];
+  if (field === "metadata.key") return names.flatMap(customMetadataKeyNames);
+  if (field === "metadata.value") return key ? customMetadataKeyNames(key) : [];
+  // The key of an event filter is the type of the events it is narrowed to.
+  const eventType = key ? [EVENT_TYPE_ATTRIBUTE] : [];
+  const record = EVENT_NAME_FIELD_RECORDS.get(field);
+  if (record !== undefined) {
+    return [...names.map((name) => `${record}${attributeKeyOf(name)}`), ...eventType];
+  }
+  if (field === "events.metrics.value") {
+    return [`event.metrics.${attributeKeyOf(subkey ?? "")}`, ...eventType];
+  }
   return FIELD_ATTRIBUTES.get(field) ?? [];
 }
 

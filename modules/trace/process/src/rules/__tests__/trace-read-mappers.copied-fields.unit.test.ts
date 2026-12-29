@@ -90,7 +90,7 @@ describe("given a rule on the attribute a row, a step or a nested value is copie
         protections: hiding("langwatch.origin", "langwatch.prompt.*", "metadata.model"),
       }),
     ).toEqual({
-      origin: "application",
+      origin: "",
       selectedPromptId: null,
       primaryModel: "",
       scenarioRunId: "run-1",
@@ -125,6 +125,39 @@ describe("given a rule on the attribute a row, a step or a nested value is copie
       gateTreeNodes({ nodes, protections: hiding("metadata.model", "langwatch.span.type") }),
     ).toEqual([{ spanId: "span-1", model: null, type: "span", cost: 1 }]);
     expect(gateTreeNodes({ nodes, protections: hiding() })).toEqual(nodes);
+  });
+
+  /** @scenario "A trace leaves out a field copied from a restricted attribute" */
+  it("leaves out a step's vendor, tool and agent, each by its own rule", () => {
+    const row = { vendor: "acme-ai", toolName: "lookup", agentName: "planner" };
+    const read = (pattern: string) =>
+      withoutRestrictedCopies({ row, protections: hiding(pattern) });
+
+    expect(read("gen_ai.provider.name")).toEqual({ ...row, vendor: null });
+    expect(read("gen_ai.system")).toEqual({ ...row, vendor: null });
+    expect(read("gen_ai.tool.name")).toEqual({ ...row, toolName: null });
+    expect(read("gen_ai.agent.name")).toEqual({ ...row, agentName: null });
+    expect(read("acme.*")).toEqual(row);
+  });
+
+  /** @scenario "A tracked event's name is hidden by a rule on its type" */
+  it("hides the name of an opened span's event that is named by its type", () => {
+    const read = redactV2Content(
+      {
+        attributes: {},
+        events: [
+          { name: "refund_asked", attributes: { "event.type": "refund_asked" } },
+          { name: "exception", attributes: { "exception.type": "Error" } },
+        ],
+      },
+      { canSeeCapturedInput: true, canSeeCapturedOutput: true, ...hiding("event.type") },
+      contentPrivacy,
+    );
+
+    expect(read.events.map(({ name }) => name)).toEqual([
+      "[REDACTED] (visible to Admins)",
+      "exception",
+    ]);
   });
 
   /** @scenario "A key inside a JSON attribute is hidden by a rule on that key" */

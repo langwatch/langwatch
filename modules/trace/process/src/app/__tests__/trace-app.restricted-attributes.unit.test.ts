@@ -46,6 +46,18 @@ function appFor(protections: Protections) {
         "read",
       ),
       list: createApiFixture<TracesListReader>({ getSuggestions: async () => ["user-1"] }, "list"),
+      spans: createApiFixture<NonNullable<TraceAppDependencies["traces"]["spans"]>>(
+        {
+          getTraceEventRollupsByTraceIds: async () => ({
+            "trace-1": {
+              names: [{ name: "refund_asked", count: 2 }],
+              totalCount: 2,
+              distinctCount: 1,
+            },
+          }),
+        },
+        "spans",
+      ),
     },
   });
 }
@@ -111,6 +123,27 @@ describe("given a rule on the conversation id", () => {
         authorization,
       }),
     ).rejects.toMatchObject(WITHHELD);
+  });
+});
+
+describe("given a rule on the type of an event", () => {
+  /** @scenario "A tracked event's name is hidden by a rule on its type" */
+  it("counts the events of a listed trace without naming them", async () => {
+    const eventsUnder = (...patterns: string[]) =>
+      appFor(hiding(...patterns)).readTraceEventRollups({
+        authorization,
+        projectId: PROJECT_ID,
+        viewerUserId: "viewer-1",
+        traceIds: ["trace-1"],
+        timeRange: { from: 1_000, to: 2_000 },
+      });
+
+    await expect(eventsUnder("event.type")).resolves.toEqual({
+      "trace-1": { names: [], totalCount: 2, distinctCount: 0 },
+    });
+    await expect(eventsUnder("acme.*")).resolves.toMatchObject({
+      "trace-1": { names: [{ name: "refund_asked", count: 2 }] },
+    });
   });
 });
 

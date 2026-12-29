@@ -80,6 +80,12 @@ Feature: LangWatchQL reads a restricted custom attribute only for who may see it
       And a column copied from another attribute is still read
 
     @unit
+    Scenario: A conversation's traces are not named when its id is restricted
+      Given a rule on the conversation id
+      When a member outside its audience asks thread_traces for the traces of a conversation
+      Then no trace id is read or answered
+
+    @unit
     Scenario: Every catalogue column that holds attributes is covered
       Then each string map, each column of attribute names, and each column named for attributes or a stored payload, is left without the restricted keys or withheld
 
@@ -156,6 +162,23 @@ Feature: LangWatchQL reads a restricted custom attribute only for who may see it
       Then it is refused, saying it uses a restricted attribute
 
     @unit
+    Scenario: A chart measured by a restricted attribute is refused
+      When a member outside the rule's audience opens a chart measured by a value taken from the attribute, or counted for one type of event under a rule on the event type
+      Then the chart is refused, saying it uses a restricted attribute
+
+    @unit
+    Scenario: The documents an app used are refused when a rule hides them
+      Given a rule on the retrieved documents, on captured input or output, or on tool calls
+      When a member outside its audience opens the list of the documents used most
+      Then the list is refused, saying it uses restricted documents
+
+    @unit
+    Scenario: A chart of an aggregate project follows the rules of every project it reads
+      Given an aggregate project, and a rule on one of the projects it reads
+      When a chart of the aggregate is read with an API key outside the rule's audience
+      Then the chart is refused, as it is for a member
+
+    @unit
     Scenario: A chart that names no value of a restricted attribute is answered
       When a member outside the rule's audience counts the users, or leaves the filter on a restricted attribute empty
       Then the chart is answered
@@ -168,9 +191,9 @@ Feature: LangWatchQL reads a restricted custom attribute only for who may see it
 
     @unit
     Scenario: A scheduled read is refused only when its groups are shown to people
-      When a report, a graph alert or a weekly email reads a chart for no one member
-      Then the weekly email leaves out the groups of a restricted attribute
-      And a report hides them where it is sent
+      When a chart grouped by a restricted attribute is read for no one member
+      Then it is answered
+      And it is refused when its groups are shown to people
 
     @unit
     Scenario: Feedback is listed without its restricted details

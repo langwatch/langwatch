@@ -14,13 +14,15 @@ import { ScopedSecrets } from "@langwatch/secrets";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { Protections, TraceApi } from "@langwatch/trace-contract";
 import type { UserApi } from "@langwatch/user-contract";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   createTestProjects,
   cumulativeMetricsFixture,
   ownProof,
+  projectRow,
   session,
+  pullRequest,
   sessionEventRecord,
   TEST_NOW_MS,
   TestGithubService,
@@ -37,6 +39,10 @@ const STORED = session({
   sessionId: "session-1",
   gitBranch: "main",
   gitBranches: ["main"],
+  repositoryHost: "github.com",
+  repositoryOwner: "acme",
+  repositoryName: "widgets",
+  isFork: true,
   models: ["model-1"],
   title: "Fix the flaky test",
   titleSource: "agent",
@@ -45,13 +51,39 @@ const STORED = session({
   lastEventOccurredAt: TEST_NOW_MS - 1_000,
 });
 
-async function appHiding(...patterns: string[]) {
-  const protections: Protections = {
-    canSeeCapturedInput: true,
-    canSeeCapturedOutput: true,
-    canSeeCosts: true,
-    hiddenAttributes: patterns.map((pattern) => ({ pattern, visibleTo: "Admins" })),
-  };
+const hiding = (...patterns: string[]): Protections => ({
+  canSeeCapturedInput: true,
+  canSeeCapturedOutput: true,
+  canSeeCosts: true,
+  hiddenAttributes: patterns.map((pattern) => ({ pattern, visibleTo: "Admins" })),
+});
+const appHiding = (...patterns: string[]) => appReading(() => hiding(...patterns));
+
+/** By default one pull request, on the branch the stored session worked on. */
+const PULL_REQUESTS = [pullRequest({ repositoryFullName: "acme/widgets", prNumber: 8 })];
+const github = (pullRequests: typeof PULL_REQUESTS) =>
+  Object.assign(new TestGithubService(), {
+    pullRequests,
+    getAllForOrganization: async () => [],
+    getAppConfig: () => ({ appSlug: null }),
+  });
+
+/** The viewer may read traces and costs of the one project of the organization. */
+const allowed: Partial<AuthzApi> = {
+  canBatchPermissionsByIds: async ({ permissions }) => ({
+    organization: false,
+    byPermission: new Map(
+      permissions.map((permission) => [
+        permission,
+        { teams: new Map(), projects: new Map([[PROJECT, true]]) },
+      ]),
+    ),
+  }),
+  recordPersonalProjectLooks: async () => {},
+};
+
+/** The installed module, asking for the viewer's rules anew on each read. */
+async function appReading(protectionsNow: () => Protections, pullRequests = PULL_REQUESTS) {
   const repositories = MemoryCodingAgentRepositories.create();
   await repositories.sessions.upsert(STORED, 30, []);
   await repositories.sessionEvents.ensure([sessionEventRecord({ model: "model-1" })], 30);
@@ -68,16 +100,23 @@ async function appHiding(...patterns: string[]) {
   );
   return CodingAgentModule.create({
     dependencies: {
-      github: new TestGithubService(),
-      projects: createTestProjects({ getOrganizationId: async () => "organization-1" }),
+      github: github(pullRequests),
+      projects: createTestProjects({
+        getOrganizationId: async () => "organization-1",
+        findOrganizationId: async () => "organization-1",
+        listByOrganization: async () => ({
+          data: [projectRow(PROJECT)],
+          pagination: { page: 1, limit: 1, total: 1 },
+        }),
+      }),
       traces: createApiFixture<TraceApi>({
-        resolveViewerProtections: async () => protections,
-        resolveApiKeyProtections: async () => protections,
+        resolveViewerProtections: async () => protectionsNow(),
+        resolveApiKeyProtections: async () => protectionsNow(),
         findExistingTraceIds: async ({ traceIds }) => [...traceIds],
       }),
       metrics: createApiFixture<MetricApi>(cumulativeMetricsFixture()),
       retention: createApiFixture<DataRetentionApi>({}),
-      authz: createApiFixture<AuthzApi>({}),
+      authz: createApiFixture<AuthzApi>(allowed),
       organizations: createApiFixture<OrganizationApi>({}),
       users: createApiFixture<UserApi>({}),
       governance: createApiFixture<GovernanceRestApi>({ isSourceBilled: async () => false }),
@@ -196,6 +235,82 @@ describe("given a rule on the conversation id", () => {
     );
 
     await expect(read).resolves.toMatchObject({ sessionId: "", modelCalls: 4 });
+  });
+});
+
+describe("given a rule on whether a session is a fork", () => {
+  /** @scenario "A session leaves out the fields copied from a restricted attribute" */
+  it("reads as no fork", async () => {
+    const read = async (app: App) => (await READS["recent sessions"](app))[0]?.isFork;
+
+    expect(await read(await appHiding("is_fork"))).toBe(false);
+    expect(await read(await appHiding())).toBe(true);
+  });
+});
+
+describe("given rules that cannot be read", () => {
+  /** @scenario "Sessions are refused for now while the rules cannot be read" */
+  it.each(Object.entries(READS))("refuses %s as a fault that may be retried", async (_, read) => {
+    const app = await appReading(() => ({ ...hiding("*"), policyUnresolved: true }));
+
+    await expect(read(app)).rejects.toMatchObject({
+      code: "data_privacy_rules_unavailable",
+      httpStatus: 503,
+    });
+  });
+});
+
+describe("given a pull request the session worked on", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const detailOf = (app: App) =>
+    app.getPullRequestDetail(
+      {
+        projectId: PROJECT,
+        repositoryHost: "github.com",
+        repositoryFullName: "acme/widgets",
+        prNumber: 8,
+      },
+      VIEWER,
+    );
+
+  /** @scenario "Pull request usage leaves out restricted models, titles and session ids" */
+  it("lists no session under a rule on its id, and still counts it", async () => {
+    const detail = await detailOf(await appHiding("gen_ai.conversation.id"));
+
+    expect(detail.sessions).toEqual([]);
+    expect(detail.totals.sessionsCount).toBe(1);
+  });
+
+  /** @scenario "Pull request usage leaves out restricted models, titles and session ids" */
+  it("lists the session untitled under a rule on its title, and titled under none", async () => {
+    const sessionsUnder = async (...patterns: string[]) =>
+      (await detailOf(await appHiding(...patterns))).sessions;
+
+    expect(await sessionsUnder("langwatch.session.title")).toMatchObject([
+      { sessionId: "session-1", title: null },
+    ]);
+    expect(await sessionsUnder()).toMatchObject([
+      { sessionId: "session-1", title: "Fix the flaky test" },
+    ]);
+  });
+
+  /** @scenario "Personal pull request usage follows the rules read beside its rows" */
+  it("answers no personal usage when the rules hide the branch by the time the rows are read", async () => {
+    vi.useFakeTimers({ now: TEST_NOW_MS, toFake: ["Date"] });
+    const usageUnder = async (later: Protections, pullRequests?: typeof PULL_REQUESTS) => {
+      let reads = 0;
+      const app = await appReading(() => (reads++ === 0 ? hiding() : later), pullRequests);
+      return app.getPersonalProjectPullRequestUsage({ projectId: PROJECT }, VIEWER);
+    };
+    const branchHidden = hiding("vcs.ref.head.name");
+
+    expect((await usageUnder(hiding())).rows).toHaveLength(1);
+    expect((await usageUnder(branchHidden)).rows).toEqual([]);
+    expect((await usageUnder(hiding(), [])).unlinked).toHaveLength(1);
+    expect((await usageUnder(branchHidden, [])).unlinked).toEqual([]);
   });
 });
 

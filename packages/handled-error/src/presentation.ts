@@ -4552,7 +4552,7 @@ const presentations = {
   analytics_attribute_restricted: {
     title: "This chart uses a restricted attribute",
     describe: () =>
-      "A data privacy rule restricts an attribute this chart groups or filters by to people outside your groups. Choose another field, or ask an organization admin for access.",
+      "A data privacy rule restricts something this chart reads to other people. Choose another field, or ask an organization admin for access.",
   },
   analytics_filter_key_required: {
     title: "This filter needs a key",
@@ -5388,6 +5388,11 @@ const presentations = {
     describe: (error) =>
       safeProse(str(error, "reason", "")) ||
       "One of its patterns was rejected — it is unsafe, or it matches far more than it should. Check the custom patterns and exceptions, then try again.",
+  },
+  data_privacy_rules_unavailable: {
+    title: "Privacy rules could not be read",
+    describe: () =>
+      "This project's data privacy rules could not be read just now, so this is not shown. Try again in a moment.",
   },
   data_privacy_department_scope_unavailable: {
     title: "Departments can't carry a privacy rule",

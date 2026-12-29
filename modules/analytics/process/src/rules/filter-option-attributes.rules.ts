@@ -55,8 +55,8 @@ export function visibleOptions({
     );
   }
   if (request.field !== "metadata.value") return [...options];
-  const [key = ""] = filterFieldAttributes(request);
-  return options.filter(
-    ({ field }) => !isNestedValueHidden({ key, value: field, hiddenAttributes }),
+  const names = filterFieldAttributes(request);
+  return options.filter(({ field: value }) =>
+    names.every((key) => !isNestedValueHidden({ key, value, hiddenAttributes })),
   );
 }

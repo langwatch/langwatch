@@ -147,6 +147,7 @@ import {
 import { readLegacyTimeseriesBody } from "../rules/analytics-legacy-body.rules.ts";
 import { savedWorkbenchChartPlatformUrl as savedWorkbenchChartPlatformUrl_ } from "../rules/analytics-platform-url.rules.ts";
 import {
+  canReadDocuments,
   chartAttributeReads,
   findRestrictedFields,
   visibleFeedbackEvent,
@@ -1105,6 +1106,10 @@ export class AnalyticsModule
     options: CostReadOptions,
   ): Promise<AnalyticsTopDocumentsResult> {
     await this.#refuseRestrictedFilters({ ...input, ...options });
+    const protections = await this.#protectionsFor({ projectId: input.projectId, ...options });
+    if (!canReadDocuments(protections)) {
+      throw new AnalyticsRestrictedAttributeError({ fields: ["documents"] });
+    }
     return this.#dependencies.analytics.getTopUsedDocuments(input, options);
   }
 
@@ -1191,22 +1196,31 @@ export class AnalyticsModule
     return visibleOptions({ request, options, hiddenAttributes });
   }
 
-  /** The attributes the data-privacy rules restrict from this reader, or from the project. */
-  async #hiddenAttributesFor({
+  /** What the data-privacy rules leave this reader, or the project when no one reads. */
+  #protectionsFor({
     projectId,
     authorization,
   }: {
     projectId: string;
     authorization: Authorization | undefined;
-  }): Promise<readonly string[]> {
+  }): Promise<LangWatchQLProtections> {
     const principal = authorization?.principal;
-    const { hiddenAttributes = [] } =
-      authorization && principal?.type === "user"
-        ? await this.resolveProtections({ userId: principal.id, projectId, authorization })
-        : await this.#protections.resolveProjectProtections({
-            projectId,
-            ...(principal?.type === "apiKey" ? { apiKeyId: principal.id } : {}),
-          });
+    if (authorization && principal?.type === "user") {
+      return this.resolveProtections({ userId: principal.id, projectId, authorization });
+    }
+    return this.#protections.resolveProjectProtections({
+      projectId,
+      ...(authorization ? { authorization } : {}),
+      ...(principal?.type === "apiKey" ? { apiKeyId: principal.id } : {}),
+    });
+  }
+
+  /** The attributes the data-privacy rules restrict from this reader, or from the project. */
+  async #hiddenAttributesFor(input: {
+    projectId: string;
+    authorization: Authorization | undefined;
+  }): Promise<readonly string[]> {
+    const { hiddenAttributes = [] } = await this.#protectionsFor(input);
     return hiddenAttributes;
   }
 

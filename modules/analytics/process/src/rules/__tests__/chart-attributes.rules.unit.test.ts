@@ -6,6 +6,7 @@ import { analyticsChartGroupSchema, type AnalyticsSeries } from "@langwatch/anal
 import { describe, expect, it } from "vitest";
 
 import {
+  canReadDocuments,
   chartAttributeReads,
   findRestrictedFields,
   visibleFeedbackEvent,
@@ -54,6 +55,15 @@ describe("findRestrictedFields", () => {
     ["a metadata key", { "metadata.key": ["acme·plan"] }, "acme.plan"],
     ["a metadata value", { "metadata.value": { acme·plan: ["gold"] } }, "acme.*"],
     ["a value holding a key", { "metadata.value": { acme: ['{"plan":"x"}'] } }, "acme.plan"],
+    ["a metadata key", { "metadata.key": ["salary_band"] }, "metadata.salary_band"],
+    [
+      "a metadata value",
+      { "metadata.value": { salary_band: ["b2"] } },
+      "langwatch.metadata.salary_band",
+    ],
+    ["an event's type", { "events.event_type": ["refund_asked"] }, "event.type"],
+    ["an event's metric", { "events.metrics.key": { vote: ["score"] } }, "event.type"],
+    ["an event's detail", { "events.event_details.key": { vote: ["note"] } }, "event.type"],
     ["an event's score", { "events.metrics.value": { vote: { score: ["1", "2"] } } }, "event.*"],
     ["an event's detail", { "events.event_details.key": { vote: ["note"] } }, "event.details.note"],
   ])("names a filter by %s, on the chart or on a series", (_, filters, rule) => {
@@ -84,6 +94,58 @@ describe("findRestrictedFields", () => {
   });
 });
 
+describe("a metric taken from an attribute", () => {
+  const under = (rule: string, series: AnalyticsSeries) => fieldsUnder(rule, { series: [series] });
+
+  /** @scenario "A chart measured by a restricted attribute is refused" */
+  it("names a metric counted for one type of event", () => {
+    const typed = {
+      metric: "events.event_type",
+      aggregation: "cardinality" as const,
+      key: "refund_asked",
+    };
+
+    expect(under("event.type", typed)).toEqual(["events.event_type"]);
+    expect(under("event.type", { ...typed, key: undefined })).toEqual([]);
+    expect(under("acme.*", typed)).toEqual([]);
+  });
+
+  /** @scenario "A chart measured by a restricted attribute is refused" */
+  it.each([
+    ["metadata.user_id", "langwatch.user_id"],
+    ["metadata.thread_id", "gen_ai.conversation.id"],
+    ["sentiment.thumbs_up_down", "event.metrics.vote"],
+  ] as const)("allows a count of %s and names any other aggregation", (metric, rule) => {
+    expect(under(rule, { metric, aggregation: "cardinality" })).toEqual([]);
+    expect(under(rule, { metric, aggregation: "max" })).toEqual([metric]);
+  });
+});
+
+describe("canReadDocuments", () => {
+  const open = {
+    canSeeCosts: true,
+    canSeePii: true,
+    canSeeCapturedInput: true,
+    canSeeCapturedOutput: true,
+  };
+  const hidden = { canSee: false, restrictVisibleTo: "Admins" };
+  const shown = { canSee: true, restrictVisibleTo: null };
+
+  /** @scenario "The documents an app used are refused when a rule hides them" */
+  it.each([
+    ["captured input", { canSeeCapturedInput: false }],
+    ["captured output", { canSeeCapturedOutput: false }],
+    ["the documents' attribute", { hiddenAttributes: ["langwatch.rag.*"] }],
+    [
+      "tool calls",
+      { contentCategories: { input: shown, output: shown, system: shown, tools: hidden } },
+    ],
+  ])("shows no document under a rule on %s", (_, rule) => {
+    expect(canReadDocuments({ ...open, ...rule })).toBe(false);
+    expect(canReadDocuments({ ...open, hiddenAttributes: ["acme.*"] })).toBe(true);
+  });
+});
+
 describe("visibleFeedbackEvent", () => {
   /** @scenario "Feedback is listed without its restricted details" */
   it("leaves out the details and scores the rule names", () => {
@@ -103,6 +165,7 @@ describe("visibleFeedbackEvent", () => {
 
     expect(seen()).toEqual(event);
     expect(seen("event.details.note").event_details).toEqual([{ key: "reason", value: "clear" }]);
+    expect(seen("metrics.vote").metrics).toEqual([]);
     expect(seen("event.details.reason", "event.metrics.vote")).toMatchObject({
       metrics: [],
       event_details: [{ key: "event.details.note" }],

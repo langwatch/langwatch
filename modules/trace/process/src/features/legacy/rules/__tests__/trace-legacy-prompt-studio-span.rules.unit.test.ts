@@ -129,6 +129,48 @@ describe("derivePromptStudioSpan()", () => {
   });
 });
 
+describe("given a rule on an attribute the playground loads", () => {
+  const open = (...patterns: string[]) =>
+    derivePromptStudioSpan({
+      protections: {
+        ...VISIBLE,
+        hiddenAttributes: patterns.map((pattern) => ({ pattern, visibleTo: "Admins" })),
+      },
+      rows: [
+        row({ spanId: "root", startTime: 0 }),
+        row({
+          spanId: "compile",
+          parentSpanId: "root",
+          startTime: 1,
+          attributes: {
+            "langwatch.prompt.handle": "pizza-prompt",
+            "langwatch.prompt.version.number": "3",
+          },
+        }),
+        row({
+          spanId: "call",
+          parentSpanId: "root",
+          startTime: 2,
+          attributes: {
+            ...llm,
+            "gen_ai.request.model": "model-1",
+            "gen_ai.system": "acme-ai",
+          },
+        }),
+      ],
+      spanId: "call",
+    });
+
+  /** @scenario "The prompt playground opens a span without its restricted attributes" */
+  it("leaves out the model, the vendor and the prompt, each by its own rule", () => {
+    expect(open("metadata.model")?.llmConfig.model).not.toBe("model-1");
+    expect(open("metadata.model")?.promptHandle).toBe("pizza-prompt");
+    expect(JSON.stringify(open("gen_ai.system"))).not.toContain("acme-ai");
+    expect(open("langwatch.prompt.*")?.promptHandle ?? null).toBeNull();
+    expect(open("langwatch.prompt.*")?.llmConfig.model).toBe("model-1");
+  });
+});
+
 describe("promptStudioRowFromStoredSpan()", () => {
   describe("when the stored attributes hold number-like strings", () => {
     const stored: StoredTraceSpan = {

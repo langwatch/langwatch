@@ -3,7 +3,10 @@
  * data-privacy rule restricts from the reader. Counts, times and costs are not copies of one.
  * @see modules/coding-agent/specs/coding-agent-restricted-attributes.feature
  */
-import { TraceAttributeValuesWithheldError } from "@langwatch/trace-contract";
+import {
+  DataPrivacyRulesUnavailableError,
+  TraceAttributeValuesWithheldError,
+} from "@langwatch/trace-contract";
 
 /** Whether an attribute, or a record it is nested in, is restricted from the reader. */
 export type IsAttributeRestricted = (attribute: string) => boolean;
@@ -55,6 +58,7 @@ const FIELD_ATTRIBUTES: Readonly<Record<string, readonly string[]>> = {
   slashCommands: ["command_name"],
   model: MODEL,
   models: MODEL,
+  isFork: ["is_fork"],
   mcpServers: ["mcp_server.name", "mcp_server", "mcp_server_name", "server_name", "plugin.name"],
   mcpTools: ["mcp_tool.name"],
   compactionTrigger: ["trigger"],
@@ -90,6 +94,7 @@ export function isFieldRestricted({
 /** What the field reads as when nothing reported it; a count or an absent value stays as it is. */
 function emptyOf(value: unknown): unknown {
   if (typeof value === "string") return "";
+  if (typeof value === "boolean") return false;
   if (Array.isArray(value)) return [];
   return isRecord(value) ? {} : value;
 }
@@ -135,9 +140,18 @@ export function withoutRestrictedModels<
   };
 }
 
-/** Refuses a list keyed by session, or a read of one named session, when a rule hides its id. */
-export function refuseRestrictedSessions(isRestricted: IsAttributeRestricted): void {
-  if (isFieldRestricted({ field: "sessionId", isRestricted })) {
-    throw new TraceAttributeValuesWithheldError("conversation");
-  }
+/**
+ * Refuses a list keyed by session, or a read of one named session, when a rule hides its id. While
+ * the rules cannot be read, the refusal says so and may be retried.
+ */
+export function refuseRestrictedSessions({
+  isRestricted,
+  hasUnreadRules,
+}: {
+  isRestricted: IsAttributeRestricted;
+  hasUnreadRules: boolean;
+}): void {
+  if (!isFieldRestricted({ field: "sessionId", isRestricted })) return;
+  if (hasUnreadRules) throw new DataPrivacyRulesUnavailableError();
+  throw new TraceAttributeValuesWithheldError("conversation");
 }

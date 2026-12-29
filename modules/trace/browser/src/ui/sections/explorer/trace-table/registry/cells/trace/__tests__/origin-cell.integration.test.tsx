@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  *
  * The origin badge is a facet chip: a click filters by that origin and never
- * reaches the row. A row with no origin shows a plain badge.
+ * reaches the row. A row with no origin shows a dash.
  * @see specs/traces-v2/origin-badge-filter.feature
  */
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
@@ -76,14 +76,12 @@ describe("OriginCell", () => {
 
   describe("given a trace row with no origin value", () => {
     /** @scenario "A row with no origin is not a filter affordance" */
-    it("renders a plain badge with no filter action", () => {
+    /** @scenario "The traces page shows no origin when it is restricted" */
+    it("shows a dash with no filter action", () => {
       renderCell(row(""));
 
-      const badge = screen.getByTestId("row").querySelector("td")?.firstElementChild;
-      expect(badge?.tagName).toBe("SPAN");
+      expect(screen.getByTestId("row").textContent).toMatch(/^[\u2013\u2014-]$/);
       expect(screen.queryByRole("button")).toBeNull();
-      fireEvent.click(badge!);
-      expect(queryText()).toBe("");
     });
   });
 });

@@ -60,7 +60,10 @@ import {
   type CodingAgentProjectMilestonesDefinition,
 } from "../eventing/coding-agent-project-milestones.pipeline.ts";
 import type { CodingAgentTraceErasurePipeline } from "../eventing/coding-agent-trace-erasure.pipeline.ts";
-import { CodingAgentPullRequestVisibilityService } from "../features/pull-requests/services/coding-agent-pull-request-visibility.service.ts";
+import {
+  CodingAgentPullRequestVisibilityService,
+  showsPullRequests,
+} from "../features/pull-requests/services/coding-agent-pull-request-visibility.service.ts";
 import type { CodingAgentRepositories } from "../repositories/coding-agent.repositories.ts";
 import {
   gatePullRequestSessionTitles,
@@ -421,12 +424,9 @@ export class CodingAgentModule implements CodingAgentApi {
     by: CodingAgentViewer,
   ): Promise<CodingAgentSessionLastTurn | null> {
     const { projectId, sessionId, authorization } = input;
-    const { isRestricted } = await this.#visibility.readVisibility({
-      userId: by.id,
-      projectId,
-      authorization,
-    });
-    refuseRestrictedSessions(isRestricted);
+    refuseRestrictedSessions(
+      await this.#visibility.readVisibility({ userId: by.id, projectId, authorization }),
+    );
 
     return this.#codingAgents.findLastTurnOfSession({ projectId, sessionId });
   }
@@ -477,12 +477,13 @@ export class CodingAgentModule implements CodingAgentApi {
     if ((input.from === undefined) !== (input.to === undefined)) {
       throw new ValidationError("from and to must be supplied together");
     }
-    const { isRestricted } = await this.#visibility.readCredentialVisibility({
+    const visibility = await this.#visibility.readCredentialVisibility({
       projectId: input.projectId,
       principal: input.principal,
       authorization: input.authorization,
     });
-    refuseRestrictedSessions(isRestricted);
+    refuseRestrictedSessions(visibility);
+    const { isRestricted } = visibility;
     const { events, nextCursor } = await this.getSessionEvents({
       projectId: input.projectId,
       sessionId: input.sessionId,
@@ -532,7 +533,7 @@ export class CodingAgentModule implements CodingAgentApi {
       projectId: input.projectId,
       authorization,
     });
-    refuseRestrictedSessions(visibility.isRestricted);
+    refuseRestrictedSessions(visibility);
     const sessions = await this.#codingAgents.listRecent(window);
 
     return sessions.map((session) => visibleSession({ session, visibility }));
@@ -552,8 +553,8 @@ export class CodingAgentModule implements CodingAgentApi {
       projectId: input.projectId,
       authorization: input.authorization,
     });
+    refuseRestrictedSessions(visibility);
     const { isRestricted } = visibility;
-    refuseRestrictedSessions(isRestricted);
     const rows = await this.#codingAgents.listForProject(input);
 
     return gateSessionListCost({
@@ -727,6 +728,10 @@ export class CodingAgentModule implements CodingAgentApi {
         ...rows.flatMap((row) => row.contributorsSummary.map((one) => one.projectId)),
       ],
     });
+    // Its rules are read again beside the rows, and may hide or miss what they showed before.
+    if (!showsPullRequests(visibilityOf(projectId))) {
+      return { rows: [], unlinked: [], connection };
+    }
     const hidesModels = modelsHiddenBy(visibilityOf);
 
     return {

@@ -337,9 +337,11 @@ export const tracesTrpcTransport: TrpcRouterDeclaration<TraceApi, typeof tracesT
 
     .procedure("listEvents")
     .withPermission("traces:view")
-    .handle(({ app, input, authorization }) =>
+    .handle(({ app, input, actor, authorization }) =>
       app.readTraceEventRollups({
         authorization,
+        projectId: input.projectId,
+        viewerUserId: actor.id,
         traceIds: input.traceIds,
         timeRange: input.timeRange,
       }),
@@ -695,8 +697,9 @@ export const tracesTrpcTransport: TrpcRouterDeclaration<TraceApi, typeof tracesT
     .withEntitlement("enterprise", braids)
     .withPermission("traces:view", { via: "projectId" })
     .withPermission("traces:view", { via: "projectId", field: "readerProjectId" })
-    .handle(({ app, input, authorizations }) =>
+    .handle(({ app, input, actor, authorizations }) =>
       app.previewBraid({
+        viewerUserId: actor.id,
         ownerAuthorization: authorizations.projectId,
         readerAuthorization: authorizations.readerProjectId,
         where: input.where,
@@ -708,7 +711,9 @@ export const tracesTrpcTransport: TrpcRouterDeclaration<TraceApi, typeof tracesT
     .procedure("braidAttributeKeys")
     .withEntitlement("enterprise", braids)
     .withPermission("traces:view")
-    .handle(({ app, authorization }) => app.readBraidAttributeKeys({ authorization }))
+    .handle(({ app, actor, authorization }) =>
+      app.readBraidAttributeKeys({ viewerUserId: actor.id, authorization }),
+    )
 
     .procedure("braidActivity")
     .withEntitlement("enterprise", braids)
@@ -725,8 +730,9 @@ export const tracesTrpcTransport: TrpcRouterDeclaration<TraceApi, typeof tracesT
     .withEntitlement("enterprise", braids)
     .withPermission("traces:view", { via: "projectId" })
     .withPermission("traces:view", { via: "projectId", field: "readerProjectId" })
-    .handle(({ app, input, authorizations }) =>
+    .handle(({ app, input, actor, authorizations }) =>
       app.readBraidTestTrace({
+        viewerUserId: actor.id,
         ownerAuthorization: authorizations.projectId,
         readerAuthorization: authorizations.readerProjectId,
         where: input.where,

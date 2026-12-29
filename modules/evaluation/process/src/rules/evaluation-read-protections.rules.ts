@@ -1,3 +1,4 @@
+import { createAttributeNameMatcher } from "@langwatch/data-privacy-contract";
 import { canReadEvaluationContent, type Protections } from "@langwatch/trace-contract";
 
 /** The redactions a trace read made for an evaluation honours. */
@@ -33,6 +34,14 @@ export function mayHideContent(protections: ReadProtections): boolean {
     contentCategories !== undefined &&
     Object.values(contentCategories).some((category) => !category.canSee)
   );
+}
+
+/** Whether a rule on a custom attribute hides which conversation a result is of. */
+export function isConversationHidden({
+  hiddenAttributes = [],
+}: Pick<Protections, "hiddenAttributes">): boolean {
+  const isHidden = createAttributeNameMatcher(hiddenAttributes.map(({ pattern }) => pattern));
+  return isHidden("gen_ai.conversation.id");
 }
 
 /**

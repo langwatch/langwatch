@@ -26,7 +26,7 @@ const NOT_FROM_AN_ATTRIBUTE: ReadonlySet<string> = new Set(
     SpanId ParentSpanId SpanName ScopeName EvaluationId EvaluatorId EvaluatorType
     EvaluatorName Status Label Details Engine JudgedOn Reason ScenarioRunId ScenarioId
     BatchRunId ScenarioSetId Name Verdict MetCriteria UnmetCriteria InconclusiveCriteria
-    TraceIds MessageContents MessageRoles Reasoning SessionKeySource Agent TitleSource
+    TraceIds MessageContents MessageRoles Reasoning SessionKeySource Agent
     RecordId EventKind RateLimitCarrier OutputText RunId
     QuestionId Kind Probabilities OrganizationId EventId EventType DeduplicationKey Id
     ExperimentId StepIndex WorkflowVersionId OptimizerName OptimizerParameters Predictors
@@ -42,6 +42,7 @@ const NOT_FROM_AN_ATTRIBUTE: ReadonlySet<string> = new Set(
     WireSpanId CorrelationSource BodyType BodyJson BodyText PiiRedactionLevel PointId SeriesId
     MetricDescription MetricKind AggregationTemporality ValueType SummaryQuantilesJson id
     purpose owner_kind owner_id media_type sha256 storage_uri SuiteRunId SuiteId
+    RoleCosts RoleLatencies
   `
     .trim()
     .split(/\s+/),
@@ -60,7 +61,7 @@ const MEASURES: ReadonlySet<string> = new Set(
     ErrorCount CostSum NonBilledCostSum DurationSum PromptTokensSum CompletionTokensSum
     CacheReadTokensSum CacheWriteTokensSum ReasoningTokensSum EvalCount PassCount FailCount
     SkippedCount ScoreSum ScoreCount TraceOccurredAt Evaluations FirstTraceAt LastTraceAt
-    IsFork Auxiliary ModelCalls ToolCalls SubAgents Prompts PromptChars ResponseChars
+    Auxiliary ModelCalls ToolCalls SubAgents Prompts PromptChars ResponseChars
     InputTokens OutputTokens CacheCreationTokens AgentReportedCostUsd ModelCallMs ToolMs
     TtftMsTotal TtftSamples BlockedOnUserMs ActiveTimeUserSec ActiveTimeCliSec
     ToolResultBytes ToolInputBytes Compactions CompactionTokensBefore CompactionTokensAfter
@@ -147,7 +148,7 @@ describe("given the shipped catalogue", () => {
     it("lists each text column of the captured data as a copy, or as not from an attribute", () => {
       const unlisted = LWQL_VIEW_CATALOG.filter(({ postgres }) => postgres === undefined)
         .flatMap(({ columns }) => columns)
-        .filter(({ type }) => type.includes("String") && !type.startsWith("Map("))
+        .filter(({ type }) => type.includes("String") && type !== "Map(String, String)")
         .filter((column) => !isAttributeColumnWithheld({ column, hiddenAttributes: ["*"] }))
         .map(({ name }) => name);
 

@@ -414,6 +414,12 @@ Feature: Online evaluation results in the list and the Results tab
       Then each result reads its status, verdict and trace name
       And neither reads its details or error text
 
+    @unit
+    Scenario: A latest result names no conversation when its id is restricted
+      Given a result judged for a conversation, and a rule on the conversation id
+      When a caller outside the rule's audience reads the evaluation's latest results
+      Then the result reads its verdict and no conversation id
+
     @integration
     Scenario: The latest results can list only those that failed
       Given an evaluation with a passed, a failed, an errored and a skipped result

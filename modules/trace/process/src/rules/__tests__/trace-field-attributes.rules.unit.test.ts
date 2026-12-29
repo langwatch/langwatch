@@ -8,7 +8,9 @@ import {
   refuseRestrictedConversation,
   refuseRestrictedFilters,
   restrictedFieldMatcher,
+  shownEventName,
   visibleCustomersAndLabels,
+  visibleEventRollups,
   visibleFieldNames,
 } from "../trace-field-attributes.rules.ts";
 
@@ -37,6 +39,11 @@ describe("given a search narrowed by a field read from an attribute", () => {
     [{ filters: { "metadata.key": ["acme·plan"] } }, "acme.plan"],
     [{ filters: { "metadata.value": { acme·plan: ["gold"] } } }, "acme.*"],
     [{ filters: { "metadata.value": { profile: ['{"age":42}'] } } }, "profile.age"],
+    [{ filters: { "metadata.key": ["salary_band"] } }, "metadata.salary_band"],
+    [{ filters: { "metadata.value": { salary_band: ["A"] } } }, "metadata.salary_band"],
+    [{ filters: { "metadata.value": { salary_band: ["A"] } } }, "langwatch.metadata.*"],
+    [{ filters: { "events.event_details.key": { review: ["note"] } } }, "event.type"],
+    [{ filters: { "events.metrics.value": { review: { score: ["1", "2"] } } } }, "event.type"],
     [{ groupBy: "user_id" }, "langwatch.user_id"],
     [{ groupBy: "thread_id" }, "gen_ai.conversation.id"],
   ])("refuses %j under a rule on %s", (query, pattern) => {
@@ -117,5 +124,50 @@ describe("given the values and names the filters offer", () => {
     const isRestricted = restrictedFieldMatcher(hiding("langwatch.user_id", "metadata.model"));
 
     expect(["user", "model", "customer", "status"].filter(isRestricted)).toEqual(["user", "model"]);
+    expect(restrictedFieldMatcher(hiding("event.type"))("event")).toBe(true);
+  });
+});
+
+describe("given privacy rules that cannot be read", () => {
+  const unread = { ...hiding("*"), policyUnresolved: true };
+
+  /** @scenario "A read refused by privacy rules that cannot be read may be retried" */
+  it("refuses for now, without naming a rule", () => {
+    const UNAVAILABLE = { code: "data_privacy_rules_unavailable", httpStatus: 503 };
+    const query = { filters: { "metadata.user_id": ["user-1"] } };
+
+    expect(refusal(() => refuseRestrictedFilters({ query, protections: unread }))).toMatchObject(
+      UNAVAILABLE,
+    );
+    expect(refusal(() => refuseRestrictedConversation(unread))).toMatchObject(UNAVAILABLE);
+  });
+});
+
+describe("given a rule on the type a tracked event is named by", () => {
+  const protections = hiding("event.type");
+
+  /** @scenario "A tracked event's name is hidden by a rule on its type" */
+  it("hides the name taken from the type, and keeps any other", () => {
+    const attributes = { "event.type": "refund_asked" };
+
+    expect(shownEventName({ name: "refund_asked", attributes, protections })).toBe(
+      "[REDACTED] (visible to Admins)",
+    );
+    expect(shownEventName({ name: "exception", attributes, protections })).toBe("exception");
+    expect(shownEventName({ name: "refund_asked", attributes, protections: {} })).toBe(
+      "refund_asked",
+    );
+  });
+
+  /** @scenario "A tracked event's name is hidden by a rule on its type" */
+  it("counts a trace's events without naming them", () => {
+    const rollups = {
+      "trace-1": { totalCount: 3, distinctCount: 2, names: [{ name: "refund_asked", count: 2 }] },
+    };
+
+    expect(visibleEventRollups({ rollups, protections })).toEqual({
+      "trace-1": { totalCount: 3, distinctCount: 0, names: [] },
+    });
+    expect(visibleEventRollups({ rollups, protections: hiding("acme.*") })).toBe(rollups);
   });
 });

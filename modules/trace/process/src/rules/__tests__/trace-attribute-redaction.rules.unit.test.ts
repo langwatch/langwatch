@@ -98,6 +98,31 @@ describe("createAttributeRedactor", () => {
       expect(redactHiddenAttributes(null, hidden)).toBe(null);
     });
   });
+  describe("given JSON text beside or around a hidden key", () => {
+    const byAge = [{ pattern: "profile.age", visibleTo: "Admins" }];
+
+    /** @scenario "Hiding a key inside a JSON attribute keeps the numbers beside it as written" */
+    it("keeps every digit of the numbers beside the hidden key", () => {
+      const profile =
+        '{"age":42,"id":9007199254740993,"rate":1.10,"nested":[{"n":12345678901234567890}]}';
+
+      expect(redactHiddenAttributes({ profile }, byAge).profile).toBe(
+        '{"age":"[REDACTED] (visible to Admins)","id":9007199254740993,"rate":1.10,"nested":[{"n":12345678901234567890}]}',
+      );
+    });
+
+    /** @scenario "A JSON attribute too deep to read by key is hidden whole" */
+    it("hides an object it cannot walk, and leaves text that is not JSON", () => {
+      const depth = 200_000;
+      const profile = `{"age":42,"a":${'{"a":'.repeat(depth)}1${"}".repeat(depth)}}`;
+
+      expect(redactHiddenAttributes({ profile }, byAge).profile).toBe(
+        "[REDACTED] (visible to Admins)",
+      );
+      expect(redactHiddenAttributes({ profile: "{age} 42" }, byAge).profile).toBe("{age} 42");
+    });
+  });
+
   describe("given many records to redact in one request", () => {
     it("applies the same rules from one redactor, without recompiling per record", () => {
       // The reason this returns a redactor: a trace redacts its spans and their events
