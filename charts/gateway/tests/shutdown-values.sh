@@ -273,7 +273,25 @@ test_the_metrics_listener_is_opt_in() {
   fi
 }
 
+# @scenario "an operator sets an outbound proxy on the gateway"
+test_extra_envs_reach_the_pod() {
+  local rendered err
+  rendered=$(render "--set extraEnvs[0].name=HTTPS_PROXY --set extraEnvs[0].value=http://proxy.test:3128")
+  if grep -A1 'name: HTTPS_PROXY' <<<"$rendered" | grep -q 'value: http://proxy.test:3128'; then
+    echo "ok   [extraEnvs] HTTPS_PROXY reaches the container"
+  else
+    fail "extraEnvs" "HTTPS_PROXY did not reach the gateway container"
+  fi
+
+  err=$(render_error "--set extraEnvs[0].name=LW_GATEWAY_JWT_SECRET --set extraEnvs[0].value=x")
+  case "$err" in
+    *"extraEnvs sets LW_GATEWAY_JWT_SECRET"*) echo "ok   [extraEnvs] a name the chart sets is refused" ;;
+    *) fail "extraEnvs" "LW_GATEWAY_JWT_SECRET in extraEnvs was not refused: ${err:-it rendered}" ;;
+  esac
+}
+
 test_drain_timing_reaches_the_configmap
+test_extra_envs_reach_the_pod
 test_the_metrics_listener_is_opt_in
 test_the_public_url_reaches_the_a2a_proxy
 test_cors_allowed_origins_reach_the_configmap

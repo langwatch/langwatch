@@ -11,6 +11,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 	"golang.org/x/net/http/httpproxy"
 )
 
@@ -63,6 +65,12 @@ func TestAProxyLiftsNoRefusal(t *testing.T) {
 		"169.254.169.254:80":           false,
 		"metadata.google.internal:80":  false,
 		"metadata.google.internal.:80": false,
+		"2130706433:443":               false,
+		"0x7f000001:443":               false,
+		"0251.0376.0251.0376:80":       false,
+		"127.1:443":                    false,
+		"0xa9.0xfe.0xa9.0xfe:80":       false,
+		"127.0.0.0x1.:443":             false,
 	} {
 		var asked bool
 		proxy := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { asked = true }))
@@ -71,6 +79,31 @@ func TestAProxyLiftsNoRefusal(t *testing.T) {
 
 		require.ErrorIs(t, err, ErrBlocked, target)
 		assert.False(t, asked, target)
+	}
+}
+
+func TestANameIsNoNumericHost(t *testing.T) {
+	for _, host := range []string{"api.provider.test", "10.0.0.5", "::1", "gpt4", "0xcafe.example", "llm-1", "v2.api0x1"} {
+		assert.False(t, IsNumericHost(host), host)
+	}
+}
+
+// @scenario "A failed lookup sends the call to the proxy and is logged"
+func TestAFailedLookupGoesToTheProxyAndIsLogged(t *testing.T) {
+	for reason, logged := range map[string]int{"no such host": 0, "server misbehaving": 1} {
+		core, logs := observer.New(zap.WarnLevel)
+		proxy, _ := newOutboundProxy(&httpproxy.Config{HTTPSProxy: "http://proxy.corp.test:3128"})
+		proxy.logger = zap.New(core)
+		policy := NewPolicy(true, nil).WithOutboundProxy(proxy).WithLookup(
+			func(_ context.Context, host string) ([]netip.Addr, error) {
+				return nil, &net.DNSError{Err: reason, Name: host, IsNotFound: logged == 0}
+			})
+
+		proxyURL, err := policy.Dialer(time.Second).proxyForDial(t.Context(), "api.provider.test:443")
+
+		require.NoError(t, err, reason)
+		assert.NotNil(t, proxyURL, reason)
+		assert.Equal(t, logged, logs.FilterMessage("outbound_proxy_lookup_failed").Len(), reason)
 	}
 }
 

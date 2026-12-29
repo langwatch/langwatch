@@ -48,6 +48,14 @@ func newCustomerEndpointPolicy(blockLocal, requireHTTPS bool, allowedHosts []str
 	}
 }
 
+// operatorEgress is the policy for a host the operator set or AWS owns: it may
+// be private whatever BLOCK_LOCAL_HTTP_CALLS says, and the outbound proxy holds.
+func (p customerEndpointPolicy) operatorEgress() egress.Policy {
+	policy := p.egress
+	policy.BlockLocal = false
+	return policy
+}
+
 // withLookup resolves through lookup for the endpoint check and the egress
 // dialer alike (tests).
 func (p customerEndpointPolicy) withLookup(lookup ssrf.Lookup) customerEndpointPolicy {
@@ -130,6 +138,9 @@ func parseCustomerEndpoint(rawURL string) (*url.URL, string, string, error) {
 	}
 	if egress.IsMetadataHost(host) {
 		return nil, "", "", egress.Refuse("metadata_endpoint")
+	}
+	if egress.IsNumericHost(host) {
+		return nil, "", "", egress.Refuse("numeric_host")
 	}
 	return u, scheme, host, nil
 }

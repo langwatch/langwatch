@@ -103,7 +103,11 @@ not touch. Both are parked as `@unimplemented` scenarios, in the egress spec and
   same rules through `services/aigateway/adapters/egress`. Three differences: an
   allowed private address is dialled directly, since it is inside the network,
   and a name the local resolver does not know goes to the proxy, since a closed
-  network often resolves no public name (metadata names are refused first).
+  network often resolves no public name (metadata names are refused first). A
+  failed lookup counts as unknown too, since such a resolver may time out or
+  answer with an error, and is logged. The proxy's own policy covers these names.
+  A host written as a number (`2130706433`, `127.1`) is refused, since a proxy
+  may read it as an address.
   A tunnel is asked for by host and port, without a scheme, so port 80 takes
   `HTTP_PROXY` and every other port `HTTPS_PROXY`. That matters only when the
   two name different proxies.

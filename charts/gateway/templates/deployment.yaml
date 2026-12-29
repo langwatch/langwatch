@@ -117,6 +117,14 @@ spec:
               "Authorization=Bearer …") on the OTel struct in
               pkg/config/otel.go.
             */}}
+            {{- range .Values.extraEnvs }}
+            {{- if or (hasPrefix "LW_GATEWAY_" .name) (has .name (list "METRICS_API_KEY" "SSL_CERT_DIR" "SERVER_ADDR" "SERVER_DRAIN_DELAY_SECONDS" "SERVER_GRACEFUL_SECONDS" "BLOCK_LOCAL_HTTP_CALLS" "REQUIRE_HTTPS_CUSTOM_ENDPOINTS" "ALLOWED_PROXY_HOSTS")) }}
+            {{- fail (printf "gateway extraEnvs sets %s, which the chart sets itself; use the chart value that controls it" .name) }}
+            {{- end }}
+            {{- end }}
+            {{- with .Values.extraEnvs }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
           startupProbe:
             httpGet:
               path: /startupz

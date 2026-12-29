@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"go.uber.org/zap"
 	"golang.org/x/net/http/httpproxy"
 
 	"github.com/langwatch/langwatch/pkg/ssrf"
@@ -27,16 +28,24 @@ var ErrOutboundProxy = errors.New("the outbound proxy did not connect")
 // itself: a closed network's resolver may never answer for a public one.
 const proxiedLookupTimeout = 5 * time.Second
 
+// tunnelTimeout bounds connecting to the proxy and its answer to CONNECT.
+const tunnelTimeout = 30 * time.Second
+
 // OutboundProxy is the operator's HTTP proxy, from HTTPS_PROXY, HTTP_PROXY and
 // NO_PROXY. It picks the way out and lifts no refusal (ADR-195).
 type OutboundProxy struct {
-	route func(*url.URL) (*url.URL, error)
+	route  func(*url.URL) (*url.URL, error)
+	logger *zap.Logger
 }
 
 // OutboundProxyFromEnvironment reads the proxy variables. It returns nil when
 // none is set, and the names of those that hold no http or https proxy URL.
-func OutboundProxyFromEnvironment() (proxy *OutboundProxy, ignored []string) {
-	return newOutboundProxy(httpproxy.FromEnvironment())
+func OutboundProxyFromEnvironment(logger *zap.Logger) (proxy *OutboundProxy, ignored []string) {
+	proxy, ignored = newOutboundProxy(httpproxy.FromEnvironment())
+	if proxy != nil && logger != nil {
+		proxy.logger = logger
+	}
+	return proxy, ignored
 }
 
 func newOutboundProxy(config *httpproxy.Config) (*OutboundProxy, []string) {
@@ -61,7 +70,7 @@ func newOutboundProxy(config *httpproxy.Config) (*OutboundProxy, []string) {
 	}
 	// Only a CGI script's environment may not name an HTTP proxy.
 	config.CGI = false
-	return &OutboundProxy{route: config.ProxyFunc()}, ignored
+	return &OutboundProxy{route: config.ProxyFunc(), logger: zap.NewNop()}, ignored
 }
 
 // isHTTPProxyURL accepts what ProxyFunc does, "host:port" included, but SOCKS.
@@ -108,9 +117,26 @@ func IsMetadataHost(host string) bool {
 		host == "metadata.goog" || strings.HasSuffix(host, ".compute.internal")
 }
 
+// IsNumericHost reports a host that is no IP address as written but that some
+// proxies read as one: "2130706433", "0x7f000001", "127.1". Its last label is a
+// number, which no public name has.
+func IsNumericHost(host string) bool {
+	host = NormalizeHost(host)
+	if _, err := netip.ParseAddr(host); err == nil {
+		return false
+	}
+	label := host[strings.LastIndex(host, ".")+1:]
+	digits := "0123456789"
+	if hex, isHex := strings.CutPrefix(label, "0x"); isHex {
+		label, digits = "0"+hex, "0123456789abcdef"
+	}
+	return label != "" && strings.Trim(label, digits) == ""
+}
+
 // proxyForDial judges address as a direct dial would, then picks its way out.
 // A private address the policy admits is inside the network, so the
-// dial is direct. A name nothing answers for here is the proxy's to resolve.
+// dial is direct. A name nothing answers for here is the proxy's to resolve,
+// a lookup that failed included: a closed network's resolver often answers so.
 func (d Dialer) proxyForDial(ctx context.Context, address string) (*url.URL, error) {
 	proxyURL := d.policy.proxy.proxyFor(address)
 	if proxyURL == nil {
@@ -123,8 +149,14 @@ func (d Dialer) proxyForDial(ctx context.Context, address string) (*url.URL, err
 	if IsMetadataHost(NormalizeHost(host)) {
 		return nil, Refuse("metadata_endpoint")
 	}
-	addrs := d.policy.resolve(ctx, host)
+	if IsNumericHost(host) {
+		return nil, Refuse("numeric_host")
+	}
+	addrs, err := d.policy.resolve(ctx, host)
 	if len(addrs) == 0 {
+		if err != nil && !ssrf.NameNotFound(err) {
+			d.policy.proxy.logger.Warn("outbound_proxy_lookup_failed", zap.String("host", host), zap.Error(err))
+		}
 		return proxyURL, nil
 	}
 	if err := d.policy.check(host, addrs); err != nil {
@@ -138,10 +170,10 @@ func (d Dialer) proxyForDial(ctx context.Context, address string) (*url.URL, err
 	return proxyURL, nil
 }
 
-// resolve is host's addresses, none when nothing answers in time.
-func (p Policy) resolve(ctx context.Context, host string) []netip.Addr {
+// resolve is host's addresses, waiting no longer than proxiedLookupTimeout.
+func (p Policy) resolve(ctx context.Context, host string) ([]netip.Addr, error) {
 	if addr, err := netip.ParseAddr(host); err == nil {
-		return []netip.Addr{addr}
+		return []netip.Addr{addr}, nil
 	}
 	lookup := p.lookup
 	if lookup == nil {
@@ -149,16 +181,12 @@ func (p Policy) resolve(ctx context.Context, host string) []netip.Addr {
 	}
 	ctx, cancel := context.WithTimeout(ctx, proxiedLookupTimeout)
 	defer cancel()
-	addrs, err := lookup(ctx, host)
-	if err != nil {
-		return nil
-	}
-	return addrs
+	return lookup(ctx, host)
 }
 
 // tunnel opens a CONNECT tunnel to address through the proxy.
 func (d Dialer) tunnel(ctx context.Context, proxyURL *url.URL, address string) (net.Conn, error) {
-	ctx, cancel := context.WithTimeout(ctx, d.timeout)
+	ctx, cancel := context.WithTimeout(ctx, min(d.timeout, tunnelTimeout))
 	defer cancel()
 	conn, err := dialProxy(ctx, proxyURL)
 	if err != nil {

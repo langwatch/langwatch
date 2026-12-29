@@ -624,7 +624,7 @@ langwatch_nlp:
       value: langwatch-app
 ```
 
-In `NO_PROXY`, put the host the NLP service calls the app on. In the chart that is `<release>-app`, unless you set `langwatch_nlp.upstreams.langwatch.name`. Model servers on private addresses are called directly and need no entry.
+In `NO_PROXY`, put the host the NLP service calls the app on. In the chart that is `<release>-app`, unless you set `langwatch_nlp.upstreams.langwatch.name`. Model servers on private addresses, Bedrock VPC endpoints included, are called directly and need no entry. If applications call models through the AI Gateway, set the same variables in `gateway.extraEnvs`.
 
 `helm install` and `helm upgrade` print a warning when only LangEvals has a proxy. On Docker Compose, set the variables on the `langwatch_nlp` service.
 
