@@ -183,7 +183,8 @@ async function doors() {
         ...(signal ? { signal } : {}),
       }),
     );
-    return response.status;
+    const answer = (await response.json()) as { code?: string };
+    return { status: response.status, code: answer.code };
   };
   const recorded = async () =>
     (await record.entriesOf({ apiKeyIds: ["key-langy"] }))
@@ -207,7 +208,9 @@ describe("given a Langy session key", () => {
     it("records exactly one query for each", async () => {
       const { post, recorded } = await doors();
 
-      expect(await post("timeseries", "/api/analytics/timeseries", timeseries)).toBe(200);
+      expect(await post("timeseries", "/api/analytics/timeseries", timeseries)).toMatchObject({
+        status: 200,
+      });
       expect(await recorded()).toEqual(["ok"]);
 
       // The query door runs over no ClickHouse here, so its one query ends failed.
@@ -236,10 +239,11 @@ describe("given a Langy session key", () => {
     it("records nothing at either route", async () => {
       const { post, recorded } = await doors();
 
-      expect(
-        await post("timeseries", "/api/analytics/timeseries", { series: "none" }),
-      ).toBeGreaterThanOrEqual(400);
-      expect(await post("query", "/api/v1/query", { sql: 7 })).toBeGreaterThanOrEqual(400);
+      const refused = { status: 422, code: "validation_error" };
+      expect(await post("timeseries", "/api/analytics/timeseries", { series: "none" })).toEqual(
+        refused,
+      );
+      expect(await post("query", "/api/v1/query", { sql: 7 })).toEqual(refused);
 
       expect(await recorded()).toEqual([]);
     });
@@ -252,7 +256,7 @@ describe("given a timeseries read from a dashboard widget or the legacy path", (
     const { app, post, recorded } = await doors();
 
     await app.getTimeseries({ ...timeseries, projectId: PROJECT_ID });
-    expect(await post("legacy", "/api/analytics", timeseries)).toBe(200);
+    expect(await post("legacy", "/api/analytics", timeseries)).toMatchObject({ status: 200 });
 
     expect(await recorded()).toEqual([]);
   });

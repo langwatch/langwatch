@@ -44,12 +44,13 @@ export class LangyDeleteConfirmationMemoryRepository extends LangyDeleteConfirma
     this.#set(confirmKeyBindingKey(apiKeyId), JSON.stringify(binding), ttlSeconds);
     if (binding.turnId === undefined) return;
     const turn = { ...binding, turnId: binding.turnId };
-    const ids = new Set([...(await this.findTurnKeyIds(turn)), apiKeyId]);
+    // Read and written with no await between, so concurrent saves keep each other's id.
+    const ids = new Set([...this.#turnKeyIds(turn), apiKeyId]);
     this.#set(turnKeyIdsKey(turn), JSON.stringify([...ids]), ttlSeconds);
   }
 
   async findTurnKeyIds(turn: LangyTurnRef): Promise<string[]> {
-    return JSON.parse(this.#get(turnKeyIdsKey(turn)) ?? "[]") as string[];
+    return this.#turnKeyIds(turn);
   }
 
   async lookupKeyBinding(apiKeyId: string): Promise<LocalRecordLookup<ConfirmKeyBinding>> {
@@ -134,6 +135,10 @@ export class LangyDeleteConfirmationMemoryRepository extends LangyDeleteConfirma
     if (this.#get(key) !== undefined) return false;
     this.#set(key, "1", ttlSeconds);
     return true;
+  }
+
+  #turnKeyIds(turn: LangyTurnRef): string[] {
+    return JSON.parse(this.#get(turnKeyIdsKey(turn)) ?? "[]") as string[];
   }
 
   #set(key: string, value: string, ttlSeconds: number): void {

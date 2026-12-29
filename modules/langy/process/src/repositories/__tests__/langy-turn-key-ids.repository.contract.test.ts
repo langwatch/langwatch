@@ -5,9 +5,10 @@
  */
 import type { ApiKeyApi } from "@langwatch/api-key-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
+import { createTestLogger } from "@langwatch/test-harness";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { memoryRedisDouble, memoryRedisStore } from "@langwatch/test-harness/client-doubles/redis";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { LangySessionKeyService } from "../../features/session-key/services/langy-session-key.service.ts";
 import type { LangyDeleteConfirmationRepository } from "../langy-delete-confirmation.repository.ts";
@@ -42,12 +43,13 @@ class SessionKeyRepository extends LangySessionKeyRepository {
 /** Mints through the held-key path; the second call finds the key the first one wrote. */
 function heldMint(bindings: LangyDeleteConfirmationRepository) {
   let isWritten = false;
-  const apiKeys: ApiKeyApi = Object.create(null);
-  apiKeys.createHeld = async () => {
-    const created = !isWritten;
-    isWritten = true;
-    return { token: "held-token", apiKeyId: "key-held", created };
-  };
+  const apiKeys = createApiFixture<ApiKeyApi>({
+    createHeld: async () => {
+      const created = !isWritten;
+      isWritten = true;
+      return { token: "held-token", apiKeyId: "key-held", created };
+    },
+  });
   const authz = createApiFixture<AuthzApi>();
   authz.effectivePermissions = async () => ["traces:view"];
   const service = LangySessionKeyService.create({
@@ -86,6 +88,19 @@ describe.each(tiers)("the $name turn key list", ({ build }) => {
       expect(await repository.findTurnKeyIds({ ...TURN, projectId: "project-2" })).toEqual([]);
       expect(await repository.findTurnKeyIds({ ...TURN, conversationId: "conv-2" })).toEqual([]);
       expect(await repository.findTurnKeyIds({ ...TURN, turnId: "turn-2" })).toEqual([]);
+    });
+  });
+
+  describe("given two keys bound to one turn at the same moment", () => {
+    it("lists both keys", async () => {
+      const repository = build();
+      await Promise.all(
+        ["key-1", "key-2"].map((apiKeyId) =>
+          repository.saveKeyBinding({ apiKeyId, binding: TURN, ttlSeconds: TTL_SECONDS }),
+        ),
+      );
+
+      expect((await repository.findTurnKeyIds(TURN)).toSorted()).toEqual(["key-1", "key-2"]);
     });
   });
 
@@ -137,18 +152,19 @@ describe("the Redis turn key list", () => {
     ])(
       "mints the key, keeps its binding and warns once when it refuses %s",
       async (_name, script) => {
-        const warn = vi.fn();
+        const { logger, lines } = createTestLogger();
         const repository = LangyDeleteConfirmationRedisRepository.create({
           redis: memoryRedisDouble({ script }),
-          logger: { warn },
+          logger,
         });
 
         expect(await heldMint(repository)()).toMatchObject({ apiKeyId: "key-held" });
 
         expect(await repository.lookupKeyBinding("key-held")).toEqual({ kind: "hit", value: TURN });
-        expect(warn.mock.calls.map(([fields]) => fields)).toEqual([
-          { apiKeyId: "key-held", error: "ReplyError" },
+        expect([...lines]).toEqual([
+          expect.objectContaining({ level: 40, apiKeyId: "key-held", error: "ReplyError" }),
         ]);
+        expect(JSON.stringify(lines)).not.toContain("READONLY");
       },
     );
   });
@@ -156,11 +172,12 @@ describe("the Redis turn key list", () => {
   describe("given a store that refuses the binding itself", () => {
     /** @scenario "A turn starts when only its list of keys cannot be written" */
     it("fails the mint", async () => {
+      const refused = refusal();
       const repository = LangyDeleteConfirmationRedisRepository.create({
-        redis: memoryRedisDouble({ script: { set: () => Promise.reject(refusal()) } }),
+        redis: memoryRedisDouble({ script: { set: () => Promise.reject(refused) } }),
       });
 
-      await expect(heldMint(repository)()).rejects.toThrow("READONLY");
+      await expect(heldMint(repository)()).rejects.toBe(refused);
     });
   });
 
