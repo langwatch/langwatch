@@ -52,6 +52,8 @@ export interface RetroactiveRetentionRepository {
   }): Promise<number>;
   findMutationProgress(input: { projectId: string }): Promise<RetroactiveMutationProgress[]>;
   killMutation(input: { projectId: string; mutationId: string }): Promise<void>;
+  /** The target a project's statements land on now; throws where the project has no known one. */
+  getProjectTarget(input: { projectId: string }): Promise<ClickHouseTarget>;
   /** The shared target, then each private dataplane this process routes to. */
   keepForeverTargets(): readonly ClickHouseTarget[];
   /** The event log's keep-forever rewrites on one target, newest first. */

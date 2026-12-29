@@ -487,7 +487,7 @@ describe("given the retention policies page", () => {
 
       expect(
         await screen.findByText(
-          /1,234 traces older than 90 days and 5 scenario runs older than 90 days will be deleted within a day, across 3 projects\./,
+          /1,234 traces older than 90 days and 5 scenario runs older than 90 days will be deleted in the background, across 3 projects\./,
         ),
       ).toBeInTheDocument();
       expect(screen.queryByText(/0 experiment runs/)).not.toBeInTheDocument();
@@ -513,7 +513,7 @@ describe("given the retention policies page", () => {
         scope: { scopeType: "TEAM", scopeId: "team-1" },
       });
       expect(host.successes.at(-1)?.title).toBe(
-        "Stored data past the new period will be deleted within a day",
+        "Stored data past the new period will be deleted in the background",
       );
     });
 
@@ -550,7 +550,7 @@ describe("given the retention policies page", () => {
       await user.click(screen.getByRole("button", { name: "Apply" }));
       expect(
         await screen.findByText(
-          /1,234 traces older than 90 days and 2 experiment runs older than 90 days will be deleted within a day, across 2 projects\./,
+          /1,234 traces older than 90 days and 2 experiment runs older than 90 days will be deleted in the background, across 2 projects\./,
         ),
       ).toBeInTheDocument();
       expect(screen.queryByText(/scenario runs older than/)).not.toBeInTheDocument();

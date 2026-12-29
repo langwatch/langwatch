@@ -223,6 +223,13 @@ Feature: Resolve a feature flag, roll it out, and let people opt into experiment
       And an env override for the flag still wins
 
     @unit
+    Scenario: A flag marked on when unreadable never answers an off read before the failure
+      Given a flag whose registry entry is marked on when unreadable
+      And an operator switched it off and a process read that
+      When the operator store cannot be read a moment later
+      Then the flag resolves to on, and its state is unreadable
+
+    @unit
     Scenario: A caller that retries can tell an unreadable flag from an off one
       Given the operator store cannot be read
       When a caller asks for the flag's state instead of whether it is enabled

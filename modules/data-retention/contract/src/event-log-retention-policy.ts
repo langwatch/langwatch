@@ -154,6 +154,7 @@ export const RETENTION_CLASS_BY_AGGREGATE_TYPE: Record<string, EventLogRetention
   sso_connection: "indefinite",
   sso_sign_in_provider: "indefinite",
   staff_access_request: "indefinite",
+  stripe_event: "indefinite",
   system_migration_pass: "indefinite",
   user: "indefinite",
   user_account: "indefinite",

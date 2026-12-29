@@ -211,7 +211,7 @@ const SKIP_PATHS: Record<string, string> = {
   "/api/internal/langy/turn/{turnId}/result": UNDOCUMENTED_APP_INTERNAL,
   "/api/rum/v1/traces": UNDOCUMENTED_APP_INTERNAL,
   "/api/v1/user-avatar/{projectId}/{userAvatarId}": UNDOCUMENTED_APP_INTERNAL,
-  "/api/v1/webhooks/stripe": UNDOCUMENTED_APP_INTERNAL,
+  "/api/webhooks/stripe": UNDOCUMENTED_APP_INTERNAL,
   "/api/webhooks/auth0-scim": UNDOCUMENTED_APP_INTERNAL,
 };
 
