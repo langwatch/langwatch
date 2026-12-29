@@ -1269,14 +1269,14 @@ describe("agent_payload_too_large", () => {
 describe("instant_eval_payment_required", () => {
   describe("when an organization past its free allowance with nothing to charge asks", () => {
     /** @scenario "A run in an organization that can't pay is refused as payment required" */
-    it("names a plan, a card or credits and where an admin adds them", () => {
+    it("names a paid plan and where an admin picks it", () => {
       const { title, description } = explainHandledError(
         shape({ code: "instant_eval_payment_required", httpStatus: 402 }),
       );
 
-      expect(title).toBe("Add a plan, a card or credits to keep judging");
+      expect(title).toBe("Pick a paid plan to keep judging");
       expect(description).toBe(
-        "This organization has used its free Instant Evals allowance. Usage is charged as it goes, so an organization admin adds a plan, a card or credits in Settings, Plan & billing. Nothing was judged or charged.",
+        "This organization has used its free Instant Evals allowance. Past it, Instant Evals are billed monthly on a paid plan, which an organization admin picks in Settings, Plan & billing. Nothing was judged or charged.",
       );
     });
   });

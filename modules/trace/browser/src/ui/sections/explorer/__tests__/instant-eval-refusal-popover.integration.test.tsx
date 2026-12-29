@@ -222,7 +222,7 @@ describe("given the Instant Evals flag is off for the project", () => {
 
 describe("given a released organization past its free allowance with nothing to charge", () => {
   /** @scenario "Instant Evals that need payment open the payment popover" */
-  it("says to add a plan, a card or credits, links Plan & billing, and offers Skip", () => {
+  it("says to pick a paid plan, links Plan & billing, and offers Skip", () => {
     const onSkip = vi.fn();
     render(
       <InstantEvalRefusalPopover
@@ -235,10 +235,10 @@ describe("given a released organization past its free allowance with nothing to 
       { wrapper },
     );
 
-    expect(screen.getByText("Add a plan, a card or credits to keep judging")).toBeTruthy();
+    expect(screen.getByText("Pick a paid plan to keep judging")).toBeTruthy();
     expect(
       screen.getByText(
-        "An Instant Eval reads every result in this view and keeps the ones that answer your question, which no filter can do. Your free allowance is used up: add a plan, a card or credits in Plan & billing to keep judging. Skip searches your words without the eval.",
+        "An Instant Eval reads every result in this view and keeps the ones that answer your question, which no filter can do. Your free allowance is used up: pick a paid plan in Plan & billing to keep judging. Skip searches your words without the eval.",
       ),
     ).toBeTruthy();
     expect(screen.getByRole("link", { name: "Plan & billing" }).getAttribute("href")).toBe(

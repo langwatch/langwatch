@@ -9,10 +9,12 @@ Feature: Instant Evals run where they are released and someone pays for them
   no organization is asked to agree to that flow on its own (the opt-in switch of main #8348 is
   gone; its columns stay unread until a later change drops them). Instead:
   - on the hosted service the release flag is the launch gate for every plan. Usage is charged as
-    it goes, so a released project judges while its organization's free allowance lasts, or once
-    something can be charged: a paid plan, or credits or the monthly bill as billing names them
-    for LangWatch models (ADR-252). Only one past its allowance with nothing to charge is refused
-    as payment required, and told to add a plan, a card or credits in Settings, Plan & billing;
+    it goes, by the same rule the Instant Evals judge admits a metered call with (ADR-174 decision
+    8): a released project judges while its organization's free dollar lasts, and past it only
+    when the meter bills the organization monthly on a paid plan. Prepaid credits pay for API calls
+    to LangWatch models (ADR-252), not for Instant Evals in the app, so they lift nothing here. One
+    the judge would refuse is refused up front as payment required, and told to pick a paid plan in
+    Settings, Plan & billing. Its past runs stay readable: reading judges and charges nothing;
   - a self-hosted install that judges through LangWatch is released by its license alone, and an
     organization admin can still switch hosted judging off in Settings, Connect; the operator's
     release flag never releases it. It is never asked to pay: its license is the agreement;
@@ -23,56 +25,44 @@ Feature: Instant Evals run where they are released and someone pays for them
     development checkout with its own key, is released by the operator's release flag, which is
     on by default off LangWatch Cloud, so only an operator who switched it off holds it back.
 
-  Rule: On the hosted service the release flag releases a project, which runs within its free allowance or while something can be charged
+  Rule: On the hosted service the release flag releases a project, which runs until the judge would refuse it for the free budget
 
     @unit @integration
-    Scenario: A released organization on a paid plan may judge
-      Given an organization on the hosted service on a paid plan, with no credits
+    Scenario: A released organization the meter bills may judge past its free allowance
+      Given an organization on the hosted service on a paid plan the meter bills monthly
+      And it has spent more than its free dollar
       And the release flag is on for the project
       When the project asks whether it may judge
-      Then it may, and billing is not asked
-
-    @unit @integration
-    Scenario: A released organization on a free plan with credits may judge
-      Given an organization on the hosted service on a free plan that holds credits
-      And the release flag is on for the project
-      When the project asks whether it may judge
-      Then it may, past its free allowance too, since its usage is charged
+      Then it may, and its usage is billed on the monthly bill
 
     @unit @integration
     Scenario: A released organization within its free allowance may judge, with nothing to charge
-      Given an organization on the hosted service on a free plan with no credits and no monthly bill
-      And some of its free allowance is left, or nothing bounds it
+      Given an organization on the hosted service that the meter does not bill
+      And some of its free dollar is left
       When the project asks whether it may judge
       Then it may
 
     @unit @integration
     Scenario: A released organization past its free allowance with nothing to charge may not judge, and is told to pay
-      Given an organization on the hosted service on a free plan with no credits and no monthly bill
-      And its free allowance is spent
+      Given an organization on the hosted service that the meter does not bill, even one holding credits
+      And its free dollar is spent
       And the release flag is on for the project
       When the project asks whether it may judge
       Then it may not, and it is still released
-      And the access read offers a plan, a card or credits, the same for every member
+      And the access read offers a paid plan, the same for every member
 
     @unit
-    Scenario: Billing names who pays, and a balance it can't read pays for nothing
-      When billing's payer for a call to LangWatch models is read
-      Then credits, the monthly bill and a licence pay
-      And nobody, or a balance billing could not read, pays for nothing
-
-    @unit
-    Scenario: Who pays is kept a minute, and an organization that can't pay is asked again within seconds
-      Given who pays for an organization was read
+    Scenario: The judge's answer is kept ten seconds, so a new plan is honoured within seconds
+      Given the judge's free-budget answer for an organization was read
       When the project asks again
-      Then a paying answer is kept a minute and a refusal ten seconds, so a purchase is honoured within seconds
+      Then the answer is kept ten seconds, then read again
 
     @unit @integration
     Scenario: The release flag holds back every organization, whatever it pays
       Given an organization on the hosted service on a paid plan
       And the release flag is off for the project
       When the project asks whether it may judge
-      Then it may not, nobody is asked who pays, and the popover offers a word with us
+      Then it may not, the free budget is never read, and the popover offers a word with us
 
     @integration
     Scenario: The search bar takes release from the server, never from its own read of the flag
@@ -84,16 +74,22 @@ Feature: Instant Evals run where they are released and someone pays for them
     Scenario: A self-hosted install is never asked to pay
       Given a self-hosted install with the release flag on, no plan and no credits
       When the project asks whether it may judge
-      Then it may, and billing is never asked
+      Then it may, and the free budget is never read
 
-  Rule: A project past its free allowance with nothing to charge is told to add a plan, a card or credits, wherever it asks
+  Rule: A project past its free allowance with nothing to charge is told to add a paid plan, wherever it asks
 
     @unit @integration
     Scenario: A run in an organization that can't pay is refused as payment required
       Given a released organization past its free allowance with nothing to charge
-      When it estimates or starts a run, or reads a past one
+      When it estimates or starts a run
       Then it is refused "instant_eval_payment_required", and nothing is read or judged
-      And the words name a plan, a card or credits, and Settings, Plan & billing
+      And the words name a paid plan, and Settings, Plan & billing
+
+    @unit
+    Scenario: Past runs stay readable in an organization that can't pay
+      Given a released organization past its free allowance with nothing to charge
+      When it lists its past runs, or reads one and its judgements
+      Then they are answered as before, since reading judges nothing and charges nothing
 
     @unit
     Scenario: A judged query in an organization that can't pay is refused as payment required
@@ -103,9 +99,9 @@ Feature: Instant Evals run where they are released and someone pays for them
 
     @integration
     Scenario: Instant Evals that need payment open the payment popover
-      Given a project whose access offers a plan, a card or credits
+      Given a project whose access offers a paid plan
       When the reader submits an eval chip
-      Then a closable popover anchored under the search bar says the free allowance is used and Instant Evals need a plan, a card or credits
+      Then a closable popover anchored under the search bar says the free allowance is used and Instant Evals need a paid plan
       And it links "Plan & billing" to the organization's billing settings
       And it offers no "Enable" and no switch, and never names a backend model
       And no estimate is requested and the typed query stays in the bar
@@ -192,7 +188,7 @@ Feature: Instant Evals run where they are released and someone pays for them
     Scenario: An own decision model is never asked to pay
       Given a project on the hosted service whose Instant Evals column is its own decision model
       When the project asks whether it may judge
-      Then it may, and nobody is asked who pays, since its key pays
+      Then it may, and the free budget is never read, since its key pays
 
     @unit
     Scenario: The popover reports LangWatch's model apart from an own one

@@ -1,6 +1,6 @@
 /**
- * What the refusal popover offers a project that may not judge: on the hosted service a plan, card
- * or credits past the free allowance, else a word with us; a self-hosted install its judge and
+ * What the refusal popover offers a project that may not judge: on the hosted service a paid plan
+ * past the free allowance, else a word with us; a self-hosted install its judge and
  * licence's reason (main #8416). The old switch's `instantEvalsEnabled*` columns are not read.
  * @see modules/instant-eval/specs/instant-eval-opt-in.feature
  */

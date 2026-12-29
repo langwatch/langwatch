@@ -5,11 +5,10 @@
  */
 
 import type { LangWatchQLRunCaller } from "@langwatch/analytics-contract";
-import {
-  type InstantEvalActor,
-  type InstantEvalJudgmentStatus,
-  InstantEvalNotEnabledError,
-  type InstantEvalRunInput,
+import type {
+  InstantEvalActor,
+  InstantEvalJudgmentStatus,
+  InstantEvalRunInput,
 } from "@langwatch/instant-eval-contract";
 import { InstantEvalFreeBudgetExhaustedError } from "@langwatch/instant-eval-judge-contract";
 import { createLogger } from "@langwatch/observability";
@@ -22,8 +21,6 @@ import {
   instantEvalHeldToConfirmedMaximum,
   refuseUnheldMaximum,
 } from "../rules/instant-eval-confirmed-maximum.rules.ts";
-import { instantEvalRefusalOf } from "../rules/instant-eval-payer.rules.ts";
-import { getInstantEvalQueryCapability } from "../rules/instant-eval-query-capability.rules.ts";
 import type { InstantEvalCancelService } from "./instant-eval-cancel.service.ts";
 import type { InstantEvalCreateService } from "./instant-eval-create.service.ts";
 import type {
@@ -37,6 +34,10 @@ import {
   InstantEvalRequestStatementService,
   type InstantEvalRequestStatementPeers,
 } from "./instant-eval-request-statement.service.ts";
+import {
+  InstantEvalRunGateService,
+  type InstantEvalRunGatePeers,
+} from "./instant-eval-run-gate.service.ts";
 import type { InstantEvalSample, InstantEvalSampleService } from "./instant-eval-sample.service.ts";
 import type { InstantEvalSearchRoutingService } from "./instant-eval-search-routing.service.ts";
 import type {
@@ -54,25 +55,8 @@ interface InstantEvalRunPlan {
 }
 
 /** The peers a run is resolved through, each one question wide. */
-export interface InstantEvalRunPeers extends InstantEvalRequestStatementPeers {
-  /** Whether this project may run Instant Evals at all. */
-  isEnabled(input: { projectId: string }): Promise<boolean>;
-  /** Whether the flag alone is on for this project, whatever judge the deployment has. */
-  isReleased(input: { projectId: string }): Promise<boolean>;
-  /** Released to LangWatch's model, past the free allowance with nothing to charge. */
-  isPaymentRequired(input: { projectId: string }): Promise<boolean>;
-  /** Whether this deployment provisioned a LangWatchQL identity at all. */
-  isQueryIdentityAvailable(): boolean;
-  /**
-   * Whether the project's tenant is mapped for the restricted identity, mapping it first when
-   * not. False means a statement would read zero rows, so the run is refused instead.
-   */
-  ensureQueryTenant(input: { projectId: string }): Promise<boolean>;
-  /** The restricted tenant identity and protections this asker runs as. */
-  resolveCaller(input: {
-    projectId: string;
-    actor: InstantEvalActor;
-  }): Promise<LangWatchQLRunCaller>;
+export interface InstantEvalRunPeers
+  extends InstantEvalRequestStatementPeers, InstantEvalRunGatePeers {
   getPlan(input: { projectId: string }): Promise<InstantEvalRunPlan>;
 }
 
@@ -107,6 +91,7 @@ interface InstantEvalRunUnits {
 
 export class InstantEvalRunService {
   private readonly statements: InstantEvalRequestStatementService;
+  private readonly gate: InstantEvalRunGateService;
 
   private constructor(
     private readonly units: InstantEvalRunUnits,
@@ -118,6 +103,7 @@ export class InstantEvalRunService {
       proofs: units.proofs,
       now,
     });
+    this.gate = InstantEvalRunGateService.create(peers);
   }
 
   static create({
@@ -142,7 +128,7 @@ export class InstantEvalRunService {
     actor: InstantEvalActor;
     input: InstantEvalRunInput;
   }): Promise<InstantEvalRunRow> {
-    const caller = await this.#callerOrRefuse({ projectId, actor });
+    const caller = await this.gate.callerOrRefuse({ projectId, actor, purpose: "judge" });
     const rowLimit = await this.#rowLimitOrRefuse({ projectId, requested: input.limit });
     // Before the statement is accepted, so an organization past its budget is
     // told so without the probe reading anything on its behalf.
@@ -196,7 +182,7 @@ export class InstantEvalRunService {
     actor: InstantEvalActor;
     input: InstantEvalRunInput;
   }): Promise<InstantEvalRunEstimate> {
-    const caller = await this.#callerOrRefuse({ projectId, actor });
+    const caller = await this.gate.callerOrRefuse({ projectId, actor, purpose: "judge" });
     const rowLimit = await this.#rowLimitOrRefuse({ projectId, requested: input.limit });
     const accepted = await this.#accept({ projectId, actor, caller, input, rowLimit });
     const isRunRouted = await this.#isRouted({ projectId, accepted });
@@ -237,7 +223,7 @@ export class InstantEvalRunService {
     runId: string;
     requestedByUserId?: string;
   }): Promise<InstantEvalRunRow> {
-    await this.#assertEnabled(projectId);
+    await this.gate.assertAllowed(projectId, "read");
 
     return this.units.cancellations.cancelRun({
       projectId,
@@ -258,7 +244,7 @@ export class InstantEvalRunService {
     runId: string;
     rows: number;
   }): Promise<InstantEvalSample> {
-    const caller = await this.#callerOrRefuse({ projectId, actor });
+    const caller = await this.gate.callerOrRefuse({ projectId, actor, purpose: "read" });
 
     return this.units.samples.getSample({
       caller: caller.project,
@@ -282,7 +268,7 @@ export class InstantEvalRunService {
     before?: Instant;
     beforeId?: string;
   }): Promise<InstantEvalRunRow[]> {
-    await this.#assertEnabled(projectId);
+    await this.gate.assertAllowed(projectId, "read");
 
     return this.units.reads.findRuns({
       projectId,
@@ -300,7 +286,7 @@ export class InstantEvalRunService {
     projectId: string;
     runId: string;
   }): Promise<InstantEvalRunRow> {
-    await this.#assertEnabled(projectId);
+    await this.gate.assertAllowed(projectId, "read");
 
     return this.units.reads.getRun({ projectId, runId });
   }
@@ -323,7 +309,7 @@ export class InstantEvalRunService {
     status?: InstantEvalJudgmentStatus;
     cursor?: string;
   }): Promise<InstantEvalJudgmentPage> {
-    await this.#assertEnabled(projectId);
+    await this.gate.assertAllowed(projectId, "read");
 
     return this.units.reads.getResultsPage({
       projectId,
@@ -334,35 +320,6 @@ export class InstantEvalRunService {
       ...(status === undefined ? {} : { status }),
       ...(cursor === undefined ? {} : { cursor }),
     });
-  }
-
-  /** The tenant's own capability and protections, or the gate's refusal. */
-  async #callerOrRefuse({
-    projectId,
-    actor,
-  }: {
-    projectId: string;
-    actor: InstantEvalActor;
-  }): Promise<LangWatchQLRunCaller> {
-    await this.#assertEnabled(projectId);
-    const resolved = await this.peers.resolveCaller({ projectId, actor });
-    const project = getInstantEvalQueryCapability({
-      project: { id: resolved.project.id, lwqlKey: resolved.project.lwqlKey || null },
-      hasDeploymentIdentity: this.peers.isQueryIdentityAvailable(),
-    });
-    // An unmapped tenant reads zero rows with no error, so it is refused, never run empty.
-    if (!(await this.peers.ensureQueryTenant({ projectId: project.id }))) {
-      throw new InstantEvalNotEnabledError();
-    }
-
-    return { project, protections: resolved.protections };
-  }
-
-  async #assertEnabled(projectId: string): Promise<void> {
-    if (await this.peers.isEnabled({ projectId })) return;
-    const isPaymentRequired = await this.peers.isPaymentRequired({ projectId });
-    const isReleased = await this.peers.isReleased({ projectId });
-    throw new (instantEvalRefusalOf({ isPaymentRequired, isReleased }))();
   }
 
   /** The row limit this run may have, or the refusal naming what lifts it. */

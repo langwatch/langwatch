@@ -2095,7 +2095,7 @@ sync-all-openapi` regenerates all four, and the `openapi-clients` CI job fails o
 - The Explorer's Instant Eval procedures, `access` included, are `instantEval.*`, declared in
   instant-eval's contract and served by instant-eval (Alex 2026-10-08, round 36 D4, superseding L7 R1);
   instant-eval's process takes `@langwatch/authz-contract` (S1, 2026-10-05). The opt-in `instantEval.enable`
-  is gone (Rogerio, 2026-12): a paid plan or credits release Instant Evals on the hosted service instead.
+  is gone (Rogerio, 2026-12): the release flag and the judge's free budget decide on the hosted service instead.
 - Parameters the evaluator overrides are refused everywhere, not on REST only as on main: the monitor service
   refuses them with 422 `monitor_parameters_unused` at every door, so the UI create form must not send them
   (Alex, 2026-10-05).

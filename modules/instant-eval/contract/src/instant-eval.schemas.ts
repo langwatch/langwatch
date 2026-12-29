@@ -629,8 +629,8 @@ export const selfHostedJudgeAccessSchema = z.enum([
 export type SelfHostedJudgeAccess = z.infer<typeof selfHostedJudgeAccessSchema>;
 
 /**
- * What the refusal popover offers a project that may not judge on LangWatch's model: a plan, card
- * or credits (`payment_required`) past its free allowance, a word with us (`contact_us`) where it
+ * What the refusal popover offers a project that may not judge on LangWatch's model: a paid plan
+ * (`payment_required`) past its free allowance, a word with us (`contact_us`) where it
  * is not released, or the reason a self-hosted install is not released.
  */
 const instantEvalOptInOfferSchemaDefinition = z.union([
@@ -650,7 +650,7 @@ export type InstantEvalOptInOffer = z.infer<typeof instantEvalOptInOfferSchema>;
  * "can't run right now" popover names the two addresses it needs (main #8416).
  */
 const instantEvalOptInAccessSchemaDefinition = z.object({
-  /** Released, and on the hosted service paid for by a plan or credits. */
+  /** Released, and on the hosted service within the free allowance or on a paid plan. */
   released: z.boolean(),
   /** LangWatch's own model may judge; `released` alone can mean an own decision model only. */
   hostedReleased: z.boolean(),

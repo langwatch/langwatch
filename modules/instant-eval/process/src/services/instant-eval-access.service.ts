@@ -23,8 +23,8 @@ export interface InstantEvalProjectReader {
 }
 
 /**
- * Whether the organization may run on LangWatch's model: within its free allowance, or with a
- * paid plan, credits or the monthly bill to charge.
+ * Whether the organization may run on LangWatch's model: within its free allowance, or billed
+ * monthly by the meter, as the judge admits it.
  */
 export interface InstantEvalPayerReader {
   mayRun(organizationId: string): Promise<boolean>;

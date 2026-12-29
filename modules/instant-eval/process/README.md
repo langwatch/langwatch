@@ -32,7 +32,7 @@ isReleased(input: { projectId: string }): Promise<boolean>;
 
 #### `getOptInAccess`
 
-Whether a run may start, and what the refusal popover offers when it may not: a paid plan or credits, a word with us, or the reason a self-hosted install is not released.
+Whether a run may start, and what the refusal popover offers when it may not: a paid plan, a word with us, or the reason a self-hosted install is not released.
 
 ```typescript
 getOptInAccess(input: { projectId: string }): Promise<InstantEvalOptInAccess>;

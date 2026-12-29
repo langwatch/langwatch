@@ -32,12 +32,12 @@ If you prefixed a real view with another deployment's database, for example `ana
 ## The eval function is not available to you
 
 ```text
-The function "<f>" is not available to you. A judgement is charged to one project, so it runs only in a query from one project, and only where Instant Evals are available to the organization, which on LangWatch Cloud past the free allowance takes a plan, a card or credits. Run the query from one project, or remove the call.
+The function "<f>" is not available to you. A judgement is charged to one project, so it runs only in a query from one project, and only where Instant Evals are available to the organization, which on LangWatch Cloud past the free allowance takes a paid plan. Run the query from one project, or remove the call.
 ```
 
 First make the run read one project: use a project key, or name the project with `projects` in the request or `--project` on the CLI. In the app, a query cannot call eval functions when it names any project other than the one it runs from, which `projects: "all"` does once you can read another live project in its organization, or when it runs from a project that reads other projects.
 
-If the run already reads one project, Instant Evals are not available to the organization, or no judge is configured. On LangWatch Cloud, past the free allowance they need a plan, a card or prepaid credits to charge, which an organization admin adds in Settings, Plan & billing. See [Limits and cost](/features/instant-evals/limits-and-cost). If you self-host, see what to do in [Instant Evals through Connect](/self-hosting/connect#instant-evals-through-connect).
+If the run already reads one project, Instant Evals are not available to the organization, or no judge is configured. On LangWatch Cloud, past the free allowance they need a paid plan, which an organization admin picks in Settings, Plan & billing. See [Limits and cost](/features/instant-evals/limits-and-cost). If you self-host, see what to do in [Instant Evals through Connect](/self-hosting/connect#instant-evals-through-connect).
 
 ## The field is not available to you
 

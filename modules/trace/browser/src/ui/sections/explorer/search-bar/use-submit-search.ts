@@ -376,7 +376,7 @@ function useRouteSubmit({
           { ...search, ...classification },
           routeCallbacks({
             isCurrent: () => seq === submitSeqRef.current,
-            // After a Skip the eval was closed by the member, not by a missing plan or credits.
+            // After a Skip the eval was closed by the member, not by a missing paid plan.
             onRoute: (result) =>
               applyRoute({
                 result: withoutInstantEval ? withoutUnavailableMarker(result) : result,

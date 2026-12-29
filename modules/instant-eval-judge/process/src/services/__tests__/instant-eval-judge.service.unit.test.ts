@@ -350,6 +350,64 @@ describe("given a judge call on LangWatch cloud", () => {
     });
   });
 
+  describe("when an online evaluation judges for an organization the meter bills, past the dollar", () => {
+    /** @scenario "An online evaluation keeps judging past the dollar where the meter bills, and is charged" */
+    it("judges it and records its price, which the monthly bill charges", async () => {
+      const { service, recorded, seed } = harness({
+        usageBilled: true,
+        spentNanoUsd: 5n * ONE_DOLLAR,
+      });
+      await seed();
+
+      const answer = await service.judge({
+        ...call,
+        onlineEvaluation: { id: "monitor-1", name: "Tone" },
+      });
+
+      expect(answer.outcome).toBe("judged");
+      expect(recorded).toHaveLength(1);
+      expect(recorded[0]).toMatchObject({ onlineEvaluation: { id: "monitor-1" } });
+      expect(recorded[0]?.priceNanoUsd).toBeGreaterThan(0);
+      expect(recorded[0]?.billedAs).toBeUndefined();
+    });
+  });
+
+  describe("when an online evaluation judges for an organization the meter does not bill, past the dollar", () => {
+    /** @scenario "An online evaluation past the dollar where the meter does not bill is refused" */
+    it("is refused for the free budget, whatever credits it holds", async () => {
+      const { service, classifier, seed } = harness({
+        usageBilled: false,
+        spentNanoUsd: ONE_DOLLAR,
+      });
+      await seed();
+
+      const answer = await service.judge({
+        ...call,
+        onlineEvaluation: { id: "monitor-1", name: "Tone" },
+      });
+
+      expect(answer).toMatchObject({ code: "instant_eval_free_budget_exhausted" });
+      expect(classifier.classify).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when the free-budget standing is read without a call", () => {
+    /** @scenario "The judge answers whether an organization is past its free allowance, by the rule it admits with" */
+    it("is past only once the dollar is spent and the meter does not bill", async () => {
+      const read = async (options: { usageBilled?: boolean; spentNanoUsd: bigint }) => {
+        const { repositories, seed } = harness(options);
+        await seed();
+        const facts = InstantEvalJudgeFactsService.create({ repositories });
+        return facts.isPastFreeAllowance({ organizationId: ORGANIZATION_ID });
+      };
+
+      await expect(read({ spentNanoUsd: ONE_DOLLAR / 2n })).resolves.toBe(false);
+      await expect(read({ spentNanoUsd: ONE_DOLLAR })).resolves.toBe(true);
+      await expect(read({ usageBilled: false, spentNanoUsd: ONE_DOLLAR })).resolves.toBe(true);
+      await expect(read({ usageBilled: true, spentNanoUsd: 5n * ONE_DOLLAR })).resolves.toBe(false);
+    });
+  });
+
   describe("when a free organization at $0.99 makes a call priced $0.05", () => {
     /** @scenario "A judge call that crosses one dollar is recorded in full" */
     it("records the whole price, past the dollar", async () => {

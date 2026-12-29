@@ -497,6 +497,28 @@ Feature: Instant Evals answers an LLM-as-a-judge evaluator as its model
       Then it is classified
 
     @unit
+    Scenario: An online evaluation keeps judging past the dollar where the meter bills, and is charged
+      Given an organization the meter bills
+      And it has spent more than one dollar
+      When an online evaluation's judge call arrives
+      Then it is classified
+      And its priced spend row names the online evaluation, for the monthly bill to charge
+
+    @unit
+    Scenario: An online evaluation past the dollar where the meter does not bill is refused
+      Given an organization the meter does not bill, whatever prepaid credits it holds
+      And it has spent one dollar
+      When an online evaluation's judge call arrives
+      Then it is refused with the free budget exhausted error
+      And the classifier is not called
+
+    @unit
+    Scenario: The judge answers whether an organization is past its free allowance, by the rule it admits with
+      When Instant Evals asks whether an organization is past its free allowance
+      Then it is past only once its dollar is spent and the meter does not bill it
+      And nothing is held for the read
+
+    @unit
     Scenario: A project the judge does not know yet is refused, never judged free
       Given a LangWatch cloud install
       And a project the Instant Evals judge has not learned

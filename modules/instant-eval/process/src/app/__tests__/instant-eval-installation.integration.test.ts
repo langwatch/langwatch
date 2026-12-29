@@ -15,7 +15,6 @@ import type {
 } from "@langwatch/analytics-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { DataRetentionApi } from "@langwatch/data-retention-contract";
-import type { BillingApi, ModelCallPayer } from "@langwatch/enterprise-billing-contract";
 import type { LicensingApi } from "@langwatch/enterprise-licensing-contract";
 import type { EntitlementApi, Plan } from "@langwatch/entitlement-contract";
 import { EventSourcing, InMemoryProcessStore } from "@langwatch/eventing";
@@ -156,7 +155,7 @@ function projectWithTeam(id: string): ProjectWithTeam {
 /** The peers a run resolves through, each answering the one question it asks. */
 function installation({
   isReleased = true,
-  modelCallPayer = "credits",
+  isPastFreeAllowance = false,
   isFreePlan = true,
   classifier = "jev",
   judgeKey = "test-judge-key",
@@ -175,11 +174,8 @@ function installation({
 }: {
   /** What the release flag answers: the launch gate for every organization. */
   isReleased?: boolean;
-  /**
-   * Who billing names as paying for a call to LangWatch models; credits unless stated, so a free
-   * plan fixture can pay the way a paying hosted organization does.
-   */
-  modelCallPayer?: ModelCallPayer;
+  /** Whether the judge would refuse a metered call for the free budget. */
+  isPastFreeAllowance?: boolean;
   isFreePlan?: boolean;
   classifier?: "jev" | "null" | "memory" | undefined;
   /** `null` is an install whose Instant Evals judge holds no classifier key. */
@@ -273,13 +269,6 @@ function installation({
         }),
         trace: createApiFixture<TraceApi>({}),
         organization: createApiFixture<OrganizationApi>({}),
-        billing: createApiFixture<BillingApi>({
-          getModelCallPayer: async () => ({
-            payer: modelCallPayer,
-            balanceNanoUsd: null,
-            hasPurchased: true,
-          }),
-        }),
         authz: createApiFixture<AuthzApi>({ can: async () => true }),
         // The trace retention a kept Instant Evals result is stamped with (ADR-189).
         "data-retention": createApiFixture<DataRetentionApi>({ getRetentionDays: async () => 0 }),
@@ -299,6 +288,7 @@ function installation({
         // The key is the judge's: Instant Evals asks for it on its first call (ADR-174 d. 13).
         "instant-eval-judge": createApiFixture<InstantEvalJudgeApi>({
           isClassifierConfigured: async () => judgeKey !== null,
+          isPastFreeAllowance: async () => isPastFreeAllowance,
           ...(judgeClassify ? { classify: judgeClassify } : {}),
           ...judge,
         }),
@@ -354,28 +344,36 @@ describe("given a process that installs Instant Evals over the memory tier", () 
     });
   });
 
-  describe("when a project's flag is on and a paid plan pays, with no credits", () => {
-    /** @scenario "A released organization on a paid plan may judge" */
-    it("may judge, and billing's payer does not hold it back", async () => {
-      await withInstallation({ isFreePlan: false, modelCallPayer: "none" }, async (api) => {
-        await expect(api.isEnabled({ projectId: PROJECT })).resolves.toBe(true);
-      });
-    });
-  });
-
-  describe("when a project's flag is on and credits pay on a free plan", () => {
-    /** @scenario "A released organization on a free plan with credits may judge" */
+  describe("when a project's flag is on and the meter bills its organization past the dollar", () => {
+    /** @scenario "A released organization the meter bills may judge past its free allowance" */
     it("may judge", async () => {
-      await withInstallation({ isFreePlan: true, modelCallPayer: "credits" }, async (api) => {
+      await withInstallation({ isFreePlan: false }, async (api) => {
         await expect(api.isEnabled({ projectId: PROJECT })).resolves.toBe(true);
       });
     });
   });
 
-  describe("when a project's flag is on and nothing can be charged, within the free allowance", () => {
+  describe("when a project's flag is on and the judge would refuse it for the free budget", () => {
+    /** @scenario "A released organization past its free allowance with nothing to charge may not judge, and is told to pay" */
+    it("may not judge, stays released, and is offered a paid plan", async () => {
+      await withInstallation({ isPastFreeAllowance: true }, async (api) => {
+        await expect(api.isEnabled({ projectId: PROJECT })).resolves.toBe(false);
+        await expect(api.getOptInAccess({ projectId: PROJECT })).resolves.toMatchObject({
+          released: false,
+          hostedReleased: true,
+          offer: "payment_required",
+        });
+        await expect(
+          codeOf(api.createRun({ projectId: PROJECT, actor: ACTOR, input: runOf() })),
+        ).resolves.toBe("instant_eval_payment_required");
+      });
+    });
+  });
+
+  describe("when a project's flag is on and nothing is billed, within the free allowance", () => {
     /** @scenario "A released organization within its free allowance may judge, with nothing to charge" */
     it("may judge, and is offered nothing to pay", async () => {
-      await withInstallation({ isFreePlan: true, modelCallPayer: "none" }, async (api) => {
+      await withInstallation({ isFreePlan: true }, async (api) => {
         await expect(api.isEnabled({ projectId: PROJECT })).resolves.toBe(true);
         await expect(api.getOptInAccess({ projectId: PROJECT })).resolves.toMatchObject({
           released: true,
@@ -386,9 +384,9 @@ describe("given a process that installs Instant Evals over the memory tier", () 
 
   describe("when a self-hosted install with the flag on has no plan and nobody pays", () => {
     /** @scenario "A self-hosted install is never asked to pay" */
-    it("may judge, and billing is never asked", async () => {
+    it("may judge, and the free budget is never asked", async () => {
       await withInstallation(
-        { isSaas: false, isFreePlan: true, modelCallPayer: "none" },
+        { isSaas: false, isFreePlan: true, isPastFreeAllowance: true },
         async (api) => {
           await expect(api.isEnabled({ projectId: PROJECT })).resolves.toBe(true);
         },

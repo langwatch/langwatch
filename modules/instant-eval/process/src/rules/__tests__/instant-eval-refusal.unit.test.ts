@@ -3,7 +3,7 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { instantEvalRefusalOf } from "../instant-eval-payer.rules.ts";
+import { instantEvalRefusalOf } from "../instant-eval-refusal.rules.ts";
 
 describe("instantEvalRefusalOf()", () => {
   describe("when payment is required", () => {

@@ -32,7 +32,7 @@ export type InstantEvalRefusal =
   | { kind: "unreleased" }
   | { kind: ExplorerSelfHostedInstantEvalOffer };
 
-/** Plan & billing: where a paid plan is picked or credits bought, which lifts either refusal. */
+/** Plan & billing: where a paid plan is picked, which lifts either refusal. */
 export const UPGRADE_HREF = "/settings/subscription";
 
 /** Where a model provider is connected, which is what a judge runs on. */
@@ -212,8 +212,8 @@ function refusalCopyFor(
   }
   if (refusal.kind === "payment_required") {
     return {
-      title: "Add a plan, a card or credits to keep judging",
-      body: `${what} Your free allowance is used up: add a plan, a card or credits in Plan & billing to keep judging. ${skip}`,
+      title: "Pick a paid plan to keep judging",
+      body: `${what} Your free allowance is used up: pick a paid plan in Plan & billing to keep judging. ${skip}`,
       action: { label: "Plan & billing", href: UPGRADE_HREF },
       ownModel: OWN_MODEL_LINK,
       dismiss: "Skip",

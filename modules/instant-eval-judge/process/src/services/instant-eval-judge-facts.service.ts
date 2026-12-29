@@ -11,6 +11,7 @@ import type {
 } from "../repositories/instant-eval-judge-spend.repository.ts";
 import type { InstantEvalJudgeUsageBilling } from "../repositories/instant-eval-judge-usage-billing.repository.ts";
 import type { InstantEvalJudgeRepositories } from "../repositories/instant-eval-judge.repositories.ts";
+import { instantEvalJudgeBudgetOf } from "../rules/instant-eval-judge-budget.rules.ts";
 import { InstantEvalJudgeCallHoldService } from "./instant-eval-judge-call-hold.service.ts";
 
 type InstantEvalJudgeFactRepositories = Pick<
@@ -142,5 +143,15 @@ export class InstantEvalJudgeFactsService {
   }): Promise<InstantEvalJudgeSpendTotal> {
     const { spendNanoUsd } = await this.repositories.spend.getTotal({ organizationId });
     return { spendNanoUsd: Number(spendNanoUsd) };
+  }
+
+  /** Admission's budget rule, read without a hold: the free dollar spent and no meter billing. */
+  async isPastFreeAllowance({ organizationId }: { organizationId: string }): Promise<boolean> {
+    const billing = await this.repositories.usageBilling.getUsageBilling({ organizationId });
+    const usageBilled = billing.outcome === "folded" && billing.fact.usageBilled;
+    if (usageBilled) return false;
+    const { spendNanoUsd } = await this.repositories.spend.getTotal({ organizationId });
+    const budget = instantEvalJudgeBudgetOf({ usageBilled, spentNanoUsd: spendNanoUsd });
+    return budget.outcome === "exhausted";
   }
 }

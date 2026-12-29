@@ -37,9 +37,8 @@ export class InstantEvalQueryBudgetExceededError extends HandledError {
 }
 
 /**
- * The organization used its free allowance and has nothing to charge: no paid plan, credits or
- * monthly bill. Usage is charged as it goes, so this is the only payment refusal; nothing was
- * judged.
+ * The organization used its free allowance and the meter does not bill it, so the judge would
+ * refuse; usage is charged as it goes, so this is the only payment refusal. Nothing was judged.
  * @see modules/instant-eval/specs/instant-eval-opt-in.feature
  */
 export class InstantEvalPaymentRequiredError extends HandledError {
@@ -48,7 +47,7 @@ export class InstantEvalPaymentRequiredError extends HandledError {
   constructor() {
     super(
       "instant_eval_payment_required",
-      "This organization has used its free Instant Evals allowance and has nothing to charge. Ask an organization admin to add a plan, a card or credits in Settings, Plan & billing.",
+      "This organization has used its free Instant Evals allowance. Ask an organization admin to pick a paid plan in Settings, Plan & billing, which bills Instant Evals monthly.",
       { httpStatus: 402, fault: "customer", ...remediation("instant_eval_payment_required") },
     );
     this.name = "InstantEvalPaymentRequiredError";

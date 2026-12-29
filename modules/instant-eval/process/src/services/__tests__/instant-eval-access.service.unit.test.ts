@@ -190,8 +190,8 @@ describe("given an organization on the hosted service with the release flag on",
     findOrganizationId: async () => "organization-1",
   };
 
-  describe("when it is within its free allowance, or something can be charged", () => {
-    /** @scenario "A released organization on a paid plan may judge" */
+  describe("when it is within its free allowance, or the meter bills it", () => {
+    /** @scenario "A released organization the meter bills may judge past its free allowance" */
     it("may judge, and no payment is required", async () => {
       const asked: string[] = [];
       const access = gate({

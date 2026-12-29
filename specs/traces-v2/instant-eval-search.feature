@@ -494,7 +494,7 @@ Feature: Instant Evals inside the Trace Explorer
       And the sentence and the terms typed beside it are routed again with Instant Evals unavailable
       And the router's answer is applied: a filter, a phrase or a question for the assistant, never an eval chip
 
-    # Instant Evals not available to the project: the popover offers a plan, a card or credits, the
+    # Instant Evals not available to the project: the popover offers a paid plan, the
     # project's own decision model, or a word with us. All are specified in
     # modules/instant-eval/specs/instant-eval-opt-in.feature ("Instant Evals that need payment open
     # the payment popover", "Instant Evals held back ask for a decision model of its own", "Instant
@@ -618,7 +618,7 @@ Feature: Instant Evals inside the Trace Explorer
     Scenario: A sentence that would have been an Instant Eval is still recognised while nothing pays
       Given Instant Evals released to an organization past its free allowance with nothing to charge
       When the browser asks instantEval.classifySearch to classify "conversations where the user is annoyed"
-      Then the classifier is offered instant_eval, since a plan, a card or credits turn them on
+      Then the classifier is offered instant_eval, since a paid plan turns them on
       And the answer still says Instant Evals are not available
       And a project the release flag holds back is not offered instant_eval, and nobody is asked who pays
       And when who pays cannot be read, the sentence goes to the judgement, whose run gate asks again

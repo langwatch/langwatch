@@ -806,7 +806,7 @@ function admitAppFunctionCall({
   if (definition.kind === "eval" && !ctx.policy.isInstantEvalsEnabled) {
     return refuse(
       "APP_FUNCTION_GATED",
-      `The function "${echoIdentifier(definition.name)}" is not available to you. A judgement is charged to one project, so it runs only in a query from one project, and only where Instant Evals are available to the organization, which on LangWatch Cloud past the free allowance takes a plan, a card or credits. Run the query from one project, or remove the call.`,
+      `The function "${echoIdentifier(definition.name)}" is not available to you. A judgement is charged to one project, so it runs only in a query from one project, and only where Instant Evals are available to the organization, which on LangWatch Cloud past the free allowance takes a paid plan. Run the query from one project, or remove the call.`,
     );
   }
 

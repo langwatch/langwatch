@@ -5110,9 +5110,9 @@ const presentations = {
     describe: () => "The run may have been deleted, or the id may belong to another project.",
   },
   instant_eval_payment_required: {
-    title: "Add a plan, a card or credits to keep judging",
+    title: "Pick a paid plan to keep judging",
     describe: () =>
-      "This organization has used its free Instant Evals allowance. Usage is charged as it goes, so an organization admin adds a plan, a card or credits in Settings, Plan & billing. Nothing was judged or charged.",
+      "This organization has used its free Instant Evals allowance. Past it, Instant Evals are billed monthly on a paid plan, which an organization admin picks in Settings, Plan & billing. Nothing was judged or charged.",
   },
   instant_eval_query_budget_exceeded: {
     title: "That's too much text to judge in one query",

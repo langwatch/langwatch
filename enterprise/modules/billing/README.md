@@ -41,6 +41,6 @@ Anything else billing needs belongs to another module and is reached through its
 
 ## Who depends on billing
 
-[data-privacy](../../../modules/data-privacy/README.md), [data-retention](../../../modules/data-retention/README.md), [entitlement](../../../modules/entitlement/README.md), [gateway](../../../modules/gateway/README.md), [instant-eval](../../../modules/instant-eval/README.md), [ops](../../../modules/ops/README.md), [organization](../../../modules/organization/README.md), [staff-access](../../../modules/staff-access/README.md) (as a peer).
+[data-privacy](../../../modules/data-privacy/README.md), [data-retention](../../../modules/data-retention/README.md), [entitlement](../../../modules/entitlement/README.md), [gateway](../../../modules/gateway/README.md), [ops](../../../modules/ops/README.md), [organization](../../../modules/organization/README.md), [staff-access](../../../modules/staff-access/README.md) (as a peer).
 
 <!-- readme:generated:end -->

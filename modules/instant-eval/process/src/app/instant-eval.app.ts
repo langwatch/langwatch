@@ -3,7 +3,6 @@ import type { Actor } from "@langwatch/authorization";
 import { AuthzApi } from "@langwatch/authz-contract";
 import { DataRetentionApi } from "@langwatch/data-retention-contract";
 import { RETENTION_TABLE_CATEGORY_MAP } from "@langwatch/data-retention-contract/retention-tables";
-import { BillingApi } from "@langwatch/enterprise-billing-contract";
 import { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { EventingCommands } from "@langwatch/eventing";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
@@ -164,8 +163,6 @@ type InstantEvalDependencies = Readonly<{
   gateway: typeof GatewayApi;
   /** The query door: a filtered shorthand target resolves its trace ids here. */
   traces: typeof TraceApi;
-  /** Who pays for a call to LangWatch models: credits or the monthly bill (ADR-252). */
-  billing: typeof BillingApi;
   /** Pages organizations for the judge-spend backfill. */
   organizations: typeof OrganizationApi;
   /** The traces:view proof a search classification's facet reads carry. */
@@ -191,7 +188,6 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
     plans: EntitlementApi,
     gateway: GatewayApi,
     traces: TraceApi,
-    billing: BillingApi,
     organizations: OrganizationApi,
     authz: AuthzApi,
     modelProviders: ModelProviderApi,
@@ -253,13 +249,13 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
     const repositories = setup.repositories;
     // A project on its own decision model judges through the leaf with its key (ADR-182).
     const hostedSwitch = InstantEvalModule.hostedSwitchOf(setup);
-    // The free allowance is the budget's, made below; asked only once a run is considered.
-    const allowance: { budget?: InstantEvalFreeBudgetService } = {};
+    // Usage is charged as it goes: refused only where the judge would refuse for the free budget.
     const payers = setup.config.isSaas
-      ? InstantEvalModule.payersOf(setup, async (organizationId) => {
-          if (!allowance.budget) return true;
-          const standing = await allowance.budget.standingOfOrganization({ organizationId });
-          return standing.allowance === null || standing.allowance.remainingUsd > 0;
+      ? InstantEvalPayerService.create({
+          peers: {
+            isPastFreeAllowance: (organizationId) =>
+              setup.channels.judges.isPastFreeAllowance({ organizationId }),
+          },
         })
       : null;
     const hosted = InstantEvalHostedSwitchJudgeService.create({
@@ -337,18 +333,14 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
     const budget = InstantEvalFreeBudgetService.create({
       peers: {
         findOrganizationId: ({ projectId }) => projects.findOrganizationId(projectId),
-        // Bounded only while nothing can be charged: usage is charged as it goes.
         isFreePlan: async ({ organizationId }) =>
-          payers
-            ? !(await payers.canPay(organizationId))
-            : (await plans.getActivePlan({ organizationId })).free,
+          (await plans.getActivePlan({ organizationId })).free,
         getSpendTotal: (input) => setup.channels.judges.getSpendTotal(input),
         isOwnDecisionModel: (input) => judge.isOwnDecisionModel(input),
       },
       reservations: repositories.budgetReservations,
       isBounded,
     });
-    allowance.budget = budget;
     const gatewayBudget = InstantEvalGatewayBudgetService.create({
       peers: {
         findSpendAttribution: spendAttributionOf(projects),
@@ -527,25 +519,6 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
             setup.dependencies.retention.getResolvedForProject({ projectId: tenantId }),
         },
       }),
-    });
-  }
-
-  /**
-   * Who may run on the hosted service: within the free allowance, or a paid plan, or what billing
-   * names as paying for a call to LangWatch models (ADR-252), as the gateway admits those calls.
-   */
-  private static payersOf(
-    setup: InstantEvalSetup,
-    hasFreeAllowanceLeft: (organizationId: string) => Promise<boolean>,
-  ): InstantEvalPayerService {
-    const { plans, billing } = setup.dependencies;
-    return InstantEvalPayerService.create({
-      peers: {
-        isFreePlan: async (organizationId) => (await plans.getActivePlan({ organizationId })).free,
-        modelCallPayer: async (organizationId) =>
-          (await billing.getModelCallPayer({ organizationId })).payer,
-        hasFreeAllowanceLeft,
-      },
     });
   }
 

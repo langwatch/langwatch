@@ -29,7 +29,7 @@ const asked = { projectId: "project-1" };
 describe("given a released organization on the hosted service that can't pay", () => {
   describe("when the popover asks what to offer", () => {
     /** @scenario "A released organization past its free allowance with nothing to charge may not judge, and is told to pay" */
-    it("is not released, and is offered a plan, a card or credits", async () => {
+    it("is not released, and is offered a paid plan", async () => {
       const { optIns } = service({
         isReleased: async () => true,
         isHostedReleased: async () => true,
@@ -45,9 +45,9 @@ describe("given a released organization on the hosted service that can't pay", (
   });
 });
 
-describe("given a released organization on the hosted service that pays", () => {
+describe("given a released organization on the hosted service within its allowance or billed by the meter", () => {
   describe("when the explorer asks for its Instant Evals access", () => {
-    /** @scenario "A released organization on a paid plan may judge" */
+    /** @scenario "A released organization the meter bills may judge past its free allowance" */
     it("is released", async () => {
       const { optIns } = service({
         isReleased: async () => true,
