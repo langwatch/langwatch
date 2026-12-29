@@ -6,6 +6,7 @@ import {
   CONTENT_KEY_CATALOG,
   type ContentCategory,
   matchesAnyAttributePattern,
+  patternReachesInside,
 } from "@langwatch/data-privacy-contract";
 import type { CategoryVisibility, Protections } from "@langwatch/trace-contract";
 
@@ -98,13 +99,6 @@ function redactMatched({
   );
 }
 
-/** Whether a pattern can match a key nested under `path`. */
-function reachesInside({ pattern, path }: { pattern: string; path: string }): boolean {
-  const [head = ""] = pattern.split("*");
-  const record = `${path}.`;
-  return head.startsWith(record) || (pattern.includes("*") && record.startsWith(head));
-}
-
 /**
  * A JSON object held as text, without the keys a rule hides in it; any other value as it is. An
  * object that cannot be walked, nested too deep for one, is hidden whole.
@@ -121,7 +115,9 @@ function redactJsonText({
   path: string;
 }): unknown {
   if (typeof value !== "string" || !value.trimStart().startsWith("{")) return value;
-  const reaching = matchers.find(({ pattern }) => reachesInside({ pattern, path }));
+  const reaching = matchers.find(({ pattern }) =>
+    patternReachesInside({ pattern, attribute: path }),
+  );
   if (!reaching) return value;
   try {
     const node = parseJsonExactly(value);

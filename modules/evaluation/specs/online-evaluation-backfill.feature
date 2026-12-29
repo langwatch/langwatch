@@ -174,6 +174,14 @@ Feature: An online evaluation judges the traces that already exist, from a date 
     And the runs of those same 2 traces judge, and the others are left out
 
   @unit
+  Scenario: The preview is refused when a kept condition reads a restricted attribute
+    Given an evaluation that keeps a condition on an attribute a rule restricts from the member
+    When the member previews a backfill
+    Then it is refused as withheld attribute values and no trace is checked
+    And while the privacy rules cannot be read it is refused for now, and may be tried again
+    And a member the rule does not hold back is told how many traces will be judged
+
+  @unit
   Scenario: The preview of an evaluation with only its query counts every match
     Given an evaluation whose only stored condition is the mark a save adds beside its query
     When a member previews a backfill

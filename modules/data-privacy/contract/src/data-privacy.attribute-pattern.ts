@@ -37,6 +37,19 @@ export function createAttributeNameMatcher(patterns: readonly string[]): (name: 
   };
 }
 
+/** Whether a pattern can match a key inside the JSON object an attribute holds. */
+export function patternReachesInside({
+  pattern,
+  attribute,
+}: {
+  pattern: string;
+  attribute: string;
+}): boolean {
+  const [head = ""] = pattern.split("*");
+  const record = `${attribute}.`;
+  return head.startsWith(record) || (pattern.includes("*") && record.startsWith(head));
+}
+
 export function matchesAnyAttributePattern(
   key: string,
   matchers: CompiledAttributeMatcher[],

@@ -5,6 +5,7 @@ import {
   compileAttributePatterns,
   createAttributeNameMatcher,
   matchesAnyAttributePattern,
+  patternReachesInside,
 } from "../data-privacy.attribute-pattern.ts";
 
 describe("compileAttributePattern", () => {
@@ -56,6 +57,15 @@ describe("matchesAnyAttributePattern", () => {
     expect(matchesAnyAttributePattern("a.b", matchers)).toBe(true);
     expect(matchesAnyAttributePattern("c.d.e", matchers)).toBe(true);
     expect(matchesAnyAttributePattern("z", matchers)).toBe(false);
+  });
+});
+
+describe("patternReachesInside", () => {
+  it("tells a pattern that can match a key inside an attribute from one that cannot", () => {
+    const reaches = (pattern: string) => patternReachesInside({ pattern, attribute: "profile" });
+
+    expect(["profile.age", "profile.*", "prof*", "*.age"].filter(reaches)).toHaveLength(4);
+    expect(["profile", "profiles.age", "acme.*"].filter(reaches)).toEqual([]);
   });
 });
 

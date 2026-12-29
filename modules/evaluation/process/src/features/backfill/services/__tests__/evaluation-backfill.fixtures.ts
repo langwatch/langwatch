@@ -17,7 +17,7 @@ import {
   withoutQueryOnlyPrecondition,
 } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import type { TraceApi, TraceCandidate } from "@langwatch/trace-contract";
+import type { Protections, TraceApi, TraceCandidate } from "@langwatch/trace-contract";
 
 import { buildMonitor } from "../../../../__tests__/support/evaluation-execution.fixtures.ts";
 import {
@@ -155,6 +155,8 @@ type HarnessInput = Readonly<{
   buckets?: OnlineEvaluationResultBucket[];
   estimate?: OnlineEvaluationEstimate;
   canSeeCosts?: boolean;
+  /** What the data-privacy rules hide from the member, or that they cannot be read. */
+  viewerRules?: Pick<Protections, "hiddenAttributes" | "policyUnresolved">;
   /** The terms PII checks run under; the price is accepted unless a test says. */
   piiTerms?: PiiCheckTerms["terms"];
   /** The data-privacy module that answers them instead. */
@@ -260,7 +262,7 @@ export function backfillHarness(input: HarnessInput = {}) {
         .filter((_, index) => index % everyNth === 0)
         .slice(0, limit),
     resolveViewerProtections: async () =>
-      ({ canSeeCosts: input.canSeeCosts ?? true }) as Awaited<
+      ({ canSeeCosts: input.canSeeCosts ?? true, ...input.viewerRules }) as Awaited<
         ReturnType<TraceApi["resolveViewerProtections"]>
       >,
   });

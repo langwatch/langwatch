@@ -141,6 +141,19 @@ Feature: Test an unsaved online evaluation on the project's own traces
     Then it is refused as withheld attribute values and no trace is read
 
   @unit
+  Scenario: A condition on an attribute that holds a restricted key is refused
+    Given a rule restricts one key inside the JSON an attribute holds, "profile.age"
+    When the member previews, counts or tests a draft with a condition on the whole attribute, "profile"
+    Then it is refused as withheld attribute values and no trace is read
+    And a condition on an attribute the rule cannot reach into is checked
+
+  @unit
+  Scenario: A condition is refused for now while the privacy rules cannot be read
+    Given the project's privacy rules cannot be read
+    When the member previews, counts or tests a draft with a condition on an attribute
+    Then the refusal says the rules cannot be read right now, and the member may try again
+
+  @unit
   Scenario: A condition on text the member may not read lists nothing it would reveal
     Given a member who may not read captured input
     When they preview a draft with the condition input contains "order"

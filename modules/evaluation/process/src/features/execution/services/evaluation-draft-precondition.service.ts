@@ -1,14 +1,11 @@
 import type { LangWatchQLProtections } from "@langwatch/analytics-contract";
-import { createAttributeNameMatcher } from "@langwatch/data-privacy-contract";
 import { holdsQueryOnlyPrecondition } from "@langwatch/monitor-contract";
-import {
-  type CheckPrecondition,
-  type CheckPreconditions,
-  filterFieldAttributes,
-  TraceAttributeValuesWithheldError,
-  type TraceApi,
-} from "@langwatch/trace-contract";
+import type { CheckPreconditions, TraceApi } from "@langwatch/trace-contract";
 
+import {
+  type ConditionProtections,
+  refuseRestrictedConditions,
+} from "../../../rules/evaluation-restricted-conditions.rules.ts";
 import { buildTraceEvaluationFields } from "../../../rules/evaluation-trace-fields.rules.ts";
 import { beforeDeadline } from "./evaluation-draft-test-deadline.service.ts";
 import { EvaluationPreconditionService } from "./evaluation-precondition.service.ts";
@@ -28,25 +25,11 @@ type Check = Readonly<{
   projectId: string;
   preconditions: CheckPreconditions;
   /** Text the viewer may not read is checked as absent, so a condition never reveals it. */
-  protections: Pick<
-    LangWatchQLProtections,
-    "canSeeCapturedInput" | "canSeeCapturedOutput" | "hiddenAttributes"
-  >;
+  protections: Pick<LangWatchQLProtections, "canSeeCapturedInput" | "canSeeCapturedOutput"> &
+    ConditionProtections;
   /** When each trace occurred, where the caller knows it: its reads skip looking that up. */
   occurredAtMs?: ReadonlyMap<string, number>;
 }>;
-
-/** Refuses a condition on an attribute restricted from the viewer: its matches would tell it. */
-function refuseRestrictedConditions({
-  preconditions,
-  protections: { hiddenAttributes = [] },
-}: Pick<Check, "preconditions" | "protections">): void {
-  const isHidden = createAttributeNameMatcher(hiddenAttributes);
-  const readsHidden = ({ field, key, subkey, value }: CheckPrecondition) =>
-    filterFieldAttributes({ field, key, subkey, names: [value] }).some(isHidden);
-  const refused = preconditions.find(readsHidden);
-  if (refused) throw new TraceAttributeValuesWithheldError(refused.field);
-}
 
 /**
  * Which of an unsaved online evaluation's matches its kept preconditions let through, decided by

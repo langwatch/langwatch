@@ -29,33 +29,83 @@ describe("counting the matches that meet kept conditions", () => {
 });
 
 describe("picking the matches of a condition on a restricted attribute", () => {
-  /** @scenario "A condition on a restricted attribute is refused" */
-  it.each<[string, CheckPrecondition, string]>([
-    ["the user", { field: "metadata.user_id", rule: "is", value: "user-1" }, "langwatch.user_id"],
-    [
-      "a metadata value",
-      { field: "metadata.value", key: "salary_band", rule: "is", value: "b2" },
-      "metadata.salary_band",
-    ],
-  ])("refuses %s before a trace is read", async (_, condition, rule) => {
-    const service = EvaluationDraftPreconditionService.create({
+  const WITHHELD = { code: "trace_attribute_values_withheld" };
+  const CHECKED = { ids: [], checked: 1 };
+  const pickUnder = ({
+    condition,
+    ...rules
+  }: {
+    condition: CheckPrecondition;
+    hiddenAttributes: string[];
+    isContentPolicyUnreadable?: boolean;
+  }) =>
+    EvaluationDraftPreconditionService.create({
       traces: createApiFixture<TraceApi>({ findSummary: async () => null }),
+    }).pick({
+      projectId: "project-1",
+      preconditions: [condition],
+      protections: { canSeeCapturedInput: true, canSeeCapturedOutput: true, ...rules },
+      traceIds: ["trace-1"],
     });
-    const pickUnder = (hiddenAttributes: string[]) =>
-      service.pick({
-        projectId: "project-1",
-        preconditions: [condition],
-        protections: {
-          canSeeCapturedInput: true,
-          canSeeCapturedOutput: true,
-          hiddenAttributes,
-        },
-        traceIds: ["trace-1"],
-      });
+  const onUser: CheckPrecondition = { field: "metadata.user_id", rule: "is", value: "user-1" };
+  const onKey = (key: string, rule: CheckPrecondition["rule"], value: string) =>
+    ({ field: "metadata.value", key, rule, value }) satisfies CheckPrecondition;
 
-    await expect(pickUnder([rule])).rejects.toMatchObject({
-      code: "trace_attribute_values_withheld",
+  const named = [
+    { name: "the user", condition: onUser, rule: "langwatch.user_id" },
+    {
+      name: "a metadata value",
+      condition: onKey("salary_band", "is", "b2"),
+      rule: "metadata.salary_band",
+    },
+  ];
+
+  /** @scenario "A condition on a restricted attribute is refused" */
+  it.each(named)("refuses $name before a trace is read", async ({ condition, rule }) => {
+    await expect(pickUnder({ condition, hiddenAttributes: [rule] })).rejects.toMatchObject(
+      WITHHELD,
+    );
+    await expect(pickUnder({ condition, hiddenAttributes: ["acme.*"] })).resolves.toEqual(CHECKED);
+  });
+
+  const nested = [
+    { condition: onKey("profile", "contains", '"age":42'), rule: "metadata.profile.age" },
+    { condition: onKey("profile", "not_contains", "42"), rule: "metadata.profile.*" },
+    { condition: onKey("profile", "is", '{"age":42}'), rule: "metadata.profile.age" },
+    { condition: onKey("profile", "matches_regex", "4[0-9]"), rule: "*.age" },
+    { condition: onKey("profile", "is", ' {"age":42}'), rule: "*.age" },
+  ];
+
+  /** @scenario "A condition on an attribute that holds a restricted key is refused" */
+  it.each(nested)(
+    "refuses $condition.rule on the whole attribute under $rule",
+    async ({ condition, rule }) => {
+      await expect(pickUnder({ condition, hiddenAttributes: [rule] })).rejects.toMatchObject(
+        WITHHELD,
+      );
+    },
+  );
+
+  /** @scenario "A condition on an attribute that holds a restricted key is refused" */
+  it("checks a condition the rule cannot reach into", async () => {
+    const plan = onKey("plan", "contains", "pro");
+
+    await expect(
+      pickUnder({ condition: plan, hiddenAttributes: ["metadata.profile.age"] }),
+    ).resolves.toEqual(CHECKED);
+    await expect(
+      pickUnder({ condition: onKey("plan", "is", "pro"), hiddenAttributes: ["*.age"] }),
+    ).resolves.toEqual(CHECKED);
+  });
+
+  /** @scenario "A condition is refused for now while the privacy rules cannot be read" */
+  it("says the rules cannot be read instead of naming a rule", async () => {
+    const unreadable = { hiddenAttributes: ["*"], isContentPolicyUnreadable: true };
+
+    await expect(pickUnder({ condition: onUser, ...unreadable })).rejects.toMatchObject({
+      code: "data_privacy_rules_unavailable",
+      httpStatus: 503,
+      retryable: true,
     });
-    await expect(pickUnder(["acme.*"])).resolves.toEqual({ ids: [], checked: 1 });
   });
 });

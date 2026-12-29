@@ -1,0 +1,63 @@
+/**
+ * Refuses an online evaluation's conditions that would tell a member what a data-privacy rule
+ * restricts from them.
+ * @see modules/evaluation/specs/online-evaluation-test-it.feature
+ */
+import type { LangWatchQLProtections } from "@langwatch/analytics-contract";
+import { createAttributeNameMatcher, patternReachesInside } from "@langwatch/data-privacy-contract";
+import {
+  type CheckPrecondition,
+  type CheckPreconditions,
+  DataPrivacyRulesUnavailableError,
+  filterFieldAttributes,
+  TraceAttributeValuesWithheldError,
+} from "@langwatch/trace-contract";
+
+/** What decides whether a member may learn which traces meet a condition. */
+export type ConditionProtections = Pick<
+  LangWatchQLProtections,
+  "hiddenAttributes" | "isContentPolicyUnreadable"
+>;
+
+/**
+ * Whether a condition on a whole attribute tells a key hidden inside it. A pattern that starts
+ * with a wildcard can reach into any attribute, so equality counts only against a JSON object.
+ */
+function tellsHiddenKey({
+  condition: { field, rule, value },
+  attribute,
+  hiddenAttributes,
+}: {
+  condition: CheckPrecondition;
+  attribute: string;
+  hiddenAttributes: readonly string[];
+}): boolean {
+  if (field !== "metadata.value") return false;
+  const isObject = value.trimStart().startsWith("{");
+  return hiddenAttributes.some(
+    (pattern) =>
+      patternReachesInside({ pattern, attribute }) &&
+      (rule !== "is" || isObject || pattern.startsWith(`${attribute}.`)),
+  );
+}
+
+/** Refuses a condition on an attribute restricted from the viewer: its matches would tell it. */
+export function refuseRestrictedConditions({
+  preconditions,
+  protections: { hiddenAttributes = [], isContentPolicyUnreadable },
+}: {
+  preconditions: CheckPreconditions;
+  protections: ConditionProtections;
+}): void {
+  const isHidden = createAttributeNameMatcher(hiddenAttributes);
+  const refused = preconditions.find((condition) => {
+    const { field, key, subkey, value } = condition;
+    return filterFieldAttributes({ field, key, subkey, names: [value] }).some(
+      (attribute) =>
+        isHidden(attribute) || tellsHiddenKey({ condition, attribute, hiddenAttributes }),
+    );
+  });
+  if (!refused) return;
+  if (isContentPolicyUnreadable) throw new DataPrivacyRulesUnavailableError();
+  throw new TraceAttributeValuesWithheldError(refused.field);
+}
