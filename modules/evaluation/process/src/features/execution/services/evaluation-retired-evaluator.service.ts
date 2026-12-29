@@ -15,12 +15,20 @@ import {
   SAME_MEANING_PROMPT,
   type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
-import { defaultJudgeModelOf, type ModelProviderApi } from "@langwatch/model-provider-contract";
+import { HandledError } from "@langwatch/handled-error";
+import {
+  type DefaultJudgeModel,
+  defaultJudgeModelOf,
+  isDecisionModelId,
+  isShutDownModel,
+  type ModelProviderApi,
+} from "@langwatch/model-provider-contract";
 
 import { OPENAI_MODERATION_NOT_SET_UP } from "../../../rules/evaluation-guardrail.rules.ts";
 import { failOnApplied } from "../../../rules/evaluation-llm-judge.rules.ts";
 import type { EvaluatorModelEnvService } from "../../evaluators/services/evaluator-model-env.service.ts";
 import type { RunEvaluationParams } from "./evaluation-execution.service.ts";
+import type { EvaluationLlmJudgeService } from "./evaluation-llm-judge.service.ts";
 import type { EvaluationModelCascadeService } from "./evaluation-model-cascade.service.ts";
 
 /** The feature whose model is the project's normal evaluator model. */
@@ -30,17 +38,25 @@ export type EvaluationRetiredEvaluatorDeps = Readonly<{
   decisionModels: Pick<ModelProviderApi, "resolveDecisionModel" | "listDecisionModelsForProject">;
   /** The project's normal evaluator model, asked where no decision model can answer. */
   projectModels: Pick<EvaluationModelCascadeService, "findModelToCall">;
+  /**
+   * Whether the project has the new editor, and whether it can call the model a check was saved
+   * with. A process without it reads the editor as off.
+   */
+  llmJudge?: Pick<EvaluationLlmJudgeService, "isOn" | "assertModelEnabled"> | undefined;
   /** Which keys a check that called Azure Content Safety or OpenAI's moderation API has. */
   modelEnvResolver: Pick<EvaluatorModelEnvService, "resolveForEvaluator">;
   /**
-   * The hosted product, where LangWatch Instant answers when the project has no model of its own
-   * for Instant Evals, and where moderation never had a key.
+   * The hosted product, where LangWatch Instant answers with the new editor on and no decision
+   * model of the project's own, and where moderation never had a key.
    */
   isSaas: boolean;
 }>;
 
 /** The judge of a run; without a model it names none, and its reading is the error saying so. */
 type RetiredRunJudge = RetiredEvaluatorJudge & Readonly<{ hasModel: boolean }>;
+
+/** The model a run's judge names, or the project's normal evaluator model. */
+type JudgeModelChoice = DefaultJudgeModel | Readonly<{ kind: "llm_judge"; model: string }>;
 
 const NO_EXPECTED_OUTPUT = "Skipped: there is no expected output to compare the output with.";
 const NO_LANGUAGE_TO_COMPARE_WITH =
@@ -149,19 +165,61 @@ export class EvaluationRetiredEvaluatorService {
   }): Promise<RetiredRunJudge[]> {
     const read = readRetiredEvaluator({ evaluatorType, settings });
     if (read.kind === "current") return [];
-    const { isSaas, decisionModels, projectModels } = this.deps;
-    const column = await decisionModels.resolveDecisionModel({ projectId });
-    const available = isSaas
-      ? []
-      : await decisionModels.listDecisionModelsForProject({ projectId });
-    const chosen = defaultJudgeModelOf({ isSaas, column, available });
-    if (chosen.kind === "decision") return [{ ...read.judgeOn(chosen), hasModel: true }];
-    const model = await projectModels.findModelToCall({
+    const chosen = (await this.#runsOnProjectModels(projectId))
+      ? await this.#projectChoiceOf({ projectId, settings })
+      : await this.#defaultChoiceOf(projectId);
+    if (chosen.kind !== "project_model") return [{ ...read.judgeOn(chosen), hasModel: true }];
+    const model = await this.deps.projectModels.findModelToCall({
       projectId,
       featureKey: PROJECT_JUDGE_FEATURE_KEY,
     });
     if (!model) return [{ ...read.judgeOn({ model: "", kind: "llm_judge" }), hasModel: false }];
     return [{ ...read.judgeOn({ model, kind: "llm_judge" }), hasModel: true }];
+  }
+
+  /** On the hosted product, a check runs on the project's own models until its editor is on. */
+  async #runsOnProjectModels(projectId: string): Promise<boolean> {
+    const { isSaas, llmJudge } = this.deps;
+    return isSaas && !(await llmJudge?.isOn({ projectId }));
+  }
+
+  /** The project's ready decision model, else the saved one it can call, else its normal one. */
+  async #projectChoiceOf({
+    projectId,
+    settings,
+  }: {
+    projectId: string;
+    settings: Record<string, unknown> | null | undefined;
+  }): Promise<JudgeModelChoice> {
+    const column = await this.deps.decisionModels.resolveDecisionModel({ projectId });
+    if (column.kind === "own") return { kind: "decision", model: column.model };
+    const model = settings?.model;
+    if (typeof model !== "string" || !(await this.#canCall({ projectId, model }))) {
+      return { kind: "project_model" };
+    }
+    return { kind: "llm_judge", model };
+  }
+
+  /** Whether a chat model still answers and one of the project's providers serves it. */
+  async #canCall({ projectId, model }: { projectId: string; model: string }): Promise<boolean> {
+    const { llmJudge } = this.deps;
+    if (!llmJudge || !model || isDecisionModelId(model) || isShutDownModel(model)) return false;
+    try {
+      await llmJudge.assertModelEnabled({ projectId, settings: { model } });
+      return true;
+    } catch (error) {
+      if (HandledError.isHandled(error) && error.code === "evaluator_config_error") return false;
+      throw error;
+    }
+  }
+
+  async #defaultChoiceOf(projectId: string): Promise<JudgeModelChoice> {
+    const { isSaas, decisionModels } = this.deps;
+    const column = await decisionModels.resolveDecisionModel({ projectId });
+    const available = isSaas
+      ? []
+      : await decisionModels.listDecisionModelsForProject({ projectId });
+    return defaultJudgeModelOf({ isSaas, column, available });
   }
 
   /**

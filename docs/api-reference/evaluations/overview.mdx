@@ -31,7 +31,7 @@ With the editor off, most evaluators that skip or fail answer `passed: true`. Th
 - Any evaluator that ran out of time.
 - Code that got no free slot to run in (`evaluator_busy`).
 - An evaluator this server cannot run, such as an LLM judge or code without the NLP service.
-- A retired evaluator, also when it skips.
+- The retired `lingua/language_detection`, also when it skips.
 
 A server cannot run an LLM judge without the NLP service. It cannot run a code or workflow evaluator, a regex rule or a format check without the NLP service either, or where running code is switched off. An NLP service that is only down for a moment counts as a failed evaluator.
 

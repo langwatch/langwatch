@@ -61,7 +61,12 @@ export function createPrismaProjects(prisma: PrismaClient): ProjectApi {
     const project = await prisma.project.findUnique({
       where: { id },
       include: { team: true },
-      omit: { legacyApiKeyLastUsedAt: true, apiKeyHash: true },
+      omit: {
+        legacyApiKeyLastUsedAt: true,
+        legacyApiKeyRefusedAt: true,
+        legacyApiKeyNoticeClosedAt: true,
+        apiKeyHash: true,
+      },
     });
     return projectWithTeamSchema.nullable().parse(project);
   };

@@ -279,7 +279,10 @@ describe("a check that wants a French reply, given a Dutch one", () => {
     ["the top level of its config", { config: FRENCH }, "evaluations/evaluators/french"],
     ["its online evaluation", { parameters: FRENCH }, undefined],
   ])("fails before and after the move with the language in %s", async (_where, stored, path) => {
-    const { call, move, asked, monitorSlug } = await doorOver(stored);
+    const { call, move, asked, monitorSlug } = await doorOver({
+      ...stored,
+      isEditorOn: true,
+    });
     const door = path ?? `guardrails/${monitorSlug}`;
 
     const before = await call(door);
@@ -339,20 +342,33 @@ describe("a guardrail call by the old id", () => {
     expect(asked).toEqual([]);
   });
 
-  /** @scenario "A guardrail whose service was never set up still lets the text through" */
+  /** @scenario "With the new editor off a guardrail that was not judged answers as it did before" */
   it.each([false, true])(
-    "does not pass when it has its keys and its judge fails, the new editor on: %s",
+    "has its keys and its judge fails, the new editor on: %s",
     async (isEditorOn) => {
       const setUp = { hasAzureKeys: true, isModelSetUp: false, isEditorOn };
       const { call, asked } = await doorOver(setUp);
 
       expect(await call("guardrails/azure%2Fjailbreak")).toMatchObject({
         status: "error",
-        passed: false,
+        passed: !isEditorOn,
       });
-      expect(asked).toHaveLength(1);
+      // With the editor off no model of the project's own is left to ask.
+      expect(asked).toHaveLength(isEditorOn ? 1 : 0);
     },
   );
+
+  /** @scenario "With the new editor off a guardrail that is sent no text passes" */
+  it.each([false, true])("sent no text, the new editor on: %s", async (isEditorOn) => {
+    const { call, asked } = await doorOver({ isEditorOn });
+
+    const answered = await call("guardrails/langevals%2Fcompetitor_llm", {
+      data: { input: "", output: "" },
+    });
+
+    expect(answered["passed"]).toBe(!isEditorOn);
+    expect(asked).toEqual([]);
+  });
 
   /** @scenario "With no model at all the result says what to set up" */
   it("does not pass on a self-hosted install with no model, and says what to set up", async () => {

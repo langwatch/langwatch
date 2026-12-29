@@ -8,7 +8,7 @@ import { ClickHouseSchemaLock } from "@langwatch/clickhouse-client";
 import {
   cloneClickHouseTemplate,
   keepExpiredTestRows,
-  startTestClickHouseEndpoints,
+  startSharedTestServer,
   type TestClickHouseEndpoint,
 } from "@langwatch/clickhouse-client/testing";
 
@@ -17,9 +17,6 @@ import { shippedMigrationsDigest } from "../migrations-digest.ts";
 
 /** Every version of the template starts with this; building one drops the others. */
 const TEMPLATE_PREFIX = "test_migrated_template_";
-
-/** The suite name the shared server is provisioned under, so every caller lands on one. */
-const SERVER_SUITE = "migrated-schema";
 
 /** The table a finished copy holds, named by the template it came from. */
 const copyReadyTable = (template: string) => `_langwatch_copy_of_${template}`;
@@ -58,12 +55,7 @@ export async function startMigratedTestClickHouses({
   /** The test process's environment (native server or containers). */
   environment: Readonly<Record<string, string | undefined>>;
 }): Promise<TestClickHouseEndpoint[]> {
-  const [server] = await startTestClickHouseEndpoints({
-    suite: SERVER_SUITE,
-    names: ["server"],
-    environment,
-  });
-  if (!server) throw new Error("No ClickHouse server was provisioned for the migrated schema");
+  const server = await startSharedTestServer({ environment });
   const endpoints: TestClickHouseEndpoint[] = [];
   for (const name of names) {
     endpoints.push(await migratedDatabaseOn({ server, suite, name, environment }));
