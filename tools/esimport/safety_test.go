@@ -73,6 +73,8 @@ func TestResumeWithOneEndOfTheRange(t *testing.T) {
 	_, target, options := install(t, 20)
 	ctx, stop := context.WithCancel(t.Context())
 	options.From, options.given = options.To.AddDate(-1, 0, 0), bounds{from: true}
+	// One request at a time: a second one could still be on its way when the next run asks.
+	options.Batch, options.Concurrency = 6, 1
 	sent := sentBy(target, 8, stop)
 	_, err := Run(ctx, options, t.Output())
 	require.ErrorIs(t, err, context.Canceled)
@@ -88,8 +90,8 @@ func TestResumeWithOneEndOfTheRange(t *testing.T) {
 func TestResumeWithASmallerPage(t *testing.T) {
 	_, target, options := install(t, 20)
 	ctx, stop := context.WithCancel(t.Context())
-	options.Batch, options.Concurrency = 5, 2
-	sent := sentBy(target, 10, stop)
+	options.Batch, options.Concurrency = 10, 1
+	sent := sentBy(target, 8, stop)
 	_, err := Run(ctx, options, t.Output())
 	require.ErrorIs(t, err, context.Canceled)
 
