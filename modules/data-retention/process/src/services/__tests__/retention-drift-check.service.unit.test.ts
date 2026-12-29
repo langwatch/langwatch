@@ -157,17 +157,22 @@ describe("the drift check's daily wake", () => {
       expect(sent.every((each) => each.occurredAt === AT)).toBe(true);
     });
 
-    it("runs the sweep through the scheduled pipeline's commands", async () => {
+    /** @scenario "A check leaves out the last day before it runs, however late that is" */
+    it("runs the sweep's checks through the pipeline, each at its own time", async () => {
       const eventing = new EventSourcing({
         eventStore: EventStoreMemory.createForTesting(),
         processStore: InMemoryProcessStore.createForTesting(),
       });
       try {
         const { requests } = harness();
+        const RUN_AT = AT + 19 * 60 * 60_000;
         const checked = vi.fn(async () => []);
         const registered = eventing.register(
           buildRetentionDriftPipeline({
-            checkCommand: CheckRetentionDriftCommand.create({ checker: { check: checked } }),
+            checkCommand: CheckRetentionDriftCommand.create({
+              checker: { check: checked },
+              now: () => RUN_AT,
+            }),
             sweep: {
               request: ({ at }) => requests.requestAll({ at }),
               deleteDispatchedBefore: async () => 0,
@@ -177,7 +182,7 @@ describe("the drift check's daily wake", () => {
         requests.connect((data) => registered.commands.checkRetentionDrift.send(data));
         await requests.requestAll({ at: AT });
         await vi.waitFor(() =>
-          expect(checked).toHaveBeenCalledWith({ organizationId: "organization-1", at: AT }),
+          expect(checked).toHaveBeenCalledWith({ organizationId: "organization-1", at: RUN_AT }),
         );
       } finally {
         await eventing.close();

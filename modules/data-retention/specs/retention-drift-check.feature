@@ -96,6 +96,12 @@ Feature: A daily check flags stored rows on a period other than the setting
     When the drift check runs for the organization
     Then no drift is recorded for that project
 
+  @unit
+  Scenario: A check leaves out the last day before it runs, however late that is
+    Given an organization's check runs nineteen hours after the daily wake
+    When it reads the stored rows
+    Then the day it leaves out ends when the check runs, not at the wake
+
   @integration
   Scenario: Events that are never deleted are not compared with a period
     Given the event log holds events of a kind that is kept forever

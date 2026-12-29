@@ -4,6 +4,7 @@
  * Spec: modules/data-retention/specs/stored-retention-count.feature
  */
 import type {
+  ResolvedRetention,
   StoredRetentionReport,
   StoredRetentionUnread,
 } from "@langwatch/data-retention-contract";
@@ -58,10 +59,9 @@ export class StoredRetentionCountService {
   }): Promise<StoredRetentionReport> {
     const nowMs = this.#now();
     const deadline = StoredRetentionDeadlineService.create({ ms: deadlineAtMs - nowMs });
-    const [resolved, placements] = await Promise.all([
-      this.options.projects.getResolvedForProjects({ projectIds }),
-      this.options.placements.findProjectPlacements({ projectIds }),
-    ]);
+    const known = await this.#readProjects({ projectIds, deadline });
+    if (known === undefined) return { counts: [], unread: [{ table: null, projectIds }] };
+    const { resolved, placements } = known;
     // With no project row there is no setting to compare with, so its rows are named unread.
     const unplaced = projectIds.filter((projectId) => !resolved.has(projectId));
     const [{ stamps, tables, unread }, meter] = await Promise.all([
@@ -96,6 +96,34 @@ export class StoredRetentionCountService {
         ...(unplaced.length === 0 ? [] : [{ table: null, projectIds: unplaced }]),
       ],
     };
+  }
+
+  /** The projects' settings and places; undefined when they cannot be read in time. */
+  async #readProjects({
+    projectIds,
+    deadline,
+  }: {
+    projectIds: readonly string[];
+    deadline: StoredRetentionDeadlineService;
+  }): Promise<
+    | { resolved: Map<string, ResolvedRetention>; placements: DataRetentionProjectPlacement[] }
+    | undefined
+  > {
+    try {
+      const [resolved, placements] = await deadline.settle(() =>
+        Promise.all([
+          this.options.projects.getResolvedForProjects({ projectIds }),
+          this.options.placements.findProjectPlacements({ projectIds }),
+        ]),
+      );
+      return { resolved, placements };
+    } catch (error) {
+      this.#logger.warn(
+        { projects: projectIds.length, projectId: projectIds[0], error },
+        "The projects' retention settings could not be read",
+      );
+      return undefined;
+    }
   }
 
   /** The stamps by project, table and setting; an empty group where a metered table has none. */

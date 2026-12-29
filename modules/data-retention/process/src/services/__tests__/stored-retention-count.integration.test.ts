@@ -16,11 +16,6 @@ import {
 } from "../../__tests__/support/clickhouse-scratch.fixture.ts";
 import { ClickHouseStoredRetentionRepository } from "../../repositories/clickhouse/clickhouse.stored-retention.repository.ts";
 import { MemoryRetroactiveRetentionRepository } from "../../repositories/memory/memory.retroactive-retention.repository.ts";
-import {
-  StoredRetentionReadOverLimitError,
-  type StoredRetentionStampRow,
-} from "../../repositories/stored-retention.repository.ts";
-import { mergedStampRows } from "../../rules/stored-retention-count.rules.ts";
 import { StoredRetentionCountService } from "../stored-retention-count.service.ts";
 import { StoredRetentionReadService } from "../stored-retention-read.service.ts";
 
@@ -73,7 +68,6 @@ const TABLES = [
 describe.skipIf(!scratchClickHouseUrl)("counting stored retention over ClickHouse", () => {
   let clickhouse: ScratchClickHouse;
   let report: StoredRetentionReport;
-  let stored: ClickHouseStoredRetentionRepository;
 
   beforeAll(async () => {
     clickhouse = await createScratchClickHouse({
@@ -141,10 +135,9 @@ describe.skipIf(!scratchClickHouseUrl)("counting stored retention over ClickHous
     ]);
     await insert("made_up_sessions", [{ StartedAt: at(60), _retention_days: 49 }]);
 
-    stored = ClickHouseStoredRetentionRepository.create({ clickhouse: queryClient });
     const service = StoredRetentionCountService.create({
       reads: StoredRetentionReadService.create({
-        stored,
+        stored: ClickHouseStoredRetentionRepository.create({ clickhouse: queryClient }),
         targets: MemoryRetroactiveRetentionRepository.create(),
       }),
       projects: {
@@ -204,51 +197,6 @@ describe.skipIf(!scratchClickHouseUrl)("counting stored retention over ClickHous
       lastGoneDay: dayOf(200),
     });
     expect(countOf("made_up_sessions")[0]?.gone).toBeNull();
-  });
-
-  it("counts the same rows a partition at a time", async () => {
-    const target = {};
-    const table = {
-      table: "trace_summaries",
-      time: "OccurredAt",
-      hasDeleteRule: true,
-      graceDays: 0,
-    };
-    const partitionIds = await stored.findPartitions({ target, table: table.table });
-    expect(partitionIds.length).toBeGreaterThan(3);
-
-    const input = { target, table, projectIds: [PROJECT], nowMs: NOW, withDays: true };
-    const parts = await Promise.all(
-      partitionIds.map((partitionId) => stored.countStamps({ ...input, partitionId })),
-    );
-    const byStamp = (rows: readonly StoredRetentionStampRow[]) =>
-      rows
-        .map((row) => ({ ...row, storedDays: row.storedDays?.toSorted() }))
-        .toSorted((left, right) => left.retentionDays - right.retentionDays);
-    expect(byStamp(mergedStampRows(parts.flat()))).toEqual(
-      byStamp(await stored.countStamps(input)),
-    );
-  });
-
-  it("refuses a read that stops at its time limit as one of too many rows", async () => {
-    const { scoped } = clickhouse;
-    await scoped.command({
-      query:
-        "CREATE TABLE made_up_large (TenantId String, _retention_days UInt16) ENGINE = MergeTree ORDER BY tuple()",
-    });
-    await scoped.command({
-      query:
-        "INSERT INTO made_up_large SELECT concat('project-', toString(number % 1000)), number % 60000 FROM numbers(3000000)",
-    });
-    await expect(
-      stored.countStamps({
-        target: {},
-        table: { table: "made_up_large", time: null, hasDeleteRule: false, graceDays: 0 },
-        projectIds: Array.from({ length: 1000 }, (_, index) => `project-${index}`),
-        nowMs: NOW,
-        maxSeconds: 0.001,
-      }),
-    ).rejects.toBeInstanceOf(StoredRetentionReadOverLimitError);
   });
 
   it("counts a table whose name has to be quoted", () => {

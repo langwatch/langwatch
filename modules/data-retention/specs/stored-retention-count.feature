@@ -143,3 +143,9 @@ Feature: Stored retention is counted per project and table
     Given one project has no project row and another's server cannot be resolved
     When stored retention is counted
     Then both are named as not read, and neither is compared with a default setting
+
+  @unit
+  Scenario: Without the settings every project is named unread
+    Given the projects' retention settings cannot be read in the time of the call
+    When the projects are counted
+    Then no count is answered and every project is named as not read
