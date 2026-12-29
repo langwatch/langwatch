@@ -107,7 +107,12 @@ describe("rum's browser config", () => {
 
     /** @scenario "Browser tracing stays off unless the app's base URL is a web address" */
     it("disables browser tracing when the base URL names no web origin", async () => {
-      for (const url of ["not a url", "mailto:ops@acme.example"]) {
+      for (const url of [
+        "not a url",
+        "mailto:ops@acme.example",
+        "ftp://langwatch.acme.example",
+        "blob:https://langwatch.acme.example/0f3c",
+      ]) {
         const projection = await projected({
           RUM_ENABLED: "true",
           RUM_COLLECTOR_ENDPOINT: COLLECTOR,
