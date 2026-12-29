@@ -2,6 +2,8 @@ import {
   AVAILABLE_EVALUATORS,
   type EvaluatorDefinition,
   type EvaluatorTypes,
+  isRetiredEvaluatorType,
+  refusedEvaluatorTypeMessage,
 } from "@langwatch/evaluator-contract";
 
 /**
@@ -72,6 +74,7 @@ function formatEvaluatorDetail(evaluatorType: string): string {
     | EvaluatorDefinition<EvaluatorTypes>
     | undefined;
 
+  if (isRetiredEvaluatorType(evaluatorType)) return refusedEvaluatorTypeMessage(evaluatorType);
   if (!def) {
     return `Unknown evaluator type: "${evaluatorType}". Use \`discover_schema({ category: 'evaluators' })\` to see all available types.`;
   }

@@ -63,6 +63,11 @@ class RecordingRetroactive implements RetroactiveRetentionRepository {
     this.calls.push("killMutation");
   }
 
+  async getProjectTarget(): Promise<ClickHouseTarget> {
+    this.calls.push("getProjectTarget");
+    return {};
+  }
+
   keepForeverTargets(): readonly ClickHouseTarget[] {
     return [];
   }

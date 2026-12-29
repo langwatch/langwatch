@@ -104,7 +104,10 @@ function harness(existing: PolicyWrite[] = []) {
   // The extension it records is the extension pipeline's concern, covered beside it.
   const extensions = RetentionExtensionService.create({
     seatPolicies: { applyActivationRetention },
-    projects: { findScopeProjectIds: async () => [] },
+    projects: {
+      findScopeProjectIds: async () => [],
+      getResolvedForProjects: async () => new Map(),
+    },
   });
   extensions.connect({
     record: async () => undefined,

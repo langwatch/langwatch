@@ -1334,16 +1334,16 @@ interface Input {
 // Output: experimentRunWithItemsSchema.nullable() (inline, ../contract/src/experiment.trpc.ts:305)
 
 // experiments.listResultFeedback
-// Input: listResultFeedbackInputSchema, ../contract/src/experiment-run.ts:530
+// Input: listResultFeedbackInputSchema, ../contract/src/experiment-run.ts:536
 interface Input {
   projectId: string;
   experimentId: string;
   runId: string;
 }
-type Output = z.infer<typeof resultFeedbackOwnedListSchema>; // ../contract/src/experiment-run.ts:591
+type Output = z.infer<typeof resultFeedbackOwnedListSchema>; // ../contract/src/experiment-run.ts:597
 
 // experiments.setResultFeedback
-// Input: setResultFeedbackInputSchema, ../contract/src/experiment-run.ts:506
+// Input: setResultFeedbackInputSchema, ../contract/src/experiment-run.ts:512
 interface Input {
   projectId: string;
   experimentId: string;
@@ -1355,10 +1355,10 @@ interface Input {
   comment?: string;
   category?: string;
 }
-type Output = z.infer<typeof resultFeedbackSavedSchema>; // ../contract/src/experiment-run.ts:602
+type Output = z.infer<typeof resultFeedbackSavedSchema>; // ../contract/src/experiment-run.ts:608
 
 // experiments.removeResultFeedback
-// Input: removeResultFeedbackInputSchema, ../contract/src/experiment-run.ts:518
+// Input: removeResultFeedbackInputSchema, ../contract/src/experiment-run.ts:524
 interface Input {
   projectId: string;
   experimentId: string;
@@ -1406,13 +1406,14 @@ Declared at `src/eventing/experiment-run-processing.pipeline.ts:159`. Events: `e
 
 ### Pipeline `experiment_trace_erasure` (aggregate `experiment_trace_erasure`)
 
-Declared at `src/eventing/experiment-trace-erasure.pipeline.ts:207`. Events: `experimentTraceRunsFoundEventSchema`, `experimentTraceRowsErasedEventSchema`, `experimentTraceRowsEraseFailedEventSchema`.
+Declared at `src/eventing/experiment-trace-erasure.pipeline.ts:210`. Events: `experimentTraceRunsFoundEventSchema`, `experimentTraceRowsErasedEventSchema`, `experimentTraceRowsEraseFailedEventSchema`.
 
 | Kind            | Name                         | Handles                                                              | Declared at                                             |
 | --------------- | ---------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------- |
-| command         | `recordTraceRowsErased`      | –                                                                    | `src/eventing/experiment-trace-erasure.pipeline.ts:216` |
-| command         | `recordTraceRowsEraseFailed` | –                                                                    | `src/eventing/experiment-trace-erasure.pipeline.ts:217` |
-| peer subscriber | `eraseTraceRows`             | `lw.trace_erasure.traces_marked` from [trace](../../trace/README.md) | `src/eventing/experiment-trace-erasure.pipeline.ts:218` |
+| command         | `recordTraceRowsErased`      | –                                                                    | `src/eventing/experiment-trace-erasure.pipeline.ts:220` |
+| command         | `recordTraceRowsEraseFailed` | –                                                                    | `src/eventing/experiment-trace-erasure.pipeline.ts:221` |
+| peer subscriber | `eraseTraceRows`             | `lw.trace_erasure.traces_marked` from [trace](../../trace/README.md) | `src/eventing/experiment-trace-erasure.pipeline.ts:222` |
+| retention       | `≈ retention`                | –                                                                    | `src/eventing/experiment-trace-erasure.pipeline.ts:219` |
 
 ### Tasks
 

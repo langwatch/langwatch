@@ -30,7 +30,7 @@ The evaluator runs after the response is sent. A monitor never delays or blocks 
 | Use case | Example |
 |----------|---------|
 | Quality monitoring | An LLM-as-a-Judge with your criteria scores every conversation, and the pass rate trend shows a regression after a deploy. |
-| Safety monitoring | PII detection, jailbreak detection or content moderation flags the traces that need a look. |
+| Safety monitoring | PII detection, or a judge for prompt injection or harmful content, flags the traces that need a look. |
 | Dataset building | An automation adds the traces a monitor failed to a dataset, so the next experiment runs on real failures. |
 | Thread-level checks | A judge reads the whole conversation once it goes idle and checks whether the user's problem was resolved. |
 
@@ -56,7 +56,7 @@ The full walkthrough, with the thread-level options and where the results show, 
 
 An online evaluation can have a daily cap in USD. Once the evaluation has spent it, its next traces are recorded as skipped with the reason `daily_cap_reached`, and it evaluates again from 00:00 UTC or as soon as you raise the cap. Evaluation results skipped by a cap or a budget are not billed.
 
-Caps and budgets stop evaluations only in projects that have the new online evaluation editor. In other projects the spend still counts toward budgets, and evaluations keep running past a limit. On a self-hosted install, turn on the `release_online_evaluations_editor` flag in Ops.
+While the `release_online_evaluations_editor` flag is off, caps and budgets do not stop evaluations. The spend still counts toward budgets. The flag is on by default. A self-hosted server can turn it off, and a targeting rule can turn it off for one organization or project.
 
 The cap is checked before each evaluation. Evaluations already running when it is reached still finish and are charged, and so are the ones that start before the latest spend is read, so a day can end over the cap. A reading is reused for up to 10 seconds, or 1 second when it shows between half and all of the cap spent.
 

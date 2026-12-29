@@ -3,7 +3,10 @@
  * it, what an evaluation on it stores and the fields it still misses. Pure.
  * @see modules/monitor/specs/online-evaluation-editor-saved-evaluator.feature
  */
-import { AVAILABLE_EVALUATORS, evaluatorTypeAliasOfVersion } from "@langwatch/evaluator-contract";
+import {
+  evaluatorTypeAliasOfVersion,
+  findEvaluatorDefinitions,
+} from "@langwatch/evaluator-contract";
 
 /** The parts of a saved evaluator the editor shows, tests and points an evaluation at. */
 export type SavedEvaluator = Readonly<{
@@ -30,7 +33,7 @@ export function savedKindOf(saved: Pick<SavedEvaluator, "type" | "config">): str
   if (saved.type === "workflow") return "Workflow";
   if (saved.type === "code") return "Code";
   const type = configuredTypeOf(saved.config);
-  return AVAILABLE_EVALUATORS[type]?.name ?? (type || "Evaluator");
+  return findEvaluatorDefinitions(type)[0]?.name ?? (type || "Evaluator");
 }
 
 /** The check type an evaluation on this evaluator stores. */

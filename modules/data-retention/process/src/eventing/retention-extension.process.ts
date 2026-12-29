@@ -7,6 +7,7 @@ import type { EventHandler, IntentSpec } from "@langwatch/eventing";
 import { z } from "zod";
 
 import {
+  askedRetentionPeriodsSchema,
   storedRetentionModeSchema,
   type RetentionExtendedEventData,
   type StoredRetentionApplyRequestedEventData,
@@ -21,6 +22,8 @@ export const retentionExtensionApplySchema = z.object({
   scope: z.object({ scopeType: retentionScopeSchema, scopeId: z.string().min(1) }).optional(),
   mode: storedRetentionModeSchema.default("raise"),
   categories: z.array(retentionCategorySchema).min(1),
+  /** The periods in force when an apply was asked. */
+  askedPeriods: z.array(askedRetentionPeriodsSchema).optional(),
   at: z.number().int().nonnegative(),
 });
 export type RetentionExtensionApply = z.input<typeof retentionExtensionApplySchema>;
@@ -76,6 +79,7 @@ export const storedRetentionApplyRequested: EventHandler<
         scope: data.scope,
         mode: "apply",
         categories: data.categories,
+        ...(data.askedPeriods ? { askedPeriods: data.askedPeriods } : {}),
         at: ctx.at,
       }),
     ],

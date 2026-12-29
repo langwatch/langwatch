@@ -8,6 +8,7 @@ import {
   PII_DETECTION_EVALUATOR,
   type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
+import type { GuardrailWireDirection } from "@langwatch/gateway-contract";
 
 type GuardrailDecision = "allow" | "block" | "modify";
 
@@ -64,10 +65,11 @@ export function guardrailFailureVerdict({
 }
 
 /**
- * PII detection skips only when it is not paid for. That never blocks the traffic, whatever the
- * failure mode, and the answer names the guardrail with why its text was not checked.
+ * PII detection skips only when it is not paid for or the server has no PII model. That never
+ * blocks the traffic, whatever the failure mode, and the answer names the guardrail with why its
+ * text was not checked.
  */
-function piiNotPaidVerdict({
+function piiNotCheckedVerdict({
   guardrail,
   result,
 }: {
@@ -78,19 +80,25 @@ function piiNotPaidVerdict({
   return { ...GUARDRAIL_ALLOW, reason, failed_open: [{ id: guardrail.id, reason }] };
 }
 
-/** The verdict an evaluator's result gives: a failed run fails by the guardrail's mode. */
+/**
+ * The verdict an evaluator's result gives: a failed run fails by the guardrail's mode. An
+ * evaluator's own text can quote what it judged, so it stays only for a request, which the caller
+ * wrote. On an answer it is dropped before any reason is written.
+ */
 export function guardrailVerdictOf({
   guardrail,
   checkType,
-  result,
+  direction,
+  result: given,
 }: {
   guardrail: GuardrailIdentity;
   checkType: string;
+  direction: GuardrailWireDirection;
   result: SingleEvaluationResult;
 }): GuardrailCheckVerdict {
-  if (result.status === "error") {
+  if (given.status === "error") {
     // The provider's message can quote the key it refused, so a block carries only the hint.
-    const { kind, hint } = evaluatorResultFailureOf(result);
+    const { kind, hint } = evaluatorResultFailureOf(given);
 
     return guardrailFailureVerdict({
       guardrail,
@@ -98,8 +106,14 @@ export function guardrailVerdictOf({
     });
   }
 
+  // PII detection skips with a text of LangWatch's own.
+  if (given.status === "skipped" && checkType === PII_DETECTION_EVALUATOR) {
+    return piiNotCheckedVerdict({ guardrail, result: given });
+  }
+
+  const onRequest = direction === "request";
+  const result = onRequest ? given : { ...given, details: undefined };
   if (result.status === "skipped") {
-    if (checkType === PII_DETECTION_EVALUATOR) return piiNotPaidVerdict({ guardrail, result });
     // One made on a monitor keeps passing what its evaluator skipped.
     if (guardrail.usesMonitor) return GUARDRAIL_ALLOW;
     const why = result.details ? `: ${result.details}` : "";
@@ -117,9 +131,12 @@ export function guardrailVerdictOf({
   }
 
   if (result.passed === false) {
+    const plain = onRequest
+      ? `${guardrail.name} did not pass`
+      : `Guardrail "${guardrail.name}" blocked the answer`;
     return {
       decision: "block",
-      reason: result.details ?? `${guardrail.name} did not pass`,
+      reason: result.details ?? plain,
       modified_content: null,
       policies_triggered: [guardrail.id],
       failed_open: [],

@@ -193,12 +193,24 @@ export class InstantEvalJudgeBackendSendService {
       paid: (spend) => paid({ backend, ...spend }),
       ...(onLateUsage ? { onLateUsage: (usage) => onLateUsage({ backend, ...usage }) } : {}),
     });
-    const { answers, reason, isTimedOut } = await leg.ask({ call, questions, comparedIds });
+    const { answers, reason, isTimedOut, textFitting } = await leg.ask({
+      call,
+      questions,
+      comparedIds,
+    });
     if (answers.size === 0) {
       return { outcome: "failed", reason, ...(isTimedOut ? { isTimedOut } : {}) };
     }
     if (answers.size < questions.length) this.input.flag(`${backend}_partial:${reason}`);
-    return { outcome: "answered", backend, answers, isTextTruncated: false, limiterWaitMs: 0 };
+    return {
+      outcome: "answered",
+      backend,
+      answers,
+      isTextTruncated: textFitting !== undefined,
+      ...(textFitting ? { textFitting } : {}),
+      limiterWaitMs: 0,
+      ...(isTimedOut ? { isTimedOut } : {}),
+    };
   }
 
   /** The judgement's shared verdict call on this backend, read by this criterion's key. */
@@ -234,6 +246,14 @@ export class InstantEvalJudgeBackendSendService {
       ? instantEvalLlmSurenessOf(reading.statedPercents.get(criterionKey))
       : 1;
     const answers = new Map(questions.map(({ id }) => [id, { verdict: verdictOf(id), sureness }]));
-    return { outcome: "answered", backend, answers, isTextTruncated: false, limiterWaitMs: 0 };
+    const { textFitting } = reading;
+    return {
+      outcome: "answered",
+      backend,
+      answers,
+      isTextTruncated: textFitting !== undefined,
+      ...(textFitting ? { textFitting } : {}),
+      limiterWaitMs: 0,
+    };
   }
 }

@@ -15,6 +15,7 @@ import {
   type InstantEvalSkipReason,
 } from "@langwatch/instant-eval-judge-contract";
 
+import { instantEvalTextFittingFieldOf } from "./instant-eval-classifier-text.rules.ts";
 import type { InstantEvalJudgeRoutePlan } from "./instant-eval-judge-route.rules.ts";
 
 /** The questions of one kind, in the order asked. */
@@ -130,6 +131,7 @@ export function instantEvalMergedJudgementOf({
     inputTokens: parts.reduce((sum, part) => sum + part.judgement.inputTokens, 0),
     outputTokens: parts.reduce((sum, part) => sum + (part.judgement.outputTokens ?? 0), 0),
     isTextTruncated: parts.some((part) => part.judgement.isTextTruncated),
+    ...instantEvalTextFittingFieldOf(parts.map((part) => part.judgement.textFitting)),
     limiterWaitMs: Math.max(0, ...parts.map((part) => part.judgement.limiterWaitMs ?? 0)),
     costNanoUsd: parts.reduce((sum, part) => sum + (part.judgement.costNanoUsd ?? 0), 0),
     ...routingOf(parts),
@@ -144,6 +146,9 @@ function routingOf(parts: readonly InstantEvalJudgeKindPart[]): {
   const answeredBy: Record<string, number> = {};
   let escalated = 0;
   const flags: string[] = [];
+  const legMs: Record<string, number> = {};
+  const timedOut = new Set<string>();
+  let isLlmAnswered = false;
   for (const { kind, judgement } of parts) {
     if (judgement.skippedReason) flags.push(`${kind}:skipped:${judgement.skippedReason}`);
     const routing = judgement.routing;
@@ -153,6 +158,24 @@ function routingOf(parts: readonly InstantEvalJudgeKindPart[]): {
     }
     escalated += routing.escalated;
     flags.push(...routing.flags.map((flag) => `${kind}:${flag}`));
+    for (const [backend, ms] of Object.entries(routing.legMs ?? {})) {
+      legMs[backend] = (legMs[backend] ?? 0) + ms;
+    }
+    for (const backend of routing.timedOut ?? []) timedOut.add(backend);
+    isLlmAnswered ||= routing.isLlmAnswered;
   }
-  return { routing: { ...first, answeredBy, escalated, flags } };
+  const { mode, slot, inputView } = first;
+  return {
+    routing: {
+      mode,
+      slot,
+      inputView,
+      answeredBy,
+      escalated,
+      flags,
+      isLlmAnswered,
+      ...(Object.keys(legMs).length > 0 ? { legMs } : {}),
+      ...(timedOut.size > 0 ? { timedOut: [...timedOut] } : {}),
+    },
+  };
 }

@@ -14,9 +14,8 @@ import {
   type EvaluationExecutionDeps,
 } from "../evaluation-execution.service.ts";
 
-// A real, non-native builtin evaluator with no required fields, so the fixed
-// trace's default input/output pass straight through.
-const BUILTIN_EVALUATOR = "openai/moderation";
+// An LLM judge has no required fields, so the fixed trace's input and output are enough.
+const BUILTIN_EVALUATOR = "langevals/llm_boolean";
 
 function buildTrace(overrides: Partial<Trace> = {}): Trace {
   return {
@@ -94,6 +93,7 @@ function buildService(
     },
     monitorJudgments: notKeptMonitorJudgments(),
     projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
+    comparisons: createApiFixture(),
     privacy: createApiFixture<DataPrivacyApi>(),
     media: judgeFiles(),
   };

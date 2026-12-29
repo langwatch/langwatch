@@ -9,7 +9,7 @@ metadata:
 
 # Drive the Page the User Has Open
 
-Some pages accept live UI actions. When the turn context says the current page does, you can operate it directly: the action executes in the user's browser, they watch it happen, and the result comes back to you in the same command. When no browser answers, the platform applies the same action on the backend and tells you which happened.
+Some pages accept live UI actions. When the turn context says the current page does, you can operate it directly: the action executes in the user's browser, they watch it happen, and the result comes back to you in the same command. When no browser answers, the platform applies the same action on the backend and tells you which happened. In a team conversation the backend does not take over: when the member who sent the message has no page open that answers, an action on a saved document, `workbench get-state` included, is refused with `langy_ui_no_browser`.
 
 ## The three commands
 

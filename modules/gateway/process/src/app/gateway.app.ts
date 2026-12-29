@@ -12,6 +12,7 @@ import {
 } from "@langwatch/authorization";
 import { AuthzApi } from "@langwatch/authz-contract";
 import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
+import { DataRetentionApi } from "@langwatch/data-retention-contract";
 import { BillingApi } from "@langwatch/enterprise-billing-contract";
 import { LicensingApi } from "@langwatch/enterprise-licensing-contract";
 import { EvaluationApi } from "@langwatch/evaluation-contract";
@@ -23,6 +24,7 @@ import type {
   OwnEventStore,
   Projection,
   RegisteredCommand,
+  RetentionPolicyResolver,
   StaticPipelineDefinition,
 } from "@langwatch/eventing";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
@@ -846,6 +848,8 @@ type GatewaySpendPipelineParts = Readonly<{
   /** Absent without the ClickHouse budget ledger, the only store a debit lands in. */
   debits: GatewaySpendDebitService | undefined;
   erasedSpend: GatewayErasedSpendService;
+  /** Each project's retention, stamped on its spend event rows. */
+  retention: RetentionPolicyResolver;
 }>;
 
 type GatewaySpendDefinition = StaticPipelineDefinition<
@@ -1329,6 +1333,8 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     dataPrivacy: DataPrivacyApi,
     /** Who pays for a LangWatch models call: prepaid credits or the monthly bill (ADR-252). */
     billing: BillingApi,
+    /** Each project's retention, which its spend event rows are stamped with. */
+    retention: DataRetentionApi,
   };
   static readonly config = gatewayConfig;
   static readonly publicConfig = gatewayBrowserConfig.project;
@@ -1615,6 +1621,10 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
         foldCache: repositories.spendFoldCache,
         debits: spendDebits,
         erasedSpend,
+        retention: {
+          resolve: (tenantId) =>
+            setup.dependencies.retention.getResolvedForProject({ projectId: tenantId }),
+        },
       },
       spend: {
         spendScope: repositories.spendScope,
@@ -1784,6 +1794,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     const processing = EventingGatewaySpendAdapter.create({
       spendEvents: parts.ledger,
       cacheStore: (inner) => foldCache.cached(inner),
+      retention: parts.retention,
       erasedSpend,
       gatewayDebits: debits
         ? {

@@ -89,13 +89,21 @@ X-Langwatch-Route: decision
       "probabilities": { "billing": 0.04, "shipping": 0.93, "other": 0.03 }
     }
   ],
-  "usage": { "input_tokens": 1000, "output_tokens": 0, "cost_usd": 0.0000546 }
+  "usage": {
+    "input_tokens": 1000,
+    "output_tokens": 0,
+    "cost_usd": 0.0000546,
+    "escalated": false,
+    "fallback": false
+  }
 }
 ```
 
 `verdicts` holds an entry for each question the model answered, in the order asked, each with the question's `id`. A question the model left unanswered has no entry and the call is still `200`, so match verdicts to questions by `id` and do not index by position. `model` is the model's own id, also when you sent its older name. `usage.cost_usd` is what this call was charged, in US dollars.
 
-`X-Langwatch-Route` names the route of the model you called: `decision` for Instant, `llm` for Evals.
+`usage.escalated` is `true` when an LLM wrote an answer you got back, and `usage.fallback` is `true` when a step did not answer and a backup did. Either one usually means a slower call that also bills output tokens. They come on a `200` only. On Evals an LLM always answers, so the route stays `llm` and only `usage.fallback` tells you more.
+
+`X-Langwatch-Route` says how the call was answered. On Instant: `decision` when no LLM answered, `escalated` when an LLM answered, `fallback` when a backup answered. An unsure question passed to an LLM that then failed keeps its decision, so it reads `decision`. On Evals: `llm`.
 
 ### What a call is charged
 

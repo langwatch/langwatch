@@ -52,6 +52,7 @@ function buildService({ flag = async () => true }: { flag?: () => Promise<boolea
     },
   });
   const service = EvaluationExecutionService.create({
+    comparisons: createApiFixture(),
     isSaas: true,
     media: judgeFiles(),
     traces: createApiFixture<TraceApi>({
@@ -108,7 +109,13 @@ const run = ({
   engine = INLINE,
   isGuardrail = false,
   withMonitor = true,
-}: { engine?: EvaluatorEngine; isGuardrail?: boolean; withMonitor?: boolean } = {}) => ({
+  isEngineDerived = false,
+}: {
+  engine?: EvaluatorEngine;
+  isGuardrail?: boolean;
+  withMonitor?: boolean;
+  isEngineDerived?: boolean;
+} = {}) => ({
   projectId: PROJECT_ID,
   traceId: "trace-1",
   evaluatorType: "code/evaluator-1",
@@ -118,7 +125,7 @@ const run = ({
     mapping: { question: { source: "input" as const }, answer: { source: "output" as const } },
     expansions: [],
   },
-  ...(withMonitor ? { monitor: { id: "monitor-1", isGuardrail, engine } } : {}),
+  ...(withMonitor ? { monitor: { id: "monitor-1", isGuardrail, engine, isEngineDerived } } : {}),
 });
 
 describe("Feature: An online evaluation runs inline code as its code engine", () => {
@@ -156,6 +163,18 @@ describe("Feature: An online evaluation runs inline code as its code engine", ()
 
         await service.executeForTrace(input);
 
+        expect(asked[0]).not.toHaveProperty("engineRun");
+      });
+    });
+
+    describe("when the monitor's code evaluator version stores no engine", () => {
+      /** @scenario Code saved before engines were stored keeps running as before */
+      it("runs the code evaluator without the engine's checks", async () => {
+        const { service, asked } = buildService();
+
+        await service.executeForTrace(run({ isEngineDerived: true }));
+
+        expect(asked).toHaveLength(1);
         expect(asked[0]).not.toHaveProperty("engineRun");
       });
     });

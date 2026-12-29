@@ -149,6 +149,8 @@ docs:
   - "*/go.mod"
   - "*/go.sum"
   - "charts/langwatch/Chart.yaml"
+  - "sdks/typescript/cli-commands*.json"
+  - "mcp/typescript/tools*.json"
   - "pnpm-lock.yaml"
   - ".github/actions/setup-pnpm-node/**"
   - ".github/actions/detect-changes/**"

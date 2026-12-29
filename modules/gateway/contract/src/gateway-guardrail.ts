@@ -323,7 +323,9 @@ export class GatewayGuardrailEngineNotAllowedError extends HandledError {
   constructor(reason: GatewayGuardrailRefusal) {
     super(
       "gateway_guardrail_engine_not_allowed",
-      "Only a decision model, a specialised model or code can run on the gateway",
+      reason === "llm_judge"
+        ? "An LLM judge does not run on the gateway. Set a decision model in Settings > Model Providers, under Default Models, Instant Evals, then choose it in the evaluator."
+        : "Only a decision model, a specialised model or code can run on the gateway",
       { httpStatus: 400, fault: "customer", meta: { reason } },
     );
     this.name = "GatewayGuardrailEngineNotAllowedError";

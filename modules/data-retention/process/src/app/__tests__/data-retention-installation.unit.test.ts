@@ -4,10 +4,12 @@ import { join } from "node:path";
 import { AuthzApi } from "@langwatch/authz-contract";
 import {
   DataRetentionApi,
+  MIGRATION_DEFAULT_RETENTION_DAYS,
   PLATFORM_DEFAULT_RETENTION_DAYS,
 } from "@langwatch/data-retention-contract";
 import { BillingApi } from "@langwatch/enterprise-billing-contract";
 import { EntitlementApi } from "@langwatch/entitlement-contract";
+import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { bootInstalledProcess } from "@langwatch/process";
 import { memoryStores } from "@langwatch/process-stores";
 import { testPeer } from "@langwatch/process/testing";
@@ -20,6 +22,7 @@ import {
   createDataRetentionTestAuthz,
   createDataRetentionTestBilling,
   createDataRetentionTestEntitlement,
+  createDataRetentionTestFlags,
   createDataRetentionTestUsers,
   retentionTestGraph,
 } from "./data-retention.fixture.ts";
@@ -44,6 +47,7 @@ function process(
       testPeer({ token: UserApi, instance: createDataRetentionTestUsers() }),
       testPeer({ token: EntitlementApi, instance: createDataRetentionTestEntitlement() }),
       testPeer({ token: BillingApi, instance: createDataRetentionTestBilling() }),
+      testPeer({ token: FeatureFlagApi, instance: createDataRetentionTestFlags() }),
     ],
   });
 }
@@ -57,13 +61,13 @@ describe("data retention app installation", () => {
 
       expect(runtime.module(dataRetentionProcessModule).provided).toBe(app);
 
-      // The memory placement reader starts empty: a project with no row gets the default.
+      // The memory placement reader starts empty: with no row, the project's data is kept long.
       await expect(
         app.getResolvedForProject({ projectId: retentionTestGraph.projectId }),
       ).resolves.toEqual({
-        traces: PLATFORM_DEFAULT_RETENTION_DAYS,
-        scenarios: PLATFORM_DEFAULT_RETENTION_DAYS,
-        experiments: PLATFORM_DEFAULT_RETENTION_DAYS,
+        traces: MIGRATION_DEFAULT_RETENTION_DAYS,
+        scenarios: MIGRATION_DEFAULT_RETENTION_DAYS,
+        experiments: MIGRATION_DEFAULT_RETENTION_DAYS,
       });
       expect(app.getPlatformDefaultRetentionDays()).toBe(PLATFORM_DEFAULT_RETENTION_DAYS);
 
@@ -71,16 +75,16 @@ describe("data retention app installation", () => {
         [],
       );
 
-      // The settings page's read resolves through the same reader: the default, nothing to edit.
+      // The settings page's read resolves through the same reader, with nothing to edit.
       await expect(
         app.getPolicySnapshot({ projectId: retentionTestGraph.projectId, userId: "user-1" }),
       ).resolves.toMatchObject({
         canConfigureRetention: false,
         rules: [],
         effective: {
-          traces: PLATFORM_DEFAULT_RETENTION_DAYS,
-          scenarios: PLATFORM_DEFAULT_RETENTION_DAYS,
-          experiments: PLATFORM_DEFAULT_RETENTION_DAYS,
+          traces: MIGRATION_DEFAULT_RETENTION_DAYS,
+          scenarios: MIGRATION_DEFAULT_RETENTION_DAYS,
+          experiments: MIGRATION_DEFAULT_RETENTION_DAYS,
         },
       });
     } finally {

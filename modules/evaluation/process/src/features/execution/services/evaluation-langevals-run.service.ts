@@ -52,12 +52,10 @@ export class EvaluationLangevalsRunService {
       projectId,
       settings,
     });
-    // langevals knows no judge messages: it reads the saved prompt, the messages joined.
-    const { messages: _judgeMessages, ...langevalsSettings } = settings ?? {};
     const result = await this.deps.langevalsClient.evaluate({
       evaluatorType,
       data,
-      settings: langevalsSettings,
+      settings: settings ?? {},
       env,
       headers,
       idempotencyKey,

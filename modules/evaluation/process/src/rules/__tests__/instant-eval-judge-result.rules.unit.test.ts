@@ -23,6 +23,67 @@ function answered(verdict: Omit<InstantEvalVerdict, "questionId">): InstantEvalJ
 }
 
 describe("instantEvalJudgeResult", () => {
+  describe("given a judgement read from a shortened input", () => {
+    /** @scenario "A judgement read from a shortened input says so, and its verdict is unchanged" */
+    it("keeps the verdict, says the input was shortened and carries the sizes", () => {
+      const whole = instantEvalJudgeResult({
+        judge: booleanJudge,
+        judgement: answered({ probability: 0.82 }),
+        priceUsd: 0.0001,
+      });
+      const cut = instantEvalJudgeResult({
+        judge: booleanJudge,
+        judgement: {
+          ...answered({ probability: 0.82 }),
+          isTextTruncated: true,
+          textFitting: { originalTokens: 100_000, fittedTokens: 13_500 },
+        },
+        priceUsd: 0.0001,
+      });
+
+      expect(cut).toMatchObject({
+        status: "processed",
+        passed: true,
+        score: 1,
+        cost: { currency: "USD", amount: 0.0001 },
+        raw_response: { input_fitted: { original_tokens: 100_000, fitted_tokens: 13_500 } },
+      });
+      expect(cut.details).toContain("Instant Evals: true, 82% confident");
+      expect(cut.details).toContain("shortened from about 100000 to about 13500 tokens");
+      expect(whole).not.toHaveProperty("raw_response");
+    });
+
+    /** @scenario "An evaluator call whose mapped text is cut before it reaches the judge says so" */
+    it("reports the request's own cut, and both cuts as one when the judge cut again", () => {
+      const inputFitting = { originalTokens: 170_000, fittedTokens: 23_000 };
+      const builderOnly = instantEvalJudgeResult({
+        judge: booleanJudge,
+        judgement: answered({ probability: 0.82 }),
+        priceUsd: 0.0001,
+        fitting: inputFitting,
+      });
+      const both = instantEvalJudgeResult({
+        judge: booleanJudge,
+        judgement: {
+          ...answered({ probability: 0.82 }),
+          isTextTruncated: true,
+          textFitting: { originalTokens: 23_000, fittedTokens: 13_500 },
+        },
+        priceUsd: 0.0001,
+        fitting: inputFitting,
+      });
+
+      expect(builderOnly).toMatchObject({
+        passed: true,
+        raw_response: { input_fitted: { original_tokens: 170_000, fitted_tokens: 23_000 } },
+      });
+      expect(builderOnly.details).toContain("shortened from about 170000 to about 23000 tokens");
+      expect(both).toMatchObject({
+        raw_response: { input_fitted: { original_tokens: 170_000, fitted_tokens: 13_500 } },
+      });
+    });
+  });
+
   describe("given a boolean judge", () => {
     /** @scenario "A boolean judge passes when true is the likely answer" */
     it("passes with score 1 and a confidence line when true is likely", () => {
@@ -225,6 +286,7 @@ describe("instantEvalJudgeResult on a routed judgement", () => {
           slot: "short",
           inputView: "full",
           flags: [],
+          isLlmAnswered: true,
         },
       },
       priceUsd: 0.0001,
@@ -250,6 +312,7 @@ describe("instantEvalJudgeResult on a routed judgement", () => {
           slot: "short",
           inputView: "full",
           flags: [],
+          isLlmAnswered: false,
         },
       },
       priceUsd: 0.0001,

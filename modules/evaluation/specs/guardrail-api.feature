@@ -2,7 +2,8 @@ Feature: Any evaluation answers as a guardrail
   `POST /api/guardrails/{evaluator}/evaluate` and an evaluate call with `as_guardrail` gate a live
   request on one boolean. While a project has release_online_evaluations_editor on, the guardrail
   answers within its deadline and passes only content its evaluator judged (ADR-282). With the flag
-  off every call answers as before: see evaluate-door-failure-modes.feature.
+  off every call answers as before: see evaluate-door-failure-modes.feature. A check or a judge the
+  server cannot run never passes, whatever the flag says (ADR-292).
 
   Background:
     Given a project with release_online_evaluations_editor on
@@ -38,10 +39,10 @@ Feature: Any evaluation answers as a guardrail
     Then the judge is handed the variable beside the image, and the contexts as they were sent
 
   @unit
-  Scenario: With the flag off a judge outside the app is handed what it always was
+  Scenario: With the flag off a judge still reads the variables its prompt names
     Given a project with release_online_evaluations_editor off
     When a guardrail call sends a variable the judge's prompt names
-    Then langevals is sent the judge's own fields alone
+    Then the judge reads the prompt with the variable filled in
 
   @unit
   Scenario: A judge whose prompt does not name the conversation still reads it

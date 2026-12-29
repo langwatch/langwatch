@@ -132,6 +132,12 @@ export class DataPrivacyService {
     return this.resolution.getResolvedForProject(input);
   }
 
+  /** The same past the cache, as a rule may just have changed on another server. */
+  readResolvedForProject(input: { projectId: string }): Promise<ResolvedDataPrivacy> {
+    this.cache.clear();
+    return this.resolution.getResolvedForProject(input);
+  }
+
   getResolvedForProjects(input: {
     projectIds: readonly string[];
     memo?: PrivacyPolicyRequestMemo;

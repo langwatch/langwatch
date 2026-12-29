@@ -104,6 +104,9 @@
       "path": "../../model-provider/contract/tsconfig.build.json"
     },
     {
+      "path": "../../../packages/limiter/tsconfig.build.json"
+    },
+    {
       "path": "../../langy/contract/tsconfig.build.json"
     },
     {
@@ -140,13 +143,13 @@
       "path": "../../../packages/egress/tsconfig.build.json"
     },
     {
+      "path": "../../data-retention/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../data-privacy/contract/tsconfig.build.json"
     },
     {
       "path": "../../../packages/clickhouse-client/tsconfig.build.json"
-    },
-    {
-      "path": "../../../packages/limiter/tsconfig.build.json"
     },
     {
       "path": "../../authz/contract/tsconfig.build.json"

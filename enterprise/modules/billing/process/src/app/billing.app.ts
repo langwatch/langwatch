@@ -63,6 +63,7 @@ import {
   type PiiChargeability,
   type PiiChecksMaximumNotice,
   type PiiFinancingCapNotice,
+  type HandleEventResult,
 } from "@langwatch/enterprise-billing-contract";
 import { LicensingApi, type PlanInfo } from "@langwatch/enterprise-licensing-contract";
 import type {
@@ -75,6 +76,7 @@ import { NotificationService as NotificationApi } from "@langwatch/notification-
 import { createLogger } from "@langwatch/observability";
 import type { FeatureSetup } from "@langwatch/process";
 import { Temporal } from "@langwatch/time";
+import type Stripe from "stripe";
 
 import type { BillingFixedEmailChannel } from "../channels/billing-fixed-email.channel.ts";
 import type { BillingStripeChannels } from "../channels/billing-stripe.channels.ts";
@@ -96,6 +98,7 @@ import {
 } from "../eventing/billing-reporting.pipeline.ts";
 import type { ConnectedBillingPipeline } from "../eventing/connected-billing.pipeline.ts";
 import type { CheckAutoTopUpCommandData } from "../eventing/credit-auto-top-up.pipeline.ts";
+import type { ProcessStripeEventCommandData } from "../eventing/stripe-webhook.pipeline.ts";
 import { ConnectedBillingOverviewService } from "../features/connected-billing/services/connected-billing-overview.service.ts";
 import { ConnectedBillingTickService } from "../features/connected-billing/services/connected-billing-tick.service.ts";
 import { ConnectedBillingService } from "../features/connected-billing/services/connected-billing.service.ts";
@@ -171,6 +174,7 @@ import {
 import { SeatPurchaseService } from "../services/seat-purchase.service.ts";
 import { StripeCustomerCurrencyService } from "../services/stripe-customer-currency.service.ts";
 import { StripeErrorTranslatorService } from "../services/stripe-error-translator.service.ts";
+import { StripeEventHandOffService } from "../services/stripe-event-hand-off.service.ts";
 import { SubscriptionItemCalculatorService } from "../services/subscription-item-calculator.service.ts";
 import {
   BillingSubscriptionService,
@@ -371,6 +375,7 @@ export class BillingModule
     const notices = await BillingModule.#composeNotices(setup);
     // Licensing holds the signing key and refuses a purchase it cannot sign.
     const licensePurchase = LicensePurchaseService.create({
+      claims: setup.repositories.licenseRenewalClaims,
       generateLicense: LicensingLicenseGeneratorService.create({
         licensing: setup.dependencies.licensing,
       }),
@@ -663,7 +668,9 @@ export class BillingModule
       stripeSubscriptions: stripe?.channels.subscriptions,
       nodeEnvironment,
     });
+    const stripeEventHandOff = StripeEventHandOffService.create();
     const gate = {
+      stripeEventHandOff,
       operatorAlerts,
       authorization: peers.authorization,
       overview,
@@ -758,6 +765,7 @@ export class BillingModule
       lifecycle,
       stripeWebhook: webhook
         ? BillingModule.#composeStripeWebhook({
+            handOff: stripeEventHandOff,
             seatPurchases: subscriptions?.seatPurchases,
             webhook,
             isSaas,
@@ -872,9 +880,11 @@ export class BillingModule
     return StripeWebhookReceiptService.create({
       dispatchesEvents: () => false,
       hasSigningSecret: () => false,
+      isLiveMode: () => false,
       constructEvent: () => {
         throw new Error("No Stripe callback is composed");
       },
+      handOff: () => Promise.reject(new Error("No Stripe callback is composed")),
       handleEvent: () => Promise.reject(new Error("No Stripe callback is composed")),
     });
   }
@@ -1212,6 +1222,7 @@ export class BillingModule
 
   /** Main's `EEWebhookService` behind the callback, over billing's own rows. */
   static #composeStripeWebhook({
+    handOff,
     webhook,
     isSaas,
     stripe,
@@ -1227,6 +1238,8 @@ export class BillingModule
     seatPurchases,
     creditWebhook,
   }: {
+    /** Queues a verified delivery for the worker (ADR-003). */
+    handOff: StripeEventHandOffService;
     /** Records credits purchases and hands auto top-up its events (ADR-250, ADR-253). */
     creditWebhook: CreditPurchaseWebhookService;
     /** Settles a paid seat invoice itself; absent where no subscription door is composed. */
@@ -1292,7 +1305,9 @@ export class BillingModule
     return StripeWebhookReceiptService.create({
       dispatchesEvents: () => isSaas,
       hasSigningSecret: () => stripe.channels.webhooks.isConfigured(),
+      isLiveMode: () => stripe.channels.webhooks.isLiveMode(),
       constructEvent: (input) => stripe.channels.webhooks.constructEvent(input),
+      handOff: (event) => handOff.handOff(event),
       handleEvent: (event) => events.handleEvent(event),
     });
   }
@@ -1330,7 +1345,18 @@ export class BillingModule
     return this.#stripeWebhook.receiveStripeWebhook(input);
   }
 
+  /** The worker's handling of one queued Stripe event; an error result is retried. */
+  processStripeEvent(input: { event: Stripe.Event }): Promise<HandleEventResult> {
+    return this.#stripeWebhook.processStripeEvent(input);
+  }
+
+  /** Binds the Stripe callback's queue sender. */
+  connectStripeEventHandOff(sender: EventingCommandSender<ProcessStripeEventCommandData>): void {
+    this.#stripeEventHandOff.connect(sender);
+  }
+
   readonly #stripeWebhook: StripeWebhookReceiptService;
+  readonly #stripeEventHandOff: StripeEventHandOffService;
   readonly #subscriptions: SubscriptionDoor | undefined;
   readonly #connected: ConnectedBilling | undefined;
   readonly #authorization: Pick<AuthzApi, "can">;
@@ -1362,6 +1388,7 @@ export class BillingModule
     paymentRecovery,
     overPlan,
     stripeWebhook,
+    stripeEventHandOff,
     subscriptions,
     connected,
     authorization,
@@ -1389,6 +1416,7 @@ export class BillingModule
     overPlan: OverPlanService | undefined;
     lifecycle: BillingLifecycleAnnouncerService | undefined;
     stripeWebhook: StripeWebhookReceiptService;
+    stripeEventHandOff: StripeEventHandOffService;
     subscriptions: SubscriptionDoor | undefined;
     connected: ConnectedBilling | undefined;
     authorization: Pick<AuthzApi, "can">;
@@ -1401,6 +1429,7 @@ export class BillingModule
     resourceLimitAlerts: ResourceLimitAlertService;
   }) {
     this.#stripeWebhook = stripeWebhook;
+    this.#stripeEventHandOff = stripeEventHandOff;
     this.#subscriptions = subscriptions;
     this.#connected = connected;
     this.#authorization = authorization;

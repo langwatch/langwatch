@@ -1,7 +1,7 @@
 /**
  * The docs site every remediation link points at.
  */
-const DOCS_BASE_URL = "https://docs.langwatch.ai";
+const DOCS_BASE_URL = "https://langwatch.ai/docs";
 
 function docsUrl(path: string): string {
   return `${DOCS_BASE_URL}${path}`;
@@ -1323,8 +1323,24 @@ const registry = {
 
   pii_financing_not_chargeable: {
     tips: [
-      "LangWatch contacts the organization to set up charging; support@langwatch.ai answers sooner",
-      "The PII settings were not changed and still apply",
+      "Your PII settings were not changed and still apply",
+      "We will contact you to set it up, or write to support@langwatch.ai",
+    ],
+  },
+
+  pii_names_payment_required: {
+    tips: [
+      "Rules that already hide names keep working and can still be edited",
+      "With `meta.reason` `no_credits`, an organization admin adds credits or moves to a paid plan in Settings, then Plan & billing",
+      "With `free_plan`, only a paid plan helps",
+    ],
+  },
+
+  pii_names_price_not_accepted: {
+    tips: [
+      "Rules that already hide names keep working and can still be edited",
+      "An organization admin accepts the price of the LangWatch PII Redaction Model in Settings, then Data privacy; an API key cannot",
+      "The PII rule was not changed; send it again once the price is accepted",
     ],
   },
 
