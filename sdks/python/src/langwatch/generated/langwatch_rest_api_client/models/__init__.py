@@ -3039,6 +3039,9 @@ from .get_api_monitors_by_monitor_id_batches_response_200 import GetApiMonitorsB
 from .get_api_monitors_by_monitor_id_batches_response_200_batches_item import (
     GetApiMonitorsByMonitorIdBatchesResponse200BatchesItem,
 )
+from .get_api_monitors_by_monitor_id_batches_response_200_batches_item_item import (
+    GetApiMonitorsByMonitorIdBatchesResponse200BatchesItemItem,
+)
 from .get_api_monitors_by_monitor_id_batches_response_200_batches_item_status import (
     GetApiMonitorsByMonitorIdBatchesResponse200BatchesItemStatus,
 )
@@ -15075,6 +15078,7 @@ __all__ = (
     "GetApiMonitorsByIdResponse404",
     "GetApiMonitorsByMonitorIdBatchesResponse200",
     "GetApiMonitorsByMonitorIdBatchesResponse200BatchesItem",
+    "GetApiMonitorsByMonitorIdBatchesResponse200BatchesItemItem",
     "GetApiMonitorsByMonitorIdBatchesResponse200BatchesItemStatus",
     "GetApiMonitorsByMonitorIdBatchesResponse404",
     "GetApiMonitorsByMonitorIdResultsLatestFailed",

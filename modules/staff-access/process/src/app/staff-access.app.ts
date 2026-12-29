@@ -26,7 +26,9 @@ import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { GatewayApi } from "@langwatch/gateway-contract";
 import { InstantEvalApi } from "@langwatch/instant-eval-contract";
 import { LangyApi } from "@langwatch/langy-contract";
+import { LogApi } from "@langwatch/log-contract";
 import { ReactEmailMailRenderer } from "@langwatch/mail";
+import { MetricApi } from "@langwatch/metric-contract";
 import { ModelProviderApi } from "@langwatch/model-provider-contract";
 import { MonitorApi } from "@langwatch/monitor-contract";
 import { NotificationService } from "@langwatch/notification-contract";
@@ -118,6 +120,7 @@ import {
 import { StaffAccessRequestService } from "../services/staff-access-request.service.ts";
 import { StaffAccessRequesterService } from "../services/staff-access-requester.service.ts";
 import { StaffAccessSessionService } from "../services/staff-access-session.service.ts";
+import { StaffAccessStoredErrorFunctionService } from "../services/staff-access-stored-error-function.service.ts";
 import { StaffAccessSuspendService } from "../services/staff-access-suspend.service.ts";
 import { StaffAccessTelemetryFunctionReadsService } from "../services/staff-access-telemetry-function-reads.service.ts";
 import { StaffAccessTopicFunctionReadsService } from "../services/staff-access-topic-function-reads.service.ts";
@@ -161,6 +164,9 @@ export class StaffAccessModule implements StaffAccessApiContract {
     modelProviders: ModelProviderApi,
     /** Trace counts and presence for the ops functions, and usage. */
     traces: TraceApi,
+    /** Stored log records and metric points that hold a field a project drops, as counts. */
+    logs: LogApi,
+    metrics: MetricApi,
     /** The plan and its limits beside what the organization used. */
     entitlements: EntitlementApi,
     /** Online evaluator runs and failures by error code. */
@@ -344,6 +350,8 @@ export class StaffAccessModule implements StaffAccessApiContract {
           auth: dependencies.auth,
           dataRetention: dependencies.dataRetention,
           traces: dependencies.traces,
+          logs: dependencies.logs,
+          metrics: dependencies.metrics,
           evaluations: dependencies.evaluations,
           evaluators: dependencies.evaluators,
           automations: dependencies.automations,
@@ -419,6 +427,11 @@ export class StaffAccessModule implements StaffAccessApiContract {
         privacy: StaffAccessPrivacyFunctionService.create({
           projects: dependencies.projects,
           dataPrivacy: dependencies.dataPrivacy,
+        }),
+        storedErrors: StaffAccessStoredErrorFunctionService.create({
+          evaluations: dependencies.evaluations,
+          experiments: dependencies.experiments,
+          scenarios: dependencies.scenarios,
         }),
       }),
       refusals,

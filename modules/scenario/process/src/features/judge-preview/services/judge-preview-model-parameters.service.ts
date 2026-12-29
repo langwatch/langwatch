@@ -6,10 +6,14 @@
 import {
   JUDGE_PREVIEW_API_BASE_PATH,
   JUDGE_PREVIEW_LITELLM_MODEL,
+  JudgePreviewUnavailableError,
 } from "@langwatch/scenario-contract";
 
 import type { ModelParamsResult } from "../../../services/scenario-model-parameters.service.ts";
-import type { JudgePreviewAvailabilityService } from "./judge-preview-availability.service.ts";
+import type {
+  JudgePreviewAvailability,
+  JudgePreviewAvailabilityService,
+} from "./judge-preview-availability.service.ts";
 
 const NO_ENDPOINT =
   "LangWatch Judge (preview) needs this installation's own address to be configured, so it cannot judge here. Pick another judge model.";
@@ -36,7 +40,13 @@ export class JudgePreviewModelParametersService {
     projectId: string;
     runKey: string;
   }): Promise<ModelParamsResult> {
-    const availability = await this.availability.availabilityFor({ projectId });
+    let availability: JudgePreviewAvailability;
+    try {
+      availability = await this.availability.availabilityFor({ projectId });
+    } catch (error) {
+      if (!(error instanceof JudgePreviewUnavailableError)) throw error;
+      return { success: false, reason: "preparation_error", message: error.message };
+    }
     if (!availability.isAvailable) {
       return { success: false, reason: "provider_not_enabled", message: availability.message };
     }

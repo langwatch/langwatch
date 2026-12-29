@@ -200,6 +200,12 @@ describe("ValueScreen", () => {
       expect(next()).toHaveAttribute("aria-hidden", "true");
     });
 
+    /** @scenario "The value screen says nothing about picking while LangWatch Models is not offered" */
+    it("shows no pick hint on the screen as it was before LangWatch Models", () => {
+      renderValue();
+      expect(screen.queryByTestId("value-hint")).not.toBeInTheDocument();
+    });
+
     it("hands the picks, in order, to the caller on Next", () => {
       const { onNext } = renderValue();
       fireEvent.click(card("Gateway"));

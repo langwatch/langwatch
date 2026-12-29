@@ -3,8 +3,12 @@ import { describe, expect, it, vi } from "vitest";
 
 import { EvaluationJudgeRoutingService } from "../evaluation-judge-routing.service.ts";
 
-function buildRouting() {
-  const isEnabled = vi.fn<FeatureFlagApi["isEnabled"]>().mockResolvedValue(true);
+const CLASSIFIER_ONLY = "instant_evals_hosted_classifier_only";
+
+function buildRouting({ isClassifierOnly = false }: { isClassifierOnly?: boolean } = {}) {
+  const isEnabled = vi.fn<FeatureFlagApi["isEnabled"]>(
+    async (flag) => flag !== CLASSIFIER_ONLY || isClassifierOnly,
+  );
   const routing = EvaluationJudgeRoutingService.create({ flags: { isEnabled } });
   return { routing, isEnabled };
 }
@@ -22,6 +26,16 @@ describe("EvaluationJudgeRoutingService", () => {
       projectId: "proj-1",
       organizationId: "org-1",
     });
+  });
+
+  /** @scenario "A run and an evaluator of the organization are priced unrouted" */
+  it("never routes an organization kept on the hosted classifier", async () => {
+    const { routing } = buildRouting({ isClassifierOnly: true });
+    const target = { projectId: "proj-1", organizationId: "org-1" };
+
+    await expect(routing.isRouted(target)).resolves.toBe(false);
+    await expect(routing.isInstantRouted(target)).resolves.toBe(false);
+    await expect(routing.isInstantRouted({ ...target, isEveryCall: true })).resolves.toBe(false);
   });
 
   it("never routes a project with no organization", async () => {

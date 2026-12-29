@@ -130,6 +130,7 @@ describe("Instant Evals judge on a monitor, routed or not, with kept results", (
         expect(monitor.flagReads).toEqual([
           "instant_evals_hosted_disabled",
           "release_instant_evals_judge_router",
+          "instant_evals_hosted_classifier_only",
           INSTANT_EVAL_RESULTS_FLAG,
         ]);
         expect(monitor.results.asked[0]).toEqual({ operation: "find", judgeModel: ROUTED });

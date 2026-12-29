@@ -6,6 +6,7 @@ package providers
 
 import (
 	"bytes"
+	"cmp"
 	"container/list"
 	"context"
 	"crypto/sha256"
@@ -14,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"iter"
 	"net/http"
 	"net/url"
 	"os"
@@ -29,6 +31,7 @@ import (
 
 	"github.com/bytedance/sonic"
 	bifrost "github.com/maximhq/bifrost/core"
+	bfanthropic "github.com/maximhq/bifrost/core/providers/anthropic"
 	bfschemas "github.com/maximhq/bifrost/core/schemas"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
@@ -103,6 +106,8 @@ type BifrostRouter struct {
 	mistralBaseURL string
 	// mistralIdleTimeout ends that lane's stream after a silence this long.
 	mistralIdleTimeout time.Duration
+	// finishReasonUsageGrace overrides usageGraceAfterFinish in tests.
+	finishReasonUsageGrace time.Duration
 	// openAIBaseURL overrides OpenAI's host for the direct audio lanes
 	// (tests only), the same override the Bifrost account carries.
 	openAIBaseURL string
@@ -428,6 +433,9 @@ func (r *BifrostRouter) Dispatch(ctx context.Context, req *domain.Request, cred 
 	// "Unknown parameter: 'system'" back to the caller.
 	if req.Type == domain.RequestTypeMessages && !isAnthropicWireProvider(provider) {
 		return r.dispatchMessagesTranslated(ctx, req, provider, model, cred)
+	}
+	if req.Type == domain.RequestTypeMessages && forwardsEffort(req.Body, model) {
+		return r.dispatchMessagesForwarded(ctx, forwardedMessages{req: req, provider: provider, model: model, cred: cred})
 	}
 
 	// Managed-Bedrock with a per-request runtime endpoint (the customer's
@@ -902,12 +910,18 @@ func (r *BifrostRouter) DispatchStream(ctx context.Context, req *domain.Request,
 	if usesMistralStreamLane(cred, bfReq.Provider) {
 		return r.dispatchMistralChatStream(ctx, mistralStreamCall{bfCtx: bfCtx, bfReq: bfReq, cred: cred, dropped: dropped, inbound: req.Body, asked: req.Body})
 	}
+	if usesFinishReasonStreamLane(bfCtx, cred, bfReq) {
+		return r.dispatchFinishReasonStream(ctx, finishReasonCall{bfCtx: bfCtx, cred: cred, bfReq: bfReq, dropped: dropped, asked: asked.chatStream()})
+	}
 	if err := (mistralChat{bfCtx: bfCtx, bfReq: bfReq, cred: cred, stream: true, inbound: req.Body, asked: req.Body}).settle(ctx); err != nil {
 		return nil, err
 	}
 	ch, berr := r.bf.ChatCompletionStreamRequest(bfCtx, bfReq)
 	if berr != nil {
 		return nil, errFromBifrost(ctx, berr, bifrostResponseHeaders(bfCtx))
+	}
+	if err := emptyStream(ch); err != nil {
+		return nil, err
 	}
 
 	return &bifrostStreamIterator{ch: ch, paramsDropped: dropped, asked: asked.chatStream()}, nil
@@ -996,11 +1010,61 @@ func (r *BifrostRouter) dispatchMessagesStream(
 	if berr != nil {
 		return nil, errFromBifrost(ctx, berr, bifrostResponseHeaders(bfCtx))
 	}
+	if err := emptyMessagesStream(ch); err != nil {
+		return nil, err
+	}
 	return openPassthroughStream(ctx, &bifrostStreamIterator{
 		ch:         ch,
 		rawFraming: true,
 		parseUsage: parseAnthropicPassthroughUsage,
+		judgeRaw:   true,
 	})
+}
+
+// forwardedMessages is a /v1/messages request whose effort the gateway keeps.
+type forwardedMessages struct {
+	req      *domain.Request
+	provider bfschemas.ModelProvider
+	model    string
+	cred     domain.Credential
+}
+
+// dispatchMessagesForwarded builds the body and beta headers bifrost's raw lane
+// would send, puts back the effort it took out, and sends that itself, the way
+// the streamed lane does. The answer is the provider's own, as on the raw lane.
+func (r *BifrostRouter) dispatchMessagesForwarded(ctx context.Context, call forwardedMessages) (*domain.Response, error) {
+	inbound := stripDropTuningParams(call.req.Body)
+	bfCtx := bfschemas.NewBifrostContext(rawForwardCtx(withCredential(ctx, call.cred)), time.Time{})
+	body, berr := bfanthropic.BuildAnthropicChatRequestBody(bfCtx, &bfschemas.BifrostChatRequest{
+		Provider: bfschemas.Anthropic, Model: call.model, RawRequestBody: inbound,
+	}, bfanthropic.AnthropicRequestBuildConfig{Provider: bfschemas.Anthropic})
+	if berr != nil {
+		return nil, errFromBifrost(ctx, berr, nil)
+	}
+	body, err := sjson.SetRawBytes(body, "output_config.effort", []byte(gjson.GetBytes(inbound, "output_config.effort").Raw))
+	if err != nil {
+		return nil, classifyRequestBuildError(ctx, err)
+	}
+	headers := map[string]string{"content-type": "application/json", "accept": "application/json"}
+	if betas := bfanthropic.FilterBetaHeadersForProvider(bfanthropic.MergeBetaHeaders(bfCtx, nil), bfschemas.Anthropic); len(betas) > 0 {
+		headers[bfanthropic.AnthropicBetaHeader] = strings.Join(betas, ",")
+	}
+	resp, berr := r.bf.Passthrough(bfCtx, r.pinnedProvider(call.cred, call.provider), &bfschemas.BifrostPassthroughRequest{
+		Model: call.model, Method: http.MethodPost, Path: "/v1/messages", Body: body, SafeHeaders: headers,
+	})
+	if berr != nil {
+		return nil, errFromBifrost(ctx, berr, bifrostResponseHeaders(bfCtx))
+	}
+	out := &domain.Response{
+		Body:       resp.Body,
+		StatusCode: cmp.Or(resp.StatusCode, http.StatusOK),
+		Headers:    forwardableUpstreamHeaders(resp.Headers),
+	}
+	if out.StatusCode < http.StatusMultipleChoices {
+		out.Usage = anthropicStreamedUsage(gjson.GetBytes(resp.Body, "usage"))
+		out.Usage.TotalTokens = out.Usage.PromptTokens + out.Usage.CompletionTokens
+	}
+	return out, nil
 }
 
 // maxPassthroughErrorBodyBytes bounds how much of a rejected passthrough
@@ -1084,6 +1148,9 @@ func (r *BifrostRouter) dispatchResponsesStream(
 	if berr != nil {
 		return nil, errFromBifrost(ctx, berr, bifrostResponseHeaders(bfCtx))
 	}
+	if err := emptyStream(ch); err != nil {
+		return nil, err
+	}
 	return &bifrostStreamIterator{ch: ch}, nil
 }
 
@@ -1150,6 +1217,9 @@ func (r *BifrostRouter) dispatchPassthroughStream(
 	ch, berr := r.bf.PassthroughStream(bfCtx, r.pinnedProvider(cred, provider), bfReq)
 	if berr != nil {
 		return nil, errFromBifrost(ctx, berr, bifrostResponseHeaders(bfCtx))
+	}
+	if err := emptyStream(ch); err != nil {
+		return nil, err
 	}
 	return openPassthroughStream(ctx, &bifrostStreamIterator{ch: ch, rawFraming: true})
 }
@@ -1401,6 +1471,11 @@ func usageFromRawJSON(body []byte, reqType domain.RequestType) domain.Usage {
 		}
 		return domain.Usage{WebSearchRequests: webSearchRequestsFromRawJSON(body)}
 	}
+	if reqType == domain.RequestTypeMessages && gjson.GetBytes(body, "type").String() == "message" {
+		u := anthropicStreamedUsage(usage)
+		u.TotalTokens = u.PromptTokens + u.CompletionTokens
+		return u
+	}
 	u := openAIUsage(usage)
 	u.WebSearchRequests = webSearchRequestsFromRawJSON(body)
 	split := domain.ImageTokenSplit{
@@ -1436,12 +1511,11 @@ func imageCountFromRawJSON(body []byte) int {
 }
 
 // webSearchRequestsFromRawJSON counts the server-side web searches a raw
-// provider body reports: Anthropic states the count in
-// usage.server_tool_use.web_search_requests, an OpenAI Responses answer
-// carries one web_search_call item per search in its output.
+// provider body reports: the count the provider states, else one per
+// web_search_call item of an OpenAI Responses answer.
 func webSearchRequestsFromRawJSON(body []byte) int {
-	if n := gjson.GetBytes(body, "usage.server_tool_use.web_search_requests"); n.Type == gjson.Number {
-		return max(int(n.Int()), 0)
+	if n, ok := statedWebSearches(body); ok {
+		return n
 	}
 	return int(gjson.GetBytes(body, `output.#(type=="web_search_call")#`).Get("#").Int())
 }
@@ -2420,10 +2494,15 @@ func extractUsage(resp *bfschemas.BifrostChatResponse) domain.Usage {
 	}
 	if d := resp.Usage.CompletionTokensDetails; d != nil {
 		u.ReasoningTokens = d.ReasoningTokens
+		if d.NumSearchQueries != nil {
+			u.WebSearchRequests = *d.NumSearchQueries
+		}
 		split.OutputAudio = d.AudioTokens
 		split.OutputText = d.TextTokens
 	}
-	return u.SplitAudioTokens(split)
+	var searches searchTally
+	searches.read(rawResponseBytes(resp))
+	return searches.settle(u).SplitAudioTokens(split)
 }
 
 // extractResponsesUsage maps the Responses-API usage block onto the
@@ -2434,8 +2513,10 @@ func extractResponsesUsage(resp *bfschemas.BifrostResponsesResponse) domain.Usag
 	if resp == nil {
 		return domain.Usage{}
 	}
+	var searches searchTally
+	searches.read(rawResponseBytesResp(resp))
 	if resp.Usage == nil {
-		return domain.Usage{WebSearchRequests: countWebSearchCalls(resp.Output)}
+		return searches.settle(domain.Usage{WebSearchRequests: countWebSearchCalls(resp.Output)})
 	}
 	u := domain.Usage{
 		PromptTokens:      resp.Usage.InputTokens,
@@ -2455,10 +2536,14 @@ func extractResponsesUsage(resp *bfschemas.BifrostResponsesResponse) domain.Usag
 	}
 	if d := resp.Usage.OutputTokensDetails; d != nil {
 		u.ReasoningTokens = d.ReasoningTokens
+		if d.NumSearchQueries != nil {
+			// A stated count wins over the items, as in webSearchRequestsFromRawJSON.
+			u.WebSearchRequests = *d.NumSearchQueries
+		}
 		split.OutputAudio = d.AudioTokens
 		split.OutputText = d.TextTokens
 	}
-	return u.ReconcileCacheWrites().SplitAudioTokens(split)
+	return searches.settle(u).ReconcileCacheWrites().SplitAudioTokens(split)
 }
 
 // countWebSearchCalls is how many web searches a Responses answer ran: one
@@ -2532,31 +2617,74 @@ type bifrostStreamIterator struct {
 	// pending is a chunk already taken off ch (openPassthroughStream reads
 	// the first one for its status), handed out before ch is read again.
 	pending *bfschemas.BifrostStreamChunk
+	// finished marks that the stream's final event arrived (stream_end.go).
+	finished bool
+	// judgeRaw has a passthrough stream judged on its final event too. Off for
+	// the Gemini-native passthrough, which forwards Google's stream unjudged.
+	judgeRaw bool
+	// searches is the search count the provider states on the chunks' raw events.
+	searches searchTally
 }
 
 func (it *bifrostStreamIterator) Next(ctx context.Context) bool {
-	if it.done {
-		return false
+	for !it.done {
+		chunk, open := it.receive(ctx)
+		switch {
+		case it.done:
+			return false
+		case !open:
+			return it.closed(ctx)
+		case !it.take(chunk):
+			return false
+		case !it.judgeRaw || len(it.current) > 0:
+			return true
+		}
 	}
+	return false
+}
+
+// receive hands out the chunk already taken off ch, else the next one.
+func (it *bifrostStreamIterator) receive(ctx context.Context) (*bfschemas.BifrostStreamChunk, bool) {
 	if chunk := it.pending; chunk != nil {
 		it.pending = nil
-		return it.take(chunk)
+		return chunk, true
 	}
 	select {
 	case <-ctx.Done():
 		it.err = ctx.Err()
 		it.done = true
-		return false
+		it.readHeld()
+		return nil, false
 	case chunk, ok := <-it.ch:
-		if !ok {
-			if it.showHeld(nil) {
-				return true
-			}
-			it.done = true
-			return false
-		}
-		return it.take(chunk)
+		return chunk, ok
 	}
+}
+
+// closed ends the stream when ch closes. A judged raw stream that ended whole
+// gives the bytes it still held; one that ended early drops its cut event.
+func (it *bifrostStreamIterator) closed(ctx context.Context) bool {
+	if it.showHeld(nil) {
+		return true
+	}
+	it.done = true
+	held := it.readHeld()
+	it.err = endedEarly(ctx, it.finished)
+	if it.err != nil || !it.judgeRaw || len(held) == 0 {
+		return false
+	}
+	it.current = held
+	return true
+}
+
+// readHeld reads usage off the bytes a passthrough stream still holds without
+// their blank line, once, whichever way the stream ends, and hands them back.
+func (it *bifrostStreamIterator) readHeld() []byte {
+	held := it.usageTail
+	it.usageTail = nil
+	if len(held) > 0 {
+		it.readPassthroughFrames(held)
+	}
+	return held
 }
 
 // showHeld gives the words an asked schema tool still held when the stream ends
@@ -2578,8 +2706,10 @@ func (it *bifrostStreamIterator) take(chunk *bfschemas.BifrostStreamChunk) bool 
 	if chunk.BifrostError != nil {
 		it.err = upstreamStreamError(chunk.BifrostError)
 		it.done = true
+		it.readHeld()
 		return false
 	}
+	it.finished = it.finished || chunkEnds(chunk)
 	if chunk.BifrostChatResponse != nil {
 		it.asked.take(chunk.BifrostChatResponse)
 	}
@@ -2599,6 +2729,8 @@ func (it *bifrostStreamIterator) show(chunk *bfschemas.BifrostStreamChunk) bool 
 			data = injectParamsDropped(data, it.paramsDropped)
 		}
 		it.current = data
+		it.searches.readEvent(chunk.BifrostChatResponse.ExtraFields.RawResponse)
+		it.usage = it.searches.settle(it.usage)
 	} else if chunk.BifrostResponsesStreamResponse != nil {
 		// Responses API stream frames (response.created /
 		// response.output_text.delta / response.completed / ...).
@@ -2610,7 +2742,12 @@ func (it *bifrostStreamIterator) show(chunk *bfschemas.BifrostStreamChunk) bool 
 		//nolint:staticcheck // explicit embedded-field reference matches the parallel branches above for readability.
 		if resp := chunk.BifrostResponsesStreamResponse.Response; resp != nil && resp.Usage != nil {
 			it.usage = extractResponsesUsage(resp)
+		} else if resp != nil {
+			// A final response with no usage block still lists its searches.
+			it.usage.WebSearchRequests = max(it.usage.WebSearchRequests, countWebSearchCalls(resp.Output))
 		}
+		it.searches.readEvent(chunk.BifrostResponsesStreamResponse.ExtraFields.RawResponse)
+		it.usage = it.searches.settle(it.usage)
 	} else if chunk.BifrostPassthroughResponse != nil {
 		//nolint:staticcheck // explicit embedded-field reference matches the parallel branches above for readability.
 		it.takePassthrough(chunk.BifrostPassthroughResponse.Body)
@@ -2620,22 +2757,61 @@ func (it *bifrostStreamIterator) show(chunk *bfschemas.BifrostStreamChunk) bool 
 
 // takePassthrough forwards a passthrough chunk's raw upstream bytes verbatim
 // (the writer does not re-wrap them when rawFraming is set) and reads usage
-// off them. A chunk boundary is a socket read, not an SSE frame, so the
-// unterminated remainder of the previous chunk is prepended before parsing.
+// off them. A chunk boundary is a socket read, not an SSE frame, so a frame is
+// parsed once, when a read completes it; closed parses a last unended one.
 func (it *bifrostStreamIterator) takePassthrough(body []byte) {
+	from := max(len(it.usageTail)-3, 0)
+	it.usageTail = append(it.usageTail, body...)
+	scan := it.usageTail
+	end := passthroughFramesEnd(scan, from)
 	it.current = body
+	it.finished = it.finished || !it.judgeRaw
+	if end < 0 {
+		if len(scan) > maxUsageTailBytes {
+			// Past the cap the cut frame is given up: forwarded, never parsed.
+			it.usageTail = nil
+			if it.judgeRaw {
+				it.current = scan
+				it.finished = it.finished || sseEnds(scan)
+			}
+		} else if it.judgeRaw {
+			it.current = nil
+		}
+		return
+	}
+	whole := scan[:end]
+	it.usageTail = nil
+	if end < len(scan) && len(scan)-end <= maxUsageTailBytes {
+		it.usageTail = append([]byte(nil), scan[end:]...)
+	}
+	if it.judgeRaw {
+		// A judged stream forwards whole events only and holds the rest back.
+		it.current = whole
+		if it.usageTail == nil {
+			it.current = scan
+		}
+	}
+	it.readPassthroughFrames(whole)
+}
+
+// readPassthroughFrames reads usage, searches and the stream's end off whole
+// frames.
+func (it *bifrostStreamIterator) readPassthroughFrames(whole []byte) {
 	parser := it.parseUsage
 	if parser == nil {
 		parser = parseGeminiPassthroughUsage
 	}
-	scan := body
-	if len(it.usageTail) > 0 {
-		scan = append(it.usageTail, scan...)
+	if it.judgeRaw && !it.finished {
+		it.finished = sseEnds(whole)
 	}
-	it.usageTail = passthroughUsageTail(scan)
-	if u, ok := parser(scan); ok {
+	if u, ok := parser(whole); ok {
 		it.mergePassthroughUsage(u)
 	}
+	// Searches are counted over the whole events of the stream, never a part.
+	for frame := range sseDataFrames(whole) {
+		it.searches.read(frame, true)
+	}
+	it.usage = it.searches.settle(it.usage)
 }
 
 // mergePassthroughUsage adds one chunk's counts to the running usage.
@@ -2658,12 +2834,14 @@ func mergeStreamedUsage(total *domain.Usage, u domain.Usage) {
 	keepNonZero(&total.InputAudioTokens, u.InputAudioTokens)
 	keepNonZero(&total.OutputAudioTokens, u.OutputAudioTokens)
 	keepNonZero(&total.ReasoningTokens, u.ReasoningTokens)
-	keepNonZero(&total.WebSearchRequests, u.WebSearchRequests)
+	// Search counts are a running total: the largest wins across reads.
+	total.WebSearchRequests = max(total.WebSearchRequests, u.WebSearchRequests)
 	// Prefer the parser's total: Gemini's totalTokenCount can exceed
 	// prompt+completion (thinking tokens). Anthropic reports none on the wire.
 	if u.TotalTokens > 0 {
 		total.TotalTokens = u.TotalTokens
-	} else if total.PromptTokens > 0 || total.CompletionTokens > 0 {
+	} else if u.PromptTokens > 0 || u.CompletionTokens > 0 {
+		// A chunk with no token counts (a search-only frame) leaves the total.
 		total.TotalTokens = total.PromptTokens + total.CompletionTokens
 	}
 	// The two cache-write counters merge independently across
@@ -2678,68 +2856,80 @@ func keepNonZero(dst *int, v int) {
 	}
 }
 
-// maxUsageTailBytes caps the carry-over buffer between passthrough
-// chunks. A well-formed SSE frame closes within a few socket reads; a
-// pathological stream that never closes one must not grow the tail
-// without bound, so past the cap the tail is dropped, losing at worst
-// that one frame's usage.
-const maxUsageTailBytes = 64 * 1024
+// maxUsageTailBytes caps the carry-over buffer between passthrough chunks.
+// It fits a grounded Gemini frame with a long answer, so its usage and searches
+// still count; a stream that never closes a frame cannot grow the tail without
+// bound: past the cap the tail is dropped, losing at worst that frame's usage.
+const maxUsageTailBytes = 1024 * 1024
 
-// passthroughUsageTail returns the bytes after the last complete SSE
-// frame in scan: everything past the final blank-line terminator
-// ("\n\n", or "\r\n\r\n" on CRLF wires). Frames before that point were
-// already handed to the usage parser, so only the unterminated
-// remainder carries over to the next chunk.
-func passthroughUsageTail(scan []byte) []byte {
-	start := 0
-	if i := bytes.LastIndex(scan, []byte("\n\n")); i >= 0 {
-		start = i + 2
+// passthroughFramesEnd returns where the last complete SSE frame in scan ends:
+// past its blank-line terminator ("\n\n", or "\r\n\r\n" on CRLF wires),
+// looking only at scan[from:], or -1 when no frame ends there.
+func passthroughFramesEnd(scan []byte, from int) int {
+	end := -1
+	if i := bytes.LastIndex(scan[from:], []byte("\n\n")); i >= 0 {
+		end = from + i + 2
 	}
-	if i := bytes.LastIndex(scan, []byte("\r\n\r\n")); i >= 0 && i+4 > start {
-		start = i + 4
+	if i := bytes.LastIndex(scan[from:], []byte("\r\n\r\n")); i >= 0 && from+i+4 > end {
+		end = from + i + 4
 	}
-	tail := scan[start:]
-	if len(tail) == 0 || len(tail) > maxUsageTailBytes {
-		return nil
-	}
-	return append([]byte(nil), tail...)
+	return end
 }
 
-// parseGeminiPassthroughUsage extracts Gemini's `usageMetadata` block from a
-// raw streamGenerateContent SSE chunk body. Lines have the form
-//
-//	data: {"candidates":[…],"usageMetadata":{…},"modelVersion":"…"}\n\n
-//
-// gjson tolerates the `data: ` prefix because we strip leading non-JSON
-// bytes before searching. Returns (Usage{}, false) when the chunk doesn't
-// carry usageMetadata (intermediate chunks); the iterator keeps its prior
-// last-seen value so the FINAL chunk's totals win.
+// parseGeminiPassthroughUsage reads Gemini's usageMetadata off a whole
+// generateContent body or a streamed read of `data: {...}` frames. A read may
+// hold several frames: the last usage wins and the searches are counted over
+// all of them. ok is false when no frame states either.
 func parseGeminiPassthroughUsage(body []byte) (domain.Usage, bool) {
-	if len(body) == 0 {
-		return domain.Usage{}, false
+	// A frame starts a line, and no line of a JSON body starts with "data:",
+	// so answer text that says "data:" never reads as a frame.
+	if !bytes.HasPrefix(bytes.TrimSpace(body), []byte("data:")) && !bytes.Contains(body, []byte("\ndata:")) {
+		return geminiFrameUsage(body)
 	}
-	// Strip leading `data: ` framing if present so gjson can parse the
-	// embedded JSON object directly.
-	scan := body
+	var usage domain.Usage
+	var matched bool
+	var searches searchTally
+	for frame := range sseDataFrames(body) {
+		searches.read(frame, true)
+		if u, ok := geminiFrameUsage(frame); ok && u.TotalTokens > 0 {
+			usage, matched = u, true
+		}
+	}
+	if n, ok := searches.stated(); ok {
+		usage.WebSearchRequests, matched = n, true
+	}
+	return usage, matched
+}
+
+// sseDataFrames yields the payload of each `data:` line of a stream read.
+func sseDataFrames(body []byte) iter.Seq[[]byte] {
+	return func(yield func([]byte) bool) {
+		for line := range bytes.Lines(body) {
+			if frame, isData := bytes.CutPrefix(line, []byte("data:")); isData && !yield(frame) {
+				return
+			}
+		}
+	}
+}
+
+// geminiFrameUsage reads the usage and the search queries of the one JSON
+// object a Gemini frame starts with. A grounded frame may carry no usage, and a
+// usage-only frame no grounding; ok is false when it states neither.
+func geminiFrameUsage(frame []byte) (domain.Usage, bool) {
+	scan := frame
 	if i := bytes.IndexByte(scan, '{'); i > 0 {
 		scan = scan[i:]
 	}
+	searches, _ := statedWebSearches(scan)
 	usage := gjson.GetBytes(scan, "usageMetadata")
-	if !usage.Exists() {
-		return domain.Usage{}, false
-	}
 	prompt := int(usage.Get("promptTokenCount").Int())
-	// Gemini reports its thinking tokens OUTSIDE candidatesTokenCount
-	// (totalTokenCount = promptTokenCount + candidatesTokenCount +
-	// thoughtsTokenCount), unlike OpenAI, whose completion total already
-	// contains them. Google bills thoughts at the output rate, so the
-	// completion total has to carry them or every thinking call under-bills:
-	// a 47-token answer with 196 thinking tokens billed for 47.
+	// Google bills thinking tokens at the output rate and reports them outside
+	// candidatesTokenCount, so the completion total carries them.
 	thoughts := int(usage.Get("thoughtsTokenCount").Int())
 	completion := int(usage.Get("candidatesTokenCount").Int()) + thoughts
 	total := int(usage.Get("totalTokenCount").Int())
 	if prompt == 0 && completion == 0 && total == 0 {
-		return domain.Usage{}, false
+		return domain.Usage{WebSearchRequests: searches}, searches > 0
 	}
 	if total == 0 {
 		total = prompt + completion
@@ -2753,7 +2943,8 @@ func parseGeminiPassthroughUsage(body []byte) (domain.Usage, bool) {
 		TotalTokens:      total,
 		CacheReadTokens:  int(usage.Get("cachedContentTokenCount").Int()),
 		// The reported subset of the completion total, never priced on its own.
-		ReasoningTokens: thoughts,
+		ReasoningTokens:   thoughts,
+		WebSearchRequests: searches,
 	}, true
 }
 
@@ -2830,7 +3021,7 @@ func anthropicStreamedUsage(counts gjson.Result) domain.Usage {
 		// Present only when the request asked for the hour-long lifetime;
 		// absent leaves it zero and the writes price short-lived.
 		CacheCreation1hTokens: int(counts.Get("cache_creation.ephemeral_1h_input_tokens").Int()),
-		WebSearchRequests:     int(counts.Get("server_tool_use.web_search_requests").Int()),
+		WebSearchRequests:     max(int(counts.Get("server_tool_use.web_search_requests").Int()), 0),
 	}.ReconcileCacheWrites()
 	u.PromptTokens = int(counts.Get("input_tokens").Int()) + u.CacheReadTokens + u.CacheCreationTokens
 	return u

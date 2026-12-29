@@ -4,7 +4,10 @@
  * @see modules/instant-eval/specs/instant-eval-judge-model.feature
  */
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
-import type { EvaluationCostRecord } from "@langwatch/evaluation-contract";
+import {
+  evaluatorResultErrorTextOf,
+  type EvaluationCostRecord,
+} from "@langwatch/evaluation-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
 import {
   instantEvalSkipped,
@@ -230,6 +233,51 @@ describe("EvaluationExecutionService with a judge on Instant Evals", () => {
         questions: [{ id: "judge", kind: "boolean", instructions: BOOLEAN_SETTINGS.prompt }],
       });
       expect(calls[0]?.text).toContain("# Output");
+    });
+
+    /** @scenario "An evaluator call whose mapped text is cut before it reaches the judge says so" */
+    it("reports the cut it made to the mapped text before the judge read it", async () => {
+      const { service, calls } = buildService();
+      const filler = "the weather report goes on. ".repeat(8_000);
+      const longInput = `FIRST LINE ${filler}the refund was approved ${filler}LAST LINE`;
+
+      const result = await service.executeForData({
+        projectId: PROJECT_ID,
+        evaluatorType: "langevals/llm_boolean",
+        data: { type: "default", data: { input: longInput, output: "a short reply" } },
+        settings: BOOLEAN_SETTINGS,
+      });
+
+      const sent = calls[0]?.text ?? "";
+      expect(sent.length).toBeLessThan(longInput.length);
+      expect(sent).toContain("FIRST LINE");
+      expect(sent).toContain("LAST LINE");
+      expect(sent).toContain("a short reply");
+      expect(result).toMatchObject({
+        status: "processed",
+        passed: true,
+        details: expect.stringContaining("The input was too long and was shortened from about"),
+      });
+      const fitted = (result as { raw_response?: { input_fitted?: Record<string, number> } })
+        .raw_response?.input_fitted;
+      expect(fitted?.original_tokens).toBeGreaterThan(fitted?.fitted_tokens ?? Infinity);
+      expect(fitted?.fitted_tokens).toBeGreaterThan(0);
+    });
+
+    /** @scenario "An evaluator call whose mapped text is cut before it reaches the judge says so" */
+    it("carries no notice when the mapped text fits whole", async () => {
+      const { service } = buildService();
+
+      const result = await service.executeForData({
+        projectId: PROJECT_ID,
+        evaluatorType: "langevals/llm_boolean",
+        data: { type: "default", data: { input: "hello", output: "a short reply" } },
+        settings: BOOLEAN_SETTINGS,
+      });
+
+      expect(result).toMatchObject({ status: "processed", passed: true });
+      expect(result).not.toHaveProperty("raw_response");
+      expect((result as { details?: string }).details ?? "").not.toContain("shortened");
     });
   });
 
@@ -1058,7 +1106,7 @@ describe("EvaluationExecutionService with the routed Instant flag", () => {
 describe("EvaluationExecutionService for an organization LangWatch switched its hosted model off for", () => {
   describe("given a judge on Instant Evals in a project whose column is LangWatch Instant (preview)", () => {
     /** @scenario "An LLM judge on LangWatch Instant (preview) is an error for an organization with hosted switched off" */
-    it("is an error saying no decision model is set up, and the judge is never called", async () => {
+    it("is an error saying hosted models are switched off, and the judge is never called", async () => {
       const { service, judge, isRouted, isHostedOff } = buildService({
         isHostedOff: true,
         isRouted: true,
@@ -1080,8 +1128,10 @@ describe("EvaluationExecutionService for an organization LangWatch switched its 
       });
       expect(result.status).toBe("error");
       const error = result.status === "error" ? result.error : "";
-      expect(error).toContain("classifier_not_configured");
-      expect(error).toContain("Settings > Model Providers");
+      expect(error).toContain("instant_eval_hosted_disabled");
+      const shown = evaluatorResultErrorTextOf({ details: error });
+      expect(shown).toContain("contact LangWatch");
+      expect(shown).not.toContain("Model Providers");
     });
   });
 

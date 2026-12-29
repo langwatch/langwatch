@@ -5,6 +5,9 @@ from typing import Any, TypeVar, cast
 
 from attrs import define as _attrs_define
 
+from ..models.get_api_monitors_by_monitor_id_batches_response_200_batches_item_item import (
+    GetApiMonitorsByMonitorIdBatchesResponse200BatchesItemItem,
+)
 from ..models.get_api_monitors_by_monitor_id_batches_response_200_batches_item_status import (
     GetApiMonitorsByMonitorIdBatchesResponse200BatchesItemStatus,
 )
@@ -30,6 +33,7 @@ class GetApiMonitorsByMonitorIdBatchesResponse200BatchesItem:
         started_at (int):
         finished_at (int | None):
         results_gone (bool | Unset):
+        item (GetApiMonitorsByMonitorIdBatchesResponse200BatchesItemItem | Unset):
     """
 
     period_start: int
@@ -45,6 +49,7 @@ class GetApiMonitorsByMonitorIdBatchesResponse200BatchesItem:
     started_at: int
     finished_at: int | None
     results_gone: bool | Unset = UNSET
+    item: GetApiMonitorsByMonitorIdBatchesResponse200BatchesItemItem | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
         period_start = self.period_start
@@ -75,6 +80,10 @@ class GetApiMonitorsByMonitorIdBatchesResponse200BatchesItem:
 
         results_gone = self.results_gone
 
+        item: str | Unset = UNSET
+        if not isinstance(self.item, Unset):
+            item = self.item.value
+
         field_dict: dict[str, Any] = {}
 
         field_dict.update(
@@ -95,6 +104,8 @@ class GetApiMonitorsByMonitorIdBatchesResponse200BatchesItem:
         )
         if results_gone is not UNSET:
             field_dict["resultsGone"] = results_gone
+        if item is not UNSET:
+            field_dict["item"] = item
 
         return field_dict
 
@@ -137,6 +148,13 @@ class GetApiMonitorsByMonitorIdBatchesResponse200BatchesItem:
 
         results_gone = d.pop("resultsGone", UNSET)
 
+        _item = d.pop("item", UNSET)
+        item: GetApiMonitorsByMonitorIdBatchesResponse200BatchesItemItem | Unset
+        if isinstance(_item, Unset):
+            item = UNSET
+        else:
+            item = GetApiMonitorsByMonitorIdBatchesResponse200BatchesItemItem(_item)
+
         get_api_monitors_by_monitor_id_batches_response_200_batches_item = cls(
             period_start=period_start,
             period_end=period_end,
@@ -151,6 +169,7 @@ class GetApiMonitorsByMonitorIdBatchesResponse200BatchesItem:
             started_at=started_at,
             finished_at=finished_at,
             results_gone=results_gone,
+            item=item,
         )
 
         return get_api_monitors_by_monitor_id_batches_response_200_batches_item

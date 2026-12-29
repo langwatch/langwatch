@@ -45,7 +45,7 @@ import { FullWidthListPageContent } from "../elements/full-width-list-page-conte
 import { MonitorReplicateDialog } from "./monitor-replicate-dialog.tsx";
 import { PiiPriceDialog } from "./pii-price-dialog.tsx";
 
-const DOCS_URL = "https://docs.langwatch.ai/evaluations/online-evaluation/overview";
+const DOCS_URL = "https://langwatch.ai/docs/evaluations/online-evaluation/overview";
 
 /**
  * The page header's actions. A new evaluation opens the templates while the editor is on, its
@@ -117,7 +117,7 @@ type MonitorTableProps = {
   onEdit: (monitorId: string) => void;
   onReplicate: (monitorId: string) => void;
   onToggle: (monitorId: string) => void;
-  onConfirmPrice: (monitorId: string) => void;
+  onConfirmPrice: () => void;
   onDelete: (monitorId: string) => void;
 };
 
@@ -300,7 +300,7 @@ export default function OnlineEvaluationsScreen() {
               onEdit={editMonitor}
               onReplicate={actions.replicate}
               onToggle={actions.toggle}
-              onConfirmPrice={actions.confirmPrice}
+              onConfirmPrice={piiPrice.offer}
               onDelete={actions.confirmDelete}
             />
           </VStack>

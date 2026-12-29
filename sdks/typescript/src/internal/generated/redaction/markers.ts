@@ -18,6 +18,9 @@
 export const SECRET_MARKER_ENTITY = "SECRET";
 export const SECRET_MARKER = "[SECRET]";
 
+/** The marker entity of an identifier found by the words before it, as in "passport number". */
+export const NAMED_ID_MARKER_ENTITY = "PERSONAL_ID_NUMBER";
+
 /** Wrap a PII entity name as its redaction marker, e.g. `PHONE_NUMBER` -> `[PHONE_NUMBER]`. */
 export function formatPiiMarker(entity: string): string {
   return `[${entity}]`;
@@ -25,7 +28,7 @@ export function formatPiiMarker(entity: string): string {
 
 /**
  * Every entity name a redaction marker can carry: the Presidio strict set, native-only
- * identifiers (Brazilian CPF, the national ID numbers in piiEntities.ts) and `SECRET`.
+ * identifiers, an identifier found by its name (namedIds.ts) and `SECRET`.
  * Tells a real marker apart from incidental text like `[INFO]` or `<div>`.
  */
 export const REDACTION_MARKER_ENTITIES: ReadonlySet<string> = new Set([
@@ -97,6 +100,7 @@ export const REDACTION_MARKER_ENTITIES: ReadonlySet<string> = new Set([
   "AE_EMIRATES_ID",
   "ZA_ID",
   "RU_SNILS",
+  NAMED_ID_MARKER_ENTITY,
   SECRET_MARKER_ENTITY,
 ]);
 

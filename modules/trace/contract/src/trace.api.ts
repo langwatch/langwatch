@@ -86,7 +86,12 @@ import type {
   FacetValuesResult,
   TraceListPage,
 } from "./features/list/trace-list-view.ts";
-import type { TraceIngestionCount, TracePresence } from "./features/ops/trace-ops.schemas.ts";
+import type {
+  StoredSpanContentCount,
+  StoredSpanContentQuery,
+  TraceIngestionCount,
+  TracePresence,
+} from "./features/ops/trace-ops.schemas.ts";
 import type { AiActionResult, AiQueryResult } from "./features/query/trace-ai-query.ts";
 import type {
   LangWatchQLTraceConditions,
@@ -114,6 +119,7 @@ import type {
   ModelSpanSampleRow,
 } from "./features/span/trace-span-read-model.ts";
 import type {
+  ThumbsDownTracesInput,
   TraceCandidate,
   TraceCandidatePageInput,
   TraceCandidateRange,
@@ -612,6 +618,8 @@ export interface TraceApi
   countTraceCandidates(input: TraceCandidateRange): Promise<number>;
   /** A spread of the range's stored traces by the hash of their ids, for an estimate. */
   findTraceCandidateSample(input: TraceCandidateSampleInput): Promise<TraceCandidate[]>;
+  /** The traces whose latest vote in the range is a thumbs down, the latest vote first. */
+  findThumbsDownTraceIds(input: ThumbsDownTracesInput): Promise<string[]>;
   /**
    * Traces that reached the project before `until` more than {@link LATE_TRACE_LIMIT_MS} after
    * they started, counted from each moment of `since` (epoch ms), in the order asked.
@@ -1265,6 +1273,11 @@ export interface TraceApi
     since: number;
     until: number;
   }): Promise<TraceIngestionCount[]>;
+  /**
+   * One project's stored Claude Code spans that hold a field of a dropped category under a name
+   * of Claude Code's own, for staff (ADR-202). Reads attribute names, never a value.
+   */
+  countStoredSpanContent(input: StoredSpanContentQuery): Promise<StoredSpanContentCount>;
   /** Whether a trace id is stored in the project, with counts and arrival times only (ADR-202). */
   findTracePresence(input: { projectId: string; traceId: string }): Promise<TracePresence[]>;
   /**

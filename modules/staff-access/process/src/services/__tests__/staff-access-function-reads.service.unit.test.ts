@@ -24,6 +24,7 @@ import { StaffAccessPeopleFunctionReadsService } from "../staff-access-people-fu
 import { StaffAccessPlatformFunctionReadsService } from "../staff-access-platform-function-reads.service.ts";
 import { StaffAccessPrivacyFunctionService } from "../staff-access-privacy-function.service.ts";
 import { StaffAccessProviderFunctionReadsService } from "../staff-access-provider-function-reads.service.ts";
+import { StaffAccessStoredErrorFunctionService } from "../staff-access-stored-error-function.service.ts";
 import { StaffAccessTelemetryFunctionReadsService } from "../staff-access-telemetry-function-reads.service.ts";
 import { StaffAccessTopicFunctionReadsService } from "../staff-access-topic-function-reads.service.ts";
 import { inFlightCounter } from "./support/in-flight.ts";
@@ -115,6 +116,8 @@ function evaluatorErrorsOver({
       entitlements: createApiFixture({}),
       auth: createApiFixture({}),
       dataPrivacy: createApiFixture({}),
+      logs: createApiFixture({}),
+      metrics: createApiFixture({}),
       gateway: createApiFixture({}),
       billing: createApiFixture({}),
       automations: createApiFixture({}),
@@ -136,6 +139,11 @@ function evaluatorErrorsOver({
       organizations: createApiFixture({}),
       projects: createApiFixture({}),
       traces: createApiFixture({}),
+    }),
+    storedErrors: StaffAccessStoredErrorFunctionService.create({
+      evaluations: createApiFixture({}),
+      experiments: createApiFixture({}),
+      scenarios: createApiFixture({}),
     }),
     observability: StaffAccessObservabilityFunctionReadsService.create({
       channels: MemoryStaffAccessChannels.create(),

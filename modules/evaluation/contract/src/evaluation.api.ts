@@ -10,6 +10,7 @@ import type {
   GuardrailConversationInput,
   GuardrailConversationReading,
 } from "./evaluation-guardrail-call.ts";
+import type { EvaluateAnswer, PlainJsonEvaluateCall } from "./evaluation-repeated-call.ts";
 import type {
   DatasetEvaluationRow,
   EvaluationCostRecord,
@@ -107,6 +108,10 @@ import type {
   OnlineEvaluationRestTestInput,
   OnlineEvaluationRestTestResult,
 } from "./online-evaluation-test-rest.ts";
+import type {
+  StoredErrorLeftoversPage,
+  StoredErrorLeftoversQuery,
+} from "./stored-error-leftovers.ts";
 
 /** Who reads an online evaluation: a signed-in member, or the credential of a REST request. */
 export type OnlineEvaluationReader =
@@ -252,6 +257,14 @@ export interface EvaluationApi {
     input: OnlineEvaluationEstimateInput,
     by: OnlineEvaluationReader,
   ): Promise<OnlineEvaluationEstimate>;
+  /**
+   * What {@link estimateOnlineEvaluationCost} answered this person or key for exactly this draft
+   * in the last 5 minutes, empty when it did not (ADR-243). Reads the cache and counts nothing.
+   */
+  findCachedOnlineEvaluationCosts(
+    input: OnlineEvaluationEstimateInput,
+    by: Readonly<{ askerId: string }>,
+  ): Promise<{ costPerDayUsd: number; isAtLeast: boolean }[]>;
   /** Runs, result and cost a day of every online evaluation over the last seven days (ADR-245). */
   listOnlineEvaluationSummaries(
     input: OnlineEvaluationSummariesInput,
@@ -307,6 +320,8 @@ export interface EvaluationApi {
   countEvaluatorRunsByProject(
     input: EvaluatorProjectUsageQuery,
   ): Promise<EvaluatorProjectUsageList>;
+  /** Projects whose stored error texts still hold a key, with counts and why each row is kept. */
+  listStoredErrorLeftovers(input: StoredErrorLeftoversQuery): Promise<StoredErrorLeftoversPage>;
   /** The usage report's figures: online runs scheduled from `since`, failed and skipped apart. */
   countUsage(input: {
     projectIds: readonly string[];
@@ -330,6 +345,12 @@ export interface EvaluationApi {
   readGuardrailConversation(
     input: GuardrailConversationInput,
   ): Promise<GuardrailConversationReading>;
+  /**
+   * A plain JSON call's answer within 95 s, else `EvaluationResponseTimeoutError`; marking the
+   * judge adds at most 1 s, inside the edge's 100 s cut. Best effort: a plain JSON resend while it
+   * runs, or within 2 minutes of a verdict it reached, gets that verdict instead of a second judge.
+   */
+  answerPlainJsonCall<A extends EvaluateAnswer>(input: PlainJsonEvaluateCall<A>): Promise<A>;
   /** One saved evaluator, ready to run; throws when no evaluator answers to it. */
   resolveSavedEvaluator(input: SavedEvaluatorLookup): Promise<SavedEvaluatorResolution>;
   /** One monitor by slug, or null. */

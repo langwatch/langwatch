@@ -16,7 +16,7 @@ test("empty pages link to their documentation and section carets stay dim", asyn
   await page.goto(`/${projectSlug}/online-evaluations`);
   await expectDocumentationLink(
     page,
-    "https://docs.langwatch.ai/evaluations/online-evaluation/overview",
+    "https://langwatch.ai/docs/evaluations/online-evaluation/overview",
   );
   await expect(page.getByRole("link", { name: "Online Evals" })).toBeVisible();
   const observeSection = page.getByRole("button", { name: "Collapse Observe" });
@@ -38,7 +38,7 @@ test("empty pages link to their documentation and section carets stay dim", asyn
   });
 
   await page.goto(`/${projectSlug}/datasets`);
-  await expectDocumentationLink(page, "https://docs.langwatch.ai/datasets/overview");
+  await expectDocumentationLink(page, "https://langwatch.ai/docs/datasets/overview");
   await page.screenshot({
     path: testInfo.outputPath("datasets-underlined-link.png"),
   });

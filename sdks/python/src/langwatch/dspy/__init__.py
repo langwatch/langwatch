@@ -292,6 +292,19 @@ class LangWatchDSPy:
             if len(self.history) > 0:
                 entry = self.history[-1]
                 lm_response = entry["response"]
+                # dspy 3.5 keeps the `request` in the entry. Its response has no
+                # litellm headers: a cache hit is the call with no usage, and it
+                # repeats the cost of the call that filled the cache.
+                is_dspy_3_5 = "request" in entry
+                if is_dspy_3_5:
+                    cached = not entry.get("usage")
+                else:
+                    cached = (
+                        safe_get(lm_response, "_hidden_params", "additional_headers")
+                        is None
+                    )
+                # Adapters get a `Response` back in dspy 3.5, not the list.
+                output_list = outputs if isinstance(outputs, list) else entry["outputs"]
 
                 llm_call = DSPyLLMCall(
                     __class__=classname,
@@ -299,10 +312,10 @@ class LangWatchDSPy:
                 )
 
                 response = {}
-                if len(outputs) == 1:
-                    response["output"] = outputs[0]
+                if len(output_list) == 1:
+                    response["output"] = output_list[0]
                 else:
-                    response["outputs"] = outputs
+                    response["outputs"] = output_list
                 if "prompt" in entry:
                     response["prompt"] = entry["prompt"]
                 if "messages" in entry:
@@ -311,7 +324,7 @@ class LangWatchDSPy:
                     response["model"] = safe_get(lm_response, "model")
                 if safe_get(lm_response, "choices") is not None:
                     response["choices"] = safe_get(lm_response, "choices")
-                if safe_get(lm_response, "_hidden_params", "additional_headers") is None:
+                if cached:
                     response["cached"] = True
                 llm_call["response"] = response
 
@@ -324,7 +337,9 @@ class LangWatchDSPy:
                         ]
 
                 if "cost" in entry:
-                    llm_call["cost"] = entry["cost"]
+                    llm_call["cost"] = (
+                        None if is_dspy_3_5 and cached else entry["cost"]
+                    )
 
                 this.llm_calls_buffer.append(llm_call)
             return outputs
@@ -1039,12 +1054,26 @@ class DSPyTracer:
             # and put positional arguments into `*items`, so `(self, prompt,
             # messages)` sent two items and the call ended with a TypeError
             # about legacy BaseLM calls. By name the call reads the same on
-            # every version in the supported range.
-            result = self.__class__.__original_call__(  # type: ignore
-                self, prompt=prompt, messages=messages, **kwargs
-            )
+            # every version in the supported range. DSPy 3.5 refuses `messages`,
+            # so it goes only when the caller gave it.
+            if messages is not None:
+                kwargs["messages"] = messages
+            result = self.__class__.__original_call__(self, prompt=prompt, **kwargs)  # type: ignore
 
             history = self.history[-1] if len(self.history) > 0 else None
+
+            # Adapters send a `Request` and get a `Response` in DSPy 3.5. The
+            # history entry holds both as plain messages.
+            output = result
+            if history and not isinstance(result, list):
+                output = [
+                    {"role": "assistant", "content": item}
+                    if isinstance(item, str)
+                    else item
+                    for item in history["outputs"]
+                ]
+                if span:
+                    span.update(input=history["messages"])
 
             if span:
                 # Capture full message from history (includes reasoning_content) instead of just result
@@ -1064,9 +1093,9 @@ class DSPyTracer:
                     if messages_output:
                         span.update(output=messages_output)
                     else:
-                        span.update(output=result)
+                        span.update(output=output)
                 else:
-                    span.update(output=result)
+                    span.update(output=output)
 
             completion_tokens = safe_get(history, "usage", "completion_tokens")
             prompt_tokens = safe_get(history, "usage", "prompt_tokens")

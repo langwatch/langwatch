@@ -3,6 +3,7 @@ import {
   EvaluatorConfigError,
   type ModelProviderApi,
   type ModelProviderEvaluatorModelEnv,
+  servesIdsOutsideCatalogue,
 } from "@langwatch/model-provider-contract";
 
 import {
@@ -131,7 +132,8 @@ export class ModelProviderEvaluatorModelEnvService {
       : modelProvider.customModels;
     const isCustomModel = customModelList?.some((entry) => entry.modelId === modelName);
 
-    if (modelList && modelList.length > 0 && !modelList.includes(modelName) && !isCustomModel) {
+    const listIsWhole = !servesIdsOutsideCatalogue(provider);
+    if (listIsWhole && modelList?.length && !modelList.includes(modelName) && !isCustomModel) {
       const served = await this.#isServedByAnyRow({ projectId, provider, model: modelName });
       if (!served) {
         throw new EvaluatorConfigError(

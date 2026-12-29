@@ -29,8 +29,10 @@ import {
 } from "../../rules/instant-eval-classifier-breaker.rules.ts";
 import {
   cutInstantEvalTextForRetry,
+  instantEvalTextFittingOf,
   prepareInstantEvalText,
 } from "../../rules/instant-eval-classifier-text.rules.ts";
+import { instantEvalRetryAfterMsOf } from "../../rules/instant-eval-retry-after.rules.ts";
 import type {
   InstantEvalClassifierChannel,
   InstantEvalClassifyRequest,
@@ -204,7 +206,12 @@ export class HttpInstantEvalClassifierChannel implements InstantEvalClassifierCh
       this.recordSend(breakerHealthOf({ outcome, request }), gate.probe);
 
       const settled = settle({ outcome, state, isLastAttempt: attempt === MAX_ATTEMPTS });
-      if (settled.kind === "settled") return { ...settled.judgement, limiterWaitMs };
+      if (settled.kind === "settled") {
+        return {
+          ...fittingAnnouncedOn({ judgement: settled.judgement, request, state }),
+          limiterWaitMs,
+        };
+      }
       if (outcome.kind === "retry") await this.sleep(outcome.waitMs, signal);
     }
     return { ...instantEvalSkipped("classifier_rate_limited"), limiterWaitMs };
@@ -305,9 +312,13 @@ export class HttpInstantEvalClassifierChannel implements InstantEvalClassifierCh
     }
 
     if (response.status === 200) {
-      const answer = await readBody({ response, signal });
+      const answer = await readBody({ response, signal }).catch((error: unknown) => {
+        request.onUsageUnread?.();
+        throw error;
+      });
       // A cut-off body or a proxy's page is a failed send, worth another try like a dropped socket.
       if (answer.kind === "unreadable") {
+        request.onUsageUnread?.();
         return { kind: "retry", waitMs: backoffMs(attempt), isRateLimited: false };
       }
       return readAnswer({ body: answer.body, request, isTruncated });
@@ -350,6 +361,8 @@ function readAnswer({
   isTruncated: boolean;
 }): Attempt {
   const parsed = classifierResponseSchema.safeParse(body);
+  // An answer always read some tokens: none, or zero, is a usage that never came back.
+  if (!parsed.data?.usage?.input_tokens) request.onUsageUnread?.();
   if (!parsed.success) {
     return {
       kind: "permanent",
@@ -389,6 +402,29 @@ function sendHealthOf(outcome: Attempt): ClassifierSendHealth {
   if (outcome.kind === "answered" || outcome.kind === "too_large") return "up";
   if (outcome.kind === "permanent" || outcome.isRateLimited) return "neutral";
   return "down";
+}
+
+/**
+ * An answered judgement with what cutting the text cost, from the caller's text to the one last
+ * sent, and the cut logged; a judgement with no verdict, or from a whole text, is returned as is.
+ */
+function fittingAnnouncedOn({
+  judgement,
+  request,
+  state,
+}: {
+  judgement: InstantEvalJudgement;
+  request: InstantEvalClassifyRequest;
+  state: AttemptState;
+}): InstantEvalJudgement {
+  if (!state.isTruncated || judgement.verdicts.length === 0) return judgement;
+  const textFitting = instantEvalTextFittingOf({
+    original: request.text,
+    fitted: state.text,
+    limits: state.limits,
+  });
+  logger.warn(textFitting, "Instant Evals shortened the text to fit the judge");
+  return { ...judgement, textFitting };
 }
 
 /** What one text has become across the attempts so far. */
@@ -470,9 +506,9 @@ async function classifyFailure({
 
   if (status === 400 && body.includes("max_tokens_exceeded")) return { kind: "too_large" };
   if (status === 429 || status === 529 || status >= 500) {
-    const waitMs = retryAfterMsOr({
+    const waitMs = instantEvalRetryAfterMsOf({
       header: response.headers.get("retry-after"),
-      fallback: backoffMs(attempt),
+      otherwiseMs: backoffMs(attempt),
     });
     const isRateLimited = status === 429 || status === 529;
     if (waitMs > MAX_RETRY_AFTER_MS) {
@@ -487,13 +523,6 @@ async function classifyFailure({
     kind: "permanent",
     error: new Error(`the judge refused the request with ${status}`),
   };
-}
-
-/** `Retry-After` in milliseconds, or the backoff when it names no wait. */
-function retryAfterMsOr({ header, fallback }: { header: string | null; fallback: number }): number {
-  if (!header) return fallback;
-  const seconds = Number.parseFloat(header);
-  return Number.isFinite(seconds) && seconds >= 0 ? seconds * 1000 : fallback;
 }
 
 /** 1s, 2s, 4s, 8s: doubles per attempt, capped, when the API names no wait. */

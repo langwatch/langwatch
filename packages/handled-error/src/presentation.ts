@@ -193,12 +193,12 @@ const LIST_REQUEST_FIELDS: Readonly<Record<string, string>> = {
  * person: a long list stops being copy and becomes a dump, and a single
  * oversized entry would push the rest off the screen.
  */
-const strList = (error: HandledErrorShape, key: string): string[] => {
+const strList = (error: HandledErrorShape, key: string, maxLength = 64): string[] => {
   const value = error.meta[key];
   if (!Array.isArray(value)) return [];
   return value
     .filter((entry): entry is string => typeof entry === "string")
-    .filter((entry) => entry.length > 0 && entry.length <= 64)
+    .filter((entry) => entry.length > 0 && entry.length <= maxLength)
     .slice(0, 10);
 };
 
@@ -279,7 +279,7 @@ const isPersonalProjectPrivate = (error: HandledErrorShape): boolean =>
  * resolve, resolved privately or is an internal domain is logged, never told to the caller.
  */
 const OUTBOUND_REFUSAL_REMEDY =
-  "This instance's outbound policy refuses that address. Use the public address the service answers on, or a DNS name of your own that points at it. On a self-hosted instance, an administrator can allow an internal host by adding it to ALLOWED_PROXY_HOSTS; cloud metadata endpoints and cloud provider internal domains are never allowed.";
+  "This instance's outbound policy refuses that address. Use the public address the service answers on, or a DNS name of your own that points at it. On a self-hosted instance, an administrator can allow an internal host by adding it to ALLOWED_PROXY_HOSTS; cloud metadata endpoints and a cloud provider's own domains are never allowed.";
 
 /** What fixes a base URL that does not parse or is not http or https: it is about what was typed. */
 const INVALID_BASE_URL_REMEDY =
@@ -1483,6 +1483,29 @@ const presentations = {
     describe: (error) => {
       const labels = strList(error, "labels").join(", ") || "a label";
       return `A deploy label (${labels}) points at this evaluator, so deleting it needs the deploy permission. Remove the labels first, or ask someone who can deploy evaluators.`;
+    },
+  },
+  evaluator_guardrails_stopped: {
+    title: "A guardrail needs this evaluator as it is",
+    describe: (error) => {
+      const names = strList(error, "guardrails", 128);
+      let which = `These guardrails run: ${names.join(", ")}. Each runs`;
+      if (names.length === 0) which = "A guardrail runs";
+      if (names.length === 1) which = `The guardrail ${names[0]} runs`;
+      if (error.meta?.unpublishes === true) {
+        return `${which} an evaluator on this workflow, which runs only while the workflow is published. In the gateway, choose another evaluator for it, or remove it, then unpublish again.`;
+      }
+      if (str(error, "workflowId", "") !== "") {
+        const labels = strList(error, "labels").map((label) => `"${label}"`);
+        const moves =
+          labels.length === 0 ? "" : `, then move ${labels.join(", ")} to that evaluator version`;
+        return `${which} an evaluator that follows this workflow and could not run it at this version. In the evaluator, choose to stay on the version it runs now${moves}, or remove the guardrail in the gateway, then publish again.`;
+      }
+      const label = str(error, "label", "");
+      if (label !== "") {
+        return `${which} this evaluator at the label "${label}" and could not run it after this change. In the gateway, choose another label for it, or remove it, then save again.`;
+      }
+      return `${which} the latest version of this evaluator and could not run it after this change. In the gateway, choose a label on the current version for it, or remove it, then save again.`;
     },
   },
   evaluator_label_invalid: {
@@ -5405,10 +5428,14 @@ const presentations = {
         : "PII checks are a paid feature on this plan. An organization admin can accept the price in Settings, Data privacy. Nothing was charged.";
     },
   },
+  pii_check_terms_unread: {
+    title: "Couldn't check the price of PII detection",
+    describe: () => "Nothing was changed. Try again in a moment.",
+  },
   pii_checks_price_admin_only: {
-    title: "An organization admin must accept this price",
+    title: "The price of PII checks is not accepted yet",
     describe: () =>
-      "Only an organization admin can accept the price for PII checks, signed in and not with an API key. Nothing was changed.",
+      "An organization admin accepts it in the app, where a PII check is switched on. An API key cannot. Nothing was changed.",
   },
   pii_checks_price_already_accepted: {
     title: "The price for PII checks is already accepted",
@@ -5434,6 +5461,21 @@ const presentations = {
     title: "We cannot charge for this on your plan yet",
     describe: () =>
       "Your PII settings were not changed and still apply. We will contact you to set it up, or write to support@langwatch.ai.",
+  },
+  pii_names_payment_required: {
+    // `meta.reason` says whether credits help: they do not where the model is not offered.
+    title: "Hiding names needs a paid plan",
+    titleFor: (error) =>
+      error.meta.reason === "no_credits" ? "Hiding names needs credits or a paid plan" : undefined,
+    describe: (error) =>
+      error.meta.reason === "no_credits"
+        ? "Ask an organization admin to add credits or upgrade in Settings, then Plan & billing, and save again. The PII rule was not changed."
+        : "Ask an organization admin to upgrade in Settings, then Plan & billing, and save again. The PII rule was not changed.",
+  },
+  pii_names_price_not_accepted: {
+    title: "An organization admin must accept the price first",
+    describe: () =>
+      "Ask an organization admin to accept the price of the LangWatch PII Redaction Model in Settings, then Data privacy, and save again. The PII rule was not changed.",
   },
   pii_price_not_accepted: {
     title: "PII Redaction 1 isn't switched on yet",
@@ -6975,7 +7017,7 @@ const presentations = {
   mcp_authorization_required: {
     title: "Sign in to use the LangWatch MCP server",
     describe: () =>
-      "Connect your MCP client to LangWatch, or send a project API key as the bearer.",
+      "Connect your MCP client to LangWatch, or send an API key from Settings > API Keys as the bearer.",
   },
   mcp_invalid_token: {
     title: "Your MCP sign-in has expired",
@@ -6983,7 +7025,8 @@ const presentations = {
   },
   mcp_invalid_api_key: {
     title: "That API key isn't valid",
-    describe: () => "Check the project API key your MCP client sends, or create a new one.",
+    describe: () =>
+      "Check the API key your MCP client sends is current and copied in full, or create a new one in Settings > API Keys.",
   },
   mcp_grant_revoked: {
     title: "Your access to this project has ended",
@@ -7009,6 +7052,11 @@ const presentations = {
   mcp_method_not_allowed: {
     title: "That method isn't supported here",
     describe: () => "Check the MCP server URL and the request your client sends.",
+  },
+  mcp_session_project_mismatch: {
+    title: "This MCP session is for another project",
+    describe: () =>
+      "A session keeps the project it opened with. Open a new session with the X-Project-Id you want.",
   },
   mcp_session_limit_reached: {
     title: "Too many open MCP sessions",
@@ -8260,6 +8308,16 @@ const presentations = {
   evaluation_results_not_saved: {
     title: "The evaluation's results could not be saved",
     describe: () => "Run or stop the evaluation again in a moment.",
+  },
+  hosted_models_disabled: {
+    title: "LangWatch's hosted models are switched off for your organization",
+    describe: () =>
+      "LangWatch Instant, Evals and Judge do not run for this organization. Use a model of your own, or contact LangWatch to switch them on. Nothing was charged.",
+  },
+  hosted_model_restricted: {
+    title: "This model is not available for your organization",
+    describe: () =>
+      "Your organization is kept on LangWatch Instant (preview), which cannot answer this call. Use a model of your own, or contact LangWatch. Nothing was charged.",
   },
   hosted_service_unavailable: {
     title: "The hosted service did not answer",

@@ -122,8 +122,11 @@ function categoriesOf(value: unknown): LlmJudgeCategory[] {
   });
 }
 
-/** The saved messages with text; none, and the judge reads its prompt. */
-function findMessagesWithText(value: unknown): LlmJudgeMessage[] {
+/**
+ * The saved messages with text, each its role and text alone; none, and the judge reads its
+ * prompt. Every way a judge is called reads them through this one shape.
+ */
+export function findLlmJudgeMessages(value: unknown): LlmJudgeMessage[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap((item: unknown): LlmJudgeMessage[] => {
     const { role, content } = (item ?? {}) as { role?: unknown; content?: unknown };
@@ -157,7 +160,7 @@ export function llmJudgeSettingsOf({
   const saved = categoriesOf(settings?.categories);
   const fallback = defaultOf({ resultType, key: "prompt" });
   const defaultPrompt = typeof fallback === "string" ? fallback : "";
-  const withText = findMessagesWithText(settings?.messages);
+  const withText = findLlmJudgeMessages(settings?.messages);
   const messages = withText.length > 0 ? withText : undefined;
   const systemText = messages
     ?.flatMap((message) => (message.role === "system" ? [message.content] : []))

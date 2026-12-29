@@ -114,6 +114,7 @@ import {
   type LangWatchQLTraceSource,
 } from "../features/hydration/services/langwatch-ql-hydration-read.service.ts";
 import { LangWatchQLHydrationService } from "../features/hydration/services/langwatch-ql-hydration.service.ts";
+import { LangWatchQLFinalReadProfileService } from "../features/provisioning/services/langwatch-ql-final-read-profile.service.ts";
 import { LangWatchQLProductionProvisioningService } from "../features/provisioning/services/langwatch-ql-production-provisioning.service.ts";
 import type { LwqlAppOwnedDrift } from "../features/provisioning/services/langwatch-ql-self-provisioning.service.ts";
 import type { AnalyticsAttributeKeysRepository } from "../features/unseen-attributes/repositories/analytics-attribute-keys.repository.ts";
@@ -125,6 +126,7 @@ import type {
 } from "../repositories/analytics.repositories.ts";
 import { ClickHouseLangWatchQLExecutorRepository } from "../repositories/clickhouse/clickhouse.langwatch-ql-executor.repository.ts";
 import { LwqlKeyMapClickHouseRepository } from "../repositories/clickhouse/clickhouse.langwatch-ql-key-map.repository.ts";
+import { LwqlLocalKeyMapClickHouseRepository } from "../repositories/clickhouse/clickhouse.langwatch-ql-local-key-map.repository.ts";
 import { ClickHouseLangWatchQLProvisioningRepository } from "../repositories/clickhouse/clickhouse.langwatch-ql-provisioning.repository.ts";
 import { LwqlPushedKeyMapClickHouseRepository } from "../repositories/clickhouse/clickhouse.langwatch-ql-pushed-key-map.repository.ts";
 import { RoutedLangWatchQLExecutorRepository } from "../repositories/clickhouse/clickhouse.langwatch-ql-routed-executor.repository.ts";
@@ -192,6 +194,7 @@ import {
   LwqlKeyMapPushService,
 } from "../services/langwatch-ql-key-map-push.service.ts";
 import { LwqlKeyMapService } from "../services/langwatch-ql-key-map.service.ts";
+import { LwqlLocalKeyMapService } from "../services/langwatch-ql-local-key-map.service.ts";
 import {
   type LangWatchQLPlacementTarget,
   LangWatchQLPlacementGateService,
@@ -342,6 +345,7 @@ type AnalyticsDependencies = Readonly<{
 
 type LwqlProvisioningOperations = Readonly<{
   probeOwner: () => Promise<LwqlAccessModelOwner>;
+  keepReaderProfile: () => Promise<void>;
   converge: () => Promise<void>;
   findAppOwnedDrift: () => Promise<LwqlAppOwnedDrift>;
   convergeAppOwned: (drift: LwqlAppOwnedDrift) => Promise<void>;
@@ -357,11 +361,12 @@ const NO_DRIFT: LwqlAppOwnedDrift = { clickHouse: [], postgres: [], isKeyMapMiss
 
 const lwqlLogger = createLogger("langwatch:analytics:lwql:provisioning");
 
-/** Bounds each request of a push, so one unresponsive customer server cannot hold the worker. */
-const PUSH_REQUEST_TIMEOUT_MS = 15_000;
+/** Bounds each request that writes key rows, so one unresponsive server cannot hold the process. */
+const KEY_ROWS_REQUEST_TIMEOUT_MS = 15_000;
 
 const LWQL_UNAVAILABLE: LwqlProvisioningOperations = {
   probeOwner: () => Promise.resolve("none"),
+  keepReaderProfile: () => Promise.resolve(),
   converge: () => Promise.resolve(),
   findAppOwnedDrift: () => Promise.resolve(NO_DRIFT),
   convergeAppOwned: () => Promise.resolve(),
@@ -468,8 +473,13 @@ function lwqlProvisioningOperations({
     },
     openRepository,
   });
+  const finalReadProfile = LangWatchQLFinalReadProfileService.create();
   const operations: LwqlProvisioningOperations = {
     probeOwner: () => openRepository().probeOwner({ names }),
+    keepReaderProfile: async () => {
+      if (settings.accessModelMode !== "sql") return;
+      await finalReadProfile.keep({ repository: openRepository(), names });
+    },
     converge: async () => {
       // SQL mode only: in rendered mode a config store owns the access entities.
       if (settings.accessModelMode !== "sql" || readerPassword === undefined) return;
@@ -813,6 +823,19 @@ export class AnalyticsModule
           keyMapModeOf: keyMapModeOfOrganisation,
           serverKindOf: ({ organizationId }) =>
             serverKindOf({ organizationId, parsed: serverKinds }),
+          localKeyMap: LwqlLocalKeyMapService.create({
+            openRepository: ({ url }) => {
+              const { statements, close } =
+                ClickHouseLangWatchQLProvisioningRepository.openStatements({
+                  url,
+                  requestTimeoutMs: KEY_ROWS_REQUEST_TIMEOUT_MS,
+                });
+              return {
+                repository: LwqlLocalKeyMapClickHouseRepository.create({ statements }),
+                close,
+              };
+            },
+          }),
         })
       : null;
     const lwqlPlacement = LangWatchQLPlacementGateService.create({
@@ -887,7 +910,7 @@ export class AnalyticsModule
               const { statements, close } =
                 ClickHouseLangWatchQLProvisioningRepository.openStatements({
                   url,
-                  requestTimeoutMs: PUSH_REQUEST_TIMEOUT_MS,
+                  requestTimeoutMs: KEY_ROWS_REQUEST_TIMEOUT_MS,
                 });
               return {
                 repository: LwqlPushedKeyMapClickHouseRepository.create({ statements }),
@@ -980,6 +1003,11 @@ export class AnalyticsModule
   /** Stores the access model's answer for every gate in the fleet; the reconvergence check asks. */
   refreshLwqlAccessModelAnswer(): Promise<void> {
     return this.#dependencies.lwqlPlacement.refreshAccessModelAnswer();
+  }
+
+  /** Adds the reader profile's FINAL setting where it is missing (SQL mode only); never throws. */
+  keepLwqlReaderProfile(): Promise<void> {
+    return this.#dependencies.lwqlProvisioning.keepReaderProfile();
   }
 
   /** Re-provisions the access model once a config store released it (SQL mode only). */

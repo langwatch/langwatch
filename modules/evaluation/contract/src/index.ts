@@ -25,6 +25,7 @@ export * from "./evaluation.trpc.ts";
 export * from "./evaluation-review.schemas.ts";
 export * from "./evaluation-review.trpc.ts";
 export * from "./evaluation-guardrail-call.ts";
+export * from "./evaluation-repeated-call.ts";
 export * from "./evaluation.config.ts";
 export * from "./langevals-clustering.ts";
 export * from "./langevals-pii-detection.ts";

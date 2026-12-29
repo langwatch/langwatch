@@ -47,6 +47,7 @@ import { MemoryTraceRateLimitRepository } from "./memory.trace-rate-limit.reposi
 import { MemoryTraceRemovalRepository } from "./memory.trace-removal.repository.ts";
 import { MemoryTraceSpanDedupRepository } from "./memory.trace-span-dedup.repository.ts";
 import { MemoryTraceSpanStore } from "./memory.trace-span.store.ts";
+import { MemoryTraceStoredContentRepository } from "./memory.trace-stored-content.repository.ts";
 import { MemoryTraceSummaryProjectionRepository } from "./memory.trace-summary-projection.repository.ts";
 import { MemoryTraceSummaryRepository } from "./memory.trace-summary.repository.ts";
 import { MemoryTraceTopicNamesRepository } from "./memory.trace-topic-names.repository.ts";
@@ -202,6 +203,7 @@ export class MemoryTraceRepositories {
       eventPayloads: MemoryTracePayloadReaderRepository.create(),
       clusteringSample: MemoryNullTraceClusteringSampleRepository.create(),
       usageCount: MemoryTraceUsageCountRepository.create(),
+      storedContent: MemoryTraceStoredContentRepository.create(spans),
       agentTraffic: MemoryTraceAgentTrafficRepository.create(),
       indexMaterialisation: MemoryTraceIndexMaterialisationRepository.create(),
       modelSpend: MemoryTraceModelSpendRepository.create(),

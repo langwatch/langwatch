@@ -1513,11 +1513,13 @@ model Organization {
   piiRedactionModelAcceptedAt DateTime?
   /// The admin who accepted it, so the record names a person.
   piiRedactionModelAcceptedByUserId String?
-  /// When an organization admin accepted the PII price for checks alone: PII
-  /// evaluators, guardrails and /v1/pii (ADR-201 decision 15). Traces keep
-  /// waiting for the acceptance above. Billing counts from the earlier one.
+  /// When an organization admin accepted the PII price for checks alone, or
+  /// LangWatch staff set it: PII evaluators, guardrails and /v1/pii (ADR-201
+  /// decision 15). Traces keep waiting for the acceptance above. Billing
+  /// counts from the earlier one.
   piiChecksPriceAcceptedAt DateTime?
-  /// The admin who accepted it.
+  /// The admin who accepted it. Null beside a date: LangWatch staff set the
+  /// charge, and can take it away until an admin accepts.
   piiChecksPriceAcceptedByUserId String?
   /// When the last license sync succeeded.
   connectLastSyncAt       DateTime?
@@ -2425,7 +2427,7 @@ model Monitor {
   batchStartsAt     DateTime? // Where a batch-level evaluation's first window starts; the clock catches up from it (ADR-266)
   evaluatorSince    DateTime? // Since when it runs the evaluator it runs now; null since it was made
   piiEnabledAt      DateTime? // When paid PII detection was last switched on; null, the move switches it off
-  piiPriceConfirmedAt DateTime? // When a member said yes to its PII price in the app; the move clears it
+  piiPriceConfirmedAt DateTime? // No longer read or written; the price is accepted for the organization
   preconditionsAfterQuery Boolean @default(false) // A query match still answers to the preconditions (ADR-274); false keeps ADR-239
 
   @@unique([projectId, slug])
@@ -2483,6 +2485,62 @@ model EvaluationReviewBatch {
   openMonitorId    String?   @unique
 
   @@index([projectId, monitorId, closedAt])
+}
+
+/// What one daily check of an online evaluation counted (ADR-283): never a trace id or text.
+model EvaluationReviewCheck {
+  id               String   @id
+  projectId        String
+  monitorId        String
+  /// thumbs | rejudge
+  kind             String
+  /// The UTC day it ran, YYYY-MM-DD
+  day              String
+  /// The evaluator version it checked; null when the evaluation has none
+  evaluatorVersion Int?
+  compared         Int
+  agreed           Int
+  /// Why judging again ended early: budget | errors | no_model | no_results
+  note             String?
+  createdAt        DateTime
+
+  @@unique([monitorId, kind, day])
+  @@index([createdAt])
+}
+
+/// One result of an online evaluation judged again by a stronger model (ADR-283). It is never a row
+/// of evaluation_runs, so nothing a customer reads as a result changes. Erased with its trace.
+model EvaluationAuditResult {
+  id               String   @id
+  projectId        String
+  monitorId        String
+  /// The stored result that was judged again
+  evaluationId     String
+  traceId          String
+  evaluatorVersion Int?
+  model            String
+  /// The UTC day it was judged again, YYYY-MM-DD
+  day              String
+  /// agrees | differs | not_compared
+  agreement        String
+  passed           Boolean?
+  label            String?
+  error            String?
+  costUsd          Float?
+  createdAt        DateTime
+
+  @@unique([projectId, evaluationId])
+  @@index([projectId, traceId])
+  @@index([projectId, monitorId, createdAt])
+  @@index([createdAt])
+}
+
+/// The online evaluations a member lets a stronger model judge again; no row means off (ADR-283).
+model EvaluationAuditSwitch {
+  monitorId   String   @id
+  projectId   String
+  enabledById String
+  enabledAt   DateTime
 }
 
 /// One backfill of an online evaluation over the traces a project already stores: where it stands,
@@ -7935,8 +7993,7 @@ model GatewayRealtimeSession {
 }
 
 // One usage report of a realtime voice session: a model response, a
-// transcription item, the closing report or the estimate for a session that
-// never reported. Each row is one spend record, `<sessionId>.<reportKey>`,
+// transcription item or the closing report. Each row is one spend record, `<sessionId>.<reportKey>`,
 // and the unique key is what makes a redelivered report count once.
 model GatewayRealtimeSessionReport {
   id        String @id @default(nanoid())

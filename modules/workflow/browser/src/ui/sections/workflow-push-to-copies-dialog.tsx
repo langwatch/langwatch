@@ -13,7 +13,7 @@ import { useEffect, useState } from "react";
 import { workflowApi } from "../../behavior/workflow-api.ts";
 import { useWorkflowHost } from "../../model/workflow-host.ts";
 
-const REPLICATE_DOCS = "https://docs.langwatch.ai/workflows/building-a-workflow";
+const REPLICATE_DOCS = "https://langwatch.ai/docs/workflows/building-a-workflow";
 
 /** One replica, as the picker lists it. */
 type WorkflowCopy = { id: string; name: string; fullPath: string };

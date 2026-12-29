@@ -26,6 +26,16 @@ The bundled ClickHouse also hides the value of the LangWatchQL capability settin
 
 The bundled ClickHouse now holds a small write for at most 200 ms before it starts to store it, instead of 1 second, so workers finish jobs sooner. It stores more, smaller parts in return. To keep the earlier wait, set `clickhouse.asyncInsertBusyTimeoutMs: 1000`. See [How long a write waits](/self-hosting/configuration/sizing-and-scaling#how-long-a-write-waits).
 
+### Fewer rewrites of large parts on the ClickHouse image
+
+The ClickHouse image now sets `merge_selector_enable_heuristic_to_remove_small_parts_at_right` to `0`, so small new parts are merged together before a large part is rewritten with them. This saves CPU on tables with many small inserts. To go back to ClickHouse's own default, set `clickhouse.env.MERGE_SELECTOR_ENABLE_HEURISTIC_TO_REMOVE_SMALL_PARTS_AT_RIGHT` to `"1"`. It takes effect with the first ClickHouse image after 0.7.0; upgrading LangWatch alone does not change it. If you run your own ClickHouse, this merge setting does not change there.
+
+### Reads with FINAL on your own ClickHouse 26.3 or later
+
+From ClickHouse 26.3, a read with `FINAL` that is limited to a period opens every partition of the table by default. LangWatch now asks the server for its default and turns this off for its own reads, with `defer_partition_pruning_after_final = 0`. You don't have to do anything for these reads, and the ClickHouse image already had the setting.
+
+The LangWatchQL reader takes the setting from its settings profile. With `LWQL_ACCESS_MODEL_MODE=sql`, LangWatch adds it within a few minutes once every server of the cluster runs 26.3 or later. In rendered mode the profile comes from your own config files: on 26.3 or later, add `defer_partition_pruning_after_final: 0` to the server's `default` profile.
+
 ### Database privileges
 
 The upgrade keeps its ledger in its own Postgres schema, `<schema>_upgrade_ledger`, beside the installation's. The `DATABASE_URL` role needs `CREATE` on the database to create it, or you can create that schema beforehand, owned by the role. Without either, the api and the worker refuse to start and name the missing privilege.
@@ -271,7 +281,10 @@ Two schema changes touch a whole large table while the upgrade runs.
 - **Short locks and retries.** PostgreSQL statements run with a 2 second `lock_timeout`. A statement that waits longer fails instead of blocking your traffic. The upgrade makes up to 3 attempts at a failed schema apply (waiting 2 seconds, then 4), then exits; the previous version keeps serving, and running it again resumes where it stopped.
 - **One run at a time.** The upgrade holds a lease in its ledger, renews it every 15 seconds and loses it after 60 seconds without a renewal. A second run waits up to 10 minutes for a live holder, saying so every 30 seconds, then exits `3`.
 - **Online evaluation daily caps.** On the day you upgrade from 3.37 or earlier, each daily cap counts from zero again, so an evaluation can spend its cap a second time in that UTC day, plus the [usual overshoot](/evaluations/online-evaluation/overview#daily-cap-and-budgets). Organization, team and project budgets keep the spend they already counted.
-- **PII detection is switched off.** After an upgrade from 3.37 or earlier, a background step switches off every online evaluation and guardrail that runs PII detection, because it runs on a model that needs the Enterprise license. A switched-off guardrail lets text through. Switch the ones you want on again; the upgrade does not switch them off a second time.
+- **PII detection needs the PII model and an Enterprise license.** Without them, PII evaluators and guardrails check no text. Trace redaction keeps working with the built-in rules. Set both up before you upgrade: the license, `piiRedactionModel.enabled=true`, the image `langwatch/pii-redaction-model` in your registry if you mirror images, and room for one pod with 2 to 4 CPU and 7 GiB of memory.
+- **The PII model on Docker Compose.** Add a service that runs the image `langwatch/pii-redaction-model`, and set `PII_REDACTION_MODEL_ENDPOINT` to its address on the app and the workers.
+- **PII evaluations and guardrails after the upgrade.** After an upgrade from 3.37 or earlier, a background step keeps the ones that are on when the model and the license are in place. Without them it switches them off, because they could not check any text. A switched-off guardrail lets text through. Switch them on again once both are there; the upgrade does not switch them off a second time.
+- **PII guardrails without the model.** A PII guardrail that is on and has no model to run on now answers `passed: false` over the API, where 3.35 answered `passed: true`. If your application blocks on `passed: false`, it blocks those texts until you set the model up.
 - **PII detection that stays on.** The step leaves on the ones you switched on from their page or the API since this release. It also leaves on every one in an organization where an earlier image had already finished this step.
 - **Automation messages.** From 3.37 or earlier, two kinds of filter automations also show links and headings that come from a trace as plain text: one that has its own email subject and no body of its own, and one that is past its daily limit.
 - **Background steps.** Data copies that do not block the release run on the workers after the upgrade. A step that must not run while an older version still writes waits until every running app and worker is on a version that knows it.
@@ -470,6 +483,12 @@ Or set `langevals.security.blockLocalHTTPCalls: false`. `helm upgrade` prints a 
 
 Whatever the setting, evaluators, workflow HTTP calls and gateway model calls now refuse link-local addresses (`169.254.0.0/16`, `fe80::/10`) and `0.0.0.0` or `::`, and reach loopback only through `127.0.0.1`, `localhost`, a `.localhost` name or a host in the allowlist. A public name that points at `127.0.0.1` is refused.
 
+### Online evaluations with unmapped inputs
+
+An online evaluation that runs a workflow or code evaluator must map at least one of the evaluator's inputs to a trace field. An evaluation whose query supplies the inputs needs no mapping. Older versions ran it without a mapping, on empty values, and stored a score without meaning.
+
+After the upgrade such an evaluation stores the error "This evaluator's inputs are not mapped" on each trace. When most runs of an hour fail, and there are enough of them, the evaluation pauses itself. Open it, map each input and save: an evaluation that paused itself starts again when you save it, and one you turned off yourself stays off until you turn it on.
+
 ### Internal authentication for the NLP service
 
 The app can now authenticate itself to the NLP service with a shared credential, `LANGWATCH_NLP_INTERNAL_SECRET`. The app sends it on every NLP request, and the NLP service refuses requests that do not carry it. With the variable unset on the NLP service, it accepts unauthenticated requests as before.
@@ -564,6 +583,58 @@ Check your existing PVC name:
 ```bash
 kubectl -n langwatch get pvc
 ```
+
+## Find and remove keys in old error texts
+
+LangWatch removes keys and passwords from an error text before it stores it. An upgrade also cleans the error texts stored earlier, but it can't rewrite every row. Three commands count what is left in one project, and clean it:
+
+| Command | Error texts it covers |
+| --- | --- |
+| `evaluation-redact-stored-errors` | Evaluation runs |
+| `experiment-redact-stored-errors` | Experiment results |
+| `scenario-redact-stored-errors` | Scenario runs |
+
+Run them in a workers pod, or in any container of the LangWatch image with the app's environment. Without an option, a command only counts:
+
+```bash
+cd /app/apps/tasks
+pnpm task evaluation-redact-stored-errors <projectId>
+```
+
+It prints one JSON line for the project, with counts and never an error text. The counts are under `before`:
+
+| Count | Meaning |
+| --- | --- |
+| `keyLikeRows` | Rows whose error text still holds something that looks like a key |
+| `rewritable` | Rows `--apply` can clean |
+| `pastRetention` | Rows past their storage time. ClickHouse deletes them when it next merges their week, so a cleaned copy could be deleted first |
+| `weekEdge` | Rows at the very end of a week. A cleaned copy would land in the next week and leave the old row in place |
+| `tiedVersion` | Rows with another version in a second week that the cleaned copy would tie with |
+| `deletable` | Rows `--delete-expired` can delete |
+
+`keptByWeek` lists the rows `--apply` can't clean by week, as year and week number. Its `reason` is `past_retention`, `week_edge` or `tied_version`, for the counts `pastRetention`, `weekEdge` and `tiedVersion`.
+
+To clean the rows that can be rewritten, add `--apply`. You can name several projects:
+
+```bash
+pnpm task evaluation-redact-stored-errors --apply <projectId>
+```
+
+To delete rows that are past their storage time, use `--delete-expired`. It takes one project at a time and can't be combined with `--apply`:
+
+```bash
+pnpm task evaluation-redact-stored-errors --delete-expired <projectId>
+```
+
+<Warning>
+Deleted rows can't be restored. Run the command without an option first and check `deletable`.
+</Warning>
+
+It deletes only rows that hold a key and are past their storage time. A row counted under `weekEdge` or `tiedVersion` is deleted only when a newer version of it without a key is stored. The JSON line then has the counts from before and after, and `rowsDeleted`.
+
+A row can have older versions in the same week. They are deleted with it, once they are all past their storage time. An older version in another week stays, so an older result can show again until ClickHouse deletes that one too.
+
+If a delete fails, the line has a `failure` code, `rowsDeleted` counts the rows of the deletes that finished, and `after` counts what is left. Run the same command again to continue. While ClickHouse still works on a delete, the command waits for it.
 
 ## Known Issues
 

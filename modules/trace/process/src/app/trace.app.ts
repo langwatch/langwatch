@@ -181,6 +181,7 @@ import {
   type LateArrival,
   type LateArrivalsInput,
   type LateTraceCountInput,
+  type ThumbsDownTracesInput,
   type TraceCandidate,
   type TraceCandidatePageInput,
   type TraceCandidateRange,
@@ -199,6 +200,8 @@ import {
   type TraceModelSpend,
   type TraceModelSpendWindow,
   type TraceSpendSummary,
+  type StoredSpanContentCount,
+  type StoredSpanContentQuery,
   type TraceIngestionCount,
   type TracePresence,
   type TraceStartTime,
@@ -452,6 +455,7 @@ import {
 } from "../features/read/services/trace-read-full-io.service.ts";
 import { TraceRecentReadService } from "../features/read/services/trace-recent-read.service.ts";
 import { SpanStorageService } from "../features/read/services/trace-span-storage-read.service.ts";
+import { TraceStoredContentService } from "../features/read/services/trace-stored-content.service.ts";
 import { TraceSummaryService } from "../features/read/services/trace-summary-read.service.ts";
 import {
   buildTraceErasurePipeline,
@@ -1232,6 +1236,9 @@ export class TraceModule implements TraceApi, CollectorApp {
       existence: setup.repositories.existence,
       refusals: setup.repositories.planLimitRefusals,
     });
+    app.#storedContent = TraceStoredContentService.create({
+      stored: setup.repositories.storedContent,
+    });
     app.#agentTraffic = setup.repositories.agentTraffic;
     app.#labels = TraceLabelService.create({
       labels: setup.repositories.labels,
@@ -1668,6 +1675,7 @@ export class TraceModule implements TraceApi, CollectorApp {
   #usageCount: TraceUsageCountRepository | null = null;
   #candidates: TraceCandidateRepository | undefined;
   #ingestionCounts: TraceIngestionCountService | null = null;
+  #storedContent: TraceStoredContentService | null = null;
   #agentTraffic: TraceAgentTrafficRepository | null = null;
   #labels: TraceLabelService | null = null;
   #spanAnalyticsFloor: SpanAnalyticsFloorRepository | null = null;
@@ -3196,6 +3204,10 @@ export class TraceModule implements TraceApi, CollectorApp {
     return this.#candidateRead().findSample(input);
   }
 
+  async findThumbsDownTraceIds(input: ThumbsDownTracesInput): Promise<string[]> {
+    return this.#candidateRead().findThumbsDown(input);
+  }
+
   #candidateRead(): TraceCandidateRepository {
     if (!this.#candidates) {
       throw new TraceCapabilityUnavailableError("this process", "the stored trace listing");
@@ -4461,6 +4473,13 @@ export class TraceModule implements TraceApi, CollectorApp {
       throw new TraceCapabilityUnavailableError("this process", "the ingestion count read");
     }
     return this.#ingestionCounts.countIngestionByProject(input);
+  }
+
+  async countStoredSpanContent(input: StoredSpanContentQuery): Promise<StoredSpanContentCount> {
+    if (!this.#storedContent) {
+      throw new TraceCapabilityUnavailableError("this process", "the stored span content count");
+    }
+    return this.#storedContent.countStoredSpanContent(input);
   }
 
   findTraceStartTimes(input: {

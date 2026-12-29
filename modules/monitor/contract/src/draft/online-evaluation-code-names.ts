@@ -150,7 +150,13 @@ function namesIn(code: string): Set<string> {
   return names;
 }
 
-type Parameter = Readonly<{ name: string; at: number; isKeywordRest: boolean }>;
+type Parameter = Readonly<{
+  name: string;
+  at: number;
+  isKeywordRest: boolean;
+  /** Whether a call may leave it out: it has a default, or it is `*args` or `**kwargs`. */
+  isOptional: boolean;
+}>;
 
 type Entry = Readonly<{
   parameters: readonly Parameter[];
@@ -158,6 +164,17 @@ type Entry = Readonly<{
   bodyAt: number;
   bodyEnd: number;
 }>;
+
+/** Whether a call may leave out the parameter named at `index`: a star before it, or a default. */
+function isLeftOut({ tokens, index }: { tokens: readonly Token[]; index: number }): boolean {
+  if (tokens[index - 1]?.text === "*") return true;
+  const { open } = tokens[index] ?? { open: "" };
+  const isEnd = (token: Token) => token.open === open && /^[=,]$/.test(token.text);
+  const next = tokens
+    .slice(index + 1)
+    .find((token) => token.open.length < open.length || isEnd(token));
+  return next?.text === "=";
+}
 
 /**
  * The parameters between the parentheses opened at `openIndex`, and the token closing them. Only
@@ -177,7 +194,8 @@ function parametersFrom({ tokens, openIndex }: { tokens: readonly Token[]; openI
     else if (token.kind === "name" && isDeclaring) {
       const [first, second] = tokens.slice(openIndex + offset - 1, openIndex + offset + 1);
       const isKeywordRest = first?.text === "*" && second?.text === "*";
-      parameters.push({ name: token.text, at: token.at, isKeywordRest });
+      const isOptional = isLeftOut({ tokens, index: openIndex + offset + 1 });
+      parameters.push({ name: token.text, at: token.at, isKeywordRest, isOptional });
       isDeclaring = false;
     }
   }
@@ -193,12 +211,34 @@ function lineOf({ code, at }: { code: string; at: number }) {
   return { start, indent, isFirst };
 }
 
-/** The `__call__` of the first class that has one, which is the one the runner calls. */
+/** Where the first top-level class with a `__call__` of its own names it; -1 without one. */
+function entryIndexOf({ code, tokens }: { code: string; tokens: readonly Token[] }): number {
+  let bodyIndent: number | undefined;
+  let isInClass = false;
+  for (const [index, token] of tokens.entries()) {
+    const line = lineOf({ code, at: token.at });
+    if (token.open === "" && line.isFirst && line.indent === 0) {
+      isInClass = token.text === "class";
+      bodyIndent = undefined;
+    } else if (isInClass && token.open === "" && line.isFirst) {
+      bodyIndent ??= line.indent;
+    }
+    const isCall = token.text === "__call__" && tokens[index - 1]?.text === "def";
+    if (isInClass && isCall && line.indent === bodyIndent) return index;
+  }
+  return -1;
+}
+
+/**
+ * The `__call__` the runner calls: that of the first top-level class with one of its own, or the
+ * first in the code when no class is laid out that way.
+ */
 function parseEntry(code: string): Entry | undefined {
   const tokens = tokensOf(code).filter((token) => token.kind !== "comment");
-  const index = tokens.findIndex(
-    (token, at) => token.text === "__call__" && tokens[at - 1]?.text === "def",
-  );
+  const own = entryIndexOf({ code, tokens });
+  const isCall = (token: Token, at: number) =>
+    token.text === "__call__" && tokens[at - 1]?.text === "def";
+  const index = own === -1 ? tokens.findIndex(isCall) : own;
   const opening = tokens[index + 1];
   if (index === -1 || opening?.text !== "(") return undefined;
   const signature = parametersFrom({ tokens, openIndex: index + 1 });
@@ -339,6 +379,14 @@ export function codeParametersOf(code: string): string[] {
   const parameters = parseEntry(code)?.parameters ?? [];
   return parameters
     .filter(({ name, isKeywordRest }) => name !== "self" && !isKeywordRest)
+    .map(({ name }) => name);
+}
+
+/** The variables a call of the code has to pass: those `__call__` takes with no default. */
+export function requiredCodeParametersOf(code: string): string[] {
+  const parameters = parseEntry(code)?.parameters ?? [];
+  return parameters
+    .filter(({ name, isOptional }) => name !== "self" && !isOptional)
     .map(({ name }) => name);
 }
 

@@ -254,20 +254,53 @@ describe("AnalyticsEvaluationRepository", () => {
     expect(outcomes).toEqual(["windowed_empty", "unwindowed"]);
   });
 
-  it("applies an evaluation window only to the outer latest-version read", async () => {
+  /** @scenario "A fold's windowed read of a new evaluation asks by key alone" */
+  it("sends no full read when the window holds no version", async () => {
     const client = clientReturning([]);
+    const found = await repository(client).findLatest({
+      tenantId: row.tenantId,
+      evaluationId: row.evaluationId,
+      window: { fromMs: row.occurredAtMs - 1, toMs: row.occurredAtMs + 1 },
+    });
+
+    expect(found).toEqual([]);
+    expect(client.query).toHaveBeenCalledTimes(1);
+    const check = vi.mocked(client.query).mock.calls[0]?.[0];
+    expect(check?.query).toContain("SELECT 1 AS held");
+    expect(check?.query).toContain("TenantId = {tenantId:String}");
+    expect(check?.query_params).toMatchObject({
+      tenantId: row.tenantId,
+      fromMs: row.occurredAtMs - 1,
+      toMs: row.occurredAtMs + 1,
+    });
+  });
+
+  /** @scenario "A fold's windowed read of a known evaluation starts its dedup at the window" */
+  it("bounds the latest-version dedup from the window's start only", async () => {
+    const client = clientReturning([
+      {
+        TenantId: row.tenantId,
+        EvaluationId: row.evaluationId,
+        Version: row.version,
+        OccurredAt: "2025-06-15 15:06:40.000",
+        CreatedAt: "2025-06-15 15:06:40.000",
+        UpdatedAt: "2025-06-15 15:06:40.000",
+      },
+    ]);
     await repository(client).findLatest({
       tenantId: row.tenantId,
       evaluationId: row.evaluationId,
       window: { fromMs: row.occurredAtMs - 1, toMs: row.occurredAtMs + 1 },
     });
 
-    const query = vi.mocked(client.query).mock.calls[0]?.[0].query ?? "";
+    const query = vi.mocked(client.query).mock.calls[1]?.[0].query ?? "";
     const innerStart = query.indexOf("IN (");
     const outer = query.slice(0, innerStart);
     const inner = query.slice(innerStart, query.indexOf("GROUP BY"));
-    expect(outer).toContain("fromUnixTimestamp64Milli");
-    expect(inner).not.toContain("fromUnixTimestamp64Milli");
+    expect(outer).toContain("{fromMs:Int64}");
+    expect(outer).toContain("{toMs:Int64}");
+    expect(inner).toContain("{fromMs:Int64}");
+    expect(inner).not.toContain("{toMs:Int64}");
   });
 
   /** @scenario "An evaluation analytics write failure beneath the queue is a warning" */

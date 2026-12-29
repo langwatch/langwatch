@@ -16,6 +16,9 @@ Feature: A PII redaction model call is priced per character, written to the spen
   - billing: the monthly report sums the `pii_redaction` rows across the organization's projects
     and sends the delta to the `langwatch_pii_redaction_usd` meter, once Stripe holds it.
 
+  "The fallback" is what redacts a batch the model does not answer: the check in the process, or
+  Presidio and then Google DLP where an operator went back to Presidio.
+
   Rule: A batch the model answers is one priced fact
 
     @unit
@@ -30,7 +33,7 @@ Feature: A PII redaction model call is priced per character, written to the spen
     @unit
     Scenario Outline: A batch the model did not answer is not priced
       Given an organization allowlisted for the PII redaction model
-      When a strict batch falls back to Presidio because of <reason>
+      When a strict batch goes to the fallback because of <reason>
       Then no priced fact is recorded
 
       Examples:
@@ -200,10 +203,10 @@ Feature: A PII redaction model call is priced per character, written to the spen
       Then the free list is not read again
 
     @unit
-    Scenario: A batch whose free list cannot be read goes to Presidio and is priced for nobody
+    Scenario: A batch whose free list cannot be read goes to the fallback and is priced for nobody
       Given an organization whose free-list entry cannot be read
       When a strict batch of 1,000 characters is routed
-      Then Presidio answers it, the model is not called and no priced fact is recorded
+      Then the fallback answers it, the model is not called and no priced fact is recorded
       And the batch is counted with the reason routing_error
 
     @unit
@@ -219,7 +222,8 @@ Feature: A PII redaction model call is priced per character, written to the spen
     release that routed Strict organizations to the model without asking) is never billed: the
     month starts at the latest of its first day, the growth seat's start, the price line's creation
     (ADR-174 decision 26, never for a connected contract) and the acceptance, and counts nothing
-    without one. A month the acceptance
+    without one. A charge for checks LangWatch staff set counts as one from its own date, and as
+    none once taken away (pii-checks-monthly-maximum.feature). A month the acceptance
     narrows never reports below what it already sent, so no PII redaction delta goes negative.
 
     @unit
@@ -299,10 +303,10 @@ Feature: A PII redaction model call is priced per character, written to the spen
       Then one priced fact is recorded with its 7,900 characters, a price of zero and our cost above zero
 
     @unit
-    Scenario: A span over the model's length cap is redacted by Presidio and priced for nobody
+    Scenario: A span over the model's length cap is checked in the process and priced for nobody
       Given an organization with a Strict project, on the free list or not, and splitting off
       When it sends a span of 12,000 characters
-      Then Presidio redacts the span and the model is not called
+      Then the process checks the span and neither the model nor Presidio is called
       And no priced fact is recorded
 
     @unit
@@ -321,7 +325,7 @@ Feature: A PII redaction model call is priced per character, written to the spen
     @unit
     Scenario: A split span with a failed call is priced for nobody
       Given a split span one of whose pieces fails all its tries
-      When Presidio redacts it instead
+      When the fallback redacts it instead
       Then no priced fact is recorded
 
     @unit

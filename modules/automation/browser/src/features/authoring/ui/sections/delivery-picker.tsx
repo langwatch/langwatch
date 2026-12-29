@@ -48,7 +48,7 @@ export function DeliveryPicker({
   const notifyOnly = source === "customGraph" || source === "report";
   // The scheduled-report dispatch is email/Slack only.
   const hasEndpointDelivery = source !== "report";
-  // A label is set from an online evaluation's follow-up actions; this drawer cannot save one.
+  // A label needs a query, which this drawer has no field for: it edits one, but offers no new one.
   const entries = Object.values(CLIENT_PROVIDERS).filter(
     (e) =>
       e.shared.action !== TriggerAction.ADD_LABEL &&

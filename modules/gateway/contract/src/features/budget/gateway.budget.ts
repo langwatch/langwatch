@@ -276,6 +276,9 @@ export type GatewayBudgetListWithHealth = {
 
 export type GatewayBudgetPageWithHealth = GatewayBudgetListWithHealth & { total: number };
 
+/** The voice sessions a budget knows no cost of, and from when they are counted. */
+export type GatewayBudgetUnreportedSessions = { count: number; since: Instant };
+
 export type GatewayBudgetDetail = {
   budget: GatewayBudgetWithSeats;
   scopeTarget: GatewayBudgetScopeTarget;

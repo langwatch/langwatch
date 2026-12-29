@@ -6,6 +6,10 @@ description: Create, check, price and change an online evaluation from the LangW
 
 An online evaluation has a query that chooses what to judge, a level that says what one judged item is, and a saved evaluator. The CLI and the MCP server set all three, so a coding agent can do it without the screen.
 
+<Note>
+  **Versions:** `monitor templates`, `monitor apply-template`, `monitor results`, `monitor batches`, `monitor topics`, `monitor preview`, `monitor test`, `monitor backtest`, `evaluator test`, `trigger check-query`, `evaluator restore`, `--only-when`, `monitor create --disabled`, `monitor list --results` and `evaluator update --decision-asks` need `langwatch` 3.6.0 or later. `platform_get_monitor_results`, `platform_preview_monitor`, `platform_test_monitor`, `platform_backtest_monitor`, `platform_test_evaluator`, `platform_check_trigger_query`, and `results` on `platform_list_monitors`, need a local `@langwatch/mcp-server` 3.6.0 or later.
+</Note>
+
 | Step | CLI | MCP tool |
 |------|-----|----------|
 | Turn on a ready-made one | `langwatch monitor templates`, `langwatch monitor apply-template` | `platform_list_monitor_templates`, `platform_apply_monitor_template` |

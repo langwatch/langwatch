@@ -44,6 +44,7 @@ export class VirtualKeyService {
   private readonly rotation: VirtualKeyRotationService;
   private readonly status: VirtualKeyStatusService;
   private readonly langwatchModels: VirtualKeyLangwatchModelsService;
+  private readonly validation: VirtualKeyValidationService;
 
   private constructor({
     repository,
@@ -52,6 +53,7 @@ export class VirtualKeyService {
     rotation,
     status,
     langwatchModels,
+    validation,
   }: {
     repository: GatewayVirtualKeyRepository;
     crypto: GatewayVirtualKeyCrypto;
@@ -59,7 +61,9 @@ export class VirtualKeyService {
     rotation: VirtualKeyRotationService;
     status: VirtualKeyStatusService;
     langwatchModels: VirtualKeyLangwatchModelsService;
+    validation: VirtualKeyValidationService;
   }) {
+    this.validation = validation;
     this.langwatchModels = langwatchModels;
     this.repository = repository;
     this.crypto = crypto;
@@ -107,6 +111,7 @@ export class VirtualKeyService {
     };
 
     return new VirtualKeyService({
+      validation,
       repository: input.repository,
       crypto: input.crypto,
       provisioning: VirtualKeyProvisioningService.create({
@@ -225,6 +230,27 @@ export class VirtualKeyService {
     return found
       ? { ...found, presentedPreviousSecret: found.hashedSecret !== hashedSecret }
       : null;
+  }
+
+  /** The project {@link create} stores for the key's traces, whose guardrails the key runs. */
+  resolveNewTraceProject({
+    organizationId,
+    scopes,
+    traceProjectId = null,
+  }: Pick<CreateVirtualKeyInput, "organizationId" | "scopes" | "traceProjectId">): Promise<string> {
+    return this.validation.resolveStoredTraceDestination({
+      organizationId,
+      scopes,
+      traceProjectId,
+    });
+  }
+
+  /** The same after {@link update}. */
+  resolveNextTraceProject(args: {
+    existing: VirtualKeyWithScopes;
+    input: UpdateVirtualKeyInput;
+  }): Promise<string> {
+    return this.validation.nextStoredTraceDestination(args);
   }
 
   /** Mints a key, its scopes and its optional cap in one transaction. */

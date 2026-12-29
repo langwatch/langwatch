@@ -33,6 +33,7 @@ import { ExperimentRunDatasetVersionService } from "../../../services/experiment
 import type { ExperimentService } from "../../../services/experiment.service.ts";
 import type { ExperimentRunCommandDispatcherService } from "../../run/services/experiment-run-command-dispatcher.service.ts";
 import type { ExperimentRunConcurrencyService } from "../../run/services/experiment-run-concurrency.service.ts";
+import { ExperimentRunFrameSequenceService } from "./experiment-run-frame-sequence.service.ts";
 import type { ExperimentWorkbenchObserver } from "./experiment-workbench-observer.service.ts";
 
 const logger = createLogger("langwatch:experiments-v3");
@@ -187,20 +188,18 @@ export class ExperimentWorkbenchPipelineRunService {
     await this.runs.concurrency.release({ projectId: run.start.tenantId, runId: run.start.runId });
   }
 
-  /** The run's frames in `seq` order, a redelivered one dropped, until the run ends. */
+  /** The run's frames in `seq` order however they arrive, each once, until the run ends. */
   async *#frames(
     run: PipelineRunStart,
     sent: { start: boolean },
   ): AsyncGenerator<EvaluationV3Event> {
     const { runId } = run.start;
-    const queued: ExperimentRunStreamMessage[] = [];
-    let wake: (() => void) | null = null;
+    const sequence = ExperimentRunFrameSequenceService.create({
+      findRecentFrames: () => this.#findRecentFrames({ runId }),
+    });
     const unsubscribe = await this.runs.stream.subscribe({
       runId,
-      onMessage: (message) => {
-        queued.push(message);
-        wake?.();
-      },
+      onMessage: (message) => sequence.accept(message),
     });
     try {
       await this.runs.commands.startExperimentRun(run.start);
@@ -210,31 +209,23 @@ export class ExperimentWorkbenchPipelineRunService {
       // The page polls the moment a frame names the run; the run API answers for it first.
       await this.#recordStart({ run });
 
-      let seen = 0;
       let ended = false;
       while (!ended) {
-        const next = queued.shift();
-        if (next === undefined) {
-          await new Promise<void>((resolve) => {
-            wake = resolve;
-          });
-          wake = null;
-          continue;
+        for (const frame of await sequence.nextFrames()) {
+          yield frame;
+          ended = endsRun(frame);
+          if (ended) break;
         }
-        // Never folded, so it repeats the last seq; only folded frames are deduplicated.
-        if (next.frame.type === "cell_started") {
-          yield next.frame;
-          continue;
-        }
-        if (next.seq <= seen) continue;
-
-        seen = next.seq;
-        yield next.frame;
-        ended = endsRun(next.frame);
       }
     } finally {
       await unsubscribe();
     }
+  }
+
+  /** The run's last frames as its progress fold keeps them; none before the fold holds the run. */
+  async #findRecentFrames({ runId }: { runId: string }): Promise<ExperimentRunStreamMessage[]> {
+    const progress = await this.runs.folds.readRunProgress({ runId });
+    return progress.kind === "folded" ? progress.state.recentEvents : [];
   }
 
   /** The run completed failed before it started, with the refusal when it is handled. */

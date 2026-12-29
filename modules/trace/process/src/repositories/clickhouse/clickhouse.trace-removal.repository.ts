@@ -264,16 +264,68 @@ export class ClickHouseTraceRemovalRepository extends TraceRemovalRepository {
     }));
   }
 
+  async countTracesBetween({
+    tenantId,
+    fromOccurredAt,
+    toOccurredAt,
+  }: {
+    tenantId: string;
+    fromOccurredAt: number;
+    toOccurredAt: number;
+  }): Promise<number> {
+    const result = await this.#clickhouse.query<{ total: string | number }>({
+      tenantId,
+      table: SUMMARIES,
+      sql: `
+        SELECT toString(uniqExact(TraceId)) AS total
+        FROM ${SUMMARIES}
+        WHERE TenantId = {tenantId:String}
+          AND OccurredAt BETWEEN {fromOccurredAt:DateTime64(3)} AND {toOccurredAt:DateTime64(3)}
+      `,
+      params: {
+        tenantId,
+        fromOccurredAt: chDateTime(fromOccurredAt),
+        toOccurredAt: chDateTime(toOccurredAt),
+      },
+    });
+    return Number(result.rows[0]?.total ?? 0);
+  }
+
+  async countMarkedBy({
+    tenantId,
+    requestIds,
+  }: {
+    tenantId: string;
+    requestIds: readonly string[];
+  }): Promise<number> {
+    if (requestIds.length === 0) return 0;
+    const result = await this.#clickhouse.query<{ total: string | number }>({
+      tenantId,
+      table: TABLE,
+      sql: `
+        SELECT toString(uniqExact(TraceId)) AS total
+        FROM ${TABLE}
+        WHERE TenantId = {tenantId:String}
+          AND State = 'deleted'
+          AND RequestId IN {requestIds:Array(String)}
+      `,
+      params: { tenantId, requestIds: [...requestIds] },
+    });
+    return Number(result.rows[0]?.total ?? 0);
+  }
+
   async findTraceIdsByUserId({
     tenantId,
     userId,
     afterTraceId,
     limit,
+    requestId,
   }: {
     tenantId: string;
     userId: string;
     afterTraceId: string;
     limit: number;
+    requestId: string;
   }): Promise<string[]> {
     const result = await this.#clickhouse.query<{ traceId: string }>({
       tenantId,
@@ -284,10 +336,16 @@ export class ClickHouseTraceRemovalRepository extends TraceRemovalRepository {
         WHERE TenantId = {tenantId:String}
           AND TraceId > {afterTraceId:String}
           AND Attributes['langwatch.user_id'] = {userId:String}
+          AND TraceId NOT IN (
+            SELECT TraceId FROM ${TABLE}
+            WHERE TenantId = {tenantId:String}
+              AND RequestId = {requestId:String}
+              AND State = 'deleted'
+          )
         ORDER BY TraceId
         LIMIT {limit:UInt32}
       `,
-      params: { tenantId, userId, afterTraceId, limit },
+      params: { tenantId, userId, afterTraceId, limit, requestId },
     });
     return result.rows.map((row) => row.traceId);
   }

@@ -22,6 +22,10 @@ import (
 const (
 	openAILiveSessionsPath  = "/v1/live/sessions"
 	openAIRealtimeCallsPath = "/v1/realtime/calls"
+
+	// geminiInteractionsBaseURL is the only host Google serves Live
+	// Interactions from.
+	geminiInteractionsBaseURL = "https://generativelanguage.googleapis.com"
 )
 
 // VoiceHTTPClient is the client a voice supervisor dials the vendor with. It
@@ -67,12 +71,16 @@ func OpenAIVoiceEndpoint(cred domain.Credential, urlPath string) string {
 }
 
 // VoiceRelayEndpoint resolves a relayed socket's path against the host of
-// the credential's own vendor: OpenAI, Azure OpenAI or ElevenLabs.
+// the credential's own vendor: OpenAI, Azure OpenAI, ElevenLabs or Google.
 func VoiceRelayEndpoint(cred domain.Credential, urlPath string) string {
-	if cred.ProviderID == domain.ProviderElevenLabs {
+	switch cred.ProviderID {
+	case domain.ProviderElevenLabs:
 		return realtimeEndpoint(cred, elevenLabsRealtimeDefaultBaseURL, urlPath)
+	case domain.ProviderGemini:
+		return realtimeEndpoint(cred, geminiInteractionsBaseURL, urlPath)
+	default:
+		return OpenAIVoiceEndpoint(cred, urlPath)
 	}
-	return OpenAIVoiceEndpoint(cred, urlPath)
 }
 
 func (r *BifrostRouter) dispatchVoiceBroker(

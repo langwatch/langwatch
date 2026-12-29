@@ -60,6 +60,12 @@ export const JOBS: NightlyJob[] = [
       "typecheck or type-aware lint fails with no Nx cache, which means a cache key misses an input (skips from 2026-12-28)",
   },
   {
+    id: "published-lists",
+    title: "Published command and tool lists",
+    redWhen:
+      "npm has a newer langwatch or @langwatch/mcp-server than the lists the docs check reads",
+  },
+  {
     id: "migration-compat",
     title: "Migration compatibility",
     redWhen: "the last release's image does not boot on the schema head migrated",

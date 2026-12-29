@@ -222,7 +222,7 @@ Feature: Onboarding Flow
   Scenario: Voyage seed plan populates only EMBEDDINGS
     Given Voyage is the provider being enabled at onboarding
     When the seed plan is computed
-    Then EMBEDDINGS resolves to voyage-3.5
+    Then EMBEDDINGS resolves to voyage-4, the newest general Voyage embedding model
     And DEFAULT stays absent
     And FAST stays absent
     # Voyage is embedding-only. The cascade walks up for DEFAULT and

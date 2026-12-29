@@ -114,6 +114,15 @@ export function changesPiiSettings({
   return piiSettingsKey(before) !== piiSettingsKey(after);
 }
 
+/** Whether a rule hides names or places, which needs a price (pii-names-need-price.feature). */
+export function hidesNames(
+  pii: Pick<NonNullable<PiiSettings>, "level" | "entities"> | undefined,
+): boolean {
+  if (pii?.level === "strict") return true;
+  const entities = pii?.level === "custom" ? (pii.entities ?? []) : [];
+  return entities.some((entity) => entity === "PERSON" || entity === "LOCATION");
+}
+
 /** The maximum of an organization staff set none for: its checks in a UTC month, at list price. */
 export const PII_CHECKS_DEFAULT_MAXIMUM_NANO_USD = 100_000_000_000;
 
@@ -121,13 +130,18 @@ export const PII_CHECKS_DEFAULT_MAXIMUM_NANO_USD = 100_000_000_000;
 export const PII_CHECKS_WARNING_SHARE = 0.8;
 
 /**
- * `charged` once an admin accepted the price: `by` names the first acceptance, for checks or for
- * the whole organization. `kept_free` by staff up to the maximum. `licensed`: self-hosted.
+ * `charged` once the price is accepted: `by` names the first acceptance, an admin's for checks or
+ * for the whole organization, or `staff` when LangWatch set the charge for checks without one.
+ * `kept_free` by staff up to the maximum. `licensed`: self-hosted.
  */
 export type PiiCheckTerms = Readonly<{
   terms:
     | Readonly<{ kind: "not_accepted" }>
-    | Readonly<{ kind: "charged"; by: "checks_price" | "organization_price"; since: number }>
+    | Readonly<{
+        kind: "charged";
+        by: "checks_price" | "organization_price" | "staff";
+        since: number;
+      }>
     | Readonly<{ kind: "kept_free" }>
     | Readonly<{ kind: "licensed" }>;
   /** The most its checks may use in a UTC month at list price; null when licensed. */
@@ -138,10 +152,14 @@ export type PiiCheckTerms = Readonly<{
   pausedUntil: number | null;
 }>;
 
-/** What staff set, in place of what they set before; `none` takes it away. */
+/**
+ * What staff set, in place of what they set before; `none` takes it away. `charged` without an
+ * amount has the default maximum. `maximum` changes the amount alone and leaves a charge in place.
+ */
 export type PiiCheckTermsWrite = Readonly<{ organizationId: string }> &
   (
     | Readonly<{ kind: "kept_free"; monthlyMaximumUsd: number }>
+    | Readonly<{ kind: "charged"; monthlyMaximumUsd?: number }>
     | Readonly<{ kind: "maximum"; monthlyMaximumUsd: number }>
     | Readonly<{ kind: "none" }>
   );

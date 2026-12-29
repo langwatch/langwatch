@@ -22,6 +22,7 @@ import { createLogger, type Logger } from "@langwatch/observability";
 
 import type { InstantEvalRateLimiter } from "../channels/instant-eval-classifier.channel.ts";
 import type { InstantEvalLlmJudgeChannel } from "../channels/instant-eval-llm-judge.channel.ts";
+import { instantEvalTextFittingFieldOf } from "../rules/instant-eval-classifier-text.rules.ts";
 import { instantEvalJudgeScenarioDecisionBackendsOf } from "../rules/instant-eval-judge-route.rules.ts";
 import {
   instantEvalScenarioCriterionResultOf,
@@ -82,7 +83,7 @@ export class InstantEvalScenarioJudgeService {
    */
   async judge(call: InstantEvalScenarioJudgeCall): Promise<InstantEvalScenarioJudgeAnswer> {
     const { projectId } = call;
-    const admission = await this.deps.judge.admit({ projectId, isRouted: true });
+    const admission = await this.deps.judge.admit({ projectId, isRouted: true, needsLlm: true });
     if (admission.outcome === "refused") return admission;
     const { organizationId, spentNanoUsd, posted } = admission;
     if (spentNanoUsd === undefined)
@@ -174,6 +175,9 @@ export class InstantEvalScenarioJudgeService {
       phase: "verdict",
       criteria: outcomes,
       ...(reasoning ? { reasoning } : {}),
+      ...instantEvalTextFittingFieldOf(
+        settled.map((one) => (one.status === "fulfilled" ? one.value.textFitting : undefined)),
+      ),
       inputTokens: spend.inputTokens,
       priceUsd,
     };
