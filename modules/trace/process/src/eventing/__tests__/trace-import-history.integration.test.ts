@@ -664,8 +664,33 @@ describe.skipIf(!testClickHouseConfigured())("given old traces with evaluations 
         await again.sendHistory(batch(3));
         await again.drain();
 
-        expect(await rowsOf({ client, tenant })).toEqual(expected);
+        const { event_log: log = [], ...tables } = await rowsOf({ client, tenant });
+        const { event_log: expectedLog = [], ...expectedTables } = expected;
+        expect(tables).toEqual(expectedTables);
+        // A live report names its outcome after its own event, so the log keeps both.
+        const notedTwice = first === "sendLive" ? 3 : 0;
+        expect(log).toHaveLength(expectedLog.length + notedTwice);
       }
+    });
+
+    /** @scenario "A new evaluation of a stored trace leaves its outcome on it" */
+    it("adds the outcome of an evaluation the first import lacked", async () => {
+      const whole = tenantOf();
+      const once = importer({ client, tenant: whole });
+      await once.sendHistory(batch(3));
+      await once.drain();
+      const tenant = tenantOf();
+      const before = importer({ client, tenant });
+      await before.sendHistory(batch(3).map((trace) => ({ ...trace, evaluations: [] })));
+      await before.drain();
+
+      const after = importer({ client, tenant });
+      await after.sendHistory(batch(3));
+      await after.drain();
+      after.redeliver();
+      await after.drain();
+
+      expect(await rowsOf({ client, tenant })).toEqual(await rowsOf({ client, tenant: whole }));
     });
   });
 

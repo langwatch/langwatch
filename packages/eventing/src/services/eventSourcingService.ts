@@ -398,7 +398,7 @@ export class EventSourcingService<
     context: EventStoreReadContext<EventType>;
     command: HistoryCommand;
   }): Promise<void> {
-    const produced = withStableIds({ events, sentAtMs: command.sentAtMs });
+    const produced = withStableIds({ events, command });
     return this.tracer.withActiveSpan(
       "EventSourcingService.storeHistory",
       {

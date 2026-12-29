@@ -226,6 +226,37 @@ describe("given a command that brings in history", () => {
     });
   });
 
+  describe("when it holds an event twice", () => {
+    /** @scenario "A command that holds an event twice stores it once" */
+    it("stores and counts the first one only", async () => {
+      const { importScores, queue, stored, held } = worker();
+      const twice = [score("chess", 1), { ...score("chess", 1), points: 64 }, score("chess", 2)];
+
+      await importScores.send(batchOf(...twice));
+      await queue.drain();
+
+      expect(queue.failures).toEqual([]);
+      expect(await stored("chess")).toBe(2);
+      expect(held()).toEqual({ totals: { chess: 3 }, rows: [1, 2], added: [1, 2] });
+    });
+  });
+
+  describe("when another command of the same millisecond holds the same event", () => {
+    /** @scenario "Two commands sent at the same moment count an event once" */
+    it("counts it once", async () => {
+      const { importScores, queue, stored, held } = worker();
+      await importScores.send(batchOf(score("chess", 1)));
+      await queue.drain();
+
+      await importScores.send({ ...batchOf(score("chess", 1)), batchId: "batch-2" });
+      await queue.drain({ rounds: 3 });
+
+      expect(queue.failures).toEqual([]);
+      expect(await stored("chess")).toBe(1);
+      expect(held()).toEqual({ totals: { chess: 1 }, rows: [1], added: [1] });
+    });
+  });
+
   describe("when an aggregate takes long to fold", () => {
     /** @scenario "A long fold leaves the process to other work in between" */
     it.each(["a new", "a known"])("lets the process do other work during %s one", async (kind) => {

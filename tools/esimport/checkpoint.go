@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/url"
 	"os"
+	"strings"
 	"time"
 )
 
@@ -18,6 +20,9 @@ type month struct {
 
 // Checkpoint is how far an import came. It is written after every page.
 type Checkpoint struct {
+	// Elastic and LangWatch are the addresses of the import, without credentials.
+	Elastic        string          `json:"elasticsearch"`
+	LangWatch      string          `json:"langwatch"`
 	Project        string          `json:"project"`
 	ElasticProject string          `json:"elastic_project"`
 	Index          string          `json:"index"`
@@ -50,17 +55,27 @@ func openCheckpoint(path string, fresh Checkpoint, given bounds) (*Checkpoint, e
 	if err := json.Unmarshal(raw, &stored); err != nil {
 		return nil, fmt.Errorf("the checkpoint %s is not readable: %w", path, err)
 	}
-	sameSource := stored.Project == fresh.Project && stored.ElasticProject == fresh.ElasticProject &&
+	sameSource := stored.Elastic == fresh.Elastic && stored.LangWatch == fresh.LangWatch &&
+		stored.Project == fresh.Project && stored.ElasticProject == fresh.ElasticProject &&
 		stored.Index == fresh.Index
 	sameRange := (!given.from || stored.From.Equal(fresh.From)) && (!given.to || stored.To.Equal(fresh.To))
 	if !sameSource || !sameRange {
 		return nil, fmt.Errorf(
-			"the checkpoint %s is of another import (project %s, index %s, %s to %s): name another file with -checkpoint",
-			path, stored.ElasticProject, stored.Index,
+			"the checkpoint %s is of another import (project %s, index %s of %s into %s, %s to %s): name another file with -checkpoint, and add -skip-existing when only an address has changed",
+			path, stored.ElasticProject, stored.Index, stored.Elastic, stored.LangWatch,
 			stored.From.Format(time.DateOnly), stored.To.Format(time.DateOnly),
 		)
 	}
 	return &stored, nil
+}
+
+// addressOf is where a URL points, without the user and password it may hold.
+func addressOf(raw string) string {
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	return strings.ToLower(parsed.Scheme+"://"+parsed.Host) + strings.TrimRight(parsed.Path, "/")
 }
 
 // save replaces the file in one step, so a stop in the middle keeps the earlier one.

@@ -126,6 +126,7 @@ export class TraceHistoryHandOffService {
     }
   }
 
+  /** When a call is refused, these traces fail as a whole; batches queued before keep theirs. */
   private async sendSpanBySpan({
     tooLarge,
     outcomes,
@@ -134,17 +135,21 @@ export class TraceHistoryHandOffService {
     outcomes: (RecordSpanOutcome | undefined)[];
   }): Promise<void> {
     const spans = tooLarge.flatMap((claimed) => claimed.spans);
-    const answers = await this.deps.commands.recordSpans(spans.map(({ data }) => data));
-    for (const [index, { position }] of spans.entries()) {
-      const answer = answers[index];
-      if (!answer) continue;
-      outcomes[position] =
-        answer.status === "staged" || answer.status === "deduplicated"
-          ? { status: "recorded" }
-          : { status: "failed", error: answer.error };
-    }
     const evaluated = tooLarge.flatMap(({ trace }) => trace.outcomes);
-    if (evaluated.length > 0) await this.deps.commands.recordEvaluationOutcomes(evaluated);
+    try {
+      const answers = await this.deps.commands.recordSpans(spans.map(({ data }) => data));
+      if (evaluated.length > 0) await this.deps.commands.recordEvaluationOutcomes(evaluated);
+      for (const [index, { position }] of spans.entries()) {
+        const answer = answers[index];
+        if (!answer) continue;
+        outcomes[position] =
+          answer.status === "staged" || answer.status === "deduplicated"
+            ? { status: "recorded" }
+            : { status: "failed", error: answer.error };
+      }
+    } catch (error) {
+      for (const { position } of spans) outcomes[position] = { status: "failed", error };
+    }
   }
 }
 

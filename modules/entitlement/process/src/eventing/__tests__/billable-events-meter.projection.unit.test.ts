@@ -73,12 +73,20 @@ function epochMs(instant: string): number {
 const keyOf = (event: Event) => BillableEventsMeterProjection.deduplicationKey(event);
 
 describe("given spans received in November", () => {
-  const spanOf = ({ startedAt, imported }: { startedAt: string; imported: boolean }) =>
+  const spanOf = ({
+    startedAt,
+    imported,
+    nanos = `${epochMs(startedAt)}000000`,
+  }: {
+    startedAt: string;
+    imported: boolean;
+    nanos?: string;
+  }) =>
     eventOf({
       type: SPAN_RECEIVED_EVENT_TYPE,
       data: {
         span: {
-          startTimeUnixNano: `${epochMs(startedAt)}000000`,
+          startTimeUnixNano: nanos,
           attributes: imported
             ? [{ key: IMPORTED_SPAN_ATTRIBUTE, value: { boolValue: true } }]
             : [{ key: "customer", value: { stringValue: "a" } }],
@@ -101,6 +109,10 @@ describe("given spans received in November", () => {
       const { map } = BillableEventsMeterProjection.create(append).build();
 
       expect(map(spanOf({ startedAt: "2026-10-31T23:59:59Z", imported: true }))).toBeNull();
+      const lastOfOctober = `${epochMs("2026-11-01T00:00:00Z") - 1}750000`;
+      expect(
+        map(spanOf({ startedAt: "2026-10-31T23:59:59Z", imported: true, nanos: lastOfOctober })),
+      ).toBeNull();
       expect(map(spanOf({ startedAt: "2026-11-01T00:00:00Z", imported: true }))).not.toBeNull();
       expect(map(spanOf({ startedAt: "2026-10-31T23:59:59Z", imported: false }))).not.toBeNull();
     });

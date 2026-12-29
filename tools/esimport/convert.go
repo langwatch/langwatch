@@ -4,6 +4,7 @@ import (
 	"errors"
 	"math"
 	"slices"
+	"strings"
 )
 
 // errNoSpans is a trace that holds neither spans nor an input or output to make one from.
@@ -81,12 +82,10 @@ func (r traceReader) spans(document object) []any {
 func (r traceReader) wholeTrace(document object) object {
 	metrics := objectOf(document["metrics"])
 	total, _ := numberOf(metrics["total_time_ms"])
-	return r.span(object{
+	out := r.span(object{
 		"span_id": derivedID(r.traceID, "trace")[:16],
 		"type":    "span",
 		"name":    "trace",
-		"input":   plainText(document["input"]),
-		"output":  plainText(document["output"]),
 		"error":   document["error"],
 		"metrics": object{
 			"prompt_tokens": metrics["prompt_tokens"], "completion_tokens": metrics["completion_tokens"],
@@ -94,6 +93,10 @@ func (r traceReader) wholeTrace(document object) object {
 		},
 		"timestamps": object{"started_at": number(r.startedAt), "finished_at": number(r.startedAt + int64(total))},
 	})
+	// Not through span: its values are JSON in a text, these are the text itself.
+	put(out, "input", plainText(document["input"]))
+	put(out, "output", plainText(document["output"]))
+	return out
 }
 
 func plainText(value any) any {
@@ -265,10 +268,17 @@ func (r traceReader) evaluation(raw object, status string) object {
 	return out
 }
 
-// evaluationID keeps the document's own id. Version 1 named an evaluation after its evaluator,
-// the same id on every trace, so those get one of their own.
+// hashedID starts the id version 2 gave an evaluation that was sent without one: a hash of its
+// content alone.
+const hashedID = "eval_md5_"
+
+// evaluationID keeps the document's own id, unless other traces may have the same one: a hash of
+// its content, or in version 1 the name of its evaluator. Those get one made from the trace.
 func (r traceReader) evaluationID(raw object, evaluator string) string {
 	own := textOf(raw["evaluation_id"])
+	if strings.HasPrefix(own, hashedID) {
+		return "eval_" + derivedID(r.traceID, own)
+	}
 	if own != "" && own != evaluator {
 		return own
 	}

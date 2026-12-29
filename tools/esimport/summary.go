@@ -12,28 +12,30 @@ import (
 
 // Summary is what a run did, and what the final count found.
 type Summary struct {
-	Project            string       `json:"project"`
-	DryRun             bool         `json:"dry_run"`
-	SourceTraces       int          `json:"source_traces"`
-	Oldest             time.Time    `json:"oldest"`
-	Outside            int          `json:"outside"`
-	Read               int          `json:"read"`
-	Bytes              int64        `json:"bytes"`
-	Imported           int          `json:"imported"`
-	Uncounted          int          `json:"uncounted"`
-	AlreadyThere       int          `json:"already_there"`
-	NotImported        int          `json:"not_imported"`
-	Failing            int          `json:"failing"`
-	SkippedEvaluations int          `json:"skipped_evaluations"`
-	Seconds            float64      `json:"seconds"`
-	PerSecond          float64      `json:"traces_per_second"`
-	Checkpoint         string       `json:"checkpoint"`
-	RejectedFile       string       `json:"rejected_file,omitempty"`
-	Checked            bool         `json:"checked"`
-	Missing            int          `json:"missing"`
-	MissingFile        string       `json:"missing_file,omitempty"`
-	Months             []MonthCount `json:"months"`
-	checkpoint         *Checkpoint
+	Project            string    `json:"project"`
+	DryRun             bool      `json:"dry_run"`
+	SourceTraces       int       `json:"source_traces"`
+	Oldest             time.Time `json:"oldest"`
+	Outside            int       `json:"outside"`
+	Read               int       `json:"read"`
+	Bytes              int64     `json:"bytes"`
+	Imported           int       `json:"imported"`
+	Uncounted          int       `json:"uncounted"`
+	AlreadyThere       int       `json:"already_there"`
+	NotImported        int       `json:"not_imported"`
+	Failing            int       `json:"failing"`
+	SkippedEvaluations int       `json:"skipped_evaluations"`
+	Seconds            float64   `json:"seconds"`
+	PerSecond          float64   `json:"traces_per_second"`
+	Checkpoint         string    `json:"checkpoint"`
+	RejectedFile       string    `json:"rejected_file,omitempty"`
+	// Finished says whether every trace of the range was sent: a check answers for no others.
+	Finished    bool         `json:"finished"`
+	Checked     bool         `json:"checked"`
+	Missing     int          `json:"missing"`
+	MissingFile string       `json:"missing_file,omitempty"`
+	Months      []MonthCount `json:"months"`
+	checkpoint  *Checkpoint
 }
 
 // MonthCount compares one calendar month, UTC. Found is known after a check only: how many of the
@@ -65,6 +67,7 @@ func (s *Summary) total() {
 		s.Months = months
 	}
 	s.Failing = len(s.checkpoint.Failing)
+	s.Finished = s.checkpoint.Done && !s.DryRun
 	s.Uncounted, s.SkippedEvaluations = s.checkpoint.Uncounted, s.checkpoint.SkippedEvaluations
 }
 
@@ -97,6 +100,9 @@ func (s *Summary) Print(out io.Writer, asJSON bool) error {
 	line("  of the current month, counted", s.Imported-s.Uncounted)
 	line("traces LangWatch had already, not sent again", s.AlreadyThere)
 	line("traces not imported", s.NotImported)
+	if !s.Finished && !s.DryRun {
+		line("the import is not finished", "traces are left in Elasticsearch, run it again")
+	}
 	if s.Failing > 0 {
 		line("traces LangWatch failed to store, run this again", s.Failing)
 	}
@@ -112,11 +118,14 @@ func (s *Summary) Print(out io.Writer, asJSON bool) error {
 		line("missing traces", s.MissingFile)
 	}
 	if s.Checked {
-		line("", "")
-		_, _ = fmt.Fprintln(table, "month\timported\tin LangWatch\tmissing\tnot imported")
-		for _, row := range s.Months {
-			_, _ = fmt.Fprintf(table, "%s\t%d\t%d\t%d\t%d\n", row.Month, row.Expected, row.Found, row.missing(), row.NotImported)
-		}
+		s.printMonths(table)
 	}
 	return table.Flush()
+}
+
+func (s *Summary) printMonths(table io.Writer) {
+	_, _ = fmt.Fprintln(table, "\t\nmonth\timported\tin LangWatch\tmissing\tnot imported")
+	for _, row := range s.Months {
+		_, _ = fmt.Fprintf(table, "%s\t%d\t%d\t%d\t%d\n", row.Month, row.Expected, row.Found, row.missing(), row.NotImported)
+	}
 }

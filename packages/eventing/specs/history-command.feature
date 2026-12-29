@@ -84,6 +84,18 @@ Feature: A command brings in old aggregates whole
     Then the fold holds that event and those of the history command
 
   @unit
+  Scenario: A command that holds an event twice stores it once
+    Given a history command with two events under one key
+    When its job runs
+    Then the log and every store hold the first of them only
+
+  @unit
+  Scenario: Two commands sent at the same moment count an event once
+    Given two history commands of the same millisecond with the same event
+    When both jobs run
+    Then the log and every store hold the event once
+
+  @unit
   Scenario: A long fold leaves the process to other work in between
     Given a history command whose events of one aggregate take long to fold
     When its job folds them, for a new aggregate and for one another command wrote to

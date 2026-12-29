@@ -127,3 +127,25 @@ func TestConvertNamesWhatIsMissing(t *testing.T) {
 		require.EqualError(t, err, want)
 	}
 }
+
+// @scenario "Equal evaluations of different traces stay apart"
+func TestConvertKeepsEqualEvaluationsOfTwoTracesApart(t *testing.T) {
+	idOf := func(traceID string) string {
+		trace := convertText(t, `{"trace_id":"`+traceID+`","timestamps":{"started_at":1683194400000},"spans":[{"span_id":"a"}],
+			"evaluations":[{"evaluation_id":"eval_md5_0cc175b9","evaluator_id":"customeval_tone","name":"tone","status":"processed","passed":true}]}`, false)
+		return textOf(objectOf(listOf(trace["evaluations"])[0])["evaluation_id"])
+	}
+
+	first, second := idOf("trace-1"), idOf("trace-1")
+	assert.Equal(t, first, second, "a second run names it the same")
+	assert.NotEqual(t, first, idOf("trace-2"), "the project keeps one evaluation per id")
+}
+
+// @scenario "The text of a trace without spans stays as it was"
+func TestConvertKeepsTheTextOfATraceWithoutSpans(t *testing.T) {
+	trace := convertText(t, `{"trace_id":"trace-1","timestamps":{"started_at":1683194400000},"input":{"value":"null"},"output":{"value":"\"yes\""}}`, false)
+
+	span := objectOf(listOf(trace["spans"])[0])
+	assert.Equal(t, object{"type": "raw", "value": "null"}, span["input"])
+	assert.Equal(t, object{"type": "raw", "value": `"yes"`}, span["output"])
+}

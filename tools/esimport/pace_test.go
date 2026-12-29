@@ -76,3 +76,27 @@ func TestATraceTheWorkerCouldNotStoreHoldsNothingBack(t *testing.T) {
 	require.ErrorContains(t, err, "1 traces are not in LangWatch")
 	assert.Len(t, target.traces, 29)
 }
+
+// @scenario "Each page of a check gets the time to settle"
+func TestALaterPageGetsTheTimeToSettle(t *testing.T) {
+	source, target, options := install(t, 1)
+	_, err := Run(t.Context(), options, t.Output())
+	require.NoError(t, err)
+	options.SettleFor = time.Hour
+	importer, err := open(t.Context(), options, t.Output())
+	require.NoError(t, err)
+	now := time.Now()
+	importer.now = func() time.Time { return now }
+	check := audit{importer: importer, months: map[string]*MonthCount{}}
+	trace := sourceTrace{id: source.traces[0].id, startedAt: source.traces[0].startedAt}
+	require.NoError(t, check.page(t.Context(), check.expected([]sourceTrace{trace})))
+
+	now = now.Add(2 * time.Hour)
+	asked := 0
+	target.behind = func() bool { asked++; return asked <= 4 }
+	check.last = ""
+	require.NoError(t, check.page(t.Context(), check.expected([]sourceTrace{trace})))
+
+	assert.Empty(t, importer.summary.MissingFile)
+	assert.Equal(t, 5, asked)
+}

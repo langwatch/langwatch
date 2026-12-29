@@ -146,7 +146,11 @@ export class TraceSummaryFoldProjection
   // and specs/trace-processing/hot-trace-fold-amplification.feature for details
   readonly options = {
     refoldOnOutOfOrder: false,
-    keptOnRebuild: storedAnchorOf,
+    // The row's id comes from both: a rebuilt trace stays the row it was.
+    keptOnRebuild: (stored: TraceSummaryData): Partial<TraceSummaryData> => ({
+      ...storedAnchorOf(stored),
+      idLayout: stored.idLayout ?? "v1-legacy",
+    }),
     trustAbsentMiss: true,
     readWindow: { widthMs: TRACE_SUMMARY_READ_WINDOW_MS, anchorOf: traceFoldReadAnchorMs },
     // Folds in arrival order already, so a redriven span folds late, not wrong (§9).

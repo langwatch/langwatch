@@ -357,6 +357,23 @@ describe.skipIf(!enabled)("given the finished evaluations of old traces", () => 
     }, 120_000);
   });
 
+  describe("when one import names an evaluation twice", () => {
+    /** @scenario "An evaluation named twice in one import counts once" */
+    it("keeps the first result and counts it once", async () => {
+      const { tenantId, dispatcher, queue, held } = worker();
+      const evaluations = evaluationsOf(tenantId);
+
+      await dispatcher.importEvaluations({
+        projectId: tenantId,
+        evaluations: [...evaluations, { ...evaluations[1]!, score: 0.2, passed: false }],
+      });
+      await queue.drain();
+
+      expect(queue.failures).toEqual([]);
+      expect(await held()).toEqual(await reportedOneByOne());
+    }, 120_000);
+  });
+
   describe("when each is a week older than the next", () => {
     /** @scenario "Evaluations of many weeks are all stored" */
     it("cuts the commands to what ClickHouse takes in one insert", async () => {

@@ -1,8 +1,12 @@
 package esimport
 
 import (
+	"bytes"
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -194,4 +198,89 @@ func TestTracesWithoutAStartAreCounted(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, 1, summary.Outside)
+}
+
+// @scenario "A check of an unfinished import is no go-ahead"
+func TestCheckOfAnUnfinishedImportFails(t *testing.T) {
+	_, target, options := install(t, 10)
+	options.Limit = 4
+	_, err := Run(t.Context(), options, t.Output())
+	require.NoError(t, err)
+
+	options.Limit, options.CheckOnly = 0, true
+	summary, err := Run(t.Context(), options, t.Output())
+
+	require.ErrorContains(t, err, "the import is not finished")
+	assert.Zero(t, summary.Missing)
+	var printed bytes.Buffer
+	require.NoError(t, summary.Print(&printed, true))
+	assert.Contains(t, printed.String(), `"finished": false`)
+	printed.Reset()
+	require.NoError(t, summary.Print(&printed, false))
+	assert.Contains(t, printed.String(), "the import is not finished")
+
+	delete(target.traces, "trace-0002")
+	summary, err = Run(t.Context(), options, t.Output())
+	require.ErrorContains(t, err, "the import is not finished")
+	require.ErrorContains(t, err, "1 traces are not in LangWatch")
+	assert.Equal(t, 1, summary.Missing, "what was sent is checked all the same")
+
+	options.CheckOnly = false
+	_, err = Run(t.Context(), options, t.Output())
+	require.ErrorContains(t, err, "1 traces are not in LangWatch")
+	options.CheckOnly = true
+	summary, err = Run(t.Context(), options, t.Output())
+	require.Error(t, err)
+	require.NotContains(t, err.Error(), "not finished")
+	summary.total()
+	assert.True(t, summary.Finished)
+}
+
+// @scenario "A checkpoint belongs to one pair of addresses"
+func TestACheckpointIsOfOnePairOfAddresses(t *testing.T) {
+	_, _, options := install(t, 3)
+	options.ElasticURL = strings.Replace(options.ElasticURL, "http://", "http://reader:secret-word@", 1)
+	_, err := Run(t.Context(), options, t.Output())
+	require.NoError(t, err)
+	stored, err := os.ReadFile(options.Checkpoint)
+	require.NoError(t, err)
+	assert.NotContains(t, string(stored), "secret-word")
+
+	source, target, other := install(t, 3)
+	for name, change := range map[string]func(*Options){
+		"another LangWatch":     func(o *Options) { o.LangWatchURL = other.LangWatchURL },
+		"another Elasticsearch": func(o *Options) { o.ElasticURL = other.ElasticURL },
+	} {
+		t.Run(name, func(t *testing.T) {
+			changed := options
+			change(&changed)
+			_, err := Run(t.Context(), changed, t.Output())
+			require.ErrorContains(t, err, "is of another import")
+			require.ErrorContains(t, err, "-checkpoint")
+		})
+	}
+	assert.Len(t, source.traces, 3)
+	assert.Empty(t, target.traces)
+}
+
+// @scenario "The command follows no redirect"
+func TestNoRedirectIsFollowed(t *testing.T) {
+	followed := 0
+	elsewhere := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { followed++ }))
+	t.Cleanup(elsewhere.Close)
+	moved := httptest.NewServer(http.RedirectHandler(elsewhere.URL, http.StatusTemporaryRedirect))
+	t.Cleanup(moved.Close)
+
+	for name, change := range map[string]func(*Options){
+		"LangWatch":     func(o *Options) { o.LangWatchURL = moved.URL },
+		"Elasticsearch": func(o *Options) { o.ElasticURL = moved.URL },
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, _, options := install(t, 3)
+			change(&options)
+			_, err := Run(t.Context(), options, t.Output())
+			require.ErrorContains(t, err, "redirects to "+elsewhere.URL)
+		})
+	}
+	assert.Zero(t, followed)
 }

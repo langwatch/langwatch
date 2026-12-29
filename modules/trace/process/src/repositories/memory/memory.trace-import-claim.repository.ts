@@ -10,7 +10,7 @@ export class MemoryTraceImportClaimRepository extends TraceImportClaimRepository
     return new MemoryTraceImportClaimRepository();
   }
 
-  readonly #claims = new Map<string, TraceImportClaim>();
+  readonly #claims = new Map<string, TraceImportProgress | { owner: string }>();
 
   private constructor() {
     super();
@@ -19,15 +19,17 @@ export class MemoryTraceImportClaimRepository extends TraceImportClaimRepository
   async claim({
     projectId,
     claimIds,
+    owner,
   }: {
     projectId: string;
     claimIds: readonly string[];
+    owner: string;
   }): Promise<TraceImportClaim[]> {
     return claimIds.map((claimId) => {
       const key = `${projectId}:${claimId}`;
       const held = this.#claims.get(key);
-      if (held) return held;
-      this.#claims.set(key, "sending");
+      if (held) return typeof held === "string" ? held : "sending";
+      this.#claims.set(key, { owner });
       return "free";
     });
   }
@@ -47,11 +49,17 @@ export class MemoryTraceImportClaimRepository extends TraceImportClaimRepository
   async release({
     projectId,
     claimIds,
+    owner,
   }: {
     projectId: string;
     claimIds: readonly string[];
+    owner: string;
   }): Promise<void> {
-    for (const claimId of claimIds) this.#claims.delete(`${projectId}:${claimId}`);
+    for (const claimId of claimIds) {
+      const key = `${projectId}:${claimId}`;
+      const held = this.#claims.get(key);
+      if (typeof held === "object" && held.owner === owner) this.#claims.delete(key);
+    }
   }
 
   async getMemoryUse(): Promise<number> {

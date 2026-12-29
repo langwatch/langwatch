@@ -12,7 +12,15 @@ const SENDING_TTL_SECONDS = 60;
 /** Longer than a queued command waits: an import stops when none is stored for ten minutes. */
 const QUEUED_TTL_SECONDS = 1_800;
 
+/** Deletes a claim only while the request that asks still holds it. */
+const RELEASE_SCRIPT = `
+if redis.call("GET", KEYS[1]) == ARGV[1] then return redis.call("DEL", KEYS[1]) end
+return 0
+`;
+
 type ClaimsOfProject = Readonly<{ projectId: string; claimIds: readonly string[] }>;
+
+const heldBy = (owner: string): string => `sending:${owner}`;
 
 const claimKeys = ({ projectId, claimIds }: ClaimsOfProject): string[] =>
   claimIds.map((claimId) => `trace_import:${projectId}:${claimId}`);
@@ -36,8 +44,11 @@ export class RedisTraceImportClaimRepository extends TraceImportClaimRepository 
     super();
   }
 
-  async claim(claims: ClaimsOfProject): Promise<TraceImportClaim[]> {
-    return Promise.all(claimKeys(claims).map((key) => this.claimOne(key)));
+  async claim({
+    owner,
+    ...claims
+  }: ClaimsOfProject & { owner: string }): Promise<TraceImportClaim[]> {
+    return Promise.all(claimKeys(claims).map((key) => this.claimOne({ key, owner })));
   }
 
   async mark({ as, ...claims }: ClaimsOfProject & { as: TraceImportProgress }): Promise<void> {
@@ -47,8 +58,11 @@ export class RedisTraceImportClaimRepository extends TraceImportClaimRepository 
     });
   }
 
-  async release(claims: ClaimsOfProject): Promise<void> {
-    await this.eachOf({ claims, write: (key) => this.connection.del(key) });
+  async release({ owner, ...claims }: ClaimsOfProject & { owner: string }): Promise<void> {
+    await this.eachOf({
+      claims,
+      write: (key) => this.connection.eval(RELEASE_SCRIPT, 1, key, heldBy(owner)),
+    });
   }
 
   async getMemoryUse(): Promise<number> {
@@ -64,9 +78,15 @@ export class RedisTraceImportClaimRepository extends TraceImportClaimRepository 
     }
   }
 
-  private async claimOne(key: string): Promise<TraceImportClaim> {
+  private async claimOne({
+    key,
+    owner,
+  }: {
+    key: string;
+    owner: string;
+  }): Promise<TraceImportClaim> {
     try {
-      const taken = await this.connection.set(key, "sending", "EX", SENDING_TTL_SECONDS, "NX");
+      const taken = await this.connection.set(key, heldBy(owner), "EX", SENDING_TTL_SECONDS, "NX");
       if (taken === "OK") return "free";
       const held = await this.connection.get(key);
       return held === "queued" || held === "spans_queued" ? held : "sending";

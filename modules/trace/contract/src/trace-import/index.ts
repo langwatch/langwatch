@@ -3,10 +3,7 @@ import { spanSchema, type OtlpKeyValue } from "@langwatch/otlp/trace-request";
 import { Temporal } from "@langwatch/time";
 import { z } from "zod";
 
-import {
-  convertUnixNanoToUnixMs,
-  normalizeOtlpUnixNano,
-} from "../otlp-decoding/otlp-span-identity.ts";
+import { normalizeOtlpUnixNano } from "../otlp-decoding/otlp-span-identity.ts";
 import {
   collectorRESTParamsValidatorSchema,
   langWatchSpanSchema,
@@ -84,7 +81,8 @@ export function isUncountedImportedSpan({
 }): boolean {
   const { startTimeUnixNano } = data.span;
   if (!isImportedSpan(data) || startTimeUnixNano === undefined) return false;
-  const startedAtMs = convertUnixNanoToUnixMs(normalizeOtlpUnixNano(startTimeUnixNano));
+  // Never rounded up: a start just before the month is not in it, as the import door reads it.
+  const startedAtMs = Math.floor(normalizeOtlpUnixNano(startTimeUnixNano) / 1_000_000);
   return startedBeforeMonthOf({ startedAtMs, receivedAtMs });
 }
 

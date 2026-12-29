@@ -26,7 +26,8 @@ type audit struct {
 	absent  []sourceTrace
 	months  map[string]*MonthCount
 	last    string
-	since   time.Time
+	// waited is how long the check has waited since a trace last showed up.
+	waited time.Duration
 }
 
 // check walks the source once more, as far as the import came. The traces the import could not
@@ -42,7 +43,7 @@ func (i *importer) check(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	a := audit{importer: i, rejected: rejected, failing: map[string]bool{}, months: map[string]*MonthCount{}, since: i.now()}
+	a := audit{importer: i, rejected: rejected, failing: map[string]bool{}, months: map[string]*MonthCount{}}
 	for _, trace := range i.checkpoint.Failing {
 		a.failing[trace.TraceID] = true
 	}
@@ -50,10 +51,22 @@ func (i *importer) check(ctx context.Context) error {
 		return err
 	}
 	i.summary.audited(a.months)
+	return errors.Join(i.missing(), i.unfinished())
+}
+
+func (i *importer) missing() error {
 	if i.summary.Missing > 0 {
 		return fmt.Errorf("%d traces are not in LangWatch, their ids are in %s: when the worker is still behind, run this again with -check", i.summary.Missing, i.summary.MissingFile)
 	}
 	return nil
+}
+
+// unfinished refuses a check as the go-ahead to remove Elasticsearch while traces are only there.
+func (i *importer) unfinished() error {
+	if i.checkpoint.Done {
+		return nil
+	}
+	return errors.New("the import is not finished: only the traces sent so far were checked, the others are in Elasticsearch alone. Run it again without -check")
 }
 
 func (a *audit) walk(ctx context.Context) error {
@@ -154,14 +167,17 @@ func (a *audit) settle(ctx context.Context, pending [][]sourceTrace) ([][]source
 // page never settles it.
 func (a *audit) stands(absent, before int) bool {
 	if absent < before {
-		a.since = a.now()
+		a.waited = 0
 	}
-	return before >= 0 && a.now().Sub(a.since) >= a.options.SettleFor
+	return before >= 0 && a.waited >= a.options.SettleFor
 }
 
 func (a *audit) wait(ctx context.Context, absent int) error {
 	_, _ = fmt.Fprintf(a.log, "waiting for LangWatch to process %d traces\n", absent)
-	return pause(ctx, 10*a.options.backoff)
+	from := a.now()
+	err := pause(ctx, 10*a.options.backoff)
+	a.waited += a.now().Sub(from)
+	return err
 }
 
 // near is the time around a chunk: a trace starts with its earliest span, which may be days from

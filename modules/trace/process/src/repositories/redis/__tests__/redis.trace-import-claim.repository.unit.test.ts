@@ -11,13 +11,20 @@ type Script = NonNullable<NonNullable<Parameters<typeof memoryRedisDouble>[0]>["
 
 const silent = { warn: () => undefined };
 const projectId = "project-1";
+const owner = "request-1";
 const down = async () => {
   throw new Error("redis down");
 };
 
 function claimsOver(script: Script = {}) {
   const store = memoryRedisStore();
-  const connection = memoryRedisDouble({ store, script });
+  // The release script: deletes the key while it holds the value.
+  const deleteHeld: Script["eval"] = async (
+    _script: unknown,
+    _keys: unknown,
+    ...rest: unknown[]
+  ) => ((await connection.get(String(rest[0]))) === rest[1] ? connection.del(String(rest[0])) : 0);
+  const connection = memoryRedisDouble({ store, script: { eval: deleteHeld, ...script } });
   return { store, claims: RedisTraceImportClaimRepository.create({ connection, logger: silent }) };
 }
 
@@ -26,11 +33,11 @@ describe("RedisTraceImportClaimRepository", () => {
     it("holds each for the request that asks first", async () => {
       const { claims } = claimsOver();
 
-      await expect(claims.claim({ projectId, claimIds: ["a", "b"] })).resolves.toEqual([
+      await expect(claims.claim({ projectId, owner, claimIds: ["a", "b"] })).resolves.toEqual([
         "free",
         "free",
       ]);
-      await expect(claims.claim({ projectId, claimIds: ["b", "c"] })).resolves.toEqual([
+      await expect(claims.claim({ projectId, owner, claimIds: ["b", "c"] })).resolves.toEqual([
         "sending",
         "free",
       ]);
@@ -40,11 +47,11 @@ describe("RedisTraceImportClaimRepository", () => {
   describe("given traces an earlier request queued", () => {
     it("answers how far each came, under one key a trace", async () => {
       const { store, claims } = claimsOver();
-      await claims.claim({ projectId, claimIds: ["a", "b"] });
+      await claims.claim({ projectId, owner, claimIds: ["a", "b"] });
       await claims.mark({ projectId, claimIds: ["a"], as: "queued" });
       await claims.mark({ projectId, claimIds: ["b"], as: "spans_queued" });
 
-      await expect(claims.claim({ projectId, claimIds: ["a", "b"] })).resolves.toEqual([
+      await expect(claims.claim({ projectId, owner, claimIds: ["a", "b"] })).resolves.toEqual([
         "queued",
         "spans_queued",
       ]);
@@ -58,21 +65,37 @@ describe("RedisTraceImportClaimRepository", () => {
   describe("given a trace that was let go", () => {
     it("is free again", async () => {
       const { claims } = claimsOver();
-      await claims.claim({ projectId, claimIds: ["a"] });
-      await claims.release({ projectId, claimIds: ["a"] });
+      await claims.claim({ projectId, owner, claimIds: ["a"] });
+      await claims.release({ projectId, owner, claimIds: ["a"] });
 
-      await expect(claims.claim({ projectId, claimIds: ["a"] })).resolves.toEqual(["free"]);
+      await expect(claims.claim({ projectId, owner, claimIds: ["a"] })).resolves.toEqual(["free"]);
+    });
+  });
+
+  describe("given a trace whose hold ran out and that another request took", () => {
+    /** @scenario "A request whose hold ran out does not free a trace another request took" */
+    it("stays held when the first request lets it go", async () => {
+      const { store, claims } = claimsOver();
+      await claims.claim({ projectId, owner, claimIds: ["a"] });
+      store.strings.delete("trace_import:project-1:a");
+      await claims.claim({ projectId, owner: "request-2", claimIds: ["a"] });
+
+      await claims.release({ projectId, owner, claimIds: ["a"] });
+
+      await expect(claims.claim({ projectId, owner, claimIds: ["a"] })).resolves.toEqual([
+        "sending",
+      ]);
     });
   });
 
   describe("given a Redis that fails every call", () => {
     /** @scenario "An import works when Redis does not answer" */
     it("leaves each trace free, and answers no memory use", async () => {
-      const { claims } = claimsOver({ set: down, get: down, del: down, info: down });
+      const { claims } = claimsOver({ set: down, get: down, eval: down, info: down });
 
-      await expect(claims.claim({ projectId, claimIds: ["a"] })).resolves.toEqual(["free"]);
+      await expect(claims.claim({ projectId, owner, claimIds: ["a"] })).resolves.toEqual(["free"]);
       await claims.mark({ projectId, claimIds: ["a"], as: "queued" });
-      await claims.release({ projectId, claimIds: ["a"] });
+      await claims.release({ projectId, owner, claimIds: ["a"] });
       await expect(claims.getMemoryUse()).resolves.toBe(0);
     });
   });

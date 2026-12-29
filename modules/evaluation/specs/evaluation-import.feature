@@ -58,3 +58,9 @@ Feature: The evaluations of old traces come in together
     Given the same evaluations sent again before the first job ran
     When both jobs run
     Then they run one after the other, and the second one adds nothing
+
+  @integration
+  Scenario: An evaluation named twice in one import counts once
+    Given an import that holds the same evaluation id twice, with two results
+    When its job runs
+    Then the first result is stored, and counted once

@@ -41,7 +41,8 @@ func newLangWatch(o Options) langwatch {
 	header := http.Header{}
 	header.Set("X-Auth-Token", o.LangWatchKey)
 	return langwatch{endpoint{
-		client: &http.Client{Timeout: 5 * time.Minute}, base: o.LangWatchURL, header: header, backoff: o.backoff,
+		client: &http.Client{Timeout: 5 * time.Minute, CheckRedirect: stay},
+		base:   o.LangWatchURL, header: header, backoff: o.backoff,
 	}}
 }
 

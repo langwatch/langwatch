@@ -91,6 +91,7 @@ func open(ctx context.Context, options Options, log io.Writer) (*importer, error
 		options.Checkpoint = "esimport-" + project + ".json"
 	}
 	fresh := Checkpoint{
+		Elastic: addressOf(options.ElasticURL), LangWatch: addressOf(options.LangWatchURL),
 		Project: limits.ProjectID, ElasticProject: project, Index: options.Index, From: options.From, To: options.To,
 		Months: map[string]*month{},
 	}

@@ -428,7 +428,12 @@ describe("given an install with the import switched on", () => {
         });
       await send(recent("known"));
       for (const { traceId, evaluationId, occurredAt } of evaluations) {
-        recorded.seedEvaluation({ traceId: traceId ?? "", evaluationId, occurredAt });
+        recorded.seedEvaluation({
+          tenantId: "project-1",
+          traceId: traceId ?? "",
+          evaluationId,
+          occurredAt,
+        });
       }
 
       const results = await send(recent("known", "new"));
@@ -595,6 +600,22 @@ describe("given old traces that may have been sent before", () => {
     });
 
     /** @scenario "A trace sent again while it is queued is not queued twice" */
+    it("queues one with as many spans of which one is new", async () => {
+      const { send, history } = door();
+      const [first] = traceOf({ id: "old" }).spans as Record<string, unknown>[];
+      const other = { ...old, spans: [{ ...first, span_id: "another-span" }] };
+
+      const together = await send(old, other);
+      await send(old);
+
+      expect(together.map(({ status }) => status)).toEqual(["failed", "failed"]);
+      expect(history.flatMap(({ spans }) => spans.map(({ span }) => span.spanId))).toEqual([
+        "another-span",
+        "old-span",
+      ]);
+    });
+
+    /** @scenario "A trace sent again while it is queued is not queued twice" */
     it("queues two versions in one request one after the other", async () => {
       const { send, history } = door();
       const longer = traceOf({ id: "old" });
@@ -612,7 +633,7 @@ describe("given old traces that may have been sent before", () => {
     /** @scenario "A trace another request is sending waits for its answer" */
     it("answers failed and queues nothing", async () => {
       const claims = MemoryTraceImportClaimRepository.create();
-      await claims.claim({ projectId: "project-1", claimIds: ["old:2"] });
+      vi.spyOn(claims, "claim").mockResolvedValue(["sending"]);
       const { send, spans } = door({ claims });
 
       const [answer] = await send(old);
@@ -661,7 +682,7 @@ describe("given old traces that may have been sent before", () => {
         throw new Error("redis down");
       };
       const claims = RedisTraceImportClaimRepository.create({
-        connection: memoryRedisDouble({ script: { set: down, get: down, del: down, info: down } }),
+        connection: memoryRedisDouble({ script: { set: down, get: down, eval: down, info: down } }),
         logger: { warn: () => undefined },
       });
       const { send, history, evaluations: recorded } = door({ claims });

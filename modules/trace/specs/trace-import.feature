@@ -102,6 +102,13 @@ Feature: Old traces of a self-hosted install come in through an import door
     And the small one travels whole
 
   @unit
+  Scenario: A refused trace that goes span by span fails alone
+    Given a trace no command can carry, beside one that was queued whole
+    When the queue refuses its spans, or its outcomes
+    Then every span of that trace is answered as failed, to be sent again
+    And the other trace is answered as queued
+
+  @unit
   Scenario: A trace with a failed span is sent as a whole later
     Given an old trace with a span that could not be prepared
     When it is handed to the pipeline beside a trace without one
@@ -123,7 +130,14 @@ Feature: Old traces of a self-hosted install come in through an import door
     Given an old trace that an earlier request queued
     When it is sent again within half an hour
     Then it is answered as imported, and neither its spans nor its evaluations are queued again
-    And a trace that holds more than it did before is queued
+    And a trace that holds more than it did before, or other spans but as many, is queued
+
+  @unit
+  Scenario: A request whose hold ran out does not free a trace another request took
+    Given an old trace whose hold ran out while its request was slow
+    And another request that took the trace since then
+    When the slow request fails and frees its traces
+    Then the trace is still held for the other request
 
   @unit
   Scenario: A trace another request is sending waits for its answer
@@ -186,12 +200,60 @@ Feature: Old traces of a self-hosted install come in through an import door
     Given traces that were imported before, or that arrived through a normal door
     When they are imported again
     Then every table is as it was
+    And only the event log notes the verdict of an evaluation that came in live a second time
+
+  @integration
+  Scenario: A new evaluation of a stored trace leaves its outcome on it
+    Given a trace that was imported without its evaluation
+    When the same trace is imported with the evaluation, and its job is delivered twice
+    Then every table holds what importing the whole trace once leaves there
 
   @integration
   Scenario: A span that arrives after its trace was imported joins it
     Given a trace that was imported with only one of its spans
     When the whole trace is sent, imported again or through a normal door
     Then every table holds what the whole trace leaves there
+
+  # The command
+
+  @unit
+  Scenario: A check of an unfinished import is no go-ahead
+    Given an import that stopped before every trace was sent
+    When the command checks it
+    Then it looks for the traces that were sent
+    And it fails and says that the import is not finished, also in its JSON summary
+
+  @unit
+  Scenario: Equal evaluations of different traces stay apart
+    Given two traces with the same evaluation, which version 2 named after its content alone
+    When the command converts them
+    Then each evaluation has an id of its own, the same on every run
+
+  @unit
+  Scenario: The text of a trace without spans stays as it was
+    Given a trace that kept only its own input and output, which are "null" and a text in quotes
+    When the command converts it
+    Then its one span holds those texts unchanged
+
+  @unit
+  Scenario: A checkpoint belongs to one pair of addresses
+    Given the checkpoint of a finished import
+    When the command runs with it against another LangWatch or another Elasticsearch
+    Then it refuses to start, and names the flag for another file
+    And no user or password is in the file
+
+  @unit
+  Scenario: The command follows no redirect
+    Given an Elasticsearch or a LangWatch that redirects to another address
+    When the command asks it
+    Then the key is not sent to that address
+    And the command stops and names it
+
+  @unit
+  Scenario: Each page of a check gets the time to settle
+    Given a check that has run for longer than its -settle time without waiting for a trace
+    When a trace of the next page shows up only after a few questions
+    Then that trace is not reported as missing
 
   # What is refused
 
@@ -273,7 +335,8 @@ Feature: Old traces of a self-hosted install come in through an import door
 
   @unit
   Scenario: The meter leaves out imported spans of earlier months only
-    Given spans received this month that started last month and this month
+    Given spans received this month that started last month, also less than a millisecond before its
+      end, and this month
     When entitlement meters them
     Then an imported span of last month writes no billable event and no trace
     And an imported span of this month and any span of a normal door are counted

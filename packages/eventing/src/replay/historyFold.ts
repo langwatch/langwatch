@@ -18,18 +18,24 @@ import {
 import { replayFold } from "./replayProjections.ts";
 
 /**
- * Each event under an id drawn from its key and the time its command was sent, so a retry of the
- * command finds its own events in the log and tells them from another command's (ADR-289).
+ * Each event once, under an id drawn from its key and its command, so a retry of the command finds
+ * its own events in the log and tells them from another command's (ADR-289). Of two events under
+ * one key the first stays, as it does between two commands.
  */
 export function withStableIds<E extends Event>({
   events,
-  sentAtMs,
+  command: { commandId, sentAtMs },
 }: {
   events: readonly E[];
-  sentAtMs: number;
+  command: HistoryCommand;
 }): E[] {
-  return events.map((event, index) => {
-    const name = [event.tenantId, event.type, event.idempotencyKey ?? index, sentAtMs].join("\n");
+  const first = new Map<string | number, E>();
+  for (const [index, event] of events.entries()) {
+    const key = event.idempotencyKey ?? index;
+    if (!first.has(key)) first.set(key, event);
+  }
+  return [...first].map(([key, event]) => {
+    const name = [event.tenantId, event.type, key, commandId, sentAtMs].join("\n");
     const id = derive({
       environment: getEnvironment(),
       resource: "event",

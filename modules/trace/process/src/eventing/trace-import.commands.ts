@@ -69,20 +69,17 @@ export class ImportTracesCommand implements CommandHandler<
     command: Command<ImportTracesCommandData>,
   ): Promise<(SpanReceivedEvent | EvaluationOutcomeRecordedEvent)[]> {
     const spans = (await this.deps.recordSpan.handleBatch(spanCommands(command))).flat();
-    // A trace none of whose spans is new was imported before, outcomes included.
-    const recorded = new Set(spans.map(({ aggregateId }) => aggregateId));
     const tenantId = createTenantId(command.tenantId);
+    // Also of a trace whose spans are all known: the log leaves out an outcome it holds already.
     const outcomes = await Promise.all(
-      command.data.outcomes
-        .filter(({ traceId }) => recorded.has(traceId))
-        .map((data) =>
-          this.deps.recordOutcome.handle({
-            tenantId,
-            aggregateId: data.traceId,
-            type: RECORD_EVALUATION_OUTCOME_COMMAND_TYPE,
-            data,
-          }),
-        ),
+      command.data.outcomes.map((data) =>
+        this.deps.recordOutcome.handle({
+          tenantId,
+          aggregateId: data.traceId,
+          type: RECORD_EVALUATION_OUTCOME_COMMAND_TYPE,
+          data,
+        }),
+      ),
     );
     return [...spans, ...outcomes.flat()];
   }

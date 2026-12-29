@@ -77,6 +77,10 @@ type question struct {
 	accept func(answer []byte) error
 }
 
+// stay keeps a request where it was sent: a redirect could take the key to another host, or over
+// plain HTTP.
+func stay(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+
 // call sends one request and answers its body, or an answerError for a status outside 2xx.
 func (e endpoint) call(ctx context.Context, ask question) ([]byte, error) {
 	request, err := http.NewRequestWithContext(ctx, ask.method, e.base+ask.path, bytes.NewReader(ask.body))
@@ -93,6 +97,9 @@ func (e endpoint) call(ctx context.Context, ask question) ([]byte, error) {
 	answer, err := io.ReadAll(response.Body)
 	if err != nil {
 		return nil, err
+	}
+	if location := response.Header.Get("Location"); response.StatusCode/100 == 3 && location != "" {
+		answer = []byte("this address redirects to " + location + ", use the address it ends at")
 	}
 	if response.StatusCode < 200 || response.StatusCode > 299 {
 		seconds, _ := strconv.Atoi(response.Header.Get("Retry-After"))

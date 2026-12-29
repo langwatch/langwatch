@@ -34,7 +34,7 @@ func newElastic(o Options, project string) *elastic {
 	}
 	return &elastic{
 		endpoint: endpoint{
-			client: &http.Client{Transport: transport, Timeout: 5 * time.Minute},
+			client: &http.Client{Transport: transport, Timeout: 5 * time.Minute, CheckRedirect: stay},
 			base:   o.ElasticURL, header: header, backoff: o.backoff,
 		},
 		index: o.Index, project: project, full: o.Batch * o.Concurrency, size: o.Batch * o.Concurrency,

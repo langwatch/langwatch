@@ -167,7 +167,10 @@ export class TraceImportService {
     now: number;
   }): Promise<Readonly<{ failed: Set<string>; notTaken: Set<string> }>> {
     const { history: old, live } = await this.split({ projectId, ready, now });
-    const { history, unevaluated, sending } = await this.deps.claims.claim({ projectId, old });
+    const { owner, history, unevaluated, sending } = await this.deps.claims.claim({
+      projectId,
+      old,
+    });
     try {
       const { failed, notTaken } = await this.recordSpans({ projectId, history, live, now });
       const isTaken = ({ trace }: ReadyTrace) =>
@@ -183,10 +186,10 @@ export class TraceImportService {
         })),
         ...(await this.recordTogether({ projectId, evaluations: evaluationsIn(taken) })),
       ]);
-      await this.deps.claims.noteProgress({ projectId, history, taken, unrecorded });
+      await this.deps.claims.noteProgress({ projectId, owner, history, taken, unrecorded });
       return { failed: new Set([...failed, ...unrecorded, ...sending]), notTaken };
     } catch (error) {
-      await this.deps.claims.release({ projectId, history });
+      await this.deps.claims.release({ projectId, owner, history });
       throw error;
     }
   }

@@ -51,7 +51,12 @@ function traceOf({
 function handOff({
   answered = {},
   refuses = false,
-}: { answered?: Record<string, "failed" | "filtered">; refuses?: boolean } = {}) {
+  refusesSingle,
+}: {
+  answered?: Record<string, "failed" | "filtered">;
+  refuses?: boolean;
+  refusesSingle?: "spans" | "outcomes";
+} = {}) {
   const imported: ImportTracesCommandData[] = [];
   const recorded: RecordSpanCommandData[] = [];
   const outcomes: RecordEvaluationOutcomeCommandData[] = [];
@@ -76,10 +81,12 @@ function handOff({
         imported.push(command);
       },
       recordSpans: async (spans) => {
+        if (refusesSingle === "spans") throw new Error("the queue is closed");
         recorded.push(...spans);
         return spans.map(() => ({ status: "staged" }));
       },
       recordEvaluationOutcomes: async (each) => {
+        if (refusesSingle === "outcomes") throw new Error("the queue is closed");
         outcomes.push(...each);
       },
     },
@@ -162,6 +169,24 @@ describe("given old traces to hand to the pipeline", () => {
       expect(recorded).toHaveLength(odd.spans.length);
       expect(outcomes.map(({ traceId }) => traceId)).toEqual(["odd"]);
       expect(new Set(answers.map(({ status }) => status))).toEqual(new Set(["collected"]));
+    });
+  });
+
+  describe("when the queue refuses the one that goes span by span", () => {
+    /** @scenario "A refused trace that goes span by span fails alone" */
+    it.each(["spans", "outcomes"] as const)("fails that one only, for its %s", async (part) => {
+      const { service, imported, tracesOf } = handOff({ refusesSingle: part });
+      const odd = traceOf({ id: "odd", name: "x".repeat(8_100_000) });
+
+      const answers = await service.ingest([traceOf({ id: "new" }), odd]);
+
+      expect(imported.map(tracesOf)).toEqual([["new"]]);
+      expect(answers.map(({ status }) => status)).toEqual([
+        "collected",
+        "collected",
+        "failed",
+        "failed",
+      ]);
     });
   });
 

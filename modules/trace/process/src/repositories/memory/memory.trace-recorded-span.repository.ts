@@ -20,18 +20,21 @@ export class MemoryTraceRecordedSpanRepository extends TraceRecordedSpanReposito
     this.#recorded.set(key, [...(this.#recorded.get(key) ?? []), recordedAt]);
   }
 
-  seedEvaluation(evaluation: RecordedEvaluationRef): void {
-    this.#evaluations.add(recordedEvaluationKey(evaluation));
+  seedEvaluation({ tenantId, ...evaluation }: RecordedEvaluationRef & { tenantId: string }): void {
+    this.#evaluations.add(`${tenantId}:${recordedEvaluationKey(evaluation)}`);
   }
 
   async findRecordedEvaluations({
+    tenantId,
     evaluations,
   }: {
     tenantId: string;
     evaluations: readonly RecordedEvaluationRef[];
   }): Promise<ReadonlySet<string>> {
     return new Set(
-      evaluations.map(recordedEvaluationKey).filter((key) => this.#evaluations.has(key)),
+      evaluations
+        .map(recordedEvaluationKey)
+        .filter((key) => this.#evaluations.has(`${tenantId}:${key}`)),
     );
   }
 
