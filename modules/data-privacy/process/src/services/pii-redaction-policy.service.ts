@@ -22,9 +22,11 @@ import type { PIIRedactionLevel } from "@langwatch/trace-contract";
 
 import { withPlainPunctuation, withWholeEscapes } from "../rules/json-analysis-text.rules.ts";
 import { NAME_AND_PLACE_ENTITIES, presidioEntitiesFor } from "../rules/pii-analysis.rules.ts";
+import { asksForNames } from "../rules/pii-local-check.rules.ts";
 import { reconcilePiiLevel } from "../rules/pii-redaction-level.rules.ts";
 import type { DataPrivacyResolutionService } from "./data-privacy-resolution.service.ts";
-import type { PiiAnalysisService } from "./pii-analysis.service.ts";
+import { type PiiAnalysisService, PresidioNotUsedError } from "./pii-analysis.service.ts";
+import { type ClearedBatch, PiiLocalCheckService } from "./pii-local-check.service.ts";
 import type { PiiReadAroundRedactionService } from "./pii-read-around-redaction.service.ts";
 import { PiiCheckStoppedError } from "./pii-redaction-model.service.ts";
 
@@ -67,6 +69,8 @@ export type PiiAnalysisItem = {
   isNameExempt: boolean;
   recordKey?: string;
   field?: string | undefined;
+  /** The attribute the text is the value of; the check in this process reads it with the text. */
+  attributeName?: string | undefined;
 };
 
 /** The tenant's native-redaction context, or the analysis-service path when none applies. */
@@ -80,15 +84,16 @@ type NativeContext =
     };
 
 /** The options for one analysis-service call, or the reason nothing is sent. */
-type RedactionOptions = { kind: "redact"; options: PIICheckOptions } | { kind: "skip_redaction" };
+type RedactionOptions =
+  | { kind: "redact"; options: PIICheckOptions }
+  /** `leavesNames`: names were asked for, and the switch kept every check from looking. */
+  | { kind: "skip_redaction"; leavesNames: boolean };
 
 /**
  * Dependencies for OtlpSpanPiiRedactionService that can be injected for testing.
  */
 export interface OtlpSpanPiiRedactionServiceDependencies {
   transport: Pick<PiiAnalysisService, "clearGoogleDlp" | "clearPresidio" | "close">;
-  /** Asked, never assumed: evaluation answers whether this deployment reaches langevals. */
-  isLangevalsConfigured: () => Promise<boolean>;
   isProduction: boolean;
   nativePolicyEnforced: boolean;
   /** Characters of one record a Strict pass sends; the truncation marker replaces the rest. */
@@ -102,6 +107,8 @@ export interface OtlpSpanPiiRedactionServiceDependencies {
   featureFlags?: FeatureFlagApi;
   /** Reads around a rule's patterns; without it a batch under such a rule is refused. */
   readAround?: Pick<PiiReadAroundRedactionService, "clear" | "count">;
+  /** The check inside this process; its own by default. */
+  localCheck?: Pick<PiiLocalCheckService, "clear">;
 }
 
 /**
@@ -182,7 +189,9 @@ const batchClearPII = async ({
       recordKeys,
     });
   } catch (error) {
-    if (error instanceof PiiCheckStoppedError) throw error;
+    if (error instanceof PiiCheckStoppedError || error instanceof PresidioNotUsedError) {
+      throw error;
+    }
     // The DLP fallback redacts by level, not by the custom entity subset; the
     // native pass already handled the pattern-based selections. Exceptions and
     // the name flag carry over. A call of several records retries each alone,
@@ -260,14 +269,30 @@ export class PiiRedactionPolicyService {
 
   private readonly logger = createLogger("langwatch:trace-processing:span-pii-redaction-service");
 
-  private constructor(private readonly deps: OtlpSpanPiiRedactionServiceDependencies) {}
+  private readonly localCheck: Pick<PiiLocalCheckService, "clear">;
+
+  private constructor(private readonly deps: OtlpSpanPiiRedactionServiceDependencies) {
+    this.localCheck = deps.localCheck ?? PiiLocalCheckService.create();
+  }
 
   /**
-   * One analysis batch, sent by whichever method the options name: Presidio
-   * for every strict and custom escalation, Google DLP when the options say so
-   * or when Presidio is unreachable. A rule that redacts around patterns reaches neither.
+   * One batch: by the PII redaction model where the organization is routed to it, or by Presidio
+   * and then Google DLP where an operator went back to them. This process checks every other text,
+   * and every text of a rule that redacts around patterns.
    */
   async clearBatch(
+    items: readonly PiiAnalysisItem[],
+    options: PIICheckOptions,
+  ): Promise<ClearedBatch> {
+    try {
+      return { texts: await this.clearByService(items, options), mayHoldNames: false };
+    } catch (error) {
+      if (!(error instanceof PresidioNotUsedError)) throw error;
+      return this.localCheck.clear({ items, options });
+    }
+  }
+
+  private async clearByService(
     items: readonly PiiAnalysisItem[],
     options: PIICheckOptions,
   ): Promise<(string | null)[]> {
@@ -381,17 +406,6 @@ export class PiiRedactionPolicyService {
   }
 
   /**
-   * The analysis-service entities a resolved policy still needs after the native
-   * pass. The custom level selects them explicitly; everything else native
-   * already covered, so only these are sent out.
-   */
-  private customLambdaEntities(policy: ResolvedDataPrivacy): string[] {
-    const selected = new Set(policy.pii.entities);
-
-    return STRICT_ONLY_PII_ENTITIES.filter((entity) => selected.has(entity));
-  }
-
-  /**
    * The analysis-service call a resolved policy still needs after the native pass: `{}` for
    * strict (its default entity list), `{ entities }` for a custom level that selected
    * analysis-service identifiers, or null to skip it.
@@ -411,7 +425,9 @@ export class PiiRedactionPolicyService {
     }
 
     if (policy.pii.level === "custom") {
-      const entities = this.customLambdaEntities(policy);
+      // The native pass covered every other one the rule selects.
+      const selected = new Set(policy.pii.entities);
+      const entities = STRICT_ONLY_PII_ENTITIES.filter((entity) => selected.has(entity));
 
       return entities.length > 0 ? { entities, exceptPatterns } : null;
     }
@@ -434,10 +450,7 @@ export class PiiRedactionPolicyService {
     };
   }
 
-  /**
-   * The options for the redaction call, or `skip_redaction` (disabled, no
-   * langevals in dev, etc). Throws when langevals is required but unset in production.
-   */
+  /** The options for the redaction call, or `skip_redaction` (disabled, or the kill switch). */
   async resolveRedactionOptions({
     piiRedactionLevel,
     entities,
@@ -460,30 +473,17 @@ export class PiiRedactionPolicyService {
           kind: "system",
         })
       : false;
+    if (piiRedactionLevel === "DISABLED") return { kind: "skip_redaction", leavesNames: false };
     if (disabled) {
-      return { kind: "skip_redaction" };
-    }
-
-    if (piiRedactionLevel === "DISABLED") {
-      return { kind: "skip_redaction" };
-    }
-
-    const piiEnforced = this.deps.isProduction;
-
-    // Reading around patterns never asks langevals, and masks likely names without any model.
-    if (readAround?.mode !== "redact" && !(await this.deps.isLangevalsConfigured())) {
-      if (piiEnforced) {
-        throw new Error("LANGEVALS_ENDPOINT is not set, PII check cannot be performed");
-      }
-
-      return { kind: "skip_redaction" };
+      const leavesNames = asksForNames({ level: piiRedactionLevel, entities });
+      return { kind: "skip_redaction", leavesNames };
     }
 
     return {
       kind: "redact",
       options: {
         piiRedactionLevel,
-        enforced: piiEnforced,
+        enforced: this.deps.isProduction,
         mainMethod: "presidio",
         ...(entities && entities.length > 0 ? { entities } : {}),
         ...(exceptPatterns && exceptPatterns.length > 0 ? { exceptPatterns } : {}),

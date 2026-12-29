@@ -234,6 +234,51 @@ describe("EvaluationExecutionService with a judge on Instant Evals", () => {
       });
       expect(calls[0]?.text).toContain("# Output");
     });
+
+    /** @scenario "An evaluator call whose mapped text is cut before it reaches the judge says so" */
+    it("reports the cut it made to the mapped text before the judge read it", async () => {
+      const { service, calls } = buildService();
+      const filler = "the weather report goes on. ".repeat(8_000);
+      const longInput = `FIRST LINE ${filler}the refund was approved ${filler}LAST LINE`;
+
+      const result = await service.executeForData({
+        projectId: PROJECT_ID,
+        evaluatorType: "langevals/llm_boolean",
+        data: { type: "default", data: { input: longInput, output: "a short reply" } },
+        settings: BOOLEAN_SETTINGS,
+      });
+
+      const sent = calls[0]?.text ?? "";
+      expect(sent.length).toBeLessThan(longInput.length);
+      expect(sent).toContain("FIRST LINE");
+      expect(sent).toContain("LAST LINE");
+      expect(sent).toContain("a short reply");
+      expect(result).toMatchObject({
+        status: "processed",
+        passed: true,
+        details: expect.stringContaining("The input was too long and was shortened from about"),
+      });
+      const fitted = (result as { raw_response?: { input_fitted?: Record<string, number> } })
+        .raw_response?.input_fitted;
+      expect(fitted?.original_tokens).toBeGreaterThan(fitted?.fitted_tokens ?? Infinity);
+      expect(fitted?.fitted_tokens).toBeGreaterThan(0);
+    });
+
+    /** @scenario "An evaluator call whose mapped text is cut before it reaches the judge says so" */
+    it("carries no notice when the mapped text fits whole", async () => {
+      const { service } = buildService();
+
+      const result = await service.executeForData({
+        projectId: PROJECT_ID,
+        evaluatorType: "langevals/llm_boolean",
+        data: { type: "default", data: { input: "hello", output: "a short reply" } },
+        settings: BOOLEAN_SETTINGS,
+      });
+
+      expect(result).toMatchObject({ status: "processed", passed: true });
+      expect(result).not.toHaveProperty("raw_response");
+      expect((result as { details?: string }).details ?? "").not.toContain("shortened");
+    });
   });
 
   describe("given a boolean judge whose model is a provider model", () => {

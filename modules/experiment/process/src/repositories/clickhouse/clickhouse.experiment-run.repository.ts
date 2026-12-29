@@ -146,7 +146,8 @@ type BreakdownRow = {
   EvaluatorName: string | null;
   avgScore: number | null;
   passRate: number | null;
-  hasPassedCount: number;
+  /** UInt64: ClickHouse sends it as a string. */
+  hasPassedCount: number | string;
 };
 type CostRow = {
   ExperimentId: string;
@@ -963,11 +964,12 @@ function mapRun({
 }): ExperimentRun {
   const evaluations: ExperimentRun["summary"]["evaluations"] = {};
   for (const item of breakdown ?? []) {
+    const decided = Number(item.hasPassedCount);
     evaluations[item.EvaluatorId] = {
       name: item.EvaluatorName ?? item.EvaluatorId,
       averageScore: item.avgScore,
-      ...(item.hasPassedCount > 0 && item.passRate !== null
-        ? { averagePassed: item.passRate }
+      ...(decided > 0 && item.passRate !== null
+        ? { averagePassed: item.passRate, decidedItems: decided }
         : {}),
     };
   }

@@ -44,6 +44,8 @@ import {
   idIndexBoundsOf,
   idIndexBoundsStatement,
   type IdIndexLookup,
+  type IdIndexSourceLookup,
+  idIndexSourceStatement,
   SHARED_CLICKHOUSE_TARGET,
 } from "./idIndexFlags.ts";
 import {
@@ -65,7 +67,7 @@ import { isMoveFenceRefusal } from "./organizationMoveFence.ts";
 import type { OrganizationMoves } from "./organizationMoves.ts";
 import { ClickHouseColumns } from "./present-columns.ts";
 import type { InsertRequest, QueryDriver, QueryRequest, QueryResult } from "./query.ts";
-import { isDriverTimeout, TRANSIENT_NETWORK_CODES } from "./resilience.ts";
+import { isDriverTimeout, isServerOverload, TRANSIENT_NETWORK_CODES } from "./resilience.ts";
 import type { RetryPolicy } from "./retry.ts";
 import { byStatementRoute, type StatementRouteKey } from "./routingDriver.ts";
 import type { StatementOperation, StatementReporter } from "./statementReporting.ts";
@@ -161,22 +163,15 @@ function isConnectionFailure(error: unknown): error is Error {
   return typeof code === "string" && TRANSIENT_NETWORK_CODES.has(code);
 }
 
-/** ClickHouse's own overload refusal: TOO_MANY_SIMULTANEOUS_QUERIES (202). */
-const SERVER_OVERLOAD_CODES: ReadonlySet<string> = new Set(["202"]);
-
-function isServerOverload(error: unknown): error is Error {
-  const code = (error as { code?: unknown } | null)?.code;
-  return error instanceof Error && typeof code === "string" && SERVER_OVERLOAD_CODES.has(code);
-}
-
 const now = (): number => globalThis.performance.now();
 
 /**
- * A refused connection is the one insert failure that provably sent nothing: no socket opened,
- * so no row can have landed. Anything later (a reset, a hang up, a cancelled query, a timeout)
- * may have written the batch, and with no insert dedup token a retry in place would write it twice.
+ * The two insert failures that wrote no row: a refused connection opened no socket, and a server
+ * with no room (202) refuses a statement before it runs. Anything else (a reset, a cancelled
+ * query, a timeout) may have written the batch, and a retry in place would write it twice.
  */
-function wasRefusedBeforeSending(error: unknown): boolean {
+function wasRefusedBeforeWriting(error: unknown): boolean {
+  if (isServerOverload(error)) return true;
   return (error as { code?: unknown } | null)?.code === "ECONNREFUSED";
 }
 
@@ -496,28 +491,65 @@ export class ClickHouseQueryClient {
     tenantId: string;
     tenantIds?: readonly string[] | undefined;
   }): Promise<IdIndexBounds> {
-    const statement = idIndexBoundsStatement({
-      ...lookup,
-      tenantPredicate:
-        tenantIds === undefined
-          ? "TenantId = {tenantId:String}"
-          : `TenantId IN ({${ID_BOUND_PARAM_PREFIX}_tenants:Array(String)})`,
+    const rows = await this.pointRead({
+      tenantId,
+      tenantIds,
+      table: lookup.index,
+      statementOf: (tenantPredicate) => idIndexBoundsStatement({ ...lookup, tenantPredicate }),
     });
-    const tenants =
+    return idIndexBoundsOf({ rows });
+  }
+
+  /** Whether an id index's source holds a row of the id inside the window, by key alone. */
+  private async sourceHoldsRow({
+    request,
+    ...lookup
+  }: IdIndexSourceLookup & { request: SentRequest }): Promise<boolean> {
+    const rows = await this.pointRead({
+      tenantId: request.tenantId,
+      tenantIds: request.tenantIds,
+      controls: request,
+      table: lookup.source,
+      statementOf: (tenantPredicate) => idIndexSourceStatement({ ...lookup, tenantPredicate }),
+    });
+    return rows.length > 0;
+  }
+
+  /** One small lookup by key, on one thread: starting more costs more CPU than the read. */
+  private async pointRead({
+    tenantId,
+    tenantIds,
+    controls = {},
+    table,
+    statementOf,
+  }: {
+    tenantId: string;
+    tenantIds: readonly string[] | undefined;
+    /** The limits and the cancellation of the read this lookup stands in for. */
+    controls?: Pick<SentRequest, "settings" | "signal" | "retryOnTimeout">;
+    table: string;
+    statementOf: (tenantPredicate: string) => { sql: string; params: Record<string, unknown> };
+  }): Promise<unknown[]> {
+    const tenantsParam = `${ID_BOUND_PARAM_PREFIX}_tenants`;
+    const { sql, params } = statementOf(
       tenantIds === undefined
-        ? { params: { tenantId } }
-        : {
-            params: { [`${ID_BOUND_PARAM_PREFIX}_tenants`]: [...tenantIds] },
-            tenantIds,
-          };
+        ? "TenantId = {tenantId:String}"
+        : `TenantId IN ({${tenantsParam}:Array(String)})`,
+    );
     const result = await this.statement<unknown>({
       tenantId,
-      ...(tenants.tenantIds === undefined ? {} : { tenantIds: tenants.tenantIds }),
-      sql: statement.sql,
-      params: { ...statement.params, ...tenants.params },
-      table: lookup.index,
+      ...(tenantIds === undefined ? {} : { tenantIds }),
+      sql,
+      params: {
+        ...params,
+        ...(tenantIds === undefined ? { tenantId } : { [tenantsParam]: [...tenantIds] }),
+      },
+      table,
+      settings: { ...controls.settings, max_threads: 1 },
+      signal: controls.signal,
+      retryOnTimeout: controls.retryOnTimeout,
     });
-    return idIndexBoundsOf({ rows: result.rows });
+    return result.rows;
   }
 
   /**
@@ -703,6 +735,7 @@ export class ClickHouseQueryClient {
       targetOf: () => this.targetOf({ tenantId }),
       indexBounds: (lookup) =>
         this.indexBounds({ tenantId, tenantIds: request.tenantIds, ...lookup }),
+      holdsRow: (lookup) => this.sourceHoldsRow({ request, ...lookup }),
       options: request.idBound,
       run: async ({ sql, params }) =>
         (await this.statement<Row>({ ...request, sql, params }, origin)).rows,
@@ -978,7 +1011,7 @@ export class ClickHouseQueryClient {
       try {
         await runOnce();
       } catch (error) {
-        if (wasRefusedBeforeSending(error)) throw error;
+        if (wasRefusedBeforeWriting(error)) throw error;
         throw new InsertNotRetriedInPlace(error);
       }
     };

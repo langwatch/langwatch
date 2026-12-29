@@ -41,6 +41,7 @@ import type { TracePayloadReaderRepository } from "./trace-payload-reader.reposi
 import type { TraceProjectedReadRepository } from "./trace-projected-read.repository.ts";
 import type { TraceSpanDedupRepository } from "./trace-span-dedup.repository.ts";
 import type { TraceSpoolObjectsRepository } from "./trace-spool-objects.repository.ts";
+import type { TraceStoredContentRepository } from "./trace-stored-content.repository.ts";
 import type { TraceSummaryFoldCacheRepository } from "./trace-summary-fold-cache.repository.ts";
 import type { TraceSummaryProjectionRepository } from "./trace-summary-projection.repository.ts";
 import type { TraceSummaryRepository } from "./trace-summary.repository.ts";
@@ -108,6 +109,8 @@ export interface TraceRepositories {
   readonly eventPayloads: TracePayloadReaderRepository;
   readonly clusteringSample: TraceClusteringSampleRepository;
   readonly usageCount: TraceUsageCountRepository;
+  /** Counts of stored spans by the attribute names they hold, for staff investigations. */
+  readonly storedContent: TraceStoredContentRepository;
   readonly agentTraffic: TraceAgentTrafficRepository;
   /** Goose 00103's `idx_updated_at` materialisation, which a background step waits on. */
   readonly indexMaterialisation: TraceIndexMaterialisationRepository;

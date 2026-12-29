@@ -16,6 +16,7 @@ import { MemberTraceClickHouseClientRepository } from "../clickhouse/clickhouse.
 import { ClickHouseTraceModelSpendRepository } from "../clickhouse/clickhouse.trace-model-spend.repository.ts";
 import { ClickHouseTraceRecordedSpanRepository } from "../clickhouse/clickhouse.trace-recorded-span.repository.ts";
 import { ClickHouseTraceRemovalRepository } from "../clickhouse/clickhouse.trace-removal.repository.ts";
+import { ClickHouseTraceStoredContentRepository } from "../clickhouse/clickhouse.trace-stored-content.repository.ts";
 import { LogRecordStorageClickHouseRepository } from "../clickhouse/log-record-storage.repository.ts";
 import { SessionGroupsClickHouseRepository } from "../clickhouse/session-groups.repository.ts";
 import { SpanAnalyticsClickHouseRepository } from "../clickhouse/span-analytics.repository.ts";
@@ -136,6 +137,7 @@ export class PostgresTraceRepositories {
         resolveClient: traceClickHouse,
       }),
       usageCount: TraceUsageCountClickHouseRepository.create(members.clickhouse),
+      storedContent: ClickHouseTraceStoredContentRepository.create(members.clickhouse),
       agentTraffic: TraceAgentTrafficClickHouseRepository.create(members.clickhouse),
       indexMaterialisation: ClickHouseTraceIndexMaterialisationRepository.create(
         members.clickhouse,

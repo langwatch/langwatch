@@ -309,7 +309,12 @@ export const gatewayInternalSpendCommandsAnswers = {
 } as const;
 export const gatewayInternalReserveSessionAnswers = {
   ...internalRefusals,
-  200: z.object({ session_id: z.string(), status: z.literal("OPEN") }),
+  200: z.object({
+    session_id: z.string(),
+    status: z.literal("OPEN"),
+    /** Present from the 20th session a blocking budget on the key has no usage report for. */
+    unreported_sessions: z.object({ count: z.number().int().positive() }).optional(),
+  }),
 } as const;
 export const gatewayInternalPatchSessionAnswers = {
   ...internalRefusals,

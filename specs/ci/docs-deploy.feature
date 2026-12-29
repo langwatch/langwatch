@@ -10,6 +10,8 @@ Feature: Deploy the docs to their bucket from main
   Scenario: Only main deploys, and only after the docs checks pass
     Given the docs-site workflow
     Then the deploy job needs the verify, build and check jobs
+    And it runs only when build and every check passed and verify passed or was skipped
+    And a failed or cancelled verify, build or check, or a cancelled run, stops it
     And it runs only for a push or a dispatch on main
     And it is skipped while the docs bucket variable is unset
     And it is skipped when the push changed nothing the site shows
@@ -34,7 +36,8 @@ Feature: Deploy the docs to their bucket from main
     And a push that changes nothing the site shows since that commit still skips the heavy jobs
     And a re-run of the newest run, after its own deploy or the one before it failed, runs in full
     And a re-run of a run older than the newest deploy that ran leaves the newer site alone
-    And the verify job still checks each push on its own, so a change it covers is not checked again on later pushes
+    And the verify job checks each push whose own diff it covers, and also every push that builds the site
+    And so a push that touches no docs still verifies and deploys the docs changes waiting since that commit
 
   @unit
   Scenario: A deploy caches each file by its name and keeps hashed files

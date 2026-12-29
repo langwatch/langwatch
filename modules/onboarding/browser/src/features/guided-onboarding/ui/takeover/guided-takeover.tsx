@@ -3,31 +3,25 @@
  * landing on the first pick's page (or a pending continuation). Phases fade through the stage.
  * @see specs/features/onboarding/guided-welcome-takeover.feature
  */
-import { type GuidedPath, guidedPathLanding } from "@langwatch/onboarding-contract";
+import type { GuidedPath } from "@langwatch/onboarding-contract";
 import { useEffect, useRef, useState } from "react";
 import { AnalyticsBoundary } from "react-contextual-analytics";
 
 import { onboardingApi } from "../../../../behavior/onboarding-api.ts";
+import type { LandAfterCreate } from "../../../../behavior/use-new-organization-request.ts";
 import { useOnboardingHost } from "../../../../model/onboarding-host.ts";
+import type { LangwatchModelsOffer } from "../../behavior/use-langwatch-models-offer.ts";
 import { setupTarget } from "../../model/copy.ts";
+import { guidedLandingAddress } from "../../model/landing.ts";
 import type { TakeoverPhase } from "../../model/resume.ts";
 import { firstNameOf } from "../../model/tour-landing.ts";
 import { HelloScreen } from "./hello-screen.tsx";
+import { LangwatchModelsOfferGate } from "./langwatch-models-offer-gate.tsx";
 import { ProviderScreen } from "./provider-screen.tsx";
 import { TAKEOVER_FADE_MS, TakeoverStage } from "./takeover-stage.tsx";
 import { ValueScreen } from "./value-screen.tsx";
 
-export function GuidedTakeover({
-  organizationId,
-  organizationName,
-  projectId,
-  projectSlug,
-  userName,
-  usageStyle,
-  initialPhase,
-  initialPaths = [],
-  returnTo,
-}: {
+type GuidedTakeoverProps = {
   organizationId: string;
   organizationName: string;
   /** Still resolving right after creation; the provider panel waits for it. */
@@ -38,7 +32,31 @@ export function GuidedTakeover({
   initialPhase: TakeoverPhase;
   initialPaths?: GuidedPath[];
   returnTo: string | null;
-}) {
+  /** Leaves the takeover, in the organization it set up. */
+  onLand: LandAfterCreate;
+};
+
+export function GuidedTakeover(props: GuidedTakeoverProps) {
+  return (
+    <LangwatchModelsOfferGate organizationId={props.organizationId}>
+      {(modelsOffer) => <TakeoverFlow {...props} modelsOffer={modelsOffer} />}
+    </LangwatchModelsOfferGate>
+  );
+}
+
+function TakeoverFlow({
+  organizationId,
+  organizationName,
+  projectId,
+  projectSlug,
+  userName,
+  usageStyle,
+  initialPhase,
+  initialPaths = [],
+  returnTo,
+  onLand,
+  modelsOffer,
+}: GuidedTakeoverProps & { modelsOffer: LangwatchModelsOffer }) {
   const host = useOnboardingHost();
   const [phase, setPhase] = useState<TakeoverPhase>(initialPhase);
   const [fading, setFading] = useState(false);
@@ -62,7 +80,12 @@ export function GuidedTakeover({
   // the project it now has.
   const land = () => {
     const first = paths[0] ?? "llmops";
-    host.hardRedirect(returnTo ?? guidedPathLanding({ path: first, projectSlug }));
+    const landing = guidedLandingAddress({
+      path: first,
+      projectSlug,
+      modelsAvailable: modelsOffer.areaAvailable,
+    });
+    onLand({ landing, organizationId, returnTo });
   };
 
   const firstName = firstNameOf(userName);
@@ -83,6 +106,7 @@ export function GuidedTakeover({
             firstName={firstName}
             target={target}
             initialPicks={paths}
+            modelsOffered={modelsOffer.offered}
             fading={fading || recordPaths.isPending}
             onNext={(picked) => {
               setPaths(picked);

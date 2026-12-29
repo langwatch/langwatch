@@ -8,6 +8,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { STRICT_RULE_BASED_NOTES } from "../../../model/pii-redaction-level-offer.ts";
 import DataPrivacyScreen from "../data-privacy-screen.tsx";
 import {
   api,
@@ -18,6 +19,7 @@ import {
   organizationRuleWith,
   pickedLevel,
   picker,
+  projectRuleWith,
   renderScreen,
   snapshotWith,
 } from "./data-privacy-screen.pii-level.fixture.tsx";
@@ -43,6 +45,15 @@ describe("given the Data Privacy page", () => {
 
       noPickerOrPrice();
       expect(effectivePii()).toBe("PII redactionEssential");
+    });
+
+    /** @scenario Without the flag a Strict rule says which names the rule-based detector leaves */
+    it("says in the drawer of a Strict rule which scripts are not covered", async () => {
+      api.snapshot = snapshotWith({ rules: [projectRuleWith({ pii: { level: "strict" } })] });
+      page({ flagOn: false, query: { rule: "PROJECT:proj-1:false" } });
+
+      expect(await screen.findByText(STRICT_RULE_BASED_NOTES.cloud)).toBeInTheDocument();
+      noPickerOrPrice();
     });
   });
 
@@ -167,6 +178,31 @@ describe("given the Data Privacy page", () => {
     });
   });
 
+  describe("when a rule for two scopes is refused at one of them", () => {
+    /** @scenario A rule refused at one of its scopes says how many it was saved for */
+    it("reads the rules again, says how many were saved and hands over the refusal", async () => {
+      const refused = new Error("refused");
+      api.setForScope.mockResolvedValueOnce(undefined).mockRejectedValueOnce(refused);
+      const { host } = page({ flagOn: true, query: { rule: "new" } });
+      const user = userEvent.setup();
+      const drawer = within(await screen.findByRole("dialog", { name: "Add privacy rule" }));
+
+      const [scopes] = drawer.getAllByRole("combobox");
+      if (!scopes) throw new Error("the drawer shows no scope picker");
+      await user.click(scopes);
+      await user.click(await screen.findByRole("option", { name: "All personal projects" }));
+      await user.keyboard("{Escape}");
+      await user.click(await screen.findByLabelText("PII redaction"));
+      await user.click(await screen.findByRole("option", { name: /^Essential/ }));
+      await user.click(screen.getByRole("button", { name: "Save" }));
+
+      await waitFor(() => expect(host.failures).toHaveLength(1));
+      expect(host.failures[0]?.error).toBe(refused);
+      expect(host.successes).toEqual([{ title: "Privacy rule saved for 1 of 2 scopes" }]);
+      expect(api.invalidate).toHaveBeenCalled();
+    });
+  });
+
   describe("when the caller cannot write a rule at the organization scope", () => {
     /** @scenario A member who cannot write the organization rule sees the picker read-only */
     it("disables both levels", () => {
@@ -192,7 +228,7 @@ describe("given the Data Privacy page", () => {
       ).toBeInTheDocument();
       expect(
         screen.getByText(
-          "If the model is unavailable or a span's text is over 8,000 characters in total, that span is redacted by our rule-based detector (Presidio) instead. If that detector fails, the text can be sent to Google Cloud DLP.",
+          "If the model is unavailable or a span's text is over 8,000 characters in total, that span is redacted by our rule-based detector instead.",
         ),
       ).toBeInTheDocument();
     });
@@ -207,7 +243,7 @@ describe("given the Data Privacy page", () => {
 
       expect(
         await screen.findByText(
-          "If the model cannot answer a span, that span is redacted by our rule-based detector (Presidio) instead. If that detector fails, the text can be sent to Google Cloud DLP. A span over 8,000 characters is sent to the model in several parts and billed once on its own characters; the overlap between parts is free.",
+          "If the model cannot answer a span, that span is redacted by our rule-based detector instead. A span over 8,000 characters is sent to the model in several parts and billed once on its own characters; the overlap between parts is free.",
         ),
       ).toBeInTheDocument();
     });

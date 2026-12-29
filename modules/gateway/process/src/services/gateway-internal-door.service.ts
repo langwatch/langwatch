@@ -352,7 +352,11 @@ export class GatewayInternalDoorService {
         limit: result.limit,
       });
     }
-    return answer({ session_id: body.session_id, status: "OPEN" });
+    return answer({
+      session_id: body.session_id,
+      status: "OPEN",
+      ...(result.unreported ? { unreported_sessions: result.unreported } : {}),
+    });
   }
 
   async answerPatchRealtimeSession({

@@ -55,13 +55,13 @@ func (b *brokerWorld) note(event string) {
 	b.log = append(b.log, event)
 }
 
-func (b *brokerWorld) Reserve(_ context.Context, r domain.RealtimeReservation) error {
+func (b *brokerWorld) Reserve(_ context.Context, r domain.RealtimeReservation) (int, error) {
 	b.note("reserve")
 	if b.reserveErr != nil {
-		return b.reserveErr
+		return 0, b.reserveErr
 	}
 	b.reserved = append(b.reserved, r)
-	return nil
+	return 0, nil
 }
 
 func (b *brokerWorld) Correlate(_ context.Context, c domain.RealtimeCorrelation) error {

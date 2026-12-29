@@ -1,3 +1,4 @@
+import type { StoredContentCount, StoredContentQuery } from "@langwatch/data-privacy-contract";
 import { moduleApi } from "@langwatch/module";
 import type { OtlpDoorRefusal, OtlpDoorRequest } from "@langwatch/otlp";
 import type { OtlpIngestCredential } from "@langwatch/otlp/door";
@@ -28,6 +29,12 @@ export type LogCollectionInput = {
   piiRedactionLevel: LogPiiRedactionLevel;
 };
 
+/** Stored log records that hold a field the project's rules drop, by who sent them. */
+export type StoredLogContent = {
+  codingAgents: StoredContentCount;
+  otherApps: StoredContentCount;
+};
+
 /** The portable canonical log capability shared by process features. */
 export interface LogApi {
   prepareCanonicalLogRecords(input: {
@@ -46,6 +53,11 @@ export interface LogApi {
   collectOtlpLogs(input: LogCollectionInput): Promise<LogRequestCollectionResult>;
   /** Sends prepared records onto the `log_processing` pipeline for durable storage. */
   recordCanonicalLogRecords(records: readonly CanonicalLogRecord[]): Promise<void>;
+  /**
+   * One project's stored log records that hold a field of a dropped category, for staff (ADR-202).
+   * Reads field names, never a value; a record the drop already ran on is left out.
+   */
+  countStoredLogContent(input: StoredContentQuery): Promise<StoredLogContent>;
 }
 
 export const LogApi = moduleApi<LogApi>()("log");

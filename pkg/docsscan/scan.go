@@ -86,6 +86,12 @@ type Inputs struct {
 	VersionRefs []VersionRef
 	// ChartVersion is the chart's appVersion, the release the docs should name.
 	ChartVersion string
+	// DocumentedCommands is every `langwatch` command written on a page.
+	DocumentedCommands []Mention
+	// DocumentedTools is every tool-like name written in a page's code spans.
+	DocumentedTools []Mention
+	// Surfaces is the CLI and the MCP server to hold them against.
+	Surfaces *Surfaces
 }
 
 // selfIdentifyingVersionPatterns name a LangWatch release on their own, so they
@@ -245,6 +251,8 @@ func Check(in Inputs) []Finding {
 	findings = append(findings, checkNav(in)...)
 	findings = append(findings, checkRedirects(in)...)
 	findings = append(findings, checkVersions(in)...)
+	findings = append(findings, checkCommands(in)...)
+	findings = append(findings, checkTools(in)...)
 
 	sort.SliceStable(findings, func(i, j int) bool {
 		if findings[i].Kind != findings[j].Kind {

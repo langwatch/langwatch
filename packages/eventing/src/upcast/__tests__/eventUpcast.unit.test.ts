@@ -332,6 +332,44 @@ describe("an upcast declared on the owning pipeline", () => {
       ]);
     });
 
+    it("answers a key's first holder from the former aggregate type when it came first", async () => {
+      const store = EventStoreMemory.createForTesting();
+      const context = { tenantId: TENANT };
+      const former = { ...stored({ id: "e0", createdAt: 1 }), idempotencyKey: "key-1" };
+      const later = {
+        ...stored({
+          id: "e1",
+          type: CURRENT,
+          aggregateType: "entitlement_organization",
+          createdAt: 2,
+        }),
+        idempotencyKey: "key-1",
+      };
+      await store.storeEvents([former], context, "usage_organization");
+      await store.storeEvents([later], context, "entitlement_organization");
+      const definition = entitlementPipeline();
+      const upcasting = upcastEventStore({
+        store,
+        upcaster: EventUpcaster.of(definition.upcasts),
+        parseEvent: definition.parseEvent,
+      });
+
+      const holders = await upcasting.findFirstKeyHolders?.({
+        context,
+        aggregateType: "entitlement_organization",
+        events: [later],
+      });
+
+      expect(holders).toEqual([
+        {
+          aggregateId: "organization-1",
+          idempotencyKey: "key-1",
+          eventId: "e0",
+          eventTimestamp: 1,
+        },
+      ]);
+    });
+
     /** @scenario "A payload transform reshapes the stored data before the current schema parses it" */
     it("parses the transformed payload with the current schema", async () => {
       const definition = entitlementPipeline({

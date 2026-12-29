@@ -201,7 +201,15 @@ Feature: Resolve a feature flag, roll it out, and let people opt into experiment
       And the operator store cannot be read, in a process that has or has not read the flag before
       When a caller resolves the flag
       Then the flag resolves to off rather than its registry default
+      And a row the process read before is never answered in its place
       And an env override for the flag still wins
+
+    @unit
+    Scenario: A flag marked on when unreadable never answers an off read before the failure
+      Given a flag whose registry entry is marked on when unreadable
+      And an operator switched it off and a process read that
+      When the operator store cannot be read a moment later
+      Then the flag resolves to on, and its state is unreadable
 
     @unit
     Scenario: A caller that retries can tell an unreadable flag from an off one
@@ -209,6 +217,23 @@ Feature: Resolve a feature flag, roll it out, and let people opt into experiment
       When a caller asks for the flag's state instead of whether it is enabled
       Then the state is unreadable, never the registry default
       And an env override for the flag still answers on or off
+
+    # A short failed read refused the hosted judge for every organization on a server (issue 11422).
+    @unit @regression
+    Scenario: A failed read answers the row this process last read, for five minutes
+      Given a process read a flag's operator row, or found none, less than five minutes ago
+      And the flag is not marked off when unreadable
+      And the operator store cannot be read now
+      When a caller resolves the flag or asks for its state
+      Then it resolves from that last read rather than unreadable
+      And five minutes after that read, or in a process that never read the flag, the state is unreadable
+
+    @unit @regression
+    Scenario: A failed read of one flag does not stop another flag from being read
+      Given the read of one flag failed a moment ago
+      When a caller resolves another flag whose last read is older than five seconds
+      Then the store is asked for that flag
+      And the flag whose read failed is not asked again for five seconds
 
     @unit
     Scenario: A malformed stored rules payload is ignored
@@ -229,6 +254,7 @@ Feature: Resolve a feature flag, roll it out, and let people opt into experiment
       Given an operator switched a default-on flag off
       When the operator clears the row
       Then the flag resolves to on again
+      And the row this process kept from before the write is never answered after it
 
     @unit
     Scenario: The operator list shows a renamed flag's old row under its new key

@@ -27,6 +27,7 @@ import {
 } from "./eventStoreUtils.ts";
 import { rehydrationLowerBoundMs } from "./rehydrationWindow.ts";
 import type {
+  EventKeyHolder,
   EventLogProbe,
   EventRecord,
   EventRepository,
@@ -621,6 +622,50 @@ export abstract class AbstractEventStore<
               eventId: event.id,
               eventTimestamp: event.createdAt,
             },
+            error,
+          );
+          throw error;
+        }
+      },
+    );
+  }
+
+  async findFirstKeyHolders({
+    context,
+    aggregateType,
+    events,
+  }: {
+    context: EventStoreReadContext<EventType>;
+    aggregateType: AggregateType;
+    events: readonly EventType[];
+  }): Promise<readonly EventKeyHolder[]> {
+    const label = `${this.constructor.name}.findFirstKeyHolders`;
+    EventUtils.validateTenantId(context, label);
+    const asked = events.filter(({ aggregateId }) => !this.hasMissingAggregateId(aggregateId));
+    const keys = asked.flatMap(({ aggregateId, idempotencyKey }) =>
+      idempotencyKey ? [{ aggregateId: String(aggregateId), idempotencyKey }] : [],
+    );
+    if (keys.length === 0) return [];
+    // The lowest of the events' own partition-pruning anchors; one without any reads unbounded.
+    const floors = asked.map(({ occurredAt }) =>
+      rehydrationLowerBoundMs(aggregateType, occurredAt),
+    );
+    const bounded = floors.filter((floor) => floor !== undefined);
+    return this.instrument(
+      label,
+      { "tenant.id": context.tenantId, "aggregate.type": aggregateType, "key.count": keys.length },
+      async () => {
+        try {
+          return await this.repository.findFirstKeyHolders({
+            tenantId: context.tenantId,
+            aggregateType,
+            keys,
+            ...(bounded.length === floors.length ? { occurredAtFromMs: Math.min(...bounded) } : {}),
+          });
+        } catch (error) {
+          this.logError(
+            label,
+            { tenantId: context.tenantId, aggregateType, keyCount: keys.length },
             error,
           );
           throw error;

@@ -17,6 +17,7 @@ import { MOVE_NAME_PREFIX } from "@langwatch/clickhouse-client";
 import { createLogger } from "@langwatch/observability";
 
 import { assertAccessIdentifier } from "./access-model/access-identity.ts";
+import { type BusyWait, busyRetryingClient } from "./busy-retry.ts";
 import {
   ACCESS_DENIED,
   isAccessDenied,
@@ -516,9 +517,20 @@ async function givesSystemRead({
   }
 }
 
-/** Whether the app's URL signs in; false only where the server refuses its password. */
-async function signsIn({ appUrl }: { appUrl: string }): Promise<boolean> {
+/** The app's own way into the server, and how long it waits there for a query slot. */
+interface AppConnection {
+  readonly appUrl: string;
+  readonly busy: BusyWait;
+}
+
+function connectAsApp({ appUrl, busy }: AppConnection): ClickHouseClient {
   const client = createClient({ url: appUrl, log: { level: ClickHouseLogLevel.OFF } });
+  return busyRetryingClient({ client, ...busy });
+}
+
+/** Whether the app's URL signs in; false only where the server refuses its password. */
+async function signsIn({ appUrl, busy }: AppConnection): Promise<boolean> {
+  const client = connectAsApp({ appUrl, busy });
   try {
     return (await refusalOf({ client, query: "SELECT 1" })) !== AUTHENTICATION_FAILED;
   } finally {
@@ -533,13 +545,13 @@ async function signsIn({ appUrl }: { appUrl: string }): Promise<boolean> {
 async function grantSystemReads({
   client,
   appUrl,
+  busy,
   user,
-}: {
+}: AppConnection & {
   client: ClickHouseClient;
-  appUrl: string;
   user: string;
 }): Promise<number> {
-  const app = createClient({ url: appUrl, log: { level: ClickHouseLogLevel.OFF } });
+  const app = connectAsApp({ appUrl, busy });
   const refused: string[] = [];
   let given = 0;
   try {
@@ -663,9 +675,12 @@ function warnOfReadsLeft({ user, left }: { user: string; left: Progress["left"] 
 export async function provisionManagedAppUser({
   adminUrl,
   appUrl,
+  busy = {},
 }: {
   adminUrl: string;
   appUrl: string;
+  /** How long each statement is sent again to a server with every query slot taken. */
+  busy?: BusyWait;
 }): Promise<{ statements: number }> {
   const app = new URL(appUrl);
   const user = decodeURIComponent(app.username);
@@ -673,7 +688,7 @@ export async function provisionManagedAppUser({
     .update(decodeURIComponent(app.password))
     .digest("hex");
   const database = app.pathname.replace(/^\//, "");
-  const client = createClient({ url: adminUrl });
+  const client = busyRetryingClient({ client: createClient({ url: adminUrl }), ...busy });
   const progress: Progress = { reads: new Set(), left: new Map() };
   let signIns = 0;
   const correctionNow = async (): Promise<Correction> => {
@@ -681,7 +696,7 @@ export async function provisionManagedAppUser({
     const route = { user, passwordSha256Hex, database };
     const correction = managedAppUserStatements({ ...route, state, progress });
     signIns = state.signIns;
-    if (!state.hasUser || (await signsIn({ appUrl }))) return correction;
+    if (!state.hasUser || (await signsIn({ appUrl, busy }))) return correction;
     const password = `ALTER USER ${user} ADD IDENTIFIED WITH sha256_hash BY '${passwordSha256Hex}'`;
     return { ...correction, given: [...correction.given, password] };
   };
@@ -699,7 +714,7 @@ export async function provisionManagedAppUser({
       sent += done.sent;
       correction = done.next;
     }
-    sent += await grantSystemReads({ client, appUrl, user });
+    sent += await grantSystemReads({ client, appUrl, busy, user });
     warnOfReadsLeft({ user, left: progress.left });
     if (sent > 0) {
       logger.info(

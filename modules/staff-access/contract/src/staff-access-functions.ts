@@ -59,6 +59,7 @@ export {
   STAFF_ACCESS_STORED_ERROR_FUNCTIONS,
   STAFF_ACCESS_STORED_ERROR_LIMITS,
 };
+export { STORED_CONTENT_NOT_COUNTED } from "./staff-access-functions-platform.ts";
 export { STAFF_ACCESS_EXPERIMENT_LIMITS } from "./staff-access-functions-experiments.ts";
 export { STAFF_ACCESS_TRACE_LIMITS } from "./staff-access-functions-traces.ts";
 export {

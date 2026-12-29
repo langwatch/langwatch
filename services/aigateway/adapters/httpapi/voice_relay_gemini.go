@@ -43,6 +43,7 @@ func geminiInteractionsHandler(deps RouterDeps) http.HandlerFunc {
 		if !ok {
 			return
 		}
+		socket.acceptEarly(bundle)
 		client, err := websocket.Accept(w, r, &websocket.AcceptOptions{
 			InsecureSkipVerify: true, Subprotocols: answeredSubprotocols(r),
 		})

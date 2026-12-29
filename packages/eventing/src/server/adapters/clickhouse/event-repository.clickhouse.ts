@@ -8,6 +8,8 @@ import {
   eventEraseScope,
 } from "../../../stores/eventEraseScope.ts";
 import type {
+  EventKey,
+  EventKeyHolder,
   EventLogProbe,
   EventOccurredAtWindow,
   EventKeyRecord,
@@ -913,6 +915,67 @@ export class EventingClickHouseEventRepository implements EventRepository {
           error,
         },
         "Failed to count event records from ClickHouse",
+      );
+      throw error;
+    }
+  }
+
+  async findFirstKeyHolders({
+    tenantId,
+    aggregateType,
+    keys,
+    occurredAtFromMs,
+  }: {
+    tenantId: string;
+    aggregateType: string;
+    keys: readonly EventKey[];
+    occurredAtFromMs?: number;
+  }): Promise<EventKeyHolder[]> {
+    if (keys.length === 0) return [];
+    const hasLowerBound = occurredAtFromMs !== undefined && occurredAtFromMs > 0;
+    try {
+      const client = await this.getClient(tenantId);
+      // The four columns filtered are the sort key, so each key is a seek and no payload is read.
+      // One seek per thread start costs more than the read, so it runs on one.
+      const result = await client.query({
+        query: `
+          SELECT
+            AggregateId AS aggregateId,
+            IdempotencyKey AS idempotencyKey,
+            argMin(EventId, (EventTimestamp, EventId)) AS eventId,
+            min(EventTimestamp) AS eventTimestamp
+          FROM event_log
+          WHERE TenantId = {tenantId:String}
+            AND AggregateType = {aggregateType:String}
+            AND AggregateId IN {aggregateIds:Array(String)}
+            AND IdempotencyKey IN {idempotencyKeys:Array(String)}
+            ${hasLowerBound ? "AND (EventOccurredAt = 0 OR EventOccurredAt >= {occurredAtFromMs:UInt64})" : ""}
+          GROUP BY AggregateId, IdempotencyKey
+          SETTINGS max_threads = 1
+        `,
+        query_params: {
+          tenantId,
+          aggregateType,
+          aggregateIds: [...new Set(keys.map(({ aggregateId }) => String(aggregateId)))],
+          idempotencyKeys: [...new Set(keys.map(({ idempotencyKey }) => idempotencyKey))],
+          ...(hasLowerBound ? { occurredAtFromMs } : {}),
+        },
+        format: "JSONEachRow",
+        ...(hasLowerBound ? {} : { SKIP_COLD_SCAN_CHECK: true as const }),
+      });
+      const rows = await result.json<
+        EventKey & { eventId: string; eventTimestamp: string | number }
+      >();
+      // The two lists are filtered apart, so a key asked for one aggregate can match another's.
+      const pairOf = (key: EventKey) => JSON.stringify([key.aggregateId, key.idempotencyKey]);
+      const asked = new Set(keys.map(pairOf));
+      return rows
+        .filter((row) => asked.has(pairOf(row)))
+        .map((row) => ({ ...row, eventTimestamp: Number(row.eventTimestamp) }));
+    } catch (error) {
+      this.logger.warn(
+        { tenantId, aggregateType, keyCount: keys.length, error },
+        "Failed to read event key holders from ClickHouse",
       );
       throw error;
     }
