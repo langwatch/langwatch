@@ -4,6 +4,7 @@ import type { TenantId } from "../domain/tenantId.ts";
 import type { Event } from "../domain/types.ts";
 import type { LimitedSlots } from "../queues/queue.types.ts";
 import type { RetentionPolicy } from "../runtime.types.ts";
+import type { EventKeyHolder } from "../stores/repositories/eventRepository.types.ts";
 import type { EnqueueDispatchOptions } from "../subscribers/eventSubscriber.types.ts";
 import type { ProjectionStoreContext } from "./projectionStoreContext.ts";
 
@@ -35,13 +36,22 @@ export interface MapProjectionDefinition<Record, E extends Event = Event> {
 
   /**
    * Loads events up to upToEvent with idempotency-key dedup. Auto-wired by
-   * EventSourcingService; used for dedupeByIdempotencyKey.
+   * EventSourcingService; dedupeByIdempotencyKey reads it only without a keyHolderLoader.
    */
   eventLoaderUpTo?: (context: {
     tenantId: string;
     aggregateId: string;
     upToEvent: Event;
   }) => Promise<Event[]>;
+
+  /**
+   * Answers the first event the log holds under each event's idempotency key, one read for a
+   * whole batch. Auto-wired by EventSourcingService; used for dedupeByIdempotencyKey.
+   */
+  keyHolderLoader?: (context: {
+    tenantId: TenantId;
+    events: readonly Event[];
+  }) => Promise<readonly EventKeyHolder[]>;
 }
 
 /**

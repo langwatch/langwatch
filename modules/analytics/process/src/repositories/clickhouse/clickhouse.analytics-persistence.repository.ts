@@ -235,6 +235,39 @@ export class ClickHouseAnalyticsEvaluationRepository extends AnalyticsEvaluation
     });
   }
 
+  /** Whether the window holds any version, by key alone: a new evaluation has none to read. */
+  private async holdsVersion({
+    parsed,
+    window,
+  }: {
+    parsed: AnalyticsEvaluationReadInput;
+    window: WindowFragment;
+  }): Promise<boolean> {
+    const client = await this.clientFor(parsed.tenantId);
+    const result = await client.query({
+      // ID_BOUND_SKIP: the fold read-back's own window bounds it.
+      query: `
+        SELECT 1 AS held FROM ${SLIM_TABLE}
+        WHERE TenantId = {tenantId:String}
+          AND EvaluationId = {evaluationId:String}
+          ${window.sqlFor("OccurredAt")}
+        LIMIT 1
+      `,
+      query_params: {
+        tenantId: parsed.tenantId,
+        evaluationId: parsed.evaluationId,
+        ...window.params,
+      },
+      format: "JSONEachRow",
+      clickhouse_settings: { max_threads: 1 },
+    });
+    return (await result.json()).length > 0;
+  }
+
+  /**
+   * The latest version in the window. An evaluation's OccurredAt only rises, so a version inside
+   * the window means the latest is no older than its start: the dedup reads from there.
+   */
   private async readInWindow({
     parsed,
     window,
@@ -242,9 +275,10 @@ export class ClickHouseAnalyticsEvaluationRepository extends AnalyticsEvaluation
     parsed: AnalyticsEvaluationReadInput;
     window: WindowFragment | null;
   }): Promise<Record<string, unknown>[]> {
+    if (window !== null && !(await this.holdsVersion({ parsed, window }))) return [];
     const client = await this.clientFor(parsed.tenantId);
     const result = await client.query({
-      // ID_BOUND_SKIP: a fold read-back's own window, on the outer read only (ADR-071).
+      // ID_BOUND_SKIP: a fold read-back's own window bounds it (ADR-071).
       query: `
         SELECT * FROM ${SLIM_TABLE}
         WHERE TenantId = {tenantId:String}
@@ -255,6 +289,7 @@ export class ClickHouseAnalyticsEvaluationRepository extends AnalyticsEvaluation
             FROM ${SLIM_TABLE}
             WHERE TenantId = {tenantId:String}
               AND EvaluationId = {evaluationId:String}
+              ${window === null ? "" : "AND OccurredAt >= fromUnixTimestamp64Milli({fromMs:Int64})"}
             GROUP BY TenantId, EvaluationId
           )
         ${LATEST_ORDER}

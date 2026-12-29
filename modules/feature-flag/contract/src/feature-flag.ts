@@ -37,10 +37,10 @@ export interface FeatureFlagDefinition {
   envOverridable?: false;
   /**
    * What the flag resolves to while its operator row can't be read. Unset, the row the server
-   * last read answers for up to five minutes, then the registry default; `"off"` makes a kill
-   * switch fail closed and never answers from a last read row. Env overrides still win first.
+   * last read answers for up to five minutes, then the registry default; `"off"` or `"on"` makes
+   * a switch fail to that value and never answers from a last read row. Env overrides win first.
    */
-  whenUnreadable?: "off";
+  whenUnreadable?: "off" | "on";
   /**
    * Present when the flag is a user-selectable experiment. Its effective
    * value is then base availability combined with tenant policy and the
@@ -90,16 +90,24 @@ export const FEATURE_FLAGS = [
     legacyEnvVar: "LANGWATCH_DISABLE_CAUSALITY_LOOP_GUARD",
   },
   // Strict PII kill switch. The native secrets and essential PII floor always
-  // runs; this only sheds the strict pass (the PII model, Presidio as fallback).
+  // runs; this only sheds the strict pass (the PII model, or the check in the process).
   {
     key: "ops_pii_strict_redaction_disabled",
     scope: "SYSTEM",
     defaultValue: false,
     description:
-      "Skips the strict PII redaction pass that calls the PII model, or Presidio as its fallback. The native secrets and essential PII redaction in the ingestion pipeline are unaffected. Emergency operator override to shed that load.",
+      "Skips the strict PII redaction pass: the PII model, or the check inside the LangWatch process where the model does not run. The native secrets and essential PII redaction in the ingestion pipeline are unaffected. Emergency operator override to shed that load.",
     family: "Collector",
     legacyEnvVar: "OPS_PII_STRICT_PRESIDIO_REDACTION_DISABLED",
     legacyStoredKey: "ops_pii_strict_presidio_redaction_disabled",
+  },
+  {
+    key: "ops_pii_presidio_fallback_enabled",
+    scope: "SYSTEM",
+    defaultValue: false,
+    description:
+      "Sends the PII checks that the PII model does not do to Presidio, then Google DLP, instead of the check inside the LangWatch process. Off by default. Emergency operator rollback; it needs a langevals with Presidio (LANGEVALS_ENDPOINT).",
+    family: "Collector",
   },
   // Kill switch for the evaluator settings recovery (langwatch#6397): without
   // it, a prompt stored at the top level of `config` was silently dropped and
@@ -119,6 +127,16 @@ export const FEATURE_FLAGS = [
     description:
       "Disables the oversized evaluator-inputs offload to durable object storage (ADR-040). While on, inputs flow inline and only the unconditional 8 MiB repository cap bounds the ClickHouse row. Emergency operator override for object-storage trouble.",
     family: "Event sourcing",
+  },
+  {
+    key: "ops_stored_retention_rewrites_held",
+    scope: "SYSTEM",
+    defaultValue: true,
+    selfHostedDefaultValue: false,
+    description:
+      "Holds the rewrites of stored rows to a new retention period on the shared ClickHouse servers (spec: modules/data-retention/specs/retention-rewrite-hold.feature). On, a longer period saved, a plan activation and an Apply on the data retention page are recorded and wait on the worker's queue; new data still follows the setting at once. An organization on its own ClickHouse server is never held. While a longer period waits, stored rows that reach their old, shorter date can still be deleted if automatic deletion is on, and turning the hold off does not bring them back, so turn it off as soon as the check is done. Off, the waiting rewrites run within ten minutes and new ones run at once; a waiting Apply never runs on a shorter period than it was asked with. A switch that cannot be read counts as on. On by default on LangWatch Cloud; off for self-hosted installs.",
+    family: "Data retention",
+    whenUnreadable: "on",
   },
   // Per-span token estimation kill switches resolve locally on the hot path.
   {
@@ -177,7 +195,7 @@ export const FEATURE_FLAGS = [
     scope: "PRODUCT",
     defaultValue: false,
     description:
-      "Sends an organization's strict PII analysis to the PII redaction model instead of Presidio. Off by default; enable per organization through an operator rule. Only takes effect where the deployment names the model (PII_REDACTION_MODEL_ENDPOINT, a Lambda ARN or an HTTP address). Any failure of the model falls back to Presidio, then Google DLP, exactly as an organization with the flag off. It also shows the organization the Essential or Strict picker on the Data Privacy page, with Strict's price and example; off, the page is unchanged.",
+      "Sends an organization's strict PII analysis to the PII redaction model instead of the check inside LangWatch. Off by default; enable per organization through an operator rule. Only takes effect where the deployment names the model (PII_REDACTION_MODEL_ENDPOINT, a Lambda ARN or an HTTP address). Any failure of the model falls back to the check inside LangWatch, exactly as an organization with the flag off. It also shows the organization the Essential or Strict picker on the Data Privacy page, with Strict's price and example; off, the page is unchanged.",
   },
   {
     key: "release_pii_redaction_model_free",
@@ -212,14 +230,14 @@ export const FEATURE_FLAGS = [
     scope: "PRODUCT",
     defaultValue: false,
     description:
-      "Splits an organization's strict spans over 8,000 characters, whatever their length, across several PII redaction model calls instead of sending them to Presidio (ADR-207). Off by default; enable per organization through an operator rule, one organization until the Cloud load test passes. Takes effect only with release_pii_redaction_model_enabled on and the model reached as a Lambda function (PII_REDACTION_MODEL_ENDPOINT an ARN); an HTTP model never splits.",
+      "Splits an organization's strict spans over 8,000 characters, whatever their length, across several PII redaction model calls instead of leaving them to the check inside LangWatch (ADR-207). Off by default; enable per organization through an operator rule, one organization until the Cloud load test passes. Takes effect only with release_pii_redaction_model_enabled on and the model reached as a Lambda function (PII_REDACTION_MODEL_ENDPOINT an ARN); an HTTP model never splits.",
   },
   {
     key: "release_strict_credits",
     scope: "PRODUCT",
     defaultValue: false,
     description:
-      "Prepaid credits for Strict PII checks (ADR-250, spec: enterprise/modules/billing/specs/credits.feature). On, the organization sees a Credits box on Plan & billing and may buy one-off credits on LangWatch Cloud; each billable Strict check is paid from credits first, then by the monthly bill for usage-billed organizations, else it goes to the basic check (Presidio); the monthly report bills only what credits did not pay. Off by default; enable per organization through an operator rule. Off, Strict routing is exactly as before; credits already bought still pay the accepted Strict spend in the monthly report (ADR-250 decision 17), from the one balance model calls share (ADR-252); with release_model_credits off too, there is no Credits box and buying is refused with credits_unavailable. For local dev use FEATURE_FLAG_FORCE_ENABLE=release_strict_credits.",
+      "Prepaid credits for Strict PII checks (ADR-250, spec: enterprise/modules/billing/specs/credits.feature). On, the organization sees a Credits box on Plan & billing and may buy one-off credits on LangWatch Cloud; each billable Strict check is paid from credits first, then by the monthly bill for usage-billed organizations, else it goes to the basic check inside LangWatch; the monthly report bills only what credits did not pay. Off by default; enable per organization through an operator rule. Off, Strict routing is exactly as before; credits already bought still pay the accepted Strict spend in the monthly report (ADR-250 decision 17), from the one balance model calls share (ADR-252); with release_model_credits off too, there is no Credits box and buying is refused with credits_unavailable. For local dev use FEATURE_FLAG_FORCE_ENABLE=release_strict_credits.",
   },
   {
     key: "release_model_credits",
@@ -353,6 +371,13 @@ export const FEATURE_FLAGS = [
     defaultValue: false,
     description:
       "The LangWatch Models product: its entry in the product switcher, its sidebar and its Overview and Usage pages under /gateway/models. Off by default, in the cloud and self-hosted alike; enable per organization with a targeting rule, or locally with FEATURE_FLAG_FORCE_ENABLE=release_ui_models_enabled. Off, its pages answer 404. Specs: modules/navigation/specs/models-product.feature, modules/gateway/specs/langwatch-models-overview.feature, modules/gateway/specs/langwatch-models-usage.feature.",
+  },
+  {
+    key: "release_onboarding_models_card",
+    scope: "PRODUCT",
+    defaultValue: false,
+    description:
+      "Offers LangWatch Models in the guided onboarding: a fifth card on the value step only; the provider step is unchanged. Needs release_ui_models_enabled too; cloud only, self-hosted never shows it. A brand-new organization has no id to target yet, so use a user, email-domain or percentage rule. Turn it on only after this release has reached every pod: an older pod cannot read the new `models` path and would drop the organization's guided progress. A rollback needs more than turning it off: an organization that stored a `models` pick keeps it, and the older image then drops that organization's whole guided progress on its next write, so clear stored `models` picks first. While it is off for a person the server also refuses the `models` path, at every door, and leaves a stored one out of what it answers. Specs: specs/features/onboarding/guided-welcome-takeover.feature.",
   },
   {
     key: "release_ui_ai_gateway_menu_enabled",

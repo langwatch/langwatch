@@ -163,7 +163,7 @@ describe("a span's split calls", () => {
     }
   });
 
-  /** @scenario "A piece the model could reshape sends the whole span to Presidio" */
+  /** @scenario "A piece the model could reshape sends the whole span to the fallback" */
   it("starts the next piece on a whole emoji, not the space after it", () => {
     const text = `${"x".repeat(3_698)}😀${" ".repeat(250)}${"b".repeat(50)} ${"y".repeat(5_000)}`;
     const pieces = splitCalls([text]).flatMap((call) => call.pieces);
@@ -176,7 +176,7 @@ describe("a span's split calls", () => {
     expect(text.codePointAt(3_698)).toBe(0x1f600);
   });
 
-  /** @scenario "A piece the model could reshape sends the whole span to Presidio" */
+  /** @scenario "A piece the model could reshape sends the whole span to the fallback" */
   it("moves past a whitespace run longer than a piece instead of cutting it again", () => {
     const text = `a${" ".repeat(8_000)}b`;
 
@@ -186,7 +186,7 @@ describe("a span's split calls", () => {
     ]);
   });
 
-  /** @scenario "A piece the model could reshape sends the whole span to Presidio" */
+  /** @scenario "A piece the model could reshape sends the whole span to the fallback" */
   it("starts no piece on a space after a piece that is mostly one long word", () => {
     const text = `${"w".repeat(3_900)} ${"ab ".repeat(3_000)}`;
     const pieces = splitCalls([text]).flatMap((call) => call.pieces);
@@ -196,7 +196,7 @@ describe("a span's split calls", () => {
     }
   });
 
-  /** @scenario "A piece the model could reshape sends the whole span to Presidio" */
+  /** @scenario "A piece the model could reshape sends the whole span to the fallback" */
   it("never cuts a piece to start or end on a character the model trims, U+0085 included", () => {
     const text = `${filler(3_990)}\u0085 ${"x".repeat(20)} ${filler(6_000)}`;
     const pieces = splitCalls([text]).flatMap((call) => call.pieces);
@@ -381,7 +381,7 @@ describe("a span's split calls, a cut inside a run of non-whitespace characters 
     }
   });
 
-  /** @scenario "A piece the model could reshape sends the whole span to Presidio" */
+  /** @scenario "A piece the model could reshape sends the whole span to the fallback" */
   it("starts no piece on a whole JSON value with backslashes, where the 200 overlap was placeable", () => {
     const json = JSON.stringify({
       path: `C:\\Users\\${"x".repeat(800)}`,
@@ -399,7 +399,7 @@ describe("a span's split calls, a cut inside a run of non-whitespace characters 
     expect(isHeldWhole({ pieces, from: at, to: at + 20 })).toBe(true);
   });
 
-  /** @scenario "A piece the model could reshape sends the whole span to Presidio" */
+  /** @scenario "A piece the model could reshape sends the whole span to the fallback" */
   it.each([262, 2_100, 3_500])(
     "keeps every piece placeable for a %i-character JSON value with backslashes at every offset of a cut",
     (length) => {
@@ -443,7 +443,7 @@ describe("a span's split calls, a cut inside a run of non-whitespace characters 
     expect(clearedTextsOf({ texts, answers })).toEqual([text.replace(value, LOCATION)]);
   });
 
-  /** @scenario "A piece the model could reshape sends the whole span to Presidio" */
+  /** @scenario "A piece the model could reshape sends the whole span to the fallback" */
   it("moves a start after a cut at whitespace on where its piece would be a JSON string", () => {
     // Hard cuts at 4,000, 7,500 and 11,000 move the pieces 300 earlier than before v15, so the
     // cut at whitespace after them leaves a last piece that is one JSON string literal from its
@@ -568,7 +568,7 @@ describe("a hard cut in a text sent by lines (ADR-207 decision 16 and v15)", () 
 });
 
 describe("piecePlacementOf", () => {
-  /** @scenario "A piece the model could reshape sends the whole span to Presidio" */
+  /** @scenario "A piece the model could reshape sends the whole span to the fallback" */
   it("refuses a piece with a backslash that reads as JSON, or a trimmed edge, and accepts an emoji", () => {
     expect(piecePlacementOf('{"log":"a\\nb","payee":"x"}')).not.toBe("placeable");
     expect(piecePlacementOf('"Maria\\nlives here"')).not.toBe("placeable");
@@ -579,7 +579,7 @@ describe("piecePlacementOf", () => {
     expect(piecePlacementOf("call 😀 Maria now")).toBe("placeable");
   });
 
-  /** @scenario "A piece the model could reshape sends the whole span to Presidio" */
+  /** @scenario "A piece the model could reshape sends the whole span to the fallback" */
   it("names why a piece is refused: JSON it could unfold, or an edge it would trim", () => {
     expect(piecePlacementOf('"Maria\\nlives here"')).toBe("pre_json");
     expect(piecePlacementOf("Maria ")).toBe("pre_space");
@@ -587,7 +587,7 @@ describe("piecePlacementOf", () => {
     expect(piecePlacementOf("call 😀 Maria now")).toBe("placeable");
   });
 
-  /** @scenario "A piece whose findings do not rebuild the model's own masked piece sends the whole span to Presidio" */
+  /** @scenario "A piece whose findings do not rebuild the model's own masked piece sends the whole span to the fallback" */
   it("names findings that do not parse as schema", () => {
     const answers: PieceAnswer[] = [
       {
@@ -741,7 +741,7 @@ describe("clearSplitSpan", () => {
     ]);
   });
 
-  /** @scenario "A piece whose findings do not rebuild the model's own masked piece sends the whole span to Presidio" */
+  /** @scenario "A piece whose findings do not rebuild the model's own masked piece sends the whole span to the fallback" */
   it("refuses a piece whose findings do not rebuild the model's own masked piece", () => {
     const answers: PieceAnswer[] = [
       {
@@ -763,7 +763,7 @@ describe("clearSplitSpan", () => {
     ]);
   });
 
-  /** @scenario "A piece whose findings do not rebuild the model's own masked piece sends the whole span to Presidio" */
+  /** @scenario "A piece whose findings do not rebuild the model's own masked piece sends the whole span to the fallback" */
   it("places a name after an emoji on the name, the model counting code points", () => {
     const text = "hi 😀 Maria ok";
     const answers: PieceAnswer[] = [
@@ -777,7 +777,7 @@ describe("clearSplitSpan", () => {
     expect(clearedTextsOf({ texts: [text], answers })).toEqual([`hi 😀 ${PERSON} ok`]);
   });
 
-  /** @scenario "A piece whose findings do not rebuild the model's own masked piece sends the whole span to Presidio" */
+  /** @scenario "A piece whose findings do not rebuild the model's own masked piece sends the whole span to the fallback" */
   it("refuses a finding that ends past the piece, even where the emoji conversion would clamp it", () => {
     const text = "hi 😀 Maria";
     const answers: PieceAnswer[] = [
@@ -810,7 +810,7 @@ describe("clearSplitSpan", () => {
     ]);
   });
 
-  /** @scenario "A piece whose findings do not rebuild the model's own masked piece sends the whole span to Presidio" */
+  /** @scenario "A piece whose findings do not rebuild the model's own masked piece sends the whole span to the fallback" */
   it("refuses a whole text the model answered without its masked text, unless it is blank", () => {
     const answer = (
       text: string,

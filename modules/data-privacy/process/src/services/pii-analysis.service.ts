@@ -1,4 +1,5 @@
 import type { PiiLevel } from "@langwatch/data-privacy-contract";
+import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 import type { PIIRedactionLevel } from "@langwatch/trace-contract";
@@ -23,6 +24,9 @@ function presidioCalledMessage(level: string): string {
   return `PII check ran on Presidio at level ${level}`;
 }
 
+/** The way back to Presidio, off unless an operator turns it on. */
+export const PRESIDIO_FALLBACK_FLAG = "ops_pii_presidio_fallback_enabled";
+
 /** One error line per level per minute, carrying how many batches it stands for. */
 const PRESIDIO_LOG_INTERVAL_MS = 60_000;
 
@@ -39,6 +43,11 @@ export type PresidioCallsLine = Readonly<{
   projectId?: string | undefined;
 }>;
 
+/** The model did not take the batch and Presidio is not used here: this process checks it. */
+export class PresidioNotUsedError extends Error {
+  override readonly name = "PresidioNotUsedError";
+}
+
 /** Both analysis services behind the one seam the redaction passes call: main's adapter. */
 export class PiiAnalysisService {
   static create(input: {
@@ -46,6 +55,7 @@ export class PiiAnalysisService {
     presidio: PresidioRedactionService;
     model: PiiRedactionModelService;
     metrics: Pick<PiiAnalysisMetricsOtelService, "presidioCalled">;
+    featureFlags: Pick<FeatureFlagApi, "isEnabled">;
     log?: PresidioLogger;
     now?: () => number;
   }): PiiAnalysisService {
@@ -65,6 +75,7 @@ export class PiiAnalysisService {
       presidio: PresidioRedactionService;
       model: PiiRedactionModelService;
       metrics: Pick<PiiAnalysisMetricsOtelService, "presidioCalled">;
+      featureFlags: Pick<FeatureFlagApi, "isEnabled">;
       log: PresidioLogger;
       now: () => number;
     },
@@ -80,8 +91,9 @@ export class PiiAnalysisService {
   }
 
   /**
-   * The model first for an organization routed to it whose effective PII level is strict;
-   * Presidio for everyone else and on failure, every such call counted and logged at error.
+   * The model first for an organization routed to it whose effective PII level is strict. Throws
+   * `PresidioNotUsedError` for everyone else and on failure, unless an operator went back to
+   * Presidio, whose every call is counted and logged at error.
    */
   async clearPresidio(input: {
     texts: string[];
@@ -99,6 +111,9 @@ export class PiiAnalysisService {
   }): Promise<(string | null)[]> {
     const cleared = await this.deps.model.findClearing(input);
     if (cleared) return cleared;
+    if (!(await this.#isPresidioUsed())) {
+      throw new PresidioNotUsedError("the texts are checked in this process");
+    }
 
     if (input.texts.length > 0) {
       this.#presidioCalled({
@@ -142,8 +157,12 @@ export class PiiAnalysisService {
     return joined.map(({ text, redacted }) => (redacted ? text : null));
   }
 
-  isPresidioConfigured(): Promise<boolean> {
-    return this.deps.presidio.isConfigured();
+  /** An unreadable flag is off: the check in this process always answers. */
+  async #isPresidioUsed(): Promise<boolean> {
+    const isKept = await this.deps.featureFlags
+      .isEnabled(PRESIDIO_FALLBACK_FLAG, { kind: "system" })
+      .catch(() => false);
+    return isKept && (await this.deps.presidio.isConfigured());
   }
 
   close(): Promise<void> {

@@ -6,8 +6,8 @@ Feature: The gateway's System One endpoint answers questions about a text with L
 
   # The call goes to the metered judge (InstantEvalJudgeApi.judge), never classify.
   # Idempotency-Key is refused (400 operation_unsupported) until replays have a stored
-  # answer (follow-up), so no caller believes a retry is safe. x-langwatch-route is set by the door from the model: "decision" for Instant,
-  # the judge router's route for Evals. New gateway error code: operation_unsupported.
+  # answer (follow-up), so no caller believes a retry is safe. x-langwatch-route is set by the door from what answered: on Instant
+  # "decision", "escalated" or "fallback"; "llm" for Evals. New gateway error code: operation_unsupported.
   # Instant answers on the classifier; Evals goes through the judge router.
 
   Background:
@@ -33,8 +33,26 @@ Feature: The gateway's System One endpoint answers questions about a text with L
     And the judge says the call routes: every question yes or no, at most 20, a table that reaches an LLM
     When a System One call on Instant asks only yes or no questions
     Then the metered judge is asked once with the "search" route
-    And the response has the same fields, model id and route header as an unrouted one
+    And the response has the same fields and model id as an unrouted one
     And a score or category question, a mix, or the flag off, is asked with no route
+
+  @unit
+  Scenario Outline: A routed Instant call says how it was answered
+    Given the routed Instant flag is on for the key's project within its organization
+    And the judge answers a yes or no System One call on Instant <how>
+    When the response comes back
+    Then the response has the header "x-langwatch-route" set to "<route>"
+    And its usage has "escalated" <escalated> and "fallback" <fallback>
+    And no usage field names a backend or a provider model
+    And the door logs one line for the judged call with the routing flags, each leg's time and any time limit hit, never the text or a key
+
+    Examples:
+      | how                                                          | route     | escalated | fallback |
+      | with the decision model alone                                | decision  | false     | false    |
+      | with a second decision model and no LLM                      | decision  | false     | false    |
+      | after escalating an unsure question to an LLM                | escalated | true      | false    |
+      | on a gate's hard branch, straight to an LLM                  | escalated | true      | false    |
+      | after an escalation timed out and its fallback answered      | fallback  | true      | true     |
 
   @unit
   Scenario: A System One call on Instant that the judge could not finish is charged what it names

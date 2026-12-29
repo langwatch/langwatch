@@ -395,6 +395,36 @@ describe("InstantEvalJudgeRouterService", () => {
       },
     );
 
+    /** @scenario "A backend that is down falls back to its configured fallback" */
+    it("names an LLM leg that answered one question and timed out on the other", async () => {
+      const table = syntheticRouteTable({
+        backends: {
+          "llm-b": { kind: "openai_responses", model: "llm-model-b", fallbacks: ["decision-b"] },
+        },
+      });
+      const { classify } = harness({
+        table,
+        llm: (_signal, request) =>
+          request?.question.id === "q2"
+            ? {
+                outcome: "skipped",
+                reason: "classifier_provider_unavailable",
+                isTimedOut: true,
+                inputTokens: 0,
+                outputTokens: 0,
+              }
+            : llmSays(true),
+      });
+
+      const judgement = await classify({ ...SHORT, mode: "accurate" }, [
+        Q,
+        yesNo("q2", "is the user confused"),
+      ]);
+
+      expect(judgement.verdicts[0]).toEqual({ questionId: "q", probability: 1 });
+      expect(judgement.routing).toMatchObject({ timedOut: ["llm-b"], isLlmAnswered: true });
+    });
+
     /** @scenario "A backend that reasons waits long enough to write its output cap" */
     it("sends a reasoning leg its own output cap, and an answer cut at it goes to the fallback, both billed", async () => {
       const table = syntheticRouteTable({

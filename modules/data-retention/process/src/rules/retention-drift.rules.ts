@@ -5,6 +5,8 @@
  */
 import { z } from "zod";
 
+import { keepsLonger } from "./retention-period.rules.ts";
+
 const DAY_MS = 86_400_000;
 export const RETENTION_DRIFT_WINDOW_MS = 60 * 60 * 1000;
 
@@ -19,7 +21,7 @@ export const storedRetentionStampSchema = z.object({
 });
 export type StoredRetentionStamp = z.infer<typeof storedRetentionStampSchema>;
 
-/** `deferred`: rows kept longer under a shorter save left unapplied; else `unexpected`. */
+/** `deferred`: a shorter save left unapplied, or a rewrite that is held; else `unexpected`. */
 export const retentionDriftKindSchema = z.enum(["unexpected", "deferred"]);
 export type RetentionDriftKind = z.infer<typeof retentionDriftKindSchema>;
 
@@ -43,22 +45,25 @@ export function driftedStamps({
     .toSorted((left, right) => left.retentionDays - right.retentionDays);
 }
 
-/** Whether a stamp keeps rows longer than the period; 0 keeps forever. */
-const keepsLonger = ({ stampDays, periodDays }: { stampDays: number; periodDays: number }) =>
-  periodDays !== 0 && (stampDays === 0 || stampDays > periodDays);
-
-/** Deferred only when every drifted stamp keeps rows longer and a shorter save awaits its apply. */
+/**
+ * Deferred only when every drifted stamp is one the check expects: rows kept longer while a shorter
+ * save awaits its apply, and rows kept shorter while the project's rewrites are held.
+ */
 export function retentionDriftKind({
   expectedDays,
   found,
   deferredShortening,
+  rewritesHeld,
 }: {
   expectedDays: number;
   found: readonly StoredRetentionStamp[];
   deferredShortening: boolean;
+  rewritesHeld: boolean;
 }): RetentionDriftKind {
-  const allLonger = found.every((stamp) =>
-    keepsLonger({ stampDays: stamp.retentionDays, periodDays: expectedDays }),
+  const allExpected = found.every((stamp) =>
+    keepsLonger({ days: stamp.retentionDays, thanDays: expectedDays })
+      ? deferredShortening
+      : rewritesHeld,
   );
-  return deferredShortening && allLonger ? "deferred" : "unexpected";
+  return allExpected ? "deferred" : "unexpected";
 }

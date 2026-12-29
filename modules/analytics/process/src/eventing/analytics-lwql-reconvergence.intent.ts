@@ -34,6 +34,8 @@ interface LwqlReconvergenceRunDeps {
   readonly probe: () => Promise<LwqlAccessModelOwner>;
   /** Probes on the worker's identity and stores the answer every gate reads; throws on failure. */
   readonly refreshAnswer: () => Promise<void>;
+  /** Adds the setting the reader's profile lacks after another version wrote it; never throws. */
+  readonly keepReaderProfile: () => Promise<void>;
   /** The SQL-mode re-provision of the whole access model; logs and swallows its own failure. */
   readonly converge: () => Promise<void>;
   /** Catalog reads only; throws when ClickHouse is unreadable, `unknown` when PostgreSQL is. */
@@ -270,10 +272,12 @@ async function isKeyMapRebuilt({
 async function probeAccessModel({
   probe,
   converge,
-}: Pick<LwqlReconvergenceRunDeps, "probe" | "converge">): Promise<void> {
+  keepReaderProfile,
+}: Pick<LwqlReconvergenceRunDeps, "probe" | "converge" | "keepReaderProfile">): Promise<void> {
   const owner = await probe().catch((): LwqlAccessModelOwner => "config_store");
   // Awaited, never fired and forgotten: the worker's drain waits on this intent.
   if (owner === "none") await converge();
+  if (owner === "sql_store") await keepReaderProfile();
 }
 
 /** Last in the check, so it answers what this check provisioned; a failure waits for the next. */

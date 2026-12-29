@@ -31,6 +31,7 @@ import type { DataRetentionProjectScopeRepository } from "../repositories/data-r
 import type { DataRetentionRepository } from "../repositories/data-retention.repository.ts";
 import type { PinnedTraceRepository } from "../repositories/pinned-trace.repository.ts";
 import type { RetroactiveRetentionRepository } from "../repositories/retroactive-retention.repository.ts";
+import { longerRetentionDays } from "../rules/retention-period.rules.ts";
 import type { StorageMeterService } from "./storage-meter.service.ts";
 
 type DataRetentionServiceOptions = Readonly<{
@@ -309,21 +310,22 @@ export class DataRetentionService {
 
   /**
    * Rewrites one project's stored rows in `category` to exactly the retention its cascade resolves
-   * to now, shortening included; answers the tables rewritten and the days applied.
+   * to now, shortening included, but never shorter than `askedRetentionDays`, the period the apply
+   * was asked with; answers the tables rewritten and the days applied.
    */
   async applyStoredRetention({
     projectId,
     category,
+    askedRetentionDays,
   }: {
     projectId: string;
     category: RetentionCategory;
+    askedRetentionDays?: number;
   }): Promise<{ tables: string[]; retentionDays: number }> {
-    const retentionDays = await this.getRetentionDays({ projectId, category });
-    const { tables } = await this.options.retroactive.triggerUpdate({
-      projectId,
-      category,
-      newRetentionDays: retentionDays,
-    });
+    const inForce = await this.getRetentionDays({ projectId, category });
+    const retentionDays = longerRetentionDays(inForce, askedRetentionDays);
+    const rewrite = { projectId, category, newRetentionDays: retentionDays };
+    const { tables } = await this.options.retroactive.triggerUpdate(rewrite);
     return { tables, retentionDays };
   }
 
