@@ -3850,3 +3850,101 @@ describe("given a stored correction making a model call a tool call and correcti
     });
   });
 });
+
+describe("given an older correction that names a span twice", () => {
+  const text = (value: string) => ({ type: "text" as const, value });
+  const EARLIER: TraceEditSpanPatch = {
+    spanId: SPAN_ID,
+    name: "earlier name",
+    input: text("earlier input"),
+  };
+  const APPLIED: TraceEditSpanPatch = {
+    spanId: SPAN_ID,
+    name: "applied name",
+    output: text("applied output"),
+  };
+  const seeded = async () => {
+    const world = appWithSpan(CONTENT);
+    await world.overlayRows.upsert({
+      ...TARGET,
+      userId: "admin",
+      patch: { version: 1, spans: [EARLIER, APPLIED], deletedSpanIds: [] },
+    });
+    const suggest = (viewer: Viewer, target: TraceSuggestionTarget, suggested: string) =>
+      world.app.writeSuggestion({ ...TARGET, userId: viewer, target, text: suggested });
+    const stored = async () => (await world.editOverlay.findByTraceId(TARGET))?.patch;
+    return { suggest, stored };
+  };
+  const spanOutput: TraceSuggestionTarget = { kind: "span", spanId: SPAN_ID, field: "output" };
+
+  describe("when someone who may read everything suggests on that span", () => {
+    /** @scenario "A suggestion is stored on an older correction naming a span twice" */
+    it("changes the entry reads apply and keeps the earlier one", async () => {
+      const { suggest, stored } = await seeded();
+
+      expect(await suggest("admin", spanOutput, "my suggestion")).toEqual({ outcome: "written" });
+
+      expect((await stored())?.spans).toEqual([
+        EARLIER,
+        { ...APPLIED, output: text("my suggestion") },
+      ]);
+    });
+
+    /** @scenario "A suggestion is stored on an older correction naming a span twice" */
+    it("takes the output back off that entry alone", async () => {
+      const { suggest, stored } = await seeded();
+
+      expect(await suggest("admin", spanOutput, "")).toEqual({ outcome: "written" });
+
+      expect((await stored())?.spans).toEqual([EARLIER, { spanId: SPAN_ID, name: "applied name" }]);
+    });
+  });
+
+  describe("when someone suggests on the trace's own output", () => {
+    /** @scenario "A suggestion is stored on an older correction naming a span twice" */
+    it("stores it beside both entries", async () => {
+      const { suggest, stored } = await seeded();
+
+      const answer = await suggest("admin", { kind: "trace", field: "output" }, "my suggestion");
+
+      expect(answer).toEqual({ outcome: "written" });
+      expect(await stored()).toMatchObject({
+        trace: { output: { value: "my suggestion" } },
+        spans: [EARLIER, APPLIED],
+      });
+    });
+  });
+
+  describe("when someone who may not read output suggests over the applied one", () => {
+    /** @scenario "A suggestion is stored on an older correction naming a span twice" */
+    it("withholds it and leaves both entries", async () => {
+      const { suggest, stored } = await seeded();
+
+      const answer = await suggest("outputBarred", spanOutput, "my suggestion");
+
+      expect(answer).toEqual({ outcome: "withheld" });
+      expect((await stored())?.spans).toEqual([EARLIER, APPLIED]);
+    });
+  });
+});
+
+describe("given a stored correction nested deeper than a read looks into", () => {
+  describe("when someone who may not read output saves another edit", () => {
+    /** @scenario "A very deeply nested correction still reads, its deepest part hidden" */
+    it("keeps the hidden parts as stored beside their edit", async () => {
+      const { app, editOverlay } = appWithSpan(CONTENT);
+      let visible: unknown = "visible words";
+      let output: unknown = "deep corrected output";
+      for (let level = 0; level < 200; level++) {
+        visible = { part: visible };
+        output = { part: output };
+      }
+      const params = { "app.deep": visible, "gen_ai.completion": output };
+      await seedCorrection({ editOverlay, params });
+
+      await saveAs({ app, viewer: "outputBarred", params: { note: "mine" } });
+
+      expect(await storedParams(app)).toEqual({ ...params, note: "mine" });
+    });
+  });
+});

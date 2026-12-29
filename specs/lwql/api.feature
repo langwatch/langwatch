@@ -236,11 +236,11 @@ Feature: LangWatchQL analytics SQL API — read-only native ClickHouse SQL over 
   @unit
   Scenario: A correction's patch asks for everything it can hold
     Given a project whose data privacy policy restricts tool calls, the system prompt or a custom attribute
-    When a caller outside that audience reads the patch column of the trace corrections
-    Then the column is refused, naming the gate the caller lacks
+    When a caller outside that audience, or one who may not see costs, reads the patch column of the trace corrections
+    Then the column is refused, naming every gate the caller lacks
     And a read across several projects offers it only when every one of them does
     And a saved query's background run is refused it for the system prompt or a custom attribute too
-    And a caller who may see input, output, tool calls and everything restricted reads it
+    And a caller who may see input, output, tool calls, costs and everything restricted reads it
 
   @unit
   Scenario: A saved query's background run is not held back by the tools category

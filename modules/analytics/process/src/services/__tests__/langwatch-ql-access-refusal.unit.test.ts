@@ -101,6 +101,22 @@ describe("given a caller who may not see cost", () => {
     });
   });
 
+  describe("when their statement reads a correction's patch and output is hidden too", () => {
+    /** @scenario "A correction's patch asks for everything it can hold" */
+    it("refuses it once, naming the permission and the content gate", () => {
+      const violations = refusalOf({
+        sql: "SELECT Patch FROM trace_edit_overlays",
+        protections: { ...NO_COST, canSeeCapturedOutput: false },
+      });
+
+      expect(violations).toMatchObject([
+        { code: "GATED_COLUMN", missingGates: ["cost:view", "output"] },
+      ]);
+      expect(violations[0]?.message).toContain('"Patch" is not available to you');
+      expect(findLangWatchQLMissingGates(violations)).toEqual(["cost:view", "output"]);
+    });
+  });
+
   describe("when their statement reads no cost", () => {
     it("is admitted", () => {
       expect(

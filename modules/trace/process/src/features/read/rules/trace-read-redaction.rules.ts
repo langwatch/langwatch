@@ -47,6 +47,7 @@ import {
   hideToolTurns,
   type TextPlace,
 } from "./trace-tool-turn-redaction.rules.ts";
+import { MAX_DEPTH } from "./trace-tool-turn-shapes.rules.ts";
 import { redactSpanContent, redactTraceContent } from "./trace-visibility-teaser.rules.ts";
 
 // Stable display order for the content categories a drop policy can strip, so
@@ -183,49 +184,33 @@ function contentStrings(value: string): string[] {
   return value.trim() === "" ? [] : [value];
 }
 
-/** A string's redactions: its parsed JSON or Python-repr object's strings, else itself. */
-function extractRedactionsForString(value: string): string[] {
-  try {
-    const json = JSON.parse(value) as unknown;
-
-    return extractRedactionsForObject(json);
-  } catch {
-    // Try parsing as Python repr - only if it looks like an object
-    try {
-      const json_ = parsePythonInsideJson({ value });
-      if (typeof json_.value === "object" && json_.value !== null) {
-        return extractRedactionsForObject(json_.value);
-      }
-    } catch {
-      // Not valid Python repr either
-      return contentStrings(value);
-    }
-
-    return contentStrings(value);
-  }
+/** The strings and containers directly inside a value that can carry content, in order. */
+function contentChildren(node: object): unknown[] {
+  return Object.entries(node)
+    .filter(([key, value]) => !isStructuralValue(key, value))
+    .map(([, value]) => value as unknown);
 }
 
 /**
  * Every string value in an object, so that when input and output are not visible they can be
  * redacted out of the fields that are. Blank strings and the shape words under `role`/`type`
- * are skipped: they carry no content.
+ * are skipped. A loop, so no text is nested too deep to be found.
  */
 export function extractRedactionsForObject(object: unknown): string[] {
-  if (typeof object === "string") {
-    return extractRedactionsForString(object);
+  const found: string[] = [];
+  const pending: unknown[] = [object];
+  while (pending.length > 0) {
+    const node = pending.pop();
+    if (typeof node === "string") {
+      const decoded = decodedText(node);
+      if (decoded === node) found.push(...contentStrings(node));
+      else pending.push(decoded);
+    } else if (typeof node === "object" && node !== null) {
+      for (const child of contentChildren(node).toReversed()) pending.push(child);
+    }
   }
 
-  if (Array.isArray(object)) {
-    return object.flatMap((item) => extractRedactionsForObject(item));
-  }
-
-  if (typeof object === "object" && object !== null) {
-    return Object.entries(object)
-      .filter(([key, value]) => !isStructuralValue(key, value))
-      .flatMap(([, value]) => extractRedactionsForObject(value));
-  }
-
-  return [];
+  return found;
 }
 
 interface RedactionMatchers {
@@ -286,23 +271,23 @@ function carriesRedaction(value: string, redactions: Set<string>): boolean {
  * A string value, redacted: parsed as JSON or Python repr so nested strings are
  * reached individually, and replaced wholesale when it merely contains a secret.
  */
-function redactString(value: string, redactions: Set<string>): string {
+function redactString(value: string, redactions: Set<string>, depth: number): string {
   try {
     const json = JSON.parse(value) as unknown;
 
-    return JSON.stringify(redactObject(json, redactions));
+    return JSON.stringify(redactObject(json, redactions, depth + 1));
   } catch {
-    return redactUnparsedString(value, redactions);
+    return redactUnparsedString(value, redactions, depth);
   }
 }
 
 /** A string that is not JSON: redacted as a Python repr when it is one, else wholesale. */
-function redactUnparsedString(value: string, redactions: Set<string>): string {
+function redactUnparsedString(value: string, redactions: Set<string>, depth: number): string {
   try {
     const parsed = parsePythonInsideJson({ value });
     const isObject = typeof parsed.value === "object" && parsed.value !== null;
     if (isObject) {
-      return JSON.stringify(redactObject(parsed.value, redactions));
+      return JSON.stringify(redactObject(parsed.value, redactions, depth + 1));
     }
   } catch {
     // Not valid Python repr either
@@ -311,23 +296,28 @@ function redactUnparsedString(value: string, redactions: Set<string>): string {
   return carriesRedaction(value, redactions) ? "[REDACTED]" : value;
 }
 
-/** Redacts sensitive values from an object. */
-export const redactObject = <T>(object: T, redactions: Set<string>): T => {
+/** Redacts sensitive values from an object; a part nested too deep to check is redacted whole. */
+export const redactObject = <T>(object: T, redactions: Set<string>, depth = 0): T => {
   if (redactions.size === 0) {
     return object;
   }
 
   if (typeof object === "string") {
-    return redactString(object, redactions) as T;
+    return redactString(object, redactions, depth) as T;
   }
 
+  if (isTooDeep({ value: object, depth })) return "[REDACTED]" as T;
+
   if (Array.isArray(object)) {
-    return object.map((item) => redactObject(item, redactions)) as T;
+    return object.map((item) => redactObject(item, redactions, depth + 1)) as T;
   }
 
   if (typeof object === "object" && object !== null) {
     return Object.fromEntries(
-      Object.entries(object).map(([key, value]) => [key, redactObject(value, redactions)]),
+      Object.entries(object).map(([key, value]) => [
+        key,
+        redactObject(value, redactions, depth + 1),
+      ]),
     ) as T;
   }
 
@@ -338,16 +328,22 @@ export const redactObject = <T>(object: T, redactions: Set<string>): T => {
  * A value with the copies of hidden content in it redacted as {@link redactObject} does, and every
  * part holding none handed back as it is: a save tells a hidden part by its changed reference.
  */
-export function redactCopies<T>({ value, redactions }: { value: T; redactions: Set<string> }): T {
-  if (redactions.size === 0 || !carriesRedactionAnywhere(value, redactions)) return value;
-  if (Array.isArray(value)) {
-    return value.map((item) => redactCopies({ value: item, redactions })) as T;
-  }
-  if (typeof value !== "object" || value === null) return redactObject(value, redactions);
+export function redactCopies<T>({
+  value,
+  redactions,
+  depth = 0,
+}: {
+  value: T;
+  redactions: Set<string>;
+  depth?: number;
+}): T {
+  if (redactions.size === 0 || !carriesRedactionAnywhere(value, redactions, depth)) return value;
+  if (typeof value !== "object" || value === null) return redactObject(value, redactions, depth);
+  if (isTooDeep({ value, depth })) return "[REDACTED]" as T;
+  const redacted = (item: unknown) => redactCopies({ value: item, redactions, depth: depth + 1 });
+  if (Array.isArray(value)) return value.map(redacted) as T;
 
-  return Object.fromEntries(
-    Object.entries(value).map(([key, item]) => [key, redactCopies({ value: item, redactions })]),
-  ) as T;
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, redacted(item)])) as T;
 }
 
 /**
@@ -999,16 +995,31 @@ export function capturedContentOf(trace: Pick<Trace, "input" | "output" | "spans
   return collectTraceRedactions(trace, { canSeeCapturedInput: false, canSeeCapturedOutput: false });
 }
 
-/** Whether any string in a value, at any depth, carries hidden content as the read matches it. */
-export function carriesRedactionAnywhere(value: unknown, redactions: Set<string>): boolean {
+/** A list or record nested deeper than a read looks into. */
+function isTooDeep({ value, depth }: { value: unknown; depth: number }): boolean {
+  return depth > MAX_DEPTH && typeof value === "object" && value !== null;
+}
+
+/**
+ * Whether any string in a value carries hidden content as the read matches it. A part nested too
+ * deep to look into counts as carrying it.
+ */
+export function carriesRedactionAnywhere(
+  value: unknown,
+  redactions: Set<string>,
+  depth = 0,
+): boolean {
   if (typeof value === "string") {
     if (carriesRedaction(value, redactions)) return true;
     // The read matches JSON and Python-repr text by its decoded strings too.
     const decoded = decodedText(value);
-    return decoded !== value && carriesRedactionAnywhere(decoded, redactions);
+    return decoded !== value && carriesRedactionAnywhere(decoded, redactions, depth + 1);
   }
   if (typeof value !== "object" || value === null) return false;
-  return Object.values(value).some((child) => carriesRedactionAnywhere(child, redactions));
+  if (isTooDeep({ value, depth })) return true;
+  return Object.values(value).some((child) =>
+    carriesRedactionAnywhere(child, redactions, depth + 1),
+  );
 }
 
 /** A text as the read parses it: JSON, else an object in Python repr, else the text itself. */

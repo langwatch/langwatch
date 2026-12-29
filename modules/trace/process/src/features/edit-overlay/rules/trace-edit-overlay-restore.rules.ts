@@ -1,4 +1,5 @@
 import {
+  indexSpanPatches,
   type Protections,
   type Trace,
   TRACE_EDIT_SPAN_FIELDS,
@@ -19,7 +20,11 @@ import {
   createSpanAttributeRedactor,
 } from "../../read/rules/trace-read-redaction.rules.ts";
 import { MAX_DEPTH } from "../../read/rules/trace-tool-turn-shapes.rules.ts";
-import { holdsPlaceholderText, withValuesAt } from "./trace-edit-overlay-placeholder.rules.ts";
+import {
+  holdsPlaceholderText,
+  isSameContent,
+  withValuesAt,
+} from "./trace-edit-overlay-placeholder.rules.ts";
 import {
   holdsSystemMessage,
   redactPatchForViewer,
@@ -129,17 +134,6 @@ function withheldSpanFields({
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/** Equal content, whatever the key order; an undefined entry counts as absent. */
-function isSameContent(a: unknown, b: unknown): boolean {
-  if (Array.isArray(a)) {
-    return Array.isArray(b) && a.length === b.length && a.every((x, i) => isSameContent(x, b[i]));
-  }
-  if (!isRecord(a) || !isRecord(b)) return a === b;
-  const keys = Object.keys(a).filter((key) => a[key] !== undefined);
-  const otherKeys = Object.keys(b).filter((key) => b[key] !== undefined);
-  return keys.length === otherKeys.length && keys.every((key) => isSameContent(a[key], b[key]));
 }
 
 /**
@@ -491,6 +485,12 @@ function traceEditsWithWithheld({
   return { value: carriesEdit ? value : void 0, isRestored };
 }
 
+/** Whether a correction names a span twice: which entry counts would depend on the reader. */
+export function namesSpanTwice({ patch }: { patch: TraceEditOverlayPatch }): boolean {
+  const spanIds = new Set(patch.spans.map((span) => span.spanId));
+  return spanIds.size !== patch.spans.length;
+}
+
 /** The corrected input or output a suggestion is about; undefined while none is stored. */
 export function correctedContentAt({
   patch,
@@ -499,9 +499,10 @@ export function correctedContentAt({
   patch: TraceEditOverlayPatch | null | undefined;
   target: TraceSuggestionTarget;
 }): unknown {
+  if (!patch) return void 0;
   return target.kind === "trace"
-    ? patch?.trace?.[target.field]
-    : patch?.spans.find((span) => span.spanId === target.spanId)?.[target.field];
+    ? patch.trace?.[target.field]
+    : indexSpanPatches(patch).get(target.spanId)?.[target.field];
 }
 
 /**

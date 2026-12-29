@@ -1233,3 +1233,18 @@ Scenario: A custom attribute restricted to a group is hidden from a member outsi
     When someone saves a correction that names that span twice
     Then the save is refused, saying each span can be named only once
     And the stored correction is unchanged
+
+  @unit
+  Scenario: A suggestion is stored on an older correction naming a span twice
+    Given an older stored correction that names a span twice, of which reads apply the last entry
+    When someone suggests an input or output on that span or on the trace, or takes one back
+    Then only the entry reads apply is changed, and the earlier one stays as stored
+    And a suggestion over a value its author may not read is withheld, leaving both as they were
+
+  @unit
+  Scenario: A very deeply nested correction still reads, its deepest part hidden
+    Given a stored correction whose attributes nest far deeper than a read looks into
+    When a viewer some content is hidden from reads the correction
+    Then the read answers, with the hidden content and every copy of it redacted
+    And a part nested too deep to check reads "[REDACTED]", and saving another edit keeps it as stored
+    And a viewer who can see everything reads the correction as saved

@@ -340,6 +340,7 @@ import {
   correctsUnheldAttributes,
   findHiddenFields,
   isSuggestionWithheld,
+  namesSpanTwice,
   refuseDeleteOverHidden,
   refuseReplacingUnreadable,
   restoreCapturedSystemMessages,
@@ -2892,6 +2893,9 @@ export class TraceModule implements TraceApi, CollectorApp {
     patch: TraceEditOverlayPatch;
     viewerUserId: string;
   }): Promise<TraceEditOverlayDto> {
+    if (namesSpanTwice({ patch: input.patch })) {
+      throw new ValidationError("A trace correction can name each span only once.");
+    }
     const target = { projectId: input.projectId, traceId: input.traceId };
     const { editOverlay } = this.#dependencies.traces;
     const { overlay: stored, asRead, isUnreadable } = await editOverlay.readStored(target);

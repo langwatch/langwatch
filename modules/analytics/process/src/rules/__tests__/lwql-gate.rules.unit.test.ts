@@ -149,6 +149,17 @@ describe("given a caller whose project restricts only the tools content category
     });
 
     /** @scenario "A correction's patch asks for everything it can hold" */
+    it("withholds it from a caller who may not see costs, naming every gate they lack", () => {
+      const costsHidden = { ...everythingVisible, canSeeCosts: false };
+
+      expect(patchGatesFor(costsHidden)).toEqual(["cost:view"]);
+      expect(patchGatesFor({ ...TOOLS_ONLY_RESTRICTED, canSeeCosts: false })).toEqual([
+        "cost:view",
+        "tools",
+      ]);
+    });
+
+    /** @scenario "A correction's patch asks for everything it can hold" */
     it("offers it to a caller who may see everything", () => {
       const everything = { tools: { canSee: true }, restricted: { canSee: true } };
 

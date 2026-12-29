@@ -35,7 +35,11 @@ import {
   MAX_DEPTH,
   parseSerialisedString,
 } from "../../read/rules/trace-tool-turn-shapes.rules.ts";
-import { isPlaceholder, withCostsHidden } from "./trace-edit-overlay-placeholder.rules.ts";
+import {
+  isPlaceholder,
+  isSameContent,
+  withCostsHidden,
+} from "./trace-edit-overlay-placeholder.rules.ts";
 
 /**
  * Which spans of the trace are tool calls, when the caller has the trace's spans. Without them a
@@ -296,7 +300,7 @@ function deriveRedactedSpanPatch({
       tools,
       scrub,
     });
-    changed ||= !isSameValue(value, spanPatch[field]);
+    changed ||= !isSameContent(value, spanPatch[field]);
     if (value === undefined) {
       continue;
     }
@@ -361,7 +365,7 @@ function deriveRedactedMetadataEdits({
   const next: TraceMetadataEdits = {};
   for (const [key, value] of Object.entries(metadata)) {
     const readable = redacted[traceAttributeKeyForMetadata(key)];
-    next[key] = isSameValue(readable, value) ? value : readable;
+    next[key] = isSameContent(readable, value) ? value : readable;
   }
 
   return next;
@@ -414,11 +418,6 @@ function readableTraceFieldValue({
   return text === edit.value ? edit : { value: text };
 }
 
-/** A redacted field equals the captured one when nothing in it was hidden. */
-function isSameValue(next: unknown, previous: unknown): boolean {
-  return next === previous || JSON.stringify(next) === JSON.stringify(previous);
-}
-
 /**
  * The trace-level edits this viewer may read, or undefined when none survive.
  */
@@ -452,7 +451,7 @@ function redactTraceEdits({
       tools,
       scrub,
     });
-    isChanged ||= !isSameValue(value, traceEdits[field]);
+    isChanged ||= !isSameContent(value, traceEdits[field]);
     if (value === undefined) {
       continue;
     }
@@ -564,7 +563,7 @@ function findWithheldFieldsShown({
       (field) =>
         before.get(spanId)?.[field] === undefined &&
         after.get(spanId)?.[field] !== undefined &&
-        isSameValue(saved.get(spanId)?.[field], span[field]),
+        isSameContent(saved.get(spanId)?.[field], span[field]),
     ).map((field) => ({ spanId, field }));
   });
 }
@@ -636,9 +635,9 @@ function findChangedField({
 }): TraceEditSpanField | TraceEditTraceField | undefined {
   return (
     TRACE_EDIT_SPAN_FIELDS.find((field) =>
-      from.spans.some((span, index) => !isSameValue(to.spans[index]?.[field], span[field])),
+      from.spans.some((span, index) => !isSameContent(to.spans[index]?.[field], span[field])),
     ) ??
-    TRACE_EDIT_TRACE_FIELDS.find((field) => !isSameValue(to.trace?.[field], from.trace?.[field]))
+    TRACE_EDIT_TRACE_FIELDS.find((field) => !isSameContent(to.trace?.[field], from.trace?.[field]))
   );
 }
 
@@ -746,7 +745,7 @@ function toolTurnViewFor({
   const hideParams: ToolTurnView["hideParams"] = (params) => {
     // System messages first: hiding tool calls can take the role off a message.
     const hidden = redactParams(hideSystem(params));
-    return isSameValue(hidden, params) ? params : hidden;
+    return isSameContent(hidden, params) ? params : hidden;
   };
   const audience = hiddenCategoryAudience({ protections, category: "tools" });
   if (!audience.hidden) return () => ({ ...TOOLS_VISIBLE, hideParams, hideMetadata: hideSystem });
@@ -756,7 +755,7 @@ function toolTurnViewFor({
     hidesError: true,
     hide: <T>(value: T, place: TextPlace): T => {
       const hidden = hideToolTurns({ value, placeholder, place }) as T;
-      return isSameValue(hidden, value) ? value : hidden;
+      return isSameContent(hidden, value) ? value : hidden;
     },
     hideParams,
     hideMetadata: (metadata) => redactMetadata(hideSystem(metadata)),

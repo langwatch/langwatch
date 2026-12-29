@@ -301,3 +301,76 @@ describe("given a corrected input or output that may hold a system message", () 
     });
   });
 });
+
+/** Deeper than a recursive walk can go, whatever stack the test runs on. */
+const LEVELS = 50_000;
+const nested = (value: unknown): Record<string, unknown> => {
+  let node: unknown = value;
+  for (let level = 0; level < LEVELS; level++) node = { part: node };
+  return node as Record<string, unknown>;
+};
+
+describe("given a correction nested far deeper than a read looks into", () => {
+  const SECRET = "Only admins may read this";
+  const readParams = (protections: Protections, params: Record<string, unknown>) =>
+    redactPatchForViewer({
+      patch: {
+        version: 1,
+        spans: [{ spanId: "span-1", name: "renamed", params }],
+        deletedSpanIds: [],
+      },
+      protections,
+    }).spans[0];
+
+  describe("when a viewer who may not read output reads it", () => {
+    /** @scenario "A very deeply nested correction still reads, its deepest part hidden" */
+    it.each([
+      ["as records", nested(SECRET)],
+      ["as text", `${'{"part":'.repeat(LEVELS)}"${SECRET}"${"}".repeat(LEVELS)}`],
+    ])("hides the output held %s and each copy of it", (_shape, output) => {
+      const span = readParams(OUTPUT_HIDDEN, {
+        "gen_ai.completion": output,
+        "app.copy": `They said: ${SECRET}`,
+        "app.deep_copy": nested(SECRET),
+        "app.kept": "plain",
+      });
+
+      expect(span?.name).toBe("renamed");
+      expect(span?.params).toMatchObject({
+        "gen_ai.completion": PLACEHOLDER,
+        "app.copy": "[REDACTED]",
+        "app.kept": "plain",
+      });
+      expect(JSON.stringify(span)).not.toContain(SECRET);
+    });
+  });
+
+  describe("when part of it is hidden from the viewer by another rule", () => {
+    /** @scenario "A very deeply nested correction still reads, its deepest part hidden" */
+    it.each<[string, Protections, unknown]>([
+      ["the system prompt", SYSTEM_HIDDEN, { role: "system", content: SECRET }],
+      [
+        "an attribute",
+        { ...FULL, hiddenAttributes: [{ pattern: "*.secret", visibleTo: "Admins" }] },
+        { secret: SECRET },
+      ],
+    ])("hides %s and keeps the other values", (_rule, protections, hiddenValue) => {
+      const span = readParams(protections, {
+        "app.deep": nested(hiddenValue),
+        "app.kept": "plain",
+      });
+
+      expect(span?.params).toMatchObject({ "app.kept": "plain" });
+      expect(JSON.stringify(span)).not.toContain(SECRET);
+    });
+  });
+
+  describe("when a viewer who may read everything reads it", () => {
+    /** @scenario "A very deeply nested correction still reads, its deepest part hidden" */
+    it("reads it as saved", () => {
+      const params = { "gen_ai.completion": nested(SECRET) };
+
+      expect(readParams(FULL, params)?.params).toBe(params);
+    });
+  });
+});

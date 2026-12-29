@@ -9,6 +9,8 @@ import {
 } from "@langwatch/data-privacy-contract";
 import type { CategoryVisibility, Protections } from "@langwatch/trace-contract";
 
+import { MAX_DEPTH } from "../features/read/rules/trace-tool-turn-shapes.rules.ts";
+
 /** One pattern whose values are hidden, and who may still read them. */
 export interface HiddenAttributeRule {
   pattern: string;
@@ -108,14 +110,17 @@ export function findContentUnderKeys({
   const keys = CONTENT_KEY_CATALOG[category].filter((key) => key !== OUTCOME_KEY);
   const isContent = (path: string): boolean =>
     keys.some((key) => path === key || path.startsWith(`${key}.`)) && !isReadableChildKey(path);
-  const under = (node: Record<string, unknown>, prefix: string): Record<string, unknown>[] =>
-    Object.entries(node).flatMap(([key, value]) => {
-      if (isPlainObject(value)) return under(value, `${prefix}${key}.`);
+  const under = ({ node, path }: { node: object; path: string[] }): Record<string, unknown>[] =>
+    Object.entries(node).flatMap(([key, value]: [string, unknown]) => {
+      const place = [...path, key];
+      // Past the limit a record is taken whole: its path already says whether it is content.
+      if (isPlainObject(value) && place.length <= MAX_DEPTH)
+        return under({ node: value, path: place });
 
-      return isContent(`${prefix}${key}`) ? [{ [key]: value }] : [];
+      return isContent(place.join(".")) ? [{ [key]: value }] : [];
     });
 
-  return under(attributes, "");
+  return under({ node: attributes, path: [] });
 }
 
 /** What replaces a value a rule hides: a placeholder, or a record keeping the call's identity. */
@@ -155,11 +160,13 @@ function redactNode({
   matchers,
   node,
   prefix,
+  depth,
 }: {
   marker?: string;
   matchers: readonly HiddenMatcher[];
   node: Record<string, unknown>;
   prefix: string;
+  depth: number;
 }): RedactionResult {
   let changed = false;
   const next: Record<string, unknown> = {};
@@ -172,8 +179,14 @@ function redactNode({
       continue;
     }
 
+    if (isPlainObject(value) && depth >= MAX_DEPTH) {
+      next[key] = marker ?? "[REDACTED]";
+      changed = true;
+      continue;
+    }
+
     if (isPlainObject(value)) {
-      const child = redactNode({ marker, matchers, node: value, prefix: path });
+      const child = redactNode({ marker, matchers, node: value, prefix: path, depth: depth + 1 });
       next[key] = child.value;
       changed = changed || child.changed;
       continue;
@@ -187,8 +200,8 @@ function redactNode({
 
 /**
  * Replaces each value whose dotted path matches a hidden pattern with `marker`, or by default a
- * placeholder naming who can see it. Arrays are leaves, input is never mutated, the original
- * reference returns when nothing matches, and patterns compile once per redactor.
+ * placeholder naming who can see it, and hides a record nested too deep to check. Arrays are
+ * leaves, input is never mutated, and the original reference returns when nothing matches.
  */
 export function createAttributeRedactor({
   hidden,
@@ -208,7 +221,7 @@ export function createAttributeRedactor({
       return value;
     }
 
-    const result = redactNode({ marker, matchers, node: value, prefix: "" });
+    const result = redactNode({ marker, matchers, node: value, prefix: "", depth: 0 });
 
     return (result.changed ? result.value : value) as T;
   };

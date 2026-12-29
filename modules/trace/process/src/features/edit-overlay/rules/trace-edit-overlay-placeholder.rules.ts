@@ -45,16 +45,37 @@ export function holdsPlaceholderText(value: unknown): boolean {
   return typeof value === "string" && value.includes("[REDACTED]");
 }
 
-function placeholderPaths(node: unknown, path: Path = [], matches = isPlaceholder): Path[] {
-  if (matches(node)) return [path];
-  if (Array.isArray(node))
-    return node.flatMap((child, index) => placeholderPaths(child, [...path, index], matches));
-  if (isRecord(node)) {
-    return Object.entries(node).flatMap(([key, child]) =>
-      placeholderPaths(child, [...path, key], matches),
-    );
+/** A value on a walk, linked to the one holding it, so a path is built only for a match. */
+type Step = { value: unknown; key?: string | number; parent?: Step };
+
+function pathOf(step: Step): Path {
+  const path: Path = [];
+  for (let at = step; at.parent && at.key !== undefined; at = at.parent) path.push(at.key);
+  return path.toReversed();
+}
+
+function stepsInto(parent: Step): Step[] {
+  const { value } = parent;
+  if (Array.isArray(value)) return value.map((child, key) => ({ value: child, key, parent }));
+  if (!isRecord(value)) return [];
+  return Object.entries(value).map(([key, child]) => ({ value: child, key, parent }));
+}
+
+/** The path of each match in `node`, in order; a loop, as a correction can nest at any depth. */
+function placeholderPaths({
+  node,
+  matches = isPlaceholder,
+}: {
+  node: unknown;
+  matches?: (value: unknown) => boolean;
+}): Path[] {
+  const paths: Path[] = [];
+  const pending: Step[] = [{ value: node }];
+  for (let step = pending.pop(); step; step = pending.pop()) {
+    if (matches(step.value)) paths.push(pathOf(step));
+    else for (const child of stepsInto(step).toReversed()) pending.push(child);
   }
-  return [];
+  return paths;
 }
 
 /** The value `source` holds at the place `path` has in `saved`; a list must keep its length. */
@@ -150,7 +171,7 @@ function keptAttribute({ saved, sources, path }: { saved: unknown; sources: Sour
   const place = attributeOf({ saved, sources, path });
   const at = (source: unknown) => sourceAt({ saved, source, path: place });
   const same =
-    sources.sentAsShown.get(placeKey(place)) ?? sameValue(at(saved), at(sources.shownStored));
+    sources.sentAsShown.get(placeKey(place)) ?? isSameContent(at(saved), at(sources.shownStored));
   sources.sentAsShown.set(placeKey(place), same);
   return same && at(sources.stored) !== undefined ? place : void 0;
 }
@@ -236,7 +257,7 @@ function resolved<T extends Record<string, unknown>>({
   hide: Hide;
   toolsHidden: boolean;
 }): T {
-  const paths = placeholderPaths(saved);
+  const paths = placeholderPaths({ node: saved });
   const hidden = (source: Source) => (source && paths.length > 0 ? hide(source) : void 0);
   const sources = {
     ...given,
@@ -271,7 +292,7 @@ function quoteWrites({
   sources: Sources;
   toolsHidden: boolean;
 }): Write[] {
-  return placeholderPaths(saved, [], quotesPlaceholder).flatMap((path) => {
+  return placeholderPaths({ node: saved, matches: quotesPlaceholder }).flatMap((path) => {
     const at = (source: unknown) => sourceAt({ saved, source, path });
     const typed = at(saved);
     const fromStored = isStoredAt({ path, sources });
@@ -292,14 +313,36 @@ type Original = Pick<Trace, "spans" | "metadata" | "input" | "output"> | null | 
 
 type ContentSide = { field: (typeof CONTENT_SIDES)[number]; sent: unknown; kept: unknown };
 
-function sameValue(a: unknown, b: unknown): boolean {
-  if (Array.isArray(a)) {
-    return Array.isArray(b) && a.length === b.length && a.every((x, i) => sameValue(x, b[i]));
+type Compared = { isSameShape: boolean; children: [unknown, unknown][] };
+
+/** The values two lists or records hold at the same places, when they have the same places. */
+function compareShape(a: unknown, b: unknown): Compared {
+  if (Array.isArray(a) && Array.isArray(b)) {
+    return { isSameShape: a.length === b.length, children: a.map((x, i) => [x, b[i]]) };
   }
-  if (!isRecord(a) || !isRecord(b)) return a === b;
+  if (!isRecord(a) || !isRecord(b)) return { isSameShape: false, children: [] };
   const keys = Object.keys(a).filter((key) => a[key] !== undefined);
   const otherKeys = Object.keys(b).filter((key) => b[key] !== undefined);
-  return keys.length === otherKeys.length && keys.every((key) => sameValue(a[key], b[key]));
+  return {
+    isSameShape: keys.length === otherKeys.length,
+    children: keys.map((key) => [a[key], b[key]]),
+  };
+}
+
+/**
+ * Equal content, whatever the key order; an undefined entry counts as absent. A loop, as a stored
+ * correction can nest at any depth.
+ */
+export function isSameContent(a: unknown, b: unknown): boolean {
+  const pending: [unknown, unknown][] = [[a, b]];
+  for (let pair = pending.pop(); pair; pair = pending.pop()) {
+    const [left, right] = pair;
+    if (left === right) continue;
+    const { isSameShape, children } = compareShape(left, right);
+    if (!isSameShape) return false;
+    for (const child of children) pending.push(child);
+  }
+  return true;
 }
 
 /** The stored, original and shown spans by span id, each built once per save. */
@@ -363,7 +406,8 @@ function spanContentSides({
 
 /** Tool calls the saver may not read are placeholders in input and output: kept only unchanged. */
 function isChangedContent({ sent, kept }: ContentSide): boolean {
-  return placeholderPaths(sent, [], holdsPlaceholderText).length > 0 && !sameValue(sent, kept);
+  const quotes = placeholderPaths({ node: sent, matches: holdsPlaceholderText });
+  return quotes.length > 0 && !isSameContent(sent, kept);
 }
 
 function refuseChangedContent(sides: ContentSide[]): void {
@@ -429,7 +473,8 @@ export function withCostsHidden(patch: TraceEditOverlayPatch): TraceEditOverlayP
 
 /** Whether a correction holds a placeholder anywhere a value could be put back or refused. */
 export function holdsPlaceholder(patch: TraceEditOverlayPatch): boolean {
-  const holds = (node: unknown) => placeholderPaths(node, [], holdsPlaceholderText).length > 0;
+  const holds = (node: unknown) =>
+    placeholderPaths({ node, matches: holdsPlaceholderText }).length > 0;
   const params = [patch.trace?.metadata, ...patch.spans.map((span) => span.params)];
   const index = indexSpans({ stored: null, original: null, shown: null });
   const content = contentSides({ patch, stored: null, original: null, index });

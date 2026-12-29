@@ -3,6 +3,7 @@ import type { Instant } from "@langwatch/time";
 import {
   emptyTraceEditOverlayPatch,
   encodeSpanIOFromEditedText,
+  indexSpanPatches,
   parseTraceEditOverlayPatch,
   patchHasAnyEdit,
   TraceEditChangedMeanwhileError,
@@ -146,12 +147,6 @@ export class TraceEditOverlayService {
       throw new ValidationError("A trace correction must change something.");
     }
 
-    // Which of two entries counts would depend on the reader.
-    const spanIds = new Set(parsed.data.spans.map((span) => span.spanId));
-    if (spanIds.size !== parsed.data.spans.length) {
-      throw new ValidationError("A trace correction can name each span only once.");
-    }
-
     const write = { projectId, traceId, patch: parsed.data, userId };
     const row =
       asRead === undefined
@@ -271,7 +266,8 @@ export class TraceEditOverlayService {
     check?: TraceEditCheck;
   } & AsRead): Promise<TraceEditOverlayDto> {
     const current = await this.currentPatch({ projectId, traceId });
-    const existingSpan = current.spans.find((span) => span.spanId === spanId);
+    // A span an older correction names twice: only the entry reads apply changes.
+    const existingSpan = indexSpanPatches(current).get(spanId);
 
     const edited: TraceEditSpanPatch = {
       ...(existingSpan ?? { spanId }),
@@ -283,7 +279,7 @@ export class TraceEditOverlayService {
     const merged: TraceEditOverlayPatch = {
       ...current,
       spans: existingSpan
-        ? current.spans.map((span) => (span.spanId === spanId ? edited : span))
+        ? current.spans.map((span) => (span === existingSpan ? edited : span))
         : [...current.spans, edited],
     };
     if (patchHasAnyEdit(current)) await check?.({ stored: current, next: merged });
@@ -321,7 +317,7 @@ export class TraceEditOverlayService {
     }
 
     const current = parseTraceEditOverlayPatch(existing.patch);
-    const existingSpan = current?.spans.find((span) => span.spanId === spanId);
+    const existingSpan = current ? indexSpanPatches(current).get(spanId) : void 0;
     if (!current || existingSpan?.[field] === undefined) {
       return { outcome: "absent" };
     }
@@ -334,9 +330,9 @@ export class TraceEditOverlayService {
       ...current,
       spans: spanKeepsEdits
         ? current.spans.map((span) =>
-            span.spanId === spanId ? (remainingSpanEdits as TraceEditSpanPatch) : span,
+            span === existingSpan ? (remainingSpanEdits as TraceEditSpanPatch) : span,
           )
-        : current.spans.filter((span) => span.spanId !== spanId),
+        : current.spans.filter((span) => span !== existingSpan),
     };
 
     if (!patchHasAnyEdit(next)) {
