@@ -300,12 +300,15 @@ describe("a streamed run over three rows that answer at the same moment", () => 
   });
 
   /** @scenario "A late result that arrives with the run's last frame is sent before it" */
-  it("sends a result that arrives right behind the end before it", async () => {
+  it("sends a result that arrives while the stored results are read for the end", async () => {
     const frames = await streamed({
       published: [1, 2, 4, 5, 6, 7],
+      // Something to read, so the read takes its time, but not the missing result.
+      kept: [1],
+      readMs: 500,
       publishedLater: [
         { atMs: 3_000, seq: 8 },
-        { atMs: 3_000, seq: 3 },
+        { atMs: 3_200, seq: 3 },
       ],
     });
 

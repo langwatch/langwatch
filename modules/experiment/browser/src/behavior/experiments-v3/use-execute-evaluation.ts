@@ -155,8 +155,7 @@ const writeEvaluatorResult = ({
 type ExecutionSink = {
   setRunId: (runId: string | null) => void;
   setProgress: (progress: { completed: number; total: number }) => void;
-  /** A cell's cost; a followed run sends a cell again, and its cost counts once. */
-  addCost: (cost: { cell: string; cost: number }) => void;
+  addCost: (cost: number) => void;
   setError: (error: string | null) => void;
   setStatus: (status: ExecutionStatus) => void;
   setIsAborting: (isAborting: boolean) => void;
@@ -186,7 +185,7 @@ const onTargetResult = (event: EventOf<"target_result">, sink: ExecutionSink): v
     });
   }
   if (event.cost) {
-    sink.addCost({ cell: `${event.rowIndex}:${event.targetId}`, cost: event.cost });
+    sink.addCost(event.cost);
   }
 };
 
@@ -326,16 +325,20 @@ const wasRefused = (err: unknown): boolean =>
   // A gateway's 502 or 504 says only that its server's answer was lost.
   err instanceof FetchSSERefusedError && ![502, 504].includes(err.httpStatus);
 
-/** Adds each cell's cost once, however often the run's stream sends the cell. */
-const withCostsOnce = (sink: ExecutionSink): ExecutionSink => {
-  const counted = new Set<string>();
-  return {
-    ...sink,
-    addCost: ({ cell, cost }) => {
-      if (counted.has(cell)) return;
-      counted.add(cell);
-      sink.addCost({ cell, cost });
-    },
+/**
+ * Folds a run's events, each result once. A followed run sends its results again, and by then a
+ * newer run may have filled the cell; a repeat would undo that and count its cost twice.
+ */
+const foldingEachResultOnce = (sink: ExecutionSink) => {
+  const heard = new Set<string>();
+  return (event: EvaluationV3Event): void => {
+    if (event.type === "target_result" || event.type === "evaluator_result") {
+      const evaluatorId = event.type === "evaluator_result" ? event.evaluatorId : null;
+      const key = JSON.stringify([event.rowIndex, event.targetId, evaluatorId]);
+      if (heard.has(key)) return;
+      heard.add(key);
+    }
+    applyExecutionEvent(event, sink);
   };
 };
 
@@ -551,7 +554,7 @@ const watchOpenExperiment = (experimentId: string | undefined) => {
 const streamExecution = async ({
   request,
   executingCells,
-  sink: hookSink,
+  sink,
   onRunStarted,
   openLiteMemberRestriction,
   experimentId,
@@ -567,7 +570,7 @@ const streamExecution = async ({
   const view = watchOpenExperiment(experimentId);
   const { isOpen } = view;
   const completion = trackCompletion();
-  const sink = withCostsOnce(hookSink);
+  const fold = foldingEachResultOnce(sink);
   let runId: string | undefined;
   const onEvent = (event: EvaluationV3Event): void => {
     if (event.type === "execution_started") {
@@ -578,7 +581,7 @@ const streamExecution = async ({
       onRunStarted?.(event.runId);
     }
     completion.see(event);
-    if (isOpen()) applyExecutionEvent(event, sink);
+    if (isOpen()) fold(event);
   };
   const release = () => {
     if (!isOpen()) return;
@@ -675,7 +678,7 @@ export const useExecuteEvaluation = (): UseExecuteEvaluationReturn => {
     () => ({
       setRunId,
       setProgress,
-      addCost: ({ cost }) => setTotalCost((prev) => prev + cost),
+      addCost: (cost) => setTotalCost((prev) => prev + cost),
       setError,
       setStatus,
       setIsAborting,

@@ -125,6 +125,28 @@ describe("a run whose page lost its connection", () => {
     expect(boundary.toast).not.toHaveBeenCalled();
   });
 
+  /** @scenario "A followed run leaves a cell that a newer run filled" */
+  it("keeps a newer run's result when the older run sends its own again", async () => {
+    await runFor([
+      ({ onEvent, onError }) => {
+        onEvent(started);
+        onEvent(output(0));
+        onError(lost);
+      },
+      ({ onEvent }) => {
+        useEvaluationsV3Store
+          .getState()
+          .setResults({ targetOutputs: { t1: ["answer of the newer run"] } });
+        for (const event of [started, output(0), output(1), { type: "done" }]) onEvent(event);
+      },
+    ]);
+
+    expect(useEvaluationsV3Store.getState().results.targetOutputs.t1).toEqual([
+      "answer of the newer run",
+      "answer 1",
+    ]);
+  });
+
   /** @scenario "The experiment page shows an error only when the run failed" */
   it("shows the run's own error once the followed run failed", async () => {
     const { hook, statusWhileLost } = await runFor([

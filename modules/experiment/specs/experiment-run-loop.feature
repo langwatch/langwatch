@@ -481,7 +481,7 @@ Feature: An experiment run executes on its pipeline
   @unit
   Scenario: A late result that arrives with the run's last frame is sent before it
     Given a streamed run that went on without one row's result
-    When that result arrives right behind the run's last frame
+    When that result arrives right behind the run's last frame, or while the stored results are read
     Then the stream carries the result, then the last frame
 
   @unit
@@ -515,6 +515,14 @@ Feature: An experiment run executes on its pipeline
     Then the page still shows the run as running and shows no error
     And it opens the run's stream again, and shows the results and the end it is sent
     And each cell's cost is counted once
+
+  @integration
+  Scenario: A followed run leaves a cell that a newer run filled
+    Given a run whose connection was lost after one cell's result
+    And a newer run that filled that cell since
+    When the page follows the older run and is sent that result again
+    Then the cell keeps the newer run's result
+    And the older run still fills its other cells
 
   @integration
   Scenario: The experiment page shows an error only when the run failed

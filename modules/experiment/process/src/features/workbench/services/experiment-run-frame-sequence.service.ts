@@ -98,25 +98,29 @@ export class ExperimentRunFrameSequenceService {
       for (const frame of frames) this.#noteSent(frame);
       return frames;
     }
-    // Nothing is read after the run's last frame, so a late result goes before it.
-    const late = frames.slice(end + 1).filter((frame) => findRunResultKeys(frame).length > 0);
-    const before = [...frames.slice(0, end), ...late];
-    for (const frame of before) this.#noteSent(frame);
     // The run is over, so a result still missing arrives with its last frame or not at all.
-    return [...before, ...(await this.#missingResults()), frames[end]!];
+    const stored = await this.#storedResults();
+    // Nothing is read after the last frame, so what arrived behind it goes before it.
+    const late = [...frames.slice(end + 1), ...this.#ready, ...stored];
+    const before = frames.slice(0, end);
+    for (const frame of before) this.#noteSent(frame);
+    for (const frame of late) {
+      const [key] = findRunResultKeys(frame);
+      if (key === undefined || this.#sentResults.has(key)) continue;
+      this.#noteSent(frame);
+      before.push(frame);
+    }
+    return [...before, frames[end]!];
   }
 
   #noteSent(frame: EvaluationV3Event): void {
     for (const key of findRunResultKeys(frame)) this.#sentResults.add(key);
   }
 
-  /** The results the run's progress keeps that this stream never sent. */
-  async #missingResults(): Promise<EvaluationV3Event[]> {
+  /** The results the run's progress keeps. */
+  async #storedResults(): Promise<EvaluationV3Event[]> {
     const progress = await this.#findProgressInTime();
-    if (!progress) return [];
-    return [...storedResultsOf(progress)]
-      .filter(([key]) => !this.#sentResults.has(key))
-      .map(([, frame]) => frame);
+    return progress ? [...storedResultsOf(progress).values()] : [];
   }
 
   /** Releases the frames that follow the last one, and starts the wait for a missing one. */
