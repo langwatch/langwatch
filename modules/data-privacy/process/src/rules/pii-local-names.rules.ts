@@ -77,15 +77,17 @@ export function localNamesIn({
   const whole = wholeNamesIn({ text, tokens });
   const found = foundWords({ text, tokens, words, scores });
   const nameEdges = new Set(whole.flatMap(({ start, end }) => [start, end]));
+  const keyAt = jsonKeysOf(text);
   const names = joinedNames({ text, words, found, scores, nameEdges }).map((name) =>
-    name.entity === "LOCATION" ? withHouseNumber({ text, name }) : name,
+    name.entity === "LOCATION"
+      ? withWholePlaceValue({ text, keyAt, name: withHouseNumber({ text, name }) })
+      : name,
   );
   const chinese = chineseNamesIn({ text, segmenter }).map((range) => ({
     ...range,
     entity: "PERSON" as const,
     isSure: true,
   }));
-  const keyAt = jsonKeysOf(text);
   // One word names the thing in a "project_name", as with a Latin name; two or more are a person.
   const uncased = uncasedNamesIn(text);
   const alone = new Set(uncased.filter(({ start, end }) => !/\s/.test(text.slice(start, end))));
@@ -299,12 +301,32 @@ function isPlaceValue({
 
 /** The words between the quotes around a place: "Buenos Aires" of {"city":"Buenos Aires"}. */
 function quotedValueAround({ text, at }: { text: string; at: number }): string {
+  const { start, end } = quotesAround({ text, at });
+  return text.slice(start, end).replace(/\s+/g, " ");
+}
+
+function quotesAround({ text, at }: { text: string; at: number }): { start: number; end: number } {
   const [open, close] = [text.lastIndexOf('"', at - 1), text.indexOf('"', at)];
-  if (open < 0 || close < 0) return "";
-  return text
-    .slice(open + 1, close)
-    .replace(/\\$/, "")
-    .replace(/\s+/g, " ");
+  if (open < 0 || close < 0) return { start: at, end: at };
+  return { start: open + 1, end: text[close - 1] === "\\" ? close - 1 : close };
+}
+
+/** The whole "Czech Republic" of {"country":"Czech Republic"} when one of its words is found. */
+function withWholePlaceValue({
+  text,
+  keyAt,
+  name,
+}: {
+  text: string;
+  keyAt: (start: number) => JsonPlace;
+  name: LocalName;
+}): LocalName {
+  const { key, keyEnd } = keyAt(name.start);
+  if (!isPlaceKey(key) || !isInValueOf({ text, keyEnd, start: name.start })) return name;
+  const { start, end } = quotesAround({ text, at: name.start });
+  if (start > name.start || end < name.end) return name;
+  const words = quotedValueAround({ text, at: name.start }).toLowerCase();
+  return isPlacePhrase(words) ? { ...name, start, end } : name;
 }
 
 /** The places most people live in, which no list holds as an everyday word: "Paris", "Tokyo". */

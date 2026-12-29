@@ -408,6 +408,7 @@ describe("given text in capitals, initials and the best known places", () => {
     ['{"city":"New York"}', '{"city":"[LOCATION]"}'],
     ['{"city":"Buenos Aires"}', '{"city":"[LOCATION]"}'],
     ['{"country":"Sri Lanka"}', '{"country":"[LOCATION]"}'],
+    ['{"country":"Czech Republic"}', '{"country":"[LOCATION]"}'],
     ["New York is nice", "[LOCATION] is nice"],
   ])("hides the place in %s", (text, expected) => {
     expect(hidden(text)).toBe(expected);
