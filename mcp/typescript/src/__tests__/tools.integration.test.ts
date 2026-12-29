@@ -122,6 +122,26 @@ describe("handleSearchTraces()", () => {
 
       expect(result).toContain("x".repeat(100) + "...");
     });
+
+    it("truncates long input on code-point boundaries without splitting a surrogate pair", async () => {
+      const longText = "a".repeat(99) + "😀" + "z".repeat(20);
+      mockSearchTraces.mockResolvedValue({
+        traces: [
+          {
+            trace_id: "trace-2",
+            input: { value: longText },
+          },
+        ],
+        pagination: { totalHits: 1 },
+      });
+
+      const result = await handleSearchTraces({});
+
+      expect(result).toContain("a".repeat(99) + "😀" + "...");
+      // With the /u flag the regex engine walks code points, so this class
+      // matches only unpaired surrogates, not the halves of an astral char.
+      expect(result).not.toMatch(/[\uD800-\uDFFF]/u);
+    });
   });
 
   describe("when format is json", () => {
