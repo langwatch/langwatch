@@ -251,20 +251,23 @@ daily clustering and langevals can be removed later (row 9.3).
       that paused itself after errors stays too: its row cannot tell that from a member switching it
       on first;
     - its evaluator has only versions the system wrote, no label, and runs in no other online
-      evaluation.
+      evaluation;
+    - no automation, active or paused, follows it or names it in its filters or query, as deleting
+      the online evaluation deletes the automations that follow it. No other online evaluation,
+      enabled or not, reads its results, as it would never run again.
 
-    Anything else ends the project as kept, with the reason. A failed read of topics,
-    retention or results leaves it waiting. A member's own Topics evaluation is never read, as the step starts from the
-    move's row.
+    Anything else ends the project as kept, with the reason. A failed read of topics, retention,
+    results or automations leaves it waiting. A member's own Topics evaluation is never read, as the
+    step starts from the move's row.
 
     The row is the checkpoint. The step marks it `removing` on the version it read, deletes the
     online evaluation, drops its `EvaluationTopic` rows, archives the evaluator and marks the row
     `removed`; a pass that stopped anywhere goes on from the mark, and the move leaves a row marked
-    `removing` alone. While the online evaluation is still there, that pass checks it again: one a
-    member changed after the mark stays and gets its row back. A changed evaluator is not archived.
-    From the first mark the project has no default topic evaluation, so its daily clustering runs
-    again at its next slot. The marks live in `backfillAfter`, which holds no history position then,
-    so no column is added.
+    `removing` alone. While the online evaluation is still there, that pass checks all of
+    the above again: one a member changed or follows since the mark stays and gets its row back. A
+    changed evaluator is not archived. From the first mark the project has no default topic
+    evaluation, so its daily clustering runs again at its next slot. The marks live in
+    `backfillAfter`, which holds no history position then, so no column is added.
 
     A `removed` project stays settled and is read again each hour. Once its traces get topics, the
     step hands it to the move, which gives the row a new evaluator and online evaluation. Both take
@@ -278,9 +281,13 @@ daily clustering and langevals can be removed later (row 9.3).
     Accepted: a daily clustering older than the 50 runs its history keeps, on a model without a
     price, whose traces were deleted by a retention raised again since, reads as never used.
     Also a member's edit in the moment between the checks and the delete is lost with an
-    evaluation that never gave a result. The proof also keeps evaluations nothing ever used: with
-    retention of 32 days or less, in a project whose first trace is younger than the evaluation's
-    history, or once the evaluation is older than retention less 32 days (17 days at the default 49).
+    evaluation that never gave a result. Results on archived traces are not read, as every read of
+    results and topics leaves those traces out: an evaluation whose only results are on them is
+    removed, and restoring the traces does not bring it back. A dashboard graph that names the
+    evaluation does not keep it, as it never showed a result. The proof also keeps evaluations
+    nothing ever used: with retention of 32 days or less, in a project whose first trace is younger
+    than the evaluation's history, or once the evaluation is older than retention less 32 days (17
+    days at the default 49).
 
 ## Rollback
 

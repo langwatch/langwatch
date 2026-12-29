@@ -2,6 +2,7 @@
  * The move's harness: the memory repositories and scripted peers its suites share.
  * Spec: modules/topic/specs/topic-move-to-evaluation.feature.
  */
+import type { AutomationApi, Trigger } from "@langwatch/automation-contract";
 import type { DataRetentionApi } from "@langwatch/data-retention-contract";
 import type { EvaluationApi, ReportEvaluationCommandData } from "@langwatch/evaluation-contract";
 import {
@@ -169,6 +170,10 @@ type HarnessState = {
   failEvaluatorArchive: boolean;
   /** Results cannot be read while set. */
   failResultReads: boolean;
+  /** Automations cannot be read while set. */
+  failAutomationReads: boolean;
+  /** The project's automations, by the online evaluation each follows. */
+  automations: Pick<Trigger, "monitorId" | "active">[];
   /** The online evaluations with a live result. */
   judged: Set<string>;
   now: number;
@@ -303,6 +308,7 @@ function monitorsOf(state: HarnessState) {
       live()
         .filter((monitor) => monitor.input.evaluatorId === evaluatorId)
         .map((monitor) => ({ id: monitor.id, name: monitor.input.name })),
+    list: async () => live().map((row) => ({ ...monitorOf(row), evaluator: null })),
     findById: async ({ id }) => {
       const monitor = live().find((row) => row.id === id);
       if (!monitor) return undefined;
@@ -468,6 +474,12 @@ function serviceOf({
     recentUse,
     evaluators: evaluatorApi,
     monitors,
+    automations: createApiFixture<AutomationApi>({
+      getAllForProject: async () => {
+        if (state.failAutomationReads) throw new Error("Postgres is not answering");
+        return state.automations.map((automation) => ({ filters: {}, ...automation }) as Trigger);
+      },
+    }),
     evaluations,
     move,
     now,
@@ -493,6 +505,8 @@ export function harness(setup: Setup = {}) {
     failMonitorDelete: false,
     failEvaluatorArchive: false,
     failResultReads: false,
+    failAutomationReads: false,
+    automations: [],
     judged: new Set(),
     now: NOW,
     passClockMs: 0,

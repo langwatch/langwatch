@@ -9,6 +9,8 @@ import { describe, expect, it } from "vitest";
 import { nextDailySlot } from "../topic-clustering-process.rules.ts";
 import {
   backfillCheckpointOf,
+  doesAutomationNameMonitor,
+  doesMonitorRunAfter,
   isUntouchedSystemMonitor,
   parseBackfillCheckpoint,
   topicMoveBackfillWindow,
@@ -19,6 +21,34 @@ import {
 } from "../topic-move.rules.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+describe("what follows an evaluation", () => {
+  const monitorId = "monitor_topics";
+  const automation = { monitorId: null, filters: {}, filterQuery: null, query: null };
+
+  /** @scenario "A Topics evaluation something else follows stays" */
+  it.each([
+    ["follows it", { monitorId }, true],
+    ["filters on it", { filters: { "evaluations.label": { [monitorId]: ["Billing"] } } }, true],
+    ["names it in its filter query", { filterQuery: `evaluator:${monitorId}` }, true],
+    ["names it in its query", { query: `SELECT 1 WHERE EvaluatorId = '${monitorId}'` }, true],
+    ["follows another one", { monitorId: "monitor_other" }, false],
+  ])("reads an automation that %s", (_case, conditions, follows) => {
+    const read = { automation: { ...automation, ...conditions }, monitorId };
+    expect(doesAutomationNameMonitor(read)).toBe(follows);
+  });
+
+  /** @scenario "A Topics evaluation something else follows stays" */
+  it.each([
+    ["the plan names it", { matchPlan: { runsAfter: [monitorId] } }, true],
+    ["the query names it", { query: `SELECT 1 WHERE EvaluatorId = '${monitorId}'` }, true],
+    ["neither names it", { query: "SELECT 1", matchPlan: { runsAfter: ["monitor_b"] } }, false],
+    ["it has no query", {}, false],
+  ])("reads whether an evaluation runs after it when %s", (_case, fields, follows) => {
+    const monitor = fields as Parameters<typeof doesMonitorRunAfter>[0]["monitor"];
+    expect(doesMonitorRunAfter({ monitor, monitorId })).toBe(follows);
+  });
+});
 
 describe("isUntouchedSystemMonitor", () => {
   const createdAt = new Date("2026-12-20T03:00:00.000Z");

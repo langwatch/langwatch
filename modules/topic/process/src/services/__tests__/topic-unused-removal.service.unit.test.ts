@@ -244,6 +244,22 @@ describe("TopicUnusedRemovalService", () => {
     );
 
     /** @scenario "A member's change after the clean-up stopped halfway is kept" */
+    it("gives the row back when a member set an automation on it after a failed delete", async () => {
+      const { h } = await movedForNothing();
+      h.state.failMonitorDelete = true;
+      await expect(h.cleanUp()).rejects.toThrow("not answering");
+      h.state.failMonitorDelete = false;
+      h.state.automations.push({ monitorId: MOVE_MONITOR, active: true });
+
+      await expect(h.cleanUp()).resolves.toMatchObject({
+        report: { kept: "automation_follows_it" },
+      });
+
+      expect(h.liveMonitorIds).toEqual([MOVE_MONITOR]);
+      expect(row(h)).toMatchObject({ monitorCreated: true, backfillAfter: null });
+    });
+
+    /** @scenario "A member's change after the clean-up stopped halfway is kept" */
     it("leaves the evaluator a member changed after its evaluation was deleted", async () => {
       const { h } = await movedForNothing();
       h.state.failEvaluatorArchive = true;
@@ -340,6 +356,41 @@ describe("TopicUnusedRemovalService", () => {
       h.state.failResultReads = true;
 
       await expectKept(h, "has_results");
+    });
+
+    /** @scenario "A Topics evaluation something else follows stays" */
+    it.each([true, false])("keeps one an automation follows, active: %s", async (active) => {
+      const { h } = await movedForNothing();
+      h.state.automations.push({ monitorId: MOVE_MONITOR, active });
+
+      await expectKept(h, "automation_follows_it");
+    });
+
+    /** @scenario "A Topics evaluation something else follows stays" */
+    it.each([true, false])(
+      "keeps one another evaluation runs after, enabled: %s",
+      async (enabled) => {
+        const { h } = await movedForNothing();
+        h.addMonitor({
+          ...h.monitors[0]!,
+          id: "monitor_member",
+          evaluatorId: "evaluator_member",
+          enabled,
+          query: `SELECT TraceId FROM evaluations WHERE EvaluatorId = '${MOVE_MONITOR}'`,
+        });
+
+        await expectKept(h, "evaluation_runs_after_it");
+      },
+    );
+
+    /** @scenario "A Topics evaluation the move created and nothing used is removed" */
+    it("removes one when an automation follows only another evaluation", async () => {
+      const { h } = await movedForNothing();
+      h.state.automations.push({ monitorId: "monitor_member", active: true });
+
+      await h.cleanUp();
+
+      expect(h.liveMonitorIds).toEqual([]);
     });
 
     /** @scenario "A Topics evaluation of a project whose traces still get topics stays" */
@@ -449,6 +500,7 @@ describe("TopicUnusedRemovalService", () => {
     ["failTopicReads", "recent_topics_unreadable"],
     ["failRetentionReads", "earlier_topics_unreadable"],
     ["failResultReads", "results_unreadable"],
+    ["failAutomationReads", "followers_unreadable"],
   ] as const)("waits while %s is set", async (failing, reason) => {
     const { h } = await movedForNothing();
     h.state[failing] = true;

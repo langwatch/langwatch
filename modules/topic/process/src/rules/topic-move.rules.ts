@@ -5,12 +5,13 @@
  */
 import { createHash } from "node:crypto";
 
+import type { Trigger } from "@langwatch/automation-contract";
 import {
   SYSTEM_EVALUATOR_SLUGS,
   TOPIC_CLUSTERING_EVALUATOR_TYPE,
 } from "@langwatch/evaluator-contract";
 import { derive } from "@langwatch/ksuid";
-import type { Monitor } from "@langwatch/monitor-contract";
+import { type Monitor, monitorRunsAfterOf } from "@langwatch/monitor-contract";
 import { TOPIC_CONVERSATION_STATEMENT, TOPIC_TRACE_STATEMENT } from "@langwatch/topic-contract";
 
 import type { TopicClusteringSeedTopicRow } from "../repositories/topic-clustering.repository.ts";
@@ -100,6 +101,34 @@ export function isUntouchedSystemMonitor(monitor: WrittenMonitor): boolean {
     !monitor.createdById &&
     !monitor.updatedById &&
     monitor.updatedAt.getTime() - monitor.createdAt.getTime() <= FIRST_WRITE_MS
+  );
+}
+
+type AutomationConditions = Pick<Trigger, "monitorId" | "filters" | "filterQuery" | "query">;
+
+/** Whether an automation follows the monitor, or names it in its filters or its query. */
+export function doesAutomationNameMonitor({
+  automation: { monitorId: followed, filters, filterQuery, query },
+  monitorId,
+}: {
+  automation: AutomationConditions;
+  monitorId: string;
+}): boolean {
+  if (followed === monitorId) return true;
+  return JSON.stringify([filters, filterQuery, query]).includes(monitorId);
+}
+
+/** Whether a monitor, paused or not, reads the results of `monitorId` in its query. */
+export function doesMonitorRunAfter({
+  monitor,
+  monitorId,
+}: {
+  monitor: Pick<Monitor, "query" | "matchPlan">;
+  monitorId: string;
+}): boolean {
+  return (
+    monitorRunsAfterOf(monitor.matchPlan).includes(monitorId) ||
+    (monitor.query?.includes(monitorId) ?? false)
   );
 }
 

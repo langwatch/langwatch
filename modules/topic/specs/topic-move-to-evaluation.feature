@@ -114,6 +114,13 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
     Then the clean-up changes nothing
 
   @unit
+  Scenario: A Topics evaluation something else follows stays
+    Given the move created a Topics evaluation with no result
+    When an automation, active or paused, follows it or names it in its filters or query
+    Or another online evaluation, enabled or not, reads its results
+    Then the clean-up changes nothing, so the automation is not deleted with it
+
+  @unit
   Scenario: A Topics evaluation a member created is never touched
     Given a member added a Topics evaluation from the templates
     When the clean-up runs for the project
@@ -121,7 +128,7 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
 
   @unit
   Scenario: A Topics evaluation whose use cannot be read waits
-    Given the project's topics, its retention or the evaluation's results cannot be read
+    Given the project's topics, its retention, the evaluation's results or what follows it cannot be read
     When the clean-up runs for the project
     Then nothing is removed and the project waits for the next pass
 
@@ -134,7 +141,7 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
   @unit
   Scenario: A member's change after the clean-up stopped halfway is kept
     Given the clean-up stopped after it marked the project's row, or after it deleted the evaluation
-    When a member changes the evaluation or its evaluator before the clean-up runs again
+    When a member changes the evaluation or its evaluator, or sets an automation on it, before the clean-up runs again
     Then what the member changed stays
     And an evaluation that stays is the project's default topic evaluation again
 

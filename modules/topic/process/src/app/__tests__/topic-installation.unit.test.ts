@@ -1,3 +1,4 @@
+import { AutomationApi } from "@langwatch/automation-contract";
 import { DataRetentionApi } from "@langwatch/data-retention-contract";
 import { EvaluationApi } from "@langwatch/evaluation-contract";
 import { EvaluatorApi } from "@langwatch/evaluator-contract";
@@ -22,6 +23,7 @@ function process(role: "api" | "worker") {
     config: { topic: { nlpServiceUrl: undefined } },
     stores: memoryStores(),
     peers: [
+      testPeer({ token: AutomationApi, instance: createApiFixture<AutomationApi>({}) }),
       testPeer({ token: DataRetentionApi, instance: createApiFixture<DataRetentionApi>({}) }),
       testPeer({ token: EvaluationApi, instance: createApiFixture<EvaluationApi>({}) }),
       testPeer({ token: TraceApi, instance: createApiFixture<TraceApi>({}) }),

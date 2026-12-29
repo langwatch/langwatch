@@ -1,3 +1,4 @@
+import type { AutomationApi } from "@langwatch/automation-contract";
 import type { EvaluationApi } from "@langwatch/evaluation-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
 import type { Monitor, MonitorApi } from "@langwatch/monitor-contract";
@@ -10,6 +11,8 @@ import type {
   TopicDefaultEvaluationRow,
 } from "../repositories/topic-default-evaluation.repository.ts";
 import {
+  doesAutomationNameMonitor,
+  doesMonitorRunAfter,
   isTopicMoveMonitor,
   isUntouchedSystemMonitor,
   parseBackfillCheckpoint,
@@ -29,7 +32,9 @@ type TopicUnusedRemovalDeps = Readonly<{
   evaluationTopics: Pick<EvaluationTopicRepository, "replaceForEvaluation">;
   recentUse: Pick<TopicRecentUseService, "read" | "readSince">;
   evaluators: Pick<EvaluatorApi, "findById" | "listVersions" | "archive">;
-  monitors: Pick<MonitorApi, "findById" | "findByEvaluator" | "delete">;
+  monitors: Pick<MonitorApi, "findById" | "findByEvaluator" | "list" | "delete">;
+  /** Read for the automations a member set on the evaluation, which its delete takes along. */
+  automations: Pick<AutomationApi, "getAllForProject">;
   evaluations: Pick<EvaluationApi, "getMonitorPerformance">;
   /** Moves a project whose topics are in use: one not finished, or one removed before. */
   move: Pick<TopicMoveService, "migrateTenant">;
@@ -139,12 +144,36 @@ export class TopicUnusedRemovalService {
     if (monitor && !isUntouchedSystemMonitor(monitor)) return kept("evaluation_edited");
     if (await this.isEvaluatorTouched(row)) return kept("evaluator_edited");
     if (!monitor) return undefined;
+    const followed = await this.followerRefusalOf(monitor);
+    if (followed) return followed;
     // One day more, as the history ends up to a day before the evaluation was created.
     const sinceMs = monitor.createdAt.getTime() - (TOPIC_MOVE_BACKFILL_DAYS + 2) * DAY_MS;
     return (
       (await this.resultRefusalOf({ monitor, sinceMs })) ??
       (await this.earlierUseRefusalOf({ projectId, sinceMs }))
     );
+  }
+
+  /** Kept while an automation, active or not, names it, or another evaluation runs after it. */
+  private async followerRefusalOf({
+    id: monitorId,
+    projectId,
+  }: Pick<Monitor, "id" | "projectId">): Promise<TenantMigrationOutcome | undefined> {
+    try {
+      const [automations, monitors] = await Promise.all([
+        this.deps.automations.getAllForProject({ projectId }),
+        this.deps.monitors.list({ projectId }),
+      ]);
+      if (automations.some((automation) => doesAutomationNameMonitor({ automation, monitorId }))) {
+        return kept("automation_follows_it");
+      }
+      return monitors.some((monitor) => doesMonitorRunAfter({ monitor, monitorId }))
+        ? kept("evaluation_runs_after_it")
+        : undefined;
+    } catch (error) {
+      logger.warn({ error, projectId }, "could not read what follows the topic evaluation");
+      return waiting("followers_unreadable");
+    }
   }
 
   /** Kept unless it is sure that no trace had a topic since its history starts. */

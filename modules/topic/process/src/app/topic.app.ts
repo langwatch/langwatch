@@ -1,3 +1,4 @@
+import { AutomationApi } from "@langwatch/automation-contract";
 import { DataRetentionApi } from "@langwatch/data-retention-contract";
 import { EvaluationApi } from "@langwatch/evaluation-contract";
 import { EvaluatorApi } from "@langwatch/evaluator-contract";
@@ -94,6 +95,8 @@ export class TopicModule implements TopicApi, TopicBrowserApi {
     /** The move to a topic clustering online evaluation creates its evaluator and evaluation. */
     evaluators: EvaluatorApi,
     monitors: MonitorApi,
+    /** The clean-up of unused evaluations keeps one that a member's automation follows. */
+    automations: AutomationApi,
     flags: FeatureFlagApi,
     projects: ProjectApi,
   };
@@ -242,6 +245,7 @@ export class TopicModule implements TopicApi, TopicBrowserApi {
       recentUse,
       evaluators: dependencies.evaluators,
       monitors: dependencies.monitors,
+      automations: dependencies.automations,
       evaluations: dependencies.evaluations,
       move,
       now: () => nowInstant().epochMilliseconds,
