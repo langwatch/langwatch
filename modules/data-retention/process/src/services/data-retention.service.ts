@@ -21,7 +21,7 @@ import {
   type UnpinTraceInput,
   unpinTraceInputSchema,
 } from "@langwatch/data-retention-contract";
-import { createLogger } from "@langwatch/observability";
+import { createLogger, type Logger } from "@langwatch/observability";
 import {
   AggregateProjectIsReadOnlyError,
   isAggregateProjectKind,
@@ -39,8 +39,6 @@ import {
 } from "../rules/retention-period.rules.ts";
 import type { StorageMeterService } from "./storage-meter.service.ts";
 
-const logger = createLogger("langwatch:data-retention");
-
 type DataRetentionServiceOptions = Readonly<{
   policies: DataRetentionRepository;
   pins: PinnedTraceRepository;
@@ -55,6 +53,7 @@ type DataRetentionServiceOptions = Readonly<{
   retroactive: RetroactiveRetentionRepository;
   cache: DataRetentionCacheRepository;
   storageMeter: StorageMeterService;
+  logger?: Pick<Logger, "warn">;
 }>;
 
 /** Whether moving a rule from `from` days (none when undefined) to `to` may keep rows longer. */
@@ -74,6 +73,8 @@ function shortensRetention({ from, to }: { from: number | undefined; to: number 
 const RETENTION_LOOKUP_CHUNK = 1_000;
 
 export class DataRetentionService {
+  readonly #logger: Pick<Logger, "warn">;
+
   static create(options: DataRetentionServiceOptions): DataRetentionService {
     return new DataRetentionService({
       ...options,
@@ -81,7 +82,9 @@ export class DataRetentionService {
     });
   }
 
-  private constructor(private readonly options: DataRetentionServiceOptions) {}
+  private constructor(private readonly options: DataRetentionServiceOptions) {
+    this.#logger = options.logger ?? createLogger("langwatch:data-retention");
+  }
 
   /** The days a row with no override in its cascade is kept for. */
   getPlatformDefaultRetentionDays(): number {
@@ -98,7 +101,7 @@ export class DataRetentionService {
     // neither retries forever nor keeps this answer once the row exists.
     const context = await this.findProjectContext(input.projectId);
     if (!context) {
-      logger.warn({ projectId: input.projectId }, "no project row, its rows are kept long");
+      this.#logger.warn({ projectId: input.projectId }, "no project row, its rows are kept long");
       return unknownProjectRetention(this.options.defaultRetentionDays);
     }
     const chain = resolveScopeChain(context);

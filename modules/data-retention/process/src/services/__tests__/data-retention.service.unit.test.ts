@@ -3,13 +3,7 @@ import {
   type ResolvedRetention,
 } from "@langwatch/data-retention-contract";
 import { clickHouseQueryClientDouble } from "@langwatch/test-harness/client-doubles/clickhouse";
-import { describe, expect, it, vi } from "vitest";
-
-const log = vi.hoisted(() => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }));
-vi.mock("@langwatch/observability", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  createLogger: () => log,
-}));
+import { describe, expect, it, type Mock, vi } from "vitest";
 
 import {
   DECLARED_ID_INDEXES,
@@ -101,9 +95,11 @@ function createService(
     cache?: DataRetentionCacheRepository;
     projectScopes?: DataRetentionProjectScopeRepository;
     retroactive?: MemoryRetroactiveRetentionRepository;
+    logger?: { warn: Mock };
   }> = {},
 ) {
   return DataRetentionService.create({
+    ...(input.logger && { logger: input.logger }),
     policies: input.policies ?? MemoryDataRetentionRepository.create(),
     pins: MemoryPinnedTraceRepository.create(),
     projectScopes: input.projectScopes ?? createDataRetentionTestProjectScopes(),
@@ -199,7 +195,8 @@ describe("DataRetentionService", () => {
         category: "traces",
         retentionDays: 63,
       });
-      const service = createService({ cache, projectScopes, policies });
+      const logger = { warn: vi.fn() };
+      const service = createService({ cache, projectScopes, policies, logger });
 
       await expect(service.getResolvedForProject({ projectId: PROJECT })).resolves.toEqual({
         traces: MIGRATION_DEFAULT_RETENTION_DAYS,
@@ -207,7 +204,7 @@ describe("DataRetentionService", () => {
         experiments: MIGRATION_DEFAULT_RETENTION_DAYS,
       });
       expect(cache.values.size).toBe(0);
-      expect(log.warn).toHaveBeenCalledWith({ projectId: PROJECT }, expect.any(String));
+      expect(logger.warn).toHaveBeenCalledWith({ projectId: PROJECT }, expect.any(String));
 
       const created = createService({
         cache,
