@@ -110,9 +110,7 @@ export class ProjectProtectionsService {
     apiKeyId?: string;
   }): Promise<LangWatchQLProtections> {
     const read = await this.readPolicy(projectIds);
-    if (read.status === "unreadable") {
-      return { ...protectionsWithoutPolicy({ catalogue }), isContentPolicyUnreadable: true };
-    }
+    if (read.status === "unreadable") return protectionsWithoutPolicy({ catalogue });
     const canSee = (restriction: EffectiveRestriction) =>
       apiKeyId === undefined
         ? isContentVisibleToPublic(restriction)

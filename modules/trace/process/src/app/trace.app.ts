@@ -2134,18 +2134,21 @@ export class TraceModule implements TraceApi, CollectorApp {
     return this.#aiQuery;
   }
 
-  /** Evaluator and event names in the window; a slow facet costs one list, never the search. */
+  /** Evaluator and event names the viewer may list; a slow facet costs one list, not the search. */
   async #listKnownSignals({
     authorization,
+    protections,
     timeRange,
   }: {
     authorization: Authorization;
+    protections: Protections;
     timeRange: { from: number; to: number };
   }): Promise<KnownProjectSignals> {
     const [evaluators, events] = await Promise.allSettled(
       ["evaluator", "event"].map((facetKey) =>
         this.readFacetValues({
           authorization,
+          protections,
           timeRange,
           facetKey,
           limit: KNOWN_SIGNALS_LIMIT,

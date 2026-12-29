@@ -46,11 +46,13 @@ const restricting = (
 async function appOver({
   policy = PLATFORM_DEFAULT_DATA_PRIVACY,
   sharedPolicy = policy,
+  isPolicyUnreadable = false,
   rows = [],
 }: {
   policy?: ResolvedDataPrivacy;
   /** The policy across an aggregate and the projects it reads. */
   sharedPolicy?: ResolvedDataPrivacy;
+  isPolicyUnreadable?: boolean;
   rows?: Record<string, unknown>[];
 } = {}) {
   const translateLegacyFilters = vi.fn<TraceApi["translateLegacyFilters"]>(() => ({
@@ -75,7 +77,10 @@ async function appOver({
         },
       }).authz,
       dataPrivacy: createApiFixture<DataPrivacyApi>({
-        getResolvedForProject: async () => policy,
+        getResolvedForProject: async () => {
+          if (isPolicyUnreadable) throw new Error("the policy store is away");
+          return policy;
+        },
         getResolvedForProjects: async () => sharedPolicy,
       }),
       projects: createApiFixture<ProjectApi>({
@@ -340,6 +345,28 @@ describe("AnalyticsModule.getTimeseries", () => {
         meta: { fields: ["documents"] },
       });
       await expect(under("acme.*")).resolves.toBeDefined();
+    });
+
+    /** @scenario "A chart refused while the policy cannot be read may be read again" */
+    it("refuses attribute charts and documents for now while the policy cannot be read", async () => {
+      const { app } = await appOver({ isPolicyUnreadable: true });
+      const member = analyticsProof({ projectId: "project-1", userId: "user-1" });
+      const input = { projectId: "project-1", startDate: 1, endDate: 2, filters: {} };
+      const filters = { "metadata.user_id": ["u-1"] };
+      const FOR_NOW = { code: "data_privacy_rules_unavailable", httpStatus: 503, retryable: true };
+
+      for (const authorization of [member, keyProof("key-1")]) {
+        await expect(app.getTimeseries(byUser, { authorization })).rejects.toMatchObject(FOR_NOW);
+        await expect(app.getTopUsedDocuments(input, { authorization })).rejects.toMatchObject(
+          FOR_NOW,
+        );
+      }
+      await expect(
+        app.getFeedbacks({ ...input, filters }, { authorization: member }),
+      ).rejects.toMatchObject(FOR_NOW);
+      await expect(
+        app.getTimeseries({ ...byUser, groupBy: undefined }, { authorization: member }),
+      ).resolves.toBeDefined();
     });
 
     /** @scenario "A scheduled read is refused only when its groups are shown to people" */

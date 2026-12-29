@@ -1,6 +1,5 @@
 import {
   AggregateUnattendedReadError,
-  AnalyticsRestrictedAttributeError,
   analyticsServerConfig,
   type AnalyticsServerConfig,
   AnalyticsApi as AnalyticsApiToken,
@@ -150,6 +149,7 @@ import {
   canReadDocuments,
   chartAttributeReads,
   findRestrictedFields,
+  refuseRestrictedFields,
   visibleFeedbackEvent,
 } from "../rules/chart-attributes.rules.ts";
 import {
@@ -1108,7 +1108,7 @@ export class AnalyticsModule
     await this.#refuseRestrictedFilters({ ...input, ...options });
     const protections = await this.#protectionsFor({ projectId: input.projectId, ...options });
     if (!canReadDocuments(protections)) {
-      throw new AnalyticsRestrictedAttributeError({ fields: ["documents"] });
+      refuseRestrictedFields({ fields: ["documents"], protections });
     }
     return this.#dependencies.analytics.getTopUsedDocuments(input, options);
   }
@@ -1235,9 +1235,10 @@ export class AnalyticsModule
     authorization: Authorization | undefined;
   }): Promise<void> {
     if (reads.length === 0) return;
-    const hiddenAttributes = await this.#hiddenAttributesFor({ projectId, authorization });
+    const protections = await this.#protectionsFor({ projectId, authorization });
+    const { hiddenAttributes = [] } = protections;
     const fields = findRestrictedFields({ reads, hiddenAttributes });
-    if (fields.length > 0) throw new AnalyticsRestrictedAttributeError({ fields });
+    if (fields.length > 0) refuseRestrictedFields({ fields, protections });
   }
 
   #refuseRestrictedFilters({

@@ -25,6 +25,13 @@ Feature: AI search turns plain words into a trace query
     And for a viewer who can see tool calls the prompt still samples it
 
   @unit
+  Scenario: AI search names no event to the model that is restricted from the viewer
+    Given a rule restricts the type of an event, which tracked events are named by
+    When a viewer it holds back presses Enter on a sentence
+    Then the model's prompt holds no event name
+    And for a viewer the rule does not hold back it lists the event names
+
+  @unit
   Scenario: A process composed without a model refuses AI search by name
     Given a trace module composed with no model seam
     When a viewer asks AI for "traces with errors"

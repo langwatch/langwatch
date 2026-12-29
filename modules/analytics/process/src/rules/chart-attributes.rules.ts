@@ -3,12 +3,14 @@
  * attribute a data-privacy rule restricts from the reader.
  * @see specs/lwql/restricted-attributes.feature
  */
-import type {
-  AnalyticsFeedbackEvent,
-  AnalyticsSeries,
-  LangWatchQLProtections,
+import {
+  type AnalyticsFeedbackEvent,
+  AnalyticsRestrictedAttributeError,
+  type AnalyticsSeries,
+  type LangWatchQLProtections,
 } from "@langwatch/analytics-contract";
 import {
+  DataPrivacyRulesUnavailableError,
   EVENT_TYPE_ATTRIBUTE,
   type FilterAttributeRead,
   filterAttributeReads,
@@ -93,6 +95,18 @@ export function findRestrictedFields({
     isAttributeOrSourceHidden({ attributes: [attribute], hiddenAttributes }) ||
     (value !== undefined && isNestedValueHidden({ key: attribute, value, hiddenAttributes }));
   return [...new Set(reads.filter(isHidden).map(({ field }) => field))];
+}
+
+/** Refuses restricted fields: by a rule, or for now while the rules cannot be read. */
+export function refuseRestrictedFields({
+  fields,
+  protections,
+}: {
+  fields: readonly string[];
+  protections: Pick<LangWatchQLProtections, "isContentPolicyUnreadable">;
+}): never {
+  if (protections.isContentPolicyUnreadable) throw new DataPrivacyRulesUnavailableError();
+  throw new AnalyticsRestrictedAttributeError({ fields: [...fields] });
 }
 
 /**

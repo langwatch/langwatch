@@ -105,6 +105,42 @@ describe("given a stored error message that quotes a failed tool call", () => {
   });
 });
 
+describe("given a rule on the type of an event", () => {
+  /** All the model is sent when this viewer presses Enter on a sentence. */
+  async function routedUnder(pattern: string) {
+    const generateStructured = vi.fn<ModelProviderApi["generateStructured"]>(async () => ({
+      route: "free_text",
+    }));
+    const app = createTraceAppHarness({
+      models: createApiFixture<ModelProviderApi>({ generateStructured }),
+      traces: {
+        list: createApiFixture<TraceAppDependencies["traces"]["list"]>({
+          getFacetValues: async ({ facetKey }) =>
+            facetKey === "event"
+              ? { values: [{ value: "refund_asked", count: 1 }], totalDistinct: 1 }
+              : { values: [], totalDistinct: 0 },
+        }),
+      },
+    });
+    await app.routeSearch({
+      projectId: PROJECT_ID,
+      authorization: ASK.authorization,
+      protections: { ...ASK.protections, hiddenAttributes: [{ pattern, visibleTo: "Admins" }] },
+      text: "people who want their money back",
+      timeRange: ASK.timeRange,
+      activeQuery: "",
+    });
+    expect(generateStructured).toHaveBeenCalled();
+    return JSON.stringify(generateStructured.mock.calls);
+  }
+
+  /** @scenario "AI search names no event to the model that is restricted from the viewer" */
+  it("sends the model no event name for a viewer the rule holds back", async () => {
+    expect(await routedUnder("event.type")).not.toContain("refund_asked");
+    expect(await routedUnder("acme.*")).toContain("refund_asked");
+  });
+});
+
 describe("given a trace module composed with no model seam", () => {
   /** @scenario "A process composed without a model refuses AI search by name" */
   it("refuses Ask AI with service_unavailable", () => {

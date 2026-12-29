@@ -173,6 +173,13 @@ Feature: LangWatchQL reads a restricted custom attribute only for who may see it
       Then the list is refused, saying it uses restricted documents
 
     @unit
+    Scenario: A chart refused while the policy cannot be read may be read again
+      Given the data privacy policy cannot be read
+      When a member, or an API key, opens a chart grouped or filtered by an attribute, or the list of the documents used most
+      Then it is refused for now, saying the rules could not be read, and the caller may try again
+      And a chart that reads no attribute is answered
+
+    @unit
     Scenario: A chart of an aggregate project follows the rules of every project it reads
       Given an aggregate project, and a rule on one of the projects it reads
       When a chart of the aggregate is read with an API key outside the rule's audience

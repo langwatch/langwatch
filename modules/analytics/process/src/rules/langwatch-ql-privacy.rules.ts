@@ -59,6 +59,7 @@ export function protectionsWithoutPolicy({
     contentCategories: { tools: { canSee: false } },
     hiddenAttributes: EVERY_ATTRIBUTE,
     catalogue,
+    isContentPolicyUnreadable: true,
   };
 }
 

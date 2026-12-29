@@ -487,6 +487,7 @@ describe("resolveMemberProtections", () => {
         catalogue: EVERY_CATALOGUE_PERMISSION,
         contentCategories: { tools: { canSee: false } },
         hiddenAttributes: ["*"],
+        isContentPolicyUnreadable: true,
       });
     });
   });
@@ -679,6 +680,7 @@ describe("given rules that restrict custom attributes", () => {
 
     expect(await service.resolveMemberProtections(member)).toMatchObject({
       hiddenAttributes: ["*"],
+      isContentPolicyUnreadable: true,
     });
     expect(
       await service.resolveApiKeyProtections({
