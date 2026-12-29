@@ -226,7 +226,7 @@ Feature: The platform's own browser telemetry reaches its collector through the 
       Then browser tracing is disabled
 
     @unit
-    Scenario: Browser tracing stays off when the app's base URL is not set
-      Given RUM_ENABLED is "true", a collector is configured and NEXTAUTH_URL is not set
+    Scenario: Browser tracing stays off unless the app's base URL is a web address
+      Given RUM_ENABLED is "true", a collector is configured and NEXTAUTH_URL is unset or not an http(s) address
       When rum projects its browser config
       Then browser tracing is disabled, since the door accepts only the app's own pages

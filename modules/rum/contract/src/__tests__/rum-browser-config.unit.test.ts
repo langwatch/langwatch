@@ -95,7 +95,7 @@ describe("rum's browser config", () => {
   });
 
   describe("given the switch is on without the app's base URL", () => {
-    /** @scenario "Browser tracing stays off when the app's base URL is not set" */
+    /** @scenario "Browser tracing stays off unless the app's base URL is a web address" */
     it("disables browser tracing, since the door would refuse every page's report", async () => {
       const projection = await projected({
         RUM_ENABLED: "true",
@@ -105,7 +105,7 @@ describe("rum's browser config", () => {
       expect(projection.enabled).toBe(false);
     });
 
-    /** @scenario "Browser tracing stays off when the app's base URL is not set" */
+    /** @scenario "Browser tracing stays off unless the app's base URL is a web address" */
     it("disables browser tracing when the base URL names no web origin", async () => {
       for (const url of ["not a url", "mailto:ops@acme.example"]) {
         const projection = await projected({
