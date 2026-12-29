@@ -161,14 +161,17 @@ describe("ingesting a browser trace export", () => {
       expect(await codeOf(report("198.51.100.1"))).toBe("rum_rate_limited");
     });
 
-    /** @scenario "A report refused on the shared budget opens no bucket for its address" */
-    it("refuses before opening a bucket for a new address", async () => {
-      const { report, rateLimits } = ingestion();
-      for (let i = 0; i < RUM_GLOBAL_PER_MINUTE; i++) await report(addressOf(i));
-      const bucketsBefore = rateLimits.countKeys();
+    /** @scenario "A report refused on its address budget does not count toward the shared budget" */
+    it("checks the address budget first, so its refusals leave the shared budget alone", async () => {
+      const { report } = ingestion();
+      for (let i = 0; i < RUM_PER_CALLER_PER_MINUTE + 100; i++) await codeOf(report("203.0.113.7"));
 
-      expect(await codeOf(report("198.51.100.1"))).toBe("rum_rate_limited");
-      expect(rateLimits.countKeys()).toBe(bucketsBefore);
+      const others = RUM_GLOBAL_PER_MINUTE - RUM_PER_CALLER_PER_MINUTE;
+      const codes: (string | undefined)[] = [];
+      for (let i = 0; i < others + 1; i++) codes.push(await codeOf(report(addressOf(i))));
+
+      expect(codes.slice(0, others).every((code) => code === undefined)).toBe(true);
+      expect(codes[others]).toBe("rum_rate_limited");
     });
   });
 

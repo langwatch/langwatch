@@ -152,10 +152,10 @@ Feature: The platform's own browser telemetry reaches its collector through the 
       Then further reports are refused with "rum_rate_limited" from any address
 
     @unit
-    Scenario: A report refused on the shared budget opens no bucket for its address
-      Given the door's shared budget is spent
-      When a report arrives from an address never seen before
-      Then it is refused without opening a bucket for that address
+    Scenario: A report refused on its address budget does not count toward the shared budget
+      Given one address has spent its own budget and goes on reporting
+      When other addresses report
+      Then they are accepted up to the shared budget less only the reports that address had accepted
 
     @unit
     Scenario: A caller is named by its resolved address, not by its headers

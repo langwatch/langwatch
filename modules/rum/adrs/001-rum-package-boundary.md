@@ -79,8 +79,9 @@ same-origin`; else, on a plain-HTTP deployment where browsers send no `Sec-Fetch
    `Origin: null` and no `Referer`.
 4. **The per-caller budget is the resolved address**, from `callerAddressContext`, IPv4 as is and
    IPv6 by its /64, through the one shared address bucket in `@langwatch/api/rest`. No request
-   header names the caller. The budget fits a whole office behind one address. The shared
-   budget is checked first, so a new address never opens a bucket while the door is full.
+   header names the caller. The budget fits a whole office behind one address. The address
+   budget is checked first and the shared budget second, so a report refused on its address
+   budget does not count toward the shared one.
 
 ### Constants
 
@@ -94,12 +95,12 @@ same-origin`; else, on a plain-HTTP deployment where browsers send no `Sec-Fetch
 
 ### Invariants
 
-| invariant                                               | anchor                                              |
-| ------------------------------------------------------- | --------------------------------------------------- |
-| No forwarded span lacks a valid trace and span id       | `browser-trace-export.rules.unit.test.ts`           |
-| A report refused for any reason forwards nothing        | `browser-trace-ingest.service.unit.test.ts`         |
-| The app's own beacon and exporter are accepted          | `rum.rest.integration.test.ts`, the real-page proof |
-| The global bucket is read before any per-address bucket | `browser-trace-ingest.service.unit.test.ts`         |
+| invariant                                                             | anchor                                              |
+| --------------------------------------------------------------------- | --------------------------------------------------- |
+| No forwarded span lacks a valid trace and span id                     | `browser-trace-export.rules.unit.test.ts`           |
+| A report refused for any reason forwards nothing                      | `browser-trace-ingest.service.unit.test.ts`         |
+| The app's own beacon and exporter are accepted                        | `rum.rest.integration.test.ts`, the real-page proof |
+| A report refused on its address budget leaves the shared budget alone | `browser-trace-ingest.service.unit.test.ts`         |
 
 ### Gates
 
@@ -124,3 +125,4 @@ same-origin`; else, on a plain-HTTP deployment where browsers send no `Sec-Fetch
   precedent (`auth-origin.rules.ts`); the `Sec-Fetch-Site` fallback added after review found that
   the shell's `no-referrer` policy sends `Origin: null`; error reuse by precedent
   (`packages/api/src/rest/browser-session.ts`).
+- v3 (2026-12-29): the address budget is checked before the shared budget (review on the PR).

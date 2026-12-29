@@ -97,21 +97,21 @@ export class BrowserTraceIngestService {
     );
   }
 
-  /** The shared bucket first: checking the caller's first would open a key per new address. */
+  /** The address budget first, then the shared one. */
   async #enforceRateLimits(callerKey: string): Promise<void> {
-    const global = await this.#rateLimits.limit({
-      key: RUM_GLOBAL_RATE_LIMIT_KEY,
-      windowSeconds: RUM_RATE_LIMIT_WINDOW_SECONDS,
-      max: RUM_GLOBAL_PER_MINUTE,
-    });
-    if (!global.allowed) throw new RumRateLimitedError();
-
     const perCaller = await this.#rateLimits.limit({
       key: rumCallerRateLimitKey(callerKey),
       windowSeconds: RUM_RATE_LIMIT_WINDOW_SECONDS,
       max: RUM_PER_CALLER_PER_MINUTE,
     });
     if (!perCaller.allowed) throw new RumRateLimitedError();
+
+    const global = await this.#rateLimits.limit({
+      key: RUM_GLOBAL_RATE_LIMIT_KEY,
+      windowSeconds: RUM_RATE_LIMIT_WINDOW_SECONDS,
+      max: RUM_GLOBAL_PER_MINUTE,
+    });
+    if (!global.allowed) throw new RumRateLimitedError();
   }
 
   /** A failure stays in the logs: a 5xx is OTLP-retryable and would start a retry storm. */
