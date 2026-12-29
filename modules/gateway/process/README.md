@@ -2186,17 +2186,18 @@ Declared at `src/eventing/gateway-realtime-session.pipeline.ts:61`.
 
 ### Pipeline `gateway_spend_processing` (aggregate `gateway_request`)
 
-Declared at `src/eventing/gateway-spend.pipeline.ts:107`. Events: `gatewaySpendAdmittedEventSchema`, `gatewaySpendConfirmedEventSchema`, `gatewaySpendFailedEventSchema`, `gatewaySpendSettledEventSchema`.
+Declared at `src/eventing/gateway-spend.pipeline.ts:110`. Events: `gatewaySpendAdmittedEventSchema`, `gatewaySpendConfirmedEventSchema`, `gatewaySpendFailedEventSchema`, `gatewaySpendSettledEventSchema`.
 
 | Kind                       | Name                                                               | Handles                                                                                | Declared at                                  |
 | -------------------------- | ------------------------------------------------------------------ | -------------------------------------------------------------------------------------- | -------------------------------------------- |
-| command                    | –                                                                  | –                                                                                      | `src/eventing/gateway-spend.pipeline.ts:120` |
-| command                    | –                                                                  | –                                                                                      | `src/eventing/gateway-spend.pipeline.ts:125` |
-| command                    | –                                                                  | –                                                                                      | `src/eventing/gateway-spend.pipeline.ts:130` |
-| command                    | –                                                                  | –                                                                                      | `src/eventing/gateway-spend.pipeline.ts:135` |
-| process manager            | `≈ this.options.gatewayDebits.name`                                | ≈ applier `this.options.gatewayDebits.applier`                                         | `src/eventing/gateway-spend.pipeline.ts:141` |
-| process manager            | `spendSettlement`                                                  | every 5 min (`SETTLEMENT_SWEEP_INTERVAL_MS = 5 * 60 * 1000`); intents `sweep` (outbox) | `src/eventing/gateway-spend.pipeline.ts:147` |
-| ClickHouse fold projection | `≈ GatewaySpendFoldProjection.create({ store: this.foldStore() })` | –                                                                                      | `src/eventing/gateway-spend.pipeline.ts:119` |
+| command                    | –                                                                  | –                                                                                      | `src/eventing/gateway-spend.pipeline.ts:123` |
+| command                    | –                                                                  | –                                                                                      | `src/eventing/gateway-spend.pipeline.ts:128` |
+| command                    | –                                                                  | –                                                                                      | `src/eventing/gateway-spend.pipeline.ts:133` |
+| command                    | –                                                                  | –                                                                                      | `src/eventing/gateway-spend.pipeline.ts:138` |
+| process manager            | `≈ this.options.gatewayDebits.name`                                | ≈ applier `this.options.gatewayDebits.applier`                                         | `src/eventing/gateway-spend.pipeline.ts:144` |
+| process manager            | `spendSettlement`                                                  | every 5 min (`SETTLEMENT_SWEEP_INTERVAL_MS = 5 * 60 * 1000`); intents `sweep` (outbox) | `src/eventing/gateway-spend.pipeline.ts:150` |
+| ClickHouse fold projection | `≈ GatewaySpendFoldProjection.create({ store: this.foldStore() })` | –                                                                                      | `src/eventing/gateway-spend.pipeline.ts:122` |
+| retention                  | `≈ retention`                                                      | –                                                                                      | `src/eventing/gateway-spend.pipeline.ts:164` |
 
 ### Pipeline `gateway_trace_erasure` (aggregate `gateway_trace_erasure`)
 
@@ -2220,10 +2221,10 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                          | Environment variable                    | Declared at                            |
 | ------ | ----------------------------- | --------------------------------------- | -------------------------------------- |
-| secret | `internalSecret`              | `LW_GATEWAY_INTERNAL_SECRET`            | `src/app/gateway.app.ts:1341`          |
-| secret | `internalSecretPrevious`      | `LW_GATEWAY_INTERNAL_SECRET_PREVIOUS`   | `src/app/gateway.app.ts:1343`          |
-| secret | `jwtSecret`                   | `LW_GATEWAY_JWT_SECRET`                 | `src/app/gateway.app.ts:1344`          |
-| secret | `virtualKeyPepper`            | `LW_VIRTUAL_KEY_PEPPER`                 | `src/app/gateway.app.ts:1345`          |
+| secret | `internalSecret`              | `LW_GATEWAY_INTERNAL_SECRET`            | `src/app/gateway.app.ts:1347`          |
+| secret | `internalSecretPrevious`      | `LW_GATEWAY_INTERNAL_SECRET_PREVIOUS`   | `src/app/gateway.app.ts:1349`          |
+| secret | `jwtSecret`                   | `LW_GATEWAY_JWT_SECRET`                 | `src/app/gateway.app.ts:1350`          |
+| secret | `virtualKeyPepper`            | `LW_VIRTUAL_KEY_PEPPER`                 | `src/app/gateway.app.ts:1351`          |
 | config | `spendSettlementGraceMs`      | `LW_SPEND_SETTLEMENT_GRACE_MS`          | `../contract/src/gateway.config.ts:30` |
 | config | `internalUrl`                 | `LW_GATEWAY_INTERNAL_URL`               | `../contract/src/gateway.config.ts:32` |
 | config | `controlPlaneUrl`             | `GATEWAY_CONTROL_PLANE_URL`             | `../contract/src/gateway.config.ts:34` |

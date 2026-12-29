@@ -11,6 +11,7 @@ import {
   type EventingSetup,
   type Projection,
   type RegisteredCommand,
+  type RetentionPolicyResolver,
   type StateProjectionStore,
   type StaticPipelineDefinition,
 } from "@langwatch/eventing";
@@ -46,6 +47,8 @@ interface InstantEvalProcessingPipelineDeps {
   /** The run's counters, on its own row. */
   instantEvalRunStore: StateProjectionStore<InstantEvalRunProjectionState>;
   dispatch: InstantEvalDispatchDeps;
+  /** Each project's retention, stamped on its run event rows. */
+  retention: RetentionPolicyResolver;
 }
 
 /** The pipeline this module registers. */
@@ -76,6 +79,7 @@ function buildInstantEvalProcessingPipeline(
       instantEvalSpendBesideBilledEventSchema,
       instantEvalPageFailedEventSchema,
     ])
+    .withRetention(deps.retention)
     .withPostgresProjection(createInstantEvalRunProjection({ store: deps.instantEvalRunStore }))
     .withCommand("requestRun", commands.requestRun)
     .withCommand("recordPlanned", commands.recordPlanned)
