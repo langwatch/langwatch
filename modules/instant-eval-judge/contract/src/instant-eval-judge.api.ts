@@ -520,6 +520,12 @@ export interface InstantEvalVerdict {
   readonly isInconclusive?: true;
 }
 
+/** The text a judge was given was cut to fit: its size before and after, in estimated tokens. */
+export interface InstantEvalTextFitting {
+  readonly originalTokens: number;
+  readonly fittedTokens: number;
+}
+
 /** Everything one classification answered, whether or not it answered. */
 export interface InstantEvalJudgement {
   /** One per question asked, in the order asked. Empty when skipped. */
@@ -537,6 +543,12 @@ export interface InstantEvalJudgement {
    */
   readonly outputTokens?: number;
   readonly isTextTruncated: boolean;
+  /**
+   * What shortening the text cost, in estimated tokens, from the legs whose verdicts are returned
+   * only; `isTextTruncated` counts every leg. So a cut leg escalated to one that read the text
+   * whole leaves `isTextTruncated` set with no `textFitting`: the returned verdict saw it all.
+   */
+  readonly textFitting?: InstantEvalTextFitting;
   /**
    * Time this classification waited for rate-limit capacity. A run whose wall
    * clock is limiter wait and one whose wall clock is provider latency need

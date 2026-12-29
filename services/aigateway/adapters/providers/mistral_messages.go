@@ -1,8 +1,6 @@
 package providers
 
 import (
-	"net/http"
-
 	bfanthropic "github.com/maximhq/bifrost/core/providers/anthropic"
 	bfschemas "github.com/maximhq/bifrost/core/schemas"
 
@@ -24,7 +22,7 @@ func (r *BifrostRouter) answerTranslatedMessages(call messagesCall) (*bfschemas.
 		err = call.mistralChat(chat).settle(call.bfCtx)
 	}
 	if err != nil {
-		return nil, anthropicUpstreamError(http.StatusBadRequest, refusalText(err))
+		return nil, refusedBeforeDial(refusalText(err))
 	}
 	answer, berr := r.completeChat(call.bfCtx, chat, call.cred)
 	if berr != nil {

@@ -2310,7 +2310,7 @@ here, once, by name, so both consuming templates agree.
 {{- end }}
 {{- include "langwatch.langyCallbackUrlEnv" . | nindent 0 }}
 {{- end }}
-{{- /* Strict PII analysis goes to this model; unset, it stays on Presidio.
+{{- /* Strict PII analysis goes to this model; unset, it stays on the rule-based check.
        Only the app and workers call it, so it is not in sharedEnv. */}}
 {{- with (include "langwatch.piiRedactionModel.endpoint" .) }}
 - name: PII_REDACTION_MODEL_ENDPOINT

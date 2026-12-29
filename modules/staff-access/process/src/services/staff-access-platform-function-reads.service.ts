@@ -12,6 +12,8 @@ import type { EvaluatorApi } from "@langwatch/evaluator-contract";
 import { pMapLimited } from "@langwatch/eventing";
 import type { GatewayApi } from "@langwatch/gateway-contract";
 import type { LangyApi } from "@langwatch/langy-contract";
+import type { LogApi } from "@langwatch/log-contract";
+import type { MetricApi } from "@langwatch/metric-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
 import type { OpsApi, OpsServingProcess, OpsUpgradeStep } from "@langwatch/ops-contract";
 import type { OrganizationApi } from "@langwatch/organization-contract";
@@ -43,6 +45,7 @@ import {
 } from "../rules/staff-access-platform-function.rules.ts";
 import { isoText } from "../rules/staff-access.rules.ts";
 import { StaffAccessBugReportReadsService } from "./staff-access-bug-report-reads.service.ts";
+import { StaffAccessDropRuleReadsService } from "./staff-access-drop-rule-reads.service.ts";
 import { StaffAccessEvaluatorProjectReadsService } from "./staff-access-evaluator-project-reads.service.ts";
 import { StaffAccessJudgePromptReadsService } from "./staff-access-judge-prompt-reads.service.ts";
 import type { StaffAccessLeaseService } from "./staff-access-lease.service.ts";
@@ -71,19 +74,31 @@ type PlatformReadsDeps = Readonly<{
     | "findPlusAddressDomains"
     | "getAllMembers"
     | "findProvisioningSummary"
+    | "listAllIds"
   >;
   monitors: Pick<MonitorApi, "list" | "findPromptConditions">;
   entitlements: Pick<EntitlementApi, "getActivePlan">;
   auth: Pick<AuthApi, "findSessionUsersSince">;
   dataRetention: Pick<DataRetentionApi, "getResolvedForProject" | "getRetroactiveMutationProgress">;
-  traces: Pick<TraceApi, "countIngestionByProject" | "findTraceStartTimes">;
+  traces: Pick<
+    TraceApi,
+    "countIngestionByProject" | "countStoredSpanContent" | "findTraceStartTimes"
+  >;
+  logs: Pick<LogApi, "countStoredLogContent">;
+  metrics: Pick<MetricApi, "countStoredMetricContent">;
   evaluations: Pick<
     EvaluationApi,
     "countEvaluatorUsageByType" | "countEvaluatorRunsByProject" | "countEvaluatorVersionCoverage"
   >;
   evaluators: Pick<EvaluatorApi, "findPromptConditions">;
   automations: Pick<AutomationApi, "getTriggerSentRetention" | "findEvaluationAlertFires">;
-  dataPrivacy: Pick<DataPrivacyApi, "countPiiRedactionOutcomes" | "findPiiRedactionUsage">;
+  dataPrivacy: Pick<
+    DataPrivacyApi,
+    | "countPiiRedactionOutcomes"
+    | "findOrganizationsDroppingContent"
+    | "findPiiRedactionUsage"
+    | "findProjectContentDrops"
+  >;
   gateway: Pick<GatewayApi, "findPiiRedactionSpendDays">;
   billing: Pick<BillingApi, "getCreditPayer">;
   modelShutdowns: Pick<StaffAccessModelShutdownReadsService, "shutdownUsage">;
@@ -108,6 +123,7 @@ export class StaffAccessPlatformFunctionReadsService {
     private readonly bugReportReads: StaffAccessBugReportReadsService,
   ) {
     const piiUsageReads = StaffAccessPiiUsageReadsService.create(deps);
+    const dropRuleReads = StaffAccessDropRuleReadsService.create(deps);
     const onlineEvaluationReads = StaffAccessOnlineEvaluationReadsService.create(deps);
     const upgradeReads = StaffAccessUpgradeReadsService.create(deps);
     const judgePromptReads = StaffAccessJudgePromptReadsService.create(deps);
@@ -126,6 +142,7 @@ export class StaffAccessPlatformFunctionReadsService {
       "models.shutdown_projects": (call) => this.deps.modelShutdownProjects.shutdownProjects(call),
       "pii.redaction_fallbacks": (call) => this.piiFallbacks(call),
       "pii.usage_by_org": (call) => piiUsageReads.usageByOrg(call),
+      "privacy.drop_rules_with_logs": (call) => dropRuleReads.dropRulesWithLogs(call),
       "platform.bug_reports": (call) => this.bugReportReads.bugReports(call),
       "signup.banned_domains": (call) => this.bannedDomains(call),
       "signup.plus_address_domains": (call) => this.plusAddressDomains(call),

@@ -48,6 +48,7 @@
     "@langwatch/instant-eval-judge-contract": "workspace:*",
     "@langwatch/ksuid": "workspace:*",
     "@langwatch/langy-contract": "workspace:*",
+    "@langwatch/limiter": "workspace:*",
     "@langwatch/model-provider-contract": "workspace:*",
     "@langwatch/module": "workspace:*",
     "@langwatch/monitor-contract": "workspace:*",

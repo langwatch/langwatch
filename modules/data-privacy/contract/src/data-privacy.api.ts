@@ -1,11 +1,19 @@
 import { moduleApi } from "@langwatch/module";
 import type { OtlpResource, OtlpSpan } from "@langwatch/otlp/trace-request";
 
+import type {
+  DroppedFieldFilter,
+  ProjectContentDrop,
+  StoredFieldGroup,
+  StoredFieldVerdict,
+} from "./data-privacy.content-drop.ts";
 import type { PiiCallInput, PiiDetection, PiiRedaction } from "./data-privacy.pii-calls.ts";
 import type {
   PiiEvaluationAccess,
   PiiEvaluationOnModel,
   PiiEvaluationOnModelInput,
+  PiiLocalEvaluation,
+  PiiLocalEvaluationInput,
 } from "./data-privacy.pii-evaluation.ts";
 import type {
   PiiCheckTerms,
@@ -16,6 +24,7 @@ import type {
 import type { PiiReadAroundEstimate } from "./data-privacy.pii-read-around.ts";
 import type { DataPrivacySnapshot } from "./data-privacy.snapshot.ts";
 import type {
+  ContentCategory,
   DataPrivacyConfig,
   DataPrivacyPiiRedactionLevel,
   DataPrivacyPolicy,
@@ -257,6 +266,27 @@ export interface DataPrivacyApi {
    * media, so bytes are never stored for content the policy will discard.
    */
   dropsAnyContent(input: { projectId: string }): Promise<boolean>;
+  /** Which of the named organizations hold a rule that drops content, at any scope (ADR-202). */
+  findOrganizationsDroppingContent(input: {
+    organizationIds: readonly string[];
+  }): Promise<string[]>;
+  /**
+   * What each named project of one organization drops, with the rules behind it (ADR-202): a
+   * project that drops nothing is absent. Counts custom patterns and never answers one.
+   */
+  findProjectContentDrops(input: {
+    organizationId: string;
+    projectIds: readonly string[];
+  }): Promise<ProjectContentDrop[]>;
+  /** The field names under which stored logs and metrics can hold the named categories. */
+  getDroppedFieldFilter(input: {
+    categories: readonly ContentCategory[];
+  }): Promise<DroppedFieldFilter>;
+  /** Whether each group holds a field the drop at ingest removes, in the order asked. */
+  judgeStoredFields(input: {
+    categories: readonly ContentCategory[];
+    groups: readonly StoredFieldGroup[];
+  }): Promise<StoredFieldVerdict[]>;
   /** Every organization's tallied PII redaction model outcomes per UTC day over the range. */
   countPiiRedactionOutcomes(input: PiiRedactionOutcomeQuery): Promise<PiiRedactionOutcomeCount[]>;
   /**
@@ -310,6 +340,12 @@ export interface DataPrivacyApi {
    * `failed` when the model gave no answer; throws `PiiModelPlanRequiredError` without a plan.
    */
   evaluatePiiOnModel(input: PiiEvaluationOnModelInput): Promise<PiiEvaluationOnModel>;
+  /**
+   * Checks one evaluator or guardrail text inside this process, for a project nobody pays the PII
+   * model for: never billed and not counted as model usage. Throws `PiiTextTooLongError` past the
+   * model's own limit.
+   */
+  evaluatePiiLocally(input: PiiLocalEvaluationInput): Promise<PiiLocalEvaluation>;
   /** Whether the project's organization can run the PII evaluator, for the picker (ADR-213). */
   getPiiEvaluationAccess(input: { projectId: string }): Promise<PiiEvaluationAccess>;
   /**

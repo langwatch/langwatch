@@ -183,7 +183,7 @@ Emission is gated on the conditional close. The session row moves to CLOSED only
 
 **The session booking fails closed**, against the budget fail-open doctrine. A budget precheck that cannot reach the control plane lets one bounded request through and reconciles afterwards. A voice session is neither bounded nor self-reporting, so an unbooked session is spend no ledger will ever see and a cap slot the next mint cannot count against. The mint already depends on the control plane to resolve the virtual key, so refusing costs no availability the caller had.
 
-**Guardrails do not run on a mint**, and the response says so on `X-LangWatch-Guardrails-Not-Applied: realtime_session`. The body is a session declaration rather than a prompt, and the conversation never reaches the gateway.
+**Guardrails do not run on a voice session**, and the answer says so on `X-LangWatch-Guardrails-Not-Applied: realtime_session` and on the session's span as `langwatch.guardrail.not_applied`. A mint's body is a session declaration rather than a prompt, and its conversation goes from the client to the vendor. A socket the gateway relays (see the 2026-10-04 amendment) does carry the conversation, but as audio and live events no guardrail can judge, so it says so on its `101` answer (`langwatch/langwatch#11418`).
 
 **A post-call report is matched exactly or not at all.** The conversation id recorded at the mint, then the session id a conversation echoed back, then the one session open for that credential in the window. Two candidates is a miss, and an unmatched call settles visibly as cost unknown, because charging a call to the wrong session is a wrong bill that reads as a right one.
 

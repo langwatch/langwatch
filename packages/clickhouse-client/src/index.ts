@@ -257,9 +257,17 @@ export {
   MANAGED_SERVER_STARTING_STATEMENTS,
   managedStatementShare,
   QUERY_LIMIT_QUERY,
-  queryLimitOf,
+  type ManagedStatementShare,
+  type StatementLimits,
+  statementLimitsOf,
   SERVER_QUERY_LIMIT_QUERY,
 } from "./queryLimit.ts";
+export {
+  FINAL_PRUNING_QUERY,
+  FINAL_PRUNING_SETTING,
+  FINAL_PRUNING_SETTINGS,
+  opensEveryPartition,
+} from "./finalPruning.ts";
 export { THREAD_CAP_QUERY, threadCapOf } from "./threadCap.ts";
 
 /** Every time-partitioned table's prunable columns — the one map the cold-scan

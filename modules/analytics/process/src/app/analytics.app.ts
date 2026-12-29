@@ -116,6 +116,7 @@ import {
   type LangWatchQLTraceSource,
 } from "../features/hydration/services/langwatch-ql-hydration-read.service.ts";
 import { LangWatchQLHydrationService } from "../features/hydration/services/langwatch-ql-hydration.service.ts";
+import { LangWatchQLFinalReadProfileService } from "../features/provisioning/services/langwatch-ql-final-read-profile.service.ts";
 import { LangWatchQLProductionProvisioningService } from "../features/provisioning/services/langwatch-ql-production-provisioning.service.ts";
 import type { LwqlAppOwnedDrift } from "../features/provisioning/services/langwatch-ql-self-provisioning.service.ts";
 import type { AnalyticsAttributeKeysRepository } from "../features/unseen-attributes/repositories/analytics-attribute-keys.repository.ts";
@@ -356,6 +357,7 @@ type AnalyticsDependencies = Readonly<{
 
 type LwqlProvisioningOperations = Readonly<{
   probeOwner: () => Promise<LwqlAccessModelOwner>;
+  keepReaderProfile: () => Promise<void>;
   converge: () => Promise<void>;
   findAppOwnedDrift: () => Promise<LwqlAppOwnedDrift>;
   convergeAppOwned: (drift: LwqlAppOwnedDrift) => Promise<void>;
@@ -376,6 +378,7 @@ const KEY_ROWS_REQUEST_TIMEOUT_MS = 15_000;
 
 const LWQL_UNAVAILABLE: LwqlProvisioningOperations = {
   probeOwner: () => Promise.resolve("none"),
+  keepReaderProfile: () => Promise.resolve(),
   converge: () => Promise.resolve(),
   findAppOwnedDrift: () => Promise.resolve(NO_DRIFT),
   convergeAppOwned: () => Promise.resolve(),
@@ -482,8 +485,13 @@ function lwqlProvisioningOperations({
     },
     openRepository,
   });
+  const finalReadProfile = LangWatchQLFinalReadProfileService.create();
   const operations: LwqlProvisioningOperations = {
     probeOwner: () => openRepository().probeOwner({ names }),
+    keepReaderProfile: async () => {
+      if (settings.accessModelMode !== "sql") return;
+      await finalReadProfile.keep({ repository: openRepository(), names });
+    },
     converge: async () => {
       // SQL mode only: in rendered mode a config store owns the access entities.
       if (settings.accessModelMode !== "sql" || readerPassword === undefined) return;
@@ -1007,6 +1015,11 @@ export class AnalyticsModule
   /** Stores the access model's answer for every gate in the fleet; the reconvergence check asks. */
   refreshLwqlAccessModelAnswer(): Promise<void> {
     return this.#dependencies.lwqlPlacement.refreshAccessModelAnswer();
+  }
+
+  /** Adds the reader profile's FINAL setting where it is missing (SQL mode only); never throws. */
+  keepLwqlReaderProfile(): Promise<void> {
+    return this.#dependencies.lwqlProvisioning.keepReaderProfile();
   }
 
   /** Re-provisions the access model once a config store released it (SQL mode only). */

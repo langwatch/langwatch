@@ -22,13 +22,13 @@ export type FirstSteps = z.infer<typeof firstStepsSchema>;
 /**
  * The documentation addresses these steps point at — constants, not props:
  * a template never links to a DEPLOYMENT (its own origin is its own), while
- * `docs.langwatch.ai` is the same address for every install, like the footer's.
+ * `langwatch.ai/docs` is the same address for every install, like the footer's.
  */
 export const FIRST_STEPS_LINKS = {
-  typescript: "https://docs.langwatch.ai/integration/typescript/guide",
-  python: "https://docs.langwatch.ai/integration/python/guide",
-  go: "https://docs.langwatch.ai/integration/go/guide",
-  cli: "https://docs.langwatch.ai/integration/cli",
+  typescript: "https://langwatch.ai/docs/integration/typescript/guide",
+  python: "https://langwatch.ai/docs/integration/python/guide",
+  go: "https://langwatch.ai/docs/integration/go/guide",
+  cli: "https://langwatch.ai/docs/integration/cli",
 } as const;
 
 /**

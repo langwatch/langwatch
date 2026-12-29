@@ -40,7 +40,7 @@ const SESSIONS_NEXT: EmptyNext = [
   {
     kind: "docs",
     label: "How sessions are recorded",
-    href: "https://docs.langwatch.ai/coding-agents/sessions",
+    href: "https://langwatch.ai/docs/coding-agents/sessions",
   },
 ];
 
