@@ -8,6 +8,7 @@ import {
 } from "@langwatch/data-retention-contract";
 import { BillingApi } from "@langwatch/enterprise-billing-contract";
 import { EntitlementApi } from "@langwatch/entitlement-contract";
+import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { bootInstalledProcess } from "@langwatch/process";
 import { memoryStores } from "@langwatch/process-stores";
 import { testPeer } from "@langwatch/process/testing";
@@ -20,6 +21,7 @@ import {
   createDataRetentionTestAuthz,
   createDataRetentionTestBilling,
   createDataRetentionTestEntitlement,
+  createDataRetentionTestFlags,
   createDataRetentionTestUsers,
   retentionTestGraph,
 } from "./data-retention.fixture.ts";
@@ -44,6 +46,7 @@ function process(
       testPeer({ token: UserApi, instance: createDataRetentionTestUsers() }),
       testPeer({ token: EntitlementApi, instance: createDataRetentionTestEntitlement() }),
       testPeer({ token: BillingApi, instance: createDataRetentionTestBilling() }),
+      testPeer({ token: FeatureFlagApi, instance: createDataRetentionTestFlags() }),
     ],
   });
 }
