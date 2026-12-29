@@ -226,6 +226,13 @@ Feature: Annotation service boundary
     And saving that form adds a new annotation and leaves the first one alone
 
   @integration
+  Scenario: Text typed for one trace is not carried to the next
+    Given a reviewer typed a suggestion on a trace and has not saved it
+    When the open form moves to another trace
+    Then the form starts from that trace's own output, and saving stores that
+    And the same trace being read again keeps the typed text
+
+  @integration
   Scenario: A first suggestion says when it can't be changed later
     Given a reviewer who can't see the input or output they suggest a text for
     When they write a first suggestion

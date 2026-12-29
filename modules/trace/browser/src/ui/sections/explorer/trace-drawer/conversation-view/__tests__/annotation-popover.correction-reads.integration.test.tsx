@@ -93,10 +93,22 @@ const annotationLends = uiDeclarations([
         {
           token: SuggestBodyToken,
           load: async () => ({
-            default: ({ state }: SuggestBodyProps) =>
-              state.isEdit && state.hasExisting ? (
-                <button type="button" aria-label="Delete annotation" onClick={state.handleDelete} />
-              ) : null,
+            default: ({ state }: SuggestBodyProps) => (
+              <>
+                <textarea
+                  aria-label="Suggested output"
+                  value={state.expectedOutput}
+                  onChange={(event) => state.setExpectedOutput(event.target.value)}
+                />
+                {state.isEdit && state.hasExisting ? (
+                  <button
+                    type="button"
+                    aria-label="Delete annotation"
+                    onClick={state.handleDelete}
+                  />
+                ) : null}
+              </>
+            ),
           }),
         },
         {
@@ -114,18 +126,30 @@ const annotationLends = uiDeclarations([
   },
 ]);
 
-function renderSuggest({ annotationId }: { annotationId?: string } = {}) {
-  return renderWithDesignSystem(
+function suggestPopover({
+  traceId = TRACE,
+  output = "the original answer",
+  annotationId,
+}: {
+  traceId?: string;
+  output?: string;
+  annotationId?: string;
+} = {}) {
+  return (
     <AnnotationPopover
-      traceId={TRACE}
-      output="the original answer"
+      traceId={traceId}
+      output={output}
       mode="suggest"
       annotationId={annotationId}
       open
       onOpenChange={vi.fn()}
       trigger={<button type="button">Suggest</button>}
-    />,
+    />
   );
+}
+
+function renderSuggest({ annotationId }: { annotationId?: string } = {}) {
+  return renderWithDesignSystem(suggestPopover({ annotationId }));
 }
 
 /** The trace's stored correction, as the invalidation would name it. */
@@ -173,6 +197,29 @@ describe("given a reviewer suggesting a correction on a trace", () => {
       await submitAndSucceed({ buttonName: "Save", mutation: mocks.create });
 
       expect(mocks.invalidateAnnotationFeed).toHaveBeenCalled();
+    });
+  });
+});
+
+describe("given a suggestion typed on one trace and not saved", () => {
+  describe("when the open form moves to another trace", () => {
+    /** @scenario "Text typed for one trace is not carried to the next" */
+    it("starts from the next trace's own output, and saves that", async () => {
+      const { rerender } = renderSuggest();
+      const field = await screen.findByLabelText("Suggested output", {}, { timeout: 5_000 });
+      fireEvent.change(field, { target: { value: "typed for the first trace" } });
+
+      rerender(suggestPopover({ output: "the original answer, read again" }));
+      expect(screen.getByLabelText("Suggested output")).toHaveValue("typed for the first trace");
+
+      rerender(suggestPopover({ traceId: "trace-2", output: "the second answer" }));
+      expect(screen.getByLabelText("Suggested output")).toHaveValue("the second answer");
+
+      fireEvent.click(await screen.findByRole("button", { name: "Save" }));
+      expect(mocks.create).toHaveBeenCalledWith(
+        expect.objectContaining({ traceId: "trace-2", expectedOutput: "the second answer" }),
+        expect.anything(),
+      );
     });
   });
 });
