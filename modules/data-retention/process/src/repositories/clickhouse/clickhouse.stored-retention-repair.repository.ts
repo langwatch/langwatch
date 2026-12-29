@@ -112,7 +112,11 @@ export class ClickHouseStoredRetentionRepairRepository implements StoredRetentio
     );
     const absent = rows.find(({ hosts }) => hosts < replicas.count);
     if (absent) throw new Error(`Not every replica holds the table ${absent.table}`);
-    return rows.map(({ table, rules }) => ({ table, hasDeleteRule: rules > 0 }));
+    return rows.map(({ table, rules }) => ({
+      table,
+      hasDeleteRule: rules > 0,
+      isEventLogIndex: table === this.eventLogRetention.idIndexTable,
+    }));
   }
 
   async findPartitionIds({ table }: { table: string }): Promise<string[]> {
@@ -246,7 +250,7 @@ export class ClickHouseStoredRetentionRepairRepository implements StoredRetentio
     partitionId: string;
     raises: readonly RepairRaise[];
   }): Promise<{ updateId: string }> {
-    const updateId = `${UPDATE_MARK}${generate("retentionrepair").toString()}`;
+    const updateId = newUpdateId();
     const { days, isNamed, params } = this.#raisedDays({ table, raises });
     // An index's forever is its highest value; elsewhere it is 0, which no comparison finds.
     const isShorter = isIdIndex(table)
@@ -266,6 +270,12 @@ export class ClickHouseStoredRetentionRepairRepository implements StoredRetentio
       // One update per partition raises every named project, and those span organizations.
       SKIP_TENANT_CHECK: true,
     });
+    return { updateId };
+  }
+
+  async startKeepingIndexForever(): Promise<{ updateId: string }> {
+    const updateId = newUpdateId();
+    await this.eventLogRetention.keepIndefiniteIndexRows({ mark: updateId });
     return { updateId };
   }
 
@@ -385,6 +395,10 @@ export class ClickHouseStoredRetentionRepairRepository implements StoredRetentio
     });
     return rows;
   }
+}
+
+function newUpdateId(): string {
+  return `${UPDATE_MARK}${generate("retentionrepair").toString()}`;
 }
 
 /** A read of each replica's own answer; one that is away fails it. */

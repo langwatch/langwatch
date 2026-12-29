@@ -10,29 +10,25 @@ import { createLogger, type Logger } from "@langwatch/observability";
 
 import type {
   RepairPartRows,
-  RepairRaise,
   RepairTable,
   StoredRetentionRepairRepository,
 } from "../repositories/stored-retention-repair.repository.ts";
 import { StoredRetentionReadOverLimitError } from "../repositories/stored-retention.repository.ts";
-import {
-  findFullDisks,
-  LEAST_FREE_SHARE,
-  type PartitionPlan,
-  partitionPlanOf,
-} from "../rules/stored-retention-repair.rules.ts";
+import { type PartitionPlan, partitionPlanOf } from "../rules/stored-retention-repair.rules.ts";
 import type { DataRetentionService } from "./data-retention.service.ts";
 import { StoredRetentionDeadlineService } from "./stored-retention-deadline.service.ts";
 import type { StoredRetentionHoldService } from "./stored-retention-hold.service.ts";
+import {
+  type StoredRetentionLimits,
+  StoredRetentionUpdateService,
+} from "./stored-retention-update.service.ts";
 
-const UPDATE_POLL_MS = 2_000;
-/** ClickHouse keeps a replaced part on disk for 8 minutes. */
-const SPACE_POLL_MS = 60_000;
-const SPACE_POLLS = 10;
 /** A row stored while the update ran is raised by one more. */
 const PASSES = 2;
 /** Merges replace parts while a partition is read part by part, so it is asked for the new ones. */
 const PART_READS = 10;
+/** Another replica may answer for a part it has not fetched yet. */
+const EMPTY_PART_PAUSE_MS = 5_000;
 const MAX_MINUTES = 240;
 
 type Options = Readonly<{
@@ -78,18 +74,18 @@ export type StoredRetentionRepairReport = Readonly<{
 
 type Partition = Readonly<{ table: string; partitionId: string }>;
 type Settings = Map<string, ResolvedRetention | null>;
-type Limits = Readonly<{ signal: AbortSignal; deadline: StoredRetentionDeadlineService }>;
 type RepairInput = Readonly<{
   apply: boolean;
   partition: Partition;
   settings: Settings;
   skipped: Map<string, number>;
-  limits: Limits;
+  limits: StoredRetentionLimits;
 }>;
 
 export class StoredRetentionRepairService {
   readonly #logger: Pick<Logger, "info" | "warn">;
   readonly #sleep: (ms: number, signal: AbortSignal) => Promise<unknown>;
+  readonly #updates: StoredRetentionUpdateService;
 
   static create(options: Options): StoredRetentionRepairService {
     return new StoredRetentionRepairService(options);
@@ -98,6 +94,12 @@ export class StoredRetentionRepairService {
   private constructor(private readonly options: Options) {
     this.#logger = options.logger ?? createLogger("langwatch:data-retention:stored-repair");
     this.#sleep = options.sleep ?? ((ms, signal) => delay(ms, undefined, { signal }));
+    this.#updates = StoredRetentionUpdateService.create({
+      stored: options.stored,
+      hold: options.hold,
+      sleep: this.#sleep,
+      logger: this.#logger,
+    });
   }
 
   async run({
@@ -108,25 +110,34 @@ export class StoredRetentionRepairService {
     signal,
   }: StoredRetentionRepairInput): Promise<StoredRetentionRepairReport> {
     const deadline = StoredRetentionDeadlineService.create({ ms: maxMinutes * 60_000 });
-    const limits: Limits = { signal, deadline };
+    const limits: StoredRetentionLimits = { signal, deadline };
     const tables = await this.#findCoveredTables(named);
-    if (apply) await this.#assertMayWrite(tables);
+    if (apply) await this.#updates.assertMayWrite({ tables });
     const partitions: RepairedPartition[] = [];
     const unread: Partition[] = [];
     const skipped = new Map<string, number>();
-    for (const { table } of tables) {
+    for (const { table, isEventLogIndex } of tables) {
       // Read once per table: a setting changed since still only raises rows.
       const settings: Settings = new Map();
       const held = await this.options.stored.findPartitionIds({ table });
+      if (onlyPartition !== undefined && !held.includes(onlyPartition)) {
+        throw new Error(`${table} holds no partition ${onlyPartition}`);
+      }
       const wanted = held.filter((id) => onlyPartition === undefined || id === onlyPartition);
       for (const partitionId of wanted) {
         const partition = { table, partitionId };
         await this.#attempt({ apply, partition, settings, skipped, limits, partitions, unread });
       }
+      if (!apply || !isEventLogIndex) continue;
+      const isKept = await this.#updates.keepIndexForever({ table, limits });
+      const isNamed = unread.some((each) => each.table === table);
+      if (!isKept && !isNamed) unread.push({ table, partitionId: "all" });
     }
     return {
       applied: apply,
-      tablesWithDeleteRule: tablesWithRule(tables),
+      tablesWithDeleteRule: tables
+        .filter(({ hasDeleteRule }) => hasDeleteRule)
+        .map(({ table }) => table),
       partitions: partitions.filter(({ shortRows }) => shortRows > 0),
       unread,
       skippedProjects: Object.fromEntries(skipped),
@@ -159,7 +170,7 @@ export class StoredRetentionRepairService {
     limits,
   }: RepairInput): Promise<RepairedPartition> {
     limits.signal.throwIfAborted();
-    const plan = await this.#planOf({ partition, settings });
+    const plan = await this.#planOf({ partition, settings, limits });
     for (const [projectId, rows] of plan.skipped) {
       skipped.set(projectId, (skipped.get(projectId) ?? 0) + rows);
     }
@@ -182,26 +193,18 @@ export class StoredRetentionRepairService {
     return covered.filter(({ table }) => named.includes(table));
   }
 
-  async #assertMayWrite(tables: readonly RepairTable[]): Promise<void> {
-    if (!(await this.options.hold.isSwitchedOn())) {
-      throw new Error("Hold members' retention rewrites first: the operator switch is not on");
-    }
-    const withRule = tablesWithRule(tables);
-    if (withRule.length > 0) {
-      throw new Error(
-        `An update drops rows past their date while a table has a delete rule: ${withRule.join(", ")}`,
-      );
-    }
-  }
-
   async #planOf({
     partition,
     settings,
+    limits,
   }: {
     partition: Partition;
     settings: Settings;
+    limits: StoredRetentionLimits;
   }): Promise<PartitionPlan> {
-    const rows = (await this.#rowsOf(partition)).filter(({ projectId }) => projectId !== "");
+    const rows = (await this.#rowsOf({ partition, limits })).filter(
+      ({ projectId }) => projectId !== "",
+    );
     const parts = await this.options.stored.findParts(partition);
     const projectIds = new Set(rows.map(({ projectId }) => projectId));
     const unread = [...projectIds].filter((projectId) => !settings.has(projectId));
@@ -216,20 +219,28 @@ export class StoredRetentionRepairService {
   }
 
   /** The partition's rows in one read, or a part at a time when that is too large. */
-  async #rowsOf(partition: Partition): Promise<RepairPartRows[]> {
+  async #rowsOf({
+    partition,
+    limits,
+  }: {
+    partition: Partition;
+    limits: StoredRetentionLimits;
+  }): Promise<RepairPartRows[]> {
     try {
       return await this.options.stored.countPartition(partition);
     } catch (error) {
       if (!(error instanceof StoredRetentionReadOverLimitError)) throw error;
-      return this.#rowsByPart({ partition, cause: error });
+      return this.#rowsByPart({ partition, limits, cause: error });
     }
   }
 
   async #rowsByPart({
     partition,
+    limits: { signal },
     cause,
   }: {
     partition: Partition;
+    limits: StoredRetentionLimits;
     cause: StoredRetentionReadOverLimitError;
   }): Promise<RepairPartRows[]> {
     const read = new Map<string, RepairPartRows[]>();
@@ -239,9 +250,12 @@ export class StoredRetentionRepairService {
       if (parts.every(({ part }) => read.has(part))) {
         return parts.flatMap(({ part }) => read.get(part) ?? []);
       }
-      for (const { part } of parts.filter((each) => !read.has(each.part))) {
+      const unread = parts.filter(({ part }) => !read.has(part));
+      const isAskedAgain = unread.some(({ part }) => empty.has(part));
+      if (isAskedAgain) await this.#sleep(EMPTY_PART_PAUSE_MS, signal);
+      for (const { part } of unread) {
         const rows = await this.options.stored.countPartition({ ...partition, part });
-        // A replica may not have the part yet: it holds no row when two reads say so.
+        // A replica may not have the part yet: two empty reads, a pause apart, mean no row.
         if (rows.length > 0 || empty.has(part)) read.set(part, rows);
         else empty.add(part);
       }
@@ -259,15 +273,16 @@ export class StoredRetentionRepairService {
     partition: Partition;
     plan: PartitionPlan;
     settings: Settings;
-    limits: Limits;
+    limits: StoredRetentionLimits;
   }): Promise<number> {
     let left = plan;
-    for (let pass = 0; pass < PASSES && left.shortRows > 0; pass += 1) {
+    let isInTime = true;
+    for (let pass = 0; pass < PASSES && left.shortRows > 0 && isInTime; pass += 1) {
+      const { rewriteBytes } = left;
       for (const raises of left.updates) {
-        await this.#untilDisksHaveRoom({ partition, rewriteBytes: left.rewriteBytes, limits });
-        await this.#update({ partition, raises, limits });
+        isInTime &&= await this.#updates.raise({ partition, raises, rewriteBytes, limits });
       }
-      left = await this.#planOf({ partition, settings });
+      left = await this.#planOf({ partition, settings, limits });
     }
     if (left.shortRows > 0) {
       this.#logger.warn(
@@ -277,74 +292,4 @@ export class StoredRetentionRepairService {
     }
     return left.shortRows;
   }
-
-  async #update({
-    partition,
-    raises,
-    limits: { signal, deadline },
-  }: {
-    partition: Partition;
-    raises: readonly RepairRaise[];
-    limits: Limits;
-  }): Promise<void> {
-    const { table } = partition;
-    signal.throwIfAborted();
-    if (await this.options.stored.hasRunningUpdate({ table })) {
-      throw new Error(`Another update still runs on ${table}: run the repair again after it`);
-    }
-    // Asked again before each update: a deploy or an operator can put a rule back meanwhile.
-    const tables = await this.options.stored.findTables();
-    await this.#assertMayWrite(tables.filter((each) => each.table === table));
-    const { updateId } = await this.options.stored.startRaise({ ...partition, raises });
-    while (!(await this.#isDone({ partition, updateId }))) {
-      if (deadline.isPast) {
-        throw new Error(
-          `The update ${updateId} of ${table} partition ${partition.partitionId} still runs at the ` +
-            "time limit: run the repair again after it",
-        );
-      }
-      await this.#sleep(UPDATE_POLL_MS, signal);
-    }
-  }
-
-  async #isDone({
-    partition: { table, partitionId },
-    updateId,
-  }: {
-    partition: Partition;
-    updateId: string;
-  }): Promise<boolean> {
-    const { isDone, failReason } = await this.options.stored.findUpdate({ table, updateId });
-    if (failReason === null) return isDone;
-    throw new Error(
-      `The update ${updateId} of ${table} partition ${partitionId} cannot finish: ${failReason}`,
-    );
-  }
-
-  async #untilDisksHaveRoom({
-    partition: { table, partitionId },
-    rewriteBytes,
-    limits: { signal },
-  }: {
-    partition: Partition;
-    rewriteBytes: number;
-    limits: Limits;
-  }): Promise<void> {
-    const findFull = async () =>
-      findFullDisks({ disks: await this.options.stored.findDisks(), rewriteBytes });
-    let [full] = await findFull();
-    for (let poll = 0; poll < SPACE_POLLS && full; poll += 1) {
-      await this.#sleep(SPACE_POLL_MS, signal);
-      [full] = await findFull();
-    }
-    if (!full) return;
-    throw new Error(
-      `${table} partition ${partitionId} needs ${rewriteBytes} bytes and would leave ${full.name} ` +
-        `under ${LEAST_FREE_SHARE * 100}% free: it has ${full.freeBytes} of ${full.totalBytes} bytes free`,
-    );
-  }
-}
-
-function tablesWithRule(tables: readonly RepairTable[]): string[] {
-  return tables.filter(({ hasDeleteRule }) => hasDeleteRule).map(({ table }) => table);
 }

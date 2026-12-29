@@ -288,6 +288,21 @@ describe("EventLogRetention", () => {
     });
   });
 
+  describe("when only the index is kept forever, with a mark", () => {
+    it("runs in the background and carries the mark system.mutations is asked for", async () => {
+      const { retention, statements } = retentionOver({ holdsIdIndex: true });
+
+      await retention.keepIndefiniteIndexRows({ mark: "made-up-mark" });
+
+      expect(statements).toHaveLength(1);
+      expect(statements[0]).toMatchObject({
+        table: "event_log_id_index",
+        sql: expect.stringMatching(/ AND length\('made-up-mark'\) > 0$/),
+        settings: { allow_nondeterministic_mutations: 1, mutations_sync: 0 },
+      });
+    });
+  });
+
   describe("when the target does not hold the id index yet", () => {
     it("rewrites the event log alone and skips the index", async () => {
       const { retention, statements, questions } = retentionOver();

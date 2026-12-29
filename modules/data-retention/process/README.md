@@ -460,7 +460,7 @@ Run by the tasks process, before serve.
 | -------------------------- | ---------------------------- | ----------------------------------------------- |
 | `retention-storage-report` | `RetentionStorageReportTask` | `src/tasks/retention-storage-report.task.ts:15` |
 | `retention-drift-check`    | `RetentionDriftCheckTask`    | `src/tasks/retention-drift-check.task.ts:14`    |
-| `stored-retention-repair`  | `StoredRetentionRepairTask`  | `src/tasks/stored-retention-repair.task.ts:17`  |
+| `stored-retention-repair`  | `StoredRetentionRepairTask`  | `src/tasks/stored-retention-repair.task.ts:23`  |
 
 ## Configuration
 

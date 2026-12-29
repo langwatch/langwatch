@@ -38,6 +38,7 @@ export class MemoryStoredRetentionRepairRepository implements StoredRetentionRep
   unreachable: string | null = null;
   /** Runs when an update is sent, before it changes a row. */
   onRaise: (input: { table: string; partitionId: string }) => void = () => undefined;
+  indexKeptForever = 0;
   readonly raised: { table: string; partitionId: string }[] = [];
 
   async findTables(): Promise<RepairTable[]> {
@@ -45,6 +46,7 @@ export class MemoryStoredRetentionRepairRepository implements StoredRetentionRep
     return distinct(this.rows.map(({ table }) => table)).map((table) => ({
       table,
       hasDeleteRule: this.tablesWithDeleteRule.has(table),
+      isEventLogIndex: table === "event_log_id_index",
     }));
   }
 
@@ -99,6 +101,11 @@ export class MemoryStoredRetentionRepairRepository implements StoredRetentionRep
       return isRaised ? { ...row, retentionDays: days } : row;
     });
     return { updateId: `update-${this.raised.length}` };
+  }
+
+  async startKeepingIndexForever(): Promise<{ updateId: string }> {
+    this.indexKeptForever += 1;
+    return { updateId: `keep-forever-${this.indexKeptForever}` };
   }
 
   async findUpdate(): Promise<RepairUpdate> {

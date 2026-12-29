@@ -5,6 +5,8 @@ export type RepairTable = Readonly<{
   table: string;
   /** Whether any replica still deletes, moves or folds this table's rows by date. */
   hasDeleteRule: boolean;
+  /** The event log's id index, which holds no event type. */
+  isEventLogIndex: boolean;
 }>;
 
 /** One part's rows of one project that share their days, and a kind where the table mixes kinds. */
@@ -65,5 +67,10 @@ export interface StoredRetentionRepairRepository {
   hasRunningUpdate(input: { table: string }): Promise<boolean>;
   /** Sends one update that raises the named projects' shorter rows, and does not wait for it. */
   startRaise(input: Partition & { raises: readonly RepairRaise[] }): Promise<{ updateId: string }>;
+  /**
+   * Sends one update that keeps forever the event log index's rows of never-expiring events, and
+   * does not wait for it.
+   */
+  startKeepingIndexForever(): Promise<{ updateId: string }>;
   findUpdate(input: { table: string; updateId: string }): Promise<RepairUpdate>;
 }

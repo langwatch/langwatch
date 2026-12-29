@@ -10,6 +10,10 @@ Feature: An operator puts stored rows on their project's retention without losin
   are not held (retention-rewrite-hold.feature). The operator takes the rules off first and puts
   them back after, outside this task.
 
+  The rules must not come back with a plain MODIFY TTL. Each part keeps the end date it had before
+  the raise, and ClickHouse deletes by that date once a rule is on. The order that keeps the rows is
+  dev/docs/runbooks/put-delete-rules-back.md, and the task names it when it ends.
+
   It shows what it would do unless it is run with --apply. A second run reads the rows again, so a
   run that stopped goes on where it ended: a partition with no short row is left alone.
 
@@ -48,6 +52,13 @@ Feature: An operator puts stored rows on their project's retention without losin
     Then every row is still stored
 
   @integration
+  Scenario: Raised rows are still there after the rule is back
+    Given rows past their old date were raised while the table had no delete rule
+    When the rule is put back in the written order and ClickHouse deletes by date again
+    Then every raised row is still stored, and a row past its own date is gone
+    And a table that got its rule back with a plain MODIFY TTL has lost the raised rows
+
+  @integration
   Scenario: The event log is raised per category
     Given the event log holds trace events and scenario events of one project, below their settings
     When the repair is applied
@@ -62,6 +73,15 @@ Feature: An operator puts stored rows on their project's retention without losin
     When the repair is applied
     Then each of them stays on its own days
     And the project's other events are raised
+
+  # The index holds no event type, so its rows cannot be compared with the event's own days.
+  @integration
+  Scenario: The index row of a never-expiring event is kept forever
+    Given a project's trace holds an event that is never deleted
+    And the event log's id index holds that trace's row on 49 days
+    When the repair is applied
+    Then the index row is kept forever
+    And the row of a trace with no such event is put on the project's setting
 
   @integration
   Scenario: An id index is raised with its source
@@ -89,6 +109,20 @@ Feature: An operator puts stored rows on their project's retention without losin
     Given a table's delete rule is put back after the repair started
     When the repair reaches that table
     Then it stops before writing to it
+
+  @unit
+  Scenario: A delete rule put back during an update fails the run
+    Given a table's delete rule is put back while an update of it runs
+    When the repair waits for that update
+    Then it stops and says that rows past their date may be gone
+    And it does so too when the update has ended by then
+
+  @unit
+  Scenario: A run that stops waiting names the update that may still run
+    Given an update was sent
+    When the run is cancelled, or a read fails, before that update is done
+    Then the error names the update, the table and the partition
+    And it says to keep the delete rules off until the update is done or killed
 
   @unit
   Scenario: The repair is refused while members' rewrites are not held
@@ -134,18 +168,21 @@ Feature: An operator puts stored rows on their project's retention without losin
     When the update is done
     Then the partition is counted again and updated once more
     And what is still short after that is answered
+    And the task ends with an error that names the partitions still holding short rows
 
   @unit
   Scenario: The repair can be kept to named tables and one partition
     When the repair is run for one table and one partition
     Then only that partition is read and written
     And a table the repair does not cover is refused by name
+    And so is a partition the table does not hold
 
   @unit
   Scenario: A partition too large for one read is read part by part
     Given a read of a partition stops at its time limit
     When the repair is applied
     Then the partition is read one part at a time, and a part merged meanwhile is read as its new one
+    And a part answered as empty is read again after a pause, as a replica may not have it yet
     And its short rows are raised
 
   @unit
@@ -160,7 +197,7 @@ Feature: An operator puts stored rows on their project's retention without losin
     Given the repair is run with a time limit
     When the limit has passed
     Then no other partition is begun, and those left are named
-    And an update still running is no longer waited for
+    And no other update is sent, and one still running is no longer waited for
 
   @integration
   Scenario: One part of a partition can be read by itself

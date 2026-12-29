@@ -7,8 +7,14 @@ import type { DataRetentionModule } from "../app/data-retention.app.ts";
 import type { StoredRetentionRepairInput } from "../services/stored-retention-repair.service.ts";
 
 const logger = createLogger("langwatch:data-retention:stored-repair");
+/** The longest a timer can wait: 2^31 - 1 ms. */
+const MOST_MINUTES = 35_791;
+const RULES_NOTE =
+  "Putting a delete rule back with a plain MODIFY TTL deletes repaired rows: follow " +
+  "dev/docs/runbooks/put-delete-rules-back.md";
 
 type Repairs = Pick<DataRetentionModule, "repairStoredRetention">;
+type Partition = Readonly<{ table: string; partitionId: string }>;
 
 /**
  * Raises stored rows on fewer days than their project's setting, on the shared ClickHouse servers.
@@ -41,10 +47,15 @@ export class StoredRetentionRepairTask extends Task {
       },
       report.applied ? "Stored retention repaired" : "Stored retention repair planned",
     );
-    if (report.unread.length > 0) {
-      const named = report.unread.map(({ table, partitionId }) => `${table} ${partitionId}`);
+    if (report.applied) logger.warn(RULES_NOTE);
+    const short = report.applied ? partitions.filter(({ leftRows }) => leftRows > 0) : [];
+    const unfinished = [
+      ...named({ partitions: report.unread, what: "were not read" }),
+      ...named({ partitions: short, what: "still hold short rows" }),
+    ];
+    if (unfinished.length > 0) {
       throw new Error(
-        `${named.length} partitions were not read, run the repair again for them: ${named.join(", ")}`,
+        `Keep the delete rules off and run the repair again: ${unfinished.join("; ")}`,
       );
     }
   }
@@ -66,8 +77,8 @@ export function repairArguments(
     throw new Error("--partition needs exactly one --table");
   }
   const maxMinutes = Number(values.minutes ?? Number.NaN);
-  if (values.minutes !== undefined && !(maxMinutes > 0)) {
-    throw new Error("--minutes needs a number above 0");
+  if (values.minutes !== undefined && !(maxMinutes > 0 && maxMinutes <= MOST_MINUTES)) {
+    throw new Error(`--minutes needs a number above 0 and up to ${MOST_MINUTES}`);
   }
   return {
     apply: values.apply,
@@ -75,6 +86,12 @@ export function repairArguments(
     ...(values.table === undefined ? {} : { tables: values.table }),
     ...(values.partition === undefined ? {} : { partitionId: values.partition }),
   };
+}
+
+function named({ partitions, what }: { partitions: readonly Partition[]; what: string }): string[] {
+  if (partitions.length === 0) return [];
+  const names = partitions.map(({ table, partitionId }) => `${table} ${partitionId}`);
+  return [`${names.length} partitions ${what}: ${names.join(", ")}`];
 }
 
 const totalOf = (values: readonly number[]): number =>

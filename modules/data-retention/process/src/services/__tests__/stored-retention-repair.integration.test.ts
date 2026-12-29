@@ -251,6 +251,37 @@ describe.skipIf(!scratchClickHouseUrl)("repairing stored retention over ClickHou
     });
   });
 
+  describe("given the index row of a trace that holds a never-expiring event", () => {
+    /** @scenario "The index row of a never-expiring event is kept forever" */
+    it("keeps that row forever and puts another trace's on the setting", async () => {
+      const row = (AggregateId: string) => ({
+        TenantId: LONG,
+        AggregateType: "trace",
+        AggregateId,
+        _retention_days: 49,
+      });
+      await insert("event_log", [
+        { ...row("kept"), EventType: INDEFINITE_EVENT_TYPES[0], EventTimestamp: NOW },
+        { ...row("other"), EventType: "made_up", EventTimestamp: NOW },
+      ]);
+      await insert("event_log_id_index", [
+        { ...row("kept"), ToAt: NOW },
+        { ...row("other"), ToAt: NOW },
+      ]);
+
+      await repair();
+
+      expect(
+        await read(
+          "SELECT AggregateId, _retention_days FROM event_log_id_index ORDER BY AggregateId",
+        ),
+      ).toEqual([
+        ["kept", 65_535],
+        ["other", 371],
+      ]);
+    });
+  });
+
   describe("given an id index holds rows below its source's setting", () => {
     /** @scenario "An id index is raised with its source" */
     it("raises them, and marks forever with its highest value", async () => {

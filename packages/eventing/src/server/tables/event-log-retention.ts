@@ -246,10 +246,13 @@ export class EventLogRetention {
    * every aggregate holding a never-expiring event type: its rows were re-stamped to 0 after the
    * view wrote their finite retention, and a TTL merge would otherwise drop the aggregate's range.
    */
-  private async keepIndefiniteIndexRows({
+  async keepIndefiniteIndexRows({
     organizationId,
+    mark,
   }: {
-    organizationId: string | undefined;
+    organizationId?: string | undefined;
+    /** Runs it in the background, for a caller that finds it in system.mutations by this text. */
+    mark?: string;
   }): Promise<void> {
     const finite = this.aggregateTypesWhere((candidate) =>
       this.classification.categories.includes(candidate),
@@ -275,9 +278,13 @@ export class EventLogRetention {
         `UPDATE _retention_days = ${ID_INDEX_KEPT_FOREVER_DAYS} ` +
         `WHERE _retention_days < ${ID_INDEX_KEPT_FOREVER_DAYS}` +
         ` AND (${kept.join(" OR ")})` +
-        ` AND length(${sqlString(markerOf(this.classification.indefiniteClass))}) > 0`,
+        ` AND length(${sqlString(markerOf(this.classification.indefiniteClass))}) > 0` +
+        (mark === undefined ? "" : ` AND length(${sqlString(mark)}) > 0`),
       // A replicated table refuses a mutation's subquery unless allowed; a raise is safe to repeat.
-      settings: { allow_nondeterministic_mutations: 1 },
+      settings: {
+        allow_nondeterministic_mutations: 1,
+        ...(mark === undefined ? {} : { mutations_sync: 0 }),
+      },
       // Keeping never-expiring rows forever is one rewrite per ClickHouse target, across every
       // tenant on it.
       SKIP_TENANT_CHECK: true,
