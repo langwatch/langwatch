@@ -7,11 +7,13 @@ import type { AuthzPermission, RestResolvedProjectCredential } from "@langwatch/
 import type { AuthzApi } from "@langwatch/authz-contract";
 import {
   LangyApiRequestInvalidError,
+  LangyConversationNotFoundError,
   langyUiActionDispatchBodySchema,
-  type LangyKeyCaller,
   type LangyUiActionDispatched,
   type LangyUiActionDispatchInput,
   type LangyUiActionsListed,
+  type LangyUiActionsListInput,
+  LangyUiMemberDeniedError,
 } from "@langwatch/langy-contract";
 import { z } from "zod";
 
@@ -69,9 +71,9 @@ function parseDispatchBody(raw: string) {
 }
 
 /**
- * The CLI's UI-action door: the surface's rollout (dark answers like an unmounted path), the
- * key's owner, then the named action's own permission as the key's ceiling — the browser path
- * runs under the person's full session, so it must never exceed what the worker's key holds.
+ * The CLI's UI-action door: the rollout, the key's owner, then the action's own permission as the
+ * key's ceiling, since the page runs under the person's full session. A team conversation's key
+ * also stays within what the turn's member holds, in their own tab.
  */
 export class LangyUiActionDoorService {
   static create(deps: LangyUiActionDoorDependencies): LangyUiActionDoorService {
@@ -80,7 +82,7 @@ export class LangyUiActionDoorService {
 
   private constructor(private readonly deps: LangyUiActionDoorDependencies) {}
 
-  async list(input: LangyKeyCaller): Promise<LangyUiActionsListed> {
+  async list(input: LangyUiActionsListInput): Promise<LangyUiActionsListed> {
     const caller = await this.deps.callers.getCaller({ ...input, surface: "ui_actions" });
     if (caller.dark) return { dark: true };
     const { projectId, userId } = caller;
@@ -95,15 +97,26 @@ export class LangyUiActionDoorService {
       actor: input.actor,
       projectId: input.projectId,
       surface: "ui_actions",
+      credential: input.credential,
+      onActingFor: input.onActingFor,
     });
     if (caller.dark) return { dark: true };
+    const { teamTurn, userId } = caller;
     const { conversationId, kind, payload, experimentSlug } = parseDispatchBody(input.raw);
-    const { projectId, userId } = caller;
+    // The key belongs to one conversation; any other is answered as one that does not exist.
+    if (teamTurn && teamTurn.conversationId !== conversationId) {
+      throw new LangyConversationNotFoundError(conversationId);
+    }
+    const { projectId } = caller;
     const flags = this.deps.catalog.listFlags({ kind });
     const closed = await this.deps.releases.findClosed({ flags, projectId, userId });
     const definition = this.deps.catalog.getOffered({ kind, closed });
     for (const permission of [definition.requiredPermission, ...(definition.alsoRequires ?? [])]) {
-      await this.assertCeiling({ credential: input.credential, permission });
+      await this.assertCeiling({
+        credential: input.credential,
+        permission,
+        ...(teamTurn ? { memberId: userId } : {}),
+      });
     }
     // The page reads dataset rows under the person's own access; the fallback asks for it here.
     // A legacy project key holds no permission of its own to ask, so it gets no rows.
@@ -114,6 +127,7 @@ export class LangyUiActionDoorService {
     const target = {
       projectId,
       userId,
+      ...(teamTurn ? { onlyTurnId: teamTurn.turnId } : {}),
       conversationId,
       canReadDatasets,
       ...(experimentSlug ? { experimentSlug } : {}),
@@ -131,11 +145,45 @@ export class LangyUiActionDoorService {
     return { dark: false, outcome };
   }
 
-  private async assertCeiling(input: {
+  /** A team key is no person's, so the member it acts for must hold the permission too. */
+  private async assertCeiling({
+    credential,
+    permission,
+    memberId,
+  }: {
     credential: RestResolvedProjectCredential;
     permission: AuthzPermission;
+    memberId?: string;
   }): Promise<void> {
-    if (!(await this.holds(input))) throw new ApiKeyPermissionDeniedError(input.permission);
+    if (!(await this.holds({ credential, permission }))) {
+      throw new ApiKeyPermissionDeniedError(permission);
+    }
+    if (!memberId || credential.type === "legacyProjectKey") return;
+    const { project } = credential;
+    if (!(await this.canPerson({ userId: memberId, project, permission }))) {
+      throw new LangyUiMemberDeniedError(permission);
+    }
+  }
+
+  private async canPerson({
+    userId,
+    project,
+    permission,
+  }: {
+    userId: string;
+    project: Readonly<{ id: string; teamId: string; organizationId: string }>;
+    permission: AuthzPermission;
+  }): Promise<boolean> {
+    return this.deps.authz.can({
+      principal: { type: "user", id: userId },
+      permission,
+      scope: {
+        type: "project",
+        id: project.id,
+        teamId: project.teamId,
+        organizationId: project.organizationId,
+      },
+    });
   }
 
   /**
@@ -198,16 +246,7 @@ export class LangyUiActionDoorService {
     if (credential.type === "legacyProjectKey") return true;
     const { project } = credential;
     return credential.type === "cliAccessToken"
-      ? this.deps.authz.can({
-          principal: { type: "user", id: credential.userId },
-          permission,
-          scope: {
-            type: "project",
-            id: project.id,
-            teamId: project.teamId,
-            organizationId: project.organizationId,
-          },
-        })
+      ? this.canPerson({ userId: credential.userId, project, permission })
       : this.deps.authz.hasApiKeyPermission({
           apiKeyId: credential.apiKeyId,
           userId: credential.userId,

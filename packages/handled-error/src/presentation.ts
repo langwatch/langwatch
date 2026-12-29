@@ -6685,6 +6685,11 @@ const presentations = {
     describe: () =>
       "Langy ran this conversation on its own, so no page is open for it to change. Start a new conversation and ask there.",
   },
+  langy_ui_member_denied: {
+    title: "You don't have access to do this here",
+    describe: () =>
+      "Langy acts on a page with your own access, and it doesn't cover this. Ask an admin for the permission, then ask Langy again.",
+  },
   langy_ui_action_unknown: {
     title: "Langy tried something this page doesn't do",
     describe: () =>
