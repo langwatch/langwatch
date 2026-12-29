@@ -90,6 +90,43 @@ Feature: A retired evaluator is a judge with a prompt you can read
     And an answer match needs no input
     And a gateway guardrail on one may leave the same variables out
 
+  @integration
+  Scenario: A moved check still requires the fields it required before
+    Given a saved answer match, BLEU or ROUGE score the upgrade moved to a judge
+    When the evaluate API is called without the expected output, or with an empty one
+    Then the call is refused as it was before the move, naming the field and the check
+    And no model is asked and nothing is charged
+    And so are a moved language detection without an output, and a moved off topic, sentiment, jailbreak or prompt injection check without an input
+    And a moved query resolution is refused when the conversation has no turn with text
+
+  @integration
+  Scenario: A moved check still skips a run it has nothing to read for
+    Given a saved similarity, competitor or content safety check the upgrade moved
+    When the evaluate API is called without any text its question names
+    Then the result is skipped as it was before the move, and no model is asked
+
+  @unit
+  Scenario: Every run of a saved moved check keeps its required fields
+    Given a moved answer match with no expected output
+    When a scenario grades with it, a dataset row is evaluated with it, or a member tests it in the editor
+    Then the result is an error that names the field and no model is asked
+    And an online evaluation still skips the trace and says why
+
+  @unit
+  Scenario: A judge a person wrote requires no more than before
+    Given a judge that was never a retired evaluator, or that a person rewrote before the upgrade
+    When it runs without a value its prompt names
+    Then it is asked as before
+    And so is a moved judge whose prompt no longer reads the field, or reads it inside a condition
+
+  @unit
+  Scenario: The check an evaluator was moved from is read from its versions
+    Given an evaluator the upgrade moved, changed by a person since
+    When a run lacks a value its prompt names
+    Then the check it was before the upgrade says what is required
+    And a copy of it in another project requires the same
+    And a run that lacks nothing does not read the versions
+
   @unit
   Scenario: An answer match the upgrade has not moved asks its question once
     Given an online evaluation that still names "langevals/llm_answer_match" with a prompt of its own

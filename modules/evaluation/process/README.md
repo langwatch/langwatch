@@ -545,7 +545,7 @@ Answers at `/api/monitors/estimate`, `/api/v1/monitors/estimate`; also, undocume
 
 ```typescript
 type Body = z.infer<typeof estimateBodySchema>; // src/transport/online-evaluation-estimate.rest.ts:25
-type Response = z.infer<typeof onlineEvaluationEstimateSchema>; // ../contract/src/evaluation-trpc.schemas.ts:740
+type Response = z.infer<typeof onlineEvaluationEstimateSchema>; // ../contract/src/evaluation-trpc.schemas.ts:742
 ```
 
 ### `onlineEvaluationResultsRest`
@@ -839,24 +839,24 @@ type Input = z.infer<typeof runTraceEvaluationInputSchema>; // ../contract/src/e
 type Output = z.infer<typeof evaluationRunOutcomeSchema>; // ../contract/src/evaluation.responses.ts:76
 
 // evaluations.testOnlineEvaluation
-type Input = z.infer<typeof onlineEvaluationTestInputSchema>; // ../contract/src/evaluation-trpc.schemas.ts:236
-type Output = z.infer<typeof onlineEvaluationTestResultSchema>; // ../contract/src/evaluation-trpc.schemas.ts:328
+type Input = z.infer<typeof onlineEvaluationTestInputSchema>; // ../contract/src/evaluation-trpc.schemas.ts:238
+type Output = z.infer<typeof onlineEvaluationTestResultSchema>; // ../contract/src/evaluation-trpc.schemas.ts:330
 
 // evaluations.backtestOnlineEvaluation
-type Input = z.infer<typeof onlineEvaluationBacktestInputSchema>; // ../contract/src/evaluation-trpc.schemas.ts:354
-type Output = z.infer<typeof onlineEvaluationBacktestResultSchema>; // ../contract/src/evaluation-trpc.schemas.ts:392
+type Input = z.infer<typeof onlineEvaluationBacktestInputSchema>; // ../contract/src/evaluation-trpc.schemas.ts:356
+type Output = z.infer<typeof onlineEvaluationBacktestResultSchema>; // ../contract/src/evaluation-trpc.schemas.ts:394
 
 // evaluations.testEvaluator
-type Input = z.infer<typeof evaluatorTestInputSchema>; // ../contract/src/evaluation-trpc.schemas.ts:430
-type Output = z.infer<typeof evaluatorTestResultSchema>; // ../contract/src/evaluation-trpc.schemas.ts:440
+type Input = z.infer<typeof evaluatorTestInputSchema>; // ../contract/src/evaluation-trpc.schemas.ts:432
+type Output = z.infer<typeof evaluatorTestResultSchema>; // ../contract/src/evaluation-trpc.schemas.ts:442
 
 // evaluations.backtestOnlineEvaluationOnTraces
-type Input = z.infer<typeof onlineEvaluationTraceBacktestInputSchema>; // ../contract/src/evaluation-trpc.schemas.ts:465
-type Output = z.infer<typeof onlineEvaluationTraceBacktestResultSchema>; // ../contract/src/evaluation-trpc.schemas.ts:510
+type Input = z.infer<typeof onlineEvaluationTraceBacktestInputSchema>; // ../contract/src/evaluation-trpc.schemas.ts:467
+type Output = z.infer<typeof onlineEvaluationTraceBacktestResultSchema>; // ../contract/src/evaluation-trpc.schemas.ts:512
 
 // evaluations.previewOnlineEvaluationTest
-type Input = z.infer<typeof onlineEvaluationTestPreviewInputSchema>; // ../contract/src/evaluation-trpc.schemas.ts:265
-type Output = z.infer<typeof onlineEvaluationTestPreviewSchema>; // ../contract/src/evaluation-trpc.schemas.ts:295
+type Input = z.infer<typeof onlineEvaluationTestPreviewInputSchema>; // ../contract/src/evaluation-trpc.schemas.ts:267
+type Output = z.infer<typeof onlineEvaluationTestPreviewSchema>; // ../contract/src/evaluation-trpc.schemas.ts:297
 
 // evaluations.warmupLambda
 // Input: warmupEvaluatorsInputSchema, ../contract/src/evaluation-trpc.schemas.ts:111
@@ -896,8 +896,8 @@ type Output =
   | null;
 
 // evaluations.estimateOnlineEvaluationCost
-type Input = z.infer<typeof onlineEvaluationEstimateInputSchema>; // ../contract/src/evaluation-trpc.schemas.ts:677
-type Output = z.infer<typeof onlineEvaluationEstimateSchema>; // ../contract/src/evaluation-trpc.schemas.ts:740
+type Input = z.infer<typeof onlineEvaluationEstimateInputSchema>; // ../contract/src/evaluation-trpc.schemas.ts:679
+type Output = z.infer<typeof onlineEvaluationEstimateSchema>; // ../contract/src/evaluation-trpc.schemas.ts:742
 
 // evaluations.listOnlineEvaluationSummaries
 // Input: onlineEvaluationSummariesInputSchema, ../contract/src/evaluation.performance.ts:187

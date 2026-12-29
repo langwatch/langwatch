@@ -1020,7 +1020,8 @@ async function readEvaluatorData({
     ? findMissingGuardrailVariables({ checkType, sent, requiredFields, settings })
     : [];
   if (missed) {
-    return { refusal: missingFieldAnswer({ field: missed, evaluatorName: name, projectId }) };
+    const error = new EvaluatorMissingFieldError(missed, name);
+    return { refusal: missingFieldAnswer({ error, projectId }) };
   }
 
   try {
@@ -1276,11 +1277,8 @@ function detectMissingRequiredField({
   for (const requiredField of evaluatorDefinition.requiredFields) {
     if (data.data[requiredField] !== undefined && data.data[requiredField] !== null) continue;
 
-    return missingFieldAnswer({
-      field: requiredField,
-      evaluatorName: evaluatorDefinition.name,
-      projectId,
-    });
+    const error = new EvaluatorMissingFieldError(requiredField, evaluatorDefinition.name);
+    return missingFieldAnswer({ error, projectId });
   }
 
   return null;
@@ -1288,15 +1286,12 @@ function detectMissingRequiredField({
 
 /** `error` is this door's long-standing sentence; `kind` carries the HandledError `code`. */
 function missingFieldAnswer({
-  field,
-  evaluatorName,
+  error: { code, meta, message, httpStatus },
   projectId,
 }: {
-  field: string;
-  evaluatorName: string;
+  error: EvaluatorMissingFieldError;
   projectId: string;
 }): LegacyAnswer {
-  const { code, meta, message, httpStatus } = new EvaluatorMissingFieldError(field, evaluatorName);
   logger.warn({ code, meta, projectId }, "missing required field for evaluator");
 
   return answer({ error: message, kind: code, meta }, httpStatus);
@@ -1338,6 +1333,28 @@ function failedRunResult({
   return result;
 }
 
+/** The id a run files under: a guardrail's is the monitor's, an evaluate call's the caller's. */
+function reportedEvaluatorIdOf({
+  saved,
+  isGuardrail,
+  monitor,
+  params,
+  checkType,
+}: {
+  saved: ResolvedEvaluator;
+  isGuardrail: boolean;
+  monitor: EvaluationMonitorSummary | null;
+  params: EvaluationRESTParams;
+  checkType: string;
+}): string {
+  return (
+    saved.savedEvaluatorId ??
+    (isGuardrail ? monitor?.id : undefined) ??
+    params.evaluator_id ??
+    deriveEvaluatorId({ name: params.name ?? monitor?.name ?? checkType })
+  );
+}
+
 /** The run, its cost, the verdict it reports, and the body the caller reads. */
 async function runAndReport({
   app,
@@ -1367,12 +1384,7 @@ async function runAndReport({
 }): Promise<LegacyAnswer> {
   const { signal, judgeDeadline, judgeTimeLeftMs } = wait;
   const evaluationId = params.evaluation_id ?? generate(EVALUATION_KSUID_PREFIX).toString();
-  // Only a guardrail files under the monitor's id; an evaluate call is the caller's run.
-  const evaluatorId =
-    saved.savedEvaluatorId ??
-    (isGuardrail ? monitor?.id : undefined) ??
-    params.evaluator_id ??
-    deriveEvaluatorId({ name: params.name ?? monitor?.name ?? checkType });
+  const evaluatorId = reportedEvaluatorIdOf({ saved, isGuardrail, monitor, params, checkType });
   const evaluatorName = saved.name;
   const evaluatorVersion = saved.evaluatorVersion ?? null;
   const runEvaluatorId = saved.savedEvaluatorId ?? saved.monitorEvaluatorId;
@@ -1411,6 +1423,7 @@ async function runAndReport({
     }),
   });
   if (ran === STOPPED) return stoppedAnswer({ projectId, checkType });
+  if ("refused" in ran) return missingFieldAnswer({ error: ran.refused, projectId });
 
   const costing = withRecordedCost({
     app,
@@ -1566,7 +1579,7 @@ async function settledRun({
   evaluatorType: string;
   wait: EvaluationWait;
   failed: (error: unknown) => SingleEvaluationResult;
-}): Promise<SingleEvaluationResult | typeof STOPPED> {
+}): Promise<SingleEvaluationResult | typeof STOPPED | { refused: EvaluatorMissingFieldError }> {
   try {
     const first = await runEval();
 
@@ -1576,6 +1589,7 @@ async function settledRun({
       !exactCheckTimedOut({ evaluatorType, result: first });
     return isRetried && !signal.aborted && callerWaiting() ? await runEval() : first;
   } catch (error) {
+    if (error instanceof EvaluatorMissingFieldError) return { refused: error };
     return stoppedByCut({ signal, error }) ? STOPPED : failed(error);
   }
 }

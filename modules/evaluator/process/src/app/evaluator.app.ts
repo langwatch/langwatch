@@ -30,6 +30,7 @@ import {
   type EvaluatorEngineMoveInput,
   type EvaluatorEngineMoveReport,
   type EvaluatorHistoryEntry,
+  type EvaluatorLineageScope,
   type EvaluatorIdOrSlugInput,
   type EvaluatorModelCount,
   type EvaluatorModelUse,
@@ -462,6 +463,12 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
   /** Every version of the evaluator, newest first, with the labels on each. */
   listVersions(input: { evaluatorId: string; projectId: string }): Promise<EvaluatorVersions> {
     return this.#dependencies.versions.listVersions(input);
+  }
+
+  findRetiredTypes(
+    input: EvaluatorLineageScope & { version?: number | null | undefined },
+  ): Promise<string[]> {
+    return this.#dependencies.versions.findRetiredTypes(input);
   }
 
   /** Saves a whole older version as the latest one, unless the evaluator already is that one. */

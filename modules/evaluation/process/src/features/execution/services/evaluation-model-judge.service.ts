@@ -16,11 +16,16 @@ import { missingRequiredFieldsOf } from "../../../rules/evaluation-required-fiel
 import type { RunEvaluationParams } from "./evaluation-execution.service.ts";
 import type { EvaluationLlmJudgeService } from "./evaluation-llm-judge.service.ts";
 import {
+  type EvaluationMovedJudgeDeps,
+  EvaluationMovedJudgeService,
+} from "./evaluation-moved-judge.service.ts";
+import {
   type EvaluationRetiredEvaluatorDeps,
   EvaluationRetiredEvaluatorService,
 } from "./evaluation-retired-evaluator.service.ts";
 
 type EvaluationModelJudgeDeps = EvaluationRetiredEvaluatorDeps &
+  EvaluationMovedJudgeDeps &
   Readonly<{
     /** Absent on a process that runs no LLM judge. */
     llmJudge?: Pick<EvaluationLlmJudgeService, "assertModelEnabled" | "judge" | "isOn"> | undefined;
@@ -32,9 +37,11 @@ export class EvaluationModelJudgeService {
   }
 
   private readonly retired: EvaluationRetiredEvaluatorService;
+  private readonly moved: EvaluationMovedJudgeService;
 
   private constructor(private readonly deps: EvaluationModelJudgeDeps) {
     this.retired = EvaluationRetiredEvaluatorService.create(deps);
+    this.moved = EvaluationMovedJudgeService.create(deps);
   }
 
   /** The judge a run's check asks: one, or none for a check that is not answered here. */
@@ -52,6 +59,8 @@ export class EvaluationModelJudgeService {
   }): Promise<SingleEvaluationResult> {
     const [judge] = this.judgesOf(run);
     if (judge) return this.run({ judge, run });
+    const [skipped] = await this.moved.findSkips(run);
+    if (skipped) return skipped;
     return this.retired.answer({ run, runEvaluator });
   }
 

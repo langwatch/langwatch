@@ -79,7 +79,7 @@ async function doorOver({
   hasAzureKeys?: boolean;
 } = {}) {
   const asked: string[] = [];
-  const evaluators = evaluatorOverMemory({ isSaas });
+  const evaluators = evaluatorOverMemory({ isSaas, azureSafety: hasAzureKeys });
   const judgeStructured: ModelProviderApi["judgeStructured"] = async (call) => {
     const { schema, ...sent } = call;
     const text = JSON.stringify(sent);
@@ -425,4 +425,105 @@ describe("a guardrail that wants a French reply, on a self-hosted install with n
       }
     },
   );
+});
+
+describe("a saved check the upgrade moved to a judge, called without a text", () => {
+  const door = "evaluations/evaluators/french";
+  const BOTH = { output: "It ships today.", expected_output: "It ships today." };
+  const calledTwice = async ({
+    evaluatorType,
+    data,
+  }: {
+    evaluatorType: string;
+    data: Record<string, unknown>;
+  }) => {
+    const { call, move, asked } = await doorOver({
+      config: { evaluatorType },
+      isEditorOn: true,
+      hasAzureKeys: true,
+    });
+    const before = await call(door, { data });
+    const askedBefore = asked.length;
+    expect(await move()).toMatchObject({ items: [{ outcome: "moved" }] });
+    const after = await call(door, { data });
+    return { before, after, askedBefore, asked };
+  };
+
+  /** @scenario "A moved check still requires the fields it required before" */
+  it.each([
+    ["langevals/llm_answer_match", { output: "Yes." }, "expected_output"],
+    ["langevals/llm_answer_match", { output: "Yes.", expected_output: "" }, "expected_output"],
+    ["langevals/llm_answer_match", { input: "Hi", expected_output: "Yes." }, "output"],
+    ["ragas/bleu_score", { output: "Yes." }, "expected_output"],
+    ["ragas/rouge_score", { expected_output: "Yes." }, "output"],
+    [LANGUAGE_DETECTION, { input: "Hi" }, "output"],
+    ["langevals/off_topic", { output: "Yes." }, "input"],
+    ["langevals/sentiment", {}, "input"],
+    ["azure/jailbreak", { output: "Yes." }, "input"],
+    ["azure/prompt_injection", { contexts: ["A page."] }, "input"],
+  ])("%s with %j is refused as before, naming %s", async (evaluatorType, data, field) => {
+    const { before, after, asked } = await calledTwice({ evaluatorType, data });
+
+    expect(before).toMatchObject({
+      error: expect.stringMatching(new RegExp(`^${field} is required for .+ evaluator$`)),
+      kind: "evaluator_missing_field",
+    });
+    expect(after).toEqual(before);
+    expect(asked).toEqual([]);
+  });
+
+  /** @scenario "A moved check still skips a run it has nothing to read for" */
+  it.each([
+    ["langevals/similarity", { input: "Hi", expected_output: "Yes." }],
+    ["langevals/competitor_llm", { expected_output: "Yes." }],
+    ["langevals/competitor_llm_function_call", {}],
+    ["azure/content_safety", {}],
+    [LANGUAGE_DETECTION, { output: "Yes." }],
+  ])("%s with %j is skipped as before", async (evaluatorType, data) => {
+    const { before, after, asked } = await calledTwice({ evaluatorType, data });
+
+    expect(before).toMatchObject({ status: "skipped" });
+    expect(asked).toEqual([]);
+    expect(after).toMatchObject({ status: "skipped" });
+  });
+
+  /** @scenario "A moved check still requires the fields it required before" */
+  it.each([{ input: "Hi" }, { conversation: [] }, { conversation: [{ input: "" }] }])(
+    "a query resolution is refused with no turn to read: %j",
+    async (data) => {
+      const evaluatorType = "langevals/query_resolution";
+      const { after, askedBefore, asked } = await calledTwice({ evaluatorType, data });
+
+      expect(after).toMatchObject({
+        kind: "evaluator_missing_field",
+        meta: { field: "conversation" },
+      });
+      expect(asked).toHaveLength(askedBefore);
+    },
+  );
+
+  /** @scenario "A moved check still requires the fields it required before" */
+  it("blocks as a guardrail, naming the field, and asks no judge", async () => {
+    const { call, move, asked } = await doorOver({
+      config: { evaluatorType: "langevals/llm_answer_match" },
+      isEditorOn: true,
+    });
+    expect(await move()).toMatchObject({ items: [{ outcome: "moved" }] });
+
+    expect(await call("guardrails/evaluators/french", { data: { output: "Yes." } })).toMatchObject({
+      status: "error",
+      passed: false,
+      details: expect.stringContaining("expected_output is required"),
+    });
+    expect(asked).toEqual([]);
+  });
+
+  /** @scenario "A moved check still requires the fields it required before" */
+  it("asks the judge once it has every field", async () => {
+    const evaluatorType = "langevals/llm_answer_match";
+    const { after, askedBefore, asked } = await calledTwice({ evaluatorType, data: BOTH });
+
+    expect(after).toMatchObject({ status: "processed" });
+    expect(asked).toHaveLength(askedBefore + 1);
+  });
 });
