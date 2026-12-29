@@ -316,6 +316,7 @@ export const SearchBar: React.FC = () => {
   const { submitSearch, submitWithoutInstantEval, isRouting } = useSubmitSearch({
     isLangyAvailable: langyRoutesAsk,
     isInstantEvalAvailable,
+    isInstantEvalPaymentRequired: instantEvalAccess.optInOffer === "payment_required",
     isSamplePreview,
     onLangy: askLangyFromSearch,
     onInstantEval: instantEval.onInstantEvalRoute,

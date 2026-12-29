@@ -810,20 +810,27 @@ describe("given Instant Evals are unavailable and the router marks a sentence th
     });
   });
 
+  const noModelFallback = {
+    kind: "free_text",
+    query: '"is the user annoyed"',
+    decidedBy: "fallback",
+    fellBackFrom: "routing",
+    modelTrouble: "no_model",
+  } as const;
+
   describe("when a marked phrase also fell back because the model could not route it", () => {
     /** @scenario "A sentence that would have been an Instant Eval says the free allowance is used up" */
-    it("shows only the Instant Evals strip, not a phrase strip that would contradict it", () => {
-      const { result } = renderSubmit({ isInstantEvalAvailable: false });
+    it("shows only the Instant Evals strip, clearing a phrase strip left on the same query", () => {
+      const { result } = renderSubmit({
+        isInstantEvalAvailable: false,
+        isInstantEvalPaymentRequired: true,
+      });
+      act(() => result.current.submitSearch("is the user annoyed"));
+      act(() => lastCall().options.onSuccess?.(noModelFallback));
+      expect(useFilterStore.getState().searchNotice).not.toBeNull();
       act(() => result.current.submitSearch("is the user annoyed"));
       act(() =>
-        lastCall().options.onSuccess?.({
-          kind: "free_text",
-          query: '"is the user annoyed"',
-          decidedBy: "fallback",
-          fellBackFrom: "routing",
-          modelTrouble: "no_model",
-          instantEvalUnavailable: true,
-        }),
+        lastCall().options.onSuccess?.({ ...noModelFallback, instantEvalUnavailable: true }),
       );
 
       expect(useFilterStore.getState().searchNotice).toBeNull();
@@ -831,6 +838,39 @@ describe("given Instant Evals are unavailable and the router marks a sentence th
         projectId: "project-1",
         query: '"is the user annoyed"',
       });
+    });
+  });
+
+  describe("when the project is not released, so no payment strip can show", () => {
+    /** @scenario "A sentence that would have been an Instant Eval says the free allowance is used up" */
+    it("keeps the phrase strip that names the missing model", () => {
+      const { result } = renderSubmit({ isInstantEvalAvailable: false });
+      act(() => result.current.submitSearch("is the user annoyed"));
+      act(() =>
+        lastCall().options.onSuccess?.({ ...noModelFallback, instantEvalUnavailable: true }),
+      );
+
+      expect(useFilterStore.getState().searchNotice).not.toBeNull();
+    });
+  });
+
+  describe("when the same query is then submitted as a typed filter", () => {
+    /** @scenario "A sentence that would have been an Instant Eval says the free allowance is used up" */
+    it("clears the strip, since a typed filter was never a would-be Instant Eval", () => {
+      const { result } = renderSubmit({ isInstantEvalAvailable: false });
+      act(() => result.current.submitSearch("is the user annoyed"));
+      act(() =>
+        lastCall().options.onSuccess?.({
+          kind: "filter",
+          query: "status:error",
+          decidedBy: "classifier",
+          instantEvalUnavailable: true,
+        }),
+      );
+      act(() => result.current.submitSearch("status:error"));
+
+      expect(useFilterStore.getState().queryText).toBe("status:error");
+      expect(useFilterStore.getState().instantEvalPaymentNotice).toBeNull();
     });
   });
 

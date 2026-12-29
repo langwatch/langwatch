@@ -190,16 +190,16 @@ describe("given Instant Evals released to a free plan past its free dollar", () 
 describe("given Instant Evals the release flag holds back", () => {
   describe("when the browser asks to classify a sentence", () => {
     it("never asks who pays", async () => {
+      const paymentRequired = vi.fn(async () => false);
       const { service, asked } = harness({
         released: async () => false,
-        paymentRequired: async () => {
-          throw new Error("the payer was asked");
-        },
+        paymentRequired,
         judgement: async () => answering("filter"),
       });
 
       const answer = await service.classifySearch(INPUT);
 
+      expect(paymentRequired).not.toHaveBeenCalled();
       expect(asked().options).not.toContain("instant_eval");
       expect(answer).toEqual({ classified: "filter", isInstantEvalAvailable: false });
     });

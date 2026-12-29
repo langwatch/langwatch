@@ -111,6 +111,42 @@ describe("given a question and Instant Evals unavailable", () => {
     });
   });
 
+  describe("when the classifier answers filter and the filter falls back to the phrase", () => {
+    /** @scenario "A sentence that would have been an Instant Eval is marked while they are unavailable" */
+    it("marks the phrase fallback as one that would have been an Instant Eval", async () => {
+      const d = deps({
+        buildFilter: vi.fn(async () => ({
+          ok: true as const,
+          kind: "apply_query" as const,
+          query: "  ",
+        })),
+      });
+      const result = await TraceSearchRouterService.create(d).route(
+        input({ text: QUESTION, classified: "filter", isInstantEvalAvailable: false }),
+      );
+
+      expect(result).toMatchObject({
+        kind: "free_text",
+        fellBackFrom: "filter",
+        instantEvalUnavailable: true,
+      });
+    });
+  });
+
+  describe("when the routing model answers filter and the filter build fails", () => {
+    /** @scenario "A sentence that would have been an Instant Eval is marked while they are unavailable" */
+    it("marks the phrase fallback as one that would have been an Instant Eval", async () => {
+      const d = deps({
+        routeWithModel: vi.fn(async () => ({ route: "filter" as const, query: "" })),
+      });
+      const result = await TraceSearchRouterService.create(d).route(
+        input({ text: QUESTION, isInstantEvalAvailable: false }),
+      );
+
+      expect(result).toMatchObject({ kind: "free_text", instantEvalUnavailable: true });
+    });
+  });
+
   describe("when the classifier answers free_text for a sentence that is no question", () => {
     /** @scenario "A sentence that would have been an Instant Eval is marked while they are unavailable" */
     it("leaves the phrase search unmarked", async () => {

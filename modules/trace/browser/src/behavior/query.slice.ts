@@ -191,7 +191,7 @@ export interface QuerySlice {
   recordAiTranslation: (translation: { projectId: string; prompt: string; query: string }) => void;
 
   /** Say what the search that just landed was read as, and what is missing. */
-  recordSearchNotice: (notice: SearchNotice) => void;
+  recordSearchNotice: (notice: SearchNotice | null) => void;
 
   /** Say the search that just landed stood in for an Instant Eval, which are unavailable. */
   recordInstantEvalPaymentNotice: (notice: { projectId: string; query: string } | null) => void;

@@ -13,10 +13,10 @@ Feature: Instant Evals run where they are released and someone pays for them
     dollar is spent, and a paid plan judges on. A metered paid plan is billed monthly; a paid plan on
     tiered pricing is not charged per call yet, as on main, until the tiered work lands. Prepaid
     credits pay for API calls to LangWatch models (ADR-252), not for Instant Evals in the app. A free
-    plan past its dollar stays released: its next run, estimate or judged query is refused by the
-    run budget with its amounts, as on main, and its past runs stay readable. The access read
-    offers it a paid plan, so the search bar says why a sentence was searched instead. Online
-    evaluations keep the judge's own cap, unchanged;
+    plan past its dollar stays released: its next run or judged query is refused by the run budget
+    with its amounts, as on main, its estimate answers no free budget left, and its past runs stay
+    readable. The access read offers it a paid plan, so the search bar says why a sentence was
+    searched instead. Online evaluations keep the judge's own cap, unchanged;
   - a self-hosted install that judges through LangWatch is released by its license alone, and an
     organization admin can still switch hosted judging off in Settings, Connect; the operator's
     release flag never releases it. It is never asked to pay: its license is the agreement;
@@ -53,7 +53,8 @@ Feature: Instant Evals run where they are released and someone pays for them
       When the project asks whether it may judge
       Then it may, and it is still released, so its past runs, samples and judged-query reads work
       And the access read offers a paid plan, the same for every member
-      And its next run, estimate or judged query is refused "instant_eval_free_budget_exhausted" with its amounts, as on main
+      And its next run or judged query is refused "instant_eval_free_budget_exhausted" with its amounts, as on main
+      And its estimate answers, with no free budget left
 
     @unit
     Scenario: The answer is kept ten seconds, so a new plan is honoured within seconds

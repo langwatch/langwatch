@@ -349,9 +349,9 @@ describe("given a process that installs Instant Evals over the memory tier", () 
     it("may judge, and is offered nothing to pay", async () => {
       await withInstallation({ isFreePlan: false, isPastFreeAllowance: true }, async (api) => {
         await expect(api.isEnabled({ projectId: PROJECT })).resolves.toBe(true);
-        await expect(api.getOptInAccess({ projectId: PROJECT })).resolves.toMatchObject({
-          released: true,
-        });
+        const access = await api.getOptInAccess({ projectId: PROJECT });
+        expect(access.released).toBe(true);
+        expect(access.offer).not.toBe("payment_required");
       });
     });
   });
@@ -375,9 +375,9 @@ describe("given a process that installs Instant Evals over the memory tier", () 
     it("may judge, and is offered nothing to pay", async () => {
       await withInstallation({ isFreePlan: true }, async (api) => {
         await expect(api.isEnabled({ projectId: PROJECT })).resolves.toBe(true);
-        await expect(api.getOptInAccess({ projectId: PROJECT })).resolves.toMatchObject({
-          released: true,
-        });
+        const access = await api.getOptInAccess({ projectId: PROJECT });
+        expect(access.released).toBe(true);
+        expect(access.offer).not.toBe("payment_required");
       });
     });
   });

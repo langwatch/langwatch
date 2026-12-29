@@ -211,7 +211,7 @@ export class TraceSearchRouterService {
       case "free_text":
         return this.judgesQuestion(context)
           ? this.buildInstantEvalRoute({ context, decidedBy: "fallback" })
-          : this.questionWhileUnavailable(context, this.freeText({ context, decidedBy }));
+          : this.freeText({ context, decidedBy });
       case "langy":
         return this.langy({ context, decidedBy });
     }
@@ -253,10 +253,7 @@ export class TraceSearchRouterService {
           failure,
         });
       }
-      return this.questionWhileUnavailable(
-        context,
-        this.freeText({ context, decidedBy: "fallback", failure, fellBackFrom: "routing" }),
-      );
+      return this.freeText({ context, decidedBy: "fallback", failure, fellBackFrom: "routing" });
     }
     const decidedBy = "model";
     switch (decision.route) {
@@ -275,7 +272,7 @@ export class TraceSearchRouterService {
       case "free_text":
         return this.judgesQuestion(context)
           ? this.buildInstantEvalRoute({ context, decidedBy: "fallback" })
-          : this.questionWhileUnavailable(context, this.freeText({ context, decidedBy }));
+          : this.freeText({ context, decidedBy });
     }
   }
 
@@ -301,13 +298,14 @@ export class TraceSearchRouterService {
     fellBackFrom?: SearchRouteKind | "routing";
   }): RouteSearchResult {
     this.deps.recordDecision({ route: "free_text", decidedBy });
-    return {
+    // Every phrase fallback, the filter's included, says when a question was not judged.
+    return this.questionWhileUnavailable(context, {
       kind: "free_text",
       query: phraseSearch(context),
       decidedBy,
       ...(fellBackFrom ? { fellBackFrom } : {}),
       ...failure,
-    };
+    });
   }
 
   private finishFilter({
