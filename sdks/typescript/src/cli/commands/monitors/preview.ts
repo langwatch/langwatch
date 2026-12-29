@@ -4,7 +4,7 @@ import type { MonitorPreview } from "@/client-sdk/services/monitors";
 
 import { sanitizeTerminalText } from "../../utils/formatting";
 import type { CommandResult } from "../../utils/output";
-import { hiddenContentLines, nextLines } from "./resultLines";
+import { nextLines } from "./resultLines";
 import {
   type MonitorTestFlags,
   nextWithoutMatches,
@@ -13,7 +13,7 @@ import {
   readWindow,
   subjectFlagsText,
 } from "./testFlags";
-import { valueLine } from "./testLines";
+import { hiddenTextLines, valueLine } from "./testLines";
 import { refuseWithoutSubject, runMonitorTest } from "./testRun";
 
 const printPreview = (preview: MonitorPreview): void => {
@@ -38,7 +38,7 @@ const printPreview = (preview: MonitorPreview): void => {
       chalk.gray(`  The conditions were checked on the newest ${preview.checkedMatches} matches.`),
     );
   }
-  for (const line of hiddenContentLines(preview)) console.log(line);
+  for (const line of hiddenTextLines({ ...preview, judged: false })) console.log(line);
 };
 
 /**

@@ -226,6 +226,7 @@ export interface MonitorPreviewBody extends MonitorTestJudge {
   query?: string;
   level?: string;
   schedule?: MonitorSchedule;
+  preconditions?: MonitorPrecondition[];
   limit?: number;
   window?: { days: number };
 }
@@ -292,8 +293,10 @@ export async function previewMonitor(body: MonitorPreviewBody): Promise<MonitorP
   return makeRequest("POST", "/api/v1/monitors/preview", body) as Promise<MonitorPreview>;
 }
 
-/** Paid: sent once, because a request sent again is judged and paid again. */
-/** A paid run ends its new judge calls once `signal` closes the request. */
+/**
+ * Paid: sent once, because a request sent again is judged and paid again. A paid run ends its new
+ * judge calls once `signal` closes the request.
+ */
 export async function testMonitor(
   body: MonitorTestBody,
   signal?: AbortSignal,

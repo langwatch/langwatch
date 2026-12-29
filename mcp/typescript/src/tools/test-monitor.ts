@@ -8,7 +8,14 @@ import {
   testMonitor,
 } from "../langwatch-api-monitors.ts";
 import { monitorToolError, monitorToolText, type MonitorToolResult } from "./create-monitor.ts";
-import { HIDDEN_CONTENT, verdictOf } from "./get-monitor-results.ts";
+import { verdictOf } from "./get-monitor-results.ts";
+
+const HIDDEN_TEXT =
+  "- Hidden: the project hides captured content from this API key, so the variables show no hidden text";
+const HIDDEN_FROM_JUDGE = `${HIDDEN_TEXT} and the judge did not read it`;
+
+const CONDITIONS_AT_BATCH =
+  "preconditions are not read at batch level. Put the condition in the query instead.";
 
 const VALUE_SHOWN = 300;
 
@@ -58,9 +65,17 @@ export function spendingLines(spending: MonitorTestSpending): string[] {
     ...(spending.hasLateCosts
       ? ["- A call was still running when the request ended. Its cost is recorded later."]
       : []),
-    ...(spending.contentHidden ? [HIDDEN_CONTENT] : []),
   ];
 }
+
+/** What a run on traces cost, and whether the key hid their text from the judge. */
+function traceRunLines(spending: MonitorTestSpending): string[] {
+  return [...spendingLines(spending), ...(spending.contentHidden ? [HIDDEN_FROM_JUDGE] : [])];
+}
+
+/** Conditions a batch would leave unread, so what they leave out would be judged and paid. */
+const sendsUnreadConditions = ({ level, preconditions }: MonitorPreviewBody): boolean =>
+  level === "batch" && preconditions !== undefined && preconditions.length > 0;
 
 export const detailsOf = (details: string | null): string =>
   details ? `: ${valueText(details)}` : "";
@@ -78,6 +93,7 @@ const noRowsText = (spending: MonitorTestSpending): string =>
 export async function handlePreviewMonitor(
   params: PreviewMonitorParams,
 ): Promise<MonitorToolResult> {
+  if (sendsUnreadConditions(params)) return monitorToolError(CONDITIONS_AT_BATCH);
   const { traces, hasMore, cutToDays, contentHidden } = await previewMonitor(bodyOf(params));
   if (traces.length === 0) return monitorToolText(NO_MATCH);
   const lines = traces.flatMap(({ traceId, conversationId, variables }) => [
@@ -90,7 +106,7 @@ export async function handlePreviewMonitor(
       ...lines,
       ...(hasMore ? ["- More traces match."] : []),
       ...(cutToDays === null ? [] : [`- The project keeps traces for ${cutToDays} days.`]),
-      ...(contentHidden ? [HIDDEN_CONTENT] : []),
+      ...(contentHidden ? [HIDDEN_TEXT] : []),
       "Next: platform_test_monitor with the same fields and a limitUsd the user agreed to",
     ].join("\n"),
   );
@@ -101,6 +117,7 @@ export async function handleTestMonitor(
   params: TestMonitorParams,
   signal?: AbortSignal,
 ): Promise<MonitorToolResult> {
+  if (sendsUnreadConditions(params)) return monitorToolError(CONDITIONS_AT_BATCH);
   const result = await testMonitor(bodyOf(params), signal);
   if (result.traces.length === 0) return monitorToolText(noRowsText(result));
   return monitorToolText(
@@ -109,7 +126,7 @@ export async function handleTestMonitor(
       ...result.traces.map(
         (trace) => `- ${verdictOf(trace)}, trace ${trace.traceId}${detailsOf(trace.details)}`,
       ),
-      ...spendingLines(result),
+      ...traceRunLines(result),
     ].join("\n"),
   );
 }
@@ -126,6 +143,7 @@ async function backtestOnTraces(
   params: TestMonitorParams,
   signal: AbortSignal | undefined,
 ): Promise<MonitorToolResult> {
+  if (sendsUnreadConditions(params)) return monitorToolError(CONDITIONS_AT_BATCH);
   const result = await backtestMonitor(bodyOf(params), signal);
   if (result.rows.length === 0) return monitorToolText(noRowsText(result));
   return monitorToolText(
@@ -136,7 +154,7 @@ async function backtestOnTraces(
         return `- ${verdictOf(row)}${stored}, trace ${row.traceId}${detailsOf(row.details)}`;
       }),
       agreementLine(result.agreement, "stored results"),
-      ...spendingLines(result),
+      ...traceRunLines(result),
     ].join("\n"),
   );
 }
@@ -145,6 +163,7 @@ const TRACE_FIELDS = [
   "query",
   "level",
   "schedule",
+  "preconditions",
   "days",
   "traceIds",
   "conversationIds",

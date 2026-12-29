@@ -99,6 +99,14 @@ Feature: Langy asks before it switches on something that spends
       | evaluator settings, on the same evaluator |
 
   @unit
+  Scenario: A handler can refuse a start its key was not asked about
+    Given a route that tells the platform what it is about to start, before it spends
+    When what it reads changed after the card step: a free start is now paid, or a paid one differs
+    Then the request is refused with langy_confirmation_required and nothing is started
+    And what was asked about runs, and so does a request that now starts nothing
+    And a person's own API key is never refused for it
+
+  @unit
   Scenario: A limit that cannot be read refuses the change
     Given it cannot be read whether the daily limit of an online evaluation stops its runs
     When Langy raises that daily limit

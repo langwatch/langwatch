@@ -364,6 +364,48 @@ Feature: Online Evaluation Monitor CLI Commands
     Then I see that the skipped rows were not judged
 
   @unit
+  Scenario: A test of a check that calls no model shows no cost
+    Given a rule-based evaluator, whose answer has no limit
+    When I run "langwatch monitor test <id>"
+    Then each trace costs 0.00 USD, as the total does
+
+  @unit
+  Scenario: The next command after a test is one that can run
+    When I test a query that is not saved, a topic evaluation or an evaluator that is not saved
+    Then the next command creates the query's evaluation, reads the topics or is left out
+    And no backtest is suggested, which has no stored result to compare with
+
+  @unit
+  Scenario: Nothing matched
+    When a preview or a test finds no trace
+    Then the next command previews the last 30 days
+    And after 30 days or more it reads the saved evaluation, or the help of check-query
+
+  @unit
+  Scenario: No row came back from a paid run
+    Given a topic evaluation tested on traces its query no longer matches
+    When I run "langwatch monitor test <id> --trace-ids <ids> --limit-usd 1"
+    Then I see what grouping the traces cost, and not that nothing was judged
+
+  @unit
+  Scenario: Text the project hides from the key is named in a test
+    Given an API key that may not read captured content
+    When I preview, test or backtest an online evaluation
+    Then I see that the variables show no hidden text and that the judge did not read it
+    And a dataset backtest says neither
+
+  @unit
+  Scenario: Conditions of a test
+    When I preview, test or backtest with "--only-when"
+    Then the conditions are sent, and the next command keeps them
+    And they are refused at batch level and with a dataset
+
+  @unit
+  Scenario: An id with control characters is cleaned before it is shown
+    When a test or a backtest answers an id with a terminal control sequence
+    Then the table and the next command show it without the sequence
+
+  @unit
   Scenario: A flag of a test that cannot be right is refused before any request
     When I run "langwatch monitor test <id> --limit-usd 0"
     Then the command fails with validation_error and names the flag

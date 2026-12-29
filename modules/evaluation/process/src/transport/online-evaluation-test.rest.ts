@@ -4,14 +4,17 @@
  * @see modules/evaluation/specs/online-evaluation-test-api.feature
  */
 import {
+  type AssertSpendingCovered,
   badRequestSchema,
   defineRestRouter,
   documentedResponses,
   MANAGEMENT_API_VERSION,
   type RestSpendingConfirmation,
+  type RestSpendingStart,
 } from "@langwatch/api/rest";
 import {
   EvaluationApi,
+  type OnlineEvaluationPaidTest,
   onlineEvaluationRestBacktestInputSchema,
   onlineEvaluationRestBacktestResultSchema,
   onlineEvaluationRestDatasetBacktestInputSchema,
@@ -21,6 +24,7 @@ import {
   onlineEvaluationRestTestInputSchema,
   onlineEvaluationRestTestResultSchema,
   type OnlineEvaluationTestSpendingRequest,
+  type OnlineEvaluationTestStart,
 } from "@langwatch/evaluation-contract";
 
 import { testCostSentence } from "../rules/online-evaluation-test-spending.rules.ts";
@@ -33,7 +37,19 @@ const refusals = documentedResponses({
 });
 
 const SPENDING =
-  "Judge calls are paid, so an evaluator that can cost money needs `limitUsd`; the answer says what the run cost. Costs LangWatch cannot read, such as a workflow's, are counted in `unknownCostCalls` and the limit cannot stop them. Nothing is saved as an evaluation result. Sending the request again judges and pays again, so do not retry it blindly after a lost connection.";
+  "Judge calls are paid, so an evaluator that can cost money needs `limitUsd`; the answer says what the run cost. Costs LangWatch cannot read are counted in `unknownCostCalls`, and the limit cannot stop them: those of a workflow, of custom code, of the organization's own decision model and of a model with no known price. Nothing is saved as an evaluation result. Sending the request again judges and pays again, so do not retry it blindly after a lost connection.";
+
+/** What the card says of a paid run, and what its Yes covers. */
+function cardOf(start: OnlineEvaluationPaidTest): RestSpendingStart {
+  const { subject: resource, name, runsOn } = start;
+  return { resource, name, cost: testCostSentence(start), runsOn };
+}
+
+/** Refuses a run unless its card said what it starts now; one that costs nothing goes on. */
+export const refuseUncovered =
+  (assertSpendingCovered: AssertSpendingCovered): ((start: OnlineEvaluationTestStart) => void) =>
+  (start) =>
+    assertSpendingCovered(start.isPaid ? cardOf(start) : null);
 
 /**
  * Asks the person before Langy's key starts a run that can cost money, with what it judges and
@@ -52,9 +68,9 @@ export function runSpends({
     resource,
     action,
     starts: async ({ app, projectId, input }) => {
-      const start = await app.previewKeyTestSpending({ projectId, input: body.parse(input) });
-      if (!start.isPaid) return null;
-      return { resource: start.subject, name: start.name, cost: testCostSentence(start) };
+      const asked = { projectId, action, input: body.parse(input) };
+      const start = await app.previewKeyTestSpending(asked);
+      return start.isPaid ? cardOf(start) : null;
     },
   };
 }
@@ -113,8 +129,14 @@ export const onlineEvaluationTestRest = defineRestRouter(EvaluationApi)
     description: `Run the judge of a saved online evaluation, or of one that is not saved, on the latest traces its query picks. ${SPENDING}`,
     responses: refusals,
   })
-  .handle(({ app, input, scope, signal }, credential) =>
-    app.testOnlineEvaluationForKey({ projectId: scope.id, input, by: { credential }, signal }),
+  .handle(({ app, input, scope, signal, assertSpendingCovered }, credential) =>
+    app.testOnlineEvaluationForKey({
+      projectId: scope.id,
+      input,
+      by: { credential },
+      signal,
+      onStart: refuseUncovered(assertSpendingCovered),
+    }),
   )
 
   .post("/backtest", "postApiMonitorsBacktest")
@@ -140,8 +162,14 @@ export const onlineEvaluationTestRest = defineRestRouter(EvaluationApi)
     description: `Run the judge on up to 50 past traces and, with \`monitorId\`, compare each answer with the one that evaluation stored for the trace. ${SPENDING}`,
     responses: refusals,
   })
-  .handle(({ app, input, scope, signal }, credential) =>
-    app.backtestOnlineEvaluationForKey({ projectId: scope.id, input, by: { credential }, signal }),
+  .handle(({ app, input, scope, signal, assertSpendingCovered }, credential) =>
+    app.backtestOnlineEvaluationForKey({
+      projectId: scope.id,
+      input,
+      by: { credential },
+      signal,
+      onStart: refuseUncovered(assertSpendingCovered),
+    }),
   )
 
   .post("/backtest/dataset", "postApiMonitorsBacktestDataset")
@@ -167,12 +195,13 @@ export const onlineEvaluationTestRest = defineRestRouter(EvaluationApi)
     description: `Run the judge on a dataset's first rows, up to 50, and compare each answer with the expected one. ${SPENDING}`,
     responses: refusals,
   })
-  .handle(({ app, input, scope, signal }, credential) =>
+  .handle(({ app, input, scope, signal, assertSpendingCovered }, credential) =>
     app.backtestOnlineEvaluationOnDatasetForKey({
       projectId: scope.id,
       input,
       by: { credential },
       signal,
+      onStart: refuseUncovered(assertSpendingCovered),
     }),
   )
   .build();

@@ -27062,13 +27062,13 @@ func (e PollLangyControlSession200JSONResponseBodyFrames4Protocol) Valid() bool 
 
 // Defines values for PollLangyControlSession200JSONResponseBodyFrames4Type.
 const (
-	Permission PollLangyControlSession200JSONResponseBodyFrames4Type = "permission"
+	PollLangyControlSession200JSONResponseBodyFrames4TypePermission PollLangyControlSession200JSONResponseBodyFrames4Type = "permission"
 )
 
 // Valid indicates whether the value is a known member of the PollLangyControlSession200JSONResponseBodyFrames4Type enum.
 func (e PollLangyControlSession200JSONResponseBodyFrames4Type) Valid() bool {
 	switch e {
-	case Permission:
+	case PollLangyControlSession200JSONResponseBodyFrames4TypePermission:
 		return true
 	default:
 		return false
@@ -31724,25 +31724,25 @@ func (e PatchApiMonitorsById200JSONResponseBodyMatchPlan0Reads) Valid() bool {
 
 // Defines values for PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource.
 const (
-	PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSourceConversationId PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource = "conversation_id"
-	PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSourceTraceDigest    PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource = "trace_digest"
-	PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSourceTraceId        PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource = "trace_id"
-	PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSourceTraceInput     PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource = "trace_input"
-	PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSourceTraceOutput    PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource = "trace_output"
+	ConversationId PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource = "conversation_id"
+	TraceDigest    PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource = "trace_digest"
+	TraceId        PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource = "trace_id"
+	TraceInput     PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource = "trace_input"
+	TraceOutput    PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource = "trace_output"
 )
 
 // Valid indicates whether the value is a known member of the PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource enum.
 func (e PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource) Valid() bool {
 	switch e {
-	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSourceConversationId:
+	case ConversationId:
 		return true
-	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSourceTraceDigest:
+	case TraceDigest:
 		return true
-	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSourceTraceId:
+	case TraceId:
 		return true
-	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSourceTraceInput:
+	case TraceInput:
 		return true
-	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSourceTraceOutput:
+	case TraceOutput:
 		return true
 	default:
 		return false
@@ -49328,13 +49328,16 @@ func (e PostApiTriggersCheckQuery200JSONResponseBody0Kind) Valid() bool {
 
 // Defines values for PostApiTriggersCheckQuery200JSONResponseBody0MatchesUnavailable0.
 const (
-	PostApiTriggersCheckQuery200JSONResponseBody0MatchesUnavailable0TraceId PostApiTriggersCheckQuery200JSONResponseBody0MatchesUnavailable0 = "trace_id"
-	PostApiTriggersCheckQuery200JSONResponseBody0MatchesUnavailable0Value   PostApiTriggersCheckQuery200JSONResponseBody0MatchesUnavailable0 = "value"
+	PostApiTriggersCheckQuery200JSONResponseBody0MatchesUnavailable0Permission PostApiTriggersCheckQuery200JSONResponseBody0MatchesUnavailable0 = "permission"
+	PostApiTriggersCheckQuery200JSONResponseBody0MatchesUnavailable0TraceId    PostApiTriggersCheckQuery200JSONResponseBody0MatchesUnavailable0 = "trace_id"
+	PostApiTriggersCheckQuery200JSONResponseBody0MatchesUnavailable0Value      PostApiTriggersCheckQuery200JSONResponseBody0MatchesUnavailable0 = "value"
 )
 
 // Valid indicates whether the value is a known member of the PostApiTriggersCheckQuery200JSONResponseBody0MatchesUnavailable0 enum.
 func (e PostApiTriggersCheckQuery200JSONResponseBody0MatchesUnavailable0) Valid() bool {
 	switch e {
+	case PostApiTriggersCheckQuery200JSONResponseBody0MatchesUnavailable0Permission:
+		return true
 	case PostApiTriggersCheckQuery200JSONResponseBody0MatchesUnavailable0TraceId:
 		return true
 	case PostApiTriggersCheckQuery200JSONResponseBody0MatchesUnavailable0Value:
@@ -63951,7 +63954,7 @@ type PostApiEvaluatorsTestJSONBody struct {
 	// EvaluatorVersion The evaluator's version to run, in place of a label.
 	EvaluatorVersion *int `json:"evaluatorVersion,omitempty"`
 
-	// LimitUsd The most this request may spend, in USD. Needed for every evaluator that can cost money. No judge call starts once the calls made and running could pass it. It cannot stop calls whose cost LangWatch cannot read, such as a workflow's or custom code's: there the number of rows is the only cap.
+	// LimitUsd The most this request may spend, in USD. Needed for every evaluator that can cost money. No judge call starts once the calls made and running are expected to go over it. A call can cost more than expected, so the total can end a little above. It cannot stop calls whose cost LangWatch cannot read, such as a workflow's, custom code's, the organization's own decision model's or a model's with no known price: there the number of rows is the only cap.
 	LimitUsd *float32 `json:"limitUsd,omitempty"`
 
 	// Rows The rows to judge, 1 to 50.
@@ -68151,7 +68154,7 @@ type PostApiMonitorsBacktestJSONBody struct {
 	// Limit How many past traces to judge, newest first, 1 to 50.
 	Limit *int `json:"limit,omitempty"`
 
-	// LimitUsd The most this request may spend, in USD. Needed for every evaluator that can cost money. No judge call starts once the calls made and running could pass it. It cannot stop calls whose cost LangWatch cannot read, such as a workflow's or custom code's: there the number of rows is the only cap.
+	// LimitUsd The most this request may spend, in USD. Needed for every evaluator that can cost money. No judge call starts once the calls made and running are expected to go over it. A call can cost more than expected, so the total can end a little above. It cannot stop calls whose cost LangWatch cannot read, such as a workflow's, custom code's, the organization's own decision model's or a model's with no known price: there the number of rows is the only cap.
 	LimitUsd *float32 `json:"limitUsd,omitempty"`
 
 	// MonitorId A saved online evaluation, as GET /api/v1/monitors lists it. The other fields change what is tested; nothing is saved.
@@ -68268,7 +68271,7 @@ type PostApiMonitorsBacktestDatasetJSONBody struct {
 	// Limit How many rows to judge, from the first, 1 to 50.
 	Limit *int `json:"limit,omitempty"`
 
-	// LimitUsd The most this request may spend, in USD. Needed for every evaluator that can cost money. No judge call starts once the calls made and running could pass it. It cannot stop calls whose cost LangWatch cannot read, such as a workflow's or custom code's: there the number of rows is the only cap.
+	// LimitUsd The most this request may spend, in USD. Needed for every evaluator that can cost money. No judge call starts once the calls made and running are expected to go over it. A call can cost more than expected, so the total can end a little above. It cannot stop calls whose cost LangWatch cannot read, such as a workflow's, custom code's, the organization's own decision model's or a model's with no known price: there the number of rows is the only cap.
 	LimitUsd *float32 `json:"limitUsd,omitempty"`
 
 	// MonitorId A saved online evaluation, as GET /api/v1/monitors lists it. The other fields change what is tested; nothing is saved.
@@ -68901,7 +68904,7 @@ type PostApiMonitorsTestJSONBody struct {
 	// Limit How many traces to judge, newest first, 1 to 50.
 	Limit *int `json:"limit,omitempty"`
 
-	// LimitUsd The most this request may spend, in USD. Needed for every evaluator that can cost money. No judge call starts once the calls made and running could pass it. It cannot stop calls whose cost LangWatch cannot read, such as a workflow's or custom code's: there the number of rows is the only cap.
+	// LimitUsd The most this request may spend, in USD. Needed for every evaluator that can cost money. No judge call starts once the calls made and running are expected to go over it. A call can cost more than expected, so the total can end a little above. It cannot stop calls whose cost LangWatch cannot read, such as a workflow's, custom code's, the organization's own decision model's or a model's with no known price: there the number of rows is the only cap.
 	LimitUsd *float32 `json:"limitUsd,omitempty"`
 
 	// MonitorId A saved online evaluation, as GET /api/v1/monitors lists it. The other fields change what is tested; nothing is saved.
@@ -78079,7 +78082,7 @@ type PostApiTriggersCheckQuery200JSONResponseBody0 struct {
 	// Matches What it matched in the last 7 days; null when it lists no traces.
 	Matches *PostApiTriggersCheckQuery200JSONResponseBody_0_Matches `json:"matches"`
 
-	// MatchesUnavailable Why it lists no traces: `value` for an alert on one value, `trace_id` when it does not select TraceId.
+	// MatchesUnavailable Why it lists no traces: `value` for an alert on one value, `trace_id` when it does not select TraceId as it stands, `permission` when this API key may not read what the query reads.
 	MatchesUnavailable *PostApiTriggersCheckQuery200JSONResponseBody_0_MatchesUnavailable `json:"matchesUnavailable"`
 
 	// Selections What the query selects.

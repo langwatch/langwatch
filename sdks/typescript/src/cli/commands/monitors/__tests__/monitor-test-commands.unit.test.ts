@@ -50,6 +50,17 @@ const SPENT = {
   hasLateCosts: false,
 };
 
+const VIP = '[{"field":"metadata.labels","rule":"contains","value":"vip"}]';
+
+/** What `monitor test` is answered: one failed trace, with these changes. */
+const testAnswer = (changes: Record<string, unknown>) => ({
+  window: WINDOW,
+  traces: [{ ...VERDICT, traceId: "trace_1" }],
+  hasMore: false,
+  ...SPENT,
+  ...changes,
+});
+
 type Body = Record<string, unknown>;
 type Result = { data: Body; table: () => void };
 
@@ -216,6 +227,171 @@ describe("testMonitorCommand()", () => {
     });
   });
 
+  /** @scenario A test of a check that calls no model shows no cost */
+  it("shows no cost for an evaluator that costs nothing", async () => {
+    platform({
+      "/api/v1/monitors/test": testAnswer({
+        traces: [{ ...VERDICT, traceId: "trace_1", costUsd: null }],
+        limitUsd: null,
+        totalCostUsd: 0,
+      }),
+    });
+
+    const text = printed(await testMonitorCommand("monitor_1", {}));
+
+    expect(text).toMatch(/trace_1 +0\.00 USD/);
+    expect(text).not.toContain("unknown");
+  });
+
+  /** @scenario The next command after a test is one that can run */
+  it.each([
+    [
+      "creates a query that is not saved",
+      undefined,
+      { query: QUERY, evaluatorId: "evaluator_1", onlyWhen: VIP, days: "3" },
+      [
+        `langwatch monitor create <name> --query '${QUERY}' --only-when '${VIP}' --evaluator-id evaluator_1`,
+      ],
+    ],
+    [
+      "names none for a version, which create does not take",
+      undefined,
+      { query: QUERY, evaluatorId: "evaluator_1", evaluatorVersion: "2" },
+      [],
+    ],
+    [
+      "names none for an evaluator that is not saved",
+      undefined,
+      { query: QUERY, evaluatorType: "langevals/exact_match" },
+      [],
+    ],
+    ["reads the topics", "topics_1", {}, ["langwatch monitor topics topics_1"]],
+    [
+      "names none for topics on another evaluation's traces",
+      "monitor_1",
+      { evaluatorType: "langwatch/topic_clustering" },
+      [],
+    ],
+  ])("%s", async (_what, reference, flags, next) => {
+    platform({
+      "/api/v1/monitors/topics_1": {
+        ...MONITOR,
+        id: "topics_1",
+        checkType: "langwatch/topic_clustering",
+      },
+      "/api/v1/monitors/test": testAnswer({}),
+    });
+
+    const result = await testMonitorCommand(reference, { ...flags, limitUsd: "0.5" });
+
+    expect((result as Result).data.next).toEqual(next);
+  });
+
+  /** @scenario Nothing matched */
+  it.each([
+    ["monitor_1", {}, "langwatch monitor preview monitor_1 --days 30"],
+    ["monitor_1", { days: "29" }, "langwatch monitor preview monitor_1 --days 30"],
+    ["monitor_1", { days: "30" }, "langwatch monitor get monitor_1"],
+    [
+      undefined,
+      { query: "SELECT", evaluatorId: "evaluator_1", days: "30" },
+      "langwatch monitor check-query --help",
+    ],
+  ])("carries on from no match of %s with %o", async (reference, flags, next) => {
+    platform({
+      "/api/v1/monitors/preview": {
+        window: WINDOW,
+        cutToDays: null,
+        traces: [],
+        hasMore: false,
+      },
+      "/api/v1/monitors/test": testAnswer({ traces: [], judgeCalls: 0, totalCostUsd: 0 }),
+    });
+
+    const previewed = await previewMonitorCommand(reference, flags);
+    const tested = await testMonitorCommand(reference, { ...flags, limitUsd: "0.5" });
+
+    expect(printed(previewed)).toContain("The query matched no trace");
+    expect(printed(tested)).toContain("so nothing was judged");
+    expect((previewed as Result).data.next).toEqual([next]);
+    expect((tested as Result).data.next).toEqual([next]);
+  });
+
+  /** @scenario No row came back from a paid run */
+  it("says what grouping cost when no row came back", async () => {
+    platform({
+      "/api/v1/monitors/test": testAnswer({ traces: [], judgeCalls: 1, totalCostUsd: 0.01 }),
+    });
+
+    const text = printed(
+      await testMonitorCommand("monitor_1", { traceIds: "trace_9", limitUsd: "1" }),
+    );
+
+    expect(text).toContain("No row to show for the traces asked for.");
+    expect(text).not.toContain("nothing was judged");
+    expect(text).toContain("Cost: 0.01 USD (1 judge call");
+  });
+
+  /** @scenario Text the project hides from the key is named in a test */
+  it("says the judge did not read the hidden text", async () => {
+    const backtest = { rows: [], agreement: { matched: 0, compared: 0 }, contentHidden: true };
+    platform({
+      "/api/v1/monitors/preview": {
+        window: WINDOW,
+        cutToDays: null,
+        traces: [],
+        hasMore: false,
+        contentHidden: true,
+      },
+      "/api/v1/monitors/test": testAnswer({ contentHidden: true }),
+      "/api/v1/monitors/backtest": { ...testAnswer({}), ...backtest },
+      "/api/v1/monitors/backtest/dataset": { ...SPENT, ...backtest, rowCount: 0 },
+    });
+    const paid = { limitUsd: "0.5" };
+    const onDataset = { ...paid, dataset: "answers", column: ["input=question"] };
+
+    const hidden = "the variables show no hidden text";
+    const unread = `${hidden} and the judge did not read it.`;
+    expect(printed(await previewMonitorCommand("monitor_1", {}))).toContain(`${hidden}.`);
+    expect(printed(await testMonitorCommand("monitor_1", paid))).toContain(unread);
+    expect(printed(await backtestMonitorCommand("monitor_1", paid))).toContain(unread);
+    expect(printed(await backtestMonitorCommand("monitor_1", onDataset))).not.toContain(
+      "hides captured content",
+    );
+  });
+
+  /** @scenario Conditions of a test */
+  it("sends the conditions and keeps them in the next command", async () => {
+    platform({ "/api/v1/monitors/test": testAnswer({}) });
+
+    const result = await testMonitorCommand("monitor_1", { onlyWhen: VIP, limitUsd: "0.5" });
+
+    expect(sent[0]?.body).toMatchObject({ preconditions: JSON.parse(VIP) as unknown });
+    expect((result as Result).data.next).toEqual([
+      `langwatch monitor backtest monitor_1 --only-when '${VIP}' --limit-usd <usd>`,
+    ]);
+  });
+
+  /** @scenario An id with control characters is cleaned before it is shown */
+  it("prints no control characters of an id", async () => {
+    const traceId = "trace\u001b[2J 1";
+    const row = { ...VERDICT, traceId, previous: null, agrees: false };
+    platform({
+      "/api/v1/monitors/test": testAnswer({ traces: [row] }),
+      "/api/v1/monitors/backtest": {
+        ...testAnswer({}),
+        rows: [row],
+        agreement: { matched: 0, compared: 1 },
+      },
+    });
+
+    const tested = printed(await testMonitorCommand("monitor_1", { limitUsd: "0.5" }));
+    const backtested = printed(await backtestMonitorCommand("monitor_1", { limitUsd: "0.5" }));
+
+    expect(tested + backtested).not.toContain("\u001b");
+    expect(backtested).toMatch(/langwatch trace get '[^']+'/);
+  });
+
   /** @scenario A test without a spending limit is left to the platform to refuse */
   it("adds no limit of its own", async () => {
     platform({
@@ -276,6 +452,7 @@ describe("testMonitorCommand()", () => {
     ["monitor_1", { limit: "51" }, "--limit must be a whole number from 1 to 50"],
     ["monitor_1", { traceIds: "," }, "--trace-ids names no id"],
     ["monitor_1", { conversationIds: "" }, "--conversation-ids names no id"],
+    ["monitor_1", { level: "batch", onlyWhen: VIP }, "--only-when is not read at batch level"],
     ["monitor_1", { settings: "{}" }, "--settings needs --evaluator-type"],
     ["monitor_1", { evaluatorType: "a/b", settings: "[1]" }, "--settings must be a JSON object"],
   ])("refuses %s with %o", async (reference, flags, message) => {
@@ -356,6 +533,7 @@ describe("backtestMonitorCommand()", () => {
   it.each([
     [{ column: ["input=question"] }, "--column and --expected need --dataset"],
     [{ dataset: "answers", days: "7" }, "--days chooses traces"],
+    [{ dataset: "answers", onlyWhen: VIP }, "--only-when chooses traces"],
     [{ dataset: "answers" }, "--dataset needs --column"],
     [{ dataset: "answers", column: ["question"] }, "--column must be <variable>=<dataset column>"],
   ])("refuses %o", async (flags, message) => {

@@ -99,10 +99,11 @@ def sync_detailed(
 
      Run the judge on up to 50 past traces and, with `monitorId`, compare each answer with the one that
     evaluation stored for the trace. Judge calls are paid, so an evaluator that can cost money needs
-    `limitUsd`; the answer says what the run cost. Costs LangWatch cannot read, such as a workflow's,
-    are counted in `unknownCostCalls` and the limit cannot stop them. Nothing is saved as an evaluation
-    result. Sending the request again judges and pays again, so do not retry it blindly after a lost
-    connection.
+    `limitUsd`; the answer says what the run cost. Costs LangWatch cannot read are counted in
+    `unknownCostCalls`, and the limit cannot stop them: those of a workflow, of custom code, of the
+    organization's own decision model and of a model with no known price. Nothing is saved as an
+    evaluation result. Sending the request again judges and pays again, so do not retry it blindly after
+    a lost connection.
 
     Args:
         body (PostApiMonitorsBacktestBody):
@@ -141,10 +142,11 @@ def sync(
 
      Run the judge on up to 50 past traces and, with `monitorId`, compare each answer with the one that
     evaluation stored for the trace. Judge calls are paid, so an evaluator that can cost money needs
-    `limitUsd`; the answer says what the run cost. Costs LangWatch cannot read, such as a workflow's,
-    are counted in `unknownCostCalls` and the limit cannot stop them. Nothing is saved as an evaluation
-    result. Sending the request again judges and pays again, so do not retry it blindly after a lost
-    connection.
+    `limitUsd`; the answer says what the run cost. Costs LangWatch cannot read are counted in
+    `unknownCostCalls`, and the limit cannot stop them: those of a workflow, of custom code, of the
+    organization's own decision model and of a model with no known price. Nothing is saved as an
+    evaluation result. Sending the request again judges and pays again, so do not retry it blindly after
+    a lost connection.
 
     Args:
         body (PostApiMonitorsBacktestBody):
@@ -177,10 +179,11 @@ async def asyncio_detailed(
 
      Run the judge on up to 50 past traces and, with `monitorId`, compare each answer with the one that
     evaluation stored for the trace. Judge calls are paid, so an evaluator that can cost money needs
-    `limitUsd`; the answer says what the run cost. Costs LangWatch cannot read, such as a workflow's,
-    are counted in `unknownCostCalls` and the limit cannot stop them. Nothing is saved as an evaluation
-    result. Sending the request again judges and pays again, so do not retry it blindly after a lost
-    connection.
+    `limitUsd`; the answer says what the run cost. Costs LangWatch cannot read are counted in
+    `unknownCostCalls`, and the limit cannot stop them: those of a workflow, of custom code, of the
+    organization's own decision model and of a model with no known price. Nothing is saved as an
+    evaluation result. Sending the request again judges and pays again, so do not retry it blindly after
+    a lost connection.
 
     Args:
         body (PostApiMonitorsBacktestBody):
@@ -217,10 +220,11 @@ async def asyncio(
 
      Run the judge on up to 50 past traces and, with `monitorId`, compare each answer with the one that
     evaluation stored for the trace. Judge calls are paid, so an evaluator that can cost money needs
-    `limitUsd`; the answer says what the run cost. Costs LangWatch cannot read, such as a workflow's,
-    are counted in `unknownCostCalls` and the limit cannot stop them. Nothing is saved as an evaluation
-    result. Sending the request again judges and pays again, so do not retry it blindly after a lost
-    connection.
+    `limitUsd`; the answer says what the run cost. Costs LangWatch cannot read are counted in
+    `unknownCostCalls`, and the limit cannot stop them: those of a workflow, of custom code, of the
+    organization's own decision model and of a model with no known price. Nothing is saved as an
+    evaluation result. Sending the request again judges and pays again, so do not retry it blindly after
+    a lost connection.
 
     Args:
         body (PostApiMonitorsBacktestBody):

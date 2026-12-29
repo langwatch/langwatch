@@ -16,7 +16,7 @@ import {
 } from "@langwatch/evaluation-contract";
 
 import { onlineEvaluationReaderCredential } from "./online-evaluation-estimate.rest.ts";
-import { runSpends } from "./online-evaluation-test.rest.ts";
+import { refuseUncovered, runSpends } from "./online-evaluation-test.rest.ts";
 
 export const evaluatorTestRest = defineRestRouter(EvaluationApi)
   .withNamespace("evaluators")
@@ -44,14 +44,20 @@ export const evaluatorTestRest = defineRestRouter(EvaluationApi)
     tags: ["Evaluators"],
     summary: "Test an evaluator on rows you send",
     description:
-      "Run a saved evaluator, at its latest version, a label or a version, or one that is not saved, on up to 50 rows, and compare each answer with the expected one. Judge calls are paid, so an evaluator that can cost money needs `limitUsd`; the answer says what the run cost. Costs LangWatch cannot read, such as a workflow's, are counted in `unknownCostCalls` and the limit cannot stop them. Nothing is saved as an evaluation result. Sending the request again judges and pays again, so do not retry it blindly after a lost connection.",
+      "Run a saved evaluator, at its latest version, a label or a version, or one that is not saved, on up to 50 rows, and compare each answer with the expected one. Judge calls are paid, so an evaluator that can cost money needs `limitUsd`; the answer says what the run cost. Costs LangWatch cannot read are counted in `unknownCostCalls`, and the limit cannot stop them: those of a workflow, of custom code, of the organization's own decision model and of a model with no known price. Nothing is saved as an evaluation result. Sending the request again judges and pays again, so do not retry it blindly after a lost connection.",
     responses: documentedResponses({
       402: badRequestSchema,
       403: badRequestSchema,
       404: badRequestSchema,
     }),
   })
-  .handle(({ app, input, scope, signal }, credential) =>
-    app.testEvaluatorForKey({ projectId: scope.id, input, by: { credential }, signal }),
+  .handle(({ app, input, scope, signal, assertSpendingCovered }, credential) =>
+    app.testEvaluatorForKey({
+      projectId: scope.id,
+      input,
+      by: { credential },
+      signal,
+      onStart: refuseUncovered(assertSpendingCovered),
+    }),
   )
   .build();

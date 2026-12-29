@@ -29640,14 +29640,15 @@
                               "type": "string",
                               "enum": [
                                 "value",
-                                "trace_id"
+                                "trace_id",
+                                "permission"
                               ]
                             },
                             {
                               "type": "null"
                             }
                           ],
-                          "description": "Why it lists no traces: `value` for an alert on one value, `trace_id` when it does not select TraceId."
+                          "description": "Why it lists no traces: `value` for an alert on one value, `trace_id` when it does not select TraceId as it stands, `permission` when this API key may not read what the query reads."
                         }
                       },
                       "required": [
@@ -29719,7 +29720,7 @@
             }
           }
         },
-        "description": "Check a query before an automation is saved with it: whether a save would accept it, what it reads, and the ids of the newest 5 traces it matched in the last 7 days. A query a save would refuse answers 200 with `valid: false` and its issues. How many automations the project may have is asked only at the save. No trace content is returned, nothing is saved and no automation fires. It runs as the API key and counts against the project's LangWatchQL rate limit.",
+        "description": "Check a query before an automation is saved with it: whether a save would accept it, what it reads, and the ids of the newest 5 traces it matched in the last 7 days. A query a save would refuse answers 200 with `valid: false` and its issues. Listing the traces also needs `analytics:view`, and `evaluations:view` for a query on evaluations: without them `matches` is null and `matchesUnavailable` is `permission`. How many automations the project may have is asked only at the save. No trace content is returned, nothing is saved and no automation fires. It runs as the API key and counts against the project's LangWatchQL rate limit.",
         "summary": "Check an automation's query",
         "tags": [
           "Triggers"
@@ -61878,7 +61879,7 @@
             }
           }
         },
-        "description": "Run the judge of a saved online evaluation, or of one that is not saved, on the latest traces its query picks. Judge calls are paid, so an evaluator that can cost money needs `limitUsd`; the answer says what the run cost. Costs LangWatch cannot read, such as a workflow's, are counted in `unknownCostCalls` and the limit cannot stop them. Nothing is saved as an evaluation result. Sending the request again judges and pays again, so do not retry it blindly after a lost connection.",
+        "description": "Run the judge of a saved online evaluation, or of one that is not saved, on the latest traces its query picks. Judge calls are paid, so an evaluator that can cost money needs `limitUsd`; the answer says what the run cost. Costs LangWatch cannot read are counted in `unknownCostCalls`, and the limit cannot stop them: those of a workflow, of custom code, of the organization's own decision model and of a model with no known price. Nothing is saved as an evaluation result. Sending the request again judges and pays again, so do not retry it blindly after a lost connection.",
         "summary": "Test an online evaluation on recent traces",
         "tags": [
           "Monitors"
@@ -62100,7 +62101,7 @@
                     }
                   },
                   "limitUsd": {
-                    "description": "The most this request may spend, in USD. Needed for every evaluator that can cost money. No judge call starts once the calls made and running could pass it. It cannot stop calls whose cost LangWatch cannot read, such as a workflow's or custom code's: there the number of rows is the only cap.",
+                    "description": "The most this request may spend, in USD. Needed for every evaluator that can cost money. No judge call starts once the calls made and running are expected to go over it. A call can cost more than expected, so the total can end a little above. It cannot stop calls whose cost LangWatch cannot read, such as a workflow's, custom code's, the organization's own decision model's or a model's with no known price: there the number of rows is the only cap.",
                     "type": "number",
                     "exclusiveMinimum": 0,
                     "maximum": 1000
@@ -62456,7 +62457,7 @@
             }
           }
         },
-        "description": "Run the judge on up to 50 past traces and, with `monitorId`, compare each answer with the one that evaluation stored for the trace. Judge calls are paid, so an evaluator that can cost money needs `limitUsd`; the answer says what the run cost. Costs LangWatch cannot read, such as a workflow's, are counted in `unknownCostCalls` and the limit cannot stop them. Nothing is saved as an evaluation result. Sending the request again judges and pays again, so do not retry it blindly after a lost connection.",
+        "description": "Run the judge on up to 50 past traces and, with `monitorId`, compare each answer with the one that evaluation stored for the trace. Judge calls are paid, so an evaluator that can cost money needs `limitUsd`; the answer says what the run cost. Costs LangWatch cannot read are counted in `unknownCostCalls`, and the limit cannot stop them: those of a workflow, of custom code, of the organization's own decision model and of a model with no known price. Nothing is saved as an evaluation result. Sending the request again judges and pays again, so do not retry it blindly after a lost connection.",
         "summary": "Backtest an online evaluation on past traces",
         "tags": [
           "Monitors"
@@ -62678,7 +62679,7 @@
                     }
                   },
                   "limitUsd": {
-                    "description": "The most this request may spend, in USD. Needed for every evaluator that can cost money. No judge call starts once the calls made and running could pass it. It cannot stop calls whose cost LangWatch cannot read, such as a workflow's or custom code's: there the number of rows is the only cap.",
+                    "description": "The most this request may spend, in USD. Needed for every evaluator that can cost money. No judge call starts once the calls made and running are expected to go over it. A call can cost more than expected, so the total can end a little above. It cannot stop calls whose cost LangWatch cannot read, such as a workflow's, custom code's, the organization's own decision model's or a model's with no known price: there the number of rows is the only cap.",
                     "type": "number",
                     "exclusiveMinimum": 0,
                     "maximum": 1000
@@ -62977,7 +62978,7 @@
             }
           }
         },
-        "description": "Run the judge on a dataset's first rows, up to 50, and compare each answer with the expected one. Judge calls are paid, so an evaluator that can cost money needs `limitUsd`; the answer says what the run cost. Costs LangWatch cannot read, such as a workflow's, are counted in `unknownCostCalls` and the limit cannot stop them. Nothing is saved as an evaluation result. Sending the request again judges and pays again, so do not retry it blindly after a lost connection.",
+        "description": "Run the judge on a dataset's first rows, up to 50, and compare each answer with the expected one. Judge calls are paid, so an evaluator that can cost money needs `limitUsd`; the answer says what the run cost. Costs LangWatch cannot read are counted in `unknownCostCalls`, and the limit cannot stop them: those of a workflow, of custom code, of the organization's own decision model and of a model with no known price. Nothing is saved as an evaluation result. Sending the request again judges and pays again, so do not retry it blindly after a lost connection.",
         "summary": "Backtest an online evaluation on a dataset",
         "tags": [
           "Monitors"
@@ -63082,7 +63083,7 @@
                     ]
                   },
                   "limitUsd": {
-                    "description": "The most this request may spend, in USD. Needed for every evaluator that can cost money. No judge call starts once the calls made and running could pass it. It cannot stop calls whose cost LangWatch cannot read, such as a workflow's or custom code's: there the number of rows is the only cap.",
+                    "description": "The most this request may spend, in USD. Needed for every evaluator that can cost money. No judge call starts once the calls made and running are expected to go over it. A call can cost more than expected, so the total can end a little above. It cannot stop calls whose cost LangWatch cannot read, such as a workflow's, custom code's, the organization's own decision model's or a model's with no known price: there the number of rows is the only cap.",
                     "type": "number",
                     "exclusiveMinimum": 0,
                     "maximum": 1000
@@ -63340,7 +63341,7 @@
             }
           }
         },
-        "description": "Run a saved evaluator, at its latest version, a label or a version, or one that is not saved, on up to 50 rows, and compare each answer with the expected one. Judge calls are paid, so an evaluator that can cost money needs `limitUsd`; the answer says what the run cost. Costs LangWatch cannot read, such as a workflow's, are counted in `unknownCostCalls` and the limit cannot stop them. Nothing is saved as an evaluation result. Sending the request again judges and pays again, so do not retry it blindly after a lost connection.",
+        "description": "Run a saved evaluator, at its latest version, a label or a version, or one that is not saved, on up to 50 rows, and compare each answer with the expected one. Judge calls are paid, so an evaluator that can cost money needs `limitUsd`; the answer says what the run cost. Costs LangWatch cannot read are counted in `unknownCostCalls`, and the limit cannot stop them: those of a workflow, of custom code, of the organization's own decision model and of a model with no known price. Nothing is saved as an evaluation result. Sending the request again judges and pays again, so do not retry it blindly after a lost connection.",
         "summary": "Test an evaluator on rows you send",
         "tags": [
           "Evaluators"
@@ -63450,7 +63451,7 @@
                     "description": "The rows to judge, 1 to 50."
                   },
                   "limitUsd": {
-                    "description": "The most this request may spend, in USD. Needed for every evaluator that can cost money. No judge call starts once the calls made and running could pass it. It cannot stop calls whose cost LangWatch cannot read, such as a workflow's or custom code's: there the number of rows is the only cap.",
+                    "description": "The most this request may spend, in USD. Needed for every evaluator that can cost money. No judge call starts once the calls made and running are expected to go over it. A call can cost more than expected, so the total can end a little above. It cannot stop calls whose cost LangWatch cannot read, such as a workflow's, custom code's, the organization's own decision model's or a model's with no known price: there the number of rows is the only cap.",
                     "type": "number",
                     "exclusiveMinimum": 0,
                     "maximum": 1000

@@ -213,6 +213,24 @@ Feature: MCP online evaluation tools
     Then the answer still has what the calls cost
 
   @unit
+  Scenario: Agent tests with a key that hides content
+    Given an API key that may not read captured content
+    When the agent previews, tests or backtests an online evaluation
+    Then the answer says the variables show no hidden text, and that the judge did not read it
+    And a dataset backtest says neither
+
+  @unit
+  Scenario: Agent previews a query that matches nothing
+    When the agent calls platform_preview_monitor or platform_test_monitor and no trace matches
+    Then the answer says nothing was judged, and to raise days or check the query
+
+  @unit
+  Scenario: Agent tests with the conditions a match must also meet
+    When the agent previews, tests or backtests with preconditions
+    Then they are sent, so a match that does not meet them is not judged
+    And at level batch the call is refused, and says to put the condition in the query
+
+  @unit
   Scenario: Agent stops a paid run
     When the agent cancels platform_test_monitor, platform_backtest_monitor or platform_test_evaluator
     Then the request to the platform is closed, so no new judge call starts
@@ -262,6 +280,11 @@ Feature: MCP online evaluation tools
   Scenario: Agent checks a follow-up query before saving it
     When the agent calls platform_check_trigger_query with a query and the evaluation it follows
     Then the answer has the ids of the newest traces the query matched
+
+  @unit
+  Scenario: Agent checks a query its key may not read
+    When the agent calls platform_check_trigger_query with a query over evaluations its key may not read
+    Then the answer says the query can be saved and names the permissions that listing its matches needs
 
   @unit
   Scenario: Agent checks a follow-up query that cannot be saved

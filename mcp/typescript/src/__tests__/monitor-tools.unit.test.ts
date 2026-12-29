@@ -778,6 +778,55 @@ describe("platform_test_monitor", () => {
     expect(text).toContain("Cost: 0.0008 USD");
   });
 
+  /** @scenario "Agent tests with a key that hides content" */
+  it("says the variables hide text, and that the judge did not read it", async () => {
+    const hidden = "the variables show no hidden text";
+    const trace = { traceId: "trace_1", variables: {} };
+    answers["POST /api/v1/monitors/preview"] = () => ({
+      traces: [trace],
+      hasMore: false,
+      cutToDays: null,
+      contentHidden: true,
+    });
+    answers[TEST] = () => ({ traces: [VERDICT], ...SPENT, contentHidden: true });
+    answers["POST /api/v1/monitors/backtest/dataset"] = () => ({
+      rows: [],
+      agreement: { matched: 0, compared: 0 },
+      ...SPENT,
+      contentHidden: true,
+    });
+    const paid = { monitorId: "monitor_1", limitUsd: 0.5 };
+
+    const previewed = await call("platform_preview_monitor", { monitorId: "monitor_1" });
+    const tested = await call("platform_test_monitor", paid);
+    const onDataset = await call("platform_backtest_monitor", {
+      ...paid,
+      datasetId: "dataset_1",
+      columns: { input: "question" },
+    });
+
+    expect(previewed.text).toContain(hidden);
+    expect(previewed.text).not.toContain("the judge did not read it");
+    expect(tested.text).toContain(`${hidden} and the judge did not read it`);
+    expect(onDataset.text).not.toContain("hides captured content");
+  });
+
+  /** @scenario "Agent previews a query that matches nothing" */
+  it("says nothing was judged, and what to change", async () => {
+    answers["POST /api/v1/monitors/preview"] = () => ({
+      traces: [],
+      hasMore: false,
+      cutToDays: null,
+    });
+    answers[TEST] = () => ({ traces: [], ...SPENT, judgeCalls: 0, totalCostUsd: 0 });
+
+    for (const tool of ["platform_preview_monitor", "platform_test_monitor"]) {
+      const { text } = await call(tool, { monitorId: "monitor_1" });
+      expect(text).toContain("matched no trace in this window, so nothing was judged");
+      expect(text).toContain("Raise days");
+    }
+  });
+
   /** @scenario Agent stops a paid run */
   it.each([
     ["platform_test_monitor", {}],
@@ -868,6 +917,10 @@ describe("platform_backtest_monitor", () => {
   /** @scenario Agent mixes trace and dataset fields in a backtest */
   it.each([
     [{ datasetId: "dataset_1", columns: { input: "question" }, days: 7 }, "days chooses traces"],
+    [
+      { datasetId: "dataset_1", columns: { input: "question" }, preconditions: [VIP] },
+      "preconditions chooses traces",
+    ],
     [{ datasetId: "dataset_1" }, "datasetId needs columns"],
     [{ columns: { input: "question" } }, "need datasetId"],
   ])("refuses %o before any judge call", async (args, message) => {
@@ -943,6 +996,23 @@ describe("platform_check_trigger_query", () => {
     expect(text).toContain("newest 2 it matched in the last 7 days, of more: trace_1, trace_2");
   });
 
+  /** @scenario Agent checks a query its key may not read */
+  it("names the permissions the key lacks", async () => {
+    answers[CHECK] = () => ({
+      valid: true,
+      kind: "AUTOMATION",
+      subject: "evaluations",
+      selections: [],
+      matches: null,
+      matchesUnavailable: "permission",
+    });
+
+    const { text, isError } = await call("platform_check_trigger_query", { query });
+
+    expect(isError).toBeFalsy();
+    expect(text).toContain("needs analytics:view, and evaluations:view");
+  });
+
   /** @scenario Agent checks a follow-up query that cannot be saved */
   it("answers the issues as an error", async () => {
     answers[CHECK] = () => ({
@@ -974,6 +1044,26 @@ describe("preconditions", () => {
     expect(bodyOf("PATCH /api/v1/monitors/monitor_1")).toEqual({ preconditions: [] });
     expect(text).toContain('- Only when: metadata.labels contains "vip"');
     expect(read.text).toContain('- Only when: metadata.labels contains "vip"');
+  });
+
+  /** @scenario "Agent tests with the conditions a match must also meet" */
+  it("sends them with a preview, a test and a backtest, and refuses them at batch level", async () => {
+    const paths = ["preview", "test", "backtest"];
+    for (const path of paths) {
+      answers[`POST /api/v1/monitors/${path}`] = () => ({ traces: [], rows: [], ...SPENT });
+    }
+
+    for (const path of paths) {
+      const tool = `platform_${path}_monitor`;
+      await call(tool, { monitorId: "monitor_1", preconditions: [VIP] });
+      expect(bodyOf(`POST /api/v1/monitors/${path}`)).toMatchObject({ preconditions: [VIP] });
+
+      sent.length = 0;
+      const refused = await call(tool, { query: "SELECT", level: "batch", preconditions: [VIP] });
+      expect(refused.isError).toBe(true);
+      expect(refused.text).toContain("Put the condition in the query");
+      expect(sent).toEqual([]);
+    }
   });
 
   /** @scenario Agent sets the conditions a match must also meet */

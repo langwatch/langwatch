@@ -121,6 +121,7 @@ export type OnlineEvaluationReader =
 /** A paid run asked for over a key, before anything of it runs. */
 export type OnlineEvaluationTestSpendingRequest = Readonly<{
   projectId: string;
+  action: "test" | "backtest";
   input:
     | OnlineEvaluationRestTestInput
     | OnlineEvaluationRestBacktestInput
@@ -136,8 +137,13 @@ export type OnlineEvaluationPaidTest = Readonly<{
   /** The most it judges, in words: `10 traces`. */
   most: string;
   limitUsd: number;
-  /** False for a workflow or custom code, whose cost the limit cannot stop. */
+  /**
+   * False where LangWatch cannot read what a call costs, so the limit cannot stop the run: a
+   * workflow, custom code, the organization's own decision model, a model with no known price.
+   */
   isCostReadable: boolean;
+  /** What it judges with and the traces it reads, for a yes to cover; no card shows it. */
+  runsOn: Readonly<Record<string, unknown>>;
 }>;
 
 export type OnlineEvaluationTestStart = OnlineEvaluationPaidTest | Readonly<{ isPaid: false }>;
@@ -148,6 +154,8 @@ export type OnlineEvaluationKeyRequest<Input> = Readonly<{
   input: Input;
   by: Extract<OnlineEvaluationReader, { credential: unknown }>;
   signal?: AbortSignal | undefined;
+  /** Told what a paid run starts before anything is read or judged; a throw stops it. */
+  onStart?: ((start: OnlineEvaluationTestStart) => void) | undefined;
 }>;
 
 /** The complete callable Evaluation capability shared by process peers. */

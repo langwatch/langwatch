@@ -56,6 +56,17 @@ Feature: Test an evaluator over the API
     And after a Yes the same request runs
 
   @integration
+  Scenario: An evaluator that changes while its test is read is not judged
+    Given Langy sends a test of an evaluator that costs nothing, so no card is shown
+    When the evaluator is saved as a paid judge before the test reads it
+    Then the request is refused with langy_confirmation_required and no judge runs
+
+  @integration
+  Scenario: A topic evaluator is not tested on rows
+    When Langy tests a topic evaluator on rows
+    Then the request is refused with 422, as topics need a whole window, and no card is shown
+
+  @integration
   Scenario: Each missing permission refuses an evaluator test
     Given a key without evaluations:manage, traces:view or cost:view
     When it tests an evaluator

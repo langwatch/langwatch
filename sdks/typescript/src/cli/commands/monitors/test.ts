@@ -2,9 +2,10 @@ import chalk from "chalk";
 
 import type { MonitorTestResult } from "@/client-sdk/services/monitors";
 
-import { formatTable } from "../../utils/formatting";
+import { formatTable, sanitizeTerminalText } from "../../utils/formatting";
 import type { CommandResult } from "../../utils/output";
-import { hiddenContentLines, nextLines, verdictLabel } from "./resultLines";
+import type { MonitorRow } from "./findMonitor";
+import { nextLines, verdictLabel } from "./resultLines";
 import {
   type MonitorTestFlags,
   nextWithoutMatches,
@@ -14,27 +15,65 @@ import {
   readWindow,
   subjectFlagsText,
 } from "./testFlags";
-import { spendingLines, usdLabel, valueLine } from "./testLines";
+import { hiddenTextLines, noRowsMessage, spendingLines, usdLabel, valueLine } from "./testLines";
 import { refuseWithoutSubject, runMonitorTest } from "./testRun";
 
-const costOf = (trace: MonitorTestResult["traces"][number]): string => {
+const TOPICS_TYPE = "langwatch/topic_clustering";
+
+/** One trace's cost. An answer without a limit is of an evaluator that costs nothing. */
+const costOf = ({
+  trace,
+  limitUsd,
+}: {
+  trace: MonitorTestResult["traces"][number];
+  limitUsd: number | null;
+}): string => {
   if (trace.costUsd !== null) return usdLabel(trace.costUsd);
-  return trace.status === "skipped" ? "-" : "unknown";
+  if (trace.status === "skipped") return "-";
+  return limitUsd === null ? usdLabel(0) : "unknown";
 };
 
 const printTest = (answer: MonitorTestResult): void => {
   formatTable({
     data: answer.traces.map((trace) => ({
       Result: verdictLabel(trace),
-      Trace: trace.traceId,
-      Cost: costOf(trace),
+      Trace: sanitizeTerminalText(trace.traceId),
+      Cost: costOf({ trace, limitUsd: answer.limitUsd }),
       Details: valueLine(trace.details ?? ""),
     })),
     headers: ["Result", "Trace", "Cost", "Details"],
     colorMap: { Trace: chalk.green },
-    emptyMessage: "  The query matched no trace in this window, so nothing was judged.",
+    emptyMessage: noRowsMessage(answer),
   });
-  for (const line of [...spendingLines(answer), ...hiddenContentLines(answer)]) console.log(line);
+  const hidden = hiddenTextLines({ ...answer, judged: true });
+  for (const line of [...spendingLines(answer), ...hidden]) console.log(line);
+};
+
+/**
+ * What carries on from the verdicts. A backtest compares with what a saved evaluation stored, and
+ * takes no topics; a query of its own is saved next, when `monitor create` takes its evaluator.
+ */
+const nextWithVerdicts = ({
+  monitor,
+  flags,
+}: {
+  monitor: MonitorRow | undefined;
+  flags: MonitorTestFlags;
+}): string[] => {
+  const subject = subjectFlagsText(flags);
+  const { evaluatorId, evaluatorType, evaluatorVersion, days } = flags;
+  if (monitor === undefined) {
+    const canCreate =
+      evaluatorId !== undefined && evaluatorType === undefined && evaluatorVersion === undefined;
+    return canCreate ? [`langwatch monitor create <name>${subject}`] : [];
+  }
+  if (evaluatorType === TOPICS_TYPE) return [];
+  const isOwnJudge = evaluatorId === undefined && evaluatorType === undefined;
+  if (isOwnJudge && monitor.checkType === TOPICS_TYPE) {
+    return [`langwatch monitor topics ${monitor.id}`];
+  }
+  const period = days === undefined ? "" : ` --days ${days}`;
+  return [`langwatch monitor backtest ${monitor.id}${subject}${period} --limit-usd <usd>`];
 };
 
 /**
@@ -58,12 +97,10 @@ export const testMonitorCommand = async (
     action: "test the online evaluation",
     run: ({ service, saved }) => service.test({ ...saved, ...body }),
   });
-  const subject = `${monitor ? ` ${monitor.id}` : ""}${subjectFlagsText(flags)}`;
-  const period = flags.days === undefined ? "" : ` --days ${flags.days}`;
   const next =
     answer.traces.length === 0
       ? [nextWithoutMatches({ monitorId: monitor?.id, flags })]
-      : [`langwatch monitor backtest${subject}${period} --limit-usd <usd>`];
+      : nextWithVerdicts({ monitor, flags });
   return {
     data: {
       ...(monitor ? { monitor: { id: monitor.id, name: monitor.name } } : {}),

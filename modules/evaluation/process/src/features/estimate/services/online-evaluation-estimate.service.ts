@@ -160,6 +160,13 @@ export class OnlineEvaluationEstimateService {
     }
   }
 
+  /** Whether LangWatch learns what a call of this engine costs, read without counting traces. */
+  isCallCostKnown(
+    input: Pick<OnlineEvaluationEstimateInput, "projectId" | "engine">,
+  ): Promise<boolean> {
+    return this.#pricing.isCallCostKnown(input);
+  }
+
   /** What this asker was quoted for this exact draft in the last 5 minutes; counts nothing. */
   async findLastPrices(
     input: OnlineEvaluationEstimateInput,

@@ -32,6 +32,7 @@ import {
   type MonitorApi,
   type MonitorMatchPlan,
   MonitorNotFoundError,
+  type MonitorWithEvaluator,
 } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
@@ -117,7 +118,11 @@ const evaluatorRow = ({ version = 3, ...overrides }: Record<string, unknown> = {
   ...overrides,
 });
 
-const MONITORS = [
+/** The saved evaluation "angry", with these changes to it and to its evaluator. */
+const angryWith = ({
+  evaluator,
+  ...changes
+}: Record<string, unknown> & { evaluator?: Record<string, unknown> } = {}) =>
   buildMonitor({
     id: "angry",
     name: "Angry customers",
@@ -125,8 +130,12 @@ const MONITORS = [
     evaluatorId: "evaluator_1",
     checkType: JUDGE.evaluatorType,
     query: SAVED_QUERY,
-    evaluator: evaluatorRow(),
-  }),
+    evaluator: evaluatorRow(evaluator),
+    ...changes,
+  });
+
+const MONITORS = [
+  angryWith(),
   buildMonitor({ id: "before-queries", projectId: PROJECT, checkType: JUDGE.evaluatorType }),
   buildMonitor({
     id: "workflow",
@@ -232,6 +241,10 @@ async function mount({
   editorOn = true,
   denied,
   costPerCallUsd = null,
+  isCostKnown = true,
+  saved = MONITORS,
+  onSavedRead = () => {},
+  onEvaluatorRead = () => ({}),
   budget = { decision: "allow" },
   stored = [],
   key,
@@ -243,6 +256,14 @@ async function mount({
   /** A permission the key does not hold. */
   denied?: string;
   costPerCallUsd?: number | null;
+  /** Whether LangWatch learns what a call on the judge's model costs. */
+  isCostKnown?: boolean;
+  /** The saved evaluations, which a test may change between two requests. */
+  saved?: MonitorWithEvaluator[];
+  /** Runs after each read of a saved evaluation, as a save in between does. */
+  onSavedRead?: () => void;
+  /** What each read of a saved evaluator finds changed. */
+  onEvaluatorRead?: () => Record<string, unknown>;
   budget?: OnlineEvaluationBudgetCheck;
   stored?: EvaluationRunData[];
   /** The key every request carries, and where its clicks are kept. */
@@ -265,10 +286,11 @@ async function mount({
   });
   const monitors = createApiFixture<MonitorApi>({
     describeQuery: async () => ({ valid: true, matchPlan: PLAN }) as never,
-    findById: async ({ id }) => MONITORS.find((candidate) => candidate.id === id),
+    findById: async ({ id }) => saved.find((candidate) => candidate.id === id),
     getById: async ({ id }) => {
-      const found = MONITORS.find((candidate) => candidate.id === id);
+      const found = saved.find((candidate) => candidate.id === id);
       if (!found) throw new MonitorNotFoundError(id);
+      onSavedRead();
       return found;
     },
   });
@@ -281,7 +303,7 @@ async function mount({
         getById: async (input) => {
           versionsRead.push(input);
           const { evaluator } = buildMonitor({
-            evaluator: evaluatorRow({ version: input.version }),
+            evaluator: evaluatorRow({ version: input.version, ...onEvaluatorRead() }),
           });
           if (!evaluator) throw new Error("The fixture has no evaluator");
           return evaluator;
@@ -295,6 +317,7 @@ async function mount({
       budgets: MemoryProviderSpendChannel.create({ check: async () => budget }),
       estimates: {
         estimate: async () => ({ valid: true, costPerCallUsd }) as OnlineEvaluationEstimate,
+        isCallCostKnown: async () => isCostKnown,
       },
     }),
     runner: OnlineEvaluationKeyRunnerService.create({
@@ -611,6 +634,74 @@ describe("POST /api/v1/monitors/test", () => {
       stoppedAtLimit: false,
     });
     expect(costs).toEqual([]);
+  });
+
+  /** @scenario "A judge on the organization's own decision model has an unknown cost" */
+  it("never answers the 0 such a judge reports", async () => {
+    const { send, costs } = await mount({
+      traces: tracesNamed(3),
+      judge: passesFor(0),
+      isCostKnown: false,
+    });
+
+    const { body } = await send("/test", { monitorId: "angry", limitUsd: 1 });
+
+    expect(body).toMatchObject({ totalCostUsd: null, judgeCalls: 3, unknownCostCalls: 3 });
+    expect(body.traces.map((trace) => trace.costUsd)).toEqual([null, null, null]);
+    expect(costs).toEqual([]);
+  });
+
+  /** @scenario "A paid call that failed is counted at its cost" */
+  it("counts what a failed call was charged", async () => {
+    const { send } = await mount({
+      judge: async () =>
+        ({
+          status: "error",
+          error_type: "JudgeError",
+          details: "No verdict in the answer",
+          traceback: [],
+          cost: { amount: 0.02, currency: "USD" },
+        }) as SingleEvaluationResult,
+    });
+
+    const { body } = await send("/test", { monitorId: "angry", limitUsd: 1 });
+
+    expect(body).toMatchObject({ totalCostUsd: 0.04, judgeCalls: 2, unknownCostCalls: 0 });
+  });
+
+  /** @scenario "Conditions sent for a batch refuse the test" */
+  it.each([
+    ["/preview", {}],
+    ["/test", { limitUsd: 1 }],
+  ])("refuses conditions on %s of a batch", async (path, fields) => {
+    const { send, judged } = await mount({
+      saved: [angryWith({ level: "batch", schedule: BATCH_SCHEDULE })],
+    });
+    const preconditions = [{ field: "metadata.labels", rule: "contains", value: "vip" }];
+
+    const { status, body } = await send(path, { monitorId: "angry", preconditions, ...fields });
+
+    expect(status).toBe(422);
+    expect(JSON.stringify(body)).toContain("in the query");
+    expect(judged).toEqual([]);
+  });
+
+  /** @scenario "Saved conditions that cannot be read refuse the test" */
+  it.each([
+    ["/preview", {}],
+    ["/test", { limitUsd: 1 }],
+  ])("refuses %s over conditions of an unreadable form", async (path, fields) => {
+    const { send, judged } = await mount({
+      saved: [
+        angryWith({ preconditionsAfterQuery: true, preconditions: [{ field: "no such field" }] }),
+      ],
+    });
+
+    const { status, body } = await send(path, { monitorId: "angry", ...fields });
+
+    expect(status).toBe(422);
+    expect(JSON.stringify(body)).toContain("saved conditions");
+    expect(judged).toEqual([]);
   });
 
   /** @scenario "A cost below zero is unknown" */
@@ -943,6 +1034,14 @@ describe("POST /api/v1/evaluators/test", () => {
   );
 });
 
+const BATCH_SCHEDULE = { cron: "0 9 * * *", timezone: "UTC" };
+const TOPICS = { evaluatorType: "langwatch/topic_clustering", settings: {} };
+
+/** The saved evaluation's change to one setting of its judge. */
+const settingsChange = (settings: Record<string, unknown>) => ({
+  evaluator: { config: { ...JUDGE, settings: { ...JUDGE.settings, ...settings } } },
+});
+
 /** The cards asked for, and a click on Yes for every card asked so far. */
 function clickableCards() {
   const cards: Record<string, unknown>[] = [];
@@ -1037,6 +1136,41 @@ describe("given a key Langy works with", () => {
     expect(judged).toHaveLength(2);
   });
 
+  /** @scenario "An evaluator that changes while its test is read is not judged" */
+  it("judges no row once a free evaluator became a paid judge", async () => {
+    const { cards, clicks } = clickableCards();
+    const reads = [{ config: { evaluatorType: "langevals/exact_match", settings: {} } }];
+    const { testEvaluator, judged } = await mount({
+      key: { isLangy: true, clicks },
+      onEvaluatorRead: () => reads.shift() ?? {},
+    });
+
+    const answer = await testEvaluator({
+      evaluatorId: "evaluator_1",
+      rows: [{ variables: { input: "Where is my order?" } }],
+      limitUsd: 1,
+    });
+
+    expect(answer).toMatchObject({ status: 409, body: { code: "langy_confirmation_required" } });
+    expect([cards, judged]).toEqual([[], []]);
+  });
+
+  /** @scenario "A topic evaluator is not tested on rows" */
+  it("refuses topics on rows with no card", async () => {
+    const { cards, clicks } = clickableCards();
+    const { testEvaluator } = await mount({ key: { isLangy: true, clicks } });
+
+    const { status, body } = await testEvaluator({
+      evaluator: TOPICS,
+      rows: [{ variables: { input: "Where is my order?" } }],
+      limitUsd: 1,
+    });
+
+    expect(status).toBe(422);
+    expect(JSON.stringify(body)).toContain("topics");
+    expect(cards).toEqual([]);
+  });
+
   /** @scenario "The card counts the traces picked by id" */
   it("counts the traces picked by id, not the limit", async () => {
     const { cards, clicks } = clickableCards();
@@ -1050,22 +1184,62 @@ describe("given a key Langy works with", () => {
     ]);
   });
 
+  /** @scenario "A Yes does not cover what was changed since" */
+  it.each([
+    ["query", { query: OTHER_QUERY }],
+    ["judge model", settingsChange({ model: "openai/gpt-5" })],
+    ["judge prompt", settingsChange({ prompt: "Is the customer happy?" })],
+    ["workflow version", { evaluator: { workflowVersionId: "version_2" } }],
+  ])("asks again once the saved %s changed after the Yes", async (_part, change) => {
+    const { cards, clicks, clickYes } = clickableCards();
+    const saved = [angryWith({ evaluator: { workflowVersionId: "version_1" } })];
+    const { send, judged } = await mount({ key: { isLangy: true, clicks }, saved });
+    const body = { monitorId: "angry", limitUsd: 1 };
+    await send("/test", body);
+    clickYes();
+
+    saved[0] = angryWith({ evaluator: { workflowVersionId: "version_1" }, ...change });
+    const answer = await send("/test", body);
+
+    expect(answer).toMatchObject({ status: 409, body: { code: "langy_confirmation_required" } });
+    expect(judged).toEqual([]);
+    expect(cards).toHaveLength(2);
+  });
+
+  /** @scenario "What changes while the request is read is not judged" */
+  it("judges nothing once a free check became a paid judge", async () => {
+    const { cards, clicks } = clickableCards();
+    const free = { evaluatorType: "langevals/exact_match", settings: {} };
+    const saved = [angryWith({ checkType: free.evaluatorType, evaluator: { config: free } })];
+    const { send, judged } = await mount({
+      key: { isLangy: true, clicks },
+      saved,
+      onSavedRead: () => (saved[0] = angryWith()),
+    });
+
+    const answer = await send("/test", { monitorId: "angry", limitUsd: 1 });
+
+    expect(answer).toMatchObject({ status: 409, body: { code: "langy_confirmation_required" } });
+    expect([cards, judged]).toEqual([[], []]);
+  });
+
   /** @scenario "The card says when the limit cannot stop a run" */
-  it.each(["workflow", "code"])(
-    "says the cost of a %s evaluator cannot be read",
-    async (monitorId) => {
-      const { cards, clicks } = clickableCards();
-      const { send } = await mount({ key: { isLangy: true, clicks } });
+  it.each([
+    ["workflow", "workflow", true],
+    ["code", "code", true],
+    ["judge on a model with no readable cost", "angry", false],
+  ])("says the cost of a %s cannot be read", async (_kind, monitorId, isCostKnown) => {
+    const { cards, clicks } = clickableCards();
+    const { send } = await mount({ key: { isLangy: true, clicks }, isCostKnown });
 
-      await send("/test", { monitorId, limitUsd: 1 });
+    await send("/test", { monitorId, limitUsd: 1 });
 
-      expect(cards).toEqual([
-        expect.objectContaining({
-          cost: "It judges at most 5 traces. LangWatch cannot read its cost, so the limit of USD 1 cannot stop it.",
-        }),
-      ]);
-    },
-  );
+    expect(cards).toEqual([
+      expect.objectContaining({
+        cost: "It judges at most 5 traces. LangWatch cannot read its cost, so the limit of USD 1 cannot stop it.",
+      }),
+    ]);
+  });
 
   /** @scenario "A paid run that would be refused shows no card" */
   it.each([
@@ -1080,6 +1254,29 @@ describe("given a key Langy works with", () => {
     });
 
     expect((await send("/test", body)).status).toBe(status);
+    expect(cards).toEqual([]);
+  });
+
+  /** @scenario "A paid run that would be refused shows no card" */
+  it.each([
+    ["/backtest/dataset", DATASET_BODY],
+    [
+      "/backtest",
+      {
+        query: "SELECT TraceId FROM traces",
+        level: "batch",
+        schedule: BATCH_SCHEDULE,
+        limitUsd: 1,
+      },
+    ],
+  ])("refuses topics on %s with no card", async (path, body) => {
+    const { cards, clicks } = clickableCards();
+    const { send } = await mount({ key: { isLangy: true, clicks } });
+
+    const answer = await send(path, { ...body, evaluator: TOPICS });
+
+    expect(answer.status).toBe(422);
+    expect(JSON.stringify(answer.body)).toContain("topics");
     expect(cards).toEqual([]);
   });
 

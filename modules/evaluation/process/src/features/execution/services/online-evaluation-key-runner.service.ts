@@ -14,6 +14,7 @@ import {
   REQUEST_CLOSED,
   SPENDING_LIMIT_REACHED,
   topicCallCostOf,
+  withoutUnreadCost,
 } from "../../../rules/online-evaluation-test-spending.rules.ts";
 import type { OnlineEvaluationReaderService } from "../../../services/online-evaluation-reader.service.ts";
 import type { EvaluationCostService } from "./evaluation-cost.service.ts";
@@ -170,7 +171,10 @@ function gatedRunner({
   return {
     runDraft: (input) =>
       gate.run({
-        call: () => runner.runDraft(input),
+        call: async () => {
+          const result = await runner.runDraft(input);
+          return gate.isCostReadable ? result : withoutUnreadCost(result);
+        },
         costOf: judgeCallCostOf,
         refused: (reason) => REFUSED_ROWS[reason],
         deadline: input.signal,

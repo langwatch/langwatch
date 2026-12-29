@@ -88,7 +88,7 @@ langwatch monitor update <monitorId> --enabled true
 <Step title="Add the alert">
 An automation on the results fires once for each conversation that failed. In `evaluations`, `EvaluatorId` holds the id of the monitor, not of the evaluator.
 
-`trigger check-query` checks the statement first and lists the newest traces it matched, without firing.
+`trigger check-query` checks the statement first and lists the newest traces it matched, without firing. It needs `triggers:view` and `traces:view` on the API key. The list also needs `analytics:view`, and `evaluations:view` for a query on `evaluations`.
 
 ```bash
 langwatch trigger check-query --monitor-id <monitorId> \
@@ -144,13 +144,15 @@ langwatch evaluator test <evaluatorId> --limit-usd 0.5 \
 
 Judge calls are paid. An evaluator that can cost money needs a spending limit: `--limit-usd`, or `limitUsd` over MCP and REST. Without one the request is refused before any trace is read. No call starts once the calls made and still running are expected to go over the limit; the rows left out come back as `skipped` and `stoppedAtLimit` is true. Budgets that block apply as well.
 
-LangWatch estimates the price of a call before it runs, and then uses what the calls really cost. A call can cost more than its estimate, and the first call on a dataset has no estimate, so the total can end a little above the limit.
+LangWatch estimates the price of a call before it runs, and then uses what the calls really cost. A call can cost more than its estimate, so the total can end a little above the limit. The first call on a dataset or on rows you send has no estimate, so the total can go over the limit by the cost of that call.
 
-- **Unknown cost**: LangWatch cannot read what a workflow or custom code evaluator spends. The answer then has `totalCostUsd` as `null`, never 0, and `unknownCostCalls` counts those calls. The limit cannot stop them: the number of rows is the only cap.
+- **Unknown cost**: LangWatch cannot read what a workflow, custom code, your own decision model or a model with no known price spends. The answer then has `totalCostUsd` as `null`, never 0, and `unknownCostCalls` counts those calls. The limit cannot stop them: the number of rows is the only cap.
 - **A lost connection**: do not send the request again without checking. It may have run, and a second request is a new paid run. A client that disconnects stops new judge calls; those already running finish and are paid.
 - **A call still running**: `hasLateCosts` is true when a call had not answered in time. Its cost is recorded later.
 
 A preview needs `evaluations:manage` and `traces:view` on the API key. A test and a backtest also need `cost:view`, and a dataset backtest needs `datasets:view` in place of `traces:view`. The evaluator reads only what the key may see: hidden content is not judged.
+
+The project needs the new online evaluations editor. Without it these commands answer 403.
 
 ## Start from a template
 
@@ -165,7 +167,7 @@ A template that judges one tool needs `--span`. The list ends with the tool span
 
 ## Judge only when a condition holds
 
-`--only-when` (`preconditions` over MCP) adds conditions a match must also meet, all of them. Pass the same ones to `check-query` and the count and the cost include them.
+`--only-when` (`preconditions` over MCP) adds conditions a match must also meet, all of them. Pass the same ones to `check-query` and the count and the cost include them. `preview`, `test` and `backtest` take them too, so a match they leave out is not judged or paid. A dataset backtest refuses them.
 
 ```bash
 langwatch monitor check-query --evaluator-id <evaluatorId> \

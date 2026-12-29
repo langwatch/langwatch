@@ -45,8 +45,9 @@ Feature: Preview, test and backtest an online evaluation over the API
 
     Judge calls are paid. Over a key an evaluator that can cost money needs limitUsd, the most the
     request may spend, and the answer says what it cost. A call counts from its start at the
-    highest price seen, or the estimated one. A workflow and custom code always need the limit:
-    their costs often cannot be read, and then the number of rows is the only cap.
+    highest price seen, or the estimated one. Some costs cannot be read, and then the number of
+    rows is the only cap: those of a workflow, of custom code, of the organization's own decision
+    model and of a model with no known price.
 
     @integration
     Scenario: A key tests a saved evaluation and reads the verdicts and the cost
@@ -102,6 +103,49 @@ Feature: Preview, test and backtest an online evaluation over the API
       Then the three are judged, the total cost is null and three calls have an unknown cost
 
     @integration
+    Scenario: A judge on the organization's own decision model has an unknown cost
+      Given an evaluation judged by the organization's own decision model, whose answers carry a cost of 0
+      When a key tests it on three traces with a limit
+      Then the total cost and each trace's cost are null and three calls have an unknown cost
+      And no cost row of 0 is written
+
+    @unit
+    Scenario Outline: The judge's model decides whether its cost can be read
+      Given a judge on <model>
+      When a test asks whether LangWatch learns what a call costs
+      Then the answer is <answer>
+
+      Examples:
+        | model                                           | answer |
+        | the organization's own decision model           | no     |
+        | LangWatch's hosted decision model               | yes    |
+        | a decision model that cannot be looked up       | no     |
+        | an LLM with a known price                       | yes    |
+        | an LLM a project cost rule prices at 0          | yes    |
+        | an LLM with no known price                      | no     |
+        | an LLM while the cost rules cannot be read      | no     |
+
+    @integration
+    Scenario: A paid call that failed is counted at its cost
+      Given a judge call that fails after its provider charged 0.02 USD
+      When a key tests an evaluation on two traces
+      Then the total cost is 0.04 USD and no call has an unknown cost
+
+    @integration
+    Scenario: Conditions sent for a batch refuse the test
+      Given a saved online evaluation at batch level, which reads no conditions
+      When a key previews or tests it with conditions
+      Then the request is refused with 422 and says to put them in the query
+      And no judge runs
+
+    @integration
+    Scenario: Saved conditions that cannot be read refuse the test
+      Given a saved online evaluation whose conditions are in a form its runs cannot read
+      When a key previews or tests it
+      Then the request is refused with 422 and names the saved conditions
+      And no judge runs
+
+    @integration
     Scenario: A cost below zero is unknown
       Given a workflow evaluator that answers a cost of -5 USD a call
       When a key tests it
@@ -130,11 +174,18 @@ Feature: Preview, test and backtest an online evaluation over the API
       When four calls ask to run
       Then the others wait until the first shows its cost
 
+    @unit
+    Scenario: A failed call opens the way for one other, not for all
+      Given a judge whose price is not known yet
+      When the first call fails and says no cost
+      Then one other call starts, and the rest wait until one shows its cost
+
   Rule: Langy asks the person before a paid run
 
     A key Langy works with starts a test or a backtest only after the person clicked Yes on a card
     for exactly that request, as specs/langy/langy-spending-confirmation.feature says. Other keys
-    are not asked, and a preview costs nothing.
+    are not asked, and a preview costs nothing. A limit below the price of one call, and a dataset
+    or column that does not exist, are refused only after the Yes, with nothing spent.
 
     @integration
     Scenario: Langy's test waits for a click that names the limit
@@ -157,13 +208,35 @@ Feature: Preview, test and backtest an online evaluation over the API
 
     @integration
     Scenario: The card says when the limit cannot stop a run
-      Given an online evaluation judged by a workflow
+      Given an online evaluation judged by a workflow, custom code or a model whose cost cannot be read
       When Langy tests it with a limit
       Then the card says its cost cannot be read, so the limit cannot stop it
 
     @integration
+    Scenario Outline: A Yes does not cover what was changed since
+      Given the person clicked Yes on the card to test a saved online evaluation
+      And its saved <part> is changed
+      When Langy sends the same test
+      Then the request is refused with langy_confirmation_required and no judge runs
+      And a second card asks again
+
+      Examples:
+        | part                |
+        | query               |
+        | judge model         |
+        | judge prompt        |
+        | workflow version    |
+
+    @integration
+    Scenario: What changes while the request is read is not judged
+      Given Langy sends a test of an evaluation that costs nothing, so no card is shown
+      When the evaluation is saved with a paid judge before the test reads it
+      Then the request is refused with langy_confirmation_required and no judge runs
+
+    @integration
     Scenario: A paid run that would be refused shows no card
       When Langy sends a test without a limit, with a spent budget or of an unknown evaluation
+      Or it backtests a topic evaluation, which no backtest takes
       Then the request is refused for that reason
       And no card is shown
 

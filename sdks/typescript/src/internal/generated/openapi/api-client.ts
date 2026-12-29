@@ -674,7 +674,7 @@ export interface paths {
         put?: never;
         /**
          * Test an evaluator on rows you send
-         * @description Run a saved evaluator, at its latest version, a label or a version, or one that is not saved, on up to 50 rows, and compare each answer with the expected one. Judge calls are paid, so an evaluator that can cost money needs `limitUsd`; the answer says what the run cost. Costs LangWatch cannot read, such as a workflow's, are counted in `unknownCostCalls` and the limit cannot stop them. Nothing is saved as an evaluation result. Sending the request again judges and pays again, so do not retry it blindly after a lost connection.
+         * @description Run a saved evaluator, at its latest version, a label or a version, or one that is not saved, on up to 50 rows, and compare each answer with the expected one. Judge calls are paid, so an evaluator that can cost money needs `limitUsd`; the answer says what the run cost. Costs LangWatch cannot read are counted in `unknownCostCalls`, and the limit cannot stop them: those of a workflow, of custom code, of the organization's own decision model and of a model with no known price. Nothing is saved as an evaluation result. Sending the request again judges and pays again, so do not retry it blindly after a lost connection.
          */
         post: operations["postApiEvaluatorsTest"];
         delete?: never;
@@ -10216,7 +10216,7 @@ export interface operations {
                         /** @description The trace the row came from: an LLM judge also gets the files of that trace. */
                         traceId?: string;
                     }[];
-                    /** @description The most this request may spend, in USD. Needed for every evaluator that can cost money. No judge call starts once the calls made and running could pass it. It cannot stop calls whose cost LangWatch cannot read, such as a workflow's or custom code's: there the number of rows is the only cap. */
+                    /** @description The most this request may spend, in USD. Needed for every evaluator that can cost money. No judge call starts once the calls made and running are expected to go over it. A call can cost more than expected, so the total can end a little above. It cannot stop calls whose cost LangWatch cannot read, such as a workflow's, custom code's, the organization's own decision model's or a model's with no known price: there the number of rows is the only cap. */
                     limitUsd?: number;
                 };
             };

@@ -48,6 +48,19 @@ export const monitorScheduleInputSchema = z
   })
   .describe("When a batch runs. Needed at level batch, refused at the others.");
 
+export const monitorPreconditionsInputSchema = z.array(
+  z.object({
+    field: z.string().describe("A trace field, such as input or metadata.labels"),
+    rule: z.enum(["is", "contains", "not_contains", "matches_regex"]),
+    value: z.string().min(1).max(500),
+    key: z.string().optional().describe('The key of metadata.value to read, such as "plan"'),
+    subkey: z.string().optional(),
+  }),
+);
+
+export const MONITOR_PRECONDITIONS_DESCRIPTION =
+  'Judge a match only when it meets all of these conditions, such as { "field": "metadata.labels", "rule": "contains", "value": "vip" }. Fields: input, output, traces.origin, traces.error, metadata.user_id, metadata.thread_id, metadata.customer_id, metadata.labels, metadata.prompt_ids, metadata.value, spans.type, spans.model, topics.topics, events.event_type, annotations.hasAnnotation. Not read at level batch.';
+
 const MONITOR_TEST_MAX_ROWS = 50;
 
 /** What a preview or a test runs on: a saved online evaluation, changes to it, or a new one. */
@@ -66,6 +79,11 @@ export const monitorPreviewFields = {
     ),
   level: monitorLevelSchema.optional(),
   schedule: monitorScheduleInputSchema.optional(),
+  preconditions: monitorPreconditionsInputSchema
+    .optional()
+    .describe(
+      `${MONITOR_PRECONDITIONS_DESCRIPTION} With monitorId, they replace the saved ones for this run.`,
+    ),
   days: z.number().int().min(1).max(90).optional().describe("The last days to read (default: 7)"),
   limit: z
     .number()
@@ -102,7 +120,7 @@ export const monitorTestFields = {
     .max(1000)
     .optional()
     .describe(
-      "The most this call may spend, in USD. Needed when the evaluator can cost money. Ask the user for the amount. It cannot stop calls that answer no cost, such as a workflow's or custom code's: there only limit caps the run.",
+      "The most this call may spend, in USD. Needed when the evaluator can cost money. Ask the user for the amount. It cannot stop calls that answer no cost, such as a workflow's, custom code's, the organization's own decision model's or a model's with no known price: there only limit caps the run.",
     ),
   traceIds: z
     .array(z.string())
@@ -147,26 +165,13 @@ export const evaluatorTestFields = {
     .max(1000)
     .optional()
     .describe(
-      "The most this call may spend, in USD. Needed when the evaluator can cost money. Ask the user for the amount. It cannot stop calls that answer no cost, such as a workflow's or custom code's: there only the number of rows caps the run.",
+      "The most this call may spend, in USD. Needed when the evaluator can cost money. Ask the user for the amount. It cannot stop calls that answer no cost, such as a workflow's, custom code's, the organization's own decision model's or a model's with no known price: there only the number of rows caps the run.",
     ),
 };
 
 /** Said on each paid tool: a retry is judged and paid again. */
 export const MONITOR_PAID_RUN_DESCRIPTION =
   "The judge calls are paid. If the call times out or the connection drops, do not call it again on your own: it may have run, and a second call is a new paid run. Tell the user and ask first.";
-
-export const monitorPreconditionsInputSchema = z.array(
-  z.object({
-    field: z.string().describe("A trace field, such as input or metadata.labels"),
-    rule: z.enum(["is", "contains", "not_contains", "matches_regex"]),
-    value: z.string().min(1).max(500),
-    key: z.string().optional().describe('The key of metadata.value to read, such as "plan"'),
-    subkey: z.string().optional(),
-  }),
-);
-
-export const MONITOR_PRECONDITIONS_DESCRIPTION =
-  'Judge a match only when it meets all of these conditions, such as { "field": "metadata.labels", "rule": "contains", "value": "vip" }. Fields: input, output, traces.origin, traces.error, metadata.user_id, metadata.thread_id, metadata.customer_id, metadata.labels, metadata.prompt_ids, metadata.value, spans.type, spans.model, topics.topics, events.event_type, annotations.hasAnnotation. Not read at level batch.';
 
 export const MONITOR_UPDATE_END_RULE_DESCRIPTION =
   "When a conversation counts as ended; it replaces the saved rule as a whole. Left out keeps the saved one, null clears it. Leaving level conversation clears it.";

@@ -8,13 +8,18 @@ import type { EvaluatorEngine, SingleEvaluationResult } from "@langwatch/evaluat
 import type { TopicWindowClusteringResult } from "@langwatch/topic-contract";
 
 import { paysJudge } from "./evaluation-backfill-price.rules.ts";
+import { billedCostOf } from "./evaluation-execution-result.rules.ts";
 import { checkCallsNoModel } from "./online-evaluation-budget.rules.ts";
 
-/** What one call cost: an amount in USD, nothing because no judge ran, or no readable cost. */
+/**
+ * What one call cost: an amount in USD, nothing because no judge ran, an answer with no readable
+ * cost, or a failure that does not say what it cost.
+ */
 export type TestCallCost =
   | Readonly<{ kind: "known"; usd: number }>
   | Readonly<{ kind: "none" }>
-  | Readonly<{ kind: "unknown" }>;
+  | Readonly<{ kind: "unknown" }>
+  | Readonly<{ kind: "failed" }>;
 
 /** The answer of a row whose call the spending limit had no room for. */
 export const SPENDING_LIMIT_REACHED: SingleEvaluationResult = {
@@ -43,7 +48,10 @@ export function testCanCostMoney({
   return !checkCallsNoModel(evaluatorType) && paysJudge(engine);
 }
 
-/** Whether LangWatch reads what a call cost; a workflow and custom code spend on their own. */
+/**
+ * Whether a judge of this kind answers what a call cost; a workflow and custom code spend on
+ * their own. The model it runs on can still have no price: `isCallCostKnown` of the estimate.
+ */
 export function testCostIsReadable({
   evaluatorType,
   engine,
@@ -66,14 +74,29 @@ export function testCostSentence({
     : `It judges at most ${most}. LangWatch cannot read its cost, so the limit of USD ${limitUsd} cannot stop it.`;
 }
 
-/** What a judge call cost. A row skipped without a cost asked no judge; no cost is below 0. */
+/**
+ * What a judge call cost, read from any status: a paid call can still fail. A row skipped without
+ * a cost asked no judge; no cost is below 0.
+ */
 export function judgeCallCostOf(result: SingleEvaluationResult): TestCallCost {
-  if (result.status === "error") return { kind: "unknown" };
-  const { cost } = result;
-  if (cost && cost.currency.toUpperCase() === "USD" && isAmount(cost.amount)) {
-    return { kind: "known", usd: cost.amount };
+  const billed = billedCostOf(result);
+  if (billed.kind === "billed") {
+    const { amount, currency } = billed.cost;
+    if (currency.toUpperCase() === "USD" && isAmount(amount)) return { kind: "known", usd: amount };
   }
-  return result.status === "skipped" && !cost ? { kind: "none" } : { kind: "unknown" };
+  if (result.status === "error") return { kind: "failed" };
+  const isAnswered = result.status === "processed" || ("cost" in result && Boolean(result.cost));
+  return { kind: isAnswered ? "unknown" : "none" };
+}
+
+/**
+ * The result of a judge whose cost LangWatch cannot read, without the 0 it answers in its place:
+ * the provider bills that call to the organization.
+ */
+export function withoutUnreadCost(result: SingleEvaluationResult): SingleEvaluationResult {
+  const billed = billedCostOf(result);
+  if (billed.kind === "unbilled" || billed.cost.amount !== 0) return result;
+  return { ...result, cost: undefined } as SingleEvaluationResult;
 }
 
 /** What one grouping of a window's texts into topics cost. */

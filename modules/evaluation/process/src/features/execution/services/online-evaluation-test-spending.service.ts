@@ -11,7 +11,10 @@ import { Temporal } from "@langwatch/time";
 import type { EvaluationProviderSpend } from "../../../channels/evaluation.channels.ts";
 import { estimateInputOf } from "../../../rules/evaluation-backfill-price.rules.ts";
 import { draftReadsByConversation } from "../../../rules/evaluation-draft-test.rules.ts";
-import { testCanCostMoney } from "../../../rules/online-evaluation-test-spending.rules.ts";
+import {
+  testCanCostMoney,
+  testCostIsReadable,
+} from "../../../rules/online-evaluation-test-spending.rules.ts";
 import type { ConfiguredJudge } from "../../../services/evaluation-configured-judge.service.ts";
 import type { OnlineEvaluationEstimateService } from "../../estimate/services/online-evaluation-estimate.service.ts";
 import { DRAFT_MONITOR_ID } from "./evaluation-verdict-run.service.ts";
@@ -22,7 +25,7 @@ const logger = createLogger("langwatch:evaluation:online-evaluation-test-spendin
 
 type OnlineEvaluationTestSpendingDeps = Readonly<{
   budgets: Pick<EvaluationProviderSpend, "checkOnlineEvaluationBudget">;
-  estimates: Pick<OnlineEvaluationEstimateService, "estimate">;
+  estimates: Pick<OnlineEvaluationEstimateService, "estimate" | "isCallCostKnown">;
 }>;
 
 type Asked = Readonly<{
@@ -40,14 +43,14 @@ type Request = Asked &
     closed?: AbortSignal | undefined;
   }>;
 
-type OnlineEvaluationTestLimit =
+export type OnlineEvaluationTestLimit =
   | Readonly<{ isPaid: false }>
-  | Readonly<{ isPaid: true; limitUsd: number }>;
+  | Readonly<{ isPaid: true; limitUsd: number; isCostReadable: boolean }>;
 
-/** The gate a test's calls go through, and the limit it was given; null when nothing is paid. */
+/** The gate a test's calls go through, and the limit it was given. */
 export type OnlineEvaluationTestAllowance = Readonly<{
   gate: OnlineEvaluationSpendingGate;
-  limitUsd: number | null;
+  limit: OnlineEvaluationTestLimit;
 }>;
 
 /**
@@ -69,7 +72,20 @@ export class OnlineEvaluationTestSpendingService {
     if (!testCanCostMoney({ evaluatorType, engine: judge.engine })) return { isPaid: false };
     if (limitUsd === undefined) throw new OnlineEvaluationTestLimitRequiredError();
     await this.assertBudgetsLeft(request);
-    return { isPaid: true, limitUsd };
+    return { isPaid: true, limitUsd, isCostReadable: await this.isCostReadable(request) };
+  }
+
+  /** Whether the calls say what they cost, by the kind of judge and by the model it runs on. */
+  private async isCostReadable({ projectId, judge }: Asked): Promise<boolean> {
+    const { engine, resolved } = judge;
+    if (!testCostIsReadable({ evaluatorType: resolved.evaluatorType, engine })) return false;
+    const priced = estimateInputOf({
+      monitor: { projectId },
+      query: "",
+      byConversation: false,
+      ...judge,
+    });
+    return this.deps.estimates.isCallCostKnown({ projectId, engine: priced.engine });
   }
 
   async allow(request: Request): Promise<OnlineEvaluationTestAllowance> {
@@ -79,18 +95,24 @@ export class OnlineEvaluationTestSpendingService {
       const gate = OnlineEvaluationSpendingGate.create({
         limitUsd: null,
         costPerCallUsd: null,
+        isCostReadable: true,
         closed,
       });
-      return { gate, limitUsd: null };
+      return { gate, limit };
     }
-    const { limitUsd } = limit;
+    const { limitUsd, isCostReadable } = limit;
     const costPerCallUsd = await this.priceOf(request);
     if (costPerCallUsd !== null && costPerCallUsd > limitUsd) {
       throw new OnlineEvaluationTestLimitTooLowError({ limitUsd, costPerCallUsd });
     }
     return {
-      gate: OnlineEvaluationSpendingGate.create({ limitUsd, costPerCallUsd, closed }),
-      limitUsd,
+      gate: OnlineEvaluationSpendingGate.create({
+        limitUsd,
+        costPerCallUsd,
+        isCostReadable,
+        closed,
+      }),
+      limit,
     };
   }
 

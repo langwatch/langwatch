@@ -53,6 +53,27 @@ export const spendingLines = (
   ];
 };
 
+const HIDDEN =
+  "The project hides captured content from this API key, so the variables show no hidden text";
+
+/** What a key that may not read captured content is told, and whether a judge ran without it. */
+export const hiddenTextLines = ({
+  contentHidden,
+  judged,
+}: {
+  contentHidden?: true;
+  judged: boolean;
+}): string[] =>
+  contentHidden
+    ? [`  ${chalk.yellow(`${HIDDEN}${judged ? " and the judge did not read it" : ""}.`)}`]
+    : [];
+
+/** What to say when no row came back. Grouping the window into topics may still have cost. */
+export const noRowsMessage = ({ judgeCalls }: MonitorTestSpending): string =>
+  judgeCalls === 0
+    ? "  The query matched no trace in this window, so nothing was judged."
+    : "  No row to show for the traces asked for.";
+
 /** One variable's value on one line, cut to what a terminal shows. */
 export const valueLine = (value: unknown): string => {
   const text = sanitizeTerminalText(

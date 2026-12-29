@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 The complete callable Evaluation capability shared by process peers.
 
-Peers call these through the token, declared at `../contract/src/evaluation.api.ts:154`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/evaluation.api.ts:162`; nothing else in this package is public.
 
 #### `listEvaluators`
 
@@ -730,7 +730,7 @@ type Response = z.infer<typeof onlineEvaluationTopicsSchema>; // ../contract/src
 
 |             |                                                   |
 | ----------- | ------------------------------------------------- |
-| Declared at | `src/transport/online-evaluation-test.rest.ts:62` |
+| Declared at | `src/transport/online-evaluation-test.rest.ts:77` |
 | Base URL    | `/api/monitors`, twin `/api/v1/monitors`          |
 | Addressing  | dated                                             |
 | Credential  | project                                           |
@@ -740,7 +740,7 @@ type Response = z.infer<typeof onlineEvaluationTopicsSchema>; // ../contract/src
 
 Preview the traces an online evaluation picks
 
-Permission `evaluations:manage and traces:view`. Declared at `src/transport/online-evaluation-test.rest.ts:67`.
+Permission `evaluations:manage and traces:view`. Declared at `src/transport/online-evaluation-test.rest.ts:82`.
 
 Answers at `/api/monitors/preview`, `/api/v1/monitors/preview`; also, undocumented, `/api/monitors/2026-08-07/preview`, `/api/v1/monitors/2026-08-07/preview`, `/api/monitors/latest/preview`, `/api/v1/monitors/latest/preview`.
 
@@ -753,7 +753,7 @@ type Response = z.infer<typeof onlineEvaluationRestPreviewSchema>; // ../contrac
 
 Test an online evaluation on recent traces
 
-Permission `evaluations:manage and traces:view and cost:view`. Declared at `src/transport/online-evaluation-test.rest.ts:95`.
+Permission `evaluations:manage and traces:view and cost:view`. Declared at `src/transport/online-evaluation-test.rest.ts:110`.
 
 Answers at `/api/monitors/test`, `/api/v1/monitors/test`; also, undocumented, `/api/monitors/2026-08-07/test`, `/api/v1/monitors/2026-08-07/test`, `/api/monitors/latest/test`, `/api/v1/monitors/latest/test`.
 
@@ -766,7 +766,7 @@ type Response = z.infer<typeof onlineEvaluationRestTestResultSchema>; // ../cont
 
 Backtest an online evaluation on past traces
 
-Permission `evaluations:manage and traces:view and cost:view`. Declared at `src/transport/online-evaluation-test.rest.ts:120`.
+Permission `evaluations:manage and traces:view and cost:view`. Declared at `src/transport/online-evaluation-test.rest.ts:141`.
 
 Answers at `/api/monitors/backtest`, `/api/v1/monitors/backtest`; also, undocumented, `/api/monitors/2026-08-07/backtest`, `/api/v1/monitors/2026-08-07/backtest`, `/api/monitors/latest/backtest`, `/api/v1/monitors/latest/backtest`.
 
@@ -779,7 +779,7 @@ type Response = z.infer<typeof onlineEvaluationRestBacktestResultSchema>; // ../
 
 Backtest an online evaluation on a dataset
 
-Permission `evaluations:manage and datasets:view and cost:view`. Declared at `src/transport/online-evaluation-test.rest.ts:147`.
+Permission `evaluations:manage and datasets:view and cost:view`. Declared at `src/transport/online-evaluation-test.rest.ts:174`.
 
 Answers at `/api/monitors/backtest/dataset`, `/api/v1/monitors/backtest/dataset`; also, undocumented, `/api/monitors/2026-08-07/backtest/dataset`, `/api/v1/monitors/2026-08-07/backtest/dataset`, `/api/monitors/latest/backtest/dataset`, `/api/v1/monitors/latest/backtest/dataset`.
 

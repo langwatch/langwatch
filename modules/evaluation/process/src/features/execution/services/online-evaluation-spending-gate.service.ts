@@ -17,22 +17,26 @@ export type SpendingTotals = Readonly<{
 
 type Room = "start" | "wait" | "full";
 
+type SpendingGateOptions = Readonly<{
+  limitUsd: number | null;
+  costPerCallUsd: number | null;
+  /** False where LangWatch cannot read what the judge's calls cost. */
+  isCostReadable: boolean;
+  closed?: AbortSignal | undefined;
+}>;
+
 /** Rounding of summed amounts, far below any price. */
 const ROUNDING_USD = 1e-9;
 
 /**
  * Lets the judge calls of one test over an API key start while its spending limit has room for
  * them. A call counts at the highest price seen, or the estimate, from its start; with no price
- * the first runs alone to show one. Calls whose cost cannot be read are never held back.
+ * they run one at a time until one shows it. Calls whose cost cannot be read are not held back.
  * @see modules/evaluation/specs/online-evaluation-test-api.feature
  */
 export class OnlineEvaluationSpendingGate {
   /** `limitUsd` null never holds a call; `closed` ends when the caller hangs up. */
-  static create(options: {
-    limitUsd: number | null;
-    costPerCallUsd: number | null;
-    closed?: AbortSignal | undefined;
-  }): OnlineEvaluationSpendingGate {
+  static create(options: SpendingGateOptions): OnlineEvaluationSpendingGate {
     return new OnlineEvaluationSpendingGate(options);
   }
 
@@ -45,17 +49,17 @@ export class OnlineEvaluationSpendingGate {
   private known = 0;
   private unknown = 0;
   private wasFull = false;
+  /** A call ended and showed that this judge's cost cannot be read, so holding calls is no use. */
+  private hasNoPrice = false;
   private waiting: (() => void)[] = [];
 
-  private constructor(
-    private readonly options: {
-      limitUsd: number | null;
-      costPerCallUsd: number | null;
-      closed?: AbortSignal | undefined;
-    },
-  ) {
+  private constructor(private readonly options: SpendingGateOptions) {
     this.priceUsd = options.costPerCallUsd;
     options.closed?.addEventListener("abort", () => this.wake(), { once: true });
+  }
+
+  get isCostReadable(): boolean {
+    return this.options.isCostReadable;
   }
 
   /** The call's result, or what `refused` answers for a call that was not started. */
@@ -72,7 +76,7 @@ export class OnlineEvaluationSpendingGate {
   }): Promise<Result> {
     const refusal = await this.turn(deadline);
     if (refusal !== null) return refused(refusal);
-    let cost: TestCallCost = { kind: "unknown" };
+    let cost: TestCallCost = { kind: "failed" };
     try {
       const result = await call();
       cost = costOf(result);
@@ -118,7 +122,7 @@ export class OnlineEvaluationSpendingGate {
     const usedUsd = this.spentUsd + this.assumedUsd;
     if (usedUsd >= limitUsd - ROUNDING_USD) return "full";
     if (this.priceUsd === null) {
-      return this.unknown > 0 || this.running === 0 ? "start" : "wait";
+      return this.hasNoPrice || this.running === 0 ? "start" : "wait";
     }
     const withThisUsd = usedUsd + (this.running + 1) * this.priceUsd;
     if (withThisUsd <= limitUsd + ROUNDING_USD) return "start";
@@ -132,10 +136,13 @@ export class OnlineEvaluationSpendingGate {
       this.spentUsd += cost.usd;
       this.priceUsd = Math.max(this.priceUsd ?? 0, cost.usd);
     }
+    const isUnread = cost.kind === "unknown" || cost.kind === "failed";
     // Without a limit the evaluator costs nothing, so a cost it does not answer is no gap.
-    if (cost.kind === "unknown" && this.options.limitUsd !== null) {
+    if (isUnread && this.options.limitUsd !== null) {
       this.unknown += 1;
       this.assumedUsd += this.priceUsd ?? 0;
+      // A failure of a judge that can be priced says nothing about what the next call costs.
+      this.hasNoPrice ||= cost.kind === "unknown" || !this.isCostReadable;
     }
     this.wake();
   }
