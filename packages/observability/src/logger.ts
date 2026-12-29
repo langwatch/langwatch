@@ -372,8 +372,8 @@ function buildTransport(configuration: ResolvedLoggerConfiguration): Destination
   });
   const consoleStream =
     configuration.isStdoutShared || configuration.isConsoleOnStderr
-    ? consoleOutputOf(configuration)
-    : transportOrStdout({ target: consoleTarget, fallback: process.stdout });
+      ? consoleOutputOf(configuration)
+      : transportOrStdout({ target: consoleTarget, fallback: process.stdout });
   // One worker per target, filtered here: pino's in-worker filter compares each
   // threshold with the record's `level`, a string under our label formatter, so it
   // never filters (one target, WEB-9106) or drops every line (two).
