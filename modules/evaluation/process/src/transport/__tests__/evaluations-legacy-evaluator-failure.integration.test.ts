@@ -304,8 +304,12 @@ describe("given a code evaluator or a workflow as a guardrail, on a flag that is
 
     const body = await answerTo({ error_type: "EvaluatorError", details: refusedAddress });
 
-    expect(body).toMatchObject({ status: "error", kind: "evaluator_error", passed: false });
-    expect(body.hint).toMatch(/does not allow the address .* Check the address first/);
+    expect(body).toMatchObject({
+      status: "error",
+      kind: "evaluator_error",
+      passed: false,
+      hint: expect.stringMatching(/does not allow the address .* Check the address first/),
+    });
   });
 
   /** @scenario "A guardrail on a code evaluator or a workflow that cannot run blocks" */
