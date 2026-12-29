@@ -1,4 +1,5 @@
 /** @see modules/evaluator/specs/retired-evaluators.feature */
+import { LANGUAGE_DETECTION } from "@langwatch/evaluator-contract";
 import { describe, expect, it, vi } from "vitest";
 
 import type { RunEvaluationParams } from "../evaluation-execution.service.ts";
@@ -61,6 +62,18 @@ describe("EvaluationMovedJudgeService", () => {
     ],
   ])("lets the judge be asked for %s", async (_what, types, prompt) => {
     expect(await movedFrom(types).skipsOf({ prompt })).toEqual([]);
+  });
+
+  /** @scenario "A moved check still skips a run it has nothing to read for" */
+  it("skips a language detection without an input while its edited question reads it", async () => {
+    const { skipsOf } = movedFrom([LANGUAGE_DETECTION]);
+    const data = { type: "default" as const, data: { output: "It ships today." } };
+    const edited = "Read {{input}}. Is {{output}} in that language, or a close one?";
+
+    expect(await skipsOf({ data, prompt: edited })).toEqual([
+      { status: "skipped", details: "Skipped: there is no input to compare the output with." },
+    ]);
+    expect(await skipsOf({ data, prompt: "Is {{output}} in French?" })).toEqual([]);
   });
 
   /** @scenario "The check an evaluator was moved from is read from its versions" */

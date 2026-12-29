@@ -104,13 +104,19 @@ const CASES = [
   ],
 ] as const;
 
+/** A refusal that names the field it misses is stored with that name. */
+const NAMED_FIELD_SENTENCES: Partial<Record<string, string>> = {
+  "answer is required for ragas/faithfulness evaluator":
+    'The evaluator needs "answer", which is empty or not mapped. Map it, or leave it out of the evaluator.',
+};
+
 describe("evaluatorFailureOf", () => {
   /** @scenario "Each failure cause lands in its own category with a plain message" */
   it.each(CASES)("files %j under %s, stored as its plain sentence", (raw, cause) => {
     expect(evaluatorFailureOf(raw).cause).toBe(cause);
 
     const stored = evaluatorErrorTextOf(raw);
-    expect(stored).toBe(evaluatorFailureHintOf(cause));
+    expect(stored).toBe(NAMED_FIELD_SENTENCES[raw] ?? evaluatorFailureHintOf(cause));
     expect(stored).not.toMatch(/sk-|Error code|litellm|\{|https?:/);
     expect(stored).not.toMatch(/—/);
   });

@@ -952,6 +952,7 @@ async function settleEvaluatorCall(call: SettlingCall): Promise<LegacyAnswer> {
   const read = await readEvaluatorData({
     call,
     checkType,
+    evaluatorName: saved.name,
     evaluatorDefinition,
     settings,
     sent: isLegacyPairwiseDispatch ? translateLegacyPairwisePayload(params.data) : params.data,
@@ -999,12 +1000,15 @@ async function refuseStoredResultsEngine({
 async function readEvaluatorData({
   call,
   checkType,
+  evaluatorName,
   evaluatorDefinition,
   settings,
   sent: fields,
 }: {
   call: SettlingCall;
   checkType: string;
+  /** The name a member gave it; none for a built-in evaluator called by its id. */
+  evaluatorName: string | undefined;
   evaluatorDefinition: ResolvedEvaluatorDefinition;
   settings: Record<string, unknown>;
   sent: Record<string, unknown>;
@@ -1020,7 +1024,7 @@ async function readEvaluatorData({
     ? findMissingGuardrailVariables({ checkType, sent, requiredFields, settings })
     : [];
   if (missed) {
-    const error = new EvaluatorMissingFieldError(missed, name);
+    const error = new EvaluatorMissingFieldError(missed, evaluatorName ?? name);
     return { refusal: missingFieldAnswer({ error, projectId }) };
   }
 

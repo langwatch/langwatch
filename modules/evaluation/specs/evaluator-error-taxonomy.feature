@@ -179,6 +179,14 @@ Feature: Every evaluator failure is filed under its own cause with a plain messa
     And it counts toward the monitor's error rate
 
   @unit
+  Scenario: A run without a field its evaluator requires says which field
+    Given a scenario or "Test it" run whose evaluator requires "expected_output" and gets none
+    When its error is stored
+    Then the text names "expected_output" and says it is empty or not mapped
+    And only a run of an online evaluation is told to map it in the online evaluation
+    And the text reads back as the same cause, and storing it again changes nothing
+
+  @unit
   Scenario: A trace without a field the evaluator reads is skipped, not failed
     Given an LLM judge online evaluation that maps contexts
     And a trace with no contexts

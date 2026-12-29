@@ -26,7 +26,11 @@ import {
 
 import { OPENAI_MODERATION_NOT_SET_UP } from "../../../rules/evaluation-guardrail.rules.ts";
 import { failOnApplied } from "../../../rules/evaluation-llm-judge.rules.ts";
-import { NO_LANGUAGE_TO_COMPARE_WITH } from "../../../rules/evaluation-moved-judge.rules.ts";
+import {
+  NO_CONVERSATION,
+  NO_LANGUAGE_TO_COMPARE_WITH,
+} from "../../../rules/evaluation-moved-judge.rules.ts";
+import { hasPromptValue } from "../../../rules/judge-prompt-conditions.rules.ts";
 import type { EvaluatorModelEnvService } from "../../evaluators/services/evaluator-model-env.service.ts";
 import type { RunEvaluationParams } from "./evaluation-execution.service.ts";
 import type { EvaluationLlmJudgeService } from "./evaluation-llm-judge.service.ts";
@@ -222,8 +226,8 @@ export class EvaluationRetiredEvaluatorService {
   }
 
   /**
-   * What the judge reads of a call: the fields its question names. Without an input or an expected
-   * output to compare the output with, nothing is asked. With no model, the result says so.
+   * What the judge reads of a call: the fields its question names. Without a conversation, or an
+   * input or expected output to compare with, nothing is asked. With no model, the result says so.
    */
   private readingOf({
     judge,
@@ -244,6 +248,9 @@ export class EvaluationRetiredEvaluatorService {
     }
     if (judge.settings.prompt === SAME_MEANING_PROMPT && isBlank(read.expected_output)) {
       return { kind: "unasked", result: { status: "skipped", details: NO_EXPECTED_OUTPUT } };
+    }
+    if (named.has("conversation") && !hasPromptValue({ name: "conversation", data: read })) {
+      return { kind: "unasked", result: { status: "skipped", details: NO_CONVERSATION } };
     }
     if (!judge.hasModel) return { kind: "unasked", result: NO_MODEL_TO_ASK };
     return { kind: "asked", data: read };

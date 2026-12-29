@@ -45,14 +45,16 @@ export class EvaluationMovedJudgeService {
     // The evaluator's history is read only for a run that lacks something.
     const { blank, hasNoContent } = unreadJudgeNamesOf(reads);
     if (blank.length === 0 && !hasNoContent) return [];
-    const [type] = await this.deps.evaluators.findRetiredTypes({
+    const [retiredType] = await this.deps.evaluators.findRetiredTypes({
       projectId,
       evaluatorId,
       version: evaluatorVersion,
     });
-    const [definition] = type === undefined ? [] : retiredEvaluatorDefinitions(type);
+    if (retiredType === undefined) return [];
+    const [definition] = retiredEvaluatorDefinitions(retiredType);
     if (!definition) return [];
-    const reading = movedJudgeReadingOf({ ...reads, requiredFields: definition.requiredFields });
+    const { requiredFields } = definition;
+    const reading = movedJudgeReadingOf({ ...reads, retiredType, requiredFields });
     if (reading.kind === "missing") {
       const onTrace = trace !== undefined;
       throw new EvaluatorMissingFieldError(reading.field, definition.name, { onTrace });

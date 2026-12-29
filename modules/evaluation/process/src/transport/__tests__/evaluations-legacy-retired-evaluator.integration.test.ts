@@ -487,18 +487,16 @@ describe("a saved check the upgrade moved to a judge, called without a text", ()
     expect(after).toMatchObject({ status: "skipped" });
   });
 
-  /** @scenario "A moved check still requires the fields it required before" */
+  /** @scenario "A moved check still skips a run it has nothing to read for" */
   it.each([{ input: "Hi" }, { conversation: [] }, { conversation: [{ input: "" }] }])(
-    "a query resolution is refused with no turn to read: %j",
+    "a query resolution is skipped with no turn to read: %j",
     async (data) => {
       const evaluatorType = "langevals/query_resolution";
-      const { after, askedBefore, asked } = await calledTwice({ evaluatorType, data });
+      const { before, after, asked } = await calledTwice({ evaluatorType, data });
 
-      expect(after).toMatchObject({
-        kind: "evaluator_missing_field",
-        meta: { field: "conversation" },
-      });
-      expect(asked).toHaveLength(askedBefore);
+      const skipped = { status: "skipped", details: "Skipped: the conversation is empty." };
+      expect([before, after]).toEqual([skipped, skipped]);
+      expect(asked).toEqual([]);
     },
   );
 
@@ -513,7 +511,7 @@ describe("a saved check the upgrade moved to a judge, called without a text", ()
     expect(await call("guardrails/evaluators/french", { data: { output: "Yes." } })).toMatchObject({
       status: "error",
       passed: false,
-      details: expect.stringContaining("expected_output is required"),
+      details: expect.stringContaining("expected_output is required for French evaluator"),
     });
     expect(asked).toEqual([]);
   });

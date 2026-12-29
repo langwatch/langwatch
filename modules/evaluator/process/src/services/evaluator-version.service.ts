@@ -9,6 +9,7 @@ import {
   EvaluatorVersionSelectorConflictError,
   evaluatorSchema,
   parseEvaluatorAddress,
+  retiredEvaluatorTypes,
   type Evaluator,
   type EvaluatorCaller,
   type EvaluatorLabel,
@@ -85,6 +86,24 @@ export class EvaluatorVersionService {
         ...new Set([...EVALUATOR_SEEDED_LABELS, ...labels.map((row) => row.label)]),
       ],
     };
+  }
+
+  /** Those of the evaluators worth asking what they were moved from: one read for a whole list. */
+  async findIdsMaybeMoved({
+    projectId,
+    evaluators,
+  }: {
+    projectId: string;
+    evaluators: readonly Evaluator[];
+  }): Promise<string[]> {
+    if (evaluators.length === 0) return [];
+    const copies = evaluators.filter(({ copiedFromEvaluatorId }) => copiedFromEvaluatorId);
+    const held = await this.#deps.repository.findIdsHoldingTypes({
+      projectId,
+      ids: evaluators.map(({ id }) => id),
+      evaluatorTypes: retiredEvaluatorTypes(),
+    });
+    return [...copies.map(({ id }) => id), ...held];
   }
 
   /** The retired type the evaluator was moved from; a copy without one asks its source. */

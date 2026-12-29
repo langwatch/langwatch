@@ -97,13 +97,22 @@ Feature: A retired evaluator is a judge with a prompt you can read
     Then the call is refused as it was before the move, naming the field and the check
     And no model is asked and nothing is charged
     And so are a moved language detection without an output, and a moved off topic, sentiment, jailbreak or prompt injection check without an input
-    And a moved query resolution is refused when the conversation has no turn with text
 
   @integration
   Scenario: A moved check still skips a run it has nothing to read for
     Given a saved similarity, competitor or content safety check the upgrade moved
     When the evaluate API is called without any text its question names
     Then the result is skipped as it was before the move, and no model is asked
+    And so is a query resolution whose conversation is missing or has no turn with text, moved or not
+    And so is a language detection without an input, while its question still reads the input after an edit
+
+  @unit
+  Scenario: A run plan is refused at the start when a moved check misses a required field
+    Given a test suite with an answer match the upgrade moved, whose expected output is not mapped
+    When a run of the suite is started
+    Then it is refused with "suite_evaluator_mappings_missing", naming the expected output
+    And the moved check lists the expected output as required, so it can be mapped and reaches the judge
+    And a judge a person wrote, or a moved one whose question no longer reads the field, requires nothing new
 
   @unit
   Scenario: Every run of a saved moved check keeps its required fields
