@@ -141,6 +141,24 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
     });
   });
 
+  describe("given a prompt that names fields the run has no value for", () => {
+    /** @scenario "A missing value is sent empty" */
+    it.each([{}, { output: null, expected_output: undefined }])(
+      "sends them empty and keeps an undeclared name as typed: %j",
+      (missing) => {
+        const prompt = "Is [{{output}}] like [{{ expected_output }}]? Ignore {{my_template}}";
+        const settings = llmJudgeSettingsOf({ resultType: "pass_fail", settings: { prompt } });
+        const data = { input: "hi", ...missing };
+
+        const request = askOf(llmJudgeRequestOf({ resultType: "pass_fail", settings, data }));
+
+        expect(userTextOf(request)).toBe(
+          "# Input\nhi\n\n# Task\nIs [] like []? Ignore {{my_template}}",
+        );
+      },
+    );
+  });
+
   describe("given a score judge with the range 1 to 5", () => {
     describe("when it judges a trace", () => {
       /** @scenario A score judge asks in the words langevals asks in */

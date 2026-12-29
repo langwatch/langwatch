@@ -522,6 +522,10 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
           }),
           commands: () => dispatcher.outcomeCommands(),
         },
+        retention: {
+          resolve: (tenantId) =>
+            setup.dependencies.retention.getResolvedForProject({ projectId: tenantId }),
+        },
       }),
     });
   }

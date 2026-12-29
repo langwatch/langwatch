@@ -110,25 +110,19 @@ describe("monitorEvaluatorReadsOf() on an evaluator that requires no input", () 
       }));
       return monitorEvaluatorReadsOf(evaluatorOf({ config: { evaluatorType }, fields }));
     });
-    const moderation = reads.find(({ checkType }) => checkType === "openai/moderation");
+    const personalData = reads.find(({ checkType }) => checkType === "presidio/pii_detection");
 
-    expect(moderation).toEqual({
-      checkType: "openai/moderation",
+    expect(personalData).toEqual({
+      checkType: "presidio/pii_detection",
       variables: ["input", "output"],
       needsAll: false,
-      engine: { kind: "specialised" },
+      engine: { kind: "pii" },
     });
-    expect(missingMonitorVariablesOf({ reads: moderation!, selected: ["conversation"] })).toEqual([
-      "input",
-      "output",
-    ]);
+    expect(missingMonitorVariablesOf({ reads: personalData!, selected: ["conversation"] })).toEqual(
+      ["input", "output"],
+    );
     expect(reads.map(({ checkType }) => checkType)).toEqual(
-      expect.arrayContaining([
-        "azure/content_safety",
-        "langevals/basic",
-        "langevals/similarity",
-        "langevals/valid_format",
-      ]),
+      expect.arrayContaining(["langevals/basic", "langevals/valid_format"]),
     );
     for (const { checkType, variables } of reads) expect(variables, checkType).not.toEqual([]);
   });
@@ -164,6 +158,33 @@ describe("monitorEvaluatorReadsOf() on a judge", () => {
     expect(judge({ settings: { prompt: "{{system_instructions}}" } })).toMatchObject({
       variables: [],
       needsAll: true,
+    });
+  });
+
+  /** @scenario "A judge written as messages reads the names its messages hold" */
+  it("reads the names in the messages, not only in the system prompt", () => {
+    const messages = [
+      { role: "system", content: "Compare the answers." },
+      { role: "user", content: "{{output}} or {{expected}}?" },
+    ];
+
+    expect(judge({ settings: { prompt: "Compare the answers.", messages } })).toMatchObject({
+      variables: ["output", "expected"],
+      needsAll: true,
+    });
+  });
+
+  /** @scenario "A variable a condition can do without is not missing" */
+  it("does not need the names a condition can do without", () => {
+    const optional = "{% if expected %}{{expected}}{% endif %}";
+
+    expect(judge({ settings: { prompt: `{{output}} ${optional}` } })).toMatchObject({
+      variables: ["output"],
+      needsAll: true,
+    });
+    expect(judge({ settings: { prompt: optional } })).toMatchObject({
+      variables: ["input", "output", "contexts", "expected"],
+      needsAll: false,
     });
   });
 

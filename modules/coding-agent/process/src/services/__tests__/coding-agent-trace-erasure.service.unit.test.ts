@@ -147,7 +147,10 @@ async function received({
   }).build();
   const { contributeSpanFacts } = eventing.runtime.register(processing).commands;
   if (!contributeSpanFacts) throw new Error("The pipeline has no contributeSpanFacts command");
-  const service = CodingAgentTraceErasureService.create({ rows: traceSessions });
+  const service = CodingAgentTraceErasureService.create({
+    rows: traceSessions,
+    retention: { resolve: () => Promise.resolve(null) },
+  });
   const sessionEvents = eventing.ownEventStore(processing.metadata);
   service.bindSessionEvents(sessionEvents);
   service.bindErasureEvents(eventing.ownEventStore(service.pipeline.metadata));

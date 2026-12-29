@@ -31,6 +31,7 @@ function gatewayApp(): Promise<GatewayModule> {
       instantEvalJudge: createApiFixture({}),
       dataPrivacy: createApiFixture({}),
       billing: createApiFixture({}),
+      retention: createApiFixture({}),
     },
     repositories: MemoryGatewayRepositories.create(),
     config: {

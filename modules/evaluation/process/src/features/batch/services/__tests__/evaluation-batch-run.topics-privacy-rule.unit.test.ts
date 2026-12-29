@@ -77,7 +77,12 @@ function topicEvaluation({
   systemCreated = true,
   query = TOPIC_CONVERSATION_STATEMENT,
 }: { systemCreated?: boolean; query?: string } = {}) {
-  const state = { projectView: OPEN, now: NOW, afterPolicyRead: () => undefined as unknown };
+  const state = {
+    projectView: OPEN,
+    now: NOW,
+    afterPolicyRead: () => undefined as unknown,
+    edit: {},
+  };
   let policyReads = 0;
   const windows = MemoryEvaluationBatchWindowRepository.create();
   const topics = MemoryEvaluationTopicsChannel.create();
@@ -122,7 +127,9 @@ function topicEvaluation({
     evaluator: null,
     systemCreated,
   });
-  const monitors = createApiFixture<MonitorApi>({ findById: async () => monitor });
+  const monitors = createApiFixture<MonitorApi>({
+    findById: async () => ({ ...monitor, ...state.edit }),
+  });
   const analytics = createApiFixture<AnalyticsApi>({
     resolveApiKeyRunCaller: async ({ projectId }) => ({ id: projectId, lwqlKey: "key" }),
     resolveProjectProtections: async () => state.projectView,
@@ -327,6 +334,20 @@ describe("a topic item's inputs read again, as an automation's dataset row does"
       job: { input: "an input" },
       person: { input: "an input" },
     });
+  });
+
+  /** @scenario "A topic item's inputs are read again with the statement its window used" */
+  it("still reads the trace's input after a member changed only the schedule", async () => {
+    const { state, run, readAgain } = topicEvaluation();
+    state.projectView = RULES.input;
+    await run();
+    state.edit = { systemCreated: false, schedule: { cron: "0 6 * * *", timezone: "UTC" } };
+
+    const underTheRule = await readAgain();
+    expect(underTheRule.job).toEqual(underTheRule.marker);
+
+    state.projectView = OPEN;
+    expect((await readAgain()).job).toEqual({ input: "an input" });
   });
 
   /** @scenario "A topic item's inputs are read again with the statement its window used" */

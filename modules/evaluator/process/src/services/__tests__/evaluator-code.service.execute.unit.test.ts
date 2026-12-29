@@ -1,13 +1,15 @@
 import { AuthzGrantNotConfirmedError } from "@langwatch/authz-contract";
-import type { Evaluator } from "@langwatch/evaluator-contract";
+import { EXACT_CHECK_ENGINE_UNAVAILABLE, type Evaluator } from "@langwatch/evaluator-contract";
 import { createTestLogger } from "@langwatch/test-harness";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { nowInstant } from "@langwatch/time";
 import {
+  WorkflowEngineNotConfiguredError,
   WorkflowExecutionFailedError,
   WorkflowExecutionTimedOutError,
   type StudioClientEvent,
   type WorkflowApi,
+  type WorkflowRunAnswer,
 } from "@langwatch/workflow-contract";
 import { describe, expect, it } from "vitest";
 
@@ -116,6 +118,45 @@ describe("EvaluatorCodeService execute", () => {
       if (result.status !== "error") throw new Error("unreachable");
       expect(result.details).toBe("intentional kaboom");
       expect(result.traceback?.[0]).toContain("Traceback");
+    });
+  });
+
+  describe("when this server cannot run code at all", () => {
+    const failed = (message: string) => async (): Promise<WorkflowRunAnswer> => ({
+      status: "error",
+      error: { type: "code_runner_error", message },
+    });
+    const throwing = (error: Error) => (): Promise<never> => Promise.reject(error);
+    const notReached = (code: string) =>
+      new TypeError("fetch failed", { cause: Object.assign(new Error(code), { code }) });
+    const run = (execute: EvaluatorCodeExecution["execute"]) =>
+      buildService({ execute }).execute({
+        projectId: "test-project-id",
+        evaluatorId: "evaluator_code_errors_test",
+        data: { output: "hello" },
+      });
+
+    /** @scenario "A code evaluator or a workflow this server cannot run says what is missing" */
+    it.each([
+      ["no NLP service", throwing(new WorkflowEngineNotConfiguredError("no engine"))],
+      ["no NLP service", throwing(notReached("ENOTFOUND"))],
+      ["running code is switched off", failed("code blocks are disabled: readable interpreter")],
+      ["no Python to run it", failed('exec: "python3": executable file not found in $PATH')],
+    ])("answers what is missing: %s", async (missing, execute) => {
+      expect(await run(execute)).toMatchObject({
+        status: "error",
+        error_type: EXACT_CHECK_ENGINE_UNAVAILABLE,
+        details: expect.stringContaining(missing),
+      });
+    });
+
+    /** @scenario "An NLP service that is only down fails the run" */
+    it("keeps a service that is down, and code that raises, as a failed run", async () => {
+      const down = await run(throwing(notReached("ECONNREFUSED")));
+      const raised = await run(failed("ValueError: running code is switched off"));
+
+      expect(down).toMatchObject({ status: "error", error_type: "CODE_EVALUATOR_ERROR" });
+      expect(raised).toMatchObject({ status: "error", error_type: "CODE_EVALUATOR_ERROR" });
     });
   });
 

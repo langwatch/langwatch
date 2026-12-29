@@ -4,6 +4,7 @@
  * @see modules/evaluation/specs/exact-checks-on-code-engine.feature
  */
 import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 
 import type { CodeEvaluatorConfig, ExactCheckType } from "@langwatch/evaluator-contract";
@@ -218,11 +219,170 @@ describe("given the program of basic rules", () => {
   });
 });
 
+const blocklistOf = (...competitors: string[]) =>
+  configOf({ evaluatorType: "langevals/competitor_blocklist", settings: { competitors } });
+
+describe("given the program of a competitor blocklist", () => {
+  /** @scenario "A competitor blocklist answered in our process has the program's own verdict" */
+  it("gives the same verdict, score and details for every list of names", () => {
+    const names = ["Acme", "Acme Cloud", "C++", "A.B (EU)", "café", "Åbo", "a|b", " ", '"', "\\d"];
+    const texts = [
+      "",
+      "acme ACME cloud",
+      "c++ or a.b (eu)?",
+      "AxB",
+      "CAFÉ café åbo",
+      "a a|B",
+      'say "5"\n\\D',
+      "😀 acmе",
+    ];
+    const lists = [...names.map((name) => [name]), names, names.toReversed()];
+
+    expect(
+      differencesFromPython({
+        configs: lists.map((list) => blocklistOf(...list)),
+        texts: texts.flatMap((input) => texts.map((output) => ({ input, output }))),
+      }),
+    ).toEqual([]);
+  });
+
+  /** @scenario "A competitor blocklist our process cannot judge as Python does runs in the sandbox" */
+  it.each([
+    ["a name in another alphabet", ["Ακμή"], "Paris"],
+    ["an empty name", ["Acme", ""], "Paris"],
+    ["no names", [], "Paris"],
+    ["a name of tens of thousands of letters", ["a".repeat(40_000)], "Paris"],
+    ["a letter only Python reads as another's case", ["Kiwi"], "Kiwi"],
+    [
+      "a very long search",
+      Array.from({ length: 100 }, (_, at) => `name ${at}`),
+      "a".repeat(20_001),
+    ],
+    ["one long name on a long text", ["a".repeat(9_999)], "a".repeat(249_000)],
+  ])("leaves %s to the program", (_name, names, output) => {
+    const config = blocklistOf(...names);
+
+    expect(directAnswerOf({ config, data: { ...DATA, output } })).toEqual(LEFT);
+  });
+});
+
+const CONTEXT_CHECKS = [
+  "ragas/context_precision",
+  "ragas/context_recall",
+  "ragas/context_f1",
+] as const;
+type RecordedVerdict = {
+  name: string;
+  evaluatorType: ExactCheckType;
+  settings: Record<string, unknown>;
+  data: { contexts: string[]; expected_contexts: string[] };
+  langevals: Record<string, unknown>;
+};
+const recordedVerdicts: RecordedVerdict[] = JSON.parse(
+  readFileSync(
+    new URL(
+      "../../../../contract/src/__tests__/fixtures/context-check-verdicts.json",
+      import.meta.url,
+    ),
+    "utf8",
+  ),
+);
+
+describe("given the program of a context check", () => {
+  /** @scenario "A context check answered in our process has the recorded verdict" */
+  it("gives the score and details langevals gave on every recorded case", () => {
+    const differences = recordedVerdicts.flatMap(
+      ({ name, evaluatorType, settings, data, langevals }) => {
+        const here = directAnswerOf({ config: configOf({ evaluatorType, settings }), data });
+        const { status: _status, ...answer } = langevals;
+        const there = { kind: "answered", answer };
+        return isDeepStrictEqual(here, there) ? [] : [{ name, here, there }];
+      },
+    );
+
+    expect(recordedVerdicts.length).toBeGreaterThan(100);
+    expect(differences).toEqual([]);
+  });
+
+  /** @scenario "Contexts that take long to compare run in the sandbox" */
+  it.each([
+    ["long contexts", Array.from({ length: 5 }, () => "a".repeat(4_000))],
+    ["very many contexts", Array.from({ length: 400 }, () => "a")],
+    ["contexts with half of a character", ["\ud83d"]],
+  ])("leaves %s to the program", (_name, texts) => {
+    for (const evaluatorType of CONTEXT_CHECKS) {
+      const config = configOf({ evaluatorType, settings: {} });
+      const data = { contexts: texts, expected_contexts: texts };
+
+      expect(directAnswerOf({ config, data })).toEqual(LEFT);
+    }
+  });
+
+  const manyCharacters = (from: number) =>
+    Array.from({ length: 40_000 }, (_, at) => String.fromCodePoint(from + at)).join("");
+
+  /** @scenario "A context check too large for our process is left at once" */
+  it.each([
+    ["30,000 contexts of one character", Array.from({ length: 30_000 }, () => "a")],
+    ["30,000 empty contexts", Array.from({ length: 30_000 }, () => "")],
+    ["5,000,000 empty contexts", Array.from({ length: 5_000_000 }, () => "")],
+    ["a text of 40,000 different characters", [manyCharacters(0x20000)]],
+  ])("leaves %s to the program in under a second", (_name, texts) => {
+    const config = configOf({ evaluatorType: "ragas/context_f1", settings: {} });
+    const start = performance.now();
+    const answer = directAnswerOf({ config, data: { contexts: texts, expected_contexts: texts } });
+
+    expect(answer).toEqual(LEFT);
+    expect(performance.now() - start).toBeLessThan(1_000);
+  });
+
+  /** @scenario "A context check too large for our process is left at once" */
+  it("answers a text of many different characters against a short one", () => {
+    const config = configOf({ evaluatorType: "ragas/context_recall", settings: {} });
+    const data = { contexts: [manyCharacters(0x20000)], expected_contexts: ["x"] };
+
+    expect(directAnswerOf({ config, data })).toEqual({ kind: "answered", answer: { score: 0 } });
+  });
+
+  /** @scenario "A context check answered in our process has the recorded verdict" */
+  it("writes a very small precision as Python does", () => {
+    const config = configOf({ evaluatorType: "ragas/context_f1", settings: {} });
+    const contexts = [...Array.from({ length: 9_999 }, () => "b"), "a"];
+
+    expect(directAnswerOf({ config, data: { contexts, expected_contexts: ["a"] } })).toMatchObject({
+      answer: { details: "Precision: 9.999999999e-05, Recall: 1.0" },
+    });
+  });
+
+  /** @scenario "A context check answered in our process has the recorded verdict" */
+  it("answers five retrieved contexts of usual length", () => {
+    const texts = Array.from({ length: 5 }, (_, at) => String(at).repeat(1_500));
+    const config = configOf({ evaluatorType: "ragas/context_f1", settings: {} });
+
+    expect(
+      directAnswerOf({ config, data: { contexts: texts, expected_contexts: texts } }),
+    ).toMatchObject({ kind: "answered" });
+  });
+});
+
+describe("given a blocklist of usual length", () => {
+  /** @scenario "A competitor blocklist answered in our process has the program's own verdict" */
+  it("answers 100 names on a text of 10,000 characters", () => {
+    const config = blocklistOf(...Array.from({ length: 100 }, (_, at) => `name ${at}`));
+
+    expect(directAnswerOf({ config, data: { ...DATA, output: "a".repeat(10_000) } })).toEqual({
+      kind: "answered",
+      answer: { passed: true, score: 0 },
+    });
+  });
+});
+
 describe("given code that is not a fixed program this process knows", () => {
   /** @scenario "A check with changed code runs in the sandbox" */
   it.each([
     ["exact match", configOf()],
     ["basic rules", rulesOf({ rule: "contains", value: "Paris" })],
+    ["competitor blocklist", blocklistOf("Acme")],
   ])("leaves an edited %s to the sandbox, and answers it again once undone", (_name, config) => {
     const edited = { ...config, code: `${config.code}\n# mine\n` };
 
@@ -238,13 +398,19 @@ describe("given code that is not a fixed program this process knows", () => {
     expect(directAnswerOf({ config: { ...config, inputs }, data: DATA })).toEqual(LEFT);
   });
 
-  /** @scenario "The other exact checks run in the sandbox" */
-  it.each(["langevals/competitor_blocklist", "langevals/valid_format"] as const)(
-    "leaves %s to the sandbox",
-    (evaluatorType) => {
-      const config = configOf({ evaluatorType, settings: {} });
+  /** @scenario "A check with changed code runs in the sandbox" */
+  it.each(CONTEXT_CHECKS)("leaves %s to the sandbox when its lists became texts", (type) => {
+    const config = configOf({ evaluatorType: type, settings: {} });
+    const inputs = config.inputs.map(({ identifier }) => ({ identifier, type: "str" }));
+    const data = { contexts: "a", expected_contexts: "b" };
 
-      expect(directAnswerOf({ config, data: DATA })).toEqual(LEFT);
-    },
-  );
+    expect(directAnswerOf({ config: { ...config, inputs }, data })).toEqual(LEFT);
+  });
+
+  /** @scenario "The other exact checks run in the sandbox" */
+  it("leaves a format check to the sandbox", () => {
+    const config = configOf({ evaluatorType: "langevals/valid_format", settings: {} });
+
+    expect(directAnswerOf({ config, data: DATA })).toEqual(LEFT);
+  });
 });

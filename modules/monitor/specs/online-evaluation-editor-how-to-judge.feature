@@ -28,6 +28,14 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And there is no Agent judge choice, since nothing runs an agent judge yet
     And until an engine is picked the section says "Pick how to judge"
 
+  @integration
+  Scenario: The form fits its column beside Langy
+    Given a window 1280 pixels wide with the Langy panel open
+    When the editor opens
+    Then no control of the form is cut off at the edge of its column
+    And the engine tiles take a second row where one row has no room for all of them
+    And a label sits above its controls where the two have no room side by side
+
   # Query result (ADR-247)
 
   @integration

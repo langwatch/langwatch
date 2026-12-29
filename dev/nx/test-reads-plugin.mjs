@@ -92,6 +92,9 @@ export const reads = {
   "@langwatch/identity-process": ["modules/auth/**/*"],
   "@langwatch/clickhouse-client": ["packages/clickhouse-migrations/**/*"],
   "@langwatch/upgrade": ["packages/clickhouse-migrations/**/*", "apps/tasks/**/*"],
+  "@langwatch/evaluator-process": [
+    "modules/evaluator/contract/src/__tests__/fixtures/context-check-verdicts.json",
+  ],
   "@langwatch/evaluator-contract": [
     "skills/**/*",
     "feature-map.json",

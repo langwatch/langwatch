@@ -244,12 +244,6 @@ export interface DataPrivacyApi {
   acceptPiiChecksPrice(input: { projectId: string; userId: string | null }): Promise<void>;
   /** The terms of the project's organization's PII checks. Throws when they cannot be read. */
   getPiiCheckTerms(input: { projectId: string }): Promise<PiiCheckTerms>;
-  /**
-   * Whether the project's PII checks may stay switched on: an admin accepted a price that covers
-   * them, or staff charge them or keep them free. False self-hosted. Throws when the terms cannot
-   * be read.
-   */
-  isPiiCheckLeftOn(input: { projectId: string }): Promise<boolean>;
 
   /**
    * A public PII call on PII Redaction 1: refused with `pii_price_not_accepted` until an admin

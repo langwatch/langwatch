@@ -636,7 +636,7 @@ Feature: Instant Evals decision model column in Default models
   Scenario: An evaluator Instant Evals does not answer is offered no decision model
     Given LangWatch's hosted model is released for my project
     And my project has an own decision model
-    When I open the model picker of an Off Topic evaluator
+    When I open the model picker of an evaluator that Instant Evals does not answer
     Then no LangWatch model and no decision model is listed
 
   @unit
