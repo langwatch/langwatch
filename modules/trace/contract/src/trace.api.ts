@@ -664,6 +664,14 @@ export interface TraceApi
     text: string;
     userId: string;
   }): Promise<TraceSuggestionOutcome>;
+  /** Whether a suggested text holds a placeholder while content is hidden from its author. */
+  isSuggestionTextWithheld(input: {
+    projectId: string;
+    traceId: string;
+    target: TraceSuggestionTarget;
+    text: string;
+    userId: string;
+  }): Promise<boolean>;
   recordAnnotation(input: TraceAnnotationMarker): Promise<void>;
   removeAnnotation(input: TraceAnnotationMarker): Promise<void>;
   isCodingAgentShapedSpan(span: Span): boolean;

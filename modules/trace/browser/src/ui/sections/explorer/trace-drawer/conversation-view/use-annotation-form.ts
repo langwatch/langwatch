@@ -12,27 +12,30 @@ import {
   describeAnnotationAnchor,
 } from "@langwatch/annotation-contract";
 import { toaster } from "@langwatch/design-system/toaster";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { api } from "../../../../../behavior/trace-api.ts";
+import { useTraceHost } from "../../../../../behavior/trace-host.ts";
 import { useOrganizationTeamProject } from "../../../../../behavior/use-organization-team-project.ts";
 import { useAnnotationQueueSessionStore } from "../../../../../features/annotation/behavior/annotation-queue-session.store.ts";
 import { useAnnotationSessionStore } from "../../../../../features/annotation/behavior/annotation-session.store.ts";
 import { showErrorToast } from "../../../errors/index.ts";
 import { useAnnotationInvalidation } from "../../../use-annotation-invalidation.ts";
 
-/** The toast-and-invalidate pair every annotation write ends on. */
+/** The toast-and-invalidate pair every annotation write ends on; a notice keeps the form open. */
 function saveCallbacks({
   isEdit,
   invalidateTraceReads,
   onDone,
+  onSuggestionLeftOut,
 }: {
   isEdit: boolean;
   invalidateTraceReads: () => void;
   onDone: () => void;
+  onSuggestionLeftOut: (annotationId: string) => void;
 }) {
   return {
-    onSuccess: (saved?: Pick<AnnotationReviewSaved, "suggestionNotice">) => {
+    onSuccess: (saved?: Pick<AnnotationReviewSaved, "id" | "suggestionNotice">) => {
       invalidateTraceReads();
       const notice = saved?.suggestionNotice;
       toaster.create({
@@ -40,7 +43,8 @@ function saveCallbacks({
         type: notice ? "warning" : "success",
         ...(notice ? { description: notice.message } : {}),
       });
-      onDone();
+      if (saved && notice) onSuggestionLeftOut(saved.id);
+      else onDone();
     },
     // A refusal the server can name (the aggregate's read-only answer among
     // them) reads as its registered copy; anything else keeps this title.
@@ -80,29 +84,78 @@ function recordCreatedAnnotation(traceId: string): void {
   if (queueSession.active) queueSession.noteAnnotationSaved(traceId);
 }
 
+/** Which annotation a save writes to, if one exists yet, and whether it may be written at all. */
+function resolveSaveTarget({
+  annotationId,
+  savedAnnotationId,
+  existing,
+  canUpdate,
+}: {
+  annotationId?: string;
+  savedAnnotationId?: string;
+  existing: TraceAnnotation | undefined;
+  canUpdate: boolean;
+}) {
+  return {
+    isEdit: !!(annotationId ?? savedAnnotationId),
+    // The annotation being edited has to be in hand before it can be written
+    // back: saving without it would fall through to create and leave the turn
+    // carrying the same annotation twice, or the same trace two corrections.
+    // One already saved by someone who may only create can't be written again.
+    isSaveBlocked: (!!annotationId && !existing) || (!!savedAnnotationId && !canUpdate),
+    writtenId: existing?.id ?? savedAnnotationId,
+  };
+}
+
+/**
+ * Limits a change to the draft it was made for: the form stays mounted while another draft
+ * opens in it, so an answer can arrive once the draft that asked for it is gone.
+ */
+function useOnlyWhileOpen(draftId: number) {
+  const openDraftId = useRef(draftId);
+  useEffect(() => {
+    openDraftId.current = draftId;
+  }, [draftId]);
+  return <Args extends unknown[]>(change: (...args: Args) => void) =>
+    (...args: Args) => {
+      if (openDraftId.current === draftId) change(...args);
+    };
+}
+
 /**
  * Reads and writes for one turn's annotation: the annotation being edited, the
  * project's active score keys, and the create / update / delete calls with their toasts
  * and cache invalidation.
  */
 export function useAnnotationMutations({
+  draftId,
   traceId,
   mode,
   annotationId,
+  savedAnnotationId,
   enabled,
   onDone,
+  onSuggestionLeftOut,
   anchorKind,
   anchorId,
   anchorPath,
 }: {
+  /** Which opening of the form this is: an answer to an earlier one leaves the form alone. */
+  draftId: number;
   traceId: string;
   mode: AnnotationMode;
   annotationId?: string;
+  /** The annotation this form already saved without its suggestion: the next save updates it. */
+  savedAnnotationId?: string;
   enabled: boolean;
   onDone: () => void;
+  /** Called instead of `onDone` when the suggestion was left out, so its text isn't lost. */
+  onSuggestionLeftOut: (annotationId: string) => void;
 } & AnnotationAnchorColumns): AnnotationMutations {
   const { project } = useOrganizationTeamProject();
+  const canUpdate = useTraceHost().hasPermission("annotations:update");
   const invalidateTraceReads = useAnnotationInvalidation({ traceId });
+  const onlyWhileOpen = useOnlyWhileOpen(draftId);
 
   const annotationsForTrace = api.annotation.getByTraceId.useQuery(
     { projectId: project?.id ?? "", traceId },
@@ -114,11 +167,12 @@ export function useAnnotationMutations({
     [annotationsForTrace.data, annotationId],
   );
 
-  const isEdit = !!annotationId;
-  // The annotation being edited has to be in hand before it can be written
-  // back: saving without it would fall through to create and leave the turn
-  // carrying the same annotation twice, or the same trace two corrections.
-  const isSaveBlocked = isEdit && !existing;
+  const { isEdit, isSaveBlocked, writtenId } = resolveSaveTarget({
+    annotationId,
+    savedAnnotationId,
+    existing,
+    canUpdate,
+  });
 
   const scores = api.annotationScore.getAllActive.useQuery(
     { projectId: project?.id ?? "" },
@@ -135,13 +189,14 @@ export function useAnnotationMutations({
     const { onSuccess, onError } = saveCallbacks({
       isEdit,
       invalidateTraceReads,
-      onDone,
+      onDone: onlyWhileOpen(onDone),
+      onSuggestionLeftOut: onlyWhileOpen(onSuggestionLeftOut),
     });
-    if (existing) {
+    if (writtenId) {
       // The anchor is not sent back: editing a comment changes what it says,
       // never what it is about, so pointing it somewhere else is a delete and
       // a new comment.
-      update.mutate({ ...payload, id: existing.id }, { onSuccess, onError });
+      update.mutate({ ...payload, id: writtenId }, { onSuccess, onError });
     } else {
       create.mutate(
         { ...payload, anchorKind, anchorId, anchorPath },
@@ -158,13 +213,14 @@ export function useAnnotationMutations({
 
   const removeExisting = () => {
     if (!project?.id || !existing) return;
+    const closeForm = onlyWhileOpen(onDone);
     remove.mutate(
       { projectId: project.id, annotationId: existing.id },
       {
         onSuccess: () => {
           invalidateTraceReads();
           toaster.create({ title: "Annotation deleted", type: "success" });
-          onDone();
+          closeForm();
         },
         onError: (error: unknown) =>
           showErrorToast({
@@ -236,12 +292,18 @@ function seedDraftValues({
  * seeded each time the popover opens, on top of the shared server half.
  */
 export function usePopoverAnnotationForm(props: PopoverAnnotationFormInput): AnnotationFormState {
+  const [draftId, setDraftId] = useState(0);
+  const [savedAnnotationId, setSavedAnnotationId] = useState<string>();
+  const hasTyped = useRef(false);
   const mutations = useAnnotationMutations({
+    draftId,
     traceId: props.traceId,
     mode: props.mode,
     annotationId: props.annotationId,
+    savedAnnotationId,
     enabled: props.open,
     onDone: () => props.onOpenChange(false),
+    onSuggestionLeftOut: setSavedAnnotationId,
     anchorKind: props.anchorKind,
     anchorId: props.anchorId,
     anchorPath: props.anchorPath,
@@ -252,9 +314,18 @@ export function usePopoverAnnotationForm(props: PopoverAnnotationFormInput): Ann
   const [expectedOutput, setExpectedOutput] = useState("");
   const [scoreOptions, setScoreOptions] = useState<ScoreOptions>({});
 
-  // Seed local form state when the popover opens.
+  // Closing ends the draft: whatever opens next is another one.
   useEffect(() => {
-    if (!props.open) return;
+    if (props.open) return;
+    hasTyped.current = false;
+    setSavedAnnotationId(void 0);
+    setDraftId((previous) => previous + 1);
+  }, [props.open]);
+
+  // Seed local form state when the popover opens. What was typed, or left out of a save, stays
+  // until it closes, though any save, an earlier draft's too, has the annotation read again.
+  useEffect(() => {
+    if (!props.open || savedAnnotationId || hasTyped.current) return;
     const seed = seedDraftValues({
       existing: isEdit ? existing : undefined,
       mode: props.mode,
@@ -263,15 +334,24 @@ export function usePopoverAnnotationForm(props: PopoverAnnotationFormInput): Ann
     setComment(seed.comment);
     setExpectedOutput(seed.expectedOutput);
     setScoreOptions(seed.scoreOptions);
-  }, [props.open, isEdit, existing, props.mode, props.output]);
+  }, [props.open, savedAnnotationId, isEdit, existing, props.mode, props.output]);
+
+  const typing =
+    <Value>(setValue: (value: Value) => void) =>
+    (value: Value) => {
+      // Until the edited annotation is read, its stored values still have to come in, or the
+      // save would write blanks over them.
+      if (!props.annotationId || existing) hasTyped.current = true;
+      setValue(value);
+    };
 
   return {
     comment,
-    setComment,
+    setComment: typing(setComment),
     expectedOutput,
-    setExpectedOutput,
+    setExpectedOutput: typing(setExpectedOutput),
     scoreOptions,
-    setScoreOptions,
+    setScoreOptions: typing(setScoreOptions),
     scores: mutations.scores,
     isEdit,
     isSaving: mutations.isSaving,

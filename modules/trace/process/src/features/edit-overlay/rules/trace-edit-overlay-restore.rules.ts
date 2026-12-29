@@ -15,9 +15,9 @@ import {
   isAttributeNamespace,
 } from "../../../rules/trace-attribute-redaction.rules.ts";
 import { createSpanAttributeRedactor } from "../../read/rules/trace-read-redaction.rules.ts";
-import { MAX_DEPTH, parseSerialisedString } from "../../read/rules/trace-tool-turn-shapes.rules.ts";
 import { holdsPlaceholderText, withValuesAt } from "./trace-edit-overlay-placeholder.rules.ts";
 import {
+  holdsSystemMessage,
   redactPatchForViewer,
   type TraceMetadataEdits,
   type TraceToolCallFacts,
@@ -522,23 +522,6 @@ function hidesSystemMessage({
 }
 
 /**
- * Looks inside serialised text as the trace read parses it, each text once. Anything nested deeper
- * than that read goes counts as holding one.
- */
-function holdsSystemMessage({ node, depth }: { node: unknown; depth: number }): boolean {
-  if (depth > MAX_DEPTH) return true;
-  const holdsOne = (child: unknown) => holdsSystemMessage({ node: child, depth: depth + 1 });
-  if (typeof node === "string") {
-    const parsed = parseSerialisedString(node);
-    return parsed !== undefined && holdsOne(parsed);
-  }
-  if (Array.isArray(node)) return node.some(holdsOne);
-  if (!isRecord(node)) return false;
-  if (node.role === "system" || node.role === "developer") return true;
-  return Object.values(node).some(holdsOne);
-}
-
-/**
  * A field for each part of a correction that can hold a value hidden from this viewer: its input,
  * its output and its attributes. Empty when they see every value.
  */
@@ -569,7 +552,8 @@ export function findHiddenFields({
 }
 
 /**
- * Refuses a save over a stored correction that can't be read, unless its saver sees every value.
+ * Refuses replacing or deleting a stored correction that can't be read, unless its reader sees
+ * every value.
  */
 export function refuseReplacingUnreadable(view: {
   protections: Protections;

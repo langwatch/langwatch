@@ -23,6 +23,11 @@ import {
   isToolCallSpan,
 } from "../../read/rules/trace-read-redaction.rules.ts";
 import { hideToolTurns, type TextPlace } from "../../read/rules/trace-tool-turn-redaction.rules.ts";
+import {
+  isRecord,
+  MAX_DEPTH,
+  parseSerialisedString,
+} from "../../read/rules/trace-tool-turn-shapes.rules.ts";
 import { withCostsHidden } from "./trace-edit-overlay-placeholder.rules.ts";
 
 /**
@@ -70,7 +75,7 @@ const SPAN_FIELD_CONTENT_CATEGORY: Record<TraceEditSpanField, "input" | "output"
  * Whether this viewer is denied each content category on this trace. Keyed by
  * category so a span field can look its own category up directly.
  */
-type IsDeniedByCategory = Record<"input" | "output", boolean>;
+type IsDeniedByCategory = Record<"input" | "output" | "system", boolean>;
 
 function deniedCategoriesFor({
   protections,
@@ -82,7 +87,25 @@ function deniedCategoriesFor({
   return {
     input: protections.canSeeCapturedInput !== true || isWindowRedacted === true,
     output: protections.canSeeCapturedOutput !== true || isWindowRedacted === true,
+    system: hiddenCategoryAudience({ protections, category: "system" }).hidden,
   };
+}
+
+/**
+ * Looks inside serialised text as the trace read parses it, each text once. Anything nested deeper
+ * than that read goes counts as holding one.
+ */
+export function holdsSystemMessage({ node, depth }: { node: unknown; depth: number }): boolean {
+  if (depth > MAX_DEPTH) return true;
+  const holdsOne = (child: unknown) => holdsSystemMessage({ node: child, depth: depth + 1 });
+  if (typeof node === "string") {
+    const parsed = parseSerialisedString(node);
+    return parsed !== undefined && holdsOne(parsed);
+  }
+  if (Array.isArray(node)) return node.some(holdsOne);
+  if (!isRecord(node)) return false;
+  if (node.role === "system" || node.role === "developer") return true;
+  return Object.values(node).some(holdsOne);
 }
 
 /**
@@ -123,7 +146,12 @@ function readableFieldValue({
     );
   }
 
-  return category === null ? value : tools.hide(value, "value");
+  if (field === "input" || field === "output") {
+    if (isDeniedByCategory.system && holdsSystemMessage({ node: value, depth: 0 })) return void 0;
+    return tools.hide(value, "value");
+  }
+
+  return value;
 }
 
 /** The span edits this viewer may read, or null when none of them survive. */
@@ -260,6 +288,7 @@ function readableTraceFieldValue({
 
   const edit = traceEdits[field];
   if (!edit) return edit;
+  if (isDeniedByCategory.system && holdsSystemMessage({ node: edit, depth: 0 })) return void 0;
   const text = tools.hide(edit.value, "data");
 
   return text === edit.value ? edit : { value: text };

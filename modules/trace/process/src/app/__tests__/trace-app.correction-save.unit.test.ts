@@ -1696,6 +1696,19 @@ describe("given a suggestion on the input or output of a trace or a span", () =>
       expect(await editOverlay.findByTraceId(TARGET)).toBeNull();
     });
 
+    /** @scenario "Suggested text is checked against its author's view" */
+    it.each<[string, Viewer, string, boolean]>([
+      ["a placeholder from them", viewer, "[REDACTED] edited", true],
+      ["other text from them", viewer, "my suggestion", false],
+      ["a placeholder from someone who sees all content", "admin", "[REDACTED] edited", false],
+    ])("checks %s without storing it", async (_what, userId, suggested, isWithheld) => {
+      const { app, editOverlay } = appWithSpan(CONTENT);
+      const suggestion = { ...TARGET, userId, target, text: suggested };
+
+      expect(await app.isSuggestionTextWithheld(suggestion)).toBe(isWithheld);
+      expect(await editOverlay.findByTraceId(TARGET)).toBeNull();
+    });
+
     /** @scenario "A first suggestion is stored where nothing is corrected yet" */
     it("stores a first suggestion where nothing is corrected yet", async () => {
       const { app, editOverlay } = appWithSpan(CONTENT);
@@ -2170,6 +2183,11 @@ describe("given a stored correction holding a system message or a system prompt"
       viewerUserId: input.viewer,
       patch: input.patch,
     });
+  const shownTo = async ({ app, viewer }: { app: TraceModule; viewer: Viewer }) => {
+    const authorization = ownProof({ projectId: TARGET.projectId });
+    const read = { ...TARGET, viewerUserId: viewer, authorization };
+    return (await app.readTraceEditOverlayForViewer(read)).overlay!.patch;
+  };
 
   type Held = [string, string, TraceEditOverlayPatch, TraceEditOverlayPatch];
   describe.each<Held>([
@@ -2197,8 +2215,9 @@ describe("given a stored correction holding a system message or a system prompt"
     /** @scenario "A save keeps a stored system message its saver may not see" */
     it("keeps it when the save sends it back as shown beside another change", async () => {
       const { app, storedPatch } = await seeded(held);
+      const shown = await shownTo({ app, viewer: "systemHidden" });
 
-      await save({ app, viewer: "systemHidden", patch: withRename(held) });
+      await save({ app, viewer: "systemHidden", patch: withRename(shown) });
 
       expect(await storedPatch()).toEqual(withRename(held));
     });
@@ -2266,6 +2285,81 @@ describe("given a stored correction holding a system message or a system prompt"
     });
 
     expect(await storedPatch()).toEqual({ ...held, deletedSpanIds: [SPAN_ID] });
+  });
+});
+
+describe("given a stored correction whose input holds a system message hidden from the saver", () => {
+  const SYSTEM_TEXT = "stored corrected system message";
+  const CONVERSATION = [
+    { role: "system" as const, content: SYSTEM_TEXT },
+    { role: "user" as const, content: "hi" },
+  ];
+  const viewer = "systemHidden";
+  const readAsViewer = (app: TraceModule) =>
+    app.readTraceEditOverlayForViewer({
+      ...TARGET,
+      viewerUserId: viewer,
+      authorization: ownProof({ projectId: TARGET.projectId }),
+    });
+
+  describe.each<[string, TraceEditSpanPatch["input"]]>([
+    ["messages", { type: "chat_messages", value: CONVERSATION }],
+    ["JSON text", { type: "text", value: JSON.stringify(CONVERSATION) }],
+  ])("when it is stored as %s", (_shape, input) => {
+    const seeded = async () => {
+      const { app, editOverlay } = appWithSpan();
+      await editOverlay.upsert({
+        ...TARGET,
+        userId: "admin",
+        patch: {
+          version: 1,
+          trace: { input: { value: JSON.stringify(CONVERSATION) } },
+          spans: [{ spanId: SPAN_ID, input, params: { app: { note: "before" } } }],
+          deletedSpanIds: [],
+        },
+      });
+      return { app, editOverlay, stored: (await editOverlay.findByTraceId(TARGET))!.patch };
+    };
+
+    /** @scenario "A save beside a withheld corrected system message keeps the stored value" */
+    it("keeps the stored inputs and their edit, and shows them none of it", async () => {
+      const { app, editOverlay, stored } = await seeded();
+
+      const answer = await saveAs({ app, viewer, params: { "app.note": "after" } });
+
+      const { overlay } = await readAsViewer(app);
+      const corrected = await app.getTraceForViewer({
+        ...TARGET,
+        viewerUserId: viewer,
+        withEditOverlay: true,
+      });
+      expect(JSON.stringify({ answer, overlay, corrected })).not.toContain(SYSTEM_TEXT);
+      expect((await editOverlay.findByTraceId(TARGET))!.patch).toEqual({
+        ...stored,
+        spans: [{ spanId: SPAN_ID, input, params: { app: { note: "after" } } }],
+      });
+    });
+
+    /** @scenario "A save beside a withheld corrected system message keeps the stored value" */
+    it("refuses another value sent for that input, leaving the correction", async () => {
+      const { app, editOverlay, stored } = await seeded();
+      const { overlay } = await readAsViewer(app);
+
+      const refusal = await refusalOf(
+        app.saveTraceEditOverlayAsViewer({
+          ...TARGET,
+          viewerUserId: viewer,
+          patch: {
+            ...overlay!.patch,
+            spans: [{ spanId: SPAN_ID, input: { type: "text", value: "mine" } }],
+          },
+        }),
+      );
+
+      expect(refusal).toMatchObject({ code: UNCLEAR, meta: { field: "input" } });
+      expect(JSON.stringify(refusal)).not.toContain(SYSTEM_TEXT);
+      expect((await editOverlay.findByTraceId(TARGET))!.patch).toEqual(stored);
+    });
   });
 });
 
@@ -2353,6 +2447,15 @@ describe("given a stored correction this version can't read", () => {
     expect(await storedPatch()).toEqual(MINE);
   });
 
+  /** @scenario "A correction that can't be read is deleted only by someone who sees every value" */
+  it("is removed when someone who sees every value deletes it", async () => {
+    const { app, storedPatch } = await seeded();
+
+    await app.deleteTraceEditOverlayAsViewer({ ...TARGET, viewerUserId: "admin" });
+
+    expect(await storedPatch()).toBeUndefined();
+  });
+
   describe.each<[Viewer, string]>([
     ["inputBarred", "input"],
     ["outputBarred", "output"],
@@ -2361,6 +2464,18 @@ describe("given a stored correction this version can't read", () => {
     ["toolsHidden", "params"],
     ["systemHidden", "params"],
   ])("when %s writes over it", (viewer, field) => {
+    /** @scenario "A correction that can't be read is deleted only by someone who sees every value" */
+    it("refuses the delete and keeps what is stored", async () => {
+      const { app, storedPatch } = await seeded();
+
+      const refusal = await refusalOf(
+        app.deleteTraceEditOverlayAsViewer({ ...TARGET, viewerUserId: viewer }),
+      );
+
+      expect(refusal).toMatchObject({ code: UNCLEAR, httpStatus: 422, meta: { field } });
+      expect(await storedPatch()).toEqual(UNREADABLE);
+    });
+
     /** @scenario "A correction that can't be read is replaced only by someone who sees every value" */
     it("refuses the save and keeps what is stored", async () => {
       const { app, storedPatch } = await seeded();

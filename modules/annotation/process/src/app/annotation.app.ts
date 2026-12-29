@@ -63,7 +63,7 @@ import {
 } from "@langwatch/organization-contract";
 import { ProjectApi } from "@langwatch/project-contract";
 import { fromDate, nowInstant } from "@langwatch/time";
-import { REDACTED_MARKER, TraceApi } from "@langwatch/trace-contract";
+import { TraceApi } from "@langwatch/trace-contract";
 import { UserApi, type UserFullProfile } from "@langwatch/user-contract";
 import { z } from "zod";
 
@@ -588,20 +588,21 @@ export class AnnotationModule implements AnnotationApi {
       permission: "annotations:update",
     });
 
-    // Trace never sees this suggestion, so its text is checked here before the annotation keeps it.
-    if (!mayUpdate) {
-      return next.includes(REDACTED_MARKER)
-        ? noticeOfSuggestionLeftOut({ field: target.field, reason: "placeholder" })
-        : void 0;
-    }
-
-    const { outcome } = await this.#traces.writeSuggestion({
+    const suggestion = {
       projectId: input.projectId,
       traceId: input.traceId,
       target,
       text: next,
       userId: input.actorId,
-    });
+    };
+    // Trace never stores this suggestion, so its text is checked before the annotation keeps it.
+    if (!mayUpdate) {
+      return (await this.#traces.isSuggestionTextWithheld(suggestion))
+        ? noticeOfSuggestionLeftOut({ field: target.field, reason: "placeholder" })
+        : void 0;
+    }
+
+    const { outcome } = await this.#traces.writeSuggestion(suggestion);
     return outcome === "written"
       ? void 0
       : noticeOfSuggestionLeftOut({ field: target.field, reason: outcome });

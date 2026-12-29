@@ -158,6 +158,7 @@ Feature: Saving a trace correction can't overwrite a value with its placeholder
     When the suggested text holds a placeholder
     Then nothing is written
     And the same text from someone who sees all content is stored as typed
+    And a suggestion that only its annotation keeps is checked the same way
 
   @unit
   Scenario: A first suggestion is stored where nothing is corrected yet
@@ -231,4 +232,11 @@ Feature: Saving a trace correction can't overwrite a value with its placeholder
     Given a stored correction this version can't read
     When someone who sees every value saves a correction or a suggestion
     Then it replaces the stored one
+    And anyone else is refused, and what is stored is unchanged
+
+  @unit
+  Scenario: A correction that can't be read is deleted only by someone who sees every value
+    Given a stored correction this version can't read
+    When someone who sees every value deletes it
+    Then it is deleted
     And anyone else is refused, and what is stored is unchanged

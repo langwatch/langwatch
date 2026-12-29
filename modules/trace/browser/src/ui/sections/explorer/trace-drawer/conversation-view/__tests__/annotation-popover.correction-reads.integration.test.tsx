@@ -40,6 +40,11 @@ vi.mock("../../../../../../behavior/use-organization-team-project.ts", () => ({
   useOrganizationTeamProject: () => ({ project: { id: "project-1" } }),
 }));
 
+vi.mock("../../../../../../behavior/trace-host.ts", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useTraceHost: () => ({ hasPermission: () => true }),
+}));
+
 vi.mock("@langwatch/design-system/toaster", () => ({ toaster: { create: vi.fn() } }));
 
 vi.mock("../../../../../../behavior/trace-api.ts", () => ({
@@ -180,11 +185,13 @@ describe("given an annotation opened for editing before its read settles", () =>
   it("writes nothing rather than creating a second annotation", () => {
     const { result } = renderHook(() =>
       useAnnotationMutations({
+        draftId: 1,
         traceId: TRACE,
         mode: "suggest",
         annotationId: "annotation-1",
         enabled: true,
         onDone: vi.fn(),
+        onSuggestionLeftOut: vi.fn(),
       }),
     );
 

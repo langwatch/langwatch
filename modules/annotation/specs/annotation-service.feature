@@ -184,9 +184,10 @@ Feature: Annotation service boundary
 
   @unit
   Scenario: A suggestion from someone who may only create annotations is checked too
-    Given a reviewer who may create annotations but not update them
+    Given a reviewer who may create annotations but not update them, with content hidden from them
     When they save an annotation whose suggested text holds a placeholder
     Then the rest of the annotation is saved without the suggestion, and the answer says why
+    And the same text from such a reviewer who sees all content is saved as typed
 
   @unit
   Scenario: A saved suggestion or a plain comment carries no notice
@@ -207,6 +208,22 @@ Feature: Annotation service boundary
     When the save finishes
     Then the page confirms the annotation was saved and shows why the suggestion was not
     And a suggestion that was saved shows only the confirmation
+
+  @integration
+  Scenario: A suggestion that was not saved stays in the form
+    Given the server saved an annotation but left its suggestion out
+    When the save finishes
+    Then the form stays open with the text the reviewer typed
+    And saving again updates that annotation instead of adding another
+    And a reviewer who may only create annotations can copy the text but not save again
+    And a form closed and opened again starts a new annotation
+
+  @integration
+  Scenario: A late answer leaves a form opened since alone
+    Given a reviewer saved an annotation and opened another form before the answer
+    When the server answers the first save
+    Then the page shows the answer, and the open form keeps its text
+    And saving that form adds a new annotation and leaves the first one alone
 
   @integration
   Scenario: A first suggestion says when it can't be changed later

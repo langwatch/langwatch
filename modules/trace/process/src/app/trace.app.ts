@@ -853,7 +853,12 @@ export type TraceEditOverlayStore = Readonly<{
       asRead?: Instant | null;
     }>,
   ): Promise<TraceEditOverlayDto>;
-  deleteAsRead(input: Readonly<{ projectId: string; overlay: TraceEditOverlayDto }>): Promise<void>;
+  deleteAsRead(
+    input: Readonly<{
+      projectId: string;
+      overlay: Pick<TraceEditOverlayDto, "traceId" | "updatedAt">;
+    }>,
+  ): Promise<void>;
   mergeTraceIOEdit(
     input: Readonly<{
       projectId: string;
@@ -2879,7 +2884,8 @@ export class TraceModule implements TraceApi, CollectorApp {
   }
 
   /**
-   * Removes the correction as it was checked; refused while any of it is hidden from the viewer.
+   * Removes the correction as it was checked; refused while any of it is hidden from the viewer,
+   * or may be, when it can't be read.
    */
   async deleteTraceEditOverlayAsViewer(input: {
     projectId: string;
@@ -2887,16 +2893,18 @@ export class TraceModule implements TraceApi, CollectorApp {
     viewerUserId: string;
   }): Promise<void> {
     const { projectId, traceId } = input;
-    const stored = await this.findTraceEditOverlay({ projectId, traceId });
-    if (!stored) return;
+    const { editOverlay } = this.#dependencies.traces;
+    const { overlay: stored, asRead } = await editOverlay.readStored({ projectId, traceId });
+    if (asRead === null) return;
     const authorization = await this.#authorizeOwnRead({
       projectId,
       codePath: "api/routers/traceEditOverlay",
       route: "traceEditOverlay.delete",
     });
     const view = await this.viewerOverlayView({ ...input, authorization });
-    refuseDeleteOverHidden({ stored: stored.patch, ...view });
-    await this.#dependencies.traces.editOverlay.deleteAsRead({ projectId, overlay: stored });
+    if (stored) refuseDeleteOverHidden({ stored: stored.patch, ...view });
+    else refuseReplacingUnreadable(view);
+    await editOverlay.deleteAsRead({ projectId, overlay: { traceId, updatedAt: asRead } });
   }
 
   async readTracesWithSpans({
@@ -3315,6 +3323,22 @@ export class TraceModule implements TraceApi, CollectorApp {
     return first.outcome === "changed" ? this.#writeSuggestionAsChecked(input) : first;
   }
 
+  /** Checked as {@link writeSuggestion} checks a first suggestion, for one it never stores. */
+  isSuggestionTextWithheld(input: {
+    projectId: string;
+    traceId: string;
+    target: TraceSuggestionTarget;
+    text: string;
+    userId: string;
+  }): Promise<boolean> {
+    return this.#withholdsSuggestion({
+      ...input,
+      stored: void 0,
+      isUnreadable: false,
+      route: "TraceApi.isSuggestionTextWithheld",
+    });
+  }
+
   /** Writes only over the correction the check read; `changed` when it was saved again since. */
   async #writeSuggestionAsChecked(input: {
     projectId: string;
@@ -3326,9 +3350,13 @@ export class TraceModule implements TraceApi, CollectorApp {
     const { projectId, traceId } = input;
     const { editOverlay } = this.#dependencies.traces;
     const { overlay, asRead, isUnreadable } = await editOverlay.readStored({ projectId, traceId });
-    if (await this.#withholdsSuggestion({ ...input, stored: overlay?.patch, isUnreadable })) {
-      return { outcome: "withheld" };
-    }
+    const isWithheld = await this.#withholdsSuggestion({
+      ...input,
+      stored: overlay?.patch,
+      isUnreadable,
+      route: "TraceApi.writeSuggestion",
+    });
+    if (isWithheld) return { outcome: "withheld" };
     try {
       await this.#storeSuggestion({ ...input, asRead });
     } catch (error) {
@@ -3385,14 +3413,15 @@ export class TraceModule implements TraceApi, CollectorApp {
     userId: string;
     stored: TraceEditOverlayPatch | undefined;
     isUnreadable: boolean;
+    route: string;
   }): Promise<boolean> {
-    const { projectId, traceId, target, text, userId, stored, isUnreadable } = input;
+    const { projectId, traceId, target, text, userId, stored, isUnreadable, route } = input;
     const isFirst = !isUnreadable && correctedContentAt({ patch: stored, target }) === undefined;
     if (isFirst && !holdsPlaceholderText(text)) return false;
     const authorization = await this.#authorizeOwnRead({
       projectId,
       codePath: "api/routers/annotation",
-      route: "TraceApi.writeSuggestion",
+      route,
     });
     const view = await this.viewerOverlayView({
       projectId,

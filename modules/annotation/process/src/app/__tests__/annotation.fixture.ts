@@ -57,6 +57,7 @@ export function createAnnotationTestTraces(): TraceApi {
     findExistingTraceIds: async () => [],
     loadTraces: async () => [],
     findErasedTraceIds: async () => [],
+    isSuggestionTextWithheld: async () => false,
   });
 }
 

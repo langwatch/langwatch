@@ -22,7 +22,7 @@ type TestContext = { actor: { id: string } };
 
 function harness({ canUpdate = true }: { canUpdate?: boolean } = {}) {
   const overlays = new Map<string, string>();
-  /** Traces whose stored correction is hidden from the caller, as Trace would answer. */
+  /** Traces holding content hidden from the caller, as Trace would answer. */
   const hiddenTraceIds = new Set<string>();
 
   const writeTraceSuggestion = vi.fn(
@@ -39,6 +39,8 @@ function harness({ canUpdate = true }: { canUpdate?: boolean } = {}) {
   traces.findExistingTraceIds = async () => [];
   traces.loadTraces = async () => [];
   traces.writeSuggestion = async (input) => writeTraceSuggestion(input);
+  traces.isSuggestionTextWithheld = async ({ traceId, text }) =>
+    hiddenTraceIds.has(traceId) && text.includes("[REDACTED]");
   traces.recordAnnotation = async () => undefined;
   traces.removeAnnotation = async () => undefined;
 
@@ -354,8 +356,27 @@ describe("given a caller who may only create annotations", () => {
   });
 
   /** @scenario "A suggestion from someone who may only create annotations is checked too" */
-  it("saves the annotation without a suggested text that holds a placeholder", async () => {
+  it("keeps a suggested text holding a placeholder when nothing is hidden from them", async () => {
     const { caller, writeTraceSuggestion } = harness({ canUpdate: false });
+    const expectedOutput = "Answer with [REDACTED] in place of the name";
+
+    const created = await caller.create({
+      projectId: "project-1",
+      traceId: "trace-8",
+      comment: "wrong output",
+      expectedOutput,
+      scoreOptions: {},
+    });
+
+    expect(created.expectedOutput).toBe(expectedOutput);
+    expect(created).not.toHaveProperty("suggestionNotice");
+    expect(writeTraceSuggestion).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "A suggestion from someone who may only create annotations is checked too" */
+  it("saves the annotation without a suggested text that holds a placeholder", async () => {
+    const { caller, writeTraceSuggestion, hiddenTraceIds } = harness({ canUpdate: false });
+    hiddenTraceIds.add("trace-8");
 
     const created = await caller.create({
       projectId: "project-1",
