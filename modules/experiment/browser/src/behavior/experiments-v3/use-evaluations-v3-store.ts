@@ -206,7 +206,8 @@ const metadataSlice = (set: StoreSet, get: StoreGet): MetadataActions => ({
       runsStartedHere: state.runsStartedHere?.filter((known) => known !== runId),
       // The page may lack results of a version it already took, so only a reload makes it safe.
       ...(state.workbenchVersion !== undefined &&
-        state.workbenchVersionRunId === runId && {
+        state.workbenchVersionRunId === runId &&
+        !state.staleWorkbench && {
           staleWorkbench: { serverVersion: state.workbenchVersion, runId },
         }),
     }));

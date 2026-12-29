@@ -405,15 +405,17 @@ describe("a run whose page lost its connection", () => {
 
   /** @scenario "A run the page lost is not saved over" */
   it.each([
-    ["the run", "run-a", { serverVersion: 7, runId: "run-a" }],
-    ["a save of this page", undefined, undefined],
-  ])("asks for a reload once lost when %s wrote the version it holds", async (_who, by, stale) => {
+    ["the run", "run-a", undefined, { serverVersion: 7, runId: "run-a" }],
+    ["a save of this page", undefined, undefined, undefined],
+    ["the run, before a newer one,", "run-a", { serverVersion: 8 }, { serverVersion: 8 }],
+  ])("asks for a reload once lost when %s wrote its version", async (_who, by, newer, stale) => {
     let whileLost: unknown;
     await runFor(
       [
         ({ onEvent }) => {
           onEvent(started);
           useEvaluationsV3Store.getState().setWorkbenchVersion(7, by);
+          useEvaluationsV3Store.getState().setStaleWorkbench(newer);
         },
         () => {
           whileLost = useEvaluationsV3Store.getState().staleWorkbench;
