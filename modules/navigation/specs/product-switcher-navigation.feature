@@ -23,6 +23,31 @@ Feature: Product switcher navigation
     And I see "Gateway" with "Route, meter and bill LLM usage"
     And the product I am in carries the active mark
 
+  # Owner, 2026-12-23: coding agents and LLM apps are apart in the menu. Dashboards leads with no
+  # title, as it gathers from all of them. It ships with Dashboards, so with release_dashboards
+  # off for the organization the menu stays as it was.
+  @integration
+  Scenario: The product switcher keeps my coding agents apart from my team's apps
+    Given Dashboards is on for "ACME"
+    And I can reach Coding agents, LLM Ops, the Gateway and Governance there
+    When I open the product switcher
+    Then "Coding agents" is under "Your work"
+    And "LLM Ops" is under "Your team"
+    And "Gateway" and "Governance" are under "All of ACME"
+
+  @integration
+  Scenario: The product switcher is one plain list while Dashboards is off
+    Given Dashboards is off for "ACME", or not known yet
+    And I can reach Coding agents, LLM Ops, the Gateway and Governance there
+    When I open the product switcher
+    Then it lists the four in that order, with no "Your work", "Your team" or "All of ACME"
+
+  @integration
+  Scenario: The product switcher shows no title over an empty group
+    Given Dashboards is on and Coding agents is off for my organization
+    When I open the product switcher
+    Then "Your work" is not in the list
+
   @unit
   Scenario: Dashboards leads the product switcher
     Given I can reach Dashboards, Me and LLM Ops
@@ -110,6 +135,125 @@ Feature: Product switcher navigation
     Given I am on an LLM Ops page in the product-switcher mode
     Then the top bar shows the current project as a chip
     And the chip opens a menu with the organization's projects
+
+  # Owner, 2026-12-23: a personal project holds its owner's coding agents, so it is found under
+  # Coding agents and not among the team's projects. It ships with Dashboards, so with
+  # release_dashboards off for the organization the picker stays as it was.
+  @integration
+  Scenario: My personal project is not in the LLM Ops project picker
+    Given Dashboards is on for my organization
+    And I have a personal project and can reach Coding agents
+    When I open the project picker in LLM Ops
+    Then it lists my teams' projects and no personal project, mine or a colleague's
+
+  @integration
+  Scenario: My personal project stays in the project picker while Dashboards is off
+    Given Dashboards is off for my organization, or not known yet
+    And I have a personal project
+    When I open the project picker on the Prompts, Workflows, Experiments or Simulations page
+    Then it lists my own personal project beside my teams' projects, whether Coding agents is on or off
+    And picking it opens that same page in my personal project
+    And it lists no colleague's personal project
+
+  # Coding agents links my personal project's Traces, the library pages I turned on and, under
+  # "Build and test", its Prompts, Connected agents, Workflows, Evaluators, Experiments and
+  # Simulations.
+  @integration
+  Scenario: With my personal project out of the picker, Coding agents leads to it
+    Given Dashboards is on for my organization
+    And I have a personal project and can reach Coding agents
+    When I open Coding agents
+    Then its Traces entry opens my personal project's traces
+    When I type "prompts", "workflows", "experiments" or "simulations" in Quick Search on that page
+    Then the page I pick opens in my personal project
+
+  @integration
+  Scenario: Coding agents lists my personal project's pages under Build and test
+    Given Dashboards is on for my organization
+    And I have a personal project with a workflow of its own, and may view all its pages
+    When I open Coding agents
+    Then after Configure "Build and test" lists, in this order, Prompts, Connected agents, Workflows, Evaluators, Experiments and Simulations
+    And each page opens in my personal project
+    And Simulations expands to Scenarios and Runs, which open in my personal project
+
+  @integration
+  Scenario: The icon column keeps Build and test as named icons
+    Given Dashboards is on for my organization
+    And the sidebar shows only its icons
+    When I open Coding agents
+    Then each page of "Build and test" shows its icon, named for the page
+
+  # An unseen button stood where each group's heading was, and the Tab key stopped on it.
+  @integration
+  Scenario: The icon column shows a thin line where a group's heading was
+    Given Dashboards is on for my organization
+    And the sidebar shows only its icons
+    When I open Coding agents or LLM Ops
+    Then a thin line stands where each open group's heading was, and the Tab key passes it by
+    And a group I folded shows an arrow the Tab key reaches
+    But with Dashboards off the icon column is as it was
+
+  @integration
+  Scenario: Build and test lists Workflows only once my personal project has one
+    Given Dashboards is on for my organization
+    And my personal project has no workflow of its own
+    When I open Coding agents
+    Then "Build and test" lists its other pages and no Workflows
+
+  @integration
+  Scenario: Agent Testing takes the place of Simulations under Build and test
+    Given Dashboards and Agent Testing are on for my organization
+    When I open Coding agents
+    Then "Build and test" lists Agent Testing and no Simulations
+    And it lists neither while Agent Testing is not known yet
+
+  @integration
+  Scenario: Build and test lists only the pages I may view in my personal project
+    Given Dashboards is on for my organization
+    When I open Coding agents and may not view prompts in my personal project
+    Then "Build and test" lists no Prompts
+    When I open Coding agents and may not view evaluations in my personal project
+    Then "Build and test" lists no Connected agents and no Evaluators
+    And there is no "Build and test" when I may view none of its pages
+
+  # Coding agents always has my personal project in view, so a second read could only fail apart.
+  @integration
+  Scenario: Build and test goes by the rights the page already holds
+    Given Dashboards is on for my organization
+    When I open Coding agents
+    Then "Build and test" lists the pages those rights allow
+    And what I may do in my personal project is not asked a second time
+
+  @integration
+  Scenario: Build and test marks the page I am on
+    Given Dashboards is on for my organization
+    When I open the Prompts, Connected agents or Evaluators page of my personal project
+    Then only that page is marked as the current page
+    And on its Scenarios page Simulations is open with Scenarios marked
+
+  @integration
+  Scenario: Coding agents has no Build and test while Dashboards is off
+    Given Dashboards is off for my organization, not known yet, or could not be read
+    And I have a personal project
+    When I open Coding agents
+    Then it lists only My Usage, Traces, Sessions, Pull Requests and Configure
+    And nothing is read for "Build and test"
+
+  # Without this, someone whose organization has Coding agents off would lose the way to theirs.
+  @integration
+  Scenario: My personal project stays in the project picker when Coding agents is off
+    Given Dashboards is on and Coding agents is off for my organization
+    And I have a personal project
+    When I open the project picker in LLM Ops
+    Then it lists my own personal project beside my teams' projects
+    And it lists no colleague's personal project
+
+  @integration
+  Scenario: My personal project's address keeps opening, as Coding agents
+    Given I have a personal project
+    When I open its traces page by its address
+    Then the page opens and the product switcher reads "Coding agents"
+    And so it does with Coding agents off for my organization
 
   @integration
   Scenario: The Me scope shows my name with a Personal badge

@@ -146,7 +146,7 @@ export function WidgetCardShell({
           paddingX={4}
           paddingBottom={1.5}
           textStyle="caption"
-          color="fg.subtle"
+          color="fg.muted"
           truncate
           title={footer}
           data-testid="widget-card-footer"

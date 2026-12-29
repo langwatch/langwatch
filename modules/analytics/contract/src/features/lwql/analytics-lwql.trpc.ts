@@ -127,8 +127,15 @@ export const lwqlValidationResultSchema: LwqlValidationResultSchema =
 
 export type LangWatchQLValidationResult = z.infer<typeof lwqlValidationResultSchema>;
 
-/** A project the member may name on a card's query: its id and the name the picker shows. */
-const lwqlReadableProjectSchemaDefinition = z.object({ id: z.string(), name: z.string() });
+/**
+ * A project a card's query may name: its id, the name the picker shows, and its kind. An aggregate
+ * holds no data of its own, so it is named on a card that has it and never offered (ADR-177).
+ */
+const lwqlReadableProjectSchemaDefinition = z.object({
+  id: z.string(),
+  name: z.string(),
+  kind: z.string(),
+});
 export interface LwqlReadableProjectSchema extends Named<
   typeof lwqlReadableProjectSchemaDefinition
 > {}

@@ -89,10 +89,9 @@ Feature: Dashboards stay readable on a phone or a narrow window
     @integration @browser @responsive
     Scenario: Editing a short description leaves room to type and keeps the controls on their line
       Given a dashboard board 250px or 390px wide with a short description the reader may edit
-      And the board may show a "Data from" control beside the period control
       When the reader clicks the description to edit it
       Then the edit field is at least 200px wide, or as wide as its line where that is narrower
-      And the period and "Data from" controls stay on the line they were on
+      And the period control stays on the line it was on
 
     @integration @browser @responsive
     Scenario: A long board name stays reachable when the header shortens it

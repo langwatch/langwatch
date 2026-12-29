@@ -46,6 +46,8 @@ interface DashboardWidgetEditDrawerProps<Tab extends string> {
   queries: DashboardWidgetQuery[];
   onCodeChange: (code: string) => void;
   onQueriesChange: (queries: DashboardWidgetQuery[]) => void;
+  /** The projects "Add query" names on the query it adds; unset, it names none. */
+  newQueryProjects?: readonly string[] | undefined;
   lastRuns: Record<string, QueryLastRun>;
   onRun: (query: DashboardWidgetQuery) => Promise<void>;
   isDirty: boolean;
@@ -87,6 +89,7 @@ export function DashboardWidgetEditDrawer<Tab extends string = WidgetEditTab>({
   queries,
   onCodeChange,
   onQueriesChange,
+  newQueryProjects,
   lastRuns,
   onRun,
   isDirty,
@@ -141,6 +144,7 @@ export function DashboardWidgetEditDrawer<Tab extends string = WidgetEditTab>({
         onCodeChange={onCodeChange}
         queries={queries}
         onQueriesChange={onQueriesChange}
+        newQueryProjects={newQueryProjects}
         lastRuns={lastRuns}
         onRun={onRun}
       />
@@ -158,6 +162,7 @@ function WidgetEditTabs<Tab extends string>({
   onCodeChange,
   queries,
   onQueriesChange,
+  newQueryProjects,
   lastRuns,
   onRun,
 }: {
@@ -169,6 +174,7 @@ function WidgetEditTabs<Tab extends string>({
   onCodeChange: (code: string) => void;
   queries: DashboardWidgetQuery[];
   onQueriesChange: (queries: DashboardWidgetQuery[]) => void;
+  newQueryProjects: readonly string[] | undefined;
   lastRuns: Record<string, QueryLastRun>;
   onRun: (query: DashboardWidgetQuery) => Promise<void>;
 }) {
@@ -190,7 +196,11 @@ function WidgetEditTabs<Tab extends string>({
       mount="all"
       actions={
         activeTab === "queries" ? (
-          <AddQueryButton queries={queries} onQueriesChange={onQueriesChange} />
+          <AddQueryButton
+            queries={queries}
+            projects={newQueryProjects}
+            onQueriesChange={onQueriesChange}
+          />
         ) : (
           void 0
         )
@@ -247,17 +257,24 @@ function WidgetEditTabs<Tab extends string>({
 /** Appends a fresh, uniquely-named empty query to the list. */
 function AddQueryButton({
   queries,
+  projects,
   onQueriesChange,
 }: {
   queries: DashboardWidgetQuery[];
+  projects: readonly string[] | undefined;
   onQueriesChange: (queries: DashboardWidgetQuery[]) => void;
 }) {
+  const added = {
+    name: nextQueryName(queries),
+    sql: "",
+    ...(projects ? { projects: [...projects] } : {}),
+  };
   return (
     <Button
       size="xs"
       variant="ghost"
       data-testid="analytics-widget-add-query"
-      onClick={() => onQueriesChange([...queries, { name: nextQueryName(queries), sql: "" }])}
+      onClick={() => onQueriesChange([...queries, added])}
     >
       <Plus size={14} /> Add query
     </Button>

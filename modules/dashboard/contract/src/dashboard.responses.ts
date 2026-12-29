@@ -8,9 +8,9 @@ import { z } from "zod";
 import {
   boardSchema,
   boardSummarySchema,
-  dashboardHomeProductSchema,
   dashboardIdSchema,
   dashboardNameSchema,
+  dashboardProductSchema,
   dashboardProjectSchema,
   dashboardSchema,
 } from "./dashboard.ts";
@@ -39,7 +39,7 @@ export const dashboardTrpcSummarySchema: DashboardTrpcSummarySchema =
 const boardTrpcSummarySchemaDefinition = z
   .object({
     ...dashboardTrpcSummarySchema.shape,
-    homeProduct: dashboardHomeProductSchema,
+    homeProduct: dashboardProductSchema,
     myDashboardOfUserId: boardSchema.shape.myDashboardOfUserId,
     dataFrom: boardSchema.shape.dataFrom,
     dataFromAggregateName: boardSummarySchema.shape.dataFromAggregateName,

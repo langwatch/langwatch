@@ -5,18 +5,20 @@
  */
 
 import { type Trunk, TRUNK_PITCHES, TRUNK_QUESTIONS } from "@langwatch/analytics-catalogue";
-import { Box, Heading, Skeleton, Text, VStack } from "@langwatch/design-system/primitives";
+import { Box, Heading, HStack, Skeleton, Text, VStack } from "@langwatch/design-system/primitives";
 import { isAggregateProjectKind } from "@langwatch/project-contract";
 
 import { useAnalyticsHost } from "../../../../model/analytics-host.ts";
 import { useAddTemplate } from "../../behavior/use-add-template.ts";
 import { useBoardReader } from "../../behavior/use-board-access.ts";
+import { useProjectPick } from "../../behavior/use-new-widget-project.ts";
 import { useSavedDashboards } from "../../behavior/use-saved-dashboards.ts";
 import { useStoreProject } from "../../behavior/use-store-project.ts";
 import { useTemplateLibraryFilters } from "../../behavior/use-template-library-filters.ts";
 import { boardFromTemplateId, dashboardsPath } from "../../model/boards.ts";
 import type { LibraryTemplate } from "../../model/template-library.ts";
 import { TRUNK_ICONS, TRUNK_PALETTES } from "../blocks/catalogue-filters.tsx";
+import { isPicked, ProjectPickField } from "../blocks/project-pick-field.tsx";
 import { AddTemplateButton, TemplateCard } from "../blocks/template-card.tsx";
 import { TemplateGallery } from "../blocks/template-gallery.tsx";
 import { DashboardsGate } from "./dashboards-gate.tsx";
@@ -100,6 +102,8 @@ export function TemplatesLibrary({ atOrganization = false }: { atOrganization?: 
     storeProject: store.storeProject,
     existingNames: atOrganization ? store.namesInStore : saved.boards.map(({ name }) => name),
   });
+  // The new board belongs to no product there, so the person picks the project its widgets read.
+  const pick = useProjectPick({ enabled: atOrganization });
   const reader = useBoardReader();
   // At the organization level a board is made Only me in the store project, so it needs both
   // grants there (ADR-002); with none, nothing makes a board. In a project every copy is then
@@ -128,7 +132,8 @@ export function TemplatesLibrary({ atOrganization = false }: { atOrganization?: 
         isCreating={fromTemplate.creatingId === template.board.id}
         addedHref={href}
         inProject={!atOrganization}
-        onCreate={() => void fromTemplate.add(template.board)}
+        isWaiting={!isPicked(pick)}
+        onCreate={() => void fromTemplate.add(template.board, { readsProjectId: pick?.pickedId })}
       />
     );
   };
@@ -150,6 +155,11 @@ export function TemplatesLibrary({ atOrganization = false }: { atOrganization?: 
         <FinderHeading trunk={filters.trunk} />
         {!atOrganization && !offersAdd && <NoAddReason projectName={reader.projectName} />}
       </VStack>
+      {pick && offersAdd && (
+        <HStack justify="center">
+          <ProjectPickField pick={pick} />
+        </HStack>
+      )}
       <TemplateGallery filters={filters} onFiltersChange={setFilters} renderCard={renderCard} />
     </VStack>
   );

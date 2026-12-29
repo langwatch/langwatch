@@ -24,7 +24,7 @@ import type { DashboardAccessService } from "./dashboard-access.service.ts";
 /** A board named by a member, from the project they are in. */
 type BoardAsk = Readonly<{ projectId: string; dashboardId: string; viewer: DashboardViewer }>;
 
-/** The most projects one Project chip lists; an organization with more shows its first by name. */
+/** The most projects `listProjects` names; an organization with more shows its first by name. */
 const MAX_SCOPE_PROJECTS = 500;
 
 const projectOf = ({ id, name, slug }: DashboardProject): DashboardProject => ({ id, name, slug });

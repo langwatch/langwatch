@@ -101,8 +101,8 @@ describe("widgets on a board", () => {
     expect(widgets[0]).toMatchObject({ name: "Widget a1", definition });
   });
 
-  /** @scenario "A copy of a board keeps its Data from" */
-  it("names no projects in any query of a switched copy, and keeps the rest", () => {
+  /** @scenario "A copy keeps the projects its widgets name" */
+  it('names no projects in any query of a "Duplicate with my data" copy, and keeps the rest', () => {
     const query = { name: "main", sql: "SELECT 1", sources: [] };
     const graph = {
       ...definition,

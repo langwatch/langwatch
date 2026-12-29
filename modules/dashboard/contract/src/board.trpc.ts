@@ -17,6 +17,7 @@ import {
   dashboardDescriptionSchema,
   dashboardHomeProductSchema,
   dashboardNameSchema,
+  dashboardProductSchema,
   dashboardProjectSchema,
   dashboardScopeImpactSchema,
   dashboardScopeProjectsSchema,
@@ -77,25 +78,25 @@ export const boardTrpc = defineTrpcContract("boards")
   .withOutput(boardTrpcRowSchema)
 
   /**
-   * A new board at Project, homed in `homeProduct` (LLM Ops when absent); outside LLM Ops a
-   * board cannot be Project, so `dashboard_home_needs_org_scope` (ADR-002, decision 8).
-   * `starred`: the maker's star too, in the same call (ADR-003, decision 6).
+   * A new board at Project, in `homeProduct` (LLM Ops when absent, no product when null); outside
+   * LLM Ops a board cannot be Project, so `dashboard_home_needs_org_scope` (ADR-002, decision 8).
+   * `starred` is deprecated: no screen stars a board any more (ADR-004).
    */
   .mutation("create")
   .withInput(
     z.object({
       ...projectScopeSchema.shape,
       name: z.string(),
-      homeProduct: dashboardHomeProductSchema.optional(),
+      homeProduct: dashboardProductSchema.optional(),
       starred: z.boolean().optional(),
     }),
   )
   .withOutput(boardTrpcRowSchema)
 
   /**
-   * A new board at `scope`, reading `dataFrom`, in one write. It asks what `create`, `setScope` and
-   * `setDataFrom` ask together (`create` asks less, so it takes no `dataFrom`). Refused before the
-   * write: `dashboard_home_needs_org_scope`, and `dashboard_data_from_refused` as `setDataFrom`.
+   * A new board at `scope`, reading `dataFrom`, in one write, asking what `create`, `setScope` and
+   * `setDataFrom` ask. Refused unwritten: `dashboard_home_needs_org_scope`,
+   * `dashboard_data_from_refused`. Null `homeProduct`: `projectId` only stores it (ADR-004).
    */
   .mutation("createAtScope")
   .withInput(
@@ -104,7 +105,7 @@ export const boardTrpc = defineTrpcContract("boards")
       name: z.string(),
       scope: dashboardScopeSchema,
       dataFrom: dashboardDataFromSchema.optional(),
-      homeProduct: dashboardHomeProductSchema.optional(),
+      homeProduct: dashboardProductSchema.optional(),
       starred: z.boolean().optional(),
     }),
   )
@@ -140,15 +141,15 @@ export const boardTrpc = defineTrpcContract("boards")
   .withInput(z.object({ ...boardRefSchema.shape, scope: dashboardScopeSchema }))
   .withOutput(boardTrpcRowSchema)
 
-  /** What the member may pick in Data from in this organization (ADR-003, decision 5). */
+  /** The projects and products the member reads: what a saved "All your data" reads for them. */
   .query("dataFromSources")
   .withInput(organizationScopeSchema)
   .withOutput(dashboardDataFromSourcesSchema)
 
   /**
    * Where the board's widgets read, for every reader; asked as `update` is, in the owning
-   * project. A source the member may not pick is `dashboard_data_from_refused`, and nothing
-   * else about the board changes.
+   * project. A source the member may not pick is `dashboard_data_from_refused`. Deprecated: no
+   * screen picks one any more, as each widget names its own projects (ADR-004).
    */
   .mutation("setDataFrom")
   .withInput(z.object({ ...boardRefSchema.shape, dataFrom: dashboardDataFromSchema }))
@@ -160,11 +161,15 @@ export const boardTrpc = defineTrpcContract("boards")
   .withOutput(dashboardScopeImpactSchema)
 
   /** The projects an Organization board can be opened under by this reader. */
+  // Only browser tabs still open on the previous version ask this; remove it a release later.
   .query("scopeProjects")
   .withInput(boardRefSchema)
   .withOutput(dashboardScopeProjectsSchema)
 
-  /** The member's stars for this project, boards and templates, in their own order. */
+  /**
+   * The member's stars for this project, boards and templates, in their own order. Deprecated with
+   * `star`, `unstar` and `reorderStars`: no screen stars a board any more (ADR-004).
+   */
   .query("listStarred")
   .withInput(projectScopeSchema)
   .withOutput(starredDashboardSchema.array())

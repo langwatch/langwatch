@@ -4,10 +4,11 @@
  * hooks and a transport the test answers.
  * @see modules/dashboard/specs/dashboards-organization-area.feature
  * @see modules/dashboard/specs/dashboards-v4.feature
+ * @see modules/dashboard/specs/dashboards-where-you-make-them.feature
  */
 
 import { type UiProcedureCall, UiProcedureRefusal } from "@langwatch/browser/testing-transport";
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactElement } from "react";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -15,6 +16,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { StubAnalyticsHost } from "../../../testing.tsx";
 import { openDraftAddress } from "../behavior/use-draft-board.ts";
 import { ProductDashboardsSection } from "../ui/sections/product-dashboards-section.tsx";
+import { SidebarStarsSection } from "../ui/sections/sidebar-stars-section.tsx";
 import { NO_PROCEDURES, renderDashboards } from "./render-dashboards.test-helpers.tsx";
 
 const SHOP = { id: "proj-shop", slug: "shop-abc123", name: "Shop" };
@@ -50,12 +52,15 @@ function render({
   host = new StubAnalyticsHost(),
   storeProjects = [SHOP],
   sidebarOrder = [],
+  scopeGraph = [],
 }: {
   element: ReactElement;
   listed: unknown[];
   host?: StubAnalyticsHost;
   storeProjects?: readonly (typeof SHOP)[];
   sidebarOrder?: readonly string[] | Error;
+  /** The organization's teams, or what each read of them answers. */
+  scopeGraph?: unknown[] | (() => Promise<unknown>);
 }) {
   const calls: UiProcedureCall[] = [];
   const answer = (call: UiProcedureCall): Promise<unknown> => {
@@ -65,6 +70,9 @@ function render({
     if (call.path === "boards.storeProjects") return Promise.resolve(storeProjects);
     if (call.path === "boards.update") return Promise.resolve({});
     if (call.path === "boards.getAll") return Promise.resolve([]);
+    if (call.path === "organization.getScopeGraph") {
+      return typeof scopeGraph === "function" ? scopeGraph() : Promise.resolve(scopeGraph);
+    }
     if (call.path === "boards.sidebarOrder") {
       return sidebarOrder instanceof Error
         ? Promise.reject(sidebarOrder)
@@ -103,6 +111,24 @@ async function openNewDashboard(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await screen.findByRole("menuitem", { name: /New dashboard/ }));
 }
 
+/** Presses the dialog's Create once it is offered: Coding agents finds my project first. */
+async function pressCreate(user: ReturnType<typeof userEvent.setup>) {
+  const create = await screen.findByRole("button", { name: "Create" });
+  await waitFor(() => expect(create).toBeEnabled());
+  await user.click(create);
+}
+
+/** My own personal project, and the teams' read that names it. */
+const PERSONAL = {
+  id: "proj-personal",
+  slug: "personal-ada-abc123",
+  name: "Personal Workspace",
+};
+const WITH_PERSONAL = [
+  { id: "org-1", teams: [{ isPersonal: true, personalOf: "user-1", projects: [PERSONAL] }] },
+];
+const MAY_SHARE = ["analytics:create", "analytics:update"];
+
 const inputsTo = (calls: UiProcedureCall[], path: string) =>
   calls.filter((call) => call.path === path).map((call) => call.input);
 
@@ -113,21 +139,121 @@ const linkNames = (list: HTMLElement) =>
 
 describe("a product's Dashboards section", () => {
   describe("given more of the product's boards than the section shows", () => {
-    /** @scenario "Each product's sidebar lists its own boards" */
-    it("lists 8 by name, then Show N more and Show less, and none from other products", async () => {
-      const gateway = Array.from({ length: 10 }, (_, index) => board({ id: `Board ${index}` }));
+    /**
+     * @scenario "Each product's sidebar lists its own boards"
+     * @scenario "A sidebar lists five dashboards, then all of them"
+     */
+    it("lists five by name, then Show all and Show less, and none from other products", async () => {
+      const gateway = Array.from({ length: 14 }, (_, index) =>
+        board({ id: `Board ${String(index).padStart(2, "0")}` }),
+      );
       const { user } = render({
         element: <ProductDashboardsSection product="gateway" />,
         listed: [...gateway, board({ id: "Elsewhere", homeProduct: "llm-ops" })],
       });
 
       const list = await screen.findByRole("list", { name: "Dashboards" });
-      expect(linkNames(list)).toHaveLength(8);
-      expect(within(list).queryByRole("link", { name: "Elsewhere" })).toBeNull();
+      expect(linkNames(list)).toHaveLength(5);
+      expect(within(list).queryByRole("link", { name: /^Elsewhere/ })).toBeNull();
 
-      await user.click(screen.getByRole("button", { name: "Show 2 more" }));
-      expect(linkNames(list)).toHaveLength(10);
-      expect(screen.getByRole("button", { name: "Show less" })).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Show all 14" }));
+      expect(linkNames(list)).toHaveLength(14);
+      await user.click(screen.getByRole("button", { name: "Show less" }));
+      expect(linkNames(list)).toHaveLength(5);
+    });
+  });
+
+  describe("given dashboards of a project, of no product and of a project I can't read", () => {
+    /** @scenario "A sidebar says where a dashboard belongs and who can see it" */
+    it.each([
+      {
+        sidebar: "LLM Ops",
+        element: <ProductDashboardsSection product="llm-ops" />,
+        listed: board({ id: "ours", scope: "PROJECT", homeProduct: "llm-ops", project: IN_VIEW }),
+        says: "ours, Shared with Test Project",
+        opens: "/test-project/dashboards/ours",
+      },
+      {
+        sidebar: "Dashboards",
+        element: <SidebarStarsSection />,
+        listed: { ...board({ id: "week" }), homeProduct: null },
+        says: "week, Shared with the organization",
+        opens: "/dashboards/week",
+      },
+      {
+        sidebar: "Gateway",
+        element: <ProductDashboardsSection product="gateway" />,
+        listed: { ...board({ id: "spend" }), project: null },
+        says: "spend, Shared with the organization",
+        opens: "/gateway/dashboards/spend",
+      },
+    ])("says who sees it and opens it in $sidebar", async ({ element, listed, says, opens }) => {
+      render({ element, listed: [listed] });
+
+      const list = await screen.findByRole("list", { name: "Dashboards" });
+      const [row, ...others] = within(list).getAllByRole("link");
+      expect(row).toHaveAccessibleName(says);
+      expect(row).toHaveAttribute("href", opens);
+      expect(others).toEqual([]);
+    });
+  });
+
+  describe("given an Only me, a Project and an Organization dashboard", () => {
+    /** @scenario "A sidebar row's icon says who can see the dashboard" */
+    it("draws a lock, a dashboard and a building, each in words in the link's name", async () => {
+      const here = { homeProduct: "llm-ops", project: IN_VIEW };
+      render({
+        element: <ProductDashboardsSection product="llm-ops" />,
+        listed: [
+          board({ id: "Mine", scope: "PRIVATE", ...here }),
+          board({ id: "Ours", scope: "PROJECT", ...here }),
+          board({ id: "Everyone's", ...here }),
+        ],
+      });
+      const list = await screen.findByRole("list", { name: "Dashboards" });
+      const iconOf = (name: string) =>
+        within(list).getByRole("link", { name }).querySelector("[data-row-icon]");
+
+      const mine = iconOf("Mine, Only you can see this");
+      const ours = iconOf("Ours, Shared with Test Project");
+      const everyones = iconOf("Everyone's, Shared with the organization");
+      expect(mine?.querySelector(".lucide-lock")).not.toBeNull();
+      expect(ours?.querySelector(".lucide-layout-dashboard")).not.toBeNull();
+      expect(everyones?.querySelector("[class*=lucide-building]")).not.toBeNull();
+    });
+
+    /** @scenario "Who can see a dashboard is said in its sidebar link, with no mouse needed" */
+    it("says it in a tooltip once the keyboard reaches the link", async () => {
+      const { user } = render({
+        element: <ProductDashboardsSection product="llm-ops" />,
+        listed: [board({ id: "Mine", scope: "PRIVATE", homeProduct: "llm-ops" })],
+      });
+      const link = await screen.findByRole("link", { name: "Mine, Only you can see this" });
+      expect(screen.queryByRole("tooltip")).toBeNull();
+
+      await user.tab();
+      act(() => link.focus());
+
+      expect(await screen.findByRole("tooltip")).toHaveTextContent("Only you can see this");
+    });
+  });
+
+  describe("given a project in view where the member may not create", () => {
+    /** @scenario "A dashboard made in a project belongs to that project" */
+    it("offers no New dashboard, though another project would take one", async () => {
+      const { calls, user } = render({
+        element: <ProductDashboardsSection product="llm-ops" />,
+        listed: [],
+        host: new StubAnalyticsHost({
+          projectPermissions: { [SHOP.id]: ["analytics:create", "analytics:update"] },
+        }),
+        storeProjects: [SHOP],
+      });
+
+      await waitFor(() => expect(calls.map((call) => call.path)).toContain("boards.storeProjects"));
+      await user.click(await screen.findByRole("button", { name: "Add a dashboard" }));
+      expect(await screen.findByRole("menuitem", { name: /Add existing/ })).toBeVisible();
+      expect(screen.queryByRole("menuitem", { name: /New dashboard/ })).toBeNull();
     });
   });
 
@@ -190,7 +316,7 @@ describe("a product's Dashboards section", () => {
 
       const list = await screen.findByRole("list", { name: "Dashboards" });
       const hrefs = within(list)
-        .getAllByRole("link", { name: "My dashboard" })
+        .getAllByRole("link", { name: /^My dashboard/ })
         .map((link) => link.getAttribute("href"));
       // LLM Ops rows open at the project in view's address, which draws LLM Ops (R4).
       expect(hrefs).toEqual([
@@ -218,11 +344,11 @@ describe("a product's Dashboards section", () => {
         });
 
         const list = await screen.findByRole("list", { name: "Dashboards" });
-        expect(within(list).getByRole("link", { name: "Checkout" })).toHaveAttribute(
+        expect(within(list).getByRole("link", { name: /^Checkout/ })).toHaveAttribute(
           "aria-current",
           "page",
         );
-        expect(within(list).getByRole("link", { name: "Refunds" })).not.toHaveAttribute(
+        expect(within(list).getByRole("link", { name: /^Refunds/ })).not.toHaveAttribute(
           "aria-current",
         );
       });
@@ -264,7 +390,7 @@ describe("a product's Dashboards section", () => {
       expect(within(section).getByText("No dashboards yet")).toBeInTheDocument();
       expect(within(section).getByText("Dashboards")).toBeInTheDocument();
       expect(within(section).getByRole("button", { name: "Add a dashboard" })).toBeVisible();
-      expect(within(section).queryByRole("link", { name: "Elsewhere" })).toBeNull();
+      expect(within(section).queryByRole("link", { name: /^Elsewhere/ })).toBeNull();
     });
   });
 
@@ -279,6 +405,10 @@ describe("a product's Dashboards section", () => {
           </>
         ),
         listed: [],
+        host: new StubAnalyticsHost({
+          projectPermissions: { [IN_VIEW.id]: ["analytics:create"] },
+        }),
+        storeProjects: [IN_VIEW],
       });
 
       // Both sections read the same store project, so once LLM Ops offers it, Gateway has decided.
@@ -295,10 +425,7 @@ describe("a product's Dashboards section", () => {
   });
 
   describe("given no project where the member may create", () => {
-    /**
-     * @scenario "Create from the library with a name, product and who can see it"
-     * @scenario "Nobody without analytics:create anywhere is offered creation"
-     */
+    /** @scenario "Nobody without analytics:create anywhere is offered creation" */
     it("offers no New dashboard in any product's section", async () => {
       const { calls } = render({
         element: (
@@ -331,7 +458,7 @@ describe("a product's Dashboards section", () => {
 
     describe("when they open its row's menu", () => {
       /** @scenario "A sidebar row's menu follows the library row's rules" */
-      it("offers the library's Rename, Star on…, Duplicate, Remove from Gateway and Delete", async () => {
+      it("offers the library's Rename, Duplicate, Remove from Gateway and Delete", async () => {
         const { host, user } = render({
           element: <ProductDashboardsSection product="gateway" />,
           listed: [board({ id: "Checkout" })],
@@ -343,7 +470,6 @@ describe("a product's Dashboards section", () => {
         const items = await screen.findAllByRole("menuitem");
         expect(items.map((item) => item.textContent)).toEqual([
           "Rename",
-          "Star on…",
           "Duplicate",
           "Remove from Gateway",
           "Delete",
@@ -378,7 +504,7 @@ describe("a product's Dashboards section", () => {
 
   describe("given a board of a project where the member may only view", () => {
     /** @scenario "A sidebar row's menu follows the library row's rules" */
-    it("offers no Rename and no Delete, and Star on… as on any board", async () => {
+    it("offers no Rename and no Delete", async () => {
       const { user } = render({
         element: <ProductDashboardsSection product="gateway" />,
         listed: [board({ id: "Checkout" })],
@@ -386,8 +512,7 @@ describe("a product's Dashboards section", () => {
 
       await user.click(await screen.findByRole("button", { name: "Actions for Checkout" }));
 
-      const starOn = await screen.findByRole("menuitem", { name: "Star on…" });
-      expect(starOn).not.toHaveAttribute("aria-disabled", "true");
+      expect(await screen.findByRole("menuitem", { name: /Remove from Gateway/ })).toBeVisible();
       expect(screen.queryByRole("menuitem", { name: "Rename" })).toBeNull();
       expect(screen.queryByRole("menuitem", { name: "Delete" })).toBeNull();
     });
@@ -451,6 +576,7 @@ describe("a product's Dashboards section", () => {
     /**
      * @scenario "AC162i A product sidebar's '+' in a project opens the new board in that project"
      * @scenario "Create in the New dashboard dialog stores the board at once"
+     * @scenario "A dashboard made in a project belongs to that project"
      */
     it("stores it at once, opens it at the project's address and lists it as the page in view", async () => {
       const host = new StubAnalyticsHost({
@@ -465,7 +591,7 @@ describe("a product's Dashboards section", () => {
       });
 
       await openNewDashboard(user);
-      const name = await screen.findByRole("textbox");
+      const name = await screen.findByRole("textbox", { name: "Name" });
       await user.clear(name);
       await user.type(name, "Support costs");
       await user.click(screen.getByRole("button", { name: "Create" }));
@@ -473,7 +599,6 @@ describe("a product's Dashboards section", () => {
       await waitFor(() =>
         expect(host.navigations).toEqual([`/${IN_VIEW.slug}/dashboards/board-new`]),
       );
-      // A product's "+" does not star it: only the library's New dashboard does (ADR-003).
       expect(inputsTo(calls, "boards.create")).toEqual([
         { projectId: IN_VIEW.id, name: "Support costs", homeProduct: "llm-ops" },
       ]);
@@ -488,19 +613,13 @@ describe("a product's Dashboards section", () => {
         storeProjects: [IN_VIEW],
       });
       const list = await screen.findByRole("list", { name: "Dashboards" });
-      const row = within(list).getByRole("link", { name: "Support costs" });
+      const row = within(list).getByRole("link", { name: /^Support costs/ });
       expect(row).toHaveAttribute("aria-current", "page");
       expect(screen.queryByRole("list", { name: "New dashboard" })).toBeNull();
     });
   });
 
   describe("given Coding agents with my personal project in view, which is the store project", () => {
-    const PERSONAL = {
-      id: "proj-personal",
-      slug: "personal-ada-abc123",
-      name: "Personal Workspace",
-    };
-
     /** @scenario 'A board made from the Coding agents "+" opens in Coding agents' */
     it("stores it in my personal project and opens it at the Coding agents address", async () => {
       const host = new StubAnalyticsHost({
@@ -513,10 +632,11 @@ describe("a product's Dashboards section", () => {
         listed,
         host,
         storeProjects: [IN_VIEW, PERSONAL],
+        scopeGraph: WITH_PERSONAL,
       });
 
       await openNewDashboard(user);
-      await user.click(await screen.findByRole("button", { name: "Create" }));
+      await pressCreate(user);
 
       await waitFor(() =>
         expect(host.navigations).toEqual(["/coding-agents/dashboards/board-new"]),
@@ -540,10 +660,122 @@ describe("a product's Dashboards section", () => {
         storeProjects: [IN_VIEW, PERSONAL],
       });
       const list = await screen.findByRole("list", { name: "Dashboards" });
-      expect(within(list).getByRole("link", { name: "Untitled dashboard 1" })).toHaveAttribute(
+      expect(within(list).getByRole("link", { name: /^Untitled dashboard 1/ })).toHaveAttribute(
         "aria-current",
         "page",
       );
+    });
+  });
+
+  describe("given Coding agents with another project in view", () => {
+    /** @scenario "A dashboard made in Coding agents, Gateway or Governance belongs to that product" */
+    it("stores it in my own personal project all the same", async () => {
+      const { calls, user } = render({
+        element: <ProductDashboardsSection product="me" />,
+        listed: [],
+        host: new StubAnalyticsHost({
+          projectPermissions: { [IN_VIEW.id]: MAY_SHARE, [PERSONAL.id]: MAY_SHARE },
+        }),
+        storeProjects: [IN_VIEW, PERSONAL],
+        scopeGraph: WITH_PERSONAL,
+      });
+
+      await openNewDashboard(user);
+      await pressCreate(user);
+
+      await waitFor(() =>
+        expect(inputsTo(calls, "boards.createAtScope")).toEqual([
+          expect.objectContaining({ projectId: PERSONAL.id, scope: "PRIVATE", homeProduct: "me" }),
+        ]),
+      );
+    });
+
+    /** @scenario "Coding agents waits for my personal project before it creates" */
+    it("offers what I may do in my personal project, not in the one in view", async () => {
+      const { user } = render({
+        element: <ProductDashboardsSection product="me" />,
+        listed: [],
+        host: new StubAnalyticsHost({
+          projectPermissions: { [IN_VIEW.id]: ["analytics:create"], [PERSONAL.id]: MAY_SHARE },
+        }),
+        storeProjects: [IN_VIEW, PERSONAL],
+        scopeGraph: WITH_PERSONAL,
+      });
+
+      await openNewDashboard(user);
+
+      expect(await screen.findByRole("radio", { name: /Only me/ })).toBeChecked();
+      expect(screen.getByRole("radio", { name: /Organization/ })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Create" })).toBeEnabled();
+    });
+  });
+
+  describe("given Coding agents and a personal project not known yet", () => {
+    /** Coding agents with the project in view and my own to store in, whose teams answer so. */
+    const renderMine = (scopeGraph: () => Promise<unknown>) =>
+      render({
+        element: <ProductDashboardsSection product="me" />,
+        listed: [],
+        host: new StubAnalyticsHost({
+          projectPermissions: { [IN_VIEW.id]: MAY_SHARE, [PERSONAL.id]: MAY_SHARE },
+        }),
+        storeProjects: [IN_VIEW, PERSONAL],
+        scopeGraph,
+      });
+    const create = () => screen.getByRole("button", { name: "Create" });
+
+    /** @scenario "Coding agents waits for my personal project before it creates" */
+    it("holds Create while it is being found, then stores in it", async () => {
+      let answer: () => void = () => void 0;
+      const found = new Promise<unknown>((resolve) => {
+        answer = () => resolve(WITH_PERSONAL);
+      });
+      const { calls, user } = renderMine(() => found);
+      await openNewDashboard(user);
+
+      expect(await screen.findByText("Finding your personal project…")).toBeVisible();
+      expect(create()).toBeDisabled();
+      expect(screen.queryByRole("radio")).toBeNull();
+      await user.type(screen.getByRole("textbox", { name: "Name" }), "{Enter}");
+      expect(inputsTo(calls, "boards.createAtScope")).toEqual([]);
+
+      answer();
+      await pressCreate(user);
+      await waitFor(() =>
+        expect(inputsTo(calls, "boards.createAtScope")).toEqual([
+          expect.objectContaining({ projectId: PERSONAL.id }),
+        ]),
+      );
+    });
+
+    /** @scenario "Coding agents waits for my personal project before it creates" */
+    it("says it could not be loaded, and Retry finds it", async () => {
+      const refusals = [new UiProcedureRefusal("forbidden", 403)];
+      const { calls, user } = renderMine(() => {
+        const refusal = refusals.pop();
+        return refusal ? Promise.reject(refusal) : Promise.resolve(WITH_PERSONAL);
+      });
+      await openNewDashboard(user);
+
+      expect(await screen.findByText("Couldn't load your personal project")).toBeVisible();
+      expect(create()).toBeDisabled();
+      await user.click(screen.getByRole("button", { name: "Retry" }));
+
+      await pressCreate(user);
+      await waitFor(() =>
+        expect(inputsTo(calls, "boards.createAtScope")).toEqual([
+          expect.objectContaining({ projectId: PERSONAL.id }),
+        ]),
+      );
+    });
+
+    /** @scenario "Coding agents waits for my personal project before it creates" */
+    it("says I have none, and never keeps it in the project in view", async () => {
+      const { user } = renderMine(() => Promise.resolve([]));
+      await openNewDashboard(user);
+
+      expect(await screen.findByText("You have no personal project to keep this in")).toBeVisible();
+      expect(create()).toBeDisabled();
     });
   });
 
@@ -551,18 +783,19 @@ describe("a product's Dashboards section", () => {
     /** @scenario 'A board made from the Coding agents "+" opens in Coding agents' */
     it("stores it at once and opens it at the Coding agents address", async () => {
       const host = new StubAnalyticsHost({
-        projectPermissions: { [IN_VIEW.id]: ["analytics:create", "analytics:update"] },
+        projectPermissions: { [IN_VIEW.id]: MAY_SHARE, [PERSONAL.id]: MAY_SHARE },
       });
       const listed: unknown[] = [];
       const { calls, user } = render({
         element: <ProductDashboardsSection product="me" />,
         listed,
         host,
-        storeProjects: [IN_VIEW],
+        storeProjects: [IN_VIEW, PERSONAL],
+        scopeGraph: WITH_PERSONAL,
       });
 
       await openNewDashboard(user);
-      await user.click(await screen.findByRole("button", { name: "Create" }));
+      await pressCreate(user);
 
       await waitFor(() =>
         expect(host.navigations).toEqual(["/coding-agents/dashboards/board-new"]),
@@ -574,10 +807,11 @@ describe("a product's Dashboards section", () => {
         element: <ProductDashboardsSection product="me" />,
         listed,
         host: new StubAnalyticsHost({ route: { params: { dashboardId: "board-new" }, query: {} } }),
-        storeProjects: [IN_VIEW],
+        storeProjects: [IN_VIEW, PERSONAL],
+        scopeGraph: WITH_PERSONAL,
       });
       const list = await screen.findByRole("list", { name: "Dashboards" });
-      const row = within(list).getByRole("link", { name: "Untitled dashboard 1" });
+      const row = within(list).getByRole("link", { name: /^Untitled dashboard 1/ });
       expect(row).toHaveAttribute("aria-current", "page");
       expect(row).toHaveAttribute("href", "/coding-agents/dashboards/board-new");
     });

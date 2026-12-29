@@ -4,6 +4,7 @@
  * `create` and `setScope`'s grants at the door, so a refused scope leaves no board behind.
  * @see modules/dashboard/specs/dashboards-organization-area.feature
  * @see modules/dashboard/specs/dashboards-v4.feature
+ * @see modules/dashboard/specs/dashboards-where-you-make-them.feature
  */
 import { createTrpcRuntime, TrpcRootDefinition } from "@langwatch/api/trpc";
 import { trpcTestMembers } from "@langwatch/test-harness/trpc-members";
@@ -91,14 +92,71 @@ describe("boards.createAtScope", () => {
     });
   });
 
-  describe("given the New dashboard dialog asks for the board starred", () => {
+  describe("given a board made at the top of Dashboards, with no product", () => {
+    /** @scenario "A dashboard is stored with no product and read back with none" */
+    it("answers no product on the create and on every list, and LLM Ops where none is said", async () => {
+      const { caller, stored } = seat({ permissions: CREATE_AND_UPDATE });
+
+      const made = await caller.createAtScope({
+        projectId: SHOP,
+        name: "My week",
+        scope: "PRIVATE",
+        homeProduct: null,
+      });
+      await caller.createAtScope({ projectId: SHOP, name: "Ops", scope: "PRIVATE" });
+
+      expect(made.homeProduct).toBeNull();
+      expect((await stored()).map(({ name, homeProduct }) => [name, homeProduct])).toEqual(
+        expect.arrayContaining([
+          ["My week", null],
+          ["Ops", "llm-ops"],
+        ]),
+      );
+    });
+
+    /** @scenario "A dashboard with no product cannot be shared with a project" */
+    it("refuses it at Project, made so or set so, and writes nothing", async () => {
+      const { caller, stored } = seat({ permissions: CREATE_AND_UPDATE });
+      const refused = { cause: { code: "dashboard_home_needs_org_scope" } };
+
+      await expect(
+        caller.create({ projectId: SHOP, name: "Ours", homeProduct: null }),
+      ).rejects.toMatchObject(refused);
+      expect(await stored()).toEqual([]);
+
+      const mine = await caller.createAtScope({
+        projectId: SHOP,
+        name: "My week",
+        scope: "PRIVATE",
+        homeProduct: null,
+      });
+      await expect(
+        caller.setScope({ projectId: SHOP, dashboardId: mine.id, scope: "PROJECT" }),
+      ).rejects.toMatchObject(refused);
+      expect((await stored()).map(({ scope }) => scope)).toEqual(["PRIVATE"]);
+    });
+
+    /** @scenario "A dashboard made at the top of Dashboards belongs to no product" */
+    it("still asks update at the door, as any Only me or Organization board does", async () => {
+      const { caller, stored } = seat({ permissions: ["analytics:view", "analytics:create"] });
+
+      await expect(
+        caller.createAtScope({
+          projectId: SHOP,
+          name: "My week",
+          scope: "PRIVATE",
+          homeProduct: null,
+        }),
+      ).rejects.toMatchObject({ cause: { code: "permission_denied" } });
+      expect(await stored()).toEqual([]);
+    });
+  });
+
+  describe("given a caller asks for the board starred", () => {
     const starredIn = async (caller: ReturnType<typeof seat>["caller"]) =>
       (await caller.getAll({ projectId: SHOP })).map(({ name, isStarred }) => [name, isStarred]);
 
-    /**
-     * @scenario "Create in the New dashboard dialog stores the board at once"
-     * @scenario "A board made in Dashboards is starred at once"
-     */
+    /** @scenario "Create in the New dashboard dialog stores the board at once" */
     it("stores it at its scope and stars it for its maker, in the one call", async () => {
       const { caller, stored } = seat({ permissions: CREATE_AND_UPDATE });
 
@@ -116,7 +174,6 @@ describe("boards.createAtScope", () => {
       expect(await starredIn(caller)).toEqual([["Weekly costs", true]]);
     });
 
-    /** @scenario "A board made in Dashboards is starred at once" */
     it("stars a Project board made through boards.create too", async () => {
       const { caller } = seat({ permissions: CREATE_AND_UPDATE });
 
@@ -126,7 +183,7 @@ describe("boards.createAtScope", () => {
     });
 
     /** @scenario "Create in the New dashboard dialog stores the board at once" */
-    it('stars nothing when the dialog does not ask, as a product\'s "+" does not', async () => {
+    it("stars nothing when the caller does not ask, as no screen does", async () => {
       const { caller } = seat({ permissions: CREATE_AND_UPDATE });
 
       await caller.createAtScope({ projectId: SHOP, name: "Mine", scope: "PRIVATE" });

@@ -17,7 +17,7 @@ import type {
 import { dashboardWidgetDefinitionSchema } from "@langwatch/analytics-contract/dashboard-widget-definition";
 import { useColorMode } from "@langwatch/design-system/color-mode";
 import { Box, Text } from "@langwatch/design-system/primitives";
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useMemo, useState } from "react";
 
 import { browserTimeZone } from "../../../../behavior/browser-time-zone.ts";
 import { useChartGridStacked } from "../../../../behavior/chart-grid-stacked.ts";
@@ -83,6 +83,7 @@ import { useDashboardRefreshedAt } from "../../../../ui/sections/use-dashboard-a
 import { useDashboardWidgetChartNavigate } from "../../behavior/use-dashboard-widget-chart-navigate.ts";
 import { useDashboardWidgetExecutor } from "../../behavior/use-dashboard-widget-executor.ts";
 import { useRefreshHold } from "../../behavior/use-refresh-hold.ts";
+import { useReportChange } from "../../behavior/use-report-change.ts";
 import { useSlowLoading } from "../../behavior/use-slow-loading.ts";
 import { type ParsedDefinition, placedWidgetTelemetry } from "../../model/widget-run-telemetry.ts";
 import { FrameDiagnosticBadge } from "./frame-diagnostic-badge.tsx";
@@ -297,16 +298,13 @@ function WidgetFrameOverWindow({
   useOnRefreshNow({ onRefreshNow: forgetRefusals });
   const face = useMemo(() => widgetFace(records), [records]);
   usePublishWidgetCompleteness(face.kind === "chart" ? face.completeness : null);
-  useEffect(() => onFaceChange?.(face.kind), [onFaceChange, face.kind]);
+  useReportChange({ value: face.kind, onChange: onFaceChange });
   const limitFailed = face.kind === "failed" && isWidgetLimitFailure(face.error.code);
-  useEffect(() => onLimitFailureChange?.(limitFailed), [onLimitFailureChange, limitFailed]);
   // The card swaps this frame out once a limit-failed widget's sources are emptied; the board
-  // would keep counting it unless the frame says so. The ref avoids re-firing on each render.
-  const limitFailureChange = useRef(onLimitFailureChange);
-  limitFailureChange.current = onLimitFailureChange;
-  useEffect(() => () => limitFailureChange.current?.(false), []);
+  // would keep counting it unless the frame says so.
+  useReportChange({ value: limitFailed, onChange: onLimitFailureChange, atUnmount: false });
   const limitsLine = limits.join(" · ");
-  useEffect(() => onLimitsChange?.(limitsLine), [onLimitsChange, limitsLine]);
+  useReportChange({ value: limitsLine, onChange: onLimitsChange });
 
   // An empty span widget may only lack history, so its empty face keeps the notice.
   const floorShown =
@@ -317,13 +315,10 @@ function WidgetFrameOverWindow({
     () => ({ status: widgetExportStatus({ face: face.kind, hasQueries, results }), results }),
     [face.kind, hasQueries, results],
   );
-  useEffect(() => onExportChange?.(widgetExport), [onExportChange, widgetExport]);
+  useReportChange({ value: widgetExport, onChange: onExportChange });
   const empty = widgetShowsNoData({ face: face.kind, status: widgetExport.status });
-  useEffect(() => onEmptyChange?.(empty), [onEmptyChange, empty]);
   // As with a limit failure: a card that swaps this frame out is no longer counted as empty.
-  const emptyChange = useRef(onEmptyChange);
-  emptyChange.current = onEmptyChange;
-  useEffect(() => () => emptyChange.current?.(false), []);
+  useReportChange({ value: empty, onChange: onEmptyChange, atUnmount: false });
 
   // The frame's own word: its code mounted with no query open, such as a query behind a tab.
   const [frameIdle, setFrameIdle] = useState(false);
@@ -470,10 +465,7 @@ function SpanDataFloorNotice({
 }) {
   const floor = useSpanDataFloor({ projectId });
   const notice = spanDataFloorNotice({ queries, periodStart, floor }) ?? "";
-  useEffect(() => {
-    onChange?.(notice);
-    return () => onChange?.("");
-  }, [onChange, notice]);
+  useReportChange({ value: notice, onChange, atUnmount: "" });
   if (onChange || notice === "") return null;
   return (
     <Text

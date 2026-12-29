@@ -25,14 +25,17 @@ const READS_SOURCES =
 const VALID = [QUERY];
 const INVALID = [{ ...QUERY, parameters: [{ name: "prototype", type: "string" as const }] }];
 
-function setUp(analytics = createDashboardTestAnalytics()) {
+function setUp(
+  analytics = createDashboardTestAnalytics(),
+  { aggregateIds = [] }: { aggregateIds?: readonly string[] } = {},
+) {
   const repository = MemoryDashboardWidgetRepository.create();
   const service = DashboardWidgetService.create({
     repository,
     analytics,
     boards: DashboardAccessService.create({
       repository: MemoryBoardRepository.create(),
-      projects: createDashboardTestProjects(),
+      projects: createDashboardTestProjects({ aggregateIds }),
       rollout: DASHBOARDS_ROLLED_OUT,
       authz: createDashboardTestAuthz(),
     }),
@@ -283,6 +286,68 @@ describe("given a query's projects", () => {
 
     expect(refusal).toMatchObject({ code: "project_not_found", httpStatus: 404 });
     expect(asked).toEqual([["P1", "P2"]]);
+  });
+
+  describe("given an organization admin, who may read the combined project All shops", () => {
+    const viewer = { userId: "admin-1" };
+    const onAllShops = [{ ...QUERY, projects: ["all-shops"] }];
+    const refusal = {
+      code: "dashboard_data_from_refused",
+      httpStatus: 403,
+      meta: { kind: "aggregate-widget" },
+    };
+    const setUpAdmin = () => setUp(void 0, { aggregateIds: ["all-shops"] });
+
+    /** @scenario "A widget is never put on a combined project" */
+    it("refuses a new widget naming it, and stores nothing", async () => {
+      const { repository, service } = setUpAdmin();
+
+      await expect(
+        service.createWidget({
+          ...scope,
+          viewer,
+          input: { name: "Traces", code: CODE, queries: onAllShops },
+        }),
+      ).rejects.toMatchObject(refusal);
+      expect(await repository.findAll(scope)).toEqual([]);
+    });
+
+    /** @scenario "A widget is never put on a combined project" */
+    it("refuses adding it to a stored widget, which keeps its projects", async () => {
+      const { service } = setUpAdmin();
+      const { id } = await service.createWidget({
+        ...scope,
+        viewer,
+        input: { name: "Traces", code: CODE, queries: [{ ...QUERY, projects: ["shop"] }] },
+      });
+
+      await expect(
+        service.updateWidget({ ...scope, id, viewer, input: { queries: onAllShops } }),
+      ).rejects.toMatchObject(refusal);
+      const stored = await service.getById({ ...scope, id, viewer });
+      expect(stored.definition.queries[0]?.projects).toEqual(["shop"]);
+    });
+
+    /** @scenario "A widget is never put on a combined project" */
+    it("saves any other edit of a widget that already names it", async () => {
+      const { repository, service } = setUpAdmin();
+      const id = "w-all-shops";
+      await repository.createWidget({
+        ...scope,
+        id,
+        input: { name: "Old", code: CODE, queries: onAllShops },
+      });
+
+      const renamed = await service.updateWidget({
+        ...scope,
+        id,
+        viewer,
+        input: { name: "Renamed", code: CODE, queries: onAllShops },
+      });
+
+      expect(renamed.name).toBe("Renamed");
+      expect(renamed.definition.queries[0]?.projects).toEqual(["all-shops"]);
+    });
   });
 
   /** @scenario "AC210e Compatibility: a project key cannot change the SQL of a widget whose stored query names other projects" */

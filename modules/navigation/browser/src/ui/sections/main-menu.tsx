@@ -114,6 +114,9 @@ function ProjectMenuSections({
   );
 }
 
+/** All a menu entry needs of the project it opens. */
+type LinkedProject = Pick<NavigationProject, "slug">;
+
 interface ProjectSectionProps {
   showExpanded: boolean;
   project: NavigationProject | undefined;
@@ -193,7 +196,7 @@ function SimulationsMenuGroup({
   pathname,
   showExpanded,
 }: {
-  project: NavigationProject | undefined;
+  project: LinkedProject | undefined;
   pathname: string;
   showExpanded: boolean;
 }) {
@@ -230,36 +233,51 @@ function SimulationsMenuGroup({
   );
 }
 
+/**
+ * Agent Testing where its flag is on, else the Simulations group: both address the same runs, so
+ * a menu holding both would give two links to the same work. Neither shows while the flag loads,
+ * so the entry never flips on arrival.
+ */
+export function SimulationsEntry({
+  project,
+  pathname,
+  showExpanded,
+}: {
+  project: LinkedProject | undefined;
+  /** The address as a route pattern (`toProjectRoutePattern`). */
+  pathname: string;
+  showExpanded: boolean;
+}) {
+  const { enabled, isLoading } = useNavigationHost().featureFlag(
+    FrontendFlags.release_ui_agent_testing_v2_enabled,
+  );
+  if (isLoading) return null;
+  if (!enabled) {
+    return (
+      <SimulationsMenuGroup project={project} pathname={pathname} showExpanded={showExpanded} />
+    );
+  }
+  return (
+    <PageMenuLink
+      path={projectNavItems.agent_testing.path}
+      icon={featureIcons.agent_testing.icon}
+      label={projectNavItems.agent_testing.title}
+      project={project}
+      isActive={pathname.includes("/agent-testing")}
+      showLabel={showExpanded}
+    />
+  );
+}
+
 function TestSection({
   showExpanded,
   project,
   pathname,
   pendingAnnotationCount,
 }: ProjectSectionProps & { pendingAnnotationCount: number | undefined }) {
-  // One destination replaces the Simulations group, and the two cannot both
-  // be offered: they address the same runs through different routes, so a menu
-  // holding both would give a person two links to the same work. Neither shows
-  // while the flag is still loading, so the group never flips on arrival.
-  const host = useNavigationHost();
-  const { enabled: agentTestingEnabled, isLoading: agentTestingFlagLoading } = host.featureFlag(
-    FrontendFlags.release_ui_agent_testing_v2_enabled,
-  );
-
   return (
     <SidebarSection id="test" label="Test" showExpanded={showExpanded}>
-      {!agentTestingFlagLoading && agentTestingEnabled && (
-        <PageMenuLink
-          path={projectNavItems.agent_testing.path}
-          icon={featureIcons.agent_testing.icon}
-          label={projectNavItems.agent_testing.title}
-          project={project}
-          isActive={pathname.includes("/agent-testing")}
-          showLabel={showExpanded}
-        />
-      )}
-      {!agentTestingFlagLoading && !agentTestingEnabled && (
-        <SimulationsMenuGroup project={project} pathname={pathname} showExpanded={showExpanded} />
-      )}
+      <SimulationsEntry project={project} pathname={pathname} showExpanded={showExpanded} />
 
       <PageMenuLink
         path={projectNavItems.experiments.path}
@@ -364,7 +382,7 @@ type PageMenuLinkProps = {
   icon: React.ComponentType<{ size?: string | number; color?: string }>;
   label: string;
   path: string;
-  project?: NavigationProject;
+  project?: LinkedProject;
   badgeNumber?: number;
   rightElement?: React.ReactNode;
   isActive: boolean;
@@ -375,7 +393,8 @@ type PageMenuLinkProps = {
   legacyLabel?: string;
 };
 
-const PageMenuLink = ({
+/** One page of a project as a menu entry, or why it has nowhere to go yet. */
+export const PageMenuLink = ({
   icon,
   label,
   path,

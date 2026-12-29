@@ -86,7 +86,6 @@ async function libraryStars(app: ReturnType<typeof createDashboardTestApp>, user
 
 describe("stars in the organization's Dashboards library", () => {
   describe("given I starred one board and not another", () => {
-    /** @scenario "All dashboards has a star column that says what is in the Dashboards sidebar" */
     it("marks the starred row and leaves the other unmarked", async () => {
       const { appReading, board } = acme();
       const app = appReading([SHOP, OPS]);
@@ -221,7 +220,6 @@ describe("stars in the organization's Dashboards library", () => {
   });
 
   describe("given boards pinned in Shop and in Ops before v4, and a starred template", () => {
-    /** @scenario "Boards starred before v4 show in the Dashboards sidebar" */
     it("marks the pinned boards I may still see, and lists no template", async () => {
       const { appReading, board, repositories } = acme();
       const app = appReading([SHOP, OPS]);
@@ -256,7 +254,7 @@ describe("stars in the organization's Dashboards library", () => {
   });
 
   describe("given I starred an Organization board of Ops", () => {
-    /** @scenario "A starred board I can no longer see leaves the Dashboards sidebar" */
+    /** @scenario "A starred board I can no longer see leaves my stars" */
     it("leaves it unmarked once I lose read access to Ops", async () => {
       const { appReading, board } = acme();
       const shared = await board({ projectId: OPS, name: "Ops for all", scope: "ORGANIZATION" });
@@ -265,7 +263,7 @@ describe("stars in the organization's Dashboards library", () => {
       await expect(libraryStars(appReading([SHOP]), ME)).resolves.toEqual([["Ops for all", false]]);
     });
 
-    /** @scenario "A starred board I can no longer see leaves the Dashboards sidebar" */
+    /** @scenario "A starred board I can no longer see leaves my stars" */
     it("lists it no more once its author makes it Only me", async () => {
       const { appReading, board, repositories } = acme();
       const app = appReading([SHOP, OPS]);

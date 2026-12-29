@@ -169,7 +169,19 @@ export class DashboardAccessService {
     });
     return projects
       .filter(({ id }) => decision.projects.get(id) === true)
-      .map(({ id, name, slug }) => ({ id, name, slug }));
+      .map(({ id, name, slug, isPersonal, ownerUserId }) => ({
+        id,
+        name,
+        slug,
+        ...(isPersonal ? personalMark({ ownerUserId, viewer }) : {}),
+      }));
+  }
+
+  /** Whether any of these projects is an aggregate, which holds no data of its own (ADR-177). */
+  async hasAggregate({ projectIds }: { projectIds: readonly string[] }): Promise<boolean> {
+    if (projectIds.length === 0) return false;
+    const named = await this.#projects.listNamesByIds({ projectIds: [...projectIds] });
+    return named.some(({ kind }) => isAggregateProjectKind(kind));
   }
 
   /** The aggregates among one organization's projects that the viewer reads: names, by id. */
@@ -237,4 +249,15 @@ export class DashboardAccessService {
     const visible = dashboardStanding({ board, viewer: input.viewer, place }) === "home";
     return visible ? { board, standing: "home" } : undefined;
   }
+}
+
+/** Whose personal project it is: a colleague's never reads as the reader's own, overseer or not. */
+function personalMark({
+  ownerUserId,
+  viewer,
+}: {
+  ownerUserId: string | null | undefined;
+  viewer: DashboardViewer;
+}): Pick<DashboardProject, "isOwnPersonal" | "isOthersPersonal"> {
+  return ownerUserId === viewer.userId ? { isOwnPersonal: true } : { isOthersPersonal: true };
 }

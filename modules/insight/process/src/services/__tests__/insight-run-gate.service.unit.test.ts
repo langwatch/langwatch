@@ -5,7 +5,7 @@
  * @see modules/insight/specs/insight-daily-run-hardening.feature
  */
 
-import type { DashboardDataFrom, DashboardHomeProduct } from "@langwatch/dashboard-contract";
+import type { DashboardDataFrom, DashboardProduct } from "@langwatch/dashboard-contract";
 import type { InsightRunBoard } from "@langwatch/insight-contract";
 import { notificationsOverMemory } from "@langwatch/notification-process/testing";
 import type { OrganizationApi } from "@langwatch/organization-contract";
@@ -33,7 +33,7 @@ async function gateOf({
   stored = {},
 }: {
   board?: InsightRunBoard;
-  stored?: { homeProduct?: DashboardHomeProduct; dataFrom?: DashboardDataFrom };
+  stored?: { homeProduct?: DashboardProduct; dataFrom?: DashboardDataFrom };
 }) {
   const world = runWorld();
   world.boards.set(BOARD.id, {
@@ -73,11 +73,12 @@ describe("whether a run's board reads the run's own project alone", () => {
   });
 
   /** @scenario "A board that reads other data is not judged by the run's own project" */
-  it.each<[boolean, DashboardHomeProduct]>([
+  it.each<[boolean, DashboardProduct]>([
     [true, "llm-ops"],
     [true, "me"],
     [false, "gateway"],
     [false, "governance"],
+    [false, null],
   ])("is %s with no Data from picked on a %s board", async (readsOwnProjectOnly, homeProduct) => {
     expect(await gateOf({ stored: { homeProduct } })).toMatchObject({
       ok: true,

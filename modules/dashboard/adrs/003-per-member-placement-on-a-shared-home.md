@@ -13,6 +13,9 @@ home product), and decision 4 in part: a board's own address never changes.
 **Amended:** decisions 1 to 5 by [Revisions (9 Dec 2026)](#revisions-9-dec-2026), which win where
 they differ.
 
+**Amended:** 2026-12-23 by [ADR-004](./004-a-dashboard-belongs-where-it-is-made.md): the star and the
+Data from picker left the screen, and a board may belong to no product.
+
 ## Context
 
 ADR-002 gives every board one home product, and each product's sidebar lists the boards homed
@@ -169,6 +172,20 @@ The product owner answered the open questions on 9 Dec 2026. These win over the 
   on, so it can be unticked; personal projects are still never offered. A project unticked there
   stays listed, unticked, until the "Star on…" submenu closes, alone or with the "⋮" menu, or until
   the member can no longer open that project, and is not listed the next time that submenu opens.
+
+- **R12. A shared board stored in a personal project keeps its data (24 Dec 2026).** An
+  Organization board homed in LLM Ops or Coding agents, stored in the reader's own personal
+  project with no Data from picked, reads that project wherever it is opened, and its header says
+  so. Any other reader, overseer access included, reads the project in view, or with none in view
+  the project the server opens the board in. The server marks the project as the reader's own, so
+  the first read is already in the right project. To a reader who may read a colleague's personal
+  project it marks it as somebody else's. To one who may not, it names no project and does not say
+  why, so a Coding agents board stored in any project they may not read reads the project in view.
+  A Coding agents board stored in a shared project the reader may read keeps reading that project
+  at `/dashboards/<id>`; at a project's own address (`/<project>/dashboards/<id>`) it reads the
+  project in the address. Deriving the owner from the browser's scope graph was rejected because the
+  first read would wait for it; storing a Data from on such boards was rejected because it would
+  change what colleagues read.
 
 ### Storage chosen for R8 (build, 9 Dec 2026)
 

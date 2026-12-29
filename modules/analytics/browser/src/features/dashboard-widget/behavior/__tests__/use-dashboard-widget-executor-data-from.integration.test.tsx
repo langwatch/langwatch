@@ -1,18 +1,15 @@
 // @vitest-environment jsdom
 /**
- * A widget's runs under its board's Data from: a widget naming no projects reads the board's
- * source, one naming projects inside it reads those, and one naming any outside it runs nothing.
- * @see modules/dashboard/specs/dashboards-v4.feature
+ * A widget's runs under the Data from saved with its board: a widget naming no projects reads the
+ * saved source, and one naming projects reads those, inside it or not.
+ * @see modules/dashboard/specs/dashboards-where-you-make-them.feature
  */
 import type { DashboardWidgetQuery } from "@langwatch/analytics-contract/dashboard-widget-definition";
 import { renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 
-import {
-  type DataFromReads,
-  OUTSIDE_DATA_FROM_ERROR,
-} from "../../../dashboards/model/board-data-from.ts";
+import type { DataFromReads } from "../../../dashboards/model/board-data-from.ts";
 
 const { mutate } = vi.hoisted(() => ({ mutate: vi.fn() }));
 
@@ -30,14 +27,14 @@ import {
 const SHOP = "proj-shop";
 const OPS = "proj-ops";
 
-/** Runs one query under a board reading `dataFrom`; answers the run's params, or its refusal. */
+/** Runs one query under a board reading `dataFrom`; answers what the run sent. */
 async function runUnder({
   dataFrom,
   projects,
 }: {
   dataFrom: DataFromReads | undefined;
   projects?: string[];
-}): Promise<{ sent: Record<string, unknown> | undefined; refused?: unknown }> {
+}): Promise<{ sent: Record<string, unknown> | undefined }> {
   mutate.mockReset();
   mutate.mockResolvedValue({
     columns: [],
@@ -56,19 +53,18 @@ async function runUnder({
     <BoardDataFromContext.Provider value={dataFrom}>{children}</BoardDataFromContext.Provider>
   );
   const { result } = renderHook(() => useDashboardWidgetExecutor(SHOP, [query]), { wrapper });
-  const refused = await result.current
-    .executeQuery({ queryName: "main", params: {}, signal: new AbortController().signal })
-    .then(
-      () => void 0,
-      (error: unknown) => error,
-    );
-  return { sent: mutate.mock.calls[0]?.[0] as Record<string, unknown> | undefined, refused };
+  await result.current.executeQuery({
+    queryName: "main",
+    params: {},
+    signal: new AbortController().signal,
+  });
+  return { sent: mutate.mock.calls[0]?.[0] as Record<string, unknown> | undefined };
 }
 
 describe("given a board whose Data from is a project", () => {
-  const readsOps: DataFromReads = { projects: [OPS], narrows: true };
+  const readsOps: DataFromReads = { projects: [OPS], isEverything: false };
 
-  /** @scenario "Picking a source makes the board read it" */
+  /** @scenario "A Data from saved before it left the screen is still read" */
   it("runs a widget that names no projects over the picked project", async () => {
     const { sent } = await runUnder({ dataFrom: readsOps });
 
@@ -81,19 +77,18 @@ describe("given a board whose Data from is a project", () => {
     expect(sent).toMatchObject({ projects: [OPS] });
   });
 
-  /** @scenario "A widget can narrow inside Data from, never reach past it" */
-  it("runs nothing for a widget that names a project outside it, and says why", async () => {
-    const { sent, refused } = await runUnder({ dataFrom: readsOps, projects: [SHOP] });
+  /** @scenario "A widget reads the projects it names, whatever was saved with the dashboard" */
+  it("runs a widget that names a project outside it over that project", async () => {
+    const { sent } = await runUnder({ dataFrom: readsOps, projects: [SHOP] });
 
-    expect(sent).toBeUndefined();
-    expect(refused).toEqual(OUTSIDE_DATA_FROM_ERROR);
+    expect(sent).toMatchObject({ projects: [SHOP] });
   });
 });
 
 describe('given a board whose Data from is "All your data"', () => {
-  const allMine: DataFromReads = { projects: [SHOP, OPS, "proj-personal-me"], narrows: true };
+  const allMine: DataFromReads = { projects: [SHOP, OPS, "proj-personal-me"], isEverything: true };
 
-  /** @scenario "A widget can narrow inside Data from, never reach past it" */
+  /** @scenario "A widget reads the projects it names, whatever was saved with the dashboard" */
   it('runs a widget naming "Ops" only over Ops alone, and the others over all of it', async () => {
     const narrowed = await runUnder({ dataFrom: allMine, projects: [OPS] });
     const whole = await runUnder({ dataFrom: allMine });
@@ -108,22 +103,19 @@ describe("given a board whose Data from is Gateway traffic or Governance", () =>
 
   /** @scenario "A Gateway or Governance Data from reads only my own projects" */
   it('runs a widget that names no projects over my projects one by one, never "all"', async () => {
-    for (const narrows of [false, true]) {
-      const { sent } = await runUnder({ dataFrom: { projects: mine, narrows } });
+    const { sent } = await runUnder({ dataFrom: { projects: mine, isEverything: true } });
 
-      expect(sent).toMatchObject({ projects: mine });
-    }
+    expect(sent).toMatchObject({ projects: mine });
   });
 
-  /** @scenario "A Gateway or Governance Data from reads only my own projects" */
-  it("runs a widget naming a project over it in Governance, and nothing in Gateway", async () => {
-    const named = { projects: [OPS] };
-    const governance = await runUnder({ dataFrom: { projects: mine, narrows: true }, ...named });
-    const gateway = await runUnder({ dataFrom: { projects: mine, narrows: false }, ...named });
+  /** @scenario "A widget reads the projects it names, whatever was saved with the dashboard" */
+  it("runs a widget naming a project over that project alone", async () => {
+    const { sent } = await runUnder({
+      dataFrom: { projects: mine, isEverything: true },
+      projects: [OPS],
+    });
 
-    expect(governance.sent).toMatchObject({ projects: [OPS] });
-    expect(gateway.sent).toBeUndefined();
-    expect(gateway.refused).toEqual(OUTSIDE_DATA_FROM_ERROR);
+    expect(sent).toMatchObject({ projects: [OPS] });
   });
 });
 

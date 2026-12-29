@@ -5,6 +5,7 @@
  */
 
 import { Box, Link as ChakraLink, Text } from "@langwatch/design-system/primitives";
+import { Tooltip } from "@langwatch/design-system/tooltip";
 import type { CSSProperties, PointerEventHandler, ReactNode } from "react";
 
 import { useAnalyticsHost } from "../../../../model/analytics-host.ts";
@@ -80,7 +81,7 @@ export function SidebarLinkRow({
   name,
   href,
   icon,
-  iconTitle,
+  sharing,
   isActive = false,
   menu,
   renaming,
@@ -90,8 +91,8 @@ export function SidebarLinkRow({
   href: string;
   /** Drawn before the name, as navigation's own entries draw theirs. */
   icon?: ReactNode;
-  /** What the icon says on hover, such as who sees the board. */
-  iconTitle?: string;
+  /** Who sees the board, in words: in the link's name, and in a tooltip on hover or focus. */
+  sharing?: string;
   /** The page the reader is on, marked as navigation marks its own entries. */
   isActive?: boolean;
   /** A board's `BoardMenu`, beside the link rather than in it, so opening it never navigates. */
@@ -118,7 +119,7 @@ export function SidebarLinkRow({
   const css = { ...(menu ? MENU_ROW.css : {}), ...(drag ? DRAG_ROW : {}) };
   return (
     <Box as="li" listStyleType="none" width="full" position="relative" css={css} {...dragRow}>
-      <RowLink name={name} href={href} icon={icon} iconTitle={iconTitle} isActive={isActive} />
+      <RowLink name={name} href={href} icon={icon} sharing={sharing} isActive={isActive} />
       {handle && (
         <Box position="absolute" top={0} bottom={0} left="4px" display="flex" alignItems="center">
           {handle}
@@ -137,19 +138,20 @@ function RowLink({
   name,
   href,
   icon,
-  iconTitle,
+  sharing,
   isActive,
 }: {
   name: string;
   href: string;
   icon: ReactNode;
-  iconTitle: string | undefined;
+  sharing: string | undefined;
   isActive: boolean;
 }) {
   const host = useAnalyticsHost();
-  return (
+  const link = (
     <ChakraLink
       href={href}
+      aria-label={sharing && `${name}, ${sharing}`}
       aria-current={isActive ? "page" : void 0}
       width="full"
       {...sidebarRowLook({ isActive })}
@@ -165,7 +167,6 @@ function RowLink({
           display="flex"
           flexShrink={0}
           color={sidebarRowIconColor({ isActive })}
-          title={iconTitle}
           transition="opacity 0.15s"
           data-row-icon=""
           aria-hidden
@@ -174,9 +175,28 @@ function RowLink({
         </Box>
       )}
       {/* A long name is clipped with an ellipsis and read in full on hover. */}
-      <Text as="span" truncate minWidth={0} title={name}>
+      <Text as="span" truncate minWidth={0} title={sharing ? void 0 : name}>
         {name}
       </Text>
     </ChakraLink>
+  );
+  if (!sharing) return link;
+  return (
+    <Tooltip
+      content={<RowTip name={name} sharing={sharing} />}
+      positioning={{ placement: "right" }}
+    >
+      {link}
+    </Tooltip>
+  );
+}
+
+/** A row's full name and who sees it, in one tooltip rather than one each. */
+function RowTip({ name, sharing }: { name: string; sharing: string }) {
+  return (
+    <>
+      <Text fontWeight="medium">{name}</Text>
+      <Text>{sharing}</Text>
+    </>
   );
 }

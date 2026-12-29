@@ -13,6 +13,8 @@ import {
 } from "@langwatch/analytics-contract";
 import { type DashboardWidgetQuery } from "@langwatch/analytics-contract/dashboard-widget-definition";
 
+import type { DataFromReads } from "./board-data-from.ts";
+
 type Sourced = Pick<DashboardWidgetQuery, "name" | "sources" | "sql">;
 
 /**
@@ -150,32 +152,68 @@ export function widgetCardSourcesLine(allQueries: readonly Sourced[]): string {
   return `Counts: ${named.map(({ name, sources }) => `${name}: ${plainSources(sources)}`).join(" · ")}`;
 }
 
+/** What a card says of a widget reading every project the reader can see. */
+export const EVERY_PROJECT_LINE = "Projects: all projects you can see";
+
+/** What a card says where a project it reads can't be named, as the list of names didn't load. */
+export const PROJECTS_UNLOADED_LINE = "Projects: couldn't load";
+
 /**
- * The picked projects, "Project: Alpha" or "Projects: Beta, Alpha" in order, only where they
- * differ from what the board reads: its project, or every project (`boardProjectId` null). A
- * project the reader cannot read is not named; "" when none is.
+ * The project or projects a widget's figures come from, said on every card, its board's own
+ * project included: "Project: Alpha", "Projects: Alpha, Beta". `reads` is what a query naming no
+ * project reads. A project the reader cannot see is counted, never named; "" while names load.
  */
 export function widgetProjectsLine({
   queries,
-  boardProjectId,
+  reads,
+  known,
   readable,
+  readableStatus,
 }: {
   queries: readonly Pick<DashboardWidgetQuery, "projects">[];
-  boardProjectId: string | null;
+  reads: DataFromReads;
+  /** Projects named without asking the server; these names win. */
+  known: readonly { id: string; name: string }[];
+  /** The projects the reader can see; empty until the server answered. */
   readable: readonly { id: string; name: string }[];
+  /** How the read of them went. */
+  readableStatus: "loading" | "failed" | "ready";
 }): string {
-  const picked = [...new Set(queries.flatMap((query) => query.projects ?? []))];
-  if (picked.length === 0) return "";
-  if (picked.length === 1 && picked[0] === boardProjectId) return "";
-  const names = picked.flatMap((id) => readable.find((project) => project.id === id)?.name ?? []);
-  if (names.length === 0) return "";
+  // A widget with no query yet reads what its board does.
+  const lists = queries.length === 0 ? [void 0] : queries.map(({ projects }) => projects);
+  if (reads.isEverything && lists.some((projects) => !projects)) return EVERY_PROJECT_LINE;
 
-  return `${names.length === 1 ? "Project" : "Projects"}: ${names.join(", ")}`;
+  const ids = [...new Set(lists.flatMap((projects) => projects ?? reads.projects))];
+  const names = ids.flatMap(
+    (id) => [...known, ...readable].find((project) => project.id === id)?.name ?? [],
+  );
+  const unseen = ids.length - names.length;
+  if (ids.length === 0) return "";
+  // Until the readable projects answer, one that only needs loading would read as unseen.
+  if (unseen > 0 && readableStatus !== "ready") {
+    return readableStatus === "failed" ? PROJECTS_UNLOADED_LINE : "";
+  }
+
+  const hidden = unseen === 1 ? "a project you can't see" : `${unseen} projects you can't see`;
+  const parts = unseen === 0 ? names : [...names, hidden];
+  return `${ids.length === 1 ? "Project" : "Projects"}: ${parts.join(", ")}`;
+}
+
+/** The queries with these projects named on each that names none; undefined changes nothing. */
+export function readingProjects<Query extends Pick<DashboardWidgetQuery, "projects">>({
+  queries,
+  projects,
+}: {
+  queries: readonly Query[];
+  projects: readonly string[] | undefined;
+}): Query[] {
+  if (projects === void 0) return [...queries];
+  return queries.map((query) => (query.projects ? query : { ...query, projects: [...projects] }));
 }
 
 /**
- * The card's quiet line: its sources and projects, where its span history starts, then one (i)
- * line of what the server limited in the run.
+ * The card's quiet line: its projects, first so a narrow card never cuts them, its sources, where
+ * its span history starts, then one (i) line of what the server limited in the run.
  */
 export function widgetCardFooter({
   sourcesLine,
@@ -190,7 +228,7 @@ export function widgetCardFooter({
   /** The limiting messages of the latest runs, joined; "" when the server limited none. */
   limits: string;
 }): string {
-  return [sourcesLine, projectsLine, spanFloor, limits === "" ? "" : `\u24D8 ${limits}`]
+  return [projectsLine, sourcesLine, spanFloor, limits === "" ? "" : `\u24D8 ${limits}`]
     .filter(Boolean)
     .join(" · ");
 }

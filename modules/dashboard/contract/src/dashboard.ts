@@ -67,6 +67,15 @@ export type DashboardHomeProduct = z.infer<typeof dashboardHomeProductSchema>;
 /** Where a board is homed when nobody says, and every board made before homes existed. */
 export const DEFAULT_DASHBOARD_HOME_PRODUCT: DashboardHomeProduct = "llm-ops";
 
+/**
+ * The product a board belongs to: the one it was made in, or null for a board made at the top of
+ * Dashboards, which belongs to none and is listed only there (ADR-004).
+ */
+const dashboardProductSchemaDefinition = dashboardHomeProductSchema.nullable();
+export interface DashboardProductSchema extends Named<typeof dashboardProductSchemaDefinition> {}
+export const dashboardProductSchema: DashboardProductSchema = dashboardProductSchemaDefinition;
+export type DashboardProduct = z.infer<typeof dashboardProductSchema>;
+
 /** The most boards one member's sidebar order may name. */
 export const DASHBOARD_SIDEBAR_ORDER_MAX = 500;
 
@@ -149,9 +158,9 @@ export type DashboardSidebarPlacements = z.infer<typeof dashboardSidebarPlacemen
 export type DashboardSidebarPlacing = DashboardSidebarPlacements["sidebars"][number];
 
 /**
- * Where a board's widgets read, one setting of the board for every reader (ADR-003, decision 5):
- * all of each reader's own data, a project, one member's own coding agents, Gateway traffic or
- * Governance. Each reads it under their own permissions; null or absent, it reads as before.
+ * A saved "Data from" (ADR-003, decision 5): what a board's widgets that name no project read, each
+ * reader under their own permissions; null or absent, the project they are in. No screen picks one
+ * any more (ADR-004); the saved ones are still read, so no figure changes.
  */
 const dashboardDataFromSchemaDefinition = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("all") }).strict(),
@@ -188,7 +197,7 @@ export type Dashboard = z.infer<typeof dashboardSchema>;
 const boardSchemaDefinition = z
   .object({
     ...dashboardSchema.shape,
-    homeProduct: dashboardHomeProductSchema,
+    homeProduct: dashboardProductSchema,
     /** The member whose own My dashboard this is; null or absent on every other board. */
     myDashboardOfUserId: z.string().nullish(),
     /** Where its widgets read; null or absent where Data from was never picked. */
@@ -201,7 +210,15 @@ export type Board = z.infer<typeof boardSchema>;
 
 /** A project as a board names it: who owns the board, or whose data it can show. */
 const dashboardProjectSchemaDefinition = z
-  .object({ id: projectIdSchema, name: z.string(), slug: z.string() })
+  .object({
+    id: projectIdSchema,
+    name: z.string(),
+    slug: z.string(),
+    /** Set only on the reader's own personal project, whose shared boards keep reading it. */
+    isOwnPersonal: z.literal(true).optional(),
+    /** Set on any other personal project; it is only ever named to a reader who may read it. */
+    isOthersPersonal: z.literal(true).optional(),
+  })
   .strict();
 export interface DashboardProjectSchema extends Named<typeof dashboardProjectSchemaDefinition> {}
 export const dashboardProjectSchema: DashboardProjectSchema = dashboardProjectSchemaDefinition;
@@ -219,7 +236,7 @@ export type DashboardSummary = z.infer<typeof dashboardSummarySchema>;
 const boardSummarySchemaDefinition = z
   .object({
     ...dashboardSummarySchema.shape,
-    homeProduct: dashboardHomeProductSchema,
+    homeProduct: dashboardProductSchema,
     /** The member whose own My dashboard this is; null or absent on every other board. */
     myDashboardOfUserId: z.string().nullish(),
     /** Where its widgets read; null or absent where Data from was never picked. */
@@ -250,7 +267,7 @@ const organizationBoardSchemaDefinition = z
     description: z.string().nullable(),
     createdById: z.string().nullable(),
     scope: dashboardScopeSchema,
-    homeProduct: dashboardHomeProductSchema,
+    homeProduct: dashboardProductSchema,
     /** The member whose own My dashboard this is; null or absent on every other board. */
     myDashboardOfUserId: z.string().nullish(),
     updatedAt: z.date(),
@@ -318,11 +335,14 @@ export type MyDashboardCandidate = Readonly<{
   name: string;
   createdById: string | null;
   myDashboardOfUserId?: string | null;
+  /** Null is no product; absent where the row does not say, read as a product's. */
+  homeProduct?: DashboardProduct;
 }>;
 
 /**
  * Whether the board is the member's own My dashboard: marked theirs, or, on a row made before the
- * mark and not filled yet, made by them under the default name.
+ * mark and not filled yet, made by them under the default name. One with no product never is: the
+ * project that stores it is not where it belongs (ADR-004).
  */
 export function isMyDashboardOf({
   board,
@@ -331,7 +351,7 @@ export function isMyDashboardOf({
   board: MyDashboardCandidate;
   userId: string | undefined;
 }): boolean {
-  if (userId === undefined) return false;
+  if (userId === undefined || board.homeProduct === null) return false;
   if (board.myDashboardOfUserId !== undefined && board.myDashboardOfUserId !== null) {
     return board.myDashboardOfUserId === userId;
   }
@@ -357,7 +377,10 @@ export function findMyDashboards<Board extends MyDashboardCandidate>({
 /** A From LangWatch template's id, as the browser's catalogue names it (`release`, `data`). */
 export const dashboardTemplateIdSchema = z.string().trim().min(1).max(100);
 
-/** What a member stars: one of the project's boards, or a From LangWatch template board. */
+/**
+ * What a member stars: one of the project's boards, or a From LangWatch template board.
+ * @deprecated No screen stars a board any more: it lists where it was made (ADR-004).
+ */
 const dashboardStarSchemaDefinition = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("board"), dashboardId: dashboardIdSchema }).strict(),
   z.object({ kind: z.literal("template"), templateId: dashboardTemplateIdSchema }).strict(),

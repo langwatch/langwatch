@@ -1,27 +1,24 @@
 /**
- * Insights and Dashboards, at the top of every product's menu: right under the product's own
- * first page, Insights then Dashboards, so they sit in the same place in every mode.
+ * Insights, then Dashboards, right under every product's own first page. Where the sidebar lists
+ * the product's dashboards, that list opens Dashboards from its foot and the row is left out.
  * Spec: modules/navigation/specs/product-sidebars.feature
  */
 
 import { FrontendFlags } from "@langwatch/feature-flag-contract";
 import { isAggregateProjectKind } from "@langwatch/project-contract";
 import { LayoutDashboard } from "lucide-react";
+import { useContext } from "react";
 
 import { InsightsNavCount } from "../../behavior/lent-insights.tsx";
+import {
+  DashboardsSectionIsLinkContext,
+  useDashboardsLink,
+} from "../../behavior/use-dashboards-link.ts";
 import { useLlmOpsProject } from "../../behavior/use-llm-ops-project-slug.ts";
 import { usePersonalProject } from "../../behavior/use-personal-workspace.ts";
-import { useProductHome } from "../../behavior/use-product-home.ts";
-import { useReachableProducts } from "../../behavior/use-reachable-products.ts";
 import { featureIcons } from "../../model/feature-icons.ts";
 import { useNavigationHost } from "../../model/navigation-host.ts";
-import {
-  isOrganizationDashboardsPath,
-  isPathUnder,
-  productById,
-  type ProductId,
-} from "../../model/products.ts";
-import { dashboardsAreaAt, toProjectRoutePattern } from "../../model/project-nav-items.ts";
+import { isPathUnder, type ProductId } from "../../model/products.ts";
 import { SideMenuLink } from "../blocks/side-menu-link.tsx";
 
 /**
@@ -71,29 +68,23 @@ export function InsightsEntry({
   );
 }
 
-/** Dashboards as a menu entry, opening where the product switcher opens it. */
+/** Dashboards as a menu entry, where the sidebar's own section isn't the link already. */
 export function DashboardsEntry({ showExpanded }: { showExpanded: boolean }) {
-  const host = useNavigationHost();
-  const { reachableProducts, isLoading } = useReachableProducts();
-  const productHome = useProductHome();
-  if (isLoading || !reachableProducts.includes("dashboards")) return null;
-  if (isAggregateProjectKind(host.project()?.kind)) return null;
-  const href = productHome(productById("dashboards"));
-  if (!href) return null;
-  const pathname = host.pathname();
-  const pattern = toProjectRoutePattern({ pathname, projectSlug: host.project()?.slug });
+  const link = useDashboardsLink();
+  const isSectionTheLink = useContext(DashboardsSectionIsLinkContext);
+  if (!link || isSectionTheLink) return null;
   return (
     <SideMenuLink
       icon={LayoutDashboard}
       label="Dashboards"
-      href={href}
-      isActive={isOrganizationDashboardsPath(pathname) || dashboardsAreaAt(pattern) !== void 0}
+      href={link.href}
+      isActive={link.isActive}
       showLabel={showExpanded}
     />
   );
 }
 
-/** Insights then Dashboards, placed right after a product's first page. */
+/** Insights then the Dashboards row, placed right after a product's first page. */
 export function ProductTopEntries({
   product,
   showExpanded,

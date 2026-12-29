@@ -1,7 +1,7 @@
 /**
  * A new board filled and opened: from a template, a duplicate or a changed From LangWatch board.
  * Stored in the project in view, or at org level in the store project, Only me unless a copy
- * keeps its scope (ADR-002). Nothing copies a board; a failure removes the half-made one.
+ * keeps its scope (ADR-002). A failure removes the half-made one, or says it is still there.
  */
 
 import {
@@ -15,7 +15,7 @@ import { type UiAnalyticsEvent, useUiAnalytics } from "@langwatch/browser-host/a
 import {
   DEFAULT_DASHBOARD_HOME_PRODUCT,
   type DashboardDataFrom,
-  type DashboardHomeProduct,
+  type DashboardProduct,
   type DashboardProject,
   type DashboardScope,
 } from "@langwatch/dashboard-contract";
@@ -23,16 +23,7 @@ import { useState } from "react";
 
 import { analyticsApi } from "../../../behavior/analytics-api.ts";
 import { type AnalyticsHostApi, useAnalyticsHost } from "../../../model/analytics-host.ts";
-import { personalProjectOf } from "../../../model/analytics-personal-project.ts";
-import {
-  copyScope,
-  keepShownSource,
-  readsShownProject,
-  type ShownSource,
-  shownSource,
-} from "../model/board-copy.ts";
-import { type CopiedDataFrom, copiedDataFrom } from "../model/board-data-from.ts";
-import { boardCopyWidgets, boardWidgetsOf, withoutNamedProjects } from "../model/board-widgets.ts";
+import { boardCopyWidgets, boardWidgetsOf, withNamedProject } from "../model/board-widgets.ts";
 import {
   boardCopyName,
   curatedCopyName,
@@ -44,16 +35,19 @@ import type { CuratedBoard } from "../model/curated-boards.ts";
 import type { CuratedCopySource } from "../model/curated-edits.ts";
 import { dashboardCreated } from "../model/dashboard-usage-events.ts";
 import { catalogueSource } from "../model/widget-source.ts";
+import {
+  assertNamesReadable,
+  type BoardsClient,
+  type Copied,
+  copyKeptIn,
+  copyMaking,
+  type KeepingProject,
+  type Making,
+  readCopied,
+} from "./board-copy-source.ts";
+import { abandonMaking } from "./board-making-failure.ts";
+import { refreshBoardLists } from "./refresh-board-lists.ts";
 import type { SavedBoard } from "./use-saved-dashboards.ts";
-
-/** What a copy takes from its source as stored now. */
-type Copied = CopiedDataFrom & {
-  scope: DashboardScope;
-  /** The product a copy keeps. */
-  homeProduct: DashboardHomeProduct | undefined;
-  /** What a source never picked reads where it is shown, on a copy stored in another project. */
-  shown?: ShownSource;
-};
 
 /** What a new board is made of; `widgets` is read only once the board is about to be made. */
 type BoardSource = {
@@ -63,7 +57,9 @@ type BoardSource = {
   widgets: () => Promise<readonly BoardTemplateWidget[]>;
   /** Where each new widget says it came from: its catalogue widget, or the copied one's. */
   widgetSource: (widget: BoardTemplateWidget) => DashboardWidgetSource | undefined;
-  /** Read with `widgets`; unset, not a copy, and the board is homed in LLM Ops. */
+  /** Named on each query that names no project, for a board that has none of its own. */
+  readsProjectId?: string | undefined;
+  /** Read with `widgets`; unset, not a copy: homed in LLM Ops, or in no product at org level. */
   copied?: () => Promise<Copied>;
 };
 
@@ -71,7 +67,7 @@ type BoardSource = {
 const fromCatalogue = (widget: BoardTemplateWidget) => catalogueSource(widget.key);
 
 /** Where a new board opens and what the org-level notice says. */
-type Opening = { dashboardId: string; title: string };
+type Opening = { keptIn: KeepingProject; dashboardId: string; title: string };
 
 /** The address a new board opens at, given its own and its widgets' ids in the source's order. */
 type Landing = (made: { path: string; widgetIds: readonly string[] }) => string;
@@ -84,8 +80,6 @@ export type CreatedBoard = {
   name: string;
   widgets: readonly BoardTemplateWidget[];
 };
-
-type BoardsClient = ReturnType<typeof analyticsApi.useUtils>["client"];
 
 /**
  * Made with its scope, home and Data from in one write, so a refused one leaves no board. Filling
@@ -103,7 +97,7 @@ function makeBoard({
   projectId: string;
   name: string;
   scope: DashboardScope;
-  homeProduct: DashboardHomeProduct | undefined;
+  homeProduct: DashboardProduct | undefined;
   dataFrom: DashboardDataFrom | undefined;
 }) {
   // LLM Ops is the server's own default home, so it is left unsaid.
@@ -164,20 +158,6 @@ export async function placeTemplateWidgets({
   }
 }
 
-/** Removes a half-made board; best effort, as a leftover stays listed and can be deleted. */
-async function discard({
-  client,
-  projectId,
-  dashboardId,
-}: {
-  client: BoardsClient;
-  projectId: string;
-  dashboardId: string | undefined;
-}) {
-  if (dashboardId === void 0) return;
-  await client.boards.delete.mutate({ projectId, dashboardId }).catch(() => void 0);
-}
-
 /** A board made at the organization level stays in Dashboards, a Project one included. */
 function openingPath({
   atOrganization,
@@ -193,50 +173,56 @@ function openingPath({
 }
 
 /**
- * What a duplicate takes from its source, read as stored now: a listed row may be old, and a star
- * row lists no Data from and no product. A switched copy is Only me: to anyone else it would open
- * unreadable.
+ * Reads a source, and says what the new board is made with. One that copies nothing starts at
+ * Project; made at the top of Dashboards, at Only me and in no product (ADR-004).
  */
-async function readCopied({
+async function readSource({
   client,
-  host,
-  dashboardId,
-  readFrom,
-  storedIn,
+  source,
   atOrganization,
+  project: keptIn,
 }: {
   client: BoardsClient;
-  host: AnalyticsHostApi;
-  dashboardId: string;
-  readFrom: string;
-  storedIn: string;
+  source: BoardSource;
   atOrganization: boolean;
-}): Promise<Copied> {
-  const stored = await client.boards.getById.query({ projectId: readFrom, dashboardId });
-  const { homeProduct } = stored;
-  const userId = host.userId();
-  const read = copiedDataFrom({ dataFrom: stored.dataFrom, userId });
-  const kept = copyScope({ source: stored, atOrganization, storedIn });
-  const copied = { ...read, homeProduct, scope: read.isSwitched ? "PRIVATE" : kept } as const;
-  if (read.dataFrom || readFrom === storedIn || !readsShownProject(homeProduct)) return copied;
-  const graph = await client.organization.getScopeGraph.query({});
-  const organizationId = host.organizationId();
-  const personalProjectId = personalProjectOf({ graph, organizationId, userId });
-  return { ...copied, shown: shownSource({ projectId: readFrom, personalProjectId, userId }) };
+  project: KeepingProject;
+}): Promise<Making> {
+  const [stored, copied] = await Promise.all([source.widgets(), source.copied?.()]);
+  if (copied) {
+    const making = copyMaking({ stored, copied });
+    await assertNamesReadable({ client, making });
+    return making;
+  }
+  const { readsProjectId: projectId } = source;
+  const widgets = projectId ? withNamedProject({ widgets: stored, projectId }) : stored;
+  if (atOrganization) return { scope: "PRIVATE", homeProduct: null, keptIn, widgets };
+  return { scope: "PROJECT", keptIn, widgets };
 }
 
-/**
- * Reads a source's widgets, and what a copy takes from it. Switched to the copier's own data,
- * the widgets name no projects.
- */
-async function readSource(source: BoardSource) {
-  const [stored, copied] = await Promise.all([source.widgets(), source.copied?.()]);
-  const kept = { scope: copied?.scope, homeProduct: copied?.homeProduct };
-  if (copied?.shown) {
-    return { ...kept, ...keepShownSource({ widgets: stored, shown: copied.shown }) };
-  }
-  const widgets = copied?.isSwitched ? withoutNamedProjects(stored) : stored;
-  return { ...kept, widgets, dataFrom: copied?.dataFrom };
+/** Describes and fills the board just made; resolves its widgets' ids in the source's order. */
+async function fillBoard({
+  client,
+  description,
+  ...onto
+}: Parameters<typeof placeTemplateWidgets>[0] & { description: string | null }) {
+  const { projectId, dashboardId } = onto;
+  await client.boards.update.mutate({ projectId, dashboardId, description });
+  return placeTemplateWidgets({ client, ...onto });
+}
+
+/** The names of the boards a project keeps, as far as the organization's list is read. */
+function namesKeptIn({
+  utils,
+  host,
+  projectId,
+}: {
+  utils: ReturnType<typeof analyticsApi.useUtils>;
+  host: AnalyticsHostApi;
+  projectId: string;
+}): string[] {
+  const organizationId = host.organizationId() ?? "";
+  const listed = utils.boards.listInOrganization.getData({ organizationId }) ?? [];
+  return listed.filter((board) => board.project?.id === projectId).map(({ name }) => name);
 }
 
 /** `atOrganization`: made from an org-level page, stored in `storeProject`; none, nothing made. */
@@ -252,29 +238,16 @@ export function useBoardFromTemplate({
   const utils = analyticsApi.useUtils();
   const { client } = utils;
   const [creatingId, setCreatingId] = useState<string | undefined>();
-
-  const fill = async ({
-    description,
-    widgets,
-    widgetSource,
-    dashboardId,
-  }: {
-    description: string | null;
-    widgets: readonly BoardTemplateWidget[];
-    widgetSource: BoardSource["widgetSource"];
-    dashboardId: string;
-  }) => {
-    await client.boards.update.mutate({ projectId, dashboardId, description });
-    return placeTemplateWidgets({ client, projectId, dashboardId, widgets, widgetSource });
-  };
+  // A From LangWatch board at organization level shows this project, so a copy of it reads it.
+  const shownProjectId = atOrganization ? host.project()?.id : void 0;
 
   /**
    * Opens the new board where it lives; an org-level one says so first, as it opens elsewhere.
    * One made at the organization level stays at `/dashboards/<id>` (ADR-002, decision 4).
    */
-  const open = ({ dashboardId, title, at }: Opening & { at: (path: string) => string }) => {
+  const open = ({ keptIn, dashboardId, title, at }: Opening & { at: (path: string) => string }) => {
     if (atOrganization) host.succeeded({ title });
-    host.navigate(at(openingPath({ atOrganization, projectSlug, dashboardId })));
+    host.navigate(at(openingPath({ atOrganization, projectSlug: keptIn.slug, dashboardId })));
   };
 
   const createFrom = async ({
@@ -294,39 +267,45 @@ export function useBoardFromTemplate({
     titled?: (name: string) => string;
     landing?: Landing;
   }): Promise<CreatedBoard | undefined> => {
-    if (creatingId !== void 0 || projectId === "") return void 0;
+    if (creatingId !== void 0 || !project) return void 0;
     setCreatingId(source.id);
+    let keptIn: KeepingProject = project;
+    let board: { id: string; name: string } | undefined;
     const refresh = () =>
       Promise.all([
-        utils.boards.getAll.invalidate({ projectId }),
-        utils.boards.listInOrganization.invalidate(),
-        utils.dashboardWidgets.list.invalidate({ projectId }),
+        refreshBoardLists({ utils, projectId: keptIn.id }),
+        utils.dashboardWidgets.list.invalidate({ projectId: keptIn.id }),
       ]);
-    let dashboardId: string | undefined;
     try {
-      const { widgets, dataFrom, homeProduct, scope: kept } = await readSource(source);
-      const scope = kept ?? (atOrganization ? "PRIVATE" : "PROJECT");
-      const name = templateBoardName({ templateName: source.name, existingNames });
-      const board = await makeBoard({ client, projectId, name, scope, homeProduct, dataFrom });
-      dashboardId = board.id;
-      const widgetIds = await fill({
+      const making = await readSource({ client, source, atOrganization, project });
+      keptIn = making.keptIn;
+      const { widgets, dataFrom, homeProduct, scope } = making;
+      // `existingNames` are the ones in `project`; a copy may be kept in another.
+      const isKeptHere = keptIn.id === projectId;
+      const names = isKeptHere ? existingNames : namesKeptIn({ utils, host, projectId: keptIn.id });
+      const name = templateBoardName({ templateName: source.name, existingNames: names });
+      const { id: storedIn } = keptIn;
+      board = await makeBoard({ client, projectId: storedIn, name, scope, homeProduct, dataFrom });
+      const widgetIds = await fillBoard({
+        client,
+        projectId: storedIn,
         description: source.description,
         widgets,
         widgetSource: source.widgetSource,
-        dashboardId,
+        dashboardId: board.id,
       });
       analytics.track(made);
       // Re-read first, so the new board is listed by the time its address opens.
       await refresh();
       open({
-        dashboardId,
+        keptIn,
+        dashboardId: board.id,
         title: titled(board.name),
         at: (path) => landing({ path, widgetIds }),
       });
       return { id: board.id, name: board.name, widgets };
     } catch (error) {
-      host.failed({ error, fallbackTitle });
-      await discard({ client, projectId, dashboardId });
+      await abandonMaking({ client, host, error, fallbackTitle, projectId: keptIn.id, board });
       await refresh();
       return void 0;
     } finally {
@@ -337,13 +316,17 @@ export function useBoardFromTemplate({
   const createFromTemplate = ({
     template,
     existingNames,
+    readsProjectId = shownProjectId,
   }: {
     template: BoardTemplate;
     existingNames: readonly string[];
+    /** The project the person picked for its widgets; unset, the one on screen. */
+    readsProjectId?: string | undefined;
   }) =>
     createFrom({
       source: {
         ...template,
+        readsProjectId,
         widgets: () => Promise.resolve(template.widgets),
         widgetSource: fromCatalogue,
       },
@@ -353,8 +336,9 @@ export function useBoardFromTemplate({
     });
 
   /**
-   * Copies the board, its Data from and its widgets as "<name> copy" and opens it. `readFrom`: the
-   * project showing the source, where not the store. `asMine`: a copy switched to that Data from.
+   * Copies the board, its Data from and its widgets as "<name> copy" and opens it, a Coding agents
+   * one in my personal project. `readFrom`: the project showing the source, where not the store.
+   * `asMine`: a copy switched to that Data from.
    */
   const duplicateBoard = ({
     board,
@@ -363,7 +347,7 @@ export function useBoardFromTemplate({
     asMine,
   }: {
     board: Pick<SavedBoard, "id" | "name" | "description"> & {
-      homeProduct?: DashboardHomeProduct;
+      homeProduct?: DashboardProduct;
     };
     existingNames: readonly string[];
     readFrom?: string;
@@ -374,17 +358,16 @@ export function useBoardFromTemplate({
         id: board.id,
         name: boardCopyName(board.name),
         description: board.description,
-        copied: async () =>
-          asMine
-            ? { ...asMine, isSwitched: true, scope: "PRIVATE", homeProduct: board.homeProduct }
-            : readCopied({
-                client,
-                host,
-                dashboardId: board.id,
-                readFrom,
-                storedIn: projectId,
-                atOrganization,
-              }),
+        copied: async () => {
+          const into = { client, host, project: { id: projectId, slug: projectSlug } };
+          if (!asMine) {
+            return readCopied({ ...into, dashboardId: board.id, readFrom, atOrganization });
+          }
+          const { homeProduct } = board;
+          const keptIn = await copyKeptIn({ ...into, homeProduct });
+          const mine = { isSwitched: true, dropsNamedProjects: true, scope: "PRIVATE" } as const;
+          return { ...asMine, ...mine, homeProduct, keptIn };
+        },
         widgetSource: ({ definition }) => definition.source,
         widgets: async () => {
           const stored = await utils.dashboardWidgets.list.fetch({
@@ -412,6 +395,7 @@ export function useBoardFromTemplate({
       source: {
         id: board.templateId,
         name: curatedCopyName(board.name),
+        readsProjectId: shownProjectId,
         description: board.job,
         widgets: () => Promise.resolve([...board.widgets]),
         widgetSource: fromCatalogue,
@@ -439,6 +423,7 @@ export function useBoardFromTemplate({
       source: {
         id: board.templateId,
         name: board.name,
+        readsProjectId: shownProjectId,
         description: board.job,
         widgets: () => Promise.resolve([...board.widgets]),
         widgetSource: fromCatalogue,
@@ -466,6 +451,7 @@ export function useBoardFromTemplate({
       source: {
         id: question.id,
         name: widget.name,
+        readsProjectId: shownProjectId,
         description: null,
         widgets: () => Promise.resolve(widgets),
         widgetSource: fromCatalogue,

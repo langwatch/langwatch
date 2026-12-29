@@ -1,7 +1,7 @@
 /**
- * An area sidebar's Dashboards section (ADR-002, decision 8; ADR-003, Revisions R3): the
- * boards homed there, less the member's removals, plus their stars on it, in their own order.
- * @see modules/dashboard/specs/dashboards-v4.feature
+ * An area sidebar's Dashboards section (ADR-002, decision 8; ADR-004): the boards made there, less
+ * the member's removals, plus what they added, in their own order.
+ * @see modules/dashboard/specs/dashboards-where-you-make-them.feature
  */
 
 import { areaBoardPath } from "@langwatch/analytics-client";
@@ -10,13 +10,13 @@ import type { DashboardSidebarArea } from "@langwatch/dashboard-contract";
 import { isOwnMyDashboard, type LibraryBoard, libraryBoardPath } from "./organization-library.ts";
 import { isHomedOn, NO_SIDEBAR_PLACEMENTS, type SidebarPlacements } from "./sidebar-placements.ts";
 
-/** Boards a sidebar section or library group shows before "Show N more". */
-export const PRODUCT_BOARDS_SHOWN_MAX = 8;
+/** Boards a sidebar section shows before "Show all N". */
+export const PRODUCT_BOARDS_SHOWN_MAX = 5;
 
 /**
- * The section's rows: in Dashboards the starred boards; elsewhere the area's homed boards for
- * the project in view, plus additions, less removals. My dashboard first where it is homed; in
- * Dashboards it is a star like any other. Then `order`, homed boards by name, stars oldest first.
+ * The section's rows: in Dashboards the boards with no product; elsewhere the area's own for the
+ * project in view, plus the member's additions, less their removals, My dashboard first. Then
+ * `order`, the area's own by name, additions oldest first.
  */
 export function productSidebarBoards({
   boards,
@@ -34,28 +34,30 @@ export function productSidebarBoards({
   projectId: string | undefined;
   /** The member's own order of this section, as `boards.sidebarOrder` answers it. */
   order?: readonly string[];
-  /** The member's own stars on and removals from this sidebar, oldest star first. */
+  /** The member's own additions to and removals from this sidebar; Dashboards takes none. */
   placements?: SidebarPlacements;
 }): readonly LibraryBoard[] {
-  const removed = new Set(placements.removedIds);
-  const starRank = new Map(placements.addedIds.map((id, index) => [id, index]));
-  const isStarredHere = (board: LibraryBoard) =>
-    product === "dashboards" ? board.isStarred === true : starRank.has(board.id);
+  // A star was a placement in Dashboards; the stored ones no longer list a board there (ADR-004).
+  const placed = product === "dashboards" ? NO_SIDEBAR_PLACEMENTS : placements;
+  const removed = new Set(placed.removedIds);
+  const addedRank = new Map(placed.addedIds.map((id, index) => [id, index]));
   const isHomedHere = (board: LibraryBoard) =>
-    product !== "dashboards" && isHomedOn({ board, product, projectId, userId });
+    product === "dashboards"
+      ? board.homeProduct === null
+      : isHomedOn({ board, product, projectId, userId });
   const listed = boards.filter(
     (board) =>
       libraryBoardPath(board) !== void 0 &&
       !removed.has(board.id) &&
-      (isHomedHere(board) || isStarredHere(board)),
+      (isHomedHere(board) || addedRank.has(board.id)),
   );
   const place = new Map(order.map((id, index) => [id, index]));
-  // Ordered boards, then homed ones, then stars in star order; a star the read lacks is newest.
+  // Ordered boards, then the area's own, then additions, oldest first.
   const rankOf = (board: LibraryBoard): readonly [number, number] => {
     const ordered = place.get(board.id);
     if (ordered !== void 0) return [0, ordered];
-    if (isHomedHere(board) && !starRank.has(board.id)) return [1, 0];
-    return [2, starRank.get(board.id) ?? Number.MAX_SAFE_INTEGER];
+    const added = addedRank.get(board.id);
+    return added === void 0 ? [1, 0] : [2, added];
   };
   const byRank = (a: LibraryBoard, b: LibraryBoard) => {
     const [groupA, atA] = rankOf(a);
@@ -112,7 +114,7 @@ export function sidebarBoardPath({
   return areaBoardPath({ area, dashboardId: board.id, projectSlug });
 }
 
-/** Who sees a board, as its row's icon says on hover. */
+/** Who sees a board, as its row's link and tooltip say. */
 export function sharingTitle(board: Pick<LibraryBoard, "scope" | "project">): string {
   if (board.scope === "PRIVATE") return "Only you can see this";
   if (board.scope === "PROJECT" && board.project) return `Shared with ${board.project.name}`;

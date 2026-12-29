@@ -152,12 +152,12 @@ export function productPageCommands({
   ];
 }
 
-/** Tags the project navigation commands the bar already offers with the LLM Ops product name. */
+/** Tags the bar's project navigation commands with LLM Ops, but for one that names its product. */
 export function withLlmOpsProductLabel(commands: readonly Command[]): Command[] {
   const label = productById("llm-ops").label;
   return commands.map((command) =>
     command.id.startsWith("nav-ops") || command.id.startsWith("nav-settings")
       ? command
-      : { ...command, productLabel: label },
+      : { productLabel: label, ...command },
   );
 }

@@ -40,7 +40,10 @@ export function BoardMenu({
 }: {
   name: string;
   actions: BoardMenuActions;
-  /** The "Star on…" submenu's entries, drawn only once it opens. */
+  /**
+   * The "Star on…" submenu's entries, drawn only once it opens.
+   * @deprecated No screen stars a board any more: it lists where it was made (ADR-004).
+   */
   starOn?: ReactNode;
   /** A table row shows its "⋮" at rest; a sidebar row only on hover or focus. */
   isAlwaysShown?: boolean;

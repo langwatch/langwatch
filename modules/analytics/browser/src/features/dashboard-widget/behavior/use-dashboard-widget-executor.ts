@@ -35,12 +35,13 @@ import {
 } from "../../../model/dashboard-widget/widget-limit-failure.ts";
 import type { LangWatchQLParameterValue } from "../../../model/lwql-request-state.ts";
 import {
+  type DataFromReading,
   type DataFromReads,
   dataFromRunProjects,
-  OUTSIDE_DATA_FROM,
-  OUTSIDE_DATA_FROM_ERROR,
 } from "../../dashboards/model/board-data-from.ts";
+import { heldQueryError } from "../../dashboards/model/widget-refusal.ts";
 import { runSources } from "../../dashboards/model/widget-sources.ts";
+import type { PickableProject } from "../model/query-projects.ts";
 
 /**
  * The diagnostics that say the server limited a run, shown on the card as one (i) line.
@@ -58,25 +59,32 @@ export function cardLimitMessages(
 }
 
 /**
- * Whether the board reads the organization, not the bound project: true on a Gateway or Governance
- * board (ADR-002, D2). Its runs name the reader's projects through {@link BoardDataFromContext}.
- */
-export const WidgetReadsEveryProjectContext = createContext(false);
-
-/**
- * What a board's Data from lets its widgets read (ADR-003, Revisions R9); undefined on a board
- * whose Data from was never picked, which reads as before.
+ * What a board's widgets that name no project read: the Data from saved with it, or the project
+ * that stores a board with no product (ADR-004); undefined, the project in view.
  */
 export const BoardDataFromContext = createContext<DataFromReads | undefined>(void 0);
 
-/** The words after the board's "Data from", for the widget editor; undefined off a board. */
-export const BoardDataFromNameContext = createContext<string | undefined>(void 0);
+/** How a board stands to what its widgets that name no project read (ADR-004). */
+export type BoardSource = Readonly<{
+  /** How the reader stands to it; undefined on a board that reads the project in view. */
+  reading: DataFromReading | undefined;
+  /** It is a Data from saved with the board, not the board's own project. */
+  isSaved: boolean;
+  /** The board has no product, so a query keeps at least one project someone picked. */
+  needsProject: boolean;
+}>;
 
-/**
- * The `projects` a query's run sends under the board's Data from, named one by one; none leaves it
- * to the bound project, and it is never "all". Throws, so nothing is read, for a query naming
- * data past the board's Data from: the card says so instead (Revisions R9).
- */
+/** What the editor and every run ask before a query naming no project is run. */
+export const BoardSourceContext = createContext<BoardSource>({
+  reading: void 0,
+  isSaved: false,
+  needsProject: false,
+});
+
+/** Projects a card or the editor names without asking: my coding agents and the one in view. */
+export const KnownProjectsContext = createContext<readonly PickableProject[]>([]);
+
+/** The `projects` a query's run sends, named one by one, never "all"; none, the bound project. */
 function runProjectsField({
   query,
   dataFrom,
@@ -84,10 +92,23 @@ function runProjectsField({
   query: Pick<DashboardWidgetQuery, "projects">;
   dataFrom: DataFromReads | undefined;
 }): { projects?: readonly string[] } {
-  const named = query.projects ?? void 0;
-  const projects = dataFrom ? dataFromRunProjects({ reads: dataFrom, named }) : named;
-  if (projects === OUTSIDE_DATA_FROM) throw OUTSIDE_DATA_FROM_ERROR;
+  const projects = dataFromRunProjects({ reads: dataFrom, named: query.projects });
   return projects ? { projects } : {};
+}
+
+/** The one gate before a run: a source it may read, then the parameters its query declares. */
+function checkRun({
+  query,
+  params,
+  reading,
+}: {
+  query: DashboardWidgetQuery;
+  params: Readonly<Record<string, unknown>>;
+  reading: DataFromReading | undefined;
+}) {
+  const held = heldQueryError({ reading, query });
+  if (held) return { ok: false as const, error: held };
+  return validateDashboardWidgetQueryParams({ query, params });
 }
 
 /** Widgets run against the last 24 hours at an hourly step — no toolbar. */
@@ -101,7 +122,6 @@ export interface QueryLastRun {
 
 /** Maps whatever `execute` throws to the same shape a declared-param rejection carries. */
 function toChartQueryError(error: unknown): ChartQueryError {
-  if (error === OUTSIDE_DATA_FROM_ERROR) return OUTSIDE_DATA_FROM_ERROR;
   // ADR-045: registry copy only, with the lwql_* code riding along.
   const explained = explainAnyError(error);
   const handled = readHandledError(error);
@@ -172,6 +192,7 @@ export function useDashboardWidgetExecutor(
   // By value, not by object: a caller that builds the ids afresh each render keeps one run.
   const { dashboardId, widgetId, templateId } = telemetryIdsOf(overrides);
   const dataFrom = useContext(BoardDataFromContext);
+  const { reading } = useContext(BoardSourceContext);
   const execute = useMemo(
     () =>
       createLangWatchQLExecute({
@@ -249,7 +270,7 @@ export function useDashboardWidgetExecutor(
         recordRun(queryName, { ranAt: nowInstant().epochMilliseconds, error });
         throw error;
       }
-      const validation = validateDashboardWidgetQueryParams({ query, params });
+      const validation = checkRun({ query, params, reading });
       if (!validation.ok) {
         recordRun(queryName, { ranAt: nowInstant().epochMilliseconds, error: validation.error });
         throw validation.error;
@@ -264,7 +285,7 @@ export function useDashboardWidgetExecutor(
         throw shaped;
       }
     },
-    [queries, recordRun, runValidated],
+    [queries, reading, recordRun, runValidated],
   );
 
   /**
@@ -274,10 +295,7 @@ export function useDashboardWidgetExecutor(
    */
   const runStandalone = useCallback(
     async (query: DashboardWidgetQuery) => {
-      const validation = validateDashboardWidgetQueryParams({
-        query,
-        params: {},
-      });
+      const validation = checkRun({ query, params: {}, reading });
       if (!validation.ok) {
         recordRun(query.name, { ranAt: nowInstant().epochMilliseconds, error: validation.error });
         return;
@@ -292,7 +310,7 @@ export function useDashboardWidgetExecutor(
         });
       }
     },
-    [recordRun, runValidated],
+    [reading, recordRun, runValidated],
   );
 
   const params: Pick<ChartFrameDashboardContext, "timeWindow" | "granularitySeconds"> = useMemo(

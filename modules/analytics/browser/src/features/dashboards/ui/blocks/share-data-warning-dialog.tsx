@@ -11,13 +11,11 @@ import { Button, HStack, Text, VStack } from "@langwatch/design-system/primitive
 export function ShareDataWarningDialog({
   audience,
   onCancel,
-  onChangeData,
   onShareAnyway,
 }: {
   /** Who the board would be shared with, such as the organization's name; absent while closed. */
   audience: string | undefined;
   onCancel: () => void;
-  onChangeData: () => void;
   onShareAnyway: () => void;
 }) {
   return (
@@ -34,9 +32,6 @@ export function ShareDataWarningDialog({
           <Button size="sm" variant="ghost" data-frame-action="cancel" onClick={onCancel}>
             Cancel
           </Button>
-          <Button size="sm" variant="outline" data-frame-action="secondary" onClick={onChangeData}>
-            Change data
-          </Button>
           <Button size="sm" colorPalette="teal" data-frame-action="primary" onClick={onShareAnyway}>
             Share anyway
           </Button>
@@ -51,10 +46,7 @@ export function ShareDataWarningDialog({
           </Text>
           . Only you can read them.
         </Text>
-        <Banner status="warning">
-          Other members see the layout with no data. Pick data they can read to show them the
-          charts.
-        </Banner>
+        <Banner status="warning">Other members see the layout with no data.</Banner>
       </VStack>
     </Dialog>
   );

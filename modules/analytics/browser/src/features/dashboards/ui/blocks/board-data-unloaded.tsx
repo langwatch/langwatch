@@ -6,14 +6,27 @@
 
 import { Banner, BannerAction } from "@langwatch/design-system/banner";
 
-export function BoardDataUnloaded({ onRetry }: { onRetry: () => void }) {
+export function BoardDataUnloaded({
+  isPartial = false,
+  onRetry,
+}: {
+  /** The widgets that name their own projects are shown below. */
+  isPartial?: boolean;
+  onRetry: () => void;
+}) {
   return (
     <Banner
       status="error"
-      title="Couldn't load this dashboard's data"
+      title={
+        isPartial
+          ? "Couldn't load some of this dashboard's data"
+          : "Couldn't load this dashboard's data"
+      }
       action={<BannerAction onClick={onRetry}>Retry</BannerAction>}
     >
-      What you can read could not be checked, so no chart is shown.
+      {isPartial
+        ? "What you can read could not be checked, so some widgets show no chart."
+        : "What you can read could not be checked, so no chart is shown."}
     </Banner>
   );
 }

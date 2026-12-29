@@ -64,7 +64,7 @@ export class MyDashboardMarkService {
 
 /**
  * In each project, oldest first, the first board each member made under the default name, when
- * no board of that project is marked theirs yet.
+ * no board of that project is marked theirs yet. One with no product is no project's (ADR-004).
  */
 function unmarkedMyDashboards({
   boards,
@@ -80,7 +80,7 @@ function unmarkedMyDashboards({
   for (const board of boards) {
     const { createdById } = board;
     if (createdById === null || board.name !== MY_DASHBOARD_NAME) continue;
-    if (board.myDashboardOfUserId) continue;
+    if (board.myDashboardOfUserId || board.homeProduct === null) continue;
     const owner = `${board.projectId}/${createdById}`;
     if (owners.has(owner)) continue;
     owners.add(owner);

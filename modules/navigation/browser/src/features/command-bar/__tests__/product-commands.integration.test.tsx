@@ -44,6 +44,8 @@ type CommandsOptions = {
   codingAgentSessions?: boolean;
   dashboards?: boolean;
   projectKind?: string;
+  /** The project in view is the reader's own personal one. */
+  isPersonalInView?: boolean;
 };
 
 function filteredFor({
@@ -52,6 +54,7 @@ function filteredFor({
   codingAgentSessions = false,
   dashboards = false,
   projectKind,
+  isPersonalInView = false,
 }: CommandsOptions): FilteredCommands {
   const wrapper = ({ children }: { children: ReactNode }) => (
     <WithStubNavigationHost
@@ -60,6 +63,7 @@ function filteredFor({
         organizations: [ORGANIZATION],
         currentUserId: "user_1",
         openableTeams: [PERSONAL_TEAM],
+        ...(isPersonalInView ? { team: PERSONAL_TEAM } : {}),
         project: {
           id: "project_1",
           slug: "demo",
@@ -246,6 +250,31 @@ describe("Quick Search across products", () => {
       expect(labels).not.toContain("Dashboards");
     });
 
+    /** @scenario Quick Search names Dashboards beside its entry from my personal project */
+    it.each([
+      { place: "my personal project", isPersonalInView: true, library: true, named: "Dashboards" },
+      { place: "a team's project", isPersonalInView: false, library: true, named: "LLM Ops" },
+      {
+        place: "my personal project, the library off",
+        isPersonalInView: true,
+        library: false,
+        named: "LLM Ops",
+      },
+    ])("names $named beside Dashboards from $place", ({ isPersonalInView, library, named }) => {
+      const enabledByOrganizationId = { [ORGANIZATION.id]: library };
+      organizationFlags = { data: { enabledByOrganizationId }, isLoading: false };
+      try {
+        const options = { reachable: EVERYTHING, dashboards: true, isPersonalInView };
+        const entry = commandsFor({ query: "dashboards", ...options }).find(
+          (command) => command.id === "nav-analytics",
+        );
+
+        expect(entry).toMatchObject({ label: "Dashboards", productLabel: named });
+      } finally {
+        organizationFlags = { isLoading: true };
+      }
+    });
+
     /** @scenario "AC3r An analytics search in Quick Search opens Dashboards where the project can reach them" */
     it("opens analytics for an aggregate project", () => {
       expect(analyticsPath({ dashboards: true, projectKind: "aggregate" })).toBe(
@@ -261,7 +290,7 @@ describe("Quick Search across products", () => {
       dashboards = true,
     }: {
       query?: string;
-      area: "open" | "legacy";
+      area: "open" | "closed";
       dashboards?: boolean;
     }) => {
       const enabledByOrganizationId = area === "open" ? { [ORGANIZATION.id]: true } : {};
@@ -302,7 +331,7 @@ describe("Quick Search across products", () => {
 
     /** @scenario No Create a dashboard in Quick Search without the library */
     it("offers none with the library off, nor while Dashboards is out of reach", () => {
-      expect(createDashboard({ area: "legacy" })).toBeUndefined();
+      expect(createDashboard({ area: "closed" })).toBeUndefined();
       expect(createDashboard({ area: "open", dashboards: false })).toBeUndefined();
     });
   });

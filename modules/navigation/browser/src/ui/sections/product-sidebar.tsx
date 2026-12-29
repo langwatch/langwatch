@@ -1,6 +1,6 @@
 /** Sidebar column: product pages and utilities. Host and search palette integration. */
 
-import type { DashboardHomeProduct, StarredDashboardsProject } from "@langwatch/analytics-client";
+import type { StarredDashboardsProject } from "@langwatch/analytics-client";
 import { permissionSatisfiedBy } from "@langwatch/authorization";
 import { RawKbd as Kbd } from "@langwatch/design-system/kbd";
 import { Box, Flex, VStack } from "@langwatch/design-system/primitives";
@@ -21,14 +21,17 @@ import {
 import { type ReactNode, useRef } from "react";
 
 import {
-  DashboardsSidebarStars,
-  ProductDashboards,
+  DashboardsWithoutProduct,
   SavedDashboards,
   StarredDashboards,
 } from "../../behavior/lent-saved-dashboards.tsx";
 import { navigationApi } from "../../behavior/navigation-api.ts";
 import { useSidebarWidthStore } from "../../behavior/sidebar-width.store.ts";
 import { useAdminMenu } from "../../behavior/use-admin-menu.ts";
+import {
+  DashboardsSectionIsLinkContext,
+  useListedHomeProduct,
+} from "../../behavior/use-dashboards-link.ts";
 import { useLlmOpsProject, useLlmOpsProjectSlug } from "../../behavior/use-llm-ops-project-slug.ts";
 import { useMenuScrollPosition } from "../../behavior/use-menu-scroll-position.ts";
 import { useOpsAttentionCount } from "../../behavior/use-ops-attention-count.ts";
@@ -83,6 +86,7 @@ import { SupportMenu } from "../blocks/support-menu.tsx";
 import { ThemeToggle } from "../blocks/theme-toggle.tsx";
 import { featureMenuIcon } from "../elements/feature-menu-icon.tsx";
 import { SideMenuDensityProvider } from "../elements/side-menu-density.tsx";
+import { ListedDashboards } from "./listed-dashboards.tsx";
 import { MainMenuSections } from "./main-menu.tsx";
 import { PersonalSidebarLinks } from "./personal-sidebar.tsx";
 import { InsightsEntry, ProductTopEntries } from "./product-top-entries.tsx";
@@ -434,13 +438,14 @@ function SectionItemsNav({
 }
 
 /**
- * The Dashboards sidebar body: the organization's library and stars with the area on, as at
- * `/dashboards/<id>` (ADR-003, Revisions R4); otherwise the saved-dashboards list analytics
- * lends, with the board the address opens marked (dashboards-v1.feature).
+ * The Dashboards sidebar body: the organization's library and the boards of no product once its
+ * area is open, as at `/dashboards/<id>` (ADR-003, Revisions R4); otherwise, where the project
+ * reaches Dashboards on its own rollout, the project's saved-dashboards list with its "+".
  */
 function DashboardsSidebarBody({ showExpanded }: { showExpanded: boolean }) {
   const host = useNavigationHost();
   const hasOrganizationArea = useOrganizationLibrary();
+  const { reachableProducts } = useReachableProducts();
   const insights = <InsightsEntry product="dashboards" showExpanded={showExpanded} />;
   if (isOrganizationDashboardsPath(host.pathname()) || hasOrganizationArea === true) {
     return (
@@ -450,23 +455,30 @@ function DashboardsSidebarBody({ showExpanded }: { showExpanded: boolean }) {
       </>
     );
   }
-  const pattern = toProjectRoutePattern({
-    pathname: host.pathname(),
-    projectSlug: host.project()?.slug,
-  });
-  if (!showExpanded || hasOrganizationArea === void 0) return insights;
+  const hasProjectBoards =
+    showExpanded && hasOrganizationArea === false && reachableProducts.includes("dashboards");
   return (
     <>
       {insights}
-      <SavedDashboards openPath={dashboardsAreaAt(pattern)?.openPath} />
+      {hasProjectBoards && <ProjectDashboardsSidebarBody />}
     </>
   );
 }
 
+/** A project-targeted rollout's Dashboards sidebar, with the board the address opens marked. */
+function ProjectDashboardsSidebarBody() {
+  const host = useNavigationHost();
+  const pattern = toProjectRoutePattern({
+    pathname: host.pathname(),
+    projectSlug: host.project()?.slug,
+  });
+  return <SavedDashboards openPath={dashboardsAreaAt(pattern)?.openPath} />;
+}
+
 /**
- * The Dashboards sidebar in the organization's area: the library, then the boards the member
- * starred (ADR-003). Templates read LLM Ops data, so they are offered only in LLM Ops (owner,
- * 2026-11-23).
+ * The Dashboards sidebar in the organization's area: the library, then the boards that belong to
+ * no product (owner, 2026-12-23). Templates read LLM Ops data, so they are offered only in LLM
+ * Ops (owner, 2026-11-23).
  */
 function OrganizationDashboardsSidebarBody({ showExpanded }: { showExpanded: boolean }) {
   const host = useNavigationHost();
@@ -479,21 +491,24 @@ function OrganizationDashboardsSidebarBody({ showExpanded }: { showExpanded: boo
         isActive={isOrganizationLibraryPath(host.pathname())}
         showLabel={showExpanded}
       />
-      {showExpanded && <DashboardsSidebarStars />}
+      {showExpanded && <DashboardsWithoutProduct />}
     </>
   );
 }
 
-/** The sidebars that may show the Dashboards section only with every product's flag on. */
-const DASHBOARDS_SECTION_FLAGGED_SURFACES: ReadonlySet<SidebarSurface> = new Set(["gateway", "me"]);
+/** The sidebars that show the project section LLM Ops opens with the organization's read off. */
+const DASHBOARDS_SECTION_IN_LLM_OPS_PROJECT: ReadonlySet<SidebarSurface> = new Set([
+  "gateway",
+  "me",
+]);
 
 /** Main's cadence: a role changed elsewhere reaches the section within a focus. */
 const GRANTS_STALE_TIME_MS = 30_000;
 
 /**
- * The Dashboards section analytics lends. With the organization's area on, each product lists its
- * own boards (ADR-002, decision 8); off, LLM Ops keeps the pinned section. Outside LLM Ops both
- * ask `release_dashboards_in_every_product` too.
+ * The Dashboards section analytics lends: each product lists its own boards (ADR-002,
+ * decision 8) once the organization's Dashboards area is open. With its read off, LLM Ops keeps
+ * the project's own section, and Gateway and Coding agents the one of the project LLM Ops opens.
  */
 function SidebarDashboardsSection({
   surface,
@@ -502,35 +517,18 @@ function SidebarDashboardsSection({
   surface: SidebarSurface;
   showExpanded: boolean;
 }) {
-  const host = useNavigationHost();
   const { reachableProducts } = useReachableProducts();
   const hasOrganizationArea = useOrganizationLibrary();
-  const everyProduct = host.featureFlag(FrontendFlags.release_dashboards_in_every_product);
-  if (!showExpanded || hasOrganizationArea === void 0) return null;
+  const product = useListedHomeProduct({ surface });
+  if (product) return <ListedDashboards product={product} showExpanded={showExpanded} />;
+  if (!showExpanded || hasOrganizationArea !== false) return null;
   if (surface === "llm-ops") {
-    if (!reachableProducts.includes("dashboards")) return null;
-    return hasOrganizationArea ? <ProductDashboards product="llm-ops" /> : <StarredDashboards />;
+    return reachableProducts.includes("dashboards") ? <StarredDashboards /> : null;
   }
-  if (!everyProduct.enabled) return null;
-  const product = homeProductOf(surface);
-  if (hasOrganizationArea) return product ? <ProductDashboards product={product} /> : null;
-  if (!DASHBOARDS_SECTION_FLAGGED_SURFACES.has(surface)) return null;
-  return <InLlmOpsProject />;
+  return DASHBOARDS_SECTION_IN_LLM_OPS_PROJECT.has(surface) ? <InLlmOpsProject /> : null;
 }
 
-/** The sidebars that list their own boards, each surface its own home product. */
-const HOME_PRODUCT_SURFACES: ReadonlyMap<SidebarSurface, DashboardHomeProduct> = new Map([
-  ["llm-ops", "llm-ops"],
-  ["me", "me"],
-  ["gateway", "gateway"],
-  ["governance", "governance"],
-]);
-
-function homeProductOf(surface: SidebarSurface): DashboardHomeProduct | undefined {
-  return HOME_PRODUCT_SURFACES.get(surface);
-}
-
-/** Gateway and Coding agents with the area off: the section works in the project LLM Ops opens. */
+/** Gateway and Coding agents with the read off: the section works in the project LLM Ops opens. */
 function InLlmOpsProject() {
   const llmOpsProject = useLlmOpsProject();
   if (!llmOpsProject) return null;
@@ -627,6 +625,7 @@ export function SidebarContent({
 }) {
   const scrollRegionRef = useRef<HTMLDivElement>(null);
   const scrollEdges = useScrollEdges({ axis: "y" });
+  const isSectionListed = useListedHomeProduct({ surface }) !== void 0;
   // Keyed by surface: each product's menu keeps its own place, and moving
   // between products never restores the place of the menu left behind.
   useMenuScrollPosition({ regionRef: scrollRegionRef, menuKey: surface });
@@ -700,7 +699,9 @@ export function SidebarContent({
             "&::-webkit-scrollbar-track": { background: "transparent", marginBlock: "1.5" },
           }}
         >
-          <ProductSidebarBody surface={surface} showExpanded={showExpanded} />
+          <DashboardsSectionIsLinkContext.Provider value={isSectionListed}>
+            <ProductSidebarBody surface={surface} showExpanded={showExpanded} />
+          </DashboardsSectionIsLinkContext.Provider>
           <SidebarDashboardsSection surface={surface} showExpanded={showExpanded} />
         </VStack>
         <ScrollEdgeFade edge="top" visible={scrollEdges.start} color="bg.page" />

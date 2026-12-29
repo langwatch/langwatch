@@ -67,6 +67,7 @@ function useKeptUntilUnmount(ids: readonly string[]): readonly string[] {
   return [...kept, ...added];
 }
 
+/** @deprecated No screen stars a board any more: it lists where it was made (ADR-004). */
 export function useStarOn({ board }: { board: LibraryBoard }): readonly StarOnTarget[] {
   const host = useAnalyticsHost();
   const organizationId = host.organizationId() ?? "";

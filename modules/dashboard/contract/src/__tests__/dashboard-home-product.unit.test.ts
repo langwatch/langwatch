@@ -1,4 +1,8 @@
-/** A board's home product rules. Spec: dashboards-organization-area.feature (Create, Move). */
+/**
+ * A board's home product rules.
+ * @see modules/dashboard/specs/dashboards-organization-area.feature
+ * @see modules/dashboard/specs/dashboards-where-you-make-them.feature
+ */
 import { describe, expect, it } from "vitest";
 
 import {
@@ -36,6 +40,13 @@ describe("a board's home product", () => {
         ]);
       }
     });
+  });
+
+  /** @scenario "A dashboard with no product cannot be shared with a project" */
+  it("allows Only me and Organization, and never Project, with no product", () => {
+    expect(
+      DASHBOARD_SCOPES.filter((scope) => homeAllowsScope({ homeProduct: null, scope })),
+    ).toEqual(["PRIVATE", "ORGANIZATION"]);
   });
 
   describe("when a board moves", () => {

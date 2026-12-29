@@ -14,6 +14,7 @@ import {
 } from "@langwatch/analytics-contract/dashboard-widget-definition";
 import {
   DASHBOARD_WIDGET_KSUID_RESOURCE,
+  DashboardDataFromRefusedError,
   DashboardNotFoundError,
   DashboardReadOnlyHereError,
   DashboardWidgetDefinitionRefusedError,
@@ -45,6 +46,11 @@ type OnBoard = Readonly<{ onDashboardId?: string }>;
 
 /** A From LangWatch widget was never stored, so it carries no time of its own. */
 const NEVER_STORED = Temporal.Instant.fromEpochMilliseconds(0);
+
+/** The projects these queries name, once each. */
+const namedProjects = (queries: readonly DashboardWidgetQuery[]): string[] => [
+  ...new Set(queries.flatMap(({ projects }) => projects ?? [])),
+];
 
 /** An update's code and queries, each optional; the repository merges them into the stored half. */
 const definitionUpdateSchema = dashboardWidgetDefinitionSchema.partial();
@@ -134,9 +140,10 @@ export class DashboardWidgetService {
         version: DASHBOARD_WIDGET_DEFINITION_VERSION,
       }),
     );
-    await this.#assertProjectsReadable({
+    await this.#assertProjectsNameable({
       projectId: fields.projectId,
       queries: fields.input.queries,
+      stored: [],
       viewer,
       keyReach,
     });
@@ -157,15 +164,14 @@ export class DashboardWidgetService {
     const row = await this.#visibleRow(input);
     this.#assertWritable(input.id, definitionUpdateSchema.safeParse(input.input));
     const sent = fields.input.queries;
-    const queries =
-      sent === undefined
-        ? undefined
-        : mergeQuerySources({ sent, stored: this.#present(row).definition.queries });
+    const stored = sent === undefined ? [] : this.#present(row).definition.queries;
+    const queries = sent === undefined ? undefined : mergeQuerySources({ sent, stored });
     // The merged queries are what gets stored, so they are what must be readable: a query sent
     // without a list keeps the projects it had.
-    await this.#assertProjectsReadable({
+    await this.#assertProjectsNameable({
       projectId: fields.projectId,
       queries: queries ?? [],
+      stored,
       viewer,
       keyReach,
     });
@@ -200,13 +206,14 @@ export class DashboardWidgetService {
   }
 
   /**
-   * A query stores only projects its writer can read: a member by the `analytics:view` they
-   * hold on each, a project credential by naming its own project alone. A project that is
-   * missing, foreign or unreadable gets the one id-free answer (AC210c).
+   * A query stores only projects its writer can read: a member by `analytics:view` on each, a
+   * project credential its own alone; any other gets one id-free answer (AC210c). None it adds
+   * may be an aggregate, whose own data is empty; one `stored` stays, so other edits still save.
    */
-  async #assertProjectsReadable({
+  async #assertProjectsNameable({
     projectId,
     queries,
+    stored,
     viewer,
     keyReach,
   }: {
@@ -214,12 +221,19 @@ export class DashboardWidgetService {
   } & Viewed &
     Keyed & {
       queries: readonly DashboardWidgetQuery[];
+      /** The widget's queries before the write. */
+      stored: readonly DashboardWidgetQuery[];
     }): Promise<void> {
     // One check over the ids all queries name, once each: the schema already holds each query's
     // list to the cap, and a repeated id costs one permission read.
-    const named = [...new Set(queries.flatMap((query) => query.projects ?? []))];
+    const named = namedProjects(queries);
     if (named.length === 0) return;
     await this.#assertListReadable({ projectId, named, viewer, keyReach });
+    const before = new Set(namedProjects(stored));
+    const added = named.filter((id) => !before.has(id));
+    if (await this.#boards.hasAggregate({ projectIds: added })) {
+      throw new DashboardDataFromRefusedError("aggregate-widget");
+    }
   }
 
   /**

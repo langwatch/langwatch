@@ -3,9 +3,11 @@
  * The ask bar on a board, against an in-memory server: typing opens the picker, and a
  * question asked there or from the bar reaches Langy with the board attached, writing nothing.
  * @see modules/dashboard/specs/dashboards-v2.feature
+ * @see modules/dashboard/specs/dashboards-where-you-make-them.feature
  */
 
 import type { UiProcedureCall } from "@langwatch/browser/testing-transport";
+import type { DashboardDataFrom, DashboardProduct } from "@langwatch/dashboard-contract";
 import { cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
@@ -30,7 +32,10 @@ const BOARD = {
 };
 
 /** One board with nothing on it, answered from memory; every call is kept. */
-function inMemoryServer() {
+function inMemoryServer({
+  homeProduct = BOARD.homeProduct,
+  dataFrom = null,
+}: { homeProduct?: DashboardProduct; dataFrom?: DashboardDataFrom | null } = {}) {
   const state = { calls: [] as UiProcedureCall[] };
   const answer = (call: UiProcedureCall): Promise<unknown> => {
     state.calls.push(call);
@@ -38,7 +43,7 @@ function inMemoryServer() {
       case "boards.listStarred":
         return Promise.resolve([]);
       case "boards.getAll":
-        return Promise.resolve([{ ...BOARD }]);
+        return Promise.resolve([{ ...BOARD, homeProduct, dataFrom }]);
       case "dashboardWidgets.list":
         return Promise.resolve([]);
       default:
@@ -108,6 +113,56 @@ describe("Langy on a board", () => {
         expect(host.langyAsks).toHaveLength(1);
         expect(host.langyAsks[0]?.question).toBe("What needs attention?");
         expect(host.langyAsks[0]?.context[0]).toMatchObject({ label: "Weekly review" });
+      });
+    });
+
+    describe("when the member asks on a dashboard with no product, or on one of a project", () => {
+      /** @scenario "Langy asks which project where the dashboard has none" */
+      it.each([
+        ["no product", null, true],
+        ["a project", "llm-ops", false],
+      ] as const)(
+        "on one of %s, tells Langy whether to ask which project a widget reads",
+        async (_of, homeProduct, asksFirst) => {
+          const user = userEvent.setup();
+          const host = openBoard({ server: inMemoryServer({ homeProduct }) });
+
+          await user.click(await screen.findByRole("button", { name: "What needs attention?" }));
+
+          const ref = host.langyAsks[0]?.context[0]?.ref ?? "";
+          expect(ref).toContain('dashboard "Weekly review" (id board-1)');
+          expect(ref.includes("ask which project it reads")).toBe(asksFirst);
+        },
+      );
+    });
+
+    describe("when the member asks on a dashboard whose saved Data from is another project", () => {
+      /** @scenario "A widget from the catalogue or Langy reads the project I am in" */
+      it("tells Langy to name the project they are in on a widget it adds", async () => {
+        const user = userEvent.setup();
+        const dataFrom = { kind: "project", projectId: "proj-docs" } as const;
+        const host = openBoard({ server: inMemoryServer({ dataFrom }) });
+
+        await user.click(await screen.findByRole("button", { name: "What needs attention?" }));
+
+        const ref = host.langyAsks[0]?.context[0]?.ref ?? "";
+        expect(ref).toContain(`list project ${BOARD.projectId} in each query's projects`);
+        expect(ref).not.toContain("proj-docs");
+      });
+    });
+
+    describe("when the member asks on a dashboard whose saved Data from they can't use", () => {
+      /** @scenario "With saved data I can't use, I pick the project before adding a widget" */
+      it("tells Langy to ask which project a widget reads", async () => {
+        const user = userEvent.setup();
+        const dataFrom = { kind: "coding-agents", userId: "user-colleague" } as const;
+        const server = inMemoryServer({ homeProduct: "me", dataFrom });
+        const host = openBoard({ server, query: { addBlock: "open" } });
+
+        await user.type(await screen.findByRole("searchbox"), "Why did cost jump last week?");
+        await user.click(screen.getByRole("button", { name: "Ask Langy" }));
+
+        expect(host.langyAsks[0]?.context[0]?.ref).toContain("ask which project it reads");
       });
     });
 

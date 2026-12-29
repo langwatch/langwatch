@@ -1,9 +1,7 @@
 /**
  * @vitest-environment jsdom
- * Deleting, renaming and duplicating a board from the organization's Dashboards library, and its
- * "Star on…" areas.
+ * Deleting, renaming and duplicating a board from the organization's Dashboards library.
  * @see modules/dashboard/specs/dashboards-organization-area.feature
- * @see modules/dashboard/specs/dashboards-v4.feature
  */
 
 import { resolveUiFailureCopy } from "@langwatch/browser-host/feedback";
@@ -14,11 +12,10 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
-  ALPHA,
+  COMBINED,
   IN_VIEW,
   inputsTo,
   type LibraryAnswers,
-  PERSONAL,
   renderLibrary,
   row,
   SHOP,
@@ -62,22 +59,6 @@ describe("the Dashboards library's board edits", () => {
     });
   });
 
-  describe("given the member starred boards before stars were dropped", () => {
-    /** @scenario "Delete, rename and duplicate from the library" */
-    it("offers no Star, Unstar or star toggle on any row, since the library reads no stars", async () => {
-      const { user } = renderLibrary({
-        listed: [row({ id: "board-shop", name: "Shop board" })],
-      });
-
-      await user.click(await screen.findByRole("button", { name: "Actions for Shop board" }));
-
-      expect(await screen.findByRole("menuitem", { name: "Rename" })).toBeVisible();
-      expect(screen.queryByRole("menuitem", { name: "Unstar" })).toBeNull();
-      expect(screen.queryByRole("menuitem", { name: "Move up" })).toBeNull();
-      expect(screen.queryByRole("button", { name: "Unstar Shop board" })).toBeNull();
-    });
-  });
-
   describe("when the member renames a board they may edit", () => {
     /** @scenario "Delete, rename and duplicate from the library" */
     it("saves the name in place in its own project on Enter, and says so", async () => {
@@ -118,47 +99,8 @@ describe("the Dashboards library's board edits", () => {
 
       await user.click(await screen.findByRole("button", { name: "Actions for Everyone's board" }));
 
-      expect(await screen.findByRole("menuitem", { name: "Star on…" })).toBeVisible();
+      expect(await screen.findByRole("menuitem", { name: "Move to product…" })).toBeVisible();
       expect(screen.queryByRole("menuitem", { name: "Rename" })).toBeNull();
-    });
-  });
-
-  describe("given I starred a board on my personal project and on Alpha", () => {
-    /** @scenario '"Star on…" places a board on the areas that matter to it, for me only' */
-    it('lists no personal project under "Star on…", though the board is on mine', async () => {
-      const on = (projectId: string) => ({
-        sidebar: { area: "llm-ops", projectId },
-        addedIds: ["board-shop"],
-        removedIds: [],
-      });
-      const { user } = renderLibrary({
-        answers: { "boards.sidebarPlacements": { sidebars: [on(PERSONAL.id), on(ALPHA.id)] } },
-      });
-
-      await user.click(await screen.findByRole("button", { name: "Actions for Shop board" }));
-      await user.click(await screen.findByRole("menuitem", { name: "Star on…" }));
-      // Alpha shows once the placements and the scope graph have both answered.
-      await screen.findByRole("menuitemcheckbox", { name: ALPHA.name });
-      const areas = screen.getAllByRole("menuitemcheckbox").map((item) => item.textContent);
-
-      expect(areas).toContain(IN_VIEW.name);
-      expect(areas).not.toContain(PERSONAL.name);
-    });
-  });
-
-  describe("given a board of another project, starred on no project", () => {
-    /** @scenario '"Star on…" places a board on the areas that matter to it, for me only' */
-    it('lists the project in view under "Star on…", unticked', async () => {
-      // Alpha is in the store and the scope graph, but neither the board's, in view nor starred on.
-      const { user } = renderLibrary({ storeProjects: [IN_VIEW, ALPHA] });
-
-      await user.click(await screen.findByRole("button", { name: "Actions for Shop board" }));
-      await user.click(await screen.findByRole("menuitem", { name: "Star on…" }));
-
-      const inView = await screen.findByRole("menuitemcheckbox", { name: IN_VIEW.name });
-      expect(inView).toHaveAttribute("aria-checked", "false");
-      const listed = screen.getAllByRole("menuitemcheckbox").map((item) => item.textContent);
-      expect(listed).not.toContain(ALPHA.name);
     });
   });
 
@@ -330,9 +272,9 @@ describe("the Dashboards library's board edits", () => {
     /** @scenario "A copy of a board keeps its Data from" */
     it.each([
       [
-        "none on another member's coding agents, now my own",
+        "its own on another member's coding agents, now my own",
         { kind: "coding-agents", userId: "user-colleague" },
-        {},
+        { projects: ["ops"] },
       ],
       [
         "its own on my coding agents",
@@ -370,6 +312,123 @@ describe("the Dashboards library's board edits", () => {
       ]);
     });
 
+    /** A stored widget of "Shop board" whose one query names these projects, or none. */
+    const shopWidget = ({ name, projects }: { name: string; projects?: string[] }) => ({
+      id: `widget-${name}`,
+      dashboardId: "board-shop",
+      name,
+      graph: {
+        version: 1,
+        code: "export default () => null;",
+        queries: [{ name: "main", sql: "SELECT 1", ...(projects ? { projects } : {}) }],
+      },
+      gridColumn: 0,
+      gridRow: 0,
+      colSpan: 4,
+      rowSpan: 3,
+    });
+
+    /** @scenario "A copy keeps the projects its widgets name" */
+    it("switches only the widgets that name no project to my own coding agents", async () => {
+      const { host, calls } = await duplicateReading(
+        { kind: "coding-agents", userId: "user-colleague" },
+        {
+          scope: "ORGANIZATION",
+          answers: {
+            "dashboardWidgets.list": [
+              shopWidget({ name: "Ops errors", projects: ["ops"] }),
+              shopWidget({ name: "Sessions" }),
+            ],
+            "dashboardWidgets.create": { id: "copy-widget" },
+          },
+        },
+      );
+
+      await waitFor(() => expect(host.navigations).toEqual(["/dashboards/board-new"]));
+      expect(inputsTo(calls, "boards.createAtScope")).toEqual([
+        expect.objectContaining({ dataFrom: { kind: "coding-agents", userId: "user-1" } }),
+      ]);
+      expect(inputsTo(calls, "dashboardWidgets.create")).toEqual([
+        expect.objectContaining({
+          name: "Ops errors",
+          queries: [{ name: "main", sql: "SELECT 1", projects: ["ops"] }],
+        }),
+        expect.objectContaining({
+          name: "Sessions",
+          queries: [{ name: "main", sql: "SELECT 1" }],
+        }),
+      ]);
+    });
+
+    /** @scenario "A copy keeps the projects its widgets name" */
+    it("says so and leaves no copy when the server refuses a project a widget names", async () => {
+      const { host, calls } = await duplicateReading(
+        { kind: "coding-agents", userId: "user-colleague" },
+        {
+          scope: "ORGANIZATION",
+          answers: {
+            "dashboardWidgets.list": [shopWidget({ name: "Ops errors", projects: ["ops"] })],
+            "dashboardWidgets.create": new UiProcedureRefusal("project_not_found", 404),
+          },
+        },
+      );
+
+      await waitFor(() => expect(host.failures).toHaveLength(1));
+      await waitFor(() =>
+        expect(inputsTo(calls, "boards.delete")).toEqual([
+          { projectId: IN_VIEW.id, dashboardId: "board-new" },
+        ]),
+      );
+      // Asked once, as named: never tried again on another source.
+      expect(inputsTo(calls, "dashboardWidgets.create")).toEqual([
+        expect.objectContaining({
+          queries: [{ name: "main", sql: "SELECT 1", projects: ["ops"] }],
+        }),
+      ]);
+      expect(host.navigations).toEqual([]);
+      expect(screen.queryByText(/is incomplete$/)).toBeNull();
+    });
+
+    /** Every write a copy made, by path: a refused one stops at the first, nothing to undo. */
+    const writes = (calls: readonly UiProcedureCall[]) =>
+      calls
+        .map(({ path }) => path)
+        .filter((path) => /^(boards|dashboardWidgets)\.(batch|create|delete|set|up)/.test(path));
+
+    /** @scenario "A copy that can't be completed leaves nothing" */
+    it.each([
+      { named: "I can't read", id: "secret", title: "Project not found" },
+      { named: "combining others", id: COMBINED.id, title: "This dashboard can't be copied" },
+    ])("makes nothing where a widget names a project $named", async ({ id, title }) => {
+      const { host, calls } = await duplicateReading(null, {
+        answers: {
+          "dashboardWidgets.list": [shopWidget({ name: "Refused", projects: [id] })],
+          "boards.delete": new UiProcedureRefusal("permission_denied", 403),
+        },
+      });
+
+      await waitFor(() => expect(host.failures).toHaveLength(1));
+      expect(host.failures.map((failure) => resolveUiFailureCopy(failure).title)).toEqual([title]);
+      expect(writes(calls)).toEqual([]);
+      expect(host.navigations).toEqual([]);
+    });
+
+    /** @scenario "A copy that can't be completed leaves nothing" */
+    it("says the copy is incomplete and still there when it can't be removed", async () => {
+      const { host } = await duplicateReading(null, {
+        answers: {
+          "dashboardWidgets.list": [shopWidget({ name: "Sessions" })],
+          "dashboardWidgets.create": new UiProcedureRefusal("permission_denied", 403),
+          "boards.delete": new UiProcedureRefusal("permission_denied", 403),
+        },
+      });
+
+      expect(await screen.findByText('"Shop board copy" is incomplete')).toBeVisible();
+      expect(screen.getByText(/^It's missing widgets and couldn't be removed\./)).toBeVisible();
+      expect(host.failures).toHaveLength(1);
+      expect(host.navigations).toEqual([]);
+    });
+
     /** @scenario "A copy of a board keeps its Data from" */
     it("sets none on the copy of a board never picked", async () => {
       const { host, calls } = await duplicateReading(null);
@@ -379,12 +438,6 @@ describe("the Dashboards library's board edits", () => {
         { projectId: IN_VIEW.id, name: "Shop board copy", scope: "PROJECT" },
       ]);
     });
-
-    /** Every write a copy made, by path: a refused one stops at the first, nothing to undo. */
-    const writes = (calls: readonly UiProcedureCall[]) =>
-      calls
-        .map(({ path }) => path)
-        .filter((path) => /^(boards|dashboardWidgets)\.(batch|create|delete|set|up)/.test(path));
 
     /** @scenario "A copy of a board keeps its Data from" */
     it("says why and leaves no copy when the server refuses the Data from", async () => {
@@ -425,9 +478,9 @@ describe("the Dashboards library's board edits", () => {
       await waitFor(() => expect(host.failures).toHaveLength(1));
       expect(host.failures.map((failure) => resolveUiFailureCopy(failure))).toEqual([
         expect.objectContaining({
-          title: "Pick one project first",
+          title: "This dashboard can't be copied",
           description:
-            "A dashboard can't read a project that combines several projects. Pick one project first.",
+            "It reads a project that combines several projects. Open one of them and make a new dashboard there.",
         }),
       ]);
       expect(writes(calls)).toEqual(["boards.createAtScope"]);

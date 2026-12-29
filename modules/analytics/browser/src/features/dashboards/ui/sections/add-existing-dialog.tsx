@@ -16,9 +16,9 @@ import { useState } from "react";
 import { useAnalyticsHost } from "../../../../model/analytics-host.ts";
 import { type LibrarySort, nextLibrarySort } from "../../model/library-filters.ts";
 import {
-  HOME_PRODUCT_LABELS,
   type LibraryBoard,
   ownerLabel,
+  productLabel,
   whoSees,
 } from "../../model/organization-library.ts";
 import { type AddExistingRow, addExistingPage } from "../../model/sidebar-placements.ts";
@@ -214,7 +214,7 @@ function AddExistingTableRow({
         </HStack>
       </ListTable.Cell>
       <ListTable.Cell tone="muted" truncate width={LIBRARY_COLUMNS.product.width}>
-        {HOME_PRODUCT_LABELS[board.homeProduct]}
+        {productLabel(board.homeProduct)}
       </ListTable.Cell>
       <ListTable.Cell tone="muted" truncate width={LIBRARY_COLUMNS.whoSees.width}>
         {whoSees(board)}

@@ -11,7 +11,7 @@ import { inStableOrder } from "../rules/langwatch-ql-project-selection.rules.ts"
 
 type Dependencies = Readonly<{ authz: AuthzApi; projects: ProjectApi }>;
 
-/** The projects a card's editor may offer a member: live ones in the project's organization. */
+/** The projects a card may name to a member, by kind: live ones in the project's organization. */
 export class LangWatchQLReadableProjectsService {
   static create(dependencies: Dependencies): LangWatchQLReadableProjectsService {
     return new LangWatchQLReadableProjectsService(dependencies);
@@ -46,7 +46,7 @@ export class LangWatchQLReadableProjectsService {
 
     return identities
       .filter(({ id }) => decided.projects.get(id) === true)
-      .map(({ id, name }) => ({ id, name }));
+      .map(({ id, name, kind }) => ({ id, name, kind }));
   }
 
   /** Whether the card's own project is an aggregate, whose members may not be attached yet. */

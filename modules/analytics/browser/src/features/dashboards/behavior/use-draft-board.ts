@@ -8,7 +8,7 @@
 import { type UiAnalytics, useUiAnalytics } from "@langwatch/browser-host/analytics";
 import { defineSlice } from "@langwatch/browser-host/global-store";
 import type {
-  DashboardHomeProduct,
+  DashboardProduct,
   DashboardProject,
   DashboardScope,
 } from "@langwatch/dashboard-contract";
@@ -25,6 +25,7 @@ import {
   withQueryString,
 } from "../model/boards.ts";
 import { dashboardCreated } from "../model/dashboard-usage-events.ts";
+import { refreshBoardLists } from "./refresh-board-lists.ts";
 import { WIDGET_PICKER_QUERY_KEY, withBlockPickerOpen } from "./use-block-picker-address.ts";
 import type { SavedBoard } from "./use-saved-dashboards.ts";
 
@@ -41,7 +42,8 @@ export type DraftEdit = {
 
 /** Where a draft lives and what it is stored as. */
 type DraftFrame = {
-  homeProduct: DashboardHomeProduct;
+  /** Null in Dashboards: a board made there belongs to no product (ADR-004). */
+  homeProduct: DashboardProduct;
   scope: DashboardScope;
   /** Opened in Dashboards (`/dashboards/new`), so it stays there once stored. */
   atOrganization: boolean;
@@ -55,6 +57,13 @@ const PROJECT_FRAME: DraftFrame = {
   atOrganization: false,
   project: void 0,
 };
+
+/** At the top of Dashboards: no product, and only its maker sees it until they share it. */
+const DASHBOARDS_FRAME = {
+  homeProduct: null,
+  scope: "PRIVATE",
+  atOrganization: true,
+} as const;
 
 type DraftState = DraftFrame & {
   /** Bumped by every "+", so a new draft never inherits the screen of the last one. */
@@ -122,13 +131,13 @@ export function useStartDraft() {
 
 /** `/dashboards/new` opened afresh: the draft is held in the member's store project. */
 export function holdDraftInDashboards(project: DashboardProject): void {
-  useDraftStore.setState({ projectId: project.id, project, atOrganization: true });
+  useDraftStore.setState({ projectId: project.id, project, ...DASHBOARDS_FRAME });
 }
 
 /** A fresh draft in place of the one held, keeping the generation moving and where it opened. */
 function restartDraft(projectId: string): DraftState {
   const at = useDraftStore.getState();
-  const place = at.project?.id === projectId ? { atOrganization: true, project: at.project } : {};
+  const place = at.project?.id === projectId ? { ...DASHBOARDS_FRAME, project: at.project } : {};
   const fresh = { ...PROJECT_FRAME, ...place, generation: at.generation + 1, projectId, ...FRESH };
   useDraftStore.setState(fresh);
   return fresh;
@@ -174,14 +183,6 @@ type DraftWriter = {
   analytics: UiAnalytics;
   utils: ReturnType<typeof analyticsApi.useUtils>;
 };
-
-function refreshLists({ utils, projectId, host }: DraftWriter) {
-  return Promise.all([
-    utils.boards.getAll.invalidate({ projectId }),
-    utils.boards.listStarred.invalidate({ projectId }),
-    utils.boards.listInOrganization.invalidate({ organizationId: host.organizationId() ?? "" }),
-  ]);
-}
 
 /** Where the stored board opens: in Dashboards when the draft was opened there. */
 function storedBoardPath({
@@ -253,7 +254,11 @@ async function storeDraft({
       ? dashboardCreated({ createdFrom: "blank" })
       : dashboardCreated({ createdFrom: "template", templateId: edit.templateId }),
   );
-  if (isHeld(at)) useDraftStore.setState({ savedId: created.id });
+  // Held under the name it was stored with: the lists read next hold that name too, and an
+  // unnamed draft would be numbered past its own board until the address moves.
+  if (isHeld(at)) {
+    useDraftStore.setState((held) => ({ savedId: created.id, name: held.name ?? name }));
+  }
   // A cleared description stays cleared; a pin taken off while this ran is not written.
   const description = edit.description === void 0 ? at.description : edit.description;
   const pin = (at.pin || edit.pin === true) && (!isHeld(at) || useDraftStore.getState().pin);
@@ -264,7 +269,7 @@ async function storeDraft({
   }).catch((error: unknown) =>
     host.failed({ error, fallbackTitle: "Couldn't save the description" }),
   );
-  await refreshLists(writer);
+  await refreshBoardLists(writer);
   // Only while this draft is still on screen: a member who moved on stays where they went.
   // As last written: the first edit may have just opened the widget editor, whose key comes along.
   const route = host.addressNow();
@@ -296,7 +301,7 @@ function materialiseDraft({ writer, edit }: { writer: DraftWriter; edit: DraftEd
       // A pin taken off while the store ran is not written.
       const pin = edit.pin === true && (!isHeld(at) || useDraftStore.getState().pin);
       await applyEdit({ writer, dashboardId, edit: { ...edit, pin } });
-      await refreshLists(writer);
+      await refreshBoardLists(writer);
       return dashboardId;
     });
     // The next edit waits on this one, and still gets the board when this one is refused.

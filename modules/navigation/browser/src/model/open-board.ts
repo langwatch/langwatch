@@ -14,9 +14,10 @@ import {
   productFromPathname,
 } from "./products.ts";
 
-/** What the shell knows of the open board: where it lives and whether a project owns its view. */
+/** What the shell knows of the open board: which project it reads, as the top bar says it. */
 export type OpenBoard = {
-  homeProduct: ProductId;
+  /** It reads a project the top bar names, so the organization's address keeps the switcher. */
+  hasProjectSwitcher: boolean;
   /** Shared with its project, so it reads that project whatever project is in view. */
   isProjectShared: boolean;
 };

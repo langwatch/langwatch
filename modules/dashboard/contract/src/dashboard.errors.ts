@@ -64,18 +64,24 @@ export class DashboardScopeAuthorOnlyError extends HandledError {
   }
 }
 
+/** What a project that combines others is refused with: as a Data from, and on a widget. */
+const COMBINED_REFUSALS = {
+  aggregate: "A dashboard can't show a project that combines other projects",
+  "aggregate-widget": "A widget can't read a project that combines other projects",
+} as const;
+
 /**
- * A Data from the member may not pick: another member's coding agents, a project they do not
- * read, or Gateway or Governance they may not open (ADR-003, decision 5). `aggregate`: a project
- * they do read, but which holds no data of its own. Nothing is written.
+ * A Data from the member may not pick, so nothing is written: data they can't read (ADR-003,
+ * decision 5), or `aggregate`, a project they read that holds no data of its own;
+ * `aggregate-widget`: one a widget names.
  */
 export class DashboardDataFromRefusedError extends HandledError {
   declare readonly code: "dashboard_data_from_refused";
 
-  constructor(kind: DashboardDataFrom["kind"] | "aggregate") {
+  constructor(kind: DashboardDataFrom["kind"] | keyof typeof COMBINED_REFUSALS) {
     const message =
-      kind === "aggregate"
-        ? "A dashboard can't show a project that combines other projects"
+      kind === "aggregate" || kind === "aggregate-widget"
+        ? COMBINED_REFUSALS[kind]
         : "You can't read that data";
     super("dashboard_data_from_refused", message, {
       httpStatus: 403,
@@ -86,11 +92,11 @@ export class DashboardDataFromRefusedError extends HandledError {
   }
 }
 
-/** A board outside LLM Ops made or set to Project: no project lists it (ADR-002, decision 8). */
+/** A board outside LLM Ops, or in no product, made or set to Project: no project lists it. */
 export class DashboardHomeNeedsOrgScopeError extends HandledError {
   declare readonly code: "dashboard_home_needs_org_scope";
 
-  constructor(homeProduct: string) {
+  constructor(homeProduct: string | null) {
     super(
       "dashboard_home_needs_org_scope",
       "Only an LLM Ops dashboard can be shared with its project",

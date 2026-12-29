@@ -1,12 +1,11 @@
 // @vitest-environment jsdom
 /**
  * A card reads the project it is opened under: on an Organization board that is the project
- * the Project chip names, whoever owns the board, and a query that stores no projects names none.
+ * the header names, whoever owns the board, and a query that stores no projects names none.
  * @see modules/dashboard/specs/dashboards-v2.feature AC206c
  */
 import type { DashboardWidgetQuery } from "@langwatch/analytics-contract/dashboard-widget-definition";
 import { renderHook } from "@testing-library/react";
-import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 const { mutate } = vi.hoisted(() => ({ mutate: vi.fn() }));
@@ -17,17 +16,11 @@ vi.mock("../../../../behavior/analytics-api.ts", () => ({
   },
 }));
 
-import {
-  useDashboardWidgetExecutor,
-  WidgetReadsEveryProjectContext,
-} from "../use-dashboard-widget-executor.ts";
+import { useDashboardWidgetExecutor } from "../use-dashboard-widget-executor.ts";
 
 const QUERY: DashboardWidgetQuery = { name: "main", sql: "SELECT 1 AS n" };
 
-async function runUnder(
-  projectId: string,
-  { readsEveryProject = false }: { readsEveryProject?: boolean } = {},
-): Promise<{ projectId: string; projects?: unknown }> {
+async function runUnder(projectId: string): Promise<{ projectId: string; projects?: unknown }> {
   mutate.mockReset();
   mutate.mockResolvedValue({
     columns: [],
@@ -37,12 +30,7 @@ async function runUnder(
     followsTimeWindow: false,
     followsGranularity: false,
   });
-  const wrapper = ({ children }: { children: ReactNode }) => (
-    <WidgetReadsEveryProjectContext.Provider value={readsEveryProject}>
-      {children}
-    </WidgetReadsEveryProjectContext.Provider>
-  );
-  const { result } = renderHook(() => useDashboardWidgetExecutor(projectId, [QUERY]), { wrapper });
+  const { result } = renderHook(() => useDashboardWidgetExecutor(projectId, [QUERY]));
   await result.current.executeQuery({
     queryName: "main",
     params: {},
@@ -61,15 +49,5 @@ describe("given an Organization board opened under two different projects", () =
     expect(underOwner.projectId).toBe("proj-owner");
     expect(underViewer.projectId).toBe("proj-viewer");
     expect(underViewer).not.toHaveProperty("projects");
-  });
-});
-
-describe("given a Gateway or Governance board, which reads the organization (ADR-002, D2)", () => {
-  /** @scenario "A Gateway or Governance board's widget reads every project I may read" */
-  it('never sends "all": a run named no projects reads the bound project alone', async () => {
-    const run = await runUnder("proj-anchor", { readsEveryProject: true });
-
-    expect(run.projectId).toBe("proj-anchor");
-    expect(run).not.toHaveProperty("projects");
   });
 });

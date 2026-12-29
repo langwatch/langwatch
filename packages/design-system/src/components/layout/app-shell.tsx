@@ -12,6 +12,12 @@ import { ICON_RAIL_LABEL_PX } from "../../system/text-styles.ts";
 import { useReducedMotion } from "../../use-reduced-motion.ts";
 import { Dialog } from "../overlays/dialog.tsx";
 
+export {
+  SidebarSectionHeading,
+  type SidebarSectionHeadingLink,
+  SidebarSectionLabel,
+} from "./sidebar-section-heading.tsx";
+
 export const ICON_RAIL_WIDTH = "64px";
 
 /** One product on the rail: its icon over a short label, the current one lifted and marked. */
@@ -184,18 +190,6 @@ export function AppTopBar({
   );
 }
 
-/**
- * A sidebar group's title: 12px medium sentence case, at 4.5:1 in both modes. Every sidebar
- * group title uses it, so a group one module lends reads the same as navigation's own.
- */
-export function SidebarSectionLabel({ label }: { label: string }) {
-  return (
-    <Text textStyle="groupLabel" color="nav.fgMuted" whiteSpace="nowrap">
-      {label}
-    </Text>
-  );
-}
-
 /** A collapsible group of sidebar links; the owner keeps whether it is open. */
 export function SidebarSection({
   label,
@@ -203,6 +197,7 @@ export function SidebarSection({
   isExpanded,
   onToggle,
   showExpanded,
+  dividesIcons = false,
   tourId,
   children,
 }: {
@@ -212,9 +207,14 @@ export function SidebarSection({
   isExpanded: boolean;
   onToggle: () => void;
   showExpanded: boolean;
+  /** Closed to its icons, the sidebar shows a thin line where an open group's heading was. */
+  dividesIcons?: boolean;
   tourId?: string;
   children: ReactNode;
 }) {
+  const isDivider = dividesIcons && !showExpanded && isExpanded;
+  // The icon column cuts off what sits in the middle of the open menu's width.
+  const startsAtIcons = showExpanded || dividesIcons;
   return (
     <VStack width="full" gap={0.5} align="start" data-tour={tourId}>
       <Box asChild width="full" cursor="pointer">
@@ -222,21 +222,26 @@ export function SidebarSection({
           type="button"
           aria-label={`${isExpanded ? "Collapse" : "Expand"} ${label}`}
           aria-expanded={isExpanded}
+          // Out of the Tab order, not removed: the reader may be on it when the menu closes.
+          tabIndex={isDivider ? -1 : void 0}
           onClick={onToggle}
         >
           <HStack
             width="full"
             minHeight="28px"
-            paddingX={showExpanded ? 2 : 3}
-            paddingTop={2.5}
+            paddingX={startsAtIcons ? 2 : 3}
+            paddingTop={isDivider ? 0.5 : 2.5}
             paddingBottom={0.5}
             gap={showExpanded ? 1 : 0}
-            justifyContent={showExpanded ? "flex-start" : "center"}
+            justifyContent={startsAtIcons ? "flex-start" : "center"}
             borderRadius="md"
             color="nav.fgMuted"
             _hover={{ color: "nav.fg" }}
           >
             {showExpanded ? heading : null}
+            {isDivider ? (
+              <Box data-testid="sidebar-icon-divider" width={4} height="1px" background="border" />
+            ) : null}
             {isExpanded ? null : (
               <Box opacity={0.5} display="flex">
                 <ChevronRight size={13} aria-hidden="true" />

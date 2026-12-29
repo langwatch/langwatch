@@ -9,7 +9,7 @@ import { cleanup } from "@testing-library/react";
 import { type ReactNode, useState } from "react";
 
 import { navigationApi } from "../../../behavior/navigation-api.ts";
-import { WithStubNavigationHost } from "../../../testing.tsx";
+import { type StubNavigationReadings, WithStubNavigationHost } from "../../../testing.tsx";
 import { NavigationShell } from "../navigation-shell.tsx";
 
 const team = {
@@ -36,8 +36,15 @@ const ANSWERS: Readonly<Record<string, unknown>> = {
 };
 
 const unexpectedReads = new Set<string>();
+let suiteAnswers: Readonly<Record<string, unknown>> = {};
+
+/** Answers reads for one test in place of the shell's own; forgotten by `leaveTheShell`. */
+export function answerReads(answers: Readonly<Record<string, unknown>>) {
+  suiteAnswers = answers;
+}
 
 const transport = answeringUiTransport(({ path }) => {
+  if (path in suiteAnswers) return Promise.resolve(suiteAnswers[path]);
   if (path in ANSWERS) return Promise.resolve(ANSWERS[path]);
   unexpectedReads.add(path);
   return Promise.reject(new Error(`${path} is not answered in this test`));
@@ -48,6 +55,8 @@ export type SidebarTestShellProps = {
   pathname?: string;
   mode?: "product-switcher" | "icon-rail";
   isLoading?: boolean;
+  /** Read in place of the shell's own. */
+  readings?: Partial<StubNavigationReadings>;
   /** Extra release flags and a Cloud deployment, for a product only Cloud shows. */
   flags?: Readonly<Record<string, { enabled: boolean; isLoading: boolean }>>;
   isSaaS?: boolean;
@@ -58,6 +67,7 @@ export function SidebarTestShell({
   pathname = "/demo/traces",
   mode = "product-switcher",
   isLoading = false,
+  readings = {},
   flags = {},
   isSaaS = false,
 }: SidebarTestShellProps) {
@@ -82,6 +92,7 @@ export function SidebarTestShell({
           },
           deployment: { isSaaS },
           commandBar: { shortcut: "⌘K", open: () => void 0, trigger: null },
+          ...readings,
         }}
       >
         <NavigationShell mode={mode} personalScope={pathname === "/coding-agents"}>
@@ -97,5 +108,6 @@ export function leaveTheShell() {
   cleanup();
   const missed = [...unexpectedReads];
   unexpectedReads.clear();
+  suiteAnswers = {};
   if (missed.length > 0) throw new Error(`No answer for ${missed.join(", ")}`);
 }

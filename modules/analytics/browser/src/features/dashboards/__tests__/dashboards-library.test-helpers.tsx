@@ -4,7 +4,7 @@
  */
 
 import type { UiProcedureCall } from "@langwatch/browser/testing-transport";
-import type { DashboardHomeProduct } from "@langwatch/dashboard-contract";
+import type { DashboardHomeProduct, DashboardProduct } from "@langwatch/dashboard-contract";
 import { Toaster } from "@langwatch/design-system/toaster";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
@@ -34,6 +34,12 @@ export const SCOPE_GRAPH = [
   },
 ];
 
+/** The projects the member may name on a widget; one combining others is listed as such. */
+const READABLE = [SHOP, IN_VIEW, ALPHA, PERSONAL, { id: "ops", name: "Ops" }].map(
+  ({ id, name }) => ({ id, name, kind: "application" }),
+);
+export const COMBINED = { id: "combined", name: "All shops", kind: "aggregate" };
+
 type StoreProjects = readonly (typeof IN_VIEW)[];
 
 /** One library row as `boards.listInOrganization` answers it; a Project board of "Shop". */
@@ -52,7 +58,7 @@ export const row = ({
   id: string;
   name: string;
   scope?: "PRIVATE" | "PROJECT" | "ORGANIZATION";
-  homeProduct?: DashboardHomeProduct;
+  homeProduct?: DashboardProduct;
   project?: typeof SHOP | null;
   createdById?: string;
   ownerName?: string | null;
@@ -112,6 +118,36 @@ function storedRow({ listed, call }: { listed: unknown; call: UiProcedureCall })
   return { ...board, projectId: board?.project?.id ?? projectId, dataFrom: null };
 }
 
+/** Writes the screens read nothing back from. */
+const ACKNOWLEDGED: ReadonlySet<string> = new Set([
+  "boards.star",
+  "boards.unstar",
+  "boards.reorderSidebar",
+  "boards.addToSidebar",
+  "boards.removeFromSidebar",
+]);
+
+/** A board write's answer, echoing the board written; undefined where the call is not one. */
+function writtenRow(call: UiProcedureCall) {
+  const { dashboardId = "", name = "" } = (call.input ?? {}) as {
+    dashboardId?: string;
+    name?: string;
+  };
+  switch (call.path) {
+    case "boards.create":
+    case "boards.createAtScope":
+      return { ...row({ id: "board-new", name }), projectId: IN_VIEW.id };
+    case "boards.update":
+      return row({ id: dashboardId, name });
+    case "boards.delete":
+      return row({ id: dashboardId, name: "x" });
+    case "boards.setScope":
+      return row({ id: "x", name: "x" });
+    default:
+      return void 0;
+  }
+}
+
 /** Answers the library, the store projects and every write, echoing the board written. */
 function libraryServer({
   listed = LISTED,
@@ -126,9 +162,7 @@ function libraryServer({
   const answer = (call: UiProcedureCall): Promise<unknown> => {
     calls.push(call);
     if (call.path in answers) return answerOf(answers[call.path]);
-    if (call.path === "boards.star" || call.path === "boards.unstar") {
-      return Promise.resolve({ success: true });
-    }
+    if (ACKNOWLEDGED.has(call.path)) return Promise.resolve({ success: true });
     if (call.path === "boards.listInOrganization") return answerOf(listed);
     if (call.path === "boards.getAll") return Promise.resolve([]);
     if (call.path === "boards.getById") return Promise.resolve(storedRow({ listed, call }));
@@ -138,30 +172,14 @@ function libraryServer({
     // No order and no placement stored: stars list oldest first, as the list names them.
     if (call.path === "boards.sidebarOrder") return Promise.resolve({ dashboardIds: [] });
     if (call.path === "boards.sidebarPlacements") return Promise.resolve({ sidebars: [] });
-    if (
-      call.path === "boards.reorderSidebar" ||
-      call.path === "boards.addToSidebar" ||
-      call.path === "boards.removeFromSidebar"
-    ) {
-      return Promise.resolve({ success: true });
-    }
-    if (call.path === "boards.create" || call.path === "boards.createAtScope") {
-      const { name } = call.input as { name: string };
-      return Promise.resolve({ ...row({ id: "board-new", name }), projectId: IN_VIEW.id });
-    }
     if (call.path === "dashboardWidgets.list") return Promise.resolve([]);
     if (call.path === "dashboardWidgets.batchUpdateLayouts") return Promise.resolve([]);
-    if (call.path === "boards.delete") {
-      const { dashboardId } = call.input as { dashboardId: string };
-      return Promise.resolve(row({ id: dashboardId, name: "x" }));
-    }
-    if (call.path === "boards.update") {
-      const { dashboardId, name } = call.input as { dashboardId: string; name: string };
-      return Promise.resolve(row({ id: dashboardId, name }));
-    }
-    if (call.path === "boards.setScope") return Promise.resolve(row({ id: "x", name: "x" }));
     if (call.path === "boards.listStarred") return Promise.resolve([]);
-    return NO_PROCEDURES(call);
+    if (call.path === "analytics.lwql.readableProjects") {
+      return Promise.resolve({ projects: [...READABLE, COMBINED] });
+    }
+    const written = writtenRow(call);
+    return written ? Promise.resolve(written) : NO_PROCEDURES(call);
   };
   return { calls, answer };
 }

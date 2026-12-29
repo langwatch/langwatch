@@ -17,10 +17,22 @@ import {
 } from "@langwatch/analytics-contract/dashboard-widget-definition";
 import { useContext } from "react";
 
-import { useReadableProjects } from "../../../../behavior/use-readable-projects.ts";
+import {
+  type ReadableProjectsStatus,
+  useReadableProjectsRead,
+} from "../../../../behavior/use-readable-projects.ts";
 import { useAnalyticsHost } from "../../../../model/analytics-host.ts";
-import { BoardDataFromNameContext } from "../../behavior/use-dashboard-widget-executor.ts";
-import { queryProjectsView, withoutProjectAt } from "../../model/query-projects.ts";
+import { isRefused, REFUSED_SOURCE } from "../../../dashboards/model/widget-refusal.ts";
+import {
+  type BoardSource,
+  BoardSourceContext,
+  KnownProjectsContext,
+} from "../../behavior/use-dashboard-widget-executor.ts";
+import {
+  type PickableProject,
+  queryProjectsView,
+  withoutProjectAt,
+} from "../../model/query-projects.ts";
 import {
   type QueryParameterRowVM,
   QueryParametersPanel,
@@ -114,6 +126,42 @@ interface DashboardWidgetQueryParamsEditorProps {
   onProjectsChange: (projects: string[] | null) => void;
 }
 
+/** Said while what the query reads, or its name, is still being read. */
+const LOADING_DATA = "Loading this dashboard's data…";
+
+/** A project whose name isn't known: only a read that answered says I can't see it. */
+const UNNAMED_PROJECT: Readonly<Record<ReadableProjectsStatus, string | undefined>> = {
+  loading: void 0,
+  failed: "a project whose name didn't load",
+  ready: "a project you can't see",
+};
+
+/** Why the last project of a query stays, on a board with no product to fall back to. */
+const KEEP_LAST_PROJECT_REASON =
+  "This dashboard has no project of its own. Add another project before removing this one.";
+
+/** What a query naming no project reads: the board's own project, or the data saved with it. */
+function followedProject({
+  source: { reading, isSaved },
+  inView,
+  projects,
+  status,
+}: {
+  source: BoardSource;
+  inView: string | undefined;
+  projects: readonly PickableProject[];
+  status: ReadableProjectsStatus;
+}): string {
+  if (isRefused(reading)) return `Not run: this query reads ${REFUSED_SOURCE[reading.kind]}`;
+  if (reading?.kind === "waiting") return LOADING_DATA;
+  if (reading?.kind !== "reads") return `${inView ?? "this project"} (the board's project)`;
+  if (reading.reads.isEverything) return "all projects you can see";
+  const [id] = reading.reads.projects;
+  const name = projects.find((project) => project.id === id)?.name ?? UNNAMED_PROJECT[status];
+  if (name === void 0) return LOADING_DATA;
+  return `${name} (${isSaved ? "this dashboard's saved data" : "the board's project"})`;
+}
+
 /** Why the sources row is off while the SQL ignores the parameter (AC204b). */
 export const SOURCES_IGNORED_REASON = "The SQL does not read {dashboard_context_sources}";
 
@@ -127,8 +175,11 @@ export function DashboardWidgetQueryParamsEditor({
   onProjectsChange,
 }: DashboardWidgetQueryParamsEditorProps) {
   const host = useAnalyticsHost();
-  const readable = useReadableProjects({ projectId: host.project()?.id ?? "" });
-  const dataFromName = useContext(BoardDataFromNameContext);
+  const { projects: readable, status } = useReadableProjectsRead({
+    projectId: host.project()?.id ?? "",
+  });
+  const source = useContext(BoardSourceContext);
+  const known = useContext(KnownProjectsContext);
   const picked = projects ?? [];
 
   return (
@@ -140,10 +191,15 @@ export function DashboardWidgetQueryParamsEditor({
         ...(readsSourcesParameter(sql) ? {} : { disabledReason: SOURCES_IGNORED_REASON }),
       }}
       projects={{
-        view: queryProjectsView({ picked: projects, readable }),
-        follows: dataFromName
-          ? `${dataFromName} (the board's Data from)`
-          : `${host.project()?.name ?? "this project"} (the board's project)`,
+        view: queryProjectsView({ picked: projects, readable, known }),
+        follows: followedProject({
+          source,
+          inView: host.project()?.name,
+          projects: [...known, ...readable],
+          status,
+        }),
+        isLoading: status === "loading",
+        keepLastReason: source.needsProject ? KEEP_LAST_PROJECT_REASON : void 0,
         onAdd: (projectId) => onProjectsChange([...picked, projectId]),
         onRemove: (index) => onProjectsChange(withoutProjectAt({ picked, index })),
       }}

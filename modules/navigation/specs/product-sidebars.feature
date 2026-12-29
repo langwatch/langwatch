@@ -281,36 +281,57 @@ Feature: Product sidebars
     Then the Support entry does not keep focus
     But a keyboard close keeps focus on the Support entry
 
+  # Owner, 2026-12-23: "if someone adds a dashboard to a project you're in in llm ops, you see it,
+  # voila, done ... if it's in a product, it goes to the sidebar, if not, it stays in dashboards
+  # only". Analytics lends the section and draws its rows, the first five then "Show all", the
+  # icons and the "+" (modules/dashboard/specs); navigation places it.
+  @integration
+  Scenario: A product's sidebar lists every dashboard made in it
+    Given the organization's Dashboards area is on and I can reach Dashboards
+    When I open LLM Ops, Coding agents or Gateway
+    Then the sidebar has that product's "Dashboards" section under its pages, inside the column
+    And on a 390 wide screen the full-screen menu has it too
+
+  @integration
+  Scenario: Dashboards that belong to no product show only in the Dashboards sidebar
+    Given the organization's Dashboards area is on
+    When I open Dashboards
+    Then its sidebar lists the dashboards of no product right under "All dashboards"
+    And no product's sidebar draws that list
+
+  # The server keeps every dashboard in some project; for one with no product that is internal.
+  @integration
+  Scenario: A dashboard with no product keeps its storing project out of sight
+    Given a dashboard that belongs to no product, stored in a project I can read
+    When I open it at "/dashboards/<id>"
+    Then the Dashboards chrome shows with no project in the top bar
+    And the project in view does not change
+
+  # The scenarios from here to "A double click leaves exactly one dashboard" hold while the
+  # organization's Dashboards area is off.
   # Owner list, 2026-10-08; reshaped by product owner feedback, 2026-10-27. Analytics lends
-  # the section and draws it; navigation places it in the LLM Ops sidebar (and, behind a flag,
-  # Gateway and Coding agents). A dashboard is pinned to a project by the member's star there.
-  # Pins hold only with the organization's Dashboards area off; with it on no sidebar reads
-  # stars (owner, 2026-11-23; "No sidebar has a Starred dashboards group" in
-  # modules/dashboard/specs/dashboards-organization-area.feature).
+  # a pinned section, a dashboard being pinned to a project by the member's star there. With the
+  # organization's area open every sidebar lists its own boards ("Each product's sidebar lists its
+  # own boards" in modules/dashboard/specs/dashboards-organization-area.feature); with the
+  # organization's read off, LLM Ops, Gateway and Coding agents place this section (owner,
+  # 2026-12-10). The scenarios below bind the lent section's own tests.
   @integration
   Scenario: The LLM Ops sidebar has a Dashboards section listing the pinned dashboards
-    Given I can reach Dashboards and I have pinned dashboards to this project
-    And Dashboards in every product is off
+    Given the organization's Dashboards read is off
+    And I can reach Dashboards and I have pinned dashboards to this project
     When I am in LLM Ops
     Then the sidebar shows a "Dashboards" section under the product's own pages
     And its title has the same style as the "Build" title
     And it lists my pinned dashboards in my order, and each entry opens that dashboard
     And a member who cannot reach Dashboards sees no such section
 
-  @integration
-  Scenario: Only the LLM Ops sidebar shows the Dashboards section
-    Given I can reach Dashboards and I have pinned dashboards to this project
-    And Dashboards in every product is off
-    When I am in Gateway, Governance or Coding agents
-    Then the sidebar shows no Dashboards section
-    And the Dashboards sidebar keeps its own lists instead
-
-  # Product request, 2026-11-18, behind release_dashboards_in_every_product (default on since 2026-11-23).
+  # Product request, 2026-11-18.
   # Gateway and Coding agents are about no project: the section works in the one LLM Ops opens.
-  # Retired in S6 by "Each product's sidebar lists its own boards" in modules/dashboard/specs/dashboards-organization-area.feature.
+  # Retired in S6 for the open organization area only, by "Each product's sidebar lists its own boards" in modules/dashboard/specs/dashboards-organization-area.feature.
+  # Still holds with the organization's Dashboards read off.
   @integration
   Scenario: Gateway and Coding agents show the Dashboards section of the project LLM Ops opens
-    Given I can reach Dashboards and Dashboards in every product is on
+    Given I can reach Dashboards and the organization's Dashboards read is off
     And LLM Ops would open the project "Shop"
     When I am in Gateway or Coding agents
     Then the sidebar shows a "Dashboards" section for "Shop" under the product's own pages, titled with no project name
@@ -319,30 +340,21 @@ Feature: Product sidebars
     And a member who cannot reach Dashboards sees no such section
     And with no project for LLM Ops to open there is no such section
 
-  # Binds the registry default; its resolution is "Dashboards in every product is on by default"
-  # in modules/feature-flag/specs/feature-flag.feature.
-  # Retired in S6 with the flag, by "Each product's sidebar lists its own boards" in modules/dashboard/specs/dashboards-organization-area.feature.
-  @integration
-  Scenario: With no setting for the flag, Gateway and Coding agents show the Dashboards section
-    Given nothing sets Dashboards in every product, so it holds its registry default
-    And I can reach Dashboards in "Shop", the project LLM Ops would open
-    When I am in Gateway or Coding agents
-    Then the sidebar shows a "Dashboards" section for "Shop" under the product's own pages, titled with no project name
-
-  # Retired in S6 by "A product's "+" fixes the product and says where the board lives" in modules/dashboard/specs/dashboards-organization-area.feature.
+  # Retired in S6 for the open organization area only, by "A product's "+" fixes the product and says where the board lives" in modules/dashboard/specs/dashboards-organization-area.feature.
+  # Still holds with the organization's Dashboards read off.
   @integration
   Scenario: The plus button in Gateway or Coding agents makes the dashboard in the named project
-    Given Dashboards in every product is on and I may create dashboards
+    Given I may create dashboards
     And the Dashboards section in Gateway or Coding agents works in "Shop"
     When I press the "+" at the right of the title
     Then a new dashboard is made in "Shop" and pinned to it for me
     And it opens in "Shop" with "Add a widget" open
 
-  # Retired in S6 by "Each product's sidebar lists its own boards" in modules/dashboard/specs/dashboards-organization-area.feature.
+  # Retired in S6 for the open organization area only, by "Each product's sidebar lists its own boards" in modules/dashboard/specs/dashboards-organization-area.feature.
+  # Still holds with the organization's Dashboards read off.
   @integration
   Scenario: In Gateway or Coding agents, what I may do follows the named project's grants
-    Given Dashboards in every product is on
-    And I may only view dashboards in "Shop", whatever I may do in the page's own project
+    Given I may only view dashboards in "Shop", whatever I may do in the page's own project
     When I am in Gateway or Coding agents and the Dashboards section works in "Shop"
     Then it offers no "+" and no "Add dashboard" item
     And a pinned dashboard's "⋮" menu offers only Unpin
@@ -350,11 +362,11 @@ Feature: Product sidebars
 
   # An organization admin reaches teams they hold no membership row in, so their grants in
   # "Shop" come from their own standing there, not from the teams they belong to.
-  # Retired in S6 by "Each product's sidebar lists its own boards" in modules/dashboard/specs/dashboards-organization-area.feature.
+  # Retired in S6 for the open organization area only, by "Each product's sidebar lists its own boards" in modules/dashboard/specs/dashboards-organization-area.feature.
+  # Still holds with the organization's Dashboards read off.
   @integration
   Scenario: In Gateway or Coding agents, an organization admin's own grants in the named project count
-    Given Dashboards in every product is on
-    And I am an organization admin with no membership in the team that owns "Shop"
+    Given I am an organization admin with no membership in the team that owns "Shop"
     And my own permissions in "Shop" let me create dashboards but not delete them
     When I am in Gateway or Coding agents and the Dashboards section works in "Shop"
     Then I may create dashboards in "Shop", so the section offers the "+"
@@ -364,7 +376,6 @@ Feature: Product sidebars
   # Retired in S6 by "Each product's sidebar lists its own boards" in modules/dashboard/specs/dashboards-organization-area.feature.
   @unit
   Scenario: In Gateway or Coding agents, the page's own project answers from the page's grants
-    Given Dashboards in every product is on
     When the section names the page's own project
     Then what I may do there is what the page already lets me do, with no read of its grants
     And in any other named project it is what that project's own grants let me do
@@ -372,8 +383,7 @@ Feature: Product sidebars
   # Retired in S6 by "Telemetry: boards made, moved or pinned outside a project name their owning project" in modules/dashboard/specs/dashboards-telemetry.feature.
   @unit
   Scenario: Events from the Dashboards section in Gateway or Coding agents are about the named project
-    Given Dashboards in every product is on
-    And the Dashboards section in Gateway or Coding agents works in "Shop"
+    Given the Dashboards section in Gateway or Coding agents works in "Shop"
     When something I do in the section is tracked
     Then that event is about "Shop"
     And the events after it are about the page's own project again
@@ -381,10 +391,9 @@ Feature: Product sidebars
 
   # ADR-002's release gate: Dashboards opens per project, so the section follows "Shop", where
   # it lists and makes boards, and never the page's own project.
-  # Retired in S6 by "Each product's sidebar lists its own boards" in modules/dashboard/specs/dashboards-organization-area.feature.
   @integration
   Scenario: In Gateway or Coding agents, the Dashboards section follows the named project's release flag
-    Given Dashboards in every product is on
+    Given the organization's Dashboards read is off
     And LLM Ops would open the project "Shop"
     When Dashboards is released for the page's own project but not for "Shop"
     Then Coding agents shows no Dashboards section and no "+"
@@ -392,10 +401,9 @@ Feature: Product sidebars
     And while the page's organization is still unknown, there is no section and the release flag is not asked
 
   # A `?ff_release_dashboards=on|off` link answers the flag in that browser, "Shop" included.
-  # Retired in S6 by "Each product's sidebar lists its own boards" in modules/dashboard/specs/dashboards-organization-area.feature.
   @integration
   Scenario: This browser's Dashboards override decides the named project's section
-    Given Dashboards in every product is on
+    Given the organization's Dashboards read is off
     And LLM Ops would open the project "Shop"
     When this browser opened a link with "?ff_release_dashboards=on" and "Shop" is not released
     Then Coding agents shows the Dashboards section for "Shop"
@@ -403,10 +411,9 @@ Feature: Product sidebars
 
   # Reaching Dashboards takes analytics:view where it works, so the section asks "Shop" for the
   # grant, never the page's own project.
-  # Retired in S6 by "Each product's sidebar lists its own boards" in modules/dashboard/specs/dashboards-organization-area.feature.
   @integration
   Scenario: In Gateway or Coding agents, the Dashboards section follows the named project's view grant
-    Given Dashboards in every product is on
+    Given the organization's Dashboards read is off
     And LLM Ops would open the project "Shop"
     When I may view dashboards in the page's own project but not in "Shop"
     Then Coding agents shows no Dashboards section and no "+"
@@ -415,14 +422,13 @@ Feature: Product sidebars
   # Retired in S6 by "Every product's Dashboards section has the same title, never clipped" in modules/dashboard/specs/dashboards-organization-area.feature.
   @integration
   Scenario: The LLM Ops sidebar's Dashboards section names no project
-    Given Dashboards in every product is on
     When I am in LLM Ops
     Then the section is titled "Dashboards" alone and works in the project I am in
 
   @integration
   Scenario: Pinned dashboards in the LLM Ops sidebar stop at 7
-    Given I have pinned more than 7 dashboards to this project
-    And Dashboards in every product is off
+    Given the organization's Dashboards read is off
+    And I have pinned more than 7 dashboards to this project
     When I am in LLM Ops
     Then the Dashboards section lists the first 7, in my order
     And one more row reads "All pinned (N)", with N the number pinned, and opens Dashboards
@@ -439,8 +445,8 @@ Feature: Product sidebars
 
   @integration
   Scenario: The Dashboards section's plus button makes a dashboard pinned to this project
-    Given I may create dashboards in this project
-    And Dashboards in every product is off
+    Given the organization's Dashboards read is off
+    And I may create dashboards in this project
     When I press the "+" at the right of the "Dashboards" title
     Then a new dashboard opens in this project with "Add a widget" open
     And nothing is stored until its first edit, which stores it pinned to this project for me
@@ -448,8 +454,8 @@ Feature: Product sidebars
 
   @integration
   Scenario: With nothing pinned, the Dashboards section offers an Add dashboard item
-    Given I may create dashboards and I have pinned none to this project
-    And Dashboards in every product is off
+    Given the organization's Dashboards read is off
+    And I may create dashboards and I have pinned none to this project
     When I am in LLM Ops
     Then the Dashboards section's first item is a dotted-outline "Add dashboard" item
     And it does what the "+" does
@@ -537,13 +543,16 @@ Feature: Product sidebars
 
   # Walkthrough feedback, 2026-12: each mode put Insights and Dashboards somewhere else, and
   # Governance's Insights opened a placeholder page rather than the one LLM Ops opens.
-  # Insights and Dashboards now sit right under each mode's first page, in that order.
+  # Insights sits right under each mode's first page. Dashboards sat under it until 2026-12-24; now
+  # the heading over the product's own dashboards opens the page, and the entry stays only where
+  # there is no such heading (modules/dashboard/specs/dashboards-where-you-make-them.feature).
   @integration
-  Scenario: Insights and Dashboards sit under the first page of every product
+  Scenario: Insights sits under the first page of every product, and Dashboards heads its list
     Given release_insights is on, I hold analytics:view and I can reach Dashboards
     When I open LLM Ops, Governance or Coding agents
-    Then the entry after the product's first page is "Insights" and the one after it is "Dashboards"
-    And the Dashboards entry opens where the product switcher opens Dashboards
+    Then the entry after the product's first page is "Insights"
+    And the "Dashboards" heading over the product's dashboards opens where the product switcher opens Dashboards
+    And with the organization's Dashboards read off, a "Dashboards" entry follows "Insights" instead
 
   @integration
   Scenario: The Dashboards area lists Insights first
@@ -561,7 +570,7 @@ Feature: Product sidebars
   @integration
   Scenario: The Governance sidebar starts at Home and has no placeholder Analytics entry
     Given I am on a Governance page with the billed-cost flag on
-    Then its entries read "Home", "Insights", "Dashboards", "Costs", "Inventory", "Agents", "People"
+    Then its entries read "Home", "Insights", "Costs", "Inventory", "Agents", "People"
     And the Platform group holds only "Signals & Alerts"
     And no entry opens /governance/insights or /governance/analytics
 

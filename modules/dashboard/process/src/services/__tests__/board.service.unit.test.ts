@@ -156,6 +156,27 @@ describe("BoardService", () => {
       expect(second.myDashboardOfUserId).toBeNull();
     });
 
+    /** @scenario "A dashboard with no product is never a project's My dashboard" */
+    it("neither marks nor stars one made with no product, and still marks the project's own", async () => {
+      const { service, stars } = serviceWith();
+
+      const noProduct = await service.createBoard({
+        projectId: PROJECT,
+        name: MY_DASHBOARD_NAME,
+        createdById: "member-1",
+        scope: "PRIVATE",
+        homeProduct: null,
+      });
+      const starred = await listed(stars, "member-1");
+      const own = await myDashboard(service);
+
+      expect({
+        noProduct: noProduct.myDashboardOfUserId,
+        starred,
+        own: own.myDashboardOfUserId,
+      }).toEqual({ noProduct: null, starred: [], own: "member-1" });
+    });
+
     it("marks nothing on a board with another name or no maker", async () => {
       const { service } = serviceWith();
 

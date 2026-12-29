@@ -2,8 +2,10 @@
  * A product sidebar's Dashboards section: which boards it lists, in which group and order.
  * @see modules/dashboard/specs/dashboards-organization-area.feature
  * @see modules/dashboard/specs/dashboards-v4.feature
+ * @see modules/dashboard/specs/dashboards-where-you-make-them.feature
  */
 
+import type { DashboardSidebarArea } from "@langwatch/dashboard-contract";
 import { describe, expect, it } from "vitest";
 
 import type { LibraryBoard } from "../model/organization-library.ts";
@@ -32,7 +34,7 @@ const board = (overrides: Partial<LibraryBoard> & Pick<LibraryBoard, "id">): Lib
 
 const groupsOf = (
   boards: readonly LibraryBoard[],
-  extra: { product?: LibraryBoard["homeProduct"]; projectId?: string | undefined } = {},
+  extra: { product?: DashboardSidebarArea; projectId?: string | undefined } = {},
 ) =>
   productSidebarBoards({
     boards,
@@ -124,36 +126,26 @@ describe("given the member's own order of a section", () => {
   });
 });
 
-describe("given my stars in the Dashboards sidebar, My dashboard among them", () => {
-  const starred = (overrides: Partial<LibraryBoard> & Pick<LibraryBoard, "id">) =>
-    board({ homeProduct: "llm-ops", isStarred: true, ...overrides });
+describe("the Dashboards sidebar", () => {
   const boards = [
-    starred({ id: "mine", name: "My dashboard", createdById: ME, myDashboardOfUserId: ME }),
-    starred({ id: "answer", name: "Answer quality" }),
-    starred({ id: "team", name: "Team spend" }),
+    board({ id: "week", name: "My week", homeProduct: null, scope: "PRIVATE" }),
+    board({ id: "company", name: "Company", homeProduct: null, project: OPS }),
+    board({ id: "gateway", name: "Gateway spend", isStarred: true }),
   ];
-  const listed = ({ order = [], addedIds }: { order?: string[]; addedIds: string[] }) =>
-    productSidebarBoards({
-      boards,
-      product: "dashboards",
-      userId: ME,
-      projectId: SHOP.id,
-      order,
-      placements: { addedIds, removedIds: [] },
-    }).map(({ id }) => id);
 
-  /** @scenario "Starred boards list oldest star first, and I can drag them" */
-  it("lists My dashboard where its star falls, oldest first, never pinned above the others", () => {
-    expect(listed({ addedIds: ["answer", "team", "mine"] })).toEqual(["answer", "team", "mine"]);
+  /** @scenario "A dashboard with no product is listed only under Dashboards" */
+  it("lists the dashboards with no product by name, whatever project stores them", () => {
+    expect(groupsOf(boards, { product: "dashboards" }).map(({ id }) => id)).toEqual([
+      "company",
+      "week",
+    ]);
   });
 
-  /** @scenario "Starred boards list oldest star first, and I can drag them" */
-  it("keeps the order I dragged, and a board starred later goes after the others", () => {
-    expect(listed({ order: ["team", "answer"], addedIds: ["answer", "team", "mine"] })).toEqual([
-      "team",
-      "answer",
-      "mine",
-    ]);
+  /** @scenario "A dashboard with no product is listed only under Dashboards" */
+  it.each(["me", "llm-ops", "gateway", "governance"] as const)("and %s lists none", (product) => {
+    const listed = groupsOf(boards, { product }).map(({ id }) => id);
+
+    expect(listed).toEqual(product === "gateway" ? ["gateway"] : []);
   });
 });
 

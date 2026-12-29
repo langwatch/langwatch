@@ -83,7 +83,6 @@ describe("a member's sidebar placements over tRPC", () => {
     });
   });
 
-  /** @scenario '"Star on…" places a board on the areas that matter to it, for me only' */
   it("places a board on every area, Gateway with no extra gate", async () => {
     const { member, boardId } = await world();
     const sidebars = [

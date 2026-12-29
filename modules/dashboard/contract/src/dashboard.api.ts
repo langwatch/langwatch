@@ -17,6 +17,7 @@ import type {
   DashboardDataFrom,
   DashboardDataFromSources,
   DashboardHomeProduct,
+  DashboardProduct,
   DashboardProject,
   DashboardScope,
   DashboardScopeImpact,
@@ -60,8 +61,12 @@ export interface CreateBoardInput {
   name: string;
   createdById?: string;
   scope?: DashboardScope;
-  homeProduct?: DashboardHomeProduct;
-  /** Stars it for `createdById` as it is made (ADR-003, decision 6). */
+  /** LLM Ops when absent; null for a board made at the top of Dashboards, in no product. */
+  homeProduct?: DashboardProduct;
+  /**
+   * Stars it for `createdById` as it is made (ADR-003, decision 6).
+   * @deprecated No screen stars a board any more: it lists where it was made (ADR-004).
+   */
   starred?: boolean;
   /** Checked as `setBoardDataFrom` checks it, for `createdById`, before the board is made. */
   dataFrom?: DashboardDataFrom;
@@ -152,9 +157,9 @@ export interface DashboardApi {
     viewer?: DashboardViewer;
   }): Promise<Board>;
   /**
-   * A Dashboards board at `scope` (else Project) in `homeProduct` (else LLM Ops), in one write;
-   * `createdById` is its author. A member's own My dashboard starts starred at Only me (AC160b,
-   * AC170). Refuses `dashboards_not_enabled` (AC189), `dashboard_home_needs_org_scope` (ADR-002).
+   * A board at `scope` (else Project) in `homeProduct` (else LLM Ops; null is none, ADR-004) by
+   * `createdById`, in one write. My dashboard starts starred at Only me (AC160b, AC170). Refuses
+   * `dashboards_not_enabled` (AC189) and `dashboard_home_needs_org_scope` (ADR-002).
    */
   createBoard(input: CreateBoardInput): Promise<Board>;
   /**
@@ -189,20 +194,30 @@ export interface DashboardApi {
     viewer: DashboardViewer;
   }): Promise<OrganizationBoard>;
 
-  /** The member's stars for this project, boards and templates, in their own order. */
+  /**
+   * The member's stars for this project, boards and templates, in their own order.
+   * @deprecated No screen stars a board any more, it lists where it was made (ADR-004).
+   */
   listStarred(input: { projectId: string; userId: string }): Promise<StarredDashboard[]>;
-  /** Stars a board or a template; appends at the end, idempotent; an unknown board is not found. */
+  /**
+   * Stars a board or a template; appends at the end, idempotent; an unknown board is not found.
+   * @deprecated No screen stars a board any more, it lists where it was made (ADR-004).
+   */
   star(input: {
     projectId: string;
     userId: string;
     star: DashboardStar;
   }): Promise<{ success: true }>;
+  /** @deprecated No screen stars a board any more, it lists where it was made (ADR-004). */
   unstar(input: {
     projectId: string;
     userId: string;
     star: DashboardStar;
   }): Promise<{ success: true }>;
-  /** Rewrites the member's star order from the stars given, in the order given. */
+  /**
+   * Rewrites the member's star order from the stars given, in the order given.
+   * @deprecated No screen stars a board any more, it lists where it was made (ADR-004).
+   */
   reorderStars(input: {
     projectId: string;
     userId: string;
@@ -264,7 +279,10 @@ export interface DashboardApi {
     organizationId: string;
     viewer: DashboardViewer;
   }): Promise<DashboardDataFromSources>;
-  /** Dashboards area: where a board's widgets read; one its editor may not pick is refused. */
+  /**
+   * Dashboards area: where a board's widgets read; one its editor may not pick is refused.
+   * @deprecated No screen picks one any more: each widget names its own projects (ADR-004).
+   */
   setBoardDataFrom(input: {
     projectId: string;
     dashboardId: string;

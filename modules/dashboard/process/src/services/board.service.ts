@@ -4,9 +4,9 @@ import {
   dashboardDataFromSchema,
   dashboardDetailsUpdateSchema,
   DashboardHomeNeedsOrgScopeError,
-  dashboardHomeProductSchema,
   dashboardIdSchema,
   DashboardNotFoundError,
+  dashboardProductSchema,
   DEFAULT_DASHBOARD_HOME_PRODUCT,
   homeAllowsScope,
   MY_DASHBOARD_NAME,
@@ -14,7 +14,7 @@ import {
   projectIdSchema,
   type Board,
   type DashboardDataFrom,
-  type DashboardHomeProduct,
+  type DashboardProduct,
   type DashboardScope,
   type BoardSummary,
   type DashboardViewer,
@@ -105,16 +105,16 @@ export class BoardService {
   }
 
   /**
-   * A new board, at Project in LLM Ops unless named; starred when asked (ADR-003, decision 6) or
-   * when it is its maker's My dashboard (AC160b, AC170). The app refuses it where Dashboards is off
-   * (AC189). Project outside LLM Ops, or a Data from its maker may not pick, is refused unwritten.
+   * A new board, at Project in LLM Ops unless named; null is no product, and `projectId` then only
+   * stores it (ADR-004). Starred when asked or when its maker's My dashboard (AC160b, AC170).
+   * Project outside LLM Ops, or a Data from its maker may not pick, is refused unwritten.
    */
   async createBoard(input: {
     projectId: string;
     name: string;
     createdById?: string;
     scope?: DashboardScope;
-    homeProduct?: DashboardHomeProduct;
+    homeProduct?: DashboardProduct;
     starred?: boolean;
     dataFrom?: DashboardDataFrom;
   }): Promise<Board> {
@@ -128,7 +128,10 @@ export class BoardService {
     } = input;
     const parsed = dashboardCreateInputSchema.parse(fields);
     const dataFrom = dashboardDataFromSchema.optional().parse(picked);
-    const homeProduct = dashboardHomeProductSchema.parse(home ?? DEFAULT_DASHBOARD_HOME_PRODUCT);
+    // Null is an answer, "no product"; only an absent one falls back to LLM Ops.
+    const homeProduct = dashboardProductSchema.parse(
+      home === undefined ? DEFAULT_DASHBOARD_HOME_PRODUCT : home,
+    );
     const fallback = newDashboardScope({ name: parsed.name, createdById });
     const scope = asked ?? fallback;
     if (!homeAllowsScope({ homeProduct, scope })) {
@@ -144,11 +147,11 @@ export class BoardService {
       await this.#dataFrom.assertMayPick({ projectId: parsed.projectId, dataFrom, viewer });
     }
 
-    const myDashboardOfUserId = await this.#newMyDashboardOwner({
-      projectId: parsed.projectId,
-      name: parsed.name,
-      createdById,
-    });
+    // With no product, the project only stores it, so it is nobody's My dashboard there.
+    const isMyDashboard = parsed.name === MY_DASHBOARD_NAME && homeProduct !== null;
+    const myDashboardOfUserId = isMyDashboard
+      ? await this.#newMyDashboardOwner({ projectId: parsed.projectId, createdById })
+      : null;
     const board = await this.#repository.createBoard({
       id: generate(DASHBOARD_KSUID_RESOURCE).toString(),
       projectId: parsed.projectId,
@@ -161,7 +164,7 @@ export class BoardService {
       ...(dataFrom === undefined ? {} : { dataFrom }),
     });
     // Stored as an ordinary star, so unstarring it later removes it for good.
-    if (createdById !== undefined && (starred || parsed.name === MY_DASHBOARD_NAME)) {
+    if (createdById !== undefined && (starred || isMyDashboard)) {
       await this.#repository.addStar({
         projectId: parsed.projectId,
         userId: createdById,
@@ -200,16 +203,15 @@ export class BoardService {
   }
 
   /**
-   * Who a new board is My dashboard of: its maker, when it takes the default name and they have
-   * none marked in the project yet, so a renamed My dashboard keeps that place (AC163).
+   * Who a new board under the default name is My dashboard of: its maker, when they have none
+   * marked in the project yet, so a renamed My dashboard keeps that place (AC163).
    */
   async #newMyDashboardOwner(input: {
     projectId: string;
-    name: string;
     createdById: string | undefined;
   }): Promise<string | null> {
-    const { projectId, name, createdById } = input;
-    if (createdById === undefined || name !== MY_DASHBOARD_NAME) return null;
+    const { projectId, createdById } = input;
+    if (createdById === undefined) return null;
     const boards = await this.#repository.findBoardsInProjects({ projectIds: [projectId] });
     const marked = boards.some((board) => board.myDashboardOfUserId === createdById);
     return marked ? null : createdById;

@@ -1,7 +1,7 @@
 /**
- * A board only its project lists (Project, Only me) makes that project the one in view. A personal
- * project's board at `/dashboards/<id>` moves to that project's address, as a personal project is
- * never remembered; at a product's address it stays, the chrome being there (ADR-003, R4).
+ * A board only its project lists (Project, Only me) makes that project the one in view; one with
+ * no product does not, its storing project being internal. A personal project is never remembered,
+ * so its board at `/dashboards/<id>` moves to that project's address (ADR-003, R4).
  */
 
 import { organizationAreaBoardAt } from "@langwatch/analytics-client";
@@ -12,6 +12,7 @@ import { openBoardIdAt } from "../model/open-board.ts";
 import { isOrganizationDashboardsPath } from "../model/products.ts";
 
 type OwnedBoard = {
+  homeProduct: string | null;
   scope: string;
   project: { id: string; slug: string } | null;
 };
@@ -20,7 +21,8 @@ export function useFollowBoardProject({ board }: { board: OwnedBoard | undefined
   const host = useNavigationHost();
   const inViewId = host.project()?.id;
   const pathname = host.pathname();
-  const owner = board && board.scope !== "ORGANIZATION" ? board.project : null;
+  const owner =
+    board && board.homeProduct !== null && board.scope !== "ORGANIZATION" ? board.project : null;
   const atArea = organizationAreaBoardAt(pathname)?.area;
   const isOrganizationAddress = isOrganizationDashboardsPath(pathname) || atArea !== void 0;
   const isProductAddress = atArea !== void 0 && atArea !== "dashboards";

@@ -1,11 +1,11 @@
 /**
  * `/dashboards`, the organization's Dashboards library (ADR-002): one table of every board the
- * member can see, searched and filtered, each moved or starred on an area from its menu. A board
- * opens at `/dashboards/<id>`; `?new=1` opens the create dialog. dashboards-organization-area
+ * member can see, searched and filtered, each with its menu. "New dashboard" makes one here, in no
+ * product (ADR-004), and it opens at `/dashboards/<id>`; `?new=1` opens the create dialog.
  */
 
 import { UiPageLoading, UiPageNotFound } from "@langwatch/browser/page-fallbacks";
-import type { DashboardHomeProduct, DashboardScope } from "@langwatch/dashboard-contract";
+import type { DashboardScope } from "@langwatch/dashboard-contract";
 import { FilterChips } from "@langwatch/design-system/filter-chips";
 import { ListTable } from "@langwatch/design-system/list-table";
 import { NoDataInfoBlock } from "@langwatch/design-system/no-data-info-block";
@@ -14,7 +14,7 @@ import { SegmentedControl } from "@langwatch/design-system/segmented-control";
 import { TableToolbar } from "@langwatch/design-system/table-toolbar";
 import { HandledErrorAlert } from "@langwatch/error-views";
 import { readHandledError } from "@langwatch/handled-error/read-handled-error";
-import { LayoutDashboard, Plus, Star } from "lucide-react";
+import { LayoutDashboard, Plus } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import { useAnalyticsHost } from "../../../../model/analytics-host.ts";
@@ -27,6 +27,7 @@ import {
   LIBRARY_OWNER_CHOICES,
   LIBRARY_SHARING_CHOICES,
   type LibraryOwnerFilter,
+  type LibraryProductFilter,
 } from "../../model/library-filters.ts";
 import {
   LIBRARY_HEADER,
@@ -46,8 +47,9 @@ export default function DashboardsLibraryScreen() {
   const [pendingDelete, setPendingDelete] = useState<LibraryBoard | undefined>();
   const [pendingMove, setPendingMove] = useState<LibraryBoard | undefined>();
   const { storeProject } = library;
-  // The store project is one where the member may create, so having one is the permission.
-  const mayCreate = storeProject !== void 0;
+  // The store project is one where the member may create. A dashboard made here has no product, so
+  // it is Only me or Organization, which asks `mayShare` too.
+  const mayCreate = storeProject !== void 0 && library.mayShare;
   const createDialog = useLibraryCreateDialog({ mayCreate });
 
   if (readHandledError(library.loadError)?.code === "dashboards_not_enabled") {
@@ -56,7 +58,7 @@ export default function DashboardsLibraryScreen() {
   if (library.isLoading) return <UiPageLoading />;
 
   // A copy goes to the store project too, so with none nothing is copied.
-  const duplicates = mayCreate ? { onDuplicate: library.duplicateBoard } : {};
+  const duplicates = storeProject ? { onDuplicate: library.duplicateBoard } : {};
   const newButton = mayCreate ? (
     <Button size="sm" colorPalette="teal" onClick={createDialog.open}>
       <Plus size={14} aria-hidden />
@@ -113,7 +115,7 @@ function LibraryBody({
         <NoDataInfoBlock
           icon={<LayoutDashboard size={20} />}
           title="No dashboards yet"
-          description="Make one for any product. It shows in that product's sidebar."
+          description="A dashboard shows where you make it: here, or in a product's menu."
           primaryAction={newButton}
         />
       </VStack>
@@ -155,9 +157,7 @@ function LibraryTable({
               items={view.productChips}
               countNoun={{ singular: "dashboard", plural: "dashboards" }}
               colorPalette="teal"
-              onChange={(product) =>
-                view.change({ product: product as DashboardHomeProduct | "all" })
-              }
+              onChange={(product) => view.change({ product: product as LibraryProductFilter })}
             />
             <LabelledChoice label="Created by">
               <SegmentedControl
@@ -194,15 +194,15 @@ function LibraryTable({
           next={[{ kind: "docs", label: "Read about dashboards", href: LIBRARY_DOCS }]}
         />
       ) : (
-        <ListTable aria-label="Dashboards" scroll="x" scrollLabel="Dashboards" minWidth="48rem">
+        <ListTable
+          aria-label="Dashboards"
+          scroll="x"
+          // Not "Dashboards" alone: the sidebar's section beside it is the region of that name.
+          scrollLabel="Dashboards table"
+          minWidth="48rem"
+        >
           <ListTable.Header>
             <ListTable.Row>
-              <ListTable.ColumnHeader
-                label={LIBRARY_COLUMNS.star.label}
-                width={LIBRARY_COLUMNS.star.width}
-              >
-                <Star size={13} aria-hidden />
-              </ListTable.ColumnHeader>
               <ListTable.SortHeader
                 sorted={view.sort?.column === "name" ? view.sort.direction : false}
                 onSort={() => view.sortBy("name")}
@@ -307,21 +307,21 @@ function LibraryDialogs({
     <>
       {isNewDialogOpen && storeProject && (
         <NewDashboardDialog
-          takenNamesIn={(product) => namesInProduct({ boards: library.boards, product })}
+          product={null}
+          takenNames={namesInProduct({ boards: library.boards, product: null })}
           projectName={storeProject.name}
-          isStoreMyPersonalProject={library.isMyPersonalProject(storeProject.id)}
           organizationName={organizationName}
           mayShare={library.mayShare}
-          projectChoice={{ projects: library.storeProjects, initial: storeProject }}
           isCreating={library.isCreating}
           onCreate={library.createBoard}
           onClose={onCloseNewDialog}
         />
       )}
-      {pendingMove && (
+      {pendingMove?.homeProduct && (
         <MoveBoardDialog
           key={pendingMove.id}
           board={pendingMove}
+          current={pendingMove.homeProduct}
           userId={host.userId()}
           isMoving={moving.isMoving}
           onMove={(homeProduct) => moving.moveBoard({ board: pendingMove, homeProduct })}

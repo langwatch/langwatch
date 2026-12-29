@@ -8,6 +8,7 @@ import { areaBoardPath, type DashboardArea } from "@langwatch/analytics-client";
 import { useUiAnalytics } from "@langwatch/browser-host/analytics";
 import type {
   DashboardHomeProduct,
+  DashboardProduct,
   DashboardProject,
   DashboardScope,
 } from "@langwatch/dashboard-contract";
@@ -20,6 +21,7 @@ import { isPersonalProject, personalProjectOf } from "../../../model/analytics-p
 import { dashboardsPath, organizationBoardPath } from "../model/boards.ts";
 import { dashboardCreated, dashboardDeleted } from "../model/dashboard-usage-events.ts";
 import { HOME_PRODUCT_LABELS, type LibraryBoard } from "../model/organization-library.ts";
+import { refreshBoardLists } from "./refresh-board-lists.ts";
 import { useBoardFromTemplate } from "./use-board-from-template.ts";
 import { useStoreProject } from "./use-store-project.ts";
 
@@ -27,8 +29,9 @@ import { useStoreProject } from "./use-store-project.ts";
 export type NewBoardChoices = {
   name: string;
   scope: DashboardScope;
-  homeProduct: DashboardHomeProduct;
-  /** The project picked under Project; the store project when unset. */
+  /** The product it is made in; null at the top of Dashboards. */
+  homeProduct: DashboardProduct;
+  /** The project it belongs to; unset, the store project keeps it. */
   project?: DashboardProject;
   /**
    * The area whose "+" made it, whose address it opens at (ADR-003, Revisions R4); unset, the
@@ -37,12 +40,18 @@ export type NewBoardChoices = {
   openIn?: DashboardArea;
 };
 
+/** My own personal project, where Coding agents keeps its boards, as far as its read got. */
+export type PersonalProjectRead =
+  | Readonly<{ kind: "finding" }>
+  | Readonly<{ kind: "failed"; onRetry: () => void }>
+  | Readonly<{ kind: "known"; projectId: string | null }>;
+
 /**
- * Create stores the board in one write, then opens it (ADR-003, decision 6); a personal project's
- * at its own address, since only the address names it. `isStarredWhenStored`: the library's
- * dialog stars it in that write. False when nothing was stored, the failure already reported.
+ * Create stores the board in one write, then opens it (ADR-003, decision 6). One in a personal
+ * project opens at that project's address, the only one naming it; not one with no product, which
+ * the project only stores. False when nothing was stored, the failure already reported.
  */
-export function useLibraryCreate({ isStarredWhenStored = false } = {}) {
+export function useLibraryCreate() {
   const host = useAnalyticsHost();
   const analytics = useUiAnalytics();
   const utils = analyticsApi.useUtils();
@@ -59,12 +68,7 @@ export function useLibraryCreate({ isStarredWhenStored = false } = {}) {
   }: NewBoardChoices): Promise<boolean> => {
     if (!project) return false;
     setIsCreating(true);
-    const made = {
-      projectId: project.id,
-      name,
-      homeProduct,
-      ...(isStarredWhenStored ? { starred: true } : {}),
-    };
+    const made = { projectId: project.id, name, homeProduct };
     try {
       // Another scope also asks analytics:update, so a seat refused it is refused before a write.
       const created =
@@ -73,11 +77,7 @@ export function useLibraryCreate({ isStarredWhenStored = false } = {}) {
           : await utils.client.boards.createAtScope.mutate({ ...made, scope });
       analytics.track(dashboardCreated({ createdFrom: "blank" }));
       // Re-read before it opens, so every sidebar and the library list it at once.
-      await Promise.all([
-        utils.boards.listInOrganization.invalidate({ organizationId: host.organizationId() ?? "" }),
-        utils.boards.getAll.invalidate({ projectId: project.id }),
-        utils.boards.listStarred.invalidate({ projectId: project.id }),
-      ]);
+      await refreshBoardLists({ utils, projectId: project.id });
       const graph = scopeGraph.data ?? [];
       const inView = host.project();
       const isPersonalInView = inView?.isPersonal === true && inView.id === project.id;
@@ -86,7 +86,9 @@ export function useLibraryCreate({ isStarredWhenStored = false } = {}) {
           openIn,
           dashboardId: created.id,
           project,
-          isPersonal: isPersonalInView || isPersonalProject({ graph, projectId: project.id }),
+          isPersonal:
+            homeProduct !== null &&
+            (isPersonalInView || isPersonalProject({ graph, projectId: project.id })),
           inViewId: inView?.id,
         }),
       );
@@ -99,21 +101,19 @@ export function useLibraryCreate({ isStarredWhenStored = false } = {}) {
     }
   };
 
-  const myPersonalProjectId =
-    scopeGraph.data &&
-    personalProjectOf({
-      graph: scopeGraph.data,
-      organizationId: host.organizationId(),
-      userId: host.userId(),
-    });
-  /**
-   * Whether a project is the member's own personal one, where a Coding agents board never picked
-   * reads their coding agents; undefined until the graph answers, as the board itself says.
-   */
-  const isMyPersonalProject = (projectId: string): boolean | undefined =>
-    myPersonalProjectId === void 0 ? void 0 : myPersonalProjectId === projectId;
+  const readPersonalProject = (): PersonalProjectRead => {
+    const userId = host.userId();
+    if (scopeGraph.data && userId !== void 0) {
+      const organizationId = host.organizationId();
+      const graph = scopeGraph.data;
+      return { kind: "known", projectId: personalProjectOf({ graph, organizationId, userId }) };
+    }
+    const hasFailed = scopeGraph.isError && !scopeGraph.isFetching;
+    if (!hasFailed) return { kind: "finding" };
+    return { kind: "failed", onRetry: () => void scopeGraph.refetch() };
+  };
 
-  return { createBoard, isCreating, isMyPersonalProject };
+  return { createBoard, isCreating, personalProject: readPersonalProject() };
 }
 
 /**
@@ -146,7 +146,10 @@ function newBoardPath({
   return areaBoardPath({ area: openIn, dashboardId });
 }
 
-/** Copies a board into the store project and opens it; Only me when that is not its own project. */
+/**
+ * Copies a board into the store project, a Coding agents one into my personal project, and opens
+ * it; Only me when that is not its own project.
+ */
 export function useLibraryDuplicate() {
   const { storeProject, namesInStore } = useStoreProject();
   const fromTemplate = useBoardFromTemplate({ atOrganization: true, storeProject });

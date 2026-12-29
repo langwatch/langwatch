@@ -11,6 +11,7 @@ import { Text } from "@langwatch/design-system/primitives";
 import { type StarOnTarget, useStarOn } from "../../behavior/use-star-on.ts";
 import type { LibraryBoard } from "../../model/organization-library.ts";
 
+/** @deprecated No screen stars a board any more: it lists where it was made (ADR-004). */
 export function StarOnItems({ board }: { board: LibraryBoard }) {
   const targets = useStarOn({ board });
   const areas = targets.filter(({ key }) => !key.startsWith("project:"));

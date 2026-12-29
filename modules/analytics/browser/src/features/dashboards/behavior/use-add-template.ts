@@ -12,6 +12,8 @@ import { boardPromptDraft, boardSubject } from "../langy/model/board-langy.ts";
 import { useBoardFromTemplate } from "./use-board-from-template.ts";
 import { useBoardPeriod } from "./use-board-period.ts";
 
+type AddingTemplate = { readsProjectId?: string | undefined };
+
 export function useAddTemplate({
   atOrganization = false,
   storeProject,
@@ -27,8 +29,13 @@ export function useAddTemplate({
   // No template address carries a period, so this is the one a new board opens on.
   const { period } = useBoardPeriod();
 
-  const add = async (template: BoardTemplate) => {
-    const created = await fromTemplate.createFromTemplate({ template, existingNames });
+  /** `readsProjectId`: the project picked for its widgets, where the new board has none. */
+  const add = async (template: BoardTemplate, { readsProjectId }: AddingTemplate = {}) => {
+    const created = await fromTemplate.createFromTemplate({
+      template,
+      existingNames,
+      readsProjectId,
+    });
     if (!created || !langy.enabled || !template.reportPrompt) return;
     const board = boardSubject({ board: created, widgets: created.widgets });
     langy.ask(boardPromptDraft({ prompt: template.reportPrompt, board, period }));

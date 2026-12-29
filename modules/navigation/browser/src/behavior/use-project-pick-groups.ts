@@ -1,12 +1,14 @@
 /** Projects switcher offers; one answer for both; "New Project" for project:create access */
 
 import type { ProjectPickerGroup } from "@langwatch/design-system/project-picker";
+import { FrontendFlags } from "@langwatch/feature-flag-contract";
 import { isAggregateProjectKind } from "@langwatch/project-contract";
 
-import { useNavigationHost, useOptionalNavigationHost } from "../model/navigation-host.ts";
+import { useNavigationHost } from "../model/navigation-host.ts";
 import type { OpenBoard } from "../model/open-board.ts";
 import { isListedInSwitcher } from "../model/personal-team.ts";
 import { isOrganizationDashboardsPath } from "../model/products.ts";
+import { useHasOrganizationLibrary } from "./use-product-home.ts";
 
 /**
  * A From LangWatch board: its id names a catalogue template, which every project has. Read off the
@@ -102,23 +104,33 @@ export function useProjectInViewPick({
   };
 }
 
-/** Teams reader may open with projects; host is optional since switcher handed across seam */
+/**
+ * Teams reader may open with projects, their own personal one included. Once the organization's
+ * Dashboards is known to be on, that one is found in Coding agents instead, and is listed here
+ * only where that product is off and the picker is the one way left to reach it.
+ */
 export function useProjectPickGroups({
   openBoard = null,
 }: { openBoard?: OpenBoard | null } = {}): ProjectPickerGroup[] {
-  const host = useOptionalNavigationHost();
-  const organization = host?.organization();
-  const project = host?.project();
-  const pathname = host?.pathname() ?? "/";
-  const routePattern = host?.routePattern();
-  const userId = host?.currentUser()?.id;
+  const host = useNavigationHost();
+  const organization = host.organization();
+  const project = host.project();
+  const pathname = host.pathname();
+  const routePattern = host.routePattern();
+  const userId = host.currentUser()?.id;
 
-  const canCreateProject = host?.hasPermission("project:create") ?? false;
+  const isDashboardsOn = useHasOrganizationLibrary();
+  const codingAgents = host.featureFlag(FrontendFlags.release_ui_ai_governance_enabled);
+  const isCodingAgentsOff = !codingAgents.isLoading && !codingAgents.enabled;
+  const listsPersonalProject = !isDashboardsOn || isCodingAgentsOff;
 
-  if (!host || !organization) return [];
+  const canCreateProject = host.hasPermission("project:create");
+
+  if (!organization) return [];
   return host
     .openableTeams()
     .filter((team) => isListedInSwitcher(team, userId))
+    .filter((team) => !team.isPersonal || listsPersonalProject)
     .filter((team) => team.projects.length > 0 || canCreateProject)
     .map((team) => ({
       team: {

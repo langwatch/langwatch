@@ -6,7 +6,10 @@
 import { Box, IconButton } from "@langwatch/design-system/primitives";
 import { Star } from "lucide-react";
 
-/** A starred board's icon in the Dashboards sidebar: the library's filled star, in its colour. */
+/**
+ * A starred board's icon in the Dashboards sidebar: the library's filled star, in its colour.
+ * @deprecated No screen stars a board any more: it lists where it was made (ADR-004).
+ */
 export function StarredRowIcon({ size }: { size: number }) {
   return (
     <Box as="span" display="inline-flex" color="yellow.solid" data-testid="starred-row-icon">
@@ -15,6 +18,7 @@ export function StarredRowIcon({ size }: { size: number }) {
   );
 }
 
+/** @deprecated No screen stars a board any more: it lists where it was made (ADR-004). */
 export function SidebarStar({
   name,
   isStarred,

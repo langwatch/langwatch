@@ -4,6 +4,7 @@
  * bar's project pick through context, and an area the member may not open falls back here.
  */
 
+import { followsProjectInView } from "@langwatch/analytics-client";
 import { createContext, useContext, useEffect, useRef } from "react";
 
 import { useNavigationHost } from "../model/navigation-host.ts";
@@ -13,12 +14,13 @@ import {
   type OpenBoard,
   openBoardIdAt,
 } from "../model/open-board.ts";
+import { isOrganizationDashboardsPath } from "../model/products.ts";
 import { navigationApi } from "./navigation-api.ts";
 import { useFollowBoardProject } from "./use-follow-board-project.ts";
 import { useReachableProducts } from "./use-reachable-products.ts";
 
 /** Every From LangWatch board is homed in LLM Ops and read for the project in view (D5). */
-const CURATED_BOARD: OpenBoard = { homeProduct: "llm-ops", isProjectShared: false };
+const CURATED_BOARD: OpenBoard = { hasProjectSwitcher: true, isProjectShared: false };
 
 export function useOpenBoard({ enabled }: { enabled: boolean }): OpenBoard | null {
   const host = useNavigationHost();
@@ -33,8 +35,13 @@ export function useOpenBoard({ enabled }: { enabled: boolean }): OpenBoard | nul
   useFollowBoardProject({ board: asks ? resolved.data : void 0 });
   if (enabled && isOrganizationCuratedPath(pathname)) return CURATED_BOARD;
   if (!asks || !resolved.data) return null;
-  const { homeProduct, scope } = resolved.data;
-  return { homeProduct, isProjectShared: scope === "PROJECT" };
+  const board = resolved.data;
+  // It reads my personal project whatever is in view, so the top bar offers no project to switch.
+  if (board.project?.isOwnPersonal && isOrganizationDashboardsPath(pathname)) return null;
+  return {
+    hasProjectSwitcher: board.homeProduct === "llm-ops" || followsProjectInView(board),
+    isProjectShared: board.scope === "PROJECT",
+  };
 }
 
 /**

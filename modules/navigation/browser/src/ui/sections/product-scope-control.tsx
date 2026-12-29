@@ -93,14 +93,14 @@ function ProjectScopeMenu() {
 /**
  * The product-native scope in the top bar: project products show the project chip, Me a
  * Personal badge, organization-wide products and the organization's Dashboards nothing
- * (ADR-002), except at an LLM Ops board there (D2).
+ * (ADR-002), except at a board there that reads the project in view (D2; ADR-003, R12).
  */
 export function ProductScopeControl({ activeProductId }: { activeProductId: ProductId | null }) {
   const pathname = useNavigationHost().pathname();
-  // An LLM Ops board there still reads a project, so the chip stays to say and pick which.
-  const isLlmOpsBoard = useOpenBoardInShell()?.homeProduct === "llm-ops";
+  // Such a board still reads a project, so the chip stays to say and pick which.
+  const hasProjectSwitcher = useOpenBoardInShell()?.hasProjectSwitcher === true;
   const isLibraryPage = activeProductId === "dashboards" && isOrganizationDashboardsPath(pathname);
-  if (isLibraryPage && !isLlmOpsBoard) return null;
+  if (isLibraryPage && !hasProjectSwitcher) return null;
   // Each scope renders its own leading divider, so a scope that has
   // nothing to show leaves no separator behind it.
   if (isProjectScopedProduct(activeProductId)) return <ProjectScopeMenu />;

@@ -7,6 +7,7 @@
 import { type BoardTemplateWidget, catalogueWidgetActions } from "@langwatch/analytics-catalogue";
 import { useState } from "react";
 
+import { useAnalyticsHost } from "../../../../model/analytics-host.ts";
 import type { WidgetFace } from "../../../../model/dashboard-widget/widget-completeness.ts";
 import { curatedBoardTelemetryId } from "../../../dashboard-widget/model/widget-run-telemetry.ts";
 import { DashboardWidgetFrameOverWindow } from "../../../dashboard-widget/ui/sections/dashboard-widget-frame.tsx";
@@ -68,6 +69,7 @@ export function CuratedWidgetCard({
   onLimitFailureChange?: (limited: boolean) => void;
 }) {
   const { name, definition } = widget;
+  const inView = useAnalyticsHost().project();
   const [face, setFace] = useState<WidgetFace["kind"]>("chart");
   const [spanFloor, setSpanFloor] = useState("");
   const langyOnData = face === "no_access" ? undefined : langy;
@@ -81,7 +83,8 @@ export function CuratedWidgetCard({
   const [isViewOpen, setViewOpen] = useState(false);
   const footer = widgetCardFooter({
     sourcesLine: widgetCardSourcesLine(definition.queries),
-    projectsLine: "",
+    // Every customer shares these widgets, so none names a project: each reads the one in view.
+    projectsLine: inView ? `Project: ${inView.name}` : "",
     spanFloor,
     limits: "",
   });

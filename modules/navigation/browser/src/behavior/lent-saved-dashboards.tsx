@@ -10,22 +10,33 @@ import {
   type StarredDashboardsProps,
 } from "@langwatch/analytics-client";
 import { Lent } from "@langwatch/browser-host/lent";
+import type { ReactNode } from "react";
 
+/** A project-targeted rollout's Dashboards sidebar: the project's boards and its "+". */
 export function SavedDashboards(props: SavedDashboardsProps) {
   return <Lent of={SavedDashboardsToken} props={props} />;
 }
 
-/** The Dashboards section: the member's pinned dashboards and the "+" that adds one. */
+/** LLM Ops' Dashboards section in a project-targeted rollout: its pinned boards and "+". */
 export function StarredDashboards(props: StarredDashboardsProps) {
   return <Lent of={StarredDashboardsToken} props={props} />;
 }
 
-/** The organization's Dashboards sidebar's starred boards, under "All dashboards" (ADR-003). */
-export function DashboardsSidebarStars() {
+/**
+ * The Dashboards sidebar's own section, under "All dashboards": the boards that belong to no
+ * product. The token keeps the name it had when it listed the member's stars.
+ */
+export function DashboardsWithoutProduct() {
   return <Lent of={DashboardsSidebarStarsToken} props={{}} />;
 }
 
-/** A product's "Dashboards" section with the organization's area on: its boards and "+". */
-export function ProductDashboards(props: ProductDashboardsProps) {
-  return <Lent of={ProductDashboardsToken} props={props} />;
+/**
+ * A product's "Dashboards" section with the organization's area open: every board made in it, the
+ * first five then "Show all", and its "+". `fallback` stands in while its code loads or won't.
+ */
+export function ProductDashboards({
+  fallback,
+  ...props
+}: ProductDashboardsProps & { fallback: ReactNode }) {
+  return <Lent of={ProductDashboardsToken} props={props} fallback={fallback} />;
 }

@@ -188,7 +188,7 @@ describe("a member's own placements on every sidebar", () => {
   });
 
   describe("when I star three boards on one area, one after another", () => {
-    /** @scenario "Starred boards list oldest star first, and I can drag them" */
+    /** @scenario "Boards I added list oldest first, and I can drag them" */
     it("answers oldest star first; a repeat keeps its place, a re-star goes last", async () => {
       const { appReading, board } = acme();
       const app = appReading([SHOP, OPS]);
@@ -215,7 +215,6 @@ describe("a member's own placements on every sidebar", () => {
   });
 
   describe("when I tick areas in Star on", () => {
-    /** @scenario '"Star on…" places a board on the areas that matter to it, for me only' */
     it("places it on Gateway, Governance and one project, for me alone", async () => {
       const { appReading, board } = acme();
       const viewOnly = appReading([SHOP, OPS], ["analytics:view"]);
@@ -239,7 +238,6 @@ describe("a member's own placements on every sidebar", () => {
       await expect(libraryRow(viewOnly, teamSpend.id)).resolves.toEqual(before);
     });
 
-    /** @scenario '"Star on…" places a board on the areas that matter to it, for me only' */
     it("refuses a project I do not read as not found, storing nothing", async () => {
       const { appReading, board } = acme();
       const app = appReading([SHOP]);

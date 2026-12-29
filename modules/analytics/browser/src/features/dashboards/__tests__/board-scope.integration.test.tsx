@@ -1,14 +1,14 @@
 /**
  * @vitest-environment jsdom
  * Board scope in the browser: the control in a board's header and the sidebar's menu, the
- * confirmation and Undo, the marks and the organization's group, the read-only "Data from"
- * label, the page for a board that is not available, and view-only with "Duplicate to edit".
+ * confirmation and Undo, the marks and the organization's group, the page for a board that is not
+ * available, and view-only with "Duplicate to edit".
  * @see modules/dashboard/specs/dashboards-v2.feature
  * @see modules/dashboard/specs/dashboards-organization-area.feature
  */
 
 import type { UiProcedureCall } from "@langwatch/browser/testing-transport";
-import type { DashboardHomeProduct, DashboardScope } from "@langwatch/dashboard-contract";
+import type { DashboardProduct, DashboardScope } from "@langwatch/dashboard-contract";
 import { Toaster, toaster } from "@langwatch/design-system/toaster";
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -53,7 +53,7 @@ type Board = {
   description: string | null;
   createdById: string | null;
   scope: DashboardScope;
-  homeProduct: DashboardHomeProduct;
+  homeProduct: DashboardProduct;
   organizationId: string | null;
   ownerProject: Project | null;
   isStarred: boolean;
@@ -106,18 +106,16 @@ function scopeServer({
   boards,
   widgets = [],
   otherStars = 0,
-  projects = [HERE, CHECKOUT],
   organizationArea = false,
   scopeGraph,
 }: {
   boards: Board[];
-  /** The organization's Dashboards area flag; off unless a scenario turns it on. */
+  /** Dashboards on for the organization; off unless a scenario turns it on. */
   organizationArea?: boolean;
   /** Whose personal workspace is whose; unanswered unless a scenario reads it. */
   scopeGraph?: unknown;
   widgets?: ReturnType<typeof widget>[];
   otherStars?: number;
-  projects?: Project[];
 }) {
   const state = {
     boards: boards.map((board) => ({ ...board })),
@@ -148,13 +146,9 @@ function scopeServer({
       case "boards.listInOrganization":
         return Promise.resolve([]);
       case "boards.dataFromSources":
-        return Promise.resolve({ projects, gateway: true, governance: true });
+        return Promise.resolve({ projects: [HERE, CHECKOUT], gateway: true, governance: true });
       case "organization.getScopeGraph":
         return scopeGraph === undefined ? NO_PROCEDURES(call) : Promise.resolve(scopeGraph);
-      case "boards.scopeProjects": {
-        const board = find(input.dashboardId);
-        return Promise.resolve({ ownerProject: board.ownerProject ?? HERE, projects });
-      }
       case "boards.create":
       case "boards.createAtScope": {
         const created = own({
@@ -184,7 +178,7 @@ function scopeServer({
         state.widgets.push(created);
         return Promise.resolve({ ...created });
       }
-      // The organization's Dashboards area is off, so a missing board reads as AC183's page.
+      // Dashboards is off for the organization, so a missing board reads as AC183's page.
       case "featureFlag.isEnabledForEachOrganization":
         return Promise.resolve({
           enabledByOrganizationId: organizationArea ? { "org-1": true } : {},
@@ -300,6 +294,21 @@ describe("a board's scope in the browser", () => {
         },
       ]);
       expect(screen.getByText("Who can see this dashboard.")).toBeInTheDocument();
+    });
+  });
+
+  describe("given a board with no product", () => {
+    /** @scenario "A dashboard with no product cannot be shared with a project" */
+    it("offers Only me and Organization, and no Project", async () => {
+      const board = { ...WEEKLY, homeProduct: null, scope: "PRIVATE" as const };
+      const { user } = open({ server: scopeServer({ boards: [board] }) });
+
+      await user.click(await screen.findByRole("button", { name: "Scope: Only me" }));
+
+      expect(await choices()).toEqual([
+        { name: "Only me", ticked: true, text: "Only meOnly you" },
+        { name: "Organization", ticked: false, text: "OrganizationEveryone in Acme" },
+      ]);
     });
   });
 
@@ -581,70 +590,26 @@ describe("a board's scope in the browser", () => {
       organizationId: "org-1",
     });
 
-    /** @scenario "AC182 Organization board: the Project chip says whose data it shows" */
-    it("names the project whose data is on screen in a chip, with the area off", async () => {
-      open({ server: scopeServer({ boards: [spend] }) });
-
-      const chip = await screen.findByRole("button", { name: "Project: Test Project" });
-
-      expect(chip.textContent).toBe("ProjectTest Project");
-    });
-
-    /** @scenario "AC182 Organization board: the Project chip says whose data it shows" */
-    it("lists the projects the reader can open, the owner marked, with no All projects", async () => {
-      const { user } = open({ server: scopeServer({ boards: [spend] }) });
-
-      await user.click(await screen.findByRole("button", { name: "Project: Test Project" }));
-
-      expect(await choices()).toEqual([
-        { name: "Test Project", ticked: true, text: "Test Projectowner" },
-        { name: "Checkout", ticked: false, text: "Checkout" },
-      ]);
-      expect(
-        screen.getByText("Whose data this dashboard shows. One project at a time."),
-      ).toBeInTheDocument();
-    });
-
-    /** @scenario "AC182 Organization board: the Project chip says whose data it shows" */
-    it("opens the same board under the project the reader chooses", async () => {
-      const { host, user } = open({ server: scopeServer({ boards: [spend] }) });
-
-      await user.click(await screen.findByRole("button", { name: "Project: Test Project" }));
-      await user.click(await screen.findByRole("menuitemradio", { name: "Checkout" }));
-
-      expect(host.navigations).toEqual(["/checkout/dashboards/board-1"]);
-    });
-
-    /** @scenario "AC182 Organization board: the Project chip says whose data it shows" */
-    it("says whose data is on screen, read-only, with no project to switch to", async () => {
+    /**
+     * @scenario "The dashboard header has no Data from"
+     * @scenario "AC182 Organization board: the Project chip says whose data it shows"
+     */
+    it("names no source in the header, and no project to switch to", async () => {
       open({ server: scopeServer({ boards: [spend], organizationArea: true }) });
+      await screen.findByRole("button", { name: "Scope: Organization" });
 
-      const label = await screen.findByLabelText("Data from Test Project");
-
-      expect(label.textContent).toBe("Data fromTest Project");
+      expect(screen.queryByText(/^Data from/)).toBeNull();
       expect(screen.queryByRole("button", { name: /^Project:/ })).toBeNull();
     });
   });
 
   describe("given a Project board", () => {
-    /** @scenario "AC182 Organization board: the Project chip says whose data it shows" */
-    it("has no Project chip, and asks for no list of projects, with the area off", async () => {
-      const server = scopeServer({ boards: [WEEKLY] });
-      open({ server });
-      await screen.findByRole("button", { name: "Scope: Project" });
-
-      expect({
-        chip: screen.queryByRole("button", { name: /^Project:/ }),
-        asked: inputsTo(server, "boards.scopeProjects"),
-      }).toEqual({ chip: null, asked: [] });
-    });
-
-    /** @scenario "AC182 Organization board: the Project chip says whose data it shows" */
-    it("says its own project's data is on screen, read-only", async () => {
+    /** @scenario "The dashboard header has no Data from" */
+    it("names no source in the header", async () => {
       open({ server: scopeServer({ boards: [WEEKLY], organizationArea: true }) });
       await screen.findByRole("button", { name: "Scope: Project" });
 
-      expect(await screen.findByLabelText("Data from Test Project")).toBeVisible();
+      expect(screen.queryByText(/^Data from/)).toBeNull();
       expect(screen.queryByRole("button", { name: /^Project:/ })).toBeNull();
     });
   });
@@ -664,11 +629,11 @@ describe("a board's scope in the browser", () => {
       projects: [{ id: `personal-${userId}` }],
     });
     const scopeGraph = [{ id: "org-1", teams: [personal("user-1"), personal("user-colleague")] }];
-    const withWidget = ({ organizationArea }: { organizationArea: boolean }) =>
+    const withWidget = () =>
       scopeServer({
         boards: [gateway],
         widgets: [widget({ id: "w-1", dashboardId: "board-1", name: "Spend" })],
-        organizationArea,
+        organizationArea: true,
         scopeGraph,
       });
     /** Runs each widget's query as its frame would, then returns what the runs sent. */
@@ -688,34 +653,20 @@ describe("a board's scope in the browser", () => {
     };
 
     /** @scenario "A Gateway or Governance board's widget reads every project I may read" */
-    it("names no project and reads my projects one by one, with the area on", async () => {
-      const server = withWidget({ organizationArea: true });
+    it("names no project and reads my projects one by one", async () => {
+      const server = withWidget();
       open({ server });
       await screen.findByRole("button", { name: "Scope: Organization" });
 
-      // Its Data from was never picked: the header names no project (dashboards-v4.feature).
-      expect(screen.queryByLabelText("Data from Test Project")).toBeNull();
+      // The header is drawn before the widgets and my projects are read, and the card after.
+      expect(await screen.findByTestId("widget-card-footer")).toHaveTextContent(
+        "Projects: all projects you can see",
+      );
       const runs = (await widgetRuns(server)) as { projects?: unknown }[];
       const sent = runs.map(({ projects }) => projects);
       expect(sent).toContainEqual([HERE.id, CHECKOUT.id, "personal-user-1"]);
       expect(sent).not.toContain("all");
       expect(JSON.stringify(sent)).not.toContain("personal-user-colleague");
-    });
-
-    /** @scenario "A Gateway or Governance board's widget reads every project I may read" */
-    it("keeps the Project chip and the project's data, with the area off", async () => {
-      const server = withWidget({ organizationArea: false });
-      open({ server });
-
-      expect(await screen.findByRole("button", { name: "Project: Test Project" })).toBeVisible();
-      for (const run of await widgetRuns(server)) expect(run).not.toHaveProperty("projects");
-    });
-
-    /** @scenario "A Gateway or Governance board's widget reads every project I may read" */
-    it("offers the empty-board templates, with the area off", async () => {
-      open({ server: scopeServer({ boards: [gateway] }) });
-
-      expect(await screen.findByText("Or start from a template")).toBeInTheDocument();
     });
   });
 

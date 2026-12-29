@@ -5,6 +5,7 @@
  */
 
 import { type UiProcedureCall, UiProcedureRefusal } from "@langwatch/browser/testing-transport";
+import type { DashboardProduct } from "@langwatch/dashboard-contract";
 import { cleanup, screen, waitFor } from "@testing-library/react";
 import { StrictMode } from "react";
 import { afterEach, describe, expect, it } from "vitest";
@@ -13,6 +14,10 @@ import { StubAnalyticsHost, type StubAnalyticsHostOptions } from "../../../testi
 import DashboardBoardScreen from "../ui/sections/dashboard-board.screen.tsx";
 import DashboardsIndexScreen from "../ui/sections/dashboards-index.screen.tsx";
 import { HOME_BOARD, NO_PROCEDURES, renderDashboards } from "./render-dashboards.test-helpers.tsx";
+
+type ScopeRead = "team" | "personal" | "unreadable";
+/** Dashboards on for the whole organization or the project alone, and whose project it is. */
+type ServerOptions = { isOrganizationOn?: boolean; project?: ScopeRead };
 
 const FLAG_ON = { release_dashboards: true };
 const FLAG_OFF = { release_dashboards: false };
@@ -24,6 +29,7 @@ const listed = ({
   createdById = "user-1",
   myDashboardOfUserId = null,
   projectId = HOME_BOARD.projectId,
+  homeProduct = HOME_BOARD.homeProduct,
 }: {
   id: string;
   name?: string;
@@ -31,9 +37,12 @@ const listed = ({
   myDashboardOfUserId?: string | null;
   /** Another project's id lists the board as one the organization shares. */
   projectId?: string;
+  /** Null is a board made at the top of Dashboards, which this project only stores. */
+  homeProduct?: DashboardProduct;
 }) => ({
   ...HOME_BOARD,
   projectId,
+  homeProduct,
   id,
   name,
   description: null,
@@ -43,11 +52,37 @@ const listed = ({
   updatedAt: new Date("2026-01-01"),
 });
 
-/** Answers the board list, a create and the star writes; every call is kept. */
-function boardsServer(boards: ReturnType<typeof listed>[]) {
+/** The organization's teams, the project in view ("proj-1") in a team's or a member's own. */
+const scopeGraph = (project: ScopeRead) => [
+  {
+    id: "org-1",
+    slug: "acme",
+    name: "Acme",
+    teams: [
+      {
+        isPersonal: project === "personal",
+        personalOf: project === "personal" ? "user-1" : null,
+        projects: [{ id: "proj-1", slug: "test-project", name: "Test Project" }],
+      },
+    ],
+  },
+];
+
+/** Answers the board list, a create, the star writes and where the project is; calls are kept. */
+function boardsServer(
+  boards: ReturnType<typeof listed>[],
+  { isOrganizationOn = false, project = "team" }: ServerOptions = {},
+) {
   const state = { boards: [...boards], calls: [] as UiProcedureCall[] };
   const answer = (call: UiProcedureCall): Promise<unknown> => {
     state.calls.push(call);
+    if (call.path === "featureFlag.isEnabledForEachOrganization") {
+      return Promise.resolve({ enabledByOrganizationId: { "org-1": isOrganizationOn } });
+    }
+    if (call.path === "organization.getScopeGraph") {
+      if (project === "unreadable") return Promise.reject(new UiProcedureRefusal("FORBIDDEN", 403));
+      return Promise.resolve(scopeGraph(project));
+    }
     if (call.path === "boards.getAll") return Promise.resolve([...state.boards]);
     if (call.path === "boards.create") {
       const created = listed({ id: "board-new", name: (call.input as { name: string }).name });
@@ -183,6 +218,41 @@ describe("the Dashboards screens", () => {
       });
     });
 
+    describe("when the project stores a dashboard with no product named My dashboard", () => {
+      const NO_PRODUCT = listed({ id: "no-product", name: "My dashboard", homeProduct: null });
+
+      /** @scenario "A dashboard with no product is never a project's My dashboard" */
+      it("makes the project's own My dashboard and opens that", async () => {
+        const server = boardsServer([NO_PRODUCT]);
+        const host = hostOpening({ flags: FLAG_ON });
+        renderDashboards({ element: <DashboardsIndexScreen />, host, answer: server.answer });
+
+        await waitFor(() =>
+          expect(host.navigations).toEqual(["/test-project/dashboards/board-new"]),
+        );
+      });
+
+      /** @scenario "A dashboard with no product is never a project's My dashboard" */
+      it("sends a member who may not make boards to the project's first board", async () => {
+        const server = boardsServer([NO_PRODUCT, listed({ id: "team-1", name: "Weekly review" })]);
+        const host = hostOpening({
+          flags: FLAG_ON,
+          permissions: ["analytics:view", "cost:view", "traces:view"],
+        });
+        renderDashboards({ element: <DashboardsIndexScreen />, host, answer: server.answer });
+
+        await waitFor(() => expect(host.navigations).toEqual(["/test-project/dashboards/team-1"]));
+      });
+
+      /** @scenario "A dashboard with no product is never a project's My dashboard" */
+      it("still opens it at its own link", async () => {
+        openBoardAmong({ dashboardId: NO_PRODUCT.id, boards: [NO_PRODUCT] });
+
+        expect(await screen.findByRole("heading", { name: "My dashboard" })).toBeInTheDocument();
+        expect(screen.queryByTestId("old-analytics-banner")).toBeNull();
+      });
+    });
+
     describe("when the member renamed their My dashboard and later made a board under that name", () => {
       /** @scenario "My dashboard can be renamed and stays the member's My dashboard" */
       it("opens the renamed one, making no board", async () => {
@@ -224,6 +294,54 @@ describe("the Dashboards screens", () => {
           projectId: "proj-1",
           name: "My dashboard",
         });
+      });
+    });
+
+    describe("when the member has no My dashboard, in a team's or their personal project", () => {
+      const openArea = (options: ServerOptions, boards: ReturnType<typeof listed>[] = []) => {
+        const server = boardsServer(boards, options);
+        const host = hostOpening({ flags: FLAG_ON });
+        renderDashboards({ element: <DashboardsIndexScreen />, host, answer: server.answer });
+        const madeBoards = () =>
+          server.state.calls.filter(({ path }) => path === "boards.create").length;
+        return { host, madeBoards };
+      };
+
+      /** @scenario "Opening Dashboards in my personal project makes no dashboard there" */
+      it.each(["personal", "unreadable"] as const)(
+        "opens the full page and makes none, the project %s",
+        async (project) => {
+          const { host, madeBoards } = openArea({ isOrganizationOn: true, project });
+
+          await waitFor(() => expect(host.navigations).toEqual(["/dashboards"]));
+          expect(host.replacements).toEqual(["/dashboards"]);
+          expect(madeBoards()).toBe(0);
+        },
+      );
+
+      /** @scenario "Opening Dashboards in my personal project makes no dashboard there" */
+      it.each([
+        { where: "a team's project", options: { isOrganizationOn: true, project: "team" } },
+        {
+          where: "a personal project, Dashboards on for it alone",
+          options: { isOrganizationOn: false, project: "personal" },
+        },
+      ] as const)("makes one and opens it in $where", async ({ options }) => {
+        const { host, madeBoards } = openArea(options);
+
+        await waitFor(() =>
+          expect(host.navigations).toEqual(["/test-project/dashboards/board-new"]),
+        );
+        expect(madeBoards()).toBe(1);
+      });
+
+      /** @scenario "Opening Dashboards in my personal project makes no dashboard there" */
+      it("still opens one made there before", async () => {
+        const { host } = openArea({ isOrganizationOn: true, project: "personal" }, [
+          listed({ id: "mine", name: "My dashboard" }),
+        ]);
+
+        await waitFor(() => expect(host.navigations).toEqual(["/test-project/dashboards/mine"]));
       });
     });
 

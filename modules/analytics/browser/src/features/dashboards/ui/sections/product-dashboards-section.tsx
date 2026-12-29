@@ -1,15 +1,18 @@
 /**
- * An area sidebar's boards (ADR-003, Revisions R3, R6 and R7): My dashboard, then the rest in
- * the member's own order, which they drag, each with the library's "⋮" menu. Every area's "+"
- * offers New dashboard and Add existing; any board, My dashboard too, can be removed.
+ * An area sidebar's boards (ADR-003, Revisions R6 and R7; ADR-004): those made there, in the
+ * member's own order, which they drag, each with the library's "⋮" menu. A product's "+" offers New
+ * dashboard and Add existing, and any board can be removed; Dashboards' "+" makes a new one.
  */
 
 import { NEW_DASHBOARD_PATH } from "@langwatch/analytics-client";
-import type { ProductDashboardsProps } from "@langwatch/analytics-client";
-import type { DashboardSidebarArea } from "@langwatch/dashboard-contract";
-import { SidebarSectionLabel } from "@langwatch/design-system/app-shell";
-import { Box, Button, HStack, Text, VStack } from "@langwatch/design-system/primitives";
-import { LayoutDashboard, Lock } from "lucide-react";
+import type { AllDashboardsLink, ProductDashboardsProps } from "@langwatch/analytics-client";
+import type { DashboardProject, DashboardSidebarArea } from "@langwatch/dashboard-contract";
+import {
+  SidebarSectionHeading,
+  type SidebarSectionHeadingLink,
+} from "@langwatch/design-system/app-shell";
+import { Box, Button, Text, VStack } from "@langwatch/design-system/primitives";
+import { LayoutDashboard, type LucideIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import { useAnalyticsHost } from "../../../../model/analytics-host.ts";
@@ -17,9 +20,9 @@ import { useBoardReader } from "../../behavior/use-board-access.ts";
 import { useBoardMenuActions } from "../../behavior/use-board-menu-actions.ts";
 import { useDraftBoard } from "../../behavior/use-draft-board.ts";
 import { useLibraryBoardEdits } from "../../behavior/use-library-board-edits.ts";
-import { useLibraryStars } from "../../behavior/use-library-stars.ts";
 import {
   type NewBoardChoices,
+  type PersonalProjectRead,
   useLibraryCreate,
   useLibraryDuplicate,
 } from "../../behavior/use-library-writes.ts";
@@ -35,7 +38,6 @@ import {
   type LibraryBoard,
   namesInProduct,
   type SidebarRemoval,
-  type SidebarStarring,
 } from "../../model/organization-library.ts";
 import {
   PRODUCT_BOARDS_SHOWN_MAX,
@@ -44,41 +46,38 @@ import {
 } from "../../model/product-dashboards.ts";
 import { AddDashboardMenu } from "../blocks/add-dashboard-menu.tsx";
 import { BoardMenu } from "../blocks/board-menu.tsx";
+import type { PersonalProjectHold } from "../blocks/personal-project-hold.tsx";
 import {
   SIDEBAR_ROW_ICON_SIZE,
   SidebarLinkRow,
   type SidebarRowDrag,
 } from "../blocks/sidebar-link-row.tsx";
 import { NewDashboardButton } from "../elements/new-dashboard-button.tsx";
-import { StarredRowIcon } from "../elements/sidebar-star.tsx";
+import { SCOPE_ICON } from "../elements/scope-mark.tsx";
 import { AddExistingDialog } from "./add-existing-dialog.tsx";
 import { BoardMenuDialogs } from "./board-menu-dialogs.tsx";
 import { hasSharingChoice, NewDashboardDialog } from "./new-dashboard-dialog.tsx";
 import { SortableBoardRows, useBoardRowDrag } from "./sortable-board-rows.tsx";
-import { StarOnItems } from "./star-on-items.tsx";
 
 /** One title in every product, never with a project name (the G13 title rule). */
 const LABEL = "Dashboards";
 
-export function ProductDashboardsSection({ product }: ProductDashboardsProps) {
-  return <AreaDashboardsSection area={product} title={LABEL} />;
+export function ProductDashboardsSection({ product, allDashboards }: ProductDashboardsProps) {
+  return <AreaDashboardsSection area={product} title={LABEL} allDashboards={allDashboards} />;
 }
 
 /**
- * One area's section: its heading and "+", then its rows. In Dashboards the rows are the
- * member's stars, each with a star and Remove from sidebar, and New dashboard is the library's.
+ * One area's section: its heading and "+", then its rows. In Dashboards the rows are the boards
+ * with no product, listed nowhere else, and New dashboard is the library's.
  */
 export function AreaDashboardsSection({
   area,
   title,
-  listLabel = title,
-  emptyText = "No dashboards yet",
+  allDashboards,
 }: {
   area: DashboardSidebarArea;
   title: string;
-  /** The rows' list's name for assistive technology. */
-  listLabel?: string;
-  emptyText?: string;
+  allDashboards?: AllDashboardsLink | undefined;
 }) {
   const host = useAnalyticsHost();
   const {
@@ -91,36 +90,37 @@ export function AreaDashboardsSection({
     product: area,
   });
   const store = useStoreProject();
-  const stars = useLibraryStars();
   const [isShowingAll, setIsShowingAll] = useState(false);
   const [isNewDialogOpen, setIsNewDialogOpen] = useState(false);
   const [isAddExistingOpen, setIsAddExistingOpen] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<LibraryBoard | undefined>();
   const { duplicateBoard } = useLibraryDuplicate();
-  if (!isLoaded) return null;
+  const link = useHeadingLink(allDashboards);
+  if (!isLoaded) return <HeadingAlone title={title} link={link} />;
   const inView = host.project();
   const projectSlug = inView?.slug;
   const isDraftOpen =
     area !== "dashboards" &&
     projectSlug !== void 0 &&
     host.route().params.dashboardId === DRAFT_SEGMENT;
-  const mayCreate =
-    !!store.storeProject &&
-    (area === "dashboards" || hasSharingChoice({ product: area, mayShare: store.mayShare }));
-  // Dashboards' New dashboard is the library's, where the product is picked and the board starred.
+  // Made in a project, it belongs to that project, so never to another the member may create in.
+  const storesHere = area !== "llm-ops" || !inView || store.storeProject?.id === inView.id;
+  const product = area === "dashboards" ? null : area;
+  // Coding agents keeps its boards in my own project, so its dialog asks what I may do there.
+  const offersSharing = product === "me" || hasSharingChoice({ product, mayShare: store.mayShare });
+  const mayCreate = !!store.storeProject && storesHere && offersSharing;
+  // Dashboards' New dashboard is the library's, which makes one with no product.
   const openNewDialog = () =>
     area === "dashboards" ? host.navigate(NEW_DASHBOARD_PATH) : setIsNewDialogOpen(true);
   const removal = (board: LibraryBoard): SidebarRemoval | undefined =>
-    section && area !== "dashboards"
+    section && product !== null
       ? { label: section.label, onRemove: () => removeFrom({ section, board }) }
       : void 0;
-  const starOf = (board: LibraryBoard) => (area === "dashboards" ? stars.starOf(board) : void 0);
 
   return (
     <VStack as="section" aria-label={title} align="stretch" gap={0.5} width="full">
-      <HStack minHeight="28px" paddingX={2} paddingTop={2.5} paddingBottom={0.5} gap={1}>
-        <SidebarSectionLabel label={title} />
-        {section ? (
+      <SidebarSectionHeading label={title} link={link}>
+        {section && product !== null ? (
           <AddDashboardMenu
             onNewDashboard={mayCreate ? openNewDialog : void 0}
             onAddExisting={() => setIsAddExistingOpen(true)}
@@ -128,7 +128,7 @@ export function AreaDashboardsSection({
         ) : (
           mayCreate && <NewDashboardButton onCreate={openNewDialog} />
         )}
-      </HStack>
+      </SidebarSectionHeading>
       {isDraftOpen && (
         <RowList label="New dashboard">
           <DraftRow projectSlug={projectSlug} />
@@ -137,11 +137,9 @@ export function AreaDashboardsSection({
       {!(isDraftOpen && boards.length === 0) && (
         <BoardRows
           boards={boards}
-          label={listLabel}
-          emptyText={emptyText}
+          label={title}
           openId={host.route().params.dashboardId}
           hrefOf={(board) => sidebarBoardPath({ area, board, inView })}
-          icon={area === "dashboards" ? <StarredRowIcon size={SIDEBAR_ROW_ICON_SIZE} /> : void 0}
           pinsMyDashboard={area !== "dashboards"}
           isShowingAll={isShowingAll}
           onToggleShowAll={() => setIsShowingAll(!isShowingAll)}
@@ -150,7 +148,6 @@ export function AreaDashboardsSection({
           onDelete={setPendingDelete}
           onReorder={reorder}
           removal={removal}
-          starOf={starOf}
         />
       )}
       {isNewDialogOpen && area !== "dashboards" && (
@@ -167,7 +164,6 @@ export function AreaDashboardsSection({
           boards={allBoards}
           hereIds={boards.map(({ id }) => id)}
           onlyProjectId={section.sidebar.area === "llm-ops" ? section.sidebar.projectId : void 0}
-          onlyInAProject={section.sidebar.area === "dashboards"}
           onAdd={(dashboardIds) =>
             section.placing.add({ sidebar: section.sidebar, label: section.label, dashboardIds })
           }
@@ -182,17 +178,42 @@ export function AreaDashboardsSection({
   );
 }
 
+function useHeadingLink(
+  allDashboards: AllDashboardsLink | undefined,
+): SidebarSectionHeadingLink | undefined {
+  const host = useAnalyticsHost();
+  return (
+    allDashboards && {
+      ...allDashboards,
+      description: "All dashboards",
+      onNavigate: (href) => host.navigate(href),
+    }
+  );
+}
+
+/**
+ * The section while its list loads or after it failed: the heading where it opens the full page,
+ * since the sidebar may have no other way there, else nothing.
+ */
+function HeadingAlone({
+  title,
+  link,
+}: {
+  title: string;
+  link: SidebarSectionHeadingLink | undefined;
+}) {
+  return link ? <SidebarSectionHeading label={title} link={link} /> : null;
+}
+
 const removeFrom = ({ section, board }: { section: SectionSidebar; board: LibraryBoard }) =>
   section.placing.remove({ sidebar: section.sidebar, label: section.label, board });
 
-/** The section's boards, the first few then "Show N more", or why there are none. */
+/** The section's boards, the first few then "Show all N", or why there are none. */
 function BoardRows({
   boards,
   label,
-  emptyText,
   openId,
   hrefOf,
-  icon,
   pinsMyDashboard,
   isShowingAll,
   onToggleShowAll,
@@ -200,17 +221,13 @@ function BoardRows({
   onDelete,
   onReorder,
   removal,
-  starOf,
 }: {
   boards: readonly LibraryBoard[];
   label: string;
-  emptyText: string;
   openId: string | undefined;
   /** The board's address in this area, whose chrome it opens in. */
   hrefOf: (board: LibraryBoard) => string;
-  /** In place of each row's lock or board icon. */
-  icon: ReactNode;
-  /** Where My dashboard is homed it stays first; in Dashboards it is a star that moves. */
+  /** In a product My dashboard stays first; Dashboards has none. */
   pinsMyDashboard: boolean;
   isShowingAll: boolean;
   onToggleShowAll: () => void;
@@ -220,14 +237,12 @@ function BoardRows({
   onReorder: ((ids: readonly string[]) => void) | undefined;
   /** "Remove from <area>" on each row, where the area takes it. */
   removal: (board: LibraryBoard) => SidebarRemoval | undefined;
-  /** The member's star, offered as Remove from sidebar in Dashboards. */
-  starOf: (board: LibraryBoard) => SidebarStarring | undefined;
 }) {
   const host = useAnalyticsHost();
   if (boards.length === 0) {
     return (
       <Text textStyle="bodySm" color="fg.subtle" paddingX={2} paddingY="4px">
-        {emptyText}
+        No dashboards yet
       </Text>
     );
   }
@@ -246,11 +261,9 @@ function BoardRows({
             board,
             href: hrefOf(board),
             isOpen: board.id === openId,
-            icon,
             onDuplicate: onDuplicate ? () => onDuplicate(board) : void 0,
             onDelete: () => onDelete(board),
             area: removal(board),
-            sidebar: starOf(board),
           };
           return isFixed(board) ? (
             <BoardRow key={board.id} {...row} />
@@ -261,7 +274,7 @@ function BoardRows({
         {hiddenCount > 0 && (
           <Box as="li" listStyleType="none">
             <ToggleRow onClick={onToggleShowAll}>
-              {isShowingAll ? "Show less" : `Show ${hiddenCount} more`}
+              {isShowingAll ? "Show less" : `Show all ${boards.length}`}
             </ToggleRow>
           </Box>
         )}
@@ -277,10 +290,6 @@ type BoardRowProps = {
   isOpen: boolean;
   onDuplicate: (() => void) | undefined;
   onDelete: () => void;
-  /** In place of the lock or board icon, as the Dashboards sidebar's star. */
-  icon?: ReactNode;
-  /** The member's star, offered in the menu as Remove from sidebar. */
-  sidebar?: SidebarStarring | undefined;
   /** "Remove from <area>", out of the member's own sidebar. */
   area?: SidebarRemoval | undefined;
 };
@@ -291,9 +300,15 @@ function MovableBoardRow(props: BoardRowProps) {
   return <BoardRow {...props} drag={drag} />;
 }
 
+/** Who sees a board, as its row's icon: a lock, the organization's building, or a plain board. */
+const ROW_ICON: Readonly<Record<LibraryBoard["scope"], LucideIcon>> = {
+  ...SCOPE_ICON,
+  PROJECT: LayoutDashboard,
+};
+
 /**
- * A board as a link: a lock on an Only me board, and who sees it on hover. Its "⋮" menu is the
- * library's, with the same rules and "Star on…"; Rename edits the name in place.
+ * A board as a link: its icon says who sees it, and in words its name and tooltip do. Its "⋮" menu
+ * is the library's, with the same rules; Rename edits the name in place.
  */
 function BoardRow({
   board,
@@ -301,8 +316,6 @@ function BoardRow({
   isOpen,
   onDuplicate,
   onDelete,
-  icon,
-  sidebar,
   area,
   drag,
 }: BoardRowProps & { drag?: SidebarRowDrag }) {
@@ -317,7 +330,7 @@ function BoardRow({
       delete: onDelete,
     },
   });
-  const Icon = board.scope === "PRIVATE" ? Lock : LayoutDashboard;
+  const Icon = ROW_ICON[board.scope];
   const renaming = {
     onCommit: (name: string) => {
       setIsRenaming(false);
@@ -329,16 +342,10 @@ function BoardRow({
     <SidebarLinkRow
       name={board.name}
       href={href}
-      icon={icon ?? <Icon size={SIDEBAR_ROW_ICON_SIZE} />}
-      iconTitle={sharingTitle(board)}
+      icon={<Icon size={SIDEBAR_ROW_ICON_SIZE} />}
+      sharing={sharingTitle(board)}
       isActive={isOpen}
-      menu={
-        <BoardMenu
-          name={board.name}
-          actions={{ ...actions, ...(sidebar ? { sidebar } : {}), ...(area ? { area } : {}) }}
-          starOn={<StarOnItems board={board} />}
-        />
-      }
+      menu={<BoardMenu name={board.name} actions={{ ...actions, ...(area ? { area } : {}) }} />}
       renaming={isRenaming ? renaming : void 0}
       drag={isRenaming ? void 0 : drag}
     />
@@ -384,7 +391,7 @@ function DraftRow({ projectSlug }: { projectSlug: string }) {
   );
 }
 
-/** "Show N more" / "Show less". */
+/** "Show all N" / "Show less". */
 function ToggleRow({ onClick, children }: { onClick: () => void; children: ReactNode }) {
   return (
     <Button
@@ -414,6 +421,27 @@ function RowList({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /**
+ * Where a board made in `product` is kept: the store project, but in Coding agents my own personal
+ * one, else nowhere. Sharing is asked there too, since Coding agents has no Project scope.
+ */
+function keptIn({
+  product,
+  store,
+  personal,
+  mayShareIn,
+}: {
+  product: ProductDashboardsProps["product"];
+  store: StoreProject;
+  personal: PersonalProjectRead;
+  mayShareIn: (projectId: string) => boolean;
+}): { project?: DashboardProject | undefined; hold?: PersonalProjectHold } {
+  if (product !== "me") return { project: store.storeProject };
+  if (personal.kind !== "known") return { hold: personal };
+  const mine = store.storeProjects.find(({ id }) => id === personal.projectId);
+  return mine && mayShareIn(mine.id) ? { project: mine } : { hold: { kind: "none" } };
+}
+
+/**
  * The "+" opens the library's create dialog with the product fixed; Create stores the board and
  * opens it at this area's address (ADR-003, Revisions R4), so it stays in this area's chrome.
  */
@@ -428,19 +456,28 @@ function ProductNewDashboard({
   store: StoreProject;
   onClose: () => void;
 }) {
+  const host = useAnalyticsHost();
   const creating = useLibraryCreate();
   const { organizationName } = useBoardReader();
-  if (!store.storeProject) return null;
-  const create = (choices: NewBoardChoices) =>
-    creating.createBoard({ ...choices, openIn: product });
+  const mayShareIn = (projectId: string) =>
+    host.hasPermissionIn({ projectId, permission: "analytics:update" });
+  const { project, hold } = keptIn({
+    product,
+    store,
+    personal: creating.personalProject,
+    mayShareIn,
+  });
+  if (!project && !hold) return null;
+  const create = async (choices: NewBoardChoices) =>
+    project !== void 0 && creating.createBoard({ ...choices, project, openIn: product });
   return (
     <NewDashboardDialog
       product={product}
-      takenNamesIn={(home) => namesInProduct({ boards: allBoards, product: home })}
-      projectName={store.storeProject.name}
-      isStoreMyPersonalProject={creating.isMyPersonalProject(store.storeProject.id)}
+      takenNames={namesInProduct({ boards: allBoards, product })}
+      projectName={project?.name ?? ""}
       organizationName={organizationName}
-      mayShare={store.mayShare}
+      mayShare={project !== void 0 && mayShareIn(project.id)}
+      hold={hold}
       isCreating={creating.isCreating}
       onCreate={create}
       onClose={onClose}

@@ -187,7 +187,7 @@ Feature: The daily insights run before a wider rollout
 
     @unit
     Scenario: A board that reads other data is not judged by the run's own project
-      Given a board whose Data from is not the run's own project, or a Gateway or Governance board with none picked
+      Given a board whose Data from is not the run's own project, or a board of Gateway, Governance or no product with none picked
       When the run checks the board
       Then no card says that an attribute is missing or that the project has no new traces
       And a query that fails gets a card only when its own text is what is wrong

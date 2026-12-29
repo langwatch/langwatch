@@ -6,6 +6,7 @@
 
 import {
   type DashboardHomeProduct,
+  type DashboardProduct,
   type DashboardProject,
   type DashboardScope,
   isMyDashboardOf,
@@ -30,15 +31,18 @@ export type LibraryBoard = {
   /** The author's display name; null when unknown. */
   readonly ownerName: string | null;
   readonly scope: DashboardScope;
-  /** The product whose sidebar lists it. */
-  readonly homeProduct: DashboardHomeProduct;
+  /** The product it was made in, whose sidebar lists it; null, only Dashboards does. */
+  readonly homeProduct: DashboardProduct;
   /** The owning project, named only where the member may read it. */
   readonly project: DashboardProject | null;
   /** Where the board opens; null when no project the member reads can show it. */
   readonly openProject: DashboardProject | null;
   /** ISO 8601 off the wire, so it sorts as text. */
   readonly updatedAt: string;
-  /** Whether the member starred it, so it is in their Dashboards sidebar; absent reads as not. */
+  /**
+   * Whether the member starred it; absent reads as not.
+   * @deprecated No screen stars a board any more: it lists where it was made (ADR-004).
+   */
   readonly isStarred?: boolean;
 };
 
@@ -81,6 +85,11 @@ export const HOME_PRODUCT_LABELS: Readonly<Record<DashboardHomeProduct, string>>
   governance: "Governance",
 };
 
+/** The Product column's word for a board; blank on one that has none. */
+export function productLabel(product: DashboardProduct): string {
+  return product === null ? "" : HOME_PRODUCT_LABELS[product];
+}
+
 /** Boards with no project named first, then by project name, then by board name. */
 export function byPlace(a: LibraryBoard, b: LibraryBoard): number {
   const projectOf = (board: LibraryBoard) => board.project?.name ?? "";
@@ -95,30 +104,42 @@ export const LIBRARY_PRODUCT_ORDER: readonly DashboardHomeProduct[] = [
   "governance",
 ];
 
-/** The library's rows before a header is pressed: by product in rail order, then by place. */
+/**
+ * The library's rows before a header is pressed: those with no product by name, which only this
+ * area lists, then by product in rail order and by place.
+ */
 export function libraryRows({ boards }: { boards: readonly LibraryBoard[] }): LibraryBoard[] {
-  const rank = (board: LibraryBoard) => LIBRARY_PRODUCT_ORDER.indexOf(board.homeProduct);
-  return boards.toSorted((a, b) => rank(a) - rank(b) || byPlace(a, b));
+  const rank = ({ homeProduct }: LibraryBoard) =>
+    homeProduct === null ? -1 : LIBRARY_PRODUCT_ORDER.indexOf(homeProduct);
+  // The project that stores a board with no product is not where it belongs, so it never sorts it.
+  const byRow = (a: LibraryBoard, b: LibraryBoard) =>
+    a.homeProduct === null ? a.name.localeCompare(b.name) : byPlace(a, b);
+  return boards.toSorted((a, b) => rank(a) - rank(b) || byRow(a, b));
 }
 
-/** The names boards homed in `product` already have, so a new one is numbered past them. */
+/** The names boards in `product` (null: in none) already have; a new one is numbered past them. */
 export function namesInProduct({
   boards,
   product,
 }: {
   boards: readonly LibraryBoard[];
-  product: DashboardHomeProduct;
+  product: DashboardProduct;
 }): string[] {
   return boards.filter((board) => board.homeProduct === product).map((board) => board.name);
 }
 
 /** Who sees a new board unless the member picks: a project's team, only me, or everyone. */
-export const DEFAULT_SCOPE_BY_PRODUCT: Readonly<Record<DashboardHomeProduct, DashboardScope>> = {
+const DEFAULT_SCOPE_BY_PRODUCT: Readonly<Record<DashboardHomeProduct, DashboardScope>> = {
   "llm-ops": "PROJECT",
   me: "PRIVATE",
   gateway: "ORGANIZATION",
   governance: "ORGANIZATION",
 };
+
+/** The same, and only me where the board belongs to no product. */
+export function defaultScopeIn(product: DashboardProduct): DashboardScope {
+  return product === null ? "PRIVATE" : DEFAULT_SCOPE_BY_PRODUCT[product];
+}
 
 /** Who sees a board, as its row says it: the project, "Organization" or "Only me". */
 export function whoSees(board: Pick<LibraryBoard, "scope" | "project">): string {
@@ -148,7 +169,9 @@ export function libraryBoardPath(board: LibraryBoard): string | undefined {
   return organizationBoardPath({ dashboardId: board.id });
 }
 
-type MyDashboardFields = Pick<LibraryBoard, "name" | "createdById" | "myDashboardOfUserId">;
+type MyDashboardFields = Pick<LibraryBoard, "name" | "createdById" | "myDashboardOfUserId"> & {
+  readonly homeProduct?: DashboardProduct;
+};
 
 /** The member's own My dashboard, which is never deleted. */
 export function isOwnMyDashboard({
@@ -181,7 +204,10 @@ export function mayRenameBoard({
   return mayEditInOwner && !isUnmarkedMyDashboard;
 }
 
-/** The member's star on a board: whether it is in their Dashboards sidebar, and the toggle. */
+/**
+ * The member's star on a board, and the toggle.
+ * @deprecated No screen stars a board any more: it lists where it was made (ADR-004).
+ */
 export type SidebarStarring = { isStarred: boolean; onToggle: () => void };
 
 /** Taking a board out of the member's own sidebar of one area; `label` names the area. */
@@ -197,7 +223,10 @@ export type BoardMenuActions = {
   onDuplicate?: () => void;
   /** "Duplicate to edit" on a board the member cannot edit. */
   duplicateLabel?: string;
-  /** "Add to sidebar" or "Remove from sidebar": the member's star (ADR-003). */
+  /**
+   * "Add to sidebar" or "Remove from sidebar": the member's star (ADR-003).
+   * @deprecated No screen stars a board any more: it lists where it was made (ADR-004).
+   */
   sidebar?: SidebarStarring;
   /** "Remove from <area>": out of the member's own sidebar of that area (ADR-003). */
   area?: SidebarRemoval;
@@ -219,9 +248,9 @@ export type BoardMenuHandlers = {
 const VIEW_ONLY_MOVE_REFUSAL = "You can view this dashboard but not change it.";
 
 /**
- * A board's menu, in the library and the area sidebars alike, from the member's grants in the
- * project that owns it. My dashboard shows Delete disabled; a board that opens nowhere cannot be
- * copied; one the member cannot edit shows Move disabled. "Star on…" needs no grant.
+ * A board's menu, in the library and the area sidebars, from the member's grants in the project
+ * that owns it. My dashboard shows Delete disabled, and one the member cannot edit Move disabled;
+ * one that opens nowhere cannot be copied, and one with no product offers no Move (ADR-004).
  */
 export function boardMenuActions({
   board,
@@ -241,7 +270,7 @@ export function boardMenuActions({
   const duplicate = board.openProject !== null ? on.duplicate : void 0;
   const duplicateLabel = mayEditInOwner ? "Duplicate" : "Duplicate to edit";
   const remove = isOwnMyDashboard({ board, userId }) ? {} : { onDelete: on.delete };
-  const onMove = on.move;
+  const onMove = board.homeProduct === null ? void 0 : on.move;
   const move = onMove && (mayEditInOwner ? { onMove } : { refusal: VIEW_ONLY_MOVE_REFUSAL });
   return {
     ...(mayRenameBoard({ board, userId, mayEditInOwner }) ? { onRename: on.rename } : {}),
