@@ -77,6 +77,8 @@ export type UiActionBackendRunner = (args: {
   experimentSlug?: string;
   /** Whether the caller's key may read dataset rows; a read without it leaves them out. */
   canReadDatasets: boolean;
+  /** The saved document stays as it is: only the member's own open tab may change anything. */
+  ownTabOnly?: boolean;
 }) => Promise<unknown>;
 
 /** The one slice of the conversation service dispatch needs. */
@@ -124,9 +126,9 @@ export class LangyUiActionService {
   }
 
   /**
-   * Dispatch one action to the page attached to `conversationId`'s active turn and block until its
-   * result arrives, the claim window lapses, or the execute budget runs out. Throws typed errors
-   * for every refusal; the caller (the route) has already enforced the action's permission ceiling.
+   * Dispatches one action to the page attached to the active turn, until its result arrives or its
+   * time runs out. The caller has already enforced the action's permission ceiling. `onlyTurnId`
+   * is a team turn's: another turn may be another member's, whose page is not touched.
    */
   async dispatch({
     projectId,
@@ -136,6 +138,7 @@ export class LangyUiActionService {
     payload,
     experimentSlug,
     canReadDatasets,
+    onlyTurnId,
   }: {
     projectId: string;
     userId: string;
@@ -144,6 +147,7 @@ export class LangyUiActionService {
     payload: unknown;
     experimentSlug?: string;
     canReadDatasets: boolean;
+    onlyTurnId?: string;
   }): Promise<UiActionOutcome> {
     const conversation = await this.conversations.getById({
       id: conversationId,
@@ -157,7 +161,7 @@ export class LangyUiActionService {
     }
 
     const turnId = conversation.currentTurnId;
-    if (!turnId) {
+    if (!turnId || (onlyTurnId && onlyTurnId !== turnId)) {
       throw new LangyUiTurnInactiveError();
     }
 
@@ -199,6 +203,7 @@ export class LangyUiActionService {
       payload: parsed.data,
       experimentSlug,
       canReadDatasets,
+      ownTabOnly: onlyTurnId !== undefined,
     });
   }
 
@@ -211,6 +216,7 @@ export class LangyUiActionService {
     payload,
     experimentSlug,
     canReadDatasets,
+    ownTabOnly,
     remainingMs,
   }: {
     actionId: string;
@@ -221,6 +227,7 @@ export class LangyUiActionService {
     payload: unknown;
     experimentSlug?: string;
     canReadDatasets: boolean;
+    ownTabOnly: boolean;
     /** What is left of the ceiling once the claim window is spent. */
     remainingMs: number;
   }): Promise<UiActionOutcome> {
@@ -247,6 +254,7 @@ export class LangyUiActionService {
           payload,
           experimentSlug,
           canReadDatasets,
+          ownTabOnly,
         }),
         deadline,
       ]);
@@ -279,6 +287,7 @@ export class LangyUiActionService {
     payload,
     experimentSlug,
     canReadDatasets,
+    ownTabOnly,
   }: {
     actionId: string;
     projectId: string;
@@ -288,6 +297,7 @@ export class LangyUiActionService {
     payload: unknown;
     experimentSlug?: string;
     canReadDatasets: boolean;
+    ownTabOnly: boolean;
   }): Promise<UiActionOutcome> {
     const wait = this.uiActions.openResultWait();
     // What is left of the ceiling once the claim window is spent. Both the
@@ -338,6 +348,7 @@ export class LangyUiActionService {
           payload,
           experimentSlug,
           canReadDatasets,
+          ownTabOnly,
           remainingMs,
         });
       }

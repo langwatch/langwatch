@@ -201,6 +201,7 @@ export {
   projectRequestContextOf,
   projectOf,
   type ProjectScopedContext,
+  recordAuditedPerson,
   recordBrowserCaller,
   keyPrincipalOfApiKey,
   recordKeyCredential,
