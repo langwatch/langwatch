@@ -4,7 +4,7 @@
  * Spec: modules/data-privacy/specs/pii-local-names.feature
  */
 import { isInIdentifier, isInValueOf, isWholeValue } from "./pii-identifiers.rules.ts";
-import { isFullName, isInCode } from "./pii-name-code.rules.ts";
+import { EVERYDAY, isFullName, isInCode } from "./pii-name-code.rules.ts";
 import {
   BE_WORDS,
   CONTRACTED_WORDS,
@@ -16,6 +16,7 @@ import {
   evidenceOf,
   NO_RUN,
   type Reading,
+  REGION_CODES,
   type Run,
 } from "./pii-name-evidence-keys.rules.ts";
 import { type JsonPlace, jsonKeysOf } from "./pii-name-json-keys.rules.ts";
@@ -53,6 +54,7 @@ export function nameEvidenceIn({
     else smallCue = "no name";
     const canBeName = token.shape === "small" ? smallCue !== "no name" : isWrittenAsName(token);
     if (!canBeName || isNoName({ text, tokens, at, token, place })) return;
+    if (isOrdinaryInCapitals({ tokens, at })) return;
     const runCue = smallCue === "no name" ? runCueOf({ reading, at }) : smallCue;
     if (isKnownOtherwise({ reading, at, runCue })) return;
     words.push({ token, evidence: evidenceOf({ reading, at, key: place.key, cues, runCue }) });
@@ -77,6 +79,117 @@ function isNoName({
   if (place.isProduct && isInValueOf({ text, keyEnd: place.keyEnd, start: token.start }))
     return true;
   return isPartOfIdentifier({ text, token, place }) && !isFullName(of);
+}
+
+/** "TO DENVER", "FOR SMITH": a word beside an ordinary word in capitals that is no name itself. */
+export function isBesideSmallWordInCapitals({
+  tokens,
+  at,
+}: {
+  tokens: readonly NameToken[];
+  at: number;
+}): boolean {
+  const [before, token, after] = [tokens[at - 1], tokens[at], tokens[at + 1]];
+  const isBefore = before !== undefined && token?.gap === " ";
+  const isAfter = after !== undefined && after.gap === " ";
+  return (
+    (isBefore && isOrdinaryInCapitals({ tokens, at: at - 1 })) ||
+    (isAfter && isOrdinaryInCapitals({ tokens, at: at + 1 }))
+  );
+}
+
+/**
+ * In capitals an ordinary word no list holds as a place, or a one-letter word, is no name: the "IN"
+ * of "ANSWER IN JSON". Still read: a street word, a king's number ("Paul VI"), an acronym in a
+ * sentence ("os EUA") and a state code after a comma or that is no small word ("in CA").
+ */
+function isOrdinaryInCapitals({
+  tokens,
+  at,
+}: {
+  tokens: readonly NameToken[];
+  at: number;
+}): boolean {
+  const token = tokens[at];
+  if (!token || !(isOrdinaryWord({ tokens, at }) || isSmallLetter({ tokens, at }))) return false;
+  const [before, next] = [tokens[at - 1], tokens[at + 1]];
+  const isNameLike = token.cue === "" && token.facts.ordinary < EVERYDAY;
+  if (isNameLike && isBesideName({ before, token, next })) return false;
+  const isBeforeStreet = next?.cue === "street" && next.shape !== "small";
+  const isStreet = token.cue === "street" || (isBeforeStreet && !BESIDE_A_NAME_CUES.has(token.cue));
+  // The town after a street: "12 HIGH STREET, BATH".
+  if (before?.cue === "street" && /^, ?$/.test(token.gap)) return false;
+  if (isStreet || isNumberOfName({ tokens, at }) || isInPlaceName({ tokens, at })) return false;
+  if (!REGION_CODES.has(token.word)) return true;
+  return token.cue !== "" && !/^, ?$/.test(token.gap);
+}
+
+/** The "SATO" of "MARY SATO" and the "LY" of "MR LY": a word with no cue beside a name. */
+function isBesideName({
+  before,
+  token,
+  next,
+}: {
+  before: NameToken | undefined;
+  token: NameToken;
+  next: NameToken | undefined;
+}): boolean {
+  const isName = (beside: NameToken | undefined) => "GSg".includes(beside?.kind || "-");
+  const isAfter = token.gap === " " && (isName(before) || before?.cue === "title");
+  return isAfter || (next?.gap === " " && isName(next));
+}
+
+function isOrdinaryWord({ tokens, at }: { tokens: readonly NameToken[]; at: number }): boolean {
+  const token = tokens[at];
+  if (token?.shape !== "capitals" || token.kind !== "o" || token.facts.place > 0) return false;
+  return BESIDE_A_NAME_CUES.has(token.cue) || isBesideCapitals({ tokens, at });
+}
+
+/** Words that stand beside a name and are none: "TO", "FROM", "THE", "WITH". */
+const BESIDE_A_NAME_CUES: ReadonlySet<string> = new Set(["place", "article", "speech"]);
+
+function isBesideCapitals({ tokens, at }: { tokens: readonly NameToken[]; at: number }): boolean {
+  return [tokens[at - 1], tokens[at + 1]].some((beside) => beside?.shape === "capitals");
+}
+
+/** The "A" of "TO A HUMAN" and the "Y" of "PAN Y VINO", not the "A" of "JOHN A SMITH". */
+function isSmallLetter({ tokens, at }: { tokens: readonly NameToken[]; at: number }): boolean {
+  const token = tokens[at];
+  if (
+    token?.shape !== "initial" ||
+    token.cue === "" ||
+    (tokens[at + 1]?.gap ?? "").startsWith(".")
+  ) {
+    return false;
+  }
+  const isAfterName = ["G", "S"].includes(tokens[at - 1]?.kind ?? "");
+  return !isAfterName && isBesideCapitals({ tokens, at });
+}
+
+const LONGEST_PLACE_NAME = 4;
+
+/** The "NEW" of "NEW JERSEY" and the "LAS" of "LAS VEGAS": a word of a listed place of several. */
+function isInPlaceName({ tokens, at }: { tokens: readonly NameToken[]; at: number }): boolean {
+  for (let first = Math.max(0, at - LONGEST_PLACE_NAME + 1); first <= at; first += 1) {
+    if (!startsPlacePhrase(tokens[first]?.lower ?? "")) continue;
+    let words = tokens[first]?.lower ?? "";
+    for (let last = first + 1; last < first + LONGEST_PLACE_NAME; last += 1) {
+      const token = tokens[last];
+      if (!token || !/^[ -]$/.test(token.gap)) break;
+      words += ` ${token.lower}`;
+      if (last >= at && isPlacePhrase(words)) return true;
+    }
+  }
+  return false;
+}
+
+const ROMAN_NUMBER = /^[IVXL]+$/;
+
+/** "Benedict XVI", "Ramses II": a king's or a pope's number goes with his name. */
+function isNumberOfName({ tokens, at }: { tokens: readonly NameToken[]; at: number }): boolean {
+  const [before, token] = [tokens[at - 1], tokens[at]];
+  if (!before || !token || !ROMAN_NUMBER.test(token.word) || token.gap !== " ") return false;
+  return before.shape === "capitalised" || before.shape === "capitals";
 }
 
 function isPartOfIdentifier({

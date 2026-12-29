@@ -93,7 +93,7 @@ function titledRow({ tokens, at }: { tokens: readonly NameToken[]; at: number })
   const first = isLongTitle ? at + 2 : at + 1;
   const next = tokens[first];
   if (!next || !/^\.? $/.test(next.gap)) return none;
-  const last = surnameFrom({ tokens, at: first });
+  const last = surnameFrom({ tokens, at: first, isBareToo: isShortTitle({ tokens, at }) });
   // "director de Santa Maria" is one of a place.
   const isOfPlace =
     tokens[at]?.shape === "small" && last === first + 1 && next.lower.startsWith("d");
@@ -133,7 +133,28 @@ function initialsRow({ tokens, at }: { tokens: readonly NameToken[]; at: number 
   let next = at + 1;
   while (next - at < MOST_WORDS && isInitialAfter(tokens[next])) next += 1;
   const isAfterInitial = /^\. ?$/.test(tokens[next]?.gap ?? "");
-  return { first: at, last: isAfterInitial ? surnameFrom({ tokens, at: next }) : -1 };
+  const isBareToo = isOwnWord({ tokens, at }) && (next - at > 1 || !isListLetter({ tokens, at }));
+  const last = surnameFrom({ tokens, at: next, isBareToo });
+  return { first: at, last: isAfterInitial ? last : -1 };
+}
+
+/** The "B" of "6389B." ends a number and opens no name. */
+function isOwnWord({ tokens, at }: { tokens: readonly NameToken[]; at: number }): boolean {
+  return at === 0 || (tokens[at]?.gap ?? "") !== "";
+}
+
+/** Words before a letter that numbers a part, not a person: "Option A. Configure". */
+const LETTERED: ReadonlySet<string> = new Set(
+  "option section appendix annex step part chapter question answer item exhibit schedule figure table plan type class grade group level tier vitamin".split(
+    " ",
+  ),
+);
+
+/** "A. Photosynthesis" on a line of its own and "Option A. Configure": a letter that numbers. */
+function isListLetter({ tokens, at }: { tokens: readonly NameToken[]; at: number }): boolean {
+  const gap = tokens[at]?.gap ?? "";
+  if (at === 0 || /\n[\s*>-]*$/.test(gap)) return true;
+  return LETTERED.has(tokens[at - 1]?.lower ?? "");
 }
 
 /** The "J." of "R. J. Cooper". */
@@ -194,14 +215,38 @@ function isPlaceOfTwo({ left, right }: { left: NameToken; right: NameToken | und
 }
 
 /** The end of a surname, listed or opened by small words; -1 for none. */
-function surnameFrom(place: {
+function surnameFrom({
+  isBareToo = false,
+  ...place
+}: {
   tokens: readonly NameToken[];
   at: number;
   isUnlistedToo?: boolean;
+  /** After initials or a short title, where any word no list holds as ordinary is a surname. */
+  isBareToo?: boolean;
 }): number {
   const first = place.tokens[place.at];
   if (first && isListedSurname(first)) return longerEnd({ tokens: place.tokens, last: place.at });
-  return surnameEnd(place);
+  const end = surnameEnd(place);
+  if (end >= 0 || !isBareToo || !first || !isUnlistedSurname(first)) return end;
+  return longerEnd({ tokens: place.tokens, last: place.at });
+}
+
+/** After initials or a title, a capitalised word no list holds as ordinary: "J. R. Hollister". */
+function isUnlistedSurname(token: NameToken): boolean {
+  if (!isCapital(token) || token.cue !== "" || /['’]/.test(token.word)) return false;
+  return token.facts.ordinary === 0;
+}
+
+const LONGEST_SHORT_TITLE = 3;
+
+/** "Mr. Hollister", "Dr Hollister", "MR. HOLLISTER": a short title, not "Car Rental". */
+function isShortTitle({ tokens, at }: { tokens: readonly NameToken[]; at: number }): boolean {
+  const title = tokens[at];
+  const isStop = (tokens[at + 1]?.gap ?? "").startsWith(".");
+  if (title?.shape === "capitals") return isStop;
+  if (title?.shape !== "capitalised") return false;
+  return isStop || (title.word.length <= LONGEST_SHORT_TITLE && title.facts.ordinary < EVERYDAY);
 }
 
 /** The end of a surname that opens with small words, with a second one after it; -1 for none. */

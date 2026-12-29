@@ -278,3 +278,97 @@ describe("given a text checked for names and places in this process", () => {
     expect(hidden('{"city":"Kerkstraat 12 Hoofdstraat"}')).toBe('{"city":"[LOCATION]"}');
   });
 });
+
+describe("given text in capitals, initials and the best known places", () => {
+  /** @scenario "Ordinary words in capitals stay readable" */
+  it.each([
+    "IMPORTANT: YOU MUST ANSWER IN JSON",
+    "DO NOT REPLY TO THIS EMAIL",
+    "ERROR FAILED TO CONNECT TO DATABASE SERVER",
+    "INSERT INTO Invoices (Id, Total) VALUES (1, 20)",
+    "DELETE FROM sessions WHERE expired = true",
+    "WHERE IS MY ORDER? I WANT TO SPEAK TO A HUMAN",
+    "You are a helpful assistant.\nALWAYS REPLY IN ENGLISH AND NEVER SWITCH TO ANOTHER LANGUAGE.\nBe brief.",
+    "Run SELECT id FROM orders WHERE total > 10 and tell me the count.",
+    "FATAL: COULD NOT WRITE TO FILE, MOVING ON TO THE NEXT STEP",
+    "I WANT TO SPEAK TO YOU",
+    "CONVERT TO UPPER CASE",
+    "MOVE TO ROOM 4",
+  ])("keeps %s as sent", (text) => {
+    expect(hidden(text)).toBe(text);
+  });
+
+  /** @scenario "Ordinary words in capitals stay readable" */
+  it.each([
+    ["INVOICE FOR JAMES WHITAKER", "INVOICE FOR [PERSON]"],
+    ["SHIPPED FROM ROTTERDAM TO HAMBURG", "SHIPPED FROM [LOCATION] TO [LOCATION]"],
+    ["FLIGHT FROM BOSTON TO DENVER", "FLIGHT FROM [LOCATION] TO [LOCATION]"],
+    ["JOHN BAKER IN DALLAS", "[PERSON] IN [LOCATION]"],
+    ["CALL GRACE TO CONFIRM", "CALL [LOCATION] TO CONFIRM"],
+    ["WE MOVED TO LAS VEGAS", "WE MOVED TO [LOCATION]"],
+    ["SENT TO NEW JERSEY", "SENT TO [LOCATION]"],
+    ["Carmel, IN 46032", "[LOCATION], [LOCATION] 46032"],
+    ["DELIVER TO 12 HIGH STREET, BATH", "DELIVER TO [LOCATION], [LOCATION]"],
+    ["BORN IN US", "BORN IN [LOCATION]"],
+    ["PRESCRIPTION FOR SMITH WAS SENT", "PRESCRIPTION FOR [PERSON] WAS SENT"],
+    ["MR. HOLLISTER CALLED", "MR. [PERSON] CALLED"],
+    ["PATIENT: JOHN KATO, DOB 1980", "PATIENT: [PERSON], DOB 1980"],
+    ["DEAR MR LY", "DEAR MR [PERSON]"],
+    ["SEND IT TO JOHN NOW", "SEND IT TO [PERSON] NOW"],
+    ["LETTER FROM KING", "LETTER FROM [LOCATION]"],
+  ])("still finds the name or place in %s", (text, expected) => {
+    expect(hidden(text)).toBe(expected);
+  });
+
+  /** @scenario "Ordinary words in capitals stay readable" */
+  it("hides the middle letter of a name in capitals with it", () => {
+    expect(hidden("JOHN A SMITH")).toMatch(/^\[[A-Z]+\]$/);
+  });
+
+  /** @scenario "Ordinary words in capitals stay readable" */
+  it.each(["MARY SATO", "REFUND TO HALL", "SEND IT TO HALL NOW"])(
+    "hides the whole name in %s",
+    (text) => {
+      expect(hidden(text)).not.toMatch(/SATO|HALL/);
+    },
+  );
+
+  /** @scenario "A surname after initials or a title is found with them" */
+  it.each([
+    ["J. R. Hollister has not paid yet.", "[PERSON] has not paid yet."],
+    ['{"patient":"Dr. J. R. Hollister","room":12}', '{"patient":"Dr. [PERSON]","room":12}'],
+    ["Please call Mr. Hollister back.", "Please call Mr. [PERSON] back."],
+    ["Signed by A. Quimby today.", "Signed by [PERSON] today."],
+  ])("hides the surname in %s", (text, expected) => {
+    expect(hidden(text)).toBe(expected);
+  });
+
+  /** @scenario "A surname after initials or a title is found with them" */
+  it.each([
+    "He served in the U. S. Army for years.",
+    "Ask Q. Who is next?",
+    "Option A. Configure the server",
+  ])("keeps %s as sent", (text) => {
+    expect(hidden(text)).toBe(text);
+  });
+
+  /** @scenario "A surname after initials or a title is found with them" */
+  it("keeps a letter that opens an option on its own line", () => {
+    const text = "Answer with the letter.\nA. Photosynthesis\nB. Respiration";
+
+    expect(hidden(text)).toContain("\nA. Photosynthesis\n");
+  });
+
+  /** @scenario "The best known places are found wherever they stand" */
+  it.each([
+    ["She lives in Paris now.", "She lives in [LOCATION] now."],
+    ["She lives in Tokyo now.", "She lives in [LOCATION] now."],
+    ["She lives in Chicago now.", "She lives in [LOCATION] now."],
+    ['{"city":"Tokyo"}', '{"city":"[LOCATION]"}'],
+    ['{"country":"Germany"}', '{"country":"[LOCATION]"}'],
+    ["Chicago", "[LOCATION]"],
+    ['{"city":"Reading"}', '{"city":"[LOCATION]"}'],
+  ])("hides the place in %s", (text, expected) => {
+    expect(hidden(text)).toBe(expected);
+  });
+});

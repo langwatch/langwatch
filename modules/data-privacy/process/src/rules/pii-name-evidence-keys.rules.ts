@@ -13,11 +13,15 @@ const PLACE_KEY = new RegExp(PLACE_KEY_WORDS.join("|"));
 const FRESH_START = /^$|[.!?:;\n\r•*|"“”«»„[\]{}()<>#=\\]|\s[-–—]\s|^\s*[-–—'‘]\s?$/;
 const NEIGHBOUR_GAP = /^(?:[ \u00a0]|-|\. ?|, )$/;
 
-const REGION_CODES: ReadonlySet<string> = new Set(
-  "AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY DC UK USA US UAE EU NZ".split(
+/** Countries written as their code. */
+export const COUNTRY_CODES: ReadonlySet<string> = new Set("UK USA US UAE EU NZ".split(" "));
+
+export const REGION_CODES: ReadonlySet<string> = new Set([
+  ..."AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY DC".split(
     " ",
   ),
-);
+  ...COUNTRY_CODES,
+]);
 
 /** Capitalised words in a row: its length, its ordinary words, any listed name. */
 export type Run = Readonly<{
@@ -164,6 +168,11 @@ function regionEvidenceOf({
   if (shape !== "capitals" || !REGION_CODES.has(word)) return [];
   const isAfterComma = /^, ?$/.test(gap);
   return [`region ${isAfterComma} ${previous?.kind === "P"} ${next?.shape === "number"}`];
+}
+
+/** Whether a JSON key names a place: "city", "country", "shipping_city". */
+export function isPlaceKey(key: string): boolean {
+  return keyKindOf(key) === "place";
 }
 
 function keyKindOf(key: string): string {
