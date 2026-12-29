@@ -113,7 +113,7 @@ func (r *BifrostRouter) dispatchResponsesAsChatStream(ctx context.Context, c cha
 	}
 	ch, berr := r.bf.ChatCompletionStreamRequest(c.bfCtx, chat)
 	if berr != nil {
-		return nil, errFromBifrost(ctx, berr, bifrostResponseHeaders(c.bfCtx))
+		return nil, openError(ctx, berr, bifrostResponseHeaders(c.bfCtx))
 	}
 	if err := emptyStream(ch); err != nil {
 		return nil, err

@@ -71,6 +71,9 @@ func (r *BifrostRouter) openMistralMessagesChat(ctx context.Context, c mistralCh
 		return r.startFinishReasonStream(ctx, finishReasonCall{bfCtx: c.bfCtx, cred: c.cred, bfReq: c.bfReq})
 	}
 	ch, berr := r.bf.ChatCompletionStreamRequest(c.bfCtx, c.bfReq)
+	if cutRead(berr) {
+		return nil, nil, emptyMessagesStream(nil)
+	}
 	if berr != nil {
 		return nil, nil, errFromBifrost(ctx, berr, bifrostResponseHeaders(c.bfCtx))
 	}
