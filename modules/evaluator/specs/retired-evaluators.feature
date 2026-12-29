@@ -71,8 +71,14 @@ Feature: A retired evaluator is a judge with a prompt you can read
     Given a guardrail by one of the "azure/" ids in a project with no Azure Safety keys
     When a text is checked, with the new online evaluation editor on or off
     Then the guardrail answers passed, as it did before
-    And a guardrail of a retired id that skipped for another reason, except no text with the editor off, answers not passed
-    And one that has its keys and whose judge fails answers not passed
+
+  @unit
+  Scenario: With the new editor off a guardrail that was not judged answers as it did before
+    Given a guardrail call by a retired id whose judge fails or skips
+    When the new online evaluation editor is off
+    Then it answers passed, as these checks did before they became judges
+    But "lingua/language_detection" answers not passed, and so does any of them that ran out of time
+    And with the editor on each of them answers not passed
 
   @unit
   Scenario: A moved check needs only the texts it needed before

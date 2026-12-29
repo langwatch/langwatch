@@ -331,16 +331,16 @@ describe("a guardrail call by the old id", () => {
     expect(asked).toEqual([]);
   });
 
-  /** @scenario "A guardrail whose service was never set up still lets the text through" */
+  /** @scenario "With the new editor off a guardrail that was not judged answers as it did before" */
   it.each([false, true])(
-    "does not pass when it has its keys and its judge fails, the new editor on: %s",
+    "has its keys and its judge fails, the new editor on: %s",
     async (isEditorOn) => {
       const setUp = { hasAzureKeys: true, isModelSetUp: false, isEditorOn };
       const { call, asked } = await doorOver(setUp);
 
       expect(await call("guardrails/azure%2Fjailbreak")).toMatchObject({
         status: "error",
-        passed: false,
+        passed: !isEditorOn,
       });
       // With the editor off no model of the project's own is left to ask.
       expect(asked).toHaveLength(isEditorOn ? 1 : 0);

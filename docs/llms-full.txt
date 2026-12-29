@@ -24204,7 +24204,7 @@ With the editor off, most evaluators that skip or fail answer `passed: true`. Th
 - Any evaluator that ran out of time.
 - Code that got no free slot to run in (`evaluator_busy`).
 - An evaluator this server cannot run, such as an LLM judge or code without the NLP service.
-- A retired evaluator, also when it skips.
+- The retired `lingua/language_detection`, also when it skips.
 
 A server cannot run an LLM judge without the NLP service. It cannot run a code or workflow evaluator, a regex rule or a format check without the NLP service either, or where running code is switched off. An NLP service that is only down for a moment counts as a failed evaluator.
 
@@ -39193,7 +39193,9 @@ The RAGAS checks that ask a model run on the LangWatch judge, with the model you
 
 A call that still names one of the two runs the same question on a [decision model](/features/instant-evals/overview). The API refuses a call without an expected output, and an online evaluation skips a trace without one.
 
-Both were free and now cost money, because each run asks a model. On LangWatch Instant (preview), 10,000 checks of 500 tokens cost about 0.27 USD ([rates](/features/instant-evals/limits-and-cost#what-a-run-costs)). In a project with no model that can answer, the result is an error that says what to set up. A guardrail that names one of them returns `passed: false` when it cannot be judged.
+Both were free and now cost money, because each run asks a model. On LangWatch Instant (preview), 10,000 checks of 500 tokens cost about 0.27 USD ([rates](/features/instant-evals/limits-and-cost#what-a-run-costs)). In a project with no model that can answer, the result is an error that says what to set up.
+
+With the online evaluations editor on, a guardrail that names one of them returns `passed: false` when it cannot be judged.
 
 ### Checking the language of a reply
 
@@ -39249,7 +39251,7 @@ What changes in the results:
 - **Without the model on a self-hosted server:** each check returns `status: "skipped"` with the reason, and is not an error. A guardrail lets the text through unchecked, also on fail closed, and its page says why.
 - **Guardrail calls to the evaluate API:** with `as_guardrail`, a PII check whose model failed returns `status: "error"` with `passed: false`. One without the paid plan, the license or the model returns `status: "skipped"` with `passed: true`, and its text goes through unchecked.
 - **Guardrail calls to other evaluators:** those that fail, time out or miss a variable also return `passed: false`, within 30 seconds, while the online evaluations editor is on, as it is by default.
-- **Guardrail calls with the editor off:** with `RELEASE_ONLINE_EVALUATIONS_EDITOR=0`, or when the editor's flag cannot be read within 2 seconds, other evaluators return `passed: false` only when they time out, their code gets no free slot, the server cannot run them, or they are retired. See [Guardrails](/api-reference/evaluations/overview#guardrails).
+- **Guardrail calls with the editor off:** with `RELEASE_ONLINE_EVALUATIONS_EDITOR=0`, or when the editor's flag cannot be read within 2 seconds, other evaluators return `passed: false` only when they time out, their code gets no free slot, or the server cannot run them. `lingua/language_detection` also returns it when it fails or skips. See [Guardrails](/api-reference/evaluations/overview#guardrails).
 - **Guardrail requests that fail in an SDK:** the TypeScript SDK throws. The Python SDK returns `passed=False` on a timeout, also when its retry then fails with another error, and on any failure of `presidio/pii_detection`. On a network error or a server error of another slug, also a saved PII evaluator or monitor, it returns `passed=True`, so check `status` there.
 - **After an upgrade:** the upgrade that moves online evaluations to the new editor does not change whether your PII evaluations and guardrails are on or off.
 - **Switching PII detection on:** on LangWatch Cloud, the page shows the price first. Switching one on, or creating one that is on, needs the paid plan or the Enterprise license, and is refused with `pii_model_plan_required` without it. Until an organization admin has accepted the price, it is refused with `pii_checks_price_admin_only`, unless your organization has PII checks free. Once accepted, anyone who may edit evaluations can switch checks on, API keys included.
@@ -43673,7 +43675,7 @@ Address a saved evaluator as `evaluators/<slug>`. Add a label to pin a version: 
   answers `passed: true`. These answer `passed: false`:
 
   - a `presidio/pii_detection` check that failed
-  - a [check that became an LLM judge](/evaluations/evaluators/built-in-evaluators#evaluators-that-now-run-as-an-llm-judge) whose judge failed
+  - a `lingua/language_detection` check that failed or was skipped
   - any evaluator that ran out of time
   - a code or workflow evaluator that found too many code runs in progress
   - an evaluator the server cannot run, such as an LLM judge on a self-hosted server without the NLP service
