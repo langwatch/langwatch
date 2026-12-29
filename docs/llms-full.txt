@@ -75531,7 +75531,7 @@ A retention policy sets a number of days for one scope. Every stored row carries
 
 | Category       | Data                                                                                                |
 | -------------- | --------------------------------------------------------------------------------------------------- |
-| Traces & Spans | Spans, log records, metrics, trace summaries, analytics, evaluation runs and Langy analytics events |
+| Traces & Spans | Spans, log records, metrics, trace summaries, analytics, evaluation runs, Langy analytics events, coding agent sessions and automation history |
 | Scenarios      | Scenario runs and suite runs                                                                        |
 | Experiments    | Experiment runs and their items                                                                     |
 
