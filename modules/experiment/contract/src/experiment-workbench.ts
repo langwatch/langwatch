@@ -493,6 +493,13 @@ export type UIState = {
 // Main State Type
 // ============================================================================
 
+/** A newer version the server holds, and the run that wrote it, when a run did. */
+export type StaleWorkbench = {
+  serverVersion: number;
+  actorLabel?: string | undefined;
+  runId?: string | undefined;
+};
+
 export type EvaluationsV3State = {
   // Metadata
   experimentId?: string;
@@ -530,7 +537,7 @@ export type EvaluationsV3State = {
 
   // Set when server holds a newer version with unsaved edits here, so
   // reloading is the user's call. Clearing it resumes autosave.
-  staleWorkbench?: { serverVersion: number; actorLabel?: string } | undefined;
+  staleWorkbench?: StaleWorkbench | undefined;
 
   /**
    * Run ids this session started, so a refusal naming one can be told apart
@@ -554,13 +561,13 @@ export type EvaluationsV3Actions = {
 
   // Version and freshness — the three fields at the end of the state above.
   setWorkbenchVersion: (workbenchVersion: number | undefined) => void;
-  setStaleWorkbench: (
-    staleWorkbench: { serverVersion: number; actorLabel?: string } | undefined,
-  ) => void;
+  setStaleWorkbench: (staleWorkbench: StaleWorkbench | undefined) => void;
   /** Appends a run id, skipping one already recorded. */
   rememberRunStartedHere: (runId: string) => void;
-  /** Takes a run id out again: the page stopped hearing of the run, so it lacks some cells. */
-  forgetRunStartedHere: (runId: string) => void;
+  /** Takes a run id out again: the page lost the run's stream, so it may lack some cells. */
+  forgetRunStartedHere: (args: { runId: string }) => void;
+  /** The page heard the run to its end: a version that run wrote is this page's own again. */
+  reclaimRunStartedHere: (args: { runId: string }) => void;
 
   // Dataset management actions
   addDataset: (dataset: DatasetReference) => void;

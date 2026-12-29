@@ -71,6 +71,10 @@ const verdict = (score: number) => ({
 });
 const lost = new TypeError("network error");
 
+const sendAll = (onEvent: StreamRequest["onEvent"], events: Record<string, unknown>[]): void => {
+  for (const event of events) onEvent(event);
+};
+
 /** Starts a run and lets the page follow it for a minute. */
 const runFor = async (streams: typeof boundary.streams, duringMs = 60_000) => {
   boundary.streams = streams;
@@ -111,7 +115,7 @@ describe("a run whose page lost its connection", () => {
       },
       ({ onError }) => onError(lost),
       ({ onEvent }) => {
-        for (const event of [started, output(0), output(1), { type: "done" }]) onEvent(event);
+        sendAll(onEvent, [started, output(0), output(1), { type: "done" }]);
       },
     ]);
 
@@ -144,7 +148,7 @@ describe("a run whose page lost its connection", () => {
         useEvaluationsV3Store
           .getState()
           .setResults({ targetOutputs: { t1: ["answer of the newer run"] } });
-        for (const event of [started, output(0), output(1), { type: "done" }]) onEvent(event);
+        sendAll(onEvent, [started, output(0), output(1), { type: "done" }]);
       },
     ]);
 
@@ -158,18 +162,14 @@ describe("a run whose page lost its connection", () => {
   it("keeps a newer run's verdict over one of the older run that was never heard", async () => {
     boundary.streams = [
       ({ onEvent, onError }) => {
-        for (const event of [started, output(0)]) onEvent(event);
+        sendAll(onEvent, [started, output(0)]);
         onError(lost);
       },
       ({ onEvent }) => {
-        for (const event of [{ ...started, runId: "run-b" }, verdict(1), { type: "done" }]) {
-          onEvent(event);
-        }
+        sendAll(onEvent, [{ ...started, runId: "run-b" }, verdict(1), { type: "done" }]);
       },
       ({ onEvent }) => {
-        for (const event of [started, output(0), verdict(0), output(1), { type: "done" }]) {
-          onEvent(event);
-        }
+        sendAll(onEvent, [started, output(0), verdict(0), output(1), { type: "done" }]);
       },
     ];
     const hook = renderHook(() => useExecuteEvaluation());
@@ -201,12 +201,10 @@ describe("a run whose page lost its connection", () => {
         onError(lost);
       },
       ({ onEvent }) => {
-        for (const event of [{ ...started, runId: "run-b" }, output(0), { type: "done" }]) {
-          onEvent(event);
-        }
+        sendAll(onEvent, [{ ...started, runId: "run-b" }, output(0), { type: "done" }]);
       },
       ({ onEvent }) => {
-        for (const event of [started, failed, output(1), { type: "done" }]) onEvent(event);
+        sendAll(onEvent, [started, failed, output(1), { type: "done" }]);
       },
     ];
     const hook = renderHook(() => useExecuteEvaluation());
@@ -238,9 +236,7 @@ describe("a run whose page lost its connection", () => {
             evaluatorResults: { t1: { e1: [verdict(1).result] } },
           },
         });
-        for (const event of [started, output(0), verdict(0), output(1), { type: "done" }]) {
-          onEvent(event);
-        }
+        sendAll(onEvent, [started, output(0), verdict(0), output(1), { type: "done" }]);
       },
     ]);
 
@@ -261,11 +257,77 @@ describe("a run whose page lost its connection", () => {
       },
       ({ onEvent }) => {
         useEvaluationsV3Store.getState().loadState(stored);
-        for (const event of [started, output(0), { type: "done" }]) onEvent(event);
+        sendAll(onEvent, [started, output(0), { type: "done" }]);
       },
     ]);
 
     expect(useEvaluationsV3Store.getState().results.targetOutputs.t1).toEqual(["answer 0"]);
+  });
+
+  /** @scenario "A followed run writes over results that were there before it" */
+  it("writes a result again that a reload took off the table, and counts its cost once", async () => {
+    const stored = { results: { targetOutputs: { t1: ["answer of an earlier run"] } } };
+    useEvaluationsV3Store.getState().loadState(stored);
+
+    const { hook } = await runFor([
+      ({ onEvent, onError }) => {
+        sendAll(onEvent, [started, output(0)]);
+        onError(lost);
+      },
+      ({ onEvent }) => {
+        useEvaluationsV3Store.getState().loadState(stored);
+        sendAll(onEvent, [started, output(0), { type: "done" }]);
+      },
+    ]);
+
+    expect(useEvaluationsV3Store.getState().results.targetOutputs.t1).toEqual(["answer 0"]);
+    expect(hook.result.current.totalCost).toBe(0.5);
+  });
+
+  /** @scenario "A followed run leaves a cell that a newer run filled" */
+  it("keeps a newer run's output that says the same as the one before both runs", async () => {
+    const tableOf = (traceId: string) => ({
+      results: { targetOutputs: { t1: ["same"] }, targetMetadata: { t1: [{ traceId }] } },
+    });
+    useEvaluationsV3Store.getState().loadState(tableOf("trace-of-an-earlier-run"));
+
+    await runFor([
+      ({ onEvent }) => onEvent(started),
+      ({ onEvent }) => {
+        useEvaluationsV3Store.getState().loadState(tableOf("trace-of-the-newer-run"));
+        sendAll(onEvent, [started, output(0), { type: "done" }]);
+      },
+    ]);
+
+    expect(useEvaluationsV3Store.getState().results.targetOutputs.t1).toEqual(["same"]);
+  });
+
+  /** @scenario "A followed run leaves a cell that a newer run filled" */
+  it("keeps a newer verdict that a reload brought while one evaluator was run again", async () => {
+    const tableOf = (score: number) => ({
+      results: {
+        targetOutputs: { t1: ["answer"] },
+        evaluatorResults: { t1: { e1: [verdict(score).result] } },
+      },
+    });
+    useEvaluationsV3Store.getState().loadState(tableOf(0.1));
+    boundary.streams = [
+      ({ onEvent }) => onEvent(started),
+      ({ onEvent }) => {
+        useEvaluationsV3Store.getState().loadState(tableOf(1));
+        sendAll(onEvent, [started, verdict(0), { type: "done" }]);
+      },
+    ];
+    const hook = renderHook(() => useExecuteEvaluation());
+
+    await act(async () => {
+      const running = hook.result.current.rerunEvaluator(0, "t1", "e1");
+      await vi.advanceTimersByTimeAsync(60_000);
+      await running;
+    });
+
+    const { evaluatorResults } = useEvaluationsV3Store.getState().results;
+    expect(evaluatorResults.t1?.e1?.[0]).toMatchObject({ score: 1 });
   });
 
   /** @scenario "The experiment page shows an error only when the run failed" */
@@ -300,7 +362,7 @@ describe("a run whose page lost its connection", () => {
     const unknown = new FetchSSERefusedError({ message: "Run not found", httpStatus: 404 });
     const { hook } = await runFor([
       ({ onEvent }) => {
-        for (const event of [started, ...events]) onEvent(event);
+        sendAll(onEvent, [started, ...events]);
       },
       ...Array.from(
         { length: 10 },
@@ -324,21 +386,41 @@ describe("a run whose page lost its connection", () => {
     );
   });
 
-  /** @scenario "A run the page stopped following is not saved over" */
-  it("no longer takes the run for its own once it stopped following it", async () => {
-    let ownWhileFollowed: string[] | undefined;
+  /** @scenario "A run the page lost is not saved over" */
+  it("does not take the run for its own while and after it lost the run", async () => {
+    let ownWhileLost: string[] | undefined;
     await runFor(
       [
         ({ onEvent }) => onEvent(started),
         () => {
-          ownWhileFollowed = useEvaluationsV3Store.getState().runsStartedHere;
+          ownWhileLost = useEvaluationsV3Store.getState().runsStartedHere;
         },
       ],
       6 * 60_000,
     );
 
-    expect(ownWhileFollowed).toEqual(["run-a"]);
+    expect(ownWhileLost).toEqual([]);
     expect(useEvaluationsV3Store.getState().runsStartedHere).toEqual([]);
+  });
+
+  /** @scenario "A run the page heard to its end is its own again" */
+  it.each([
+    ["this run", "run-a", { workbenchVersion: 7, staleWorkbench: undefined }],
+    ["another run", "run-b", { workbenchVersion: 6, staleWorkbench: { serverVersion: 7 } }],
+  ])("settles a version that %s wrote while the page was away", async (_who, runId, after) => {
+    useEvaluationsV3Store.getState().setWorkbenchVersion(6);
+    await runFor([
+      ({ onEvent }) => onEvent(started),
+      ({ onEvent }) => {
+        useEvaluationsV3Store.getState().setStaleWorkbench({ serverVersion: 7, runId });
+        sendAll(onEvent, [started, output(0), { type: "done" }]);
+      },
+    ]);
+
+    expect(useEvaluationsV3Store.getState()).toMatchObject({
+      ...after,
+      runsStartedHere: ["run-a"],
+    });
   });
 
   /** @scenario "The experiment page keeps following its run when the connection is lost" */
@@ -355,7 +437,7 @@ describe("a run whose page lost its connection", () => {
           onError(lost);
         },
         ({ onEvent }) => {
-          for (const event of [started, output(0), { type: "done" }]) onEvent(event);
+          sendAll(onEvent, [started, output(0), { type: "done" }]);
         },
       ],
       6 * 60_000,

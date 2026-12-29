@@ -170,9 +170,10 @@ type MetadataActions = Pick<
   | "setStaleWorkbench"
   | "rememberRunStartedHere"
   | "forgetRunStartedHere"
+  | "reclaimRunStartedHere"
 >;
 
-const metadataSlice = (set: StoreSet): MetadataActions => ({
+const metadataSlice = (set: StoreSet, get: StoreGet): MetadataActions => ({
   setName: (name) => {
     set({ name });
   },
@@ -200,10 +201,18 @@ const metadataSlice = (set: StoreSet): MetadataActions => ({
     });
   },
 
-  forgetRunStartedHere: (runId) => {
+  forgetRunStartedHere: ({ runId }) => {
     set((state) => ({
       runsStartedHere: state.runsStartedHere?.filter((known) => known !== runId),
     }));
+  },
+
+  reclaimRunStartedHere: ({ runId }) => {
+    get().rememberRunStartedHere(runId);
+    const { staleWorkbench } = get();
+    if (staleWorkbench?.runId !== runId) return;
+    set({ workbenchVersion: staleWorkbench.serverVersion, staleWorkbench: undefined });
+    get().setAutosaveStatus("evaluation", "idle");
   },
 });
 
@@ -962,7 +971,7 @@ const resetSlice = (set: StoreSet): ResetActions => ({
 
 const storeImpl: StateCreator<EvaluationsV3Store> = (set, get) => ({
   ...createInitialState(),
-  ...metadataSlice(set),
+  ...metadataSlice(set, get),
   ...datasetManagementSlice(set, get),
   ...datasetSelectionSlice(set),
   ...datasetCellsSlice(set, get),

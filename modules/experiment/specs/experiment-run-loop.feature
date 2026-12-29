@@ -529,13 +529,22 @@ Feature: An experiment run executes on its pipeline
   Scenario: A followed run writes over results that were there before it
     Given a run started on a table that held an earlier run's results
     When the connection is lost and a reload brings those earlier results back
-    Then the followed run still fills their cells with its own
+    Then the followed run still fills their cells with its own, heard before or not
+    And each cell's cost is counted once
 
   @integration
-  Scenario: A run the page stopped following is not saved over
-    Given a run whose connection was lost for so long that the page stopped following it
-    When the run writes its results to the board
+  Scenario: A run the page lost is not saved over
+    Given a run whose connection was lost
+    When the run writes its results to the board before the page heard the run to its end
     Then the page does not take that version for its own, since it lacks some of the run's results
+    And that stays so once the page stops following the run
+
+  @integration
+  Scenario: A run the page heard to its end is its own again
+    Given a run that wrote its results to the board while its connection was lost
+    When the page follows the run to its end
+    Then the page saves on from the version the run wrote
+    And a newer version somebody else wrote still asks for a reload
 
   @unit
   Scenario: An output that arrives after its verdict waits only for the others

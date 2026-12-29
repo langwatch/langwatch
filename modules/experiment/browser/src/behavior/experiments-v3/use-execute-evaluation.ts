@@ -314,15 +314,11 @@ const LOST_RUN_COPY: Record<
 const reportLostRun = ({
   reason,
   sink,
-  runId,
 }: {
   reason: keyof typeof LOST_RUN_COPY;
   /** Absent once another experiment is open. */
   sink: ExecutionSink | undefined;
-  runId: string | undefined;
 }): void => {
-  // The page lacks some of the run's cells, so a save must not go over the board the run writes.
-  if (runId && sink) useEvaluationsV3Store.getState().forgetRunStartedHere(runId);
   const { title, description } = LOST_RUN_COPY[reason];
   sink?.setStatus("idle");
   sink?.setIsAborting(false);
@@ -354,6 +350,19 @@ const readTable = (): TableBeforeRun => {
   return { results, loadedResults };
 };
 
+/** Whether a reload since the run started brought this cell a newer run's result. */
+const wasLoadedSince = ({
+  cell,
+  before,
+}: {
+  cell: ResultCell;
+  before: TableBeforeRun;
+}): boolean => {
+  const { loadedResults: loaded } = readTable();
+  if (!loaded || loaded === before.loadedResults) return false;
+  return wasFilledByLoad({ cell, before: before.results, loaded });
+};
+
 /**
  * Folds a run's events, each result once and none over a newer run's. A followed run sends all its
  * results again, seen or not, and by then a newer run may have filled the cell.
@@ -370,27 +379,28 @@ const foldingInRunOrder = ({
   followedRuns.open += 1;
   followedRuns.started += 1;
   const order = followedRuns.started;
-  const heard = new Set<string>();
-  const wasLoadedSince = (cell: ResultCell): boolean => {
-    const { loadedResults: loaded } = readTable();
-    if (!loaded || loaded === before.loadedResults) return false;
-    return wasFilledByLoad({ cell, before: before.results, loaded });
-  };
-  const isWanted = ({ cell, type }: { cell: ResultCell; type: EvaluationV3Event["type"] }) => {
+  /** Each cell's result heard so far, with what was last loaded by then. */
+  const heard = new Map<string, TableBeforeRun["loadedResults"]>();
+  /** The sink a result is written with, or undefined for a result the table does not take. */
+  const sinkFor = ({ cell, type }: { cell: ResultCell; type: EvaluationV3Event["type"] }) => {
     const id = JSON.stringify([cell.rowIndex, cell.targetId, cell.evaluatorId]);
-    if (type !== "error" && heard.has(id)) return false;
-    heard.add(id);
+    const { loadedResults } = readTable();
+    const isRepeated = heard.has(id);
+    // A reload since may have taken the result off the table, so it is written again.
+    if (type !== "error" && isRepeated && heard.get(id) === loadedResults) return undefined;
+    heard.set(id, loadedResults);
     const key = `${experimentId}:${id}`;
-    if ((followedRuns.lastToFill.get(key) ?? 0) > order || wasLoadedSince(cell)) return false;
+    if ((followedRuns.lastToFill.get(key) ?? 0) > order || wasLoadedSince({ cell, before })) {
+      return undefined;
+    }
     followedRuns.lastToFill.set(key, order);
-    return true;
+    return isRepeated ? { ...sink, addCost: () => undefined } : sink;
   };
   return {
     fold: (event: EvaluationV3Event): void => {
       const cell = filledBy(event);
-      if (cell === undefined || isWanted({ cell, type: event.type })) {
-        applyExecutionEvent(event, sink);
-      }
+      const taking = cell === undefined ? sink : sinkFor({ cell, type: event.type });
+      if (taking) applyExecutionEvent(event, taking);
     },
     close: (): void => {
       followedRuns.open -= 1;
@@ -551,15 +561,22 @@ const reportRefusal = (refusal: {
 const followUntilEnd = async ({
   runId,
   hasBegun,
+  isOpen,
   ...followed
 }: Omit<Parameters<typeof followExperimentRun>[0], "runId"> & {
   runId: string | undefined;
   /** Whether the page heard more of the run than its name. */
   hasBegun: () => boolean;
+  /** Whether the editor still holds the run's experiment. */
+  isOpen: () => boolean;
 }): Promise<"ended" | keyof typeof LOST_RUN_COPY> => {
   if (followed.hasEnded()) return "ended";
   if (runId === undefined) return "unconfirmed";
+  const { forgetRunStartedHere, reclaimRunStartedHere } = useEvaluationsV3Store.getState();
+  // Until the page heard the run to its end, a save must not go over the board the run writes.
+  if (isOpen()) forgetRunStartedHere({ runId });
   const outcome = await followExperimentRun({ ...followed, runId });
+  if (outcome === "ended" && isOpen()) reclaimRunStartedHere({ runId });
   if (outcome !== "unknown_run") return outcome;
   return hasBegun() ? "out_of_reach" : "unconfirmed";
 };
@@ -659,9 +676,9 @@ const streamExecution = async ({
   }
   const { projectId } = request;
   const { hasBegun, hasEnded } = completion;
-  const outcome = await followUntilEnd({ projectId, runId, onEvent, hasBegun, hasEnded });
+  const outcome = await followUntilEnd({ projectId, runId, onEvent, hasBegun, hasEnded, isOpen });
   if (outcome !== "ended") {
-    reportLostRun({ reason: outcome, sink: isOpen() ? sink : undefined, runId });
+    reportLostRun({ reason: outcome, sink: isOpen() ? sink : undefined });
   }
   release();
   view.stop();
@@ -769,7 +786,11 @@ export const useExecuteEvaluation = (): UseExecuteEvaluationReturn => {
   const execute = useCallback(
     async (
       scope: ExecutionScope = { type: "full" },
-      options?: { onRunStarted?: (runId: string) => void },
+      options?: {
+        onRunStarted?: (runId: string) => void;
+        /** The table before the caller marked a cell as running. */
+        before?: TableBeforeRun;
+      },
     ) => {
       const projectId = startableProjectId({
         projectId: project?.id,
@@ -811,7 +832,7 @@ export const useExecuteEvaluation = (): UseExecuteEvaluationReturn => {
       // Set progress based on actual cells to execute
       setProgress({ completed: 0, total: executionCells.length });
 
-      const before = readTable();
+      const before = options?.before ?? readTable();
       startRunResults({ scope, executionCells, executingCells: executingCellsSet, setResults });
 
       const { completed } = await streamExecution({
@@ -883,6 +904,7 @@ export const useExecuteEvaluation = (): UseExecuteEvaluationReturn => {
         toastRunNotAllowed();
         return;
       }
+      const before = readTable();
       // Immediately set the evaluator result to "running" for UI feedback
       writeEvaluatorResult({ rowIndex, targetId, evaluatorId, result: { status: "running" } });
 
@@ -898,7 +920,7 @@ export const useExecuteEvaluation = (): UseExecuteEvaluationReturn => {
         traceId,
       };
 
-      await execute(scope);
+      await execute(scope, { before });
     },
     [execute],
   );

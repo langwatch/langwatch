@@ -9,7 +9,11 @@ const contentOf = ({ rowIndex, targetId, evaluatorId }: ResultCell, results: Eva
     ? [results.targetOutputs[targetId]?.[rowIndex], results.errors[targetId]?.[rowIndex]]
     : [results.evaluatorResults[targetId]?.[evaluatorId]?.[rowIndex]];
 
-/** A rerun marks its verdict as running first, so what the cell held before is not known. */
+/** The trace of the cell's output: each run has its own, so it tells two equal outputs apart. */
+const traceOf = ({ rowIndex, targetId }: ResultCell, results: EvaluationResults) =>
+  results.targetMetadata[targetId]?.[rowIndex]?.traceId;
+
+/** While another rerun of the verdict goes on, what the cell held before is not known. */
 const isRunning = (part: unknown): boolean =>
   typeof part === "object" && part !== null && "status" in part && part.status === "running";
 
@@ -29,5 +33,8 @@ export const wasFilledByLoad = ({
   const content = contentOf(cell, loaded);
   const held = contentOf(cell, before);
   if (content.every((part) => part == null) || held.some(isRunning)) return false;
-  return JSON.stringify(content) !== JSON.stringify(held);
+  return (
+    traceOf(cell, loaded) !== traceOf(cell, before) ||
+    JSON.stringify(content) !== JSON.stringify(held)
+  );
 };

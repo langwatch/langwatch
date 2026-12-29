@@ -200,7 +200,7 @@ const useApplyServerVersion = ({
           adoptOwnRunVersion(serverVersion);
           return;
         case "banner":
-          setStaleWorkbench({ serverVersion, actorLabel });
+          setStaleWorkbench({ serverVersion, actorLabel, runId });
           return;
         case "remember":
           rememberMissedVersion({
