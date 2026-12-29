@@ -197,6 +197,44 @@ describe("SignUpCardService binding a late account to its screening", () => {
     expect(world.sent.slice(before).map((one) => one.mode)).toEqual(["enforce", "watch"]);
   });
 
+  /** @scenario "A card held because the AI check could not answer says so" */
+  it("draws a held card with the missing answer, from the fact, beside the door kept first", async () => {
+    const attempts = MemorySignUpAttemptRepository.create();
+    world.service.useScreening({ attempts, companySeriesWindowHours: 48, mode: "enforce" });
+    const held = {
+      screeningId: "s6",
+      door: "social" as const,
+      decision: "unsure" as const,
+      decidedBy: "score" as const,
+      signalIds: [],
+      underReview: true,
+    };
+    await attempts.create({
+      row: { ...held, email: FIRST.email, name: null, userId: null, createdAt: START },
+    });
+    await world.service.keepScreeningDoor({
+      email: FIRST.email,
+      screeningId: "s6",
+      door: "google",
+    });
+
+    await world.service.recordScreened({
+      fact: {
+        ...held,
+        mode: "enforce",
+        modelReason: "model_failed",
+        occurredAt: START.epochMilliseconds,
+      },
+    });
+    await world.service.recordLinked({ screeningId: "s6", userId: FIRST.userId });
+    await runLanes({ sent: world.sent });
+
+    expect(card()).toContain("⚠️ *Held* · riley@mailbox.example");
+    expect(card()).toContain("Google · AI check could not answer, so the account is held");
+    expectButtonsFor(FIRST);
+    expect(world.sent.every((event) => !("modelReason" in event))).toBe(true);
+  });
+
   it("keeps the screening's account when the door kept its provider under the same key first", async () => {
     await world.service.keepScreeningDoor({
       email: FIRST.email,

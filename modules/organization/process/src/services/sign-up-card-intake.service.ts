@@ -78,6 +78,7 @@ export class SignUpCardIntakeService {
         ...(company && companyName ? { companyName } : {}),
         ...(row.userId ? { userId: row.userId } : {}),
         screeningId: fact.screeningId,
+        ...(fact.modelReason ? { modelReason: fact.modelReason } : {}),
       },
       event: {
         eventKey: company
@@ -95,7 +96,6 @@ export class SignUpCardIntakeService {
         ...(fact.modelRefuseProbability === undefined
           ? {}
           : { modelRefuseProbability: fact.modelRefuseProbability }),
-        ...(fact.modelReason === undefined ? {} : { modelReason: fact.modelReason }),
         ...(seriesCount === undefined ? {} : { companySeriesCount: seriesCount }),
       },
     });

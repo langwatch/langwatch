@@ -5,6 +5,7 @@
  * staff decisions.
  * @see specs/internal-notices/sign-up-cards.feature
  */
+import type { SignUpModelNoAnswerReason } from "@langwatch/organization-contract";
 import { describe, expect, it } from "vitest";
 
 import { cardNoticeProps } from "../sign-up-card-notice.rules.ts";
@@ -158,7 +159,10 @@ describe("applyCardEvent verdicts", () => {
 
   /** @scenario "A card held because the AI check could not answer says so" */
   it("says the AI check could not answer when that is what held the account", () => {
-    const screened = (input: Partial<EventInput>) =>
+    const screened = ({
+      modelReason,
+      ...input
+    }: Partial<EventInput> & { modelReason?: SignUpModelNoAnswerReason }) =>
       cardNoticeProps({
         state: fold([
           event({
@@ -171,12 +175,13 @@ describe("applyCardEvent verdicts", () => {
             underReview: true,
             mode: "enforce",
             userId: "user_sam",
+            details: { email: JORDAN, ...(modelReason ? { modelReason } : {}) },
             ...input,
           }),
         ])!,
         appUrl: APP,
       });
-    const wordsOf = (input: Partial<EventInput>) => screened(input).decidedBy;
+    const wordsOf = (input: Parameters<typeof screened>[0]) => screened(input).decidedBy;
 
     expect(screened({ modelReason: "model_failed" })).toMatchObject({
       verdict: "held",

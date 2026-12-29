@@ -69,13 +69,14 @@ export function decidedByOf(event: SignUpCardEvent): SignUpCardState["decidedBy"
 
 /** Held in enforce on the score, with the model asked and no answer; no key is no question. */
 function heldWithoutAnswer(event: SignUpCardEvent): boolean {
+  const { modelReason } = event.details;
   return (
     event.decidedBy === "score" &&
     event.decision === "unsure" &&
     event.underReview === true &&
     event.mode === "enforce" &&
-    event.modelReason !== undefined &&
-    event.modelReason !== "model_unavailable"
+    modelReason !== undefined &&
+    modelReason !== "model_unavailable"
   );
 }
 
