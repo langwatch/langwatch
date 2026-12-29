@@ -611,6 +611,23 @@ Charts 3.35.0 to 3.37.0 turned the block on for evaluators by default. This char
 
 Whatever the setting, evaluators, workflow HTTP calls and gateway model calls now refuse link-local addresses (`169.254.0.0/16`, `fe80::/10`) and `0.0.0.0` or `::`, and reach loopback only through `127.0.0.1`, `localhost`, a `.localhost` name or a host in the allowlist. A public name that points at `127.0.0.1` is refused.
 
+### Evaluators behind an outbound proxy
+
+If LangWatch reaches your model provider only through a proxy, set the proxy on the NLP service before you upgrade. Evaluators call their models from there now, and it does not read what you set on LangEvals:
+
+```yaml
+langwatch_nlp:
+  extraEnvs:
+    - name: HTTPS_PROXY
+      value: http://proxy.internal.example.com:3128
+    - name: NO_PROXY
+      value: litellm.internal.example.com
+```
+
+Model servers on private addresses are called directly, so they need no `NO_PROXY` entry unless your resolver does not know their names. If you also set `HTTP_PROXY`, add the in-cluster host of the app, the one in `LANGWATCH_ENDPOINT`, to `NO_PROXY`.
+
+`helm install` and `helm upgrade` print a warning when only LangEvals has a proxy. On Docker Compose, set the variables on the `langwatch_nlp` service.
+
 ### Online evaluations with unmapped inputs
 
 An online evaluation that runs a workflow or code evaluator must map at least one of the evaluator's inputs to a trace field. An evaluation whose query supplies the inputs needs no mapping. With some inputs mapped, it runs, and the others reach the evaluator without a value. Older versions also ran it with no mapping at all and stored a score without meaning.

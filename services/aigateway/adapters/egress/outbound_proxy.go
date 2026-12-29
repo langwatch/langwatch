@@ -1,0 +1,218 @@
+package egress
+
+import (
+	"bufio"
+	"context"
+	"crypto/tls"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"net/netip"
+	"net/url"
+	"strings"
+	"time"
+
+	"golang.org/x/net/http/httpproxy"
+
+	"github.com/langwatch/langwatch/pkg/ssrf"
+)
+
+// ErrOutboundProxy is what a call the operator's proxy did not carry matches
+// with errors.Is.
+var ErrOutboundProxy = errors.New("the outbound proxy did not connect")
+
+// proxiedLookupTimeout bounds the local lookup of a name the proxy resolves
+// itself: a closed network's resolver may never answer for a public one.
+const proxiedLookupTimeout = 5 * time.Second
+
+// OutboundProxy is the operator's HTTP proxy, from HTTPS_PROXY, HTTP_PROXY and
+// NO_PROXY. It picks the way out and lifts no refusal (ADR-195).
+type OutboundProxy struct {
+	route func(*url.URL) (*url.URL, error)
+}
+
+// OutboundProxyFromEnvironment reads the proxy variables. It returns nil when
+// none is set, and the names of those that hold no http or https proxy URL.
+func OutboundProxyFromEnvironment() (proxy *OutboundProxy, ignored []string) {
+	return newOutboundProxy(httpproxy.FromEnvironment())
+}
+
+func newOutboundProxy(config *httpproxy.Config) (*OutboundProxy, []string) {
+	var ignored []string
+	for _, setting := range []struct {
+		name  string
+		value *string
+	}{{"HTTPS_PROXY", &config.HTTPSProxy}, {"HTTP_PROXY", &config.HTTPProxy}} {
+		if *setting.value != "" && !isHTTPProxyURL(*setting.value) {
+			ignored = append(ignored, setting.name)
+			*setting.value = ""
+		}
+	}
+	if config.HTTPSProxy == "" {
+		config.HTTPSProxy = config.HTTPProxy
+	}
+	if config.HTTPProxy == "" {
+		config.HTTPProxy = config.HTTPSProxy
+	}
+	if config.HTTPSProxy == "" {
+		return nil, ignored
+	}
+	// Only a CGI script's environment may not name an HTTP proxy.
+	config.CGI = false
+	return &OutboundProxy{route: config.ProxyFunc()}, ignored
+}
+
+// isHTTPProxyURL accepts what ProxyFunc does, "host:port" included, but SOCKS.
+func isHTTPProxyURL(value string) bool {
+	parsed, err := url.Parse(value)
+	if err != nil || parsed.Host == "" {
+		parsed, err = url.Parse("http://" + value)
+	}
+	return err == nil && parsed.Hostname() != "" && (parsed.Scheme == "http" || parsed.Scheme == "https")
+}
+
+// proxyFor is the proxy a target goes through, nil for a direct call. A tunnel
+// is asked for by host and port, so port 80 stands for http.
+func (o *OutboundProxy) proxyFor(target string) *url.URL {
+	if o == nil {
+		return nil
+	}
+	scheme := "https"
+	if strings.HasSuffix(target, ":80") {
+		scheme = "http"
+	}
+	proxyURL, err := o.route(&url.URL{Scheme: scheme, Host: target})
+	if err != nil {
+		return nil
+	}
+	return proxyURL
+}
+
+// WithOutboundProxy sends the policy's dials through proxy; nil dials directly.
+func (p Policy) WithOutboundProxy(proxy *OutboundProxy) Policy {
+	p.proxy = proxy
+	return p
+}
+
+// Proxied reports whether a call to host goes to the outbound proxy, which
+// then resolves the name itself.
+func (p Policy) Proxied(host, port string) bool {
+	return p.proxy.proxyFor(net.JoinHostPort(host, port)) != nil
+}
+
+// IsMetadataHost reports a cloud metadata name, refused before any lookup.
+func IsMetadataHost(host string) bool {
+	return host == "metadata" || host == "metadata.google.internal" ||
+		host == "metadata.goog" || strings.HasSuffix(host, ".compute.internal")
+}
+
+// proxyForDial judges address as a direct dial would, then picks its way out.
+// A private address the policy admits is inside the network, so the
+// dial is direct. A name nothing answers for here is the proxy's to resolve.
+func (d Dialer) proxyForDial(ctx context.Context, address string) (*url.URL, error) {
+	proxyURL := d.policy.proxy.proxyFor(address)
+	if proxyURL == nil {
+		return nil, nil
+	}
+	host, _, err := net.SplitHostPort(address)
+	if err != nil {
+		return nil, err
+	}
+	if IsMetadataHost(NormalizeHost(host)) {
+		return nil, Refuse("metadata_endpoint")
+	}
+	addrs := d.policy.resolve(ctx, host)
+	if len(addrs) == 0 {
+		return proxyURL, nil
+	}
+	if err := d.policy.check(host, addrs); err != nil {
+		return nil, err
+	}
+	for _, addr := range addrs {
+		if ssrf.Classify(addr.Unmap()) != ssrf.CategoryGlobal {
+			return nil, nil
+		}
+	}
+	return proxyURL, nil
+}
+
+// resolve is host's addresses, none when nothing answers in time.
+func (p Policy) resolve(ctx context.Context, host string) []netip.Addr {
+	if addr, err := netip.ParseAddr(host); err == nil {
+		return []netip.Addr{addr}
+	}
+	lookup := p.lookup
+	if lookup == nil {
+		lookup = ssrf.SystemLookup
+	}
+	ctx, cancel := context.WithTimeout(ctx, proxiedLookupTimeout)
+	defer cancel()
+	addrs, err := lookup(ctx, host)
+	if err != nil {
+		return nil
+	}
+	return addrs
+}
+
+// tunnel opens a CONNECT tunnel to address through the proxy.
+func (d Dialer) tunnel(ctx context.Context, proxyURL *url.URL, address string) (net.Conn, error) {
+	ctx, cancel := context.WithTimeout(ctx, d.timeout)
+	defer cancel()
+	conn, err := dialProxy(ctx, proxyURL)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrOutboundProxy, err)
+	}
+	stop := context.AfterFunc(ctx, func() { _ = conn.SetDeadline(time.Now()) })
+	err = connectThrough(conn, proxyURL.User, address)
+	if !stop() && err == nil {
+		err = ctx.Err()
+	}
+	if err != nil {
+		_ = conn.Close()
+		return nil, fmt.Errorf("%w: %w", ErrOutboundProxy, err)
+	}
+	return conn, nil
+}
+
+func dialProxy(ctx context.Context, proxyURL *url.URL) (net.Conn, error) {
+	port := proxyURL.Port()
+	if port == "" {
+		port = map[string]string{"http": "80", "https": "443"}[proxyURL.Scheme]
+	}
+	address := net.JoinHostPort(proxyURL.Hostname(), port)
+	if proxyURL.Scheme == "https" {
+		return (&tls.Dialer{Config: &tls.Config{MinVersion: tls.VersionTLS12}}).DialContext(ctx, "tcp", address)
+	}
+	return (&net.Dialer{}).DialContext(ctx, "tcp", address)
+}
+
+// connectThrough asks an open proxy connection for a tunnel to address.
+func connectThrough(conn net.Conn, user *url.Userinfo, address string) error {
+	request := &http.Request{
+		Method: http.MethodConnect,
+		URL:    &url.URL{Opaque: address},
+		Host:   address,
+		Header: http.Header{},
+	}
+	if user != nil {
+		password, _ := user.Password()
+		credentials := base64.StdEncoding.EncodeToString([]byte(user.Username() + ":" + password))
+		request.Header.Set("Proxy-Authorization", "Basic "+credentials)
+	}
+	if err := request.Write(conn); err != nil {
+		return err
+	}
+	// The far side speaks only after the caller does, so nothing past the
+	// proxy's answer is lost in this reader.
+	response, err := http.ReadResponse(bufio.NewReader(conn), request)
+	if err != nil {
+		return err
+	}
+	_ = response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return fmt.Errorf("it answered with status %d", response.StatusCode)
+	}
+	return nil
+}

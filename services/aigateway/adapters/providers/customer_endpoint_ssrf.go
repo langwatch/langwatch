@@ -67,11 +67,6 @@ func defaultEndpointResolver(ctx context.Context, host string) ([]net.IP, error)
 	return net.DefaultResolver.LookupIP(ctx, "ip", host)
 }
 
-func isAlwaysBlockedEndpointHost(host string) bool {
-	return host == "metadata" || host == "metadata.google.internal" ||
-		host == "metadata.goog" || strings.HasSuffix(host, ".compute.internal")
-}
-
 // validateCustomerEndpoint checks a customer-configured URL. A host bound in
 // policy.bindings is checked against its binding and never resolved
 // (ADR-203); every other host gets the SSRF rules.
@@ -90,7 +85,25 @@ func validateCustomerEndpoint(ctx context.Context, rawURL string, policy custome
 	if parsed := net.ParseIP(host); parsed != nil {
 		return policy.egress.AddressError(parsed, host)
 	}
-	return checkResolvedEndpoint(ctx, host, policy)
+	err = checkResolvedEndpoint(ctx, host, policy)
+	if isUnresolvedEndpoint(err) && policy.egress.Proxied(host, endpointPort(u, scheme)) {
+		return nil
+	}
+	return err
+}
+
+// isUnresolvedEndpoint reports a host no address was found for here, which the
+// outbound proxy may still resolve.
+func isUnresolvedEndpoint(err error) bool {
+	var unresolved *endpointResolutionError
+	return errors.As(err, &unresolved) || egress.RefusalReason(err) == "unresolvable_host"
+}
+
+func endpointPort(u *url.URL, scheme string) string {
+	if port := u.Port(); port != "" {
+		return port
+	}
+	return map[string]string{"http": "80", "https": "443"}[scheme]
 }
 
 // parseCustomerEndpoint checks the parts of a customer endpoint URL that
@@ -115,7 +128,7 @@ func parseCustomerEndpoint(rawURL string) (*url.URL, string, string, error) {
 	if host == "" {
 		return nil, "", "", fmt.Errorf("customer endpoint has no host")
 	}
-	if isAlwaysBlockedEndpointHost(host) {
+	if egress.IsMetadataHost(host) {
 		return nil, "", "", egress.Refuse("metadata_endpoint")
 	}
 	return u, scheme, host, nil

@@ -178,6 +178,12 @@ func NewBifrostRouter(ctx context.Context, opts BifrostOptions) (*BifrostRouter,
 	if opts.lookup != nil {
 		endpointPolicy = endpointPolicy.withLookup(opts.lookup)
 	}
+	outboundProxy, ignored := egress.OutboundProxyFromEnvironment()
+	if len(ignored) > 0 {
+		opts.Logger.Warn("outbound_proxy_ignored", zap.Strings("settings", ignored),
+			zap.String("reason", "not an http or https proxy URL"))
+	}
+	endpointPolicy.egress = endpointPolicy.egress.WithOutboundProxy(outboundProxy)
 	egressProxy, err := egress.StartConnectProxy(endpointPolicy.egress.Dialer(egressProxyDialTimeout), opts.Logger)
 	if err != nil {
 		return nil, fmt.Errorf("egress proxy: %w", err)

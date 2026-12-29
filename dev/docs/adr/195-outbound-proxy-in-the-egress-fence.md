@@ -99,6 +99,11 @@ not touch. Both are parked as `@unimplemented` scenarios, in the egress spec and
   `--use-env-proxy` sends Node's global `fetch` there. Sending the sign-in read
   through the proxy while the engine went direct refused sign-in when the proxy
   did not allow the identity provider (PR #9369).
+- **2026-12-29, model calls in Go.** The AI gateway and the NLP service follow the
+  same rules through `services/aigateway/adapters/egress`. Two differences: an
+  allowed private address is dialled directly, since it is inside the network,
+  and a name the local resolver does not know goes to the proxy, since a closed
+  network often resolves no public name. Metadata names are refused first.
 
 ## References
 
