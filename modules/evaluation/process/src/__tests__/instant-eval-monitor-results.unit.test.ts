@@ -295,22 +295,6 @@ describe("Instant Evals judge on a monitor, with kept results", () => {
           costId: null,
         });
       });
-
-      /** @scenario "A monitor's kept verdict for a text it shortened says so, as the first result did" */
-      it("carries no notice on a kept verdict for a text that fitted whole", async () => {
-        const results = MemoryEvaluationInstantEvalResultsChannel.create();
-        const { judgments } = monitorJudgmentsWith({ results });
-        const { handler, calls } = buildInstantEvalMonitor({
-          judge: politeJudge,
-          monitorJudgments: judgments,
-        });
-
-        await handler.handle(monitorCommand({ evaluationId: "eval-1" }));
-        const second = await handler.handle(monitorCommand({ evaluationId: "eval-2" }));
-
-        expect(calls).toHaveLength(1);
-        expect(reportedOf(second).details).toBe("Instant Evals: true, 90% confident");
-      });
     });
 
     describe("when the judge itself shortened the text the evaluation had already cut", () => {
@@ -342,6 +326,26 @@ describe("Instant Evals judge on a monitor, with kept results", () => {
           /shortened from about \d+ to about \d+ tokens before judging/,
         );
         expect(reportedOf(second).details).not.toMatch(/to about 7 tokens/);
+      });
+    });
+  });
+
+  describe("given a monitor that already judged a trace whose text fitted whole", () => {
+    describe("when it evaluates the same trace again with the same question and judge", () => {
+      /** @scenario "A monitor's kept verdict for a text it shortened says so, as the first result did" */
+      it("carries no notice on a kept verdict for a text that fitted whole", async () => {
+        const results = MemoryEvaluationInstantEvalResultsChannel.create();
+        const { judgments } = monitorJudgmentsWith({ results });
+        const { handler, calls } = buildInstantEvalMonitor({
+          judge: politeJudge,
+          monitorJudgments: judgments,
+        });
+
+        await handler.handle(monitorCommand({ evaluationId: "eval-1" }));
+        const second = await handler.handle(monitorCommand({ evaluationId: "eval-2" }));
+
+        expect(calls).toHaveLength(1);
+        expect(reportedOf(second).details).toBe("Instant Evals: true, 90% confident");
       });
     });
   });
