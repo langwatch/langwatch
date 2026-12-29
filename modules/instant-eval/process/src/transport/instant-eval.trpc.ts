@@ -78,23 +78,13 @@ export const instantEvalTrpcTransport: TrpcRouterDeclaration<
 
   .procedure("access")
   .withPermission("analytics:view")
-  .handle(({ app, input, actor }) =>
-    app.instantEvals().getOptInAccess({ projectId: input.projectId, userId: actor.id }),
-  )
+  .handle(({ app, input }) => app.instantEvals().getOptInAccess({ projectId: input.projectId }))
 
   .procedure("freeAllowance")
   // Project members already read the figure from the estimate.
   .withPermission("organization:view")
   .handle(({ app, input }) =>
     app.instantEvals().getFreeAllowance({ organizationId: input.organizationId }),
-  )
-
-  .procedure("enable")
-  // Main's row names the organization whose consent this is, not the project.
-  .withAudit({ target: "organization", via: "projectId" })
-  .withPermission({ kind: "permission", permission: "organization:manage", via: "projectId" })
-  .handle(({ app, input, actor }) =>
-    app.instantEvals().optIn({ projectId: input.projectId, userId: actor.id }),
   )
 
   .procedure("classifySearch")

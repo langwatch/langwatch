@@ -125,8 +125,7 @@ function DecisionModelField({
       )}
       {models.status === "ready" && listed.length === 0 && (
         <Text textStyle="sm" color="fg.muted" data-testid="no-decision-models">
-          No decision model yet. Turn on Instant Evals in the trace search bar, or set one up in
-          Model providers.
+          No decision model yet. Set one up in Model providers.
         </Text>
       )}
       {models.status === "ready" && listed.length > 0 && (

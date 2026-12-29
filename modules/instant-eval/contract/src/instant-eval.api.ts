@@ -165,19 +165,16 @@ export interface InstantEvalApi {
   isReleased(input: { projectId: string }): Promise<boolean>;
 
   /**
-   * Released or not, and what the refusal popover offers this member: the
-   * organization's own switch, a word with their admin, or a word with us.
+   * Whether a run may start, and what the refusal popover offers when it may not: a paid plan or
+   * credits, a word with us, or the reason a self-hosted install is not released.
    */
-  getOptInAccess(input: { projectId: string; userId: string }): Promise<InstantEvalOptInAccess>;
+  getOptInAccess(input: { projectId: string }): Promise<InstantEvalOptInAccess>;
 
   /** A self-hosted organization's judge access for the checkup; no project or member is read. */
   getSelfHostedJudgeAccess(input: { organizationId: string }): Promise<SelfHostedJudgeAccess>;
 
   /** What is left of the organization's free allowance; null where none bounds it. */
   getFreeAllowance(input: { organizationId: string }): Promise<InstantEvalFreeAllowance>;
-
-  /** Throws the project's organization's switch; refused where the popover offers us instead. */
-  optIn(input: { projectId: string; userId: string }): Promise<InstantEvalOptInAccess>;
 
   /**
    * Accepts a statement, holds its price against the free budget, records the

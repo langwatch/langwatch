@@ -8,7 +8,6 @@ import type { LangWatchQLRunCaller } from "@langwatch/analytics-contract";
 import {
   type InstantEvalActor,
   type InstantEvalJudgmentStatus,
-  InstantEvalClassifierNotConfiguredError,
   InstantEvalNotEnabledError,
   type InstantEvalRunInput,
 } from "@langwatch/instant-eval-contract";
@@ -23,6 +22,7 @@ import {
   instantEvalHeldToConfirmedMaximum,
   refuseUnheldMaximum,
 } from "../rules/instant-eval-confirmed-maximum.rules.ts";
+import { instantEvalRefusalOf } from "../rules/instant-eval-payer.rules.ts";
 import { getInstantEvalQueryCapability } from "../rules/instant-eval-query-capability.rules.ts";
 import type { InstantEvalCancelService } from "./instant-eval-cancel.service.ts";
 import type { InstantEvalCreateService } from "./instant-eval-create.service.ts";
@@ -59,6 +59,8 @@ export interface InstantEvalRunPeers extends InstantEvalRequestStatementPeers {
   isEnabled(input: { projectId: string }): Promise<boolean>;
   /** Whether the flag alone is on for this project, whatever judge the deployment has. */
   isReleased(input: { projectId: string }): Promise<boolean>;
+  /** Released to LangWatch's model, past the free allowance with nothing to charge. */
+  isPaymentRequired(input: { projectId: string }): Promise<boolean>;
   /** Whether this deployment provisioned a LangWatchQL identity at all. */
   isQueryIdentityAvailable(): boolean;
   /**
@@ -356,13 +358,11 @@ export class InstantEvalRunService {
     return { project, protections: resolved.protections };
   }
 
-  /** Released but refused means the deployment has no judge, which the operator fixes. */
   async #assertEnabled(projectId: string): Promise<void> {
     if (await this.peers.isEnabled({ projectId })) return;
-    if (await this.peers.isReleased({ projectId })) {
-      throw new InstantEvalClassifierNotConfiguredError();
-    }
-    throw new InstantEvalNotEnabledError();
+    const isPaymentRequired = await this.peers.isPaymentRequired({ projectId });
+    const isReleased = await this.peers.isReleased({ projectId });
+    throw new (instantEvalRefusalOf({ isPaymentRequired, isReleased }))();
   }
 
   /** The row limit this run may have, or the refusal naming what lifts it. */

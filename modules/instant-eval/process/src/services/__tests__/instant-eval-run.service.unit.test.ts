@@ -181,6 +181,7 @@ function harness(
   const peers: InstantEvalRunPeers = {
     isEnabled: async () => true,
     isReleased: async () => false,
+    isPaymentRequired: async () => false,
     isQueryIdentityAvailable: () => true,
     ensureQueryTenant: async () => true,
     resolveCaller: async ({ projectId }) => ({
@@ -277,6 +278,28 @@ describe("creating a run", () => {
     await expect(
       service.createRun({ projectId: "project-1", actor: ACTOR, input: { sql: "SELECT 1" } }),
     ).rejects.toMatchObject({ code: "instant_eval_classifier_not_configured", httpStatus: 403 });
+    expect(statements.accepted).toEqual([]);
+  });
+
+  /** @scenario "A run in an organization that can't pay is refused as payment required" */
+  it("refuses a released organization with nothing to pay with, before anything reads", async () => {
+    const { service, statements } = harness({
+      peers: {
+        isEnabled: async () => false,
+        isReleased: async () => true,
+        isPaymentRequired: async () => true,
+      },
+    });
+
+    await expect(
+      service.createRun({ projectId: "project-1", actor: ACTOR, input: { sql: "SELECT 1" } }),
+    ).rejects.toMatchObject({ code: "instant_eval_payment_required", httpStatus: 402 });
+    await expect(
+      service.estimateRun({ projectId: "project-1", actor: ACTOR, input: { sql: "SELECT 1" } }),
+    ).rejects.toMatchObject({ code: "instant_eval_payment_required" });
+    await expect(service.findRuns({ projectId: "project-1", limit: 5 })).rejects.toMatchObject({
+      code: "instant_eval_payment_required",
+    });
     expect(statements.accepted).toEqual([]);
   });
 

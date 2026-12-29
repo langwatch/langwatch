@@ -151,11 +151,10 @@ describe("rolePickerOptions", () => {
 });
 
 describe("isHostedDecisionModelOffered()", () => {
-  /** @scenario "LangWatch Instant (preview) is offered where it is released or one switch away" */
+  /** @scenario "LangWatch Instant (preview) is offered where it is released" */
   it.each([
     [{ hostedReleased: true, offer: "contact_us" }, true],
-    [{ hostedReleased: false, offer: "enable" }, true],
-    [{ hostedReleased: false, offer: "ask_admin" }, true],
+    [{ hostedReleased: true, offer: "payment_required" }, true],
     [{ hostedReleased: false, offer: "contact_us" }, false],
     [{ hostedReleased: false, offer: "ask_operator" }, false],
     [undefined, true],
@@ -205,8 +204,7 @@ describe("hostedDecisionModelUnavailableNote", () => {
 
   /** @scenario "Without LangWatch Instant (preview), the drawer says why and how to turn it on" */
   it("says nothing when the model is offered, released, or the answer is not a self-hosted reason", () => {
-    expect(note("enable")).toBeNull();
-    expect(note("ask_admin")).toBeNull();
+    expect(note("payment_required", true)).toBeNull();
     expect(note("contact_us")).toBeNull();
     expect(note("not_connected", true)).toBeNull();
     expect(hostedDecisionModelUnavailableNote(undefined)).toBeNull();

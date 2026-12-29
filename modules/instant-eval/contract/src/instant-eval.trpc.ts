@@ -59,10 +59,6 @@ export const instantEvalTrpc = defineTrpcContract("instantEval")
   .withInput(z.object({ organizationId: z.string() }))
   .withOutput(instantEvalFreeAllowanceSchema)
 
-  .mutation("enable")
-  .withInput(explorerInstantEvalProjectSchema)
-  .withOutput(instantEvalOptInAccessSchema)
-
   .mutation("classifySearch")
   .withInput(explorerSearchClassificationInputSchema)
   .withOutput(explorerSearchClassificationSchema)

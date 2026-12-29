@@ -11,7 +11,7 @@ Instant evaluations: the opt-in, the estimate, and running or cancelling an inst
 | Classification | core (`modules/catalogue.json`)                                                                                          |
 | Subjects       | instant-eval                                                                                                             |
 | Halves         | [contract](contract) · [process](process/README.md) · [client](client)                                                   |
-| Api token      | `InstantEvalApi` = `moduleApi<InstantEvalApi>()("instant-eval")`, `contract/src/instant-eval.api.ts:349` (24 operations) |
+| Api token      | `InstantEvalApi` = `moduleApi<InstantEvalApi>()("instant-eval")`, `contract/src/instant-eval.api.ts:346` (23 operations) |
 | Other token    | `InstantEvalBrowserApi`, `process/src/transport/instant-eval.trpc.ts:48`                                                 |
 | Installed by   | api, worker, tasks (process)                                                                                             |
 
@@ -31,17 +31,18 @@ Anything else instant-eval needs belongs to another module and is reached throug
 
 ## Peers (static dependencies)
 
-| Name             | Token              | Module                                        |
-| ---------------- | ------------------ | --------------------------------------------- |
-| `analytics`      | `AnalyticsApi`     | [analytics](../analytics/README.md)           |
-| `authz`          | `AuthzApi`         | [authz](../authz/README.md)                   |
-| `featureFlags`   | `FeatureFlagApi`   | [feature-flag](../feature-flag/README.md)     |
-| `gateway`        | `GatewayApi`       | [gateway](../gateway/README.md)               |
-| `modelProviders` | `ModelProviderApi` | [model-provider](../model-provider/README.md) |
-| `organizations`  | `OrganizationApi`  | [organization](../organization/README.md)     |
-| `plans`          | `EntitlementApi`   | [entitlement](../entitlement/README.md)       |
-| `retention`      | `DataRetentionApi` | [data-retention](../data-retention/README.md) |
-| `traces`         | `TraceApi`         | [trace](../trace/README.md)                   |
+| Name             | Token              | Module                                                |
+| ---------------- | ------------------ | ----------------------------------------------------- |
+| `analytics`      | `AnalyticsApi`     | [analytics](../analytics/README.md)                   |
+| `authz`          | `AuthzApi`         | [authz](../authz/README.md)                           |
+| `billing`        | `BillingApi`       | [billing](../../enterprise/modules/billing/README.md) |
+| `featureFlags`   | `FeatureFlagApi`   | [feature-flag](../feature-flag/README.md)             |
+| `gateway`        | `GatewayApi`       | [gateway](../gateway/README.md)                       |
+| `modelProviders` | `ModelProviderApi` | [model-provider](../model-provider/README.md)         |
+| `organizations`  | `OrganizationApi`  | [organization](../organization/README.md)             |
+| `plans`          | `EntitlementApi`   | [entitlement](../entitlement/README.md)               |
+| `retention`      | `DataRetentionApi` | [data-retention](../data-retention/README.md)         |
+| `traces`         | `TraceApi`         | [trace](../trace/README.md)                           |
 
 ## Who depends on instant-eval
 

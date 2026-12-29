@@ -1266,59 +1266,21 @@ describe("agent_payload_too_large", () => {
   });
 });
 
-describe("instant_eval_opt_in_not_offered", () => {
-  describe("when a self-hosted install is refused the switch", () => {
-    it("says the license, or the operator of an install with its own judge key, is what adds Instant Evals", () => {
-      const { description } = explainHandledError(
-        shape({
-          code: "instant_eval_opt_in_not_offered",
-          httpStatus: 403,
-          meta: { deployment: "self_hosted" },
-        }),
-      );
-
-      expect(description).toBe(
-        "A self-hosted install gets Instant Evals from its license, or from whoever runs it when it has its own judge key, never from this switch. Contact us to add them to your license.",
-      );
-    });
-  });
-
-  describe("when an enterprise organization is refused the switch", () => {
-    it("says LangWatch switches them on for the plan", () => {
-      const { description } = explainHandledError(
-        shape({
-          code: "instant_eval_opt_in_not_offered",
-          httpStatus: 403,
-          meta: { deployment: "enterprise" },
-        }),
-      );
-
-      expect(description).toBe(
-        "LangWatch switches Instant Evals on for an enterprise plan. Contact us to get them.",
-      );
-    });
-  });
-
-  describe("when LangWatch's hosted model is switched off for the organization", () => {
-    /** @scenario "A hosted-off refusal never sends the reader to the enterprise plan" */
-    it("says the hosted model is off and names the own decision model, never the plan", () => {
+describe("instant_eval_payment_required", () => {
+  describe("when an organization past its free allowance with nothing to charge asks", () => {
+    /** @scenario "A run in an organization that can't pay is refused as payment required" */
+    it("names a plan, a card or credits and where an admin adds them", () => {
       const { title, description } = explainHandledError(
-        shape({
-          code: "instant_eval_opt_in_not_offered",
-          httpStatus: 403,
-          meta: { deployment: "hosted_off" },
-        }),
+        shape({ code: "instant_eval_payment_required", httpStatus: 402 }),
       );
 
-      expect(title).toBe("LangWatch's hosted model is off for this organization");
+      expect(title).toBe("Add a plan, a card or credits to keep judging");
       expect(description).toBe(
-        "Run Instant Evals on your own decision model: pick one in the Instant Evals column of Default models.",
+        "This organization has used its free Instant Evals allowance. Usage is charged as it goes, so an organization admin adds a plan, a card or credits in Settings, Plan & billing. Nothing was judged or charged.",
       );
-      expect(description).not.toMatch(/enterprise/i);
     });
   });
 });
-
 describe("agent_test_refused", () => {
   describe("when the reason is longer than a sentence", () => {
     /** @scenario "Technical detail stops at the trace id" */

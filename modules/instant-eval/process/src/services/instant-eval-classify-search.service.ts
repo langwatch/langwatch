@@ -33,6 +33,12 @@ const logger = createLogger("langwatch:instant-eval:classify-search");
 interface InstantEvalClassifySearchPeers {
   /** Whether Instant Evals are released for the project (the flag alone). */
   isReleased(input: { projectId: string }): Promise<boolean>;
+  /**
+   * Whether the organization used its free allowance and has nothing to charge a run to. Then
+   * the classifier is still asked whether the sentence is an Instant Eval, so the search bar can
+   * say why it searched the words instead of judging them.
+   */
+  isPaymentRequired(input: { projectId: string }): Promise<boolean>;
   /** The trace facets the known evaluator and event names are read from. */
   traces: Pick<TraceApi, "readFacetValues">;
   /** The asker's traces:view proof the facet reads carry (ruling TRACE-PROOF-EVAL-PERM). */
@@ -59,12 +65,15 @@ export class InstantEvalClassifySearchService {
     input: ExplorerSearchClassificationInput & { actor: Actor },
   ): Promise<ExplorerSearchClassification> {
     const { sentence, explicitQuery } = splitBareWords(input.text);
-    const isInstantEvalAvailable = await this.#isReleased(input);
+    const isReleased = await this.#isReleased(input);
+    const isPaymentRequired = isReleased && (await this.#isPaymentRequired(input));
+    // Released but unpaid: recognised as an Instant Eval, yet routed as its fallback search.
+    const isInstantEvalAvailable = isReleased && !isPaymentRequired;
     if (!sentence) return { classified: null, isInstantEvalAvailable };
     const known = await this.#knownSignals(input);
     const question = buildRouteQuestion({
       isLangyAvailable: input.isLangyAvailable ?? true,
-      isInstantEvalAvailable,
+      isInstantEvalAvailable: isReleased,
     });
     try {
       const judgement = await this.classifications.classify({
@@ -103,6 +112,19 @@ export class InstantEvalClassifySearchService {
       return await this.peers.isReleased({ projectId });
     } catch (error) {
       logger.warn({ projectId, err: error }, "Instant Evals release could not be read");
+      return false;
+    }
+  }
+
+  /**
+   * The payer read, never a refusal of its own: unreadable, the sentence routes to the judgement,
+   * whose run gate reads the payer again and says what is missing.
+   */
+  async #isPaymentRequired({ projectId }: { projectId: string }): Promise<boolean> {
+    try {
+      return await this.peers.isPaymentRequired({ projectId });
+    } catch (error) {
+      logger.warn({ projectId, err: error }, "Instant Evals payer could not be read");
       return false;
     }
   }

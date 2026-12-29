@@ -3,7 +3,8 @@ import type { Actor } from "@langwatch/authorization";
 import { AuthzApi } from "@langwatch/authz-contract";
 import { DataRetentionApi } from "@langwatch/data-retention-contract";
 import { RETENTION_TABLE_CATEGORY_MAP } from "@langwatch/data-retention-contract/retention-tables";
-import { EntitlementApi, isEnterpriseTier } from "@langwatch/entitlement-contract";
+import { BillingApi } from "@langwatch/enterprise-billing-contract";
+import { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { EventingCommands } from "@langwatch/eventing";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { GatewayApi } from "@langwatch/gateway-contract";
@@ -122,6 +123,7 @@ import {
 import { InstantEvalJudgedSpendService } from "../services/instant-eval-judged-spend.service.ts";
 import { InstantEvalKeptResultsService } from "../services/instant-eval-kept-results.service.ts";
 import { InstantEvalOptInService } from "../services/instant-eval-opt-in.service.ts";
+import { InstantEvalPayerService } from "../services/instant-eval-payer.service.ts";
 import { InstantEvalPlanService } from "../services/instant-eval-plan.service.ts";
 import { InstantEvalQueryJudgingService } from "../services/instant-eval-query-judging.service.ts";
 import { InstantEvalReadsService } from "../services/instant-eval-reads.service.ts";
@@ -162,9 +164,11 @@ type InstantEvalDependencies = Readonly<{
   gateway: typeof GatewayApi;
   /** The query door: a filtered shorthand target resolves its trace ids here. */
   traces: typeof TraceApi;
-  /** Owns the organization's own Instant Evals consent (main #8348). */
+  /** Who pays for a call to LangWatch models: credits or the monthly bill (ADR-252). */
+  billing: typeof BillingApi;
+  /** Pages organizations for the judge-spend backfill. */
   organizations: typeof OrganizationApi;
-  /** Asks whether a member may throw the organization's switch, as `enable` declares. */
+  /** The traces:view proof a search classification's facet reads carry. */
   authz: typeof AuthzApi;
   /** The project's Instant Evals column of Default models (ADR-182). */
   modelProviders: typeof ModelProviderApi;
@@ -187,6 +191,7 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
     plans: EntitlementApi,
     gateway: GatewayApi,
     traces: TraceApi,
+    billing: BillingApi,
     organizations: OrganizationApi,
     authz: AuthzApi,
     modelProviders: ModelProviderApi,
@@ -248,6 +253,15 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
     const repositories = setup.repositories;
     // A project on its own decision model judges through the leaf with its key (ADR-182).
     const hostedSwitch = InstantEvalModule.hostedSwitchOf(setup);
+    // The free allowance is the budget's, made below; asked only once a run is considered.
+    const allowance: { budget?: InstantEvalFreeBudgetService } = {};
+    const payers = setup.config.isSaas
+      ? InstantEvalModule.payersOf(setup, async (organizationId) => {
+          if (!allowance.budget) return true;
+          const standing = await allowance.budget.standingOfOrganization({ organizationId });
+          return standing.allowance === null || standing.allowance.remainingUsd > 0;
+        })
+      : null;
     const hosted = InstantEvalHostedSwitchJudgeService.create({
       hosted: InstantEvalModule.judgeOf(setup),
       peers: {
@@ -272,15 +286,9 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
         isLangWatchHost: isLangWatchJudgeHost(setup.config),
         isProduction: setup.config.nodeEnvironment === "production",
       }),
-      optIns: {
-        isOptedIn: (organizationId) =>
-          setup.dependencies.organizations.isInstantEvalsOptedIn({ organizationId }),
-      },
       isJudgeConfigured: () => setup.config.classifier !== "null",
       judge,
-      hostedPlans: setup.config.isSaas
-        ? { isEnterprisePlan: InstantEvalModule.isEnterprisePlanOf(setup) }
-        : null,
+      hostedPayers: payers,
       // Own models answer to their own flag, never to `release_instant_evals` (ADR-182).
       ownModels: {
         runsOnOwnModel: async ({ projectId }) =>
@@ -289,7 +297,7 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
       },
       hostedSwitch,
     });
-    const optIns = InstantEvalModule.optInsOf({ setup, access, hostedSwitch });
+    const optIns = InstantEvalModule.optInsOf({ setup, access });
     const reads = InstantEvalReadsService.create({
       runs: repositories.runs,
       judgments: repositories.judgments,
@@ -329,14 +337,18 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
     const budget = InstantEvalFreeBudgetService.create({
       peers: {
         findOrganizationId: ({ projectId }) => projects.findOrganizationId(projectId),
+        // Bounded only while nothing can be charged: usage is charged as it goes.
         isFreePlan: async ({ organizationId }) =>
-          (await plans.getActivePlan({ organizationId })).free,
+          payers
+            ? !(await payers.canPay(organizationId))
+            : (await plans.getActivePlan({ organizationId })).free,
         getSpendTotal: (input) => setup.channels.judges.getSpendTotal(input),
         isOwnDecisionModel: (input) => judge.isOwnDecisionModel(input),
       },
       reservations: repositories.budgetReservations,
       isBounded,
     });
+    allowance.budget = budget;
     const gatewayBudget = InstantEvalGatewayBudgetService.create({
       peers: {
         findSpendAttribution: spendAttributionOf(projects),
@@ -430,6 +442,7 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
         classifications: InstantEvalClassifyService.create({ judge: hosted }),
         peers: {
           isReleased: (input) => access.isReleased(input),
+          isPaymentRequired: (input) => access.isPaymentRequired(input),
           traces,
           proofs: InstantEvalTraceProofService.create({ authz: setup.dependencies.authz }),
         },
@@ -471,6 +484,7 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
           spanAnalyticsFloor: () => traces.getSpanAnalyticsFloor(),
           isEnabled: (input) => access.isEnabled(input),
           isReleased: (input) => access.isReleased(input),
+          isPaymentRequired: (input) => access.isPaymentRequired(input),
           isQueryIdentityAvailable: () => analytics.isLangWatchQLAvailable(),
           ensureQueryTenant: (input) => analytics.ensureLwqlKeyMapRow(input),
           resolveCaller: (input) => InstantEvalModule.callerOf({ analytics, ...input }),
@@ -512,13 +526,23 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
     });
   }
 
-  /** The plan's tier, which on the hosted service decides both the offer and what releases. */
-  private static isEnterprisePlanOf(
+  /**
+   * Who may run on the hosted service: within the free allowance, or a paid plan, or what billing
+   * names as paying for a call to LangWatch models (ADR-252), as the gateway admits those calls.
+   */
+  private static payersOf(
     setup: InstantEvalSetup,
-  ): (organizationId: string) => Promise<boolean> {
-    const { plans } = setup.dependencies;
-    return async (organizationId) =>
-      isEnterpriseTier((await plans.getActivePlan({ organizationId })).type);
+    hasFreeAllowanceLeft: (organizationId: string) => Promise<boolean>,
+  ): InstantEvalPayerService {
+    const { plans, billing } = setup.dependencies;
+    return InstantEvalPayerService.create({
+      peers: {
+        isFreePlan: async (organizationId) => (await plans.getActivePlan({ organizationId })).free,
+        modelCallPayer: async (organizationId) =>
+          (await billing.getModelCallPayer({ organizationId })).payer,
+        hasFreeAllowanceLeft,
+      },
+    });
   }
 
   /** Whether a project keeps its results (`release_instant_eval_results`). */
@@ -593,17 +617,14 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
     };
   }
 
-  /** The offer and the switch, each peer narrowed to the one question it answers. */
+  /** The popover's offer, each peer narrowed to the one question it answers. */
   private static optInsOf({
     setup,
     access,
-    hostedSwitch,
   }: {
     setup: InstantEvalSetup;
     access: InstantEvalAccessService;
-    hostedSwitch: InstantEvalHostedSwitchReader;
   }): InstantEvalOptInService {
-    const { organizations, authz } = setup.dependencies;
     const { projects, licensing } = setup.channels;
 
     return InstantEvalOptInService.create({
@@ -620,17 +641,9 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
         },
         licenseStateOf: (organizationId) =>
           licensing.getConnectServiceState({ organizationId, service: "instant_evals" }),
-        isEnterprisePlan: InstantEvalModule.isEnterprisePlanOf(setup),
-        mayManageOrganization: ({ userId, organizationId }) =>
-          authz.can({
-            principal: { type: "user", id: userId },
-            permission: "organization:manage",
-            scope: { type: "organization", id: organizationId },
-          }),
         isReleased: (input) => access.isReleased(input),
         isHostedReleased: (input) => access.isHostedReleased(input),
-        isHostedOff: (input) => hostedSwitch.isHostedOff(input),
-        recordOptIn: (input) => organizations.recordInstantEvalsOptIn(input),
+        isPaymentRequired: (input) => access.isPaymentRequired(input),
       },
     });
   }
@@ -810,7 +823,7 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
     return this.access.isReleased(input);
   }
 
-  getOptInAccess(input: { projectId: string; userId: string }): Promise<InstantEvalOptInAccess> {
+  getOptInAccess(input: { projectId: string }): Promise<InstantEvalOptInAccess> {
     return this.optIns.getAccess(input);
   }
 
@@ -820,10 +833,6 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
 
   getFreeAllowance(input: { organizationId: string }): Promise<InstantEvalFreeAllowance> {
     return this.budget.standingOfOrganization(input);
-  }
-
-  optIn(input: { projectId: string; userId: string }): Promise<InstantEvalOptInAccess> {
-    return this.optIns.optIn(input);
   }
 
   instantEvals(): InstantEvalApiContract {

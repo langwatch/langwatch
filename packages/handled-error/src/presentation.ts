@@ -5103,27 +5103,16 @@ const presentations = {
   instant_eval_not_enabled: {
     title: "Instant Evals aren't available yet",
     describe: () =>
-      "Instant Evals are off for this organization. Ask an organization admin how to switch them on, or contact us.",
+      "Instant Evals aren't available for this organization yet. Contact us to get them early.",
   },
   instant_eval_not_found: {
     title: "That run doesn't exist",
     describe: () => "The run may have been deleted, or the id may belong to another project.",
   },
-  instant_eval_opt_in_not_offered: {
-    title: "Ask us to switch Instant Evals on",
-    // Hosted off is not something to ask for: the organization's own decision model is the way.
-    titleFor: (error) =>
-      error.meta.deployment === "hosted_off"
-        ? "LangWatch's hosted model is off for this organization"
-        : undefined,
-    describe: (error) => {
-      if (error.meta.deployment === "hosted_off") {
-        return "Run Instant Evals on your own decision model: pick one in the Instant Evals column of Default models.";
-      }
-      return error.meta.deployment === "self_hosted"
-        ? "A self-hosted install gets Instant Evals from its license, or from whoever runs it when it has its own judge key, never from this switch. Contact us to add them to your license."
-        : "LangWatch switches Instant Evals on for an enterprise plan. Contact us to get them.";
-    },
+  instant_eval_payment_required: {
+    title: "Add a plan, a card or credits to keep judging",
+    describe: () =>
+      "This organization has used its free Instant Evals allowance. Usage is charged as it goes, so an organization admin adds a plan, a card or credits in Settings, Plan & billing. Nothing was judged or charged.",
   },
   instant_eval_query_budget_exceeded: {
     title: "That's too much text to judge in one query",

@@ -1084,9 +1084,7 @@ describe("given a new online evaluation", () => {
     store.decision = { kind: "ready", own: [], hosted: false };
     renderNew();
     await pickEngine("decision");
-    expect(screen.getByTestId("no-decision-models")).toHaveTextContent(
-      "Turn on Instant Evals in the trace search bar",
-    );
+    expect(screen.getByTestId("no-decision-models")).toHaveTextContent("No decision model yet.");
     expect(screen.getByTestId("no-decision-models")).toHaveTextContent("Model providers");
     expect(screen.getByTestId("no-decision-models")).not.toHaveTextContent("Instant (preview)");
   });

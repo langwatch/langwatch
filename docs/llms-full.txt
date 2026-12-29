@@ -46502,7 +46502,7 @@ When a run starts, LangWatch sends the judge the text of each row: the inputs, o
 
 The judge is run by a third-party provider under a data processing agreement. It processes the text on LangWatch's instructions, answers the questions, and does not use it to train its models. The provider is listed as a sub-processor in the [privacy policy](https://langwatch.ai/legal/privacy-policy) and the [trust center](https://langwatch.ai/trust-center).
 
-LangWatch sends judged text only after someone in your organization starts a run or a judged query. Judging is off for a self-serve organization until a member with organization management rights switches it on from the search bar; a member without those rights reads the same explanation there and is asked to turn to an organization admin. On an enterprise plan, ask us and we switch it on.
+LangWatch sends judged text only after someone in your organization starts a run or a judged query. On LangWatch Cloud, usage is charged as it goes: an organization judges within its free allowance, then once it has a plan, a card or prepaid credits to charge. Past the allowance, without a plan, a card or credits, the search bar searches your words instead and says so, with a link to Plan & billing.
 
 A self-hosted install sends the text through [Connect](/self-hosting/connect) to LangWatch, which passes it on as above.
 
@@ -47249,12 +47249,12 @@ If you prefixed a real view with another deployment's database, for example `ana
 ## The eval function is not available to you
 
 ```text
-The function "<f>" is not available to you. A judgement is charged to one project, so it runs only in a query from one project, and only where Instant Evals is switched on for the organization. Run the query from one project, switch Instant Evals on for the organization, or remove the call.
+The function "<f>" is not available to you. A judgement is charged to one project, so it runs only in a query from one project, and only where Instant Evals are available to the organization, which on LangWatch Cloud past the free allowance takes a plan, a card or credits. Run the query from one project, or remove the call.
 ```
 
 First make the run read one project: use a project key, or name the project with `projects` in the request or `--project` on the CLI. In the app, a query cannot call eval functions when it names any project other than the one it runs from, which `projects: "all"` does once you can read another live project in its organization, or when it runs from a project that reads other projects.
 
-If the run already reads one project, Instant Evals is not switched on for the organization, or no judge is configured. A self-serve organization switches Instant Evals on from the search bar; a member without organization management rights is asked to turn to an organization admin. See [Limits and cost](/features/instant-evals/limits-and-cost). If you self-host, see what to do in [Instant Evals through Connect](/self-hosting/connect#instant-evals-through-connect).
+If the run already reads one project, Instant Evals are not available to the organization, or no judge is configured. On LangWatch Cloud, past the free allowance they need a plan, a card or prepaid credits to charge, which an organization admin adds in Settings, Plan & billing. See [Limits and cost](/features/instant-evals/limits-and-cost). If you self-host, see what to do in [Instant Evals through Connect](/self-hosting/connect#instant-evals-through-connect).
 
 ## The field is not available to you
 

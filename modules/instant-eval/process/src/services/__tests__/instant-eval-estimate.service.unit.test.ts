@@ -28,7 +28,10 @@ type InstantEvalRoutingRead = NonNullable<
 >;
 
 /** Instant Evals released for every project: the gate a pass states, open. */
-const OPEN_GATE = { isEnabled: () => Promise.resolve(true) };
+const OPEN_GATE = {
+  isEnabled: () => Promise.resolve(true),
+  isPaymentRequired: () => Promise.resolve(false),
+};
 
 const CALLER = { id: "project-1", lwqlKey: "lwql-secret" };
 const PROTECTIONS = { catalogue: { permissions: [] } };

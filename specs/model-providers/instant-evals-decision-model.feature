@@ -480,7 +480,7 @@ Feature: Instant Evals decision model column in Default models
 
   @integration
   Scenario: Without LangWatch Instant (preview), the Instant Evals column reads Not set
-    Given LangWatch's hosted model is neither released for my organization nor one switch away
+    Given LangWatch's hosted model is not released for my organization
     When I open Settings > Model Providers > Default models
     Then the Instant Evals column reads "Not set" where nothing is set, or where LangWatch Instant (preview) is pinned
     And it never reads "LangWatch Instant (preview)"
@@ -488,7 +488,7 @@ Feature: Instant Evals decision model column in Default models
 
   @integration
   Scenario: Without LangWatch Instant (preview), the drawer offers only the project's own decision models
-    Given LangWatch's hosted model is neither released for my organization nor one switch away
+    Given LangWatch's hosted model is not released for my organization
     And own decision models are on and my project has an OpenAI key
     When I edit the Instant Evals column
     Then "LangWatch Instant (preview)" is not listed
@@ -497,7 +497,7 @@ Feature: Instant Evals decision model column in Default models
 
   @integration
   Scenario: Without LangWatch Instant (preview), a config that pinned it reads Not set in the drawer
-    Given LangWatch's hosted model is neither released for my organization nor one switch away
+    Given LangWatch's hosted model is not released for my organization
     And a config row pinned "LangWatch Instant (preview)" for the Instant Evals column before that
     When I edit that config row
     Then the Instant Evals column reads "Not set", as the table does
@@ -510,13 +510,13 @@ Feature: Instant Evals decision model column in Default models
     Then a line under the row says why LangWatch Instant (preview) is not offered and where to turn it on
     And for an install whose license lacks it the line asks for a license that includes it, not for an admin to activate it
     And no LangWatch Instant (preview) row is listed
-    And where it is one switch away, or the answer is a word with us, no line is shown
+    And where it is released, or the answer is a word with us, no line is shown
 
   @unit
-  Scenario: LangWatch Instant (preview) is offered where it is released or one switch away
+  Scenario: LangWatch Instant (preview) is offered where it is released
     Given what the server answers about Instant Evals for my project
     Then LangWatch Instant (preview) is offered when LangWatch's hosted model is released
-    And when my organization, or its admin, can switch Instant Evals on
+    And so too where my organization has used its free allowance and has nothing to charge
     And not when the answer is a word with us or a self-hosted reason
     And while the answer is still loading it stays offered, so a released organization never sees it flicker
 
@@ -537,7 +537,7 @@ Feature: Instant Evals decision model column in Default models
   @integration
   Scenario: A project with no model provider still sees Default models where LangWatch Instant (preview) is offered
     Given my project has no model provider and no default model rule
-    And LangWatch Instant (preview) is released for my organization or one switch away
+    And LangWatch Instant (preview) is released for my organization
     When I open Settings, Model providers
     Then the Default models table is shown, so I can see and change what runs Instant Evals
     But where LangWatch Instant (preview) is not offered, the empty table stays hidden

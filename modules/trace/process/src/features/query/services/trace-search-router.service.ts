@@ -138,6 +138,16 @@ function parses(query: string): boolean {
   }
 }
 
+/**
+ * A sentence that would have been an Instant Eval, searched another way because they are not
+ * available: the browser says why (a used free allowance) rather than let the search stand in.
+ */
+function withInstantEvalUnavailable(result: RouteSearchResult): RouteSearchResult {
+  return result.kind === "filter" || result.kind === "free_text"
+    ? { ...result, instantEvalUnavailable: true }
+    : result;
+}
+
 function phraseSearch({ sentence, explicitQuery }: RouteContext): string {
   return combineQueries({ base: explicitQuery, addition: quoteAsPhrase(sentence) });
 }
@@ -197,11 +207,11 @@ export class TraceSearchRouterService {
         // phrase on its own when the model cannot write one.
         return context.available.isInstantEvalAvailable
           ? this.buildInstantEvalRoute({ context, decidedBy })
-          : this.buildFilterRoute({ context, decidedBy });
+          : withInstantEvalUnavailable(await this.buildFilterRoute({ context, decidedBy }));
       case "free_text":
         return this.judgesQuestion(context)
           ? this.buildInstantEvalRoute({ context, decidedBy: "fallback" })
-          : this.freeText({ context, decidedBy });
+          : this.questionWhileUnavailable(context, this.freeText({ context, decidedBy }));
       case "langy":
         return this.langy({ context, decidedBy });
     }
@@ -243,12 +253,10 @@ export class TraceSearchRouterService {
           failure,
         });
       }
-      return this.freeText({
+      return this.questionWhileUnavailable(
         context,
-        decidedBy: "fallback",
-        failure,
-        fellBackFrom: "routing",
-      });
+        this.freeText({ context, decidedBy: "fallback", failure, fellBackFrom: "routing" }),
+      );
     }
     const decidedBy = "model";
     switch (decision.route) {
@@ -261,14 +269,24 @@ export class TraceSearchRouterService {
               question: { instructions: decision.instructions, criteria: decision.criteria },
               decidedBy,
             })
-          : this.freeText({ context, decidedBy });
+          : withInstantEvalUnavailable(this.freeText({ context, decidedBy }));
       case "langy":
         return this.langy({ context, decidedBy });
       case "free_text":
         return this.judgesQuestion(context)
           ? this.buildInstantEvalRoute({ context, decidedBy: "fallback" })
-          : this.freeText({ context, decidedBy });
+          : this.questionWhileUnavailable(context, this.freeText({ context, decidedBy }));
     }
+  }
+
+  /** A question matched as a phrase only because Instant Evals are not available says so. */
+  private questionWhileUnavailable(
+    context: RouteContext,
+    result: RouteSearchResult,
+  ): RouteSearchResult {
+    return context.isQuestion && !context.available.isInstantEvalAvailable
+      ? withInstantEvalUnavailable(result)
+      : result;
   }
 
   private freeText({

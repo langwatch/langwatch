@@ -112,6 +112,13 @@ function classificationOf(
 }
 
 /** Puts one router answer on screen: chips, a phrase, a question, or a run. */
+/** The route without the "Instant Evals unavailable" marker, for a search not to be judged. */
+function withoutUnavailableMarker(result: RouteSearchResult): RouteSearchResult {
+  if (!("instantEvalUnavailable" in result)) return result;
+  const { instantEvalUnavailable: _off, ...rest } = result;
+  return rest;
+}
+
 function useApplyRoute({
   onLangy,
   onInstantEval,
@@ -119,6 +126,19 @@ function useApplyRoute({
   const applyQueryText = useFilterStore((s) => s.applyQueryText);
   const recordAiTranslation = useFilterStore((s) => s.recordAiTranslation);
   const recordSearchNotice = useFilterStore((s) => s.recordSearchNotice);
+  const recordInstantEvalPaymentNotice = useFilterStore((s) => s.recordInstantEvalPaymentNotice);
+  // After the apply, against the text the store settled on, as the other strips are.
+  const noteInstantEvalUnavailable = useCallback(
+    ({ result, projectId }: { result: { instantEvalUnavailable?: true }; projectId: string }) => {
+      // An unmarked search supersedes the last notice, even when it lands on the same query.
+      recordInstantEvalPaymentNotice(
+        result.instantEvalUnavailable
+          ? { projectId, query: useFilterStore.getState().queryText }
+          : null,
+      );
+    },
+    [recordInstantEvalPaymentNotice],
+  );
   return useCallback(
     ({ result, text, projectId, timeRange }: RoutedSubmit) => {
       switch (result.kind) {
@@ -128,13 +148,16 @@ function useApplyRoute({
           // the notice under the bar reads this to say what was searched and
           // to offer the sentence back as a phrase.
           recordAiTranslation({ projectId, prompt: text, query: result.query });
+          noteInstantEvalUnavailable({ result, projectId });
           return;
         case "free_text": {
           applyQueryText(result.query);
           // After the apply, against the text the store settled on: the strip
           // shows while the bar still holds the query it is about.
-          const notice = phraseNotice({ result, projectId });
+          // A marked search says why itself; the phrase strip would contradict it beneath.
+          const notice = result.instantEvalUnavailable ? null : phraseNotice({ result, projectId });
           if (notice) recordSearchNotice(notice);
+          noteInstantEvalUnavailable({ result, projectId });
           return;
         }
         case "langy":
@@ -154,7 +177,14 @@ function useApplyRoute({
           return;
       }
     },
-    [applyQueryText, recordAiTranslation, recordSearchNotice, onInstantEval, onLangy],
+    [
+      applyQueryText,
+      recordAiTranslation,
+      recordSearchNotice,
+      noteInstantEvalUnavailable,
+      onInstantEval,
+      onLangy,
+    ],
   );
 }
 
@@ -346,7 +376,14 @@ function useRouteSubmit({
           { ...search, ...classification },
           routeCallbacks({
             isCurrent: () => seq === submitSeqRef.current,
-            onRoute: (result) => applyRoute({ result, text, projectId, timeRange: range }),
+            // After a Skip the eval was closed by the member, not by a missing plan or credits.
+            onRoute: (result) =>
+              applyRoute({
+                result: withoutInstantEval ? withoutUnavailableMarker(result) : result,
+                text,
+                projectId,
+                timeRange: range,
+              }),
             onPhrase: () => applyQueryText(requoteBareTerms(text)),
           }),
         );

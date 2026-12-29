@@ -1,41 +1,33 @@
 /**
- * An organization's own switch for Instant Evals (main #8348): a self-serve
- * organization on the hosted service throws it from the refusal popover; an
- * enterprise one is offered a word with us, and a self-hosted install is told why (main #8416).
+ * What the refusal popover offers a project that may not judge: on the hosted service a plan, card
+ * or credits past the free allowance, else a word with us; a self-hosted install its judge and
+ * licence's reason (main #8416). The old switch's `instantEvalsEnabled*` columns are not read.
  * @see modules/instant-eval/specs/instant-eval-opt-in.feature
  */
 
 import type { ConnectServiceState } from "@langwatch/enterprise-licensing-contract";
-import {
-  type InstantEvalOptInAccess,
-  type InstantEvalOptInOffer,
-  InstantEvalOptInNotOfferedError,
-  type SelfHostedInstantEvalOffer,
-  type SelfHostedJudgeAccess,
+import type {
+  InstantEvalOptInAccess,
+  InstantEvalOptInOffer,
+  SelfHostedInstantEvalOffer,
+  SelfHostedJudgeAccess,
 } from "@langwatch/instant-eval-contract";
 import { ProjectNotFoundError } from "@langwatch/project-contract";
 
 import type { InstantEvalJudgeRoute } from "../rules/instant-eval-judge-choice.rules.ts";
-import type {
-  InstantEvalHostedSwitchReader,
-  InstantEvalPlanReader,
-} from "./instant-eval-access.service.ts";
-
-/** The peers the offer and the switch ask, each narrowed to one question. */
-export interface InstantEvalOptInPeers
-  extends InstantEvalPlanReader, InstantEvalHostedSwitchReader {
+/** The peers the offer asks, each narrowed to one question. */
+export interface InstantEvalOptInPeers {
   findOrganizationId(projectId: string): Promise<string | undefined>;
-  /** Whether this is the hosted service; a self-hosted install is never offered the switch. */
+  /** Whether this is the hosted service; a self-hosted install is never asked to pay. */
   isSaas(): boolean;
   /** Where the deployment's judge runs; asked on a self-hosted install only. */
   judgeRoute(): Promise<InstantEvalJudgeRoute>;
   /** Whether the organization's license names Instant Evals, and whether an admin left them on. */
   licenseStateOf(organizationId: string): Promise<ConnectServiceState>;
-  /** The authority the switch's route declares (`organization:manage`), asked of the reader. */
-  mayManageOrganization(input: { userId: string; organizationId: string }): Promise<boolean>;
   isReleased(input: { projectId: string }): Promise<boolean>;
   isHostedReleased(input: { projectId: string }): Promise<boolean>;
-  recordOptIn(input: { organizationId: string; userId: string }): Promise<void>;
+  /** Released to LangWatch's model, but past the free allowance with nothing to charge. */
+  isPaymentRequired(input: { projectId: string }): Promise<boolean>;
 }
 
 export class InstantEvalOptInService {
@@ -45,46 +37,20 @@ export class InstantEvalOptInService {
     return new InstantEvalOptInService(peers);
   }
 
-  /** Released or not, and what the popover offers; the organization is the project's. */
-  async getAccess({
-    projectId,
-    userId,
-  }: {
-    projectId: string;
-    userId: string;
-  }): Promise<InstantEvalOptInAccess> {
+  /**
+   * Whether a run may start, and what the popover offers when it may not; the same for every
+   * member, since nobody switches Instant Evals on. Unpaid is not released, and offered payment.
+   */
+  async getAccess({ projectId }: { projectId: string }): Promise<InstantEvalOptInAccess> {
     const organizationId = await this.organizationOf(projectId);
-    const [released, hostedReleased, offer, viaConnect] = await Promise.all([
+    const [isReleased, hostedReleased, isPaymentRequired, viaConnect] = await Promise.all([
       this.peers.isReleased({ projectId }),
       this.peers.isHostedReleased({ projectId }),
-      this.offerFor({ projectId, organizationId, userId }),
+      this.peers.isPaymentRequired({ projectId }),
       this.judgesThroughConnect(),
     ]);
-    return { released, hostedReleased, offer, viaConnect };
-  }
-
-  /**
-   * Refused, and nothing recorded, where the popover offers a word with us or LangWatch switched
-   * hosted off. The member's authority is the route's declared permission, not asked again.
-   */
-  async optIn({
-    projectId,
-    userId,
-  }: {
-    projectId: string;
-    userId: string;
-  }): Promise<InstantEvalOptInAccess> {
-    const organizationId = await this.organizationOf(projectId);
-    if (await this.isHostedOff({ projectId, organizationId })) {
-      throw new InstantEvalOptInNotOfferedError({ deployment: "hosted_off" });
-    }
-    if (!(await this.switchOffered(organizationId))) {
-      const deployment = this.peers.isSaas() ? "enterprise" : "self_hosted";
-      throw new InstantEvalOptInNotOfferedError({ deployment });
-    }
-    await this.peers.recordOptIn({ organizationId, userId });
-    // The switch is thrown on the hosted service only, which never judges through Connect.
-    return { released: true, hostedReleased: true, offer: "enable", viaConnect: false };
+    const offer = isPaymentRequired ? "payment_required" : await this.offerFor(organizationId);
+    return { released: isReleased && !isPaymentRequired, hostedReleased, offer, viaConnect };
   }
 
   /** A self-hosted install judging through LangWatch: "can't run" then names its two hosts. */
@@ -93,22 +59,14 @@ export class InstantEvalOptInService {
     return (await this.peers.judgeRoute()) === "connect";
   }
 
-  private async offerFor({
-    projectId,
-    organizationId,
-    userId,
-  }: {
-    projectId: string;
-    organizationId: string;
-    userId: string;
-  }): Promise<InstantEvalOptInOffer> {
+  /**
+   * Off the hosted service, the reason from the judge and licence. On it, a word with us: the
+   * project is not released yet, or LangWatch switched its hosted model off, where the popover asks
+   * for an own model and LangWatch Instant (preview) is not listed. Read where it is not released.
+   */
+  private async offerFor(organizationId: string): Promise<InstantEvalOptInOffer> {
     if (!this.peers.isSaas()) return this.selfHostedOffer(organizationId);
-    // Never the switch: the popover then asks for an own model, and LangWatch Instant (preview) is
-    // not listed.
-    if (await this.isHostedOff({ projectId, organizationId })) return "contact_us";
-    if (!(await this.switchOffered(organizationId))) return "contact_us";
-    if (!(await this.peers.mayManageOrganization({ userId, organizationId }))) return "ask_admin";
-    return "enable";
+    return "contact_us";
   }
 
   /** A self-hosted organization's judge access for the checkup; no project or member is read. */
@@ -147,18 +105,6 @@ export class InstantEvalOptInService {
     if (!license.isEntitled) return "not_in_license";
     if (!license.isSwitchedOn) return "switched_off";
     return "not_connected";
-  }
-
-  /** The organization's half of the offer: the hosted service, and not an enterprise plan. */
-  private async switchOffered(organizationId: string): Promise<boolean> {
-    if (!this.peers.isSaas()) return false;
-    return !(await this.peers.isEnterprisePlan(organizationId));
-  }
-
-  /** Asked on the hosted service only: a self-hosted install's offer is its judge and license. */
-  private async isHostedOff(input: { projectId: string; organizationId: string }) {
-    if (!this.peers.isSaas()) return false;
-    return this.peers.isHostedOff(input);
   }
 
   /** A project deleted between the permission check and this read is a handled not-found. */

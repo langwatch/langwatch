@@ -31,8 +31,6 @@ vi.mock("../use-instant-eval-route.ts", () => ({
     searchWordsInstead: vi.fn(),
     refusal: null,
     dismissRefusal: vi.fn(),
-    enableInstantEvals: vi.fn(),
-    isEnabling: false,
     isEstimating: false,
     isStarting: false,
   }),

@@ -41,6 +41,8 @@ function refusalOf({ error }: { error: unknown }): InstantEvalRefusal | null {
   const handled = readHandledError(error);
   if (!handled) return null;
   if (handled.code === "instant_eval_free_budget_exhausted") return { kind: "budget" };
+  // Asked again by the server when the access read was stale, or a past run was opened.
+  if (handled.code === "instant_eval_payment_required") return { kind: "payment_required" };
   if (
     handled.code === "instant_eval_not_enabled" ||
     handled.code === "instant_eval_classifier_not_configured" ||
@@ -70,9 +72,6 @@ interface InstantEvalRouteState {
   dismissRefusal: () => void;
   /** Closes the popover and hands back the refused payload, for the caller to route again. */
   skipRefusal: () => InstantEvalRoutePayload | null;
-  /** Throws the organization's switch, then routes the held submit. */
-  enableInstantEvals: () => void;
-  isEnabling: boolean;
   /** Saves a decision model as the project's Instant Evals default, then routes the held submit. */
   pickDecisionModel: (model: string) => void;
   /** The model being saved, or null. */
@@ -396,11 +395,11 @@ function warnIfCurrent({
 }
 
 /**
- * The organization's switch from the `opt_in` popover: on success the access read is primed and
- * the held submit is routed; a refusal is a warning and the popover stays. Dismissing drops the
- * held submit and bumps the sequence, so a late answer to the switch routes nothing.
+ * The popover's own actions: the decision model picker routes the held submit once saved, and a
+ * refusal is a warning. Dismissing drops the held submit and bumps the sequence, so a late answer
+ * routes nothing.
  */
-function useInstantEvalSwitch({
+function useInstantEvalRefusalActions({
   heldRef,
   seqRef,
   route,
@@ -414,14 +413,11 @@ function useInstantEvalSwitch({
     "refusal" | "setRefusal" | "pendingRef" | "refusedRef"
   >;
 }): {
-  enableInstantEvals: () => void;
   pickDecisionModel: (model: string) => void;
   pickingDecisionModel: string | null;
   dismissRefusal: () => void;
   skipRefusal: () => InstantEvalRoutePayload | null;
-  isEnabling: boolean;
 } {
-  const enable = api.instantEval.enable.useMutation();
   const assign = api.modelProvider.setRoleAssignmentForScope.useMutation();
   const utils = api.useUtils();
   const { refusal, setRefusal, pendingRef, refusedRef } = outcome;
@@ -445,33 +441,6 @@ function useInstantEvalSwitch({
     [assign, heldRef, refusal, route, seqRef, setRefusal, utils],
   );
 
-  // The switch answers the opt-in popover only; the picker answers the unreleased one.
-  const enableInstantEvals = useCallback(() => {
-    const held = heldRef.current;
-    if (!held || refusal?.kind !== "opt_in") return;
-    const seq = ++seqRef.current;
-    enable.mutate(
-      { projectId: held.projectId },
-      {
-        onSuccess: (access) => {
-          utils.instantEval.access.setData({ projectId: held.projectId }, access);
-          void utils.instantEval.access.invalidate();
-          resumeHeld({ seq, seqRef, held, heldRef, setRefusal, route });
-        },
-        onError: (error) => {
-          // The cached offer may be stale (the hosted switch went off since the page loaded).
-          void utils.instantEval.access.invalidate();
-          warnIfCurrent({ seq, seqRef, error });
-          if (seq !== seqRef.current) return;
-          // No switch is offered any more: the popover asks for an own decision model instead.
-          if (readHandledError(error)?.code === "instant_eval_opt_in_not_offered") {
-            setRefusal({ kind: "unreleased" });
-          }
-        },
-      },
-    );
-  }, [enable, heldRef, refusal, route, seqRef, setRefusal, utils]);
-
   const skipRefusal = useCallback(() => {
     seqRef.current += 1;
     heldRef.current = null;
@@ -492,28 +461,25 @@ function useInstantEvalSwitch({
   }, [skipRefusal]);
 
   return {
-    enableInstantEvals,
     pickDecisionModel,
     pickingDecisionModel: assign.isPending ? (assign.variables?.model ?? null) : null,
     dismissRefusal,
     skipRefusal,
-    isEnabling: enable.isPending,
   };
 }
 
-/** The refusal an organization without Instant Evals meets; a self-hosted install, its reason. */
+/** The refusal a project without Instant Evals meets; a self-hosted install, its reason. */
 function unreleasedRefusalOf(
   optInOffer: ExplorerInstantEvalOptInAccess["offer"] | undefined,
 ): InstantEvalRefusal {
-  if (optInOffer === "enable") return { kind: "opt_in" };
-  if (optInOffer === "ask_admin") return { kind: "ask_admin" };
+  if (optInOffer === "payment_required") return { kind: "payment_required" };
   if (isSelfHostedRefusal(optInOffer)) return { kind: optInOffer };
   return { kind: "unreleased" };
 }
 
 /**
- * Refused before any estimate goes out; with nothing pending, closing only closes. Only the switch
- * and the decision model picker have a submit to run afterwards, so only they hold the payload.
+ * Refused before any estimate goes out; with nothing pending, closing only closes. Only the
+ * decision model picker has a submit to run afterwards, so only it holds the payload.
  */
 function refuseUnreleased({
   payload,
@@ -532,8 +498,7 @@ function refuseUnreleased({
   outcome.pendingRef.current = null;
   outcome.setConfirmation(null);
   const refusal = unreleasedRefusalOf(optInOffer);
-  const resumes = refusal.kind === "opt_in" || refusal.kind === "unreleased";
-  heldRef.current = resumes ? payload : null;
+  heldRef.current = refusal.kind === "unreleased" ? payload : null;
   outcome.holdRefused(payload);
   outcome.setRefusal(refusal);
 }
@@ -646,19 +611,13 @@ export function useInstantEvalRoute({
     ],
   );
 
-  const {
-    enableInstantEvals,
-    pickDecisionModel,
-    pickingDecisionModel,
-    dismissRefusal,
-    skipRefusal,
-    isEnabling,
-  } = useInstantEvalSwitch({
-    heldRef,
-    seqRef,
-    route,
-    outcome,
-  });
+  const { pickDecisionModel, pickingDecisionModel, dismissRefusal, skipRefusal } =
+    useInstantEvalRefusalActions({
+      heldRef,
+      seqRef,
+      route,
+      outcome,
+    });
 
   return {
     onInstantEvalRoute,
@@ -669,8 +628,6 @@ export function useInstantEvalRoute({
     refusal: outcome.refusal,
     dismissRefusal,
     skipRefusal,
-    enableInstantEvals,
-    isEnabling,
     pickDecisionModel,
     pickingDecisionModel,
     isEstimating: estimate.isPending,

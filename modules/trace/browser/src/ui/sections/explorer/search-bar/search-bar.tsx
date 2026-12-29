@@ -50,6 +50,7 @@ import { ActiveSearchEditor } from "./active-search-editor.tsx";
 import { AiErrorDetails, hasAiErrorDetails } from "./error-banner-detail.tsx";
 import { FloatingAiBar } from "./floating-ai-bar.tsx";
 import { FloatingLangyBar } from "./floating-langy-bar.tsx";
+import { InstantEvalPaymentNotice } from "./instant-eval-payment-notice.tsx";
 import { PlaceholderEditor } from "./placeholder-editor.tsx";
 import {
   ClearButton,
@@ -389,8 +390,6 @@ export const SearchBar: React.FC = () => {
           const refused = instantEval.skipRefusal();
           if (refused) submitWithoutInstantEval(refused);
         }}
-        onEnable={instantEval.enableInstantEvals}
-        isEnabling={instantEval.isEnabling}
         viaConnect={instantEvalAccess.viaConnect}
         canActivateLicense={canActivateLicense}
         offersOwnModel={offersOwnModel}
@@ -901,6 +900,8 @@ function StructuredSearchBar({
       </Flex>
       <SearchedAsNotice />
       <SearchFallbackNotice />
+      {/* About the submitted query, so it steps aside while the member types a new one. */}
+      {!hasUnsubmittedText && <InstantEvalPaymentNotice />}
       {/* Unified error banner — handles both parse errors and AI errors.
           AI error takes priority when both are present (AI mode is the
           active flow). Rendered outside the Flex row so it spans the

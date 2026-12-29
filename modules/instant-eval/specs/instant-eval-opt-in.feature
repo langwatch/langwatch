@@ -1,57 +1,114 @@
-Feature: An organization switches Instant Evals on itself, once it has read where the judged text goes
+Feature: Instant Evals run where they are released and someone pays for them
 
-  As a member of an organization on the hosted service
-  I want to switch Instant Evals on from the search bar, after being told where my trace text goes
-  So that my organization agrees to that data flow itself, rather than having it turned on for it
+  As a member of an organization
+  I want Instant Evals to judge my traces once LangWatch releases them, and to be told plainly
+  what is missing when they can't
+  So that nobody has to find a switch, and nobody is billed for what their organization can't pay
 
-  A run sends the judged text to the judge's provider under a data processing agreement,
-  and the provider does not train on it. That is a flow an
-  organization agrees to, so:
-  - a self-serve organization is offered the switch in the popover, with the explanation and a
-    link to the docs paragraph that says the same at length, to a member who may manage the
-    organization; a member who may not reads the same explanation and is told to ask an
-    organization admin, and is never offered a button the server would refuse;
-  - an enterprise organization is offered a word with us instead, and is never switched on by a
-    click;
-  - a self-hosted install that judges through LangWatch is released by its license alone: the
-    customer signed a license that names Instant Evals, which is the same agreement, and an
+  The judged text goes to a decision model hosted in the EU under LangWatch's data processors, so
+  no organization is asked to agree to that flow on its own (the opt-in switch of main #8348 is
+  gone; its columns stay unread until a later change drops them). Instead:
+  - on the hosted service the release flag is the launch gate for every plan. Usage is charged as
+    it goes, so a released project judges while its organization's free allowance lasts, or once
+    something can be charged: a paid plan, or credits or the monthly bill as billing names them
+    for LangWatch models (ADR-252). Only one past its allowance with nothing to charge is refused
+    as payment required, and told to add a plan, a card or credits in Settings, Plan & billing;
+  - a self-hosted install that judges through LangWatch is released by its license alone, and an
     organization admin can still switch hosted judging off in Settings, Connect; the operator's
-    release flag never releases it, so no install judges without a license that names them;
+    release flag never releases it. It is never asked to pay: its license is the agreement;
   - a self-hosted install that is not released is told why in its own terms: its license does
     not include Instant Evals, an admin switched them off, it is not connected to LangWatch, or it
     has judging turned off, since judging runs on LangWatch Cloud only, and its operator decides;
-  - on the hosted service the plan decides what releases a project: a self-serve organization is
-    released by its own switch alone, whatever the operator's release flag says, so no organization
-    sends its text to the judge without having agreed to it; an enterprise organization is released
-    by the flag alone, which is how one that asked gets them, and a switch thrown before it was on
-    an enterprise plan no longer counts;
   - an install that does not judge through LangWatch, which has judging turned off or is a
     development checkout with its own key, is released by the operator's release flag, which is
     on by default off LangWatch Cloud, so only an operator who switched it off holds it back.
 
-  Rule: The offer depends on the plan, the deployment, and whether the member may throw the switch
-
-    @unit
-    Scenario: A self-serve organization is offered the switch
-      Given an organization on the hosted service that is not on an enterprise plan
-      And a member who may manage the organization
-      When the popover asks what to offer
-      Then it is offered the switch
+  Rule: On the hosted service the release flag releases a project, which runs within its free allowance or while something can be charged
 
     @unit @integration
-    Scenario: A member who may not throw the switch is told to ask an admin
-      Given an organization on the hosted service that is not on an enterprise plan
-      And a member who may not manage the organization
-      When the popover asks what to offer
-      Then it is offered a word with an organization admin
-      And the popover says where the judged text goes, links "Read more", and offers no "Enable"
-      And no estimate is requested and the typed query stays in the bar
+    Scenario: A released organization on a paid plan may judge
+      Given an organization on the hosted service on a paid plan, with no credits
+      And the release flag is on for the project
+      When the project asks whether it may judge
+      Then it may, and billing is not asked
+
+    @unit @integration
+    Scenario: A released organization on a free plan with credits may judge
+      Given an organization on the hosted service on a free plan that holds credits
+      And the release flag is on for the project
+      When the project asks whether it may judge
+      Then it may, past its free allowance too, since its usage is charged
+
+    @unit @integration
+    Scenario: A released organization within its free allowance may judge, with nothing to charge
+      Given an organization on the hosted service on a free plan with no credits and no monthly bill
+      And some of its free allowance is left, or nothing bounds it
+      When the project asks whether it may judge
+      Then it may
+
+    @unit @integration
+    Scenario: A released organization past its free allowance with nothing to charge may not judge, and is told to pay
+      Given an organization on the hosted service on a free plan with no credits and no monthly bill
+      And its free allowance is spent
+      And the release flag is on for the project
+      When the project asks whether it may judge
+      Then it may not, and it is still released
+      And the access read offers a plan, a card or credits, the same for every member
 
     @unit
-    Scenario: An enterprise organization is offered a word with us
-      Given an organization on the hosted service that is on an enterprise plan
-      When the popover asks what to offer
-      Then it is offered a word with us, whatever the member may do
+    Scenario: Billing names who pays, and a balance it can't read pays for nothing
+      When billing's payer for a call to LangWatch models is read
+      Then credits, the monthly bill and a licence pay
+      And nobody, or a balance billing could not read, pays for nothing
+
+    @unit
+    Scenario: Who pays is kept a minute, and an organization that can't pay is asked again within seconds
+      Given who pays for an organization was read
+      When the project asks again
+      Then a paying answer is kept a minute and a refusal ten seconds, so a purchase is honoured within seconds
+
+    @unit @integration
+    Scenario: The release flag holds back every organization, whatever it pays
+      Given an organization on the hosted service on a paid plan
+      And the release flag is off for the project
+      When the project asks whether it may judge
+      Then it may not, nobody is asked who pays, and the popover offers a word with us
+
+    @integration
+    Scenario: The search bar takes release from the server, never from its own read of the flag
+      Given the release flag reads on in the browser but the server says the project is not released
+      When the search bar asks whether Instant Evals are available
+      Then they are not, and the offer is the server's
+
+    @unit @integration
+    Scenario: A self-hosted install is never asked to pay
+      Given a self-hosted install with the release flag on, no plan and no credits
+      When the project asks whether it may judge
+      Then it may, and billing is never asked
+
+  Rule: A project past its free allowance with nothing to charge is told to add a plan, a card or credits, wherever it asks
+
+    @unit @integration
+    Scenario: A run in an organization that can't pay is refused as payment required
+      Given a released organization past its free allowance with nothing to charge
+      When it estimates or starts a run, or reads a past one
+      Then it is refused "instant_eval_payment_required", and nothing is read or judged
+      And the words name a plan, a card or credits, and Settings, Plan & billing
+
+    @unit
+    Scenario: A judged query in an organization that can't pay is refused as payment required
+      Given a released organization past its free allowance with nothing to charge
+      When a judged query's read is refused for its eval function
+      Then it is refused "instant_eval_payment_required", not "instant_eval_not_enabled"
+
+    @integration
+    Scenario: Instant Evals that need payment open the payment popover
+      Given a project whose access offers a plan, a card or credits
+      When the reader submits an eval chip
+      Then a closable popover anchored under the search bar says the free allowance is used and Instant Evals need a plan, a card or credits
+      And it links "Plan & billing" to the organization's billing settings
+      And it offers no "Enable" and no switch, and never names a backend model
+      And no estimate is requested and the typed query stays in the bar
 
   Rule: A self-hosted install is released by its license alone, and told why when it is not
 
@@ -60,7 +117,7 @@ Feature: An organization switches Instant Evals on itself, once it has read wher
       Given a self-hosted install that judges through LangWatch, with the release flag off
       And the organization's license names Instant Evals and no admin switched them off
       When the project asks whether it may judge
-      Then it may, from the license, and the organization's own switch is not read
+      Then it may, from the license
 
     @unit
     Scenario: An admin who switched hosted judging off keeps it off
@@ -74,7 +131,7 @@ Feature: An organization switches Instant Evals on itself, once it has read wher
       Given a self-hosted install that judges through LangWatch, with the release flag on
       And the organization's license does not name Instant Evals
       When the project asks whether it may judge
-      Then it may not, and neither the flag nor the organization's own switch is read
+      Then it may not, and the flag is not read
 
     @unit
     Scenario: A development checkout waits for the release flag
@@ -84,7 +141,7 @@ Feature: An organization switches Instant Evals on itself, once it has read wher
       And the license is not read
 
     @unit
-    Scenario: A self-hosted install is told why from its judge and its license, and the plan is not read
+    Scenario: A self-hosted install is told why from its judge and its license, and is never asked to pay
       Given a self-hosted install
       When the popover asks what to offer
       Then an install whose license does not include Instant Evals, or that holds no license, is told Instant Evals are part of LangWatch Enterprise
@@ -132,6 +189,12 @@ Feature: An organization switches Instant Evals on itself, once it has read wher
       Then it may not
 
     @unit
+    Scenario: An own decision model is never asked to pay
+      Given a project on the hosted service whose Instant Evals column is its own decision model
+      When the project asks whether it may judge
+      Then it may, and nobody is asked who pays, since its key pays
+
+    @unit
     Scenario: The popover reports LangWatch's model apart from an own one
       Given a project released by its own decision model alone
       When the explorer asks for its Instant Evals access
@@ -140,93 +203,16 @@ Feature: An organization switches Instant Evals on itself, once it has read wher
 
     @integration
     Scenario: Every refusal of LangWatch's own model offers the project's own decision model
-      Given an eval chip refused for the plan, the organization's switch, a license or an install
+      Given an eval chip refused for payment, the release, a license or an install
       When the refusal popover opens
       Then it links to Default models, in a new tab, to run Instant Evals on the project's own decision model
       And a judge that can't run right now offers no such link
       And with the own decision model switched off for the organization it offers no such link and never mentions the own decision model
-  Rule: The switch is the organization's, and the first click is the one that counts
+  Rule: A project the release holds back is offered its own decision model or a word with us
 
     @integration
-    Scenario: Instant Evals off for a self-serve organization open the enable popover
-      Given an organization that has not switched Instant Evals on, offered the switch
-      When the reader submits an eval chip
-      Then a closable popover anchored under the search bar says where the judged text goes, under what agreement, and that it is never trained on
-      And it offers "Enable" and a "Read more" link to the docs paragraph on where the judged text goes
-      And no estimate is requested and the typed query stays in the bar
-      And "Not now", Escape and a click outside keep the typed query and search nothing
-
-    @integration
-    Scenario: Enable switches the organization on and the judgement goes ahead
-      Given the enable popover is open over a submitted eval chip
-      When the reader clicks "Enable"
-      Then the switch is thrown for the project's organization, resolved on the server and never taken from the client
-      And the access read is refreshed
-      And the popover closes and the same chip goes on to the estimate
-      And a switch answered after a later submit superseded it starts nothing
-
-    @unit
-    Scenario: Enable records the moment and the member, once
-      Given an organization that has not switched Instant Evals on
-      When a member throws the switch
-      Then the moment and the member are recorded
-      And a later click leaves the first record in place
-
-    @integration
-    Scenario: A second click against the database keeps the first record
-      Given an organization a member has switched Instant Evals on, stored in Postgres
-      When another member throws the switch later
-      Then the stored moment and member are still the first member's
-
-    @integration
-    Scenario: A refused switch is a warning and the popover stays
-      Given the enable popover is open
-      When the server refuses the switch for a reason other than it no longer being offered
-      Then the registry's words are shown as a warning
-      And no estimate is requested and the popover stays open
-
-  Rule: On the hosted service the plan decides whether the switch or the release flag releases a project
-
-    @unit @integration
-    Scenario: An organization that switched itself on is judged without the flag
-      Given a self-serve organization on the hosted service that switched Instant Evals on
-      And the release flag is off for the project
-      When the project asks whether it may judge
-      Then it may, from the organization's switch
-
-    @unit @integration
-    Scenario: The release flag does not release a self-serve organization that never switched itself on
-      Given a self-serve organization on the hosted service that has not switched Instant Evals on
-      And the release flag is on for the project
-      When the project asks whether it may judge
-      Then it may not, and the flag is not read
-      And the popover still offers the switch
-
-    @unit @integration
-    Scenario: The release flag releases an enterprise organization
-      Given an enterprise organization on the hosted service
-      And the release flag is on for the project
-      When the project asks whether it may judge
-      Then it may, and the organization's switch is not read
-
-    @integration
-    Scenario: The search bar takes release from the server, never from its own read of the flag
-      Given the release flag reads on in the browser but the server says the project is not released
-      When the search bar asks whether Instant Evals are available
-      Then they are not, and the offer is the server's
-
-    @unit
-    Scenario: A switch thrown before an organization moved to an enterprise plan no longer counts
-      Given an enterprise organization on the hosted service whose switch was thrown earlier
-      And the release flag is off for the project
-      When the project asks whether it may judge
-      Then it may not
-
-  Rule: An enterprise organization is never switched on by a click
-
-    @integration
-    Scenario: Instant Evals off for an enterprise organization ask for a decision model of its own
-      Given an organization that is offered a word with us
+    Scenario: Instant Evals held back ask for a decision model of its own
+      Given a project that is offered a word with us
       And the own decision model is switched on for the organization
       And the reader may manage the project
       When the reader submits an eval chip
@@ -239,7 +225,7 @@ Feature: An organization switches Instant Evals on itself, once it has read wher
 
     @integration
     Scenario: The eval popover picks the project's own decision model in place
-      Given an organization that is offered a word with us
+      Given a project that is offered a word with us
       And the own decision model is switched on for the organization
       And the project holds an Azure OpenAI key
       And the reader may manage the project
@@ -257,7 +243,7 @@ Feature: An organization switches Instant Evals on itself, once it has read wher
 
     @integration
     Scenario: A reader who can't set the project's default models is sent to an admin
-      Given an organization that is offered a word with us
+      Given a project that is offered a word with us
       And the own decision model is switched on for the organization
       And the reader may not manage the project
       When the reader submits an eval chip
@@ -266,8 +252,8 @@ Feature: An organization switches Instant Evals on itself, once it has read wher
       And it neither offers to contact us nor names LangWatch Instant (preview)
 
     @integration
-    Scenario: Instant Evals off for an enterprise organization open the contact-us popover
-      Given an organization that is offered a word with us
+    Scenario: Instant Evals held back open the contact-us popover
+      Given a project that is offered a word with us
       And the own decision model is switched off for the organization
       When the reader submits an eval chip
       Then a closable popover anchored under the search bar says Instant Evals aren't enabled for this project and offers to contact us
@@ -275,12 +261,23 @@ Feature: An organization switches Instant Evals on itself, once it has read wher
       And no estimate is requested and the typed query stays in the bar
       And closing it, by Escape or a click outside, keeps the typed query and searches nothing
 
+  Rule: What the retired switch recorded stays as it was, for the audit history
+
+    # The organization module still stores the first member and moment a switch was thrown
+    # (main #8348). Instant Evals no longer read or write it; a later change drops the columns.
+
     @unit
-    Scenario: The server refuses a switch the popover did not offer
-      Given an organization that is offered a word with us
-      When a request tries to throw the switch anyway
-      Then it is refused as not offered, and nothing is recorded
-      And the refusal says what turns Instant Evals on instead: the plan, or on a self-hosted install its license, or whoever runs it when it has judging turned off
+    Scenario: Enable records the moment and the member, once
+      Given an organization whose switch was never thrown
+      When the organization store records a switch
+      Then the moment and the member are recorded
+      And a later record leaves the first in place
+
+    @integration
+    Scenario: A second click against the database keeps the first record
+      Given an organization a member has switched Instant Evals on, stored in Postgres
+      When another member's switch is recorded later
+      Then the stored moment and member are still the first member's
 
   Rule: Instant Evals decide whether a run's statement may call an eval function, and Analytics takes that answer
 
@@ -288,18 +285,18 @@ Feature: An organization switches Instant Evals on itself, once it has read wher
     Scenario: Every read a run makes carries Instant Evals' own answer to whether eval functions may run
       Given a project whose statement calls an eval function
       When a run reads its rows through Analytics
-      Then each read states whether the project is released, by the flag, the license or the organization's switch
+      Then each read states whether the project may judge: released by the flag or the license, and on the hosted service paid for
       And a connected install whose license names Instant Evals is allowed without the flag
-      And an organization on the hosted service that switched them on is allowed without the flag
-      And an install whose license does not name them, with the flag off and no switch, is refused "lwql_not_permitted"
+      And a released organization on the hosted service that pays is allowed, and one that can't pay is refused
+      And an install whose license does not name them, with the flag off, is refused "lwql_not_permitted"
       And Analytics never reads the release flag for that read itself
 
-  Rule: LangWatch can switch its hosted model off for one organization, whatever its plan, and its own decision models keep running
+  Rule: LangWatch can switch its hosted model off for one organization, whatever it pays, and its own decision models keep running
 
     # Customer report: an organization that may only ever use its own models. The
     # instant_evals_hosted_disabled flag, off by default and set per organization at
-    # /ops/feature-flags, wins over the plan, the organization's switch, the release flag and the
-    # license. It never touches an own decision model: its key, its bill (ADR-182).
+    # /ops/feature-flags, wins over payment, the release flag and the license. It never touches
+    # an own decision model: its key, its bill (ADR-182).
 
     @unit
     Scenario: The hosted switch is off unless set for an organization
@@ -307,18 +304,11 @@ Feature: An organization switches Instant Evals on itself, once it has read wher
       Then instant_evals_hosted_disabled is a product flag, off by default
 
     @unit
-    Scenario: A self-serve organization with hosted switched off is not released by its own switch
-      Given a self-serve organization on the hosted service that switched Instant Evals on
+    Scenario: An organization with hosted switched off is not released, whatever it pays
+      Given a released organization on the hosted service on a paid plan
       And LangWatch's hosted model is switched off for it
       When the project asks whether it may judge
-      Then it may not, and LangWatch's own model is not released
-
-    @unit
-    Scenario: An enterprise organization with hosted switched off is not released by the release flag
-      Given an enterprise organization on the hosted service with the release flag on
-      And LangWatch's hosted model is switched off for it
-      When the project asks whether it may judge
-      Then it may not, and LangWatch's own model is not released
+      Then it may not, it is not asked to pay, and LangWatch's own model is not released
 
     @unit
     Scenario: An install judging through LangWatch with hosted switched off is not released by its license
@@ -336,40 +326,18 @@ Feature: An organization switches Instant Evals on itself, once it has read wher
       And LangWatch's own model is still not released
 
     @unit
-    Scenario: With the hosted switch off for nobody, the plan still decides
-      Given a self-serve organization on the hosted service that switched Instant Evals on
+    Scenario: With the hosted switch off for nobody, the flag and payment still decide
+      Given a released organization on the hosted service that pays
       And LangWatch's hosted model is not switched off for it
       When the project asks whether it may judge
-      Then it may, from its own switch
+      Then it may
 
     @unit
-    Scenario: An organization with hosted switched off is offered no switch
-      Given a self-serve organization on the hosted service with LangWatch's hosted model switched off
-      When the popover asks what to offer a member who may manage the organization
-      Then it offers a word with us, never the switch, and LangWatch's own model is not released
+    Scenario: An organization with hosted switched off is offered an own decision model, never payment
+      Given an organization on the hosted service with LangWatch's hosted model switched off
+      When the popover asks what to offer
+      Then it offers a word with us, never payment, and LangWatch's own model is not released
       And so Default models lists no LangWatch Instant (preview) and the popover asks for an own decision model
-
-    @unit
-    Scenario: The server refuses the switch for an organization with hosted switched off
-      Given a self-serve organization on the hosted service with LangWatch's hosted model switched off
-      When a member throws the switch anyway
-      Then it is refused as not offered, and nothing is recorded
-      And the refusal says LangWatch's hosted model is off for the organization and names its own decision model instead
-
-    @unit
-    Scenario: A hosted-off refusal never sends the reader to the enterprise plan
-      Given the switch was refused because LangWatch's hosted model is off for the organization
-      When the refusal is explained
-      Then the headline says LangWatch's hosted model is off for the organization
-      And the words name the Instant Evals column of Default models, never an enterprise plan
-
-    @integration
-    Scenario: A stale Enable says why the hosted model is off and stops offering Enable
-      Given the enable popover was opened before LangWatch's hosted model was switched off
-      When the member clicks Enable and the server refuses it as not offered
-      Then the registry's words are shown as a warning
-      And the access read is asked again
-      And the popover turns into the one that asks for an own decision model, keeping the eval chip
 
     @unit
     Scenario: LangWatch's hosted judge never classifies for an organization with hosted switched off

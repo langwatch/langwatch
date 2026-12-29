@@ -94,7 +94,10 @@ const accept = (runVerdict?: Error) => {
     analytics: new RouteAwareAnalytics(runVerdict),
     rowSource: InstantEvalRowSourceService.create({
       analytics: new ProbeOnlyRunner(),
-      access: { isEnabled: () => Promise.resolve(true) },
+      access: {
+        isEnabled: () => Promise.resolve(true),
+        isPaymentRequired: () => Promise.resolve(false),
+      },
     }),
   });
 

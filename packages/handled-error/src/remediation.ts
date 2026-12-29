@@ -1672,15 +1672,16 @@ const registry = {
   },
   instant_eval_not_enabled: {
     tips: [
-      "Instant Evals are off for this organization; a self-serve organization on the hosted service is switched on by an organization admin from the search bar, and any other organization or install asks LangWatch to",
+      "Instant Evals are not released to this project yet; on the hosted service LangWatch releases them, and a self-hosted install gets them from a licence that names them, or from its operator's RELEASE_INSTANT_EVALS flag when it judges with its own key",
+      "Contact support@langwatch.ai to get them early",
     ],
     docsPath: "/features/instant-evals/limits-and-cost",
   },
-  instant_eval_opt_in_not_offered: {
+  instant_eval_payment_required: {
     tips: [
-      "Read `meta.deployment`; an enterprise organization is switched on by LangWatch rather than from the search bar, and a self-hosted install gets Instant Evals from a license that names them, or from its operator's RELEASE_INSTANT_EVALS flag when it judges with its own JEV_API_KEY",
-      "When `meta.deployment` is `hosted_off`, LangWatch's hosted model is off for the organization; set an own decision model as the INSTANT_EVALS default model instead",
-      "Contact support@langwatch.ai to switch them on, or to add them to the license",
+      "On the hosted service, usage is charged as it goes: an organization judges within its free allowance, then with a plan, a card or prepaid credits to charge",
+      "An organization admin or billing member adds a plan, a card or credits in Settings, then Plan & billing; nothing was judged or charged",
+      "A project on its own decision model is never asked: pick one in the Instant Evals column of Default models",
     ],
     docsPath: "/features/instant-evals/limits-and-cost",
   },

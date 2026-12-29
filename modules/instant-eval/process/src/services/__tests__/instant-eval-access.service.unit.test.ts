@@ -10,8 +10,7 @@ import {
   type InstantEvalFlagReader,
   type InstantEvalHostedSwitchReader,
   InstantEvalAccessService,
-  type InstantEvalOptInReader,
-  type InstantEvalPlanReader,
+  type InstantEvalPayerReader,
   type InstantEvalProjectReader,
 } from "../instant-eval-access.service.ts";
 
@@ -30,7 +29,13 @@ const LOUD_FLAGS: InstantEvalFlagReader = {
   },
 };
 
-const NEVER_OPTED_IN: InstantEvalOptInReader = { isOptedIn: async () => false };
+const PAYS: InstantEvalPayerReader = { mayRun: async () => true };
+const PAYS_NOTHING: InstantEvalPayerReader = { mayRun: async () => false };
+const LOUD_PAYERS: InstantEvalPayerReader = {
+  mayRun: () => {
+    throw new Error("the gate asked who pays");
+  },
+};
 
 const NOT_OFF: InstantEvalHostedSwitchReader = { isHostedOff: async () => false };
 
@@ -38,24 +43,21 @@ function gate({
   isJudgeConfigured,
   flags = LOUD_FLAGS,
   projects = LOUD_PROJECTS,
-  optIns = NEVER_OPTED_IN,
-  hostedPlans,
+  hostedPayers,
   hostedSwitch = NOT_OFF,
 }: {
   isJudgeConfigured: () => boolean;
   flags?: InstantEvalFlagReader;
   projects?: InstantEvalProjectReader;
-  optIns?: InstantEvalOptInReader;
-  hostedPlans: InstantEvalPlanReader | null;
+  hostedPayers: InstantEvalPayerReader | null;
   hostedSwitch?: InstantEvalHostedSwitchReader;
 }) {
   return InstantEvalAccessService.create({
     hostedSwitch,
     flags,
     projects,
-    optIns,
     isJudgeConfigured,
-    hostedPlans,
+    hostedPayers,
   });
 }
 
@@ -64,7 +66,7 @@ describe("given a deployment with no judge configured", () => {
     /** @scenario "An eval function is refused when the deployment has no classifier" */
     it("answers no without resolving the flag or reading the project", async () => {
       await expect(
-        gate({ isJudgeConfigured: () => false, hostedPlans: null }).isEnabled({
+        gate({ isJudgeConfigured: () => false, hostedPayers: null }).isEnabled({
           projectId: "project-1",
         }),
       ).resolves.toBe(false);
@@ -76,7 +78,7 @@ describe("given a deployment with a judge configured", () => {
   describe("when a project asks whether it may judge", () => {
     it("goes on to the flag, which needs the project's organization", async () => {
       await expect(
-        gate({ isJudgeConfigured: () => true, hostedPlans: null }).isEnabled({
+        gate({ isJudgeConfigured: () => true, hostedPayers: null }).isEnabled({
           projectId: "project-1",
         }),
       ).rejects.toThrow(REACHED);
@@ -86,7 +88,7 @@ describe("given a deployment with a judge configured", () => {
       const asked: { flagKey: string; target: Record<string, unknown> }[] = [];
       const enabled = await gate({
         isJudgeConfigured: () => true,
-        hostedPlans: null,
+        hostedPayers: null,
         projects: { findOrganizationId: async () => "organization-1" },
         flags: {
           isEnabled: async (flagKey, target) => {
@@ -110,7 +112,7 @@ describe("given a deployment with a judge configured", () => {
       await gate({
         isJudgeConfigured: () => true,
         projects: { findOrganizationId: async () => undefined },
-        hostedPlans: null,
+        hostedPayers: null,
         flags: {
           isEnabled: async (_flagKey, target) => {
             targets.push(target);
@@ -127,7 +129,7 @@ describe("given a deployment with a judge configured", () => {
     it("answers the flag whether or not a judge is configured", async () => {
       const released = gate({
         isJudgeConfigured: () => false,
-        hostedPlans: null,
+        hostedPayers: null,
         projects: { findOrganizationId: async () => undefined },
         flags: { isEnabled: async () => true },
       });
@@ -150,9 +152,8 @@ describe("given a judge that judges for some organizations and not others", () =
         hostedSwitch: NOT_OFF,
         flags: released,
         projects,
-        optIns: NEVER_OPTED_IN,
         isJudgeConfigured: () => true,
-        hostedPlans: null,
+        hostedPayers: null,
         judge: {
           isAvailableForOrganization: async (organizationId) => {
             asked.push(organizationId);
@@ -173,9 +174,8 @@ describe("given a judge that judges for some organizations and not others", () =
         hostedSwitch: NOT_OFF,
         flags: released,
         projects,
-        optIns: NEVER_OPTED_IN,
         isJudgeConfigured: () => true,
-        hostedPlans: null,
+        hostedPayers: null,
         judge: { isAvailableForOrganization: async () => true },
       });
 
@@ -184,123 +184,95 @@ describe("given a judge that judges for some organizations and not others", () =
   });
 });
 
-describe("given a self-serve organization on the hosted service", () => {
-  const selfServe: InstantEvalPlanReader = { isEnterprisePlan: async () => false };
+describe("given an organization on the hosted service with the release flag on", () => {
+  const released: InstantEvalFlagReader = { isEnabled: async () => true };
   const inOrganization: InstantEvalProjectReader = {
     findOrganizationId: async () => "organization-1",
   };
 
-  describe("when it switched Instant Evals on and the release flag is off", () => {
-    /** @scenario "An organization that switched itself on is judged without the flag" */
-    it("may judge, from the organization's switch", async () => {
+  describe("when it is within its free allowance, or something can be charged", () => {
+    /** @scenario "A released organization on a paid plan may judge" */
+    it("may judge, and no payment is required", async () => {
       const asked: string[] = [];
-      const released = await gate({
+      const access = gate({
         isJudgeConfigured: () => true,
-        flags: { isEnabled: async () => false },
+        flags: released,
         projects: inOrganization,
-        hostedPlans: selfServe,
-        optIns: {
-          isOptedIn: async (organizationId) => {
+        hostedPayers: {
+          mayRun: async (organizationId) => {
             asked.push(organizationId);
             return true;
           },
         },
-      }).isEnabled({ projectId: "project-1" });
+      });
 
-      expect(released).toBe(true);
-      expect(asked).toEqual(["organization-1"]);
+      await expect(access.isEnabled({ projectId: "project-1" })).resolves.toBe(true);
+      await expect(access.isPaymentRequired({ projectId: "project-1" })).resolves.toBe(false);
+      expect(asked[0]).toBe("organization-1");
     });
   });
 
-  describe("when it has not switched Instant Evals on and the release flag is on", () => {
-    /** @scenario "The release flag does not release a self-serve organization that never switched itself on" */
-    it("may not judge, and the flag is not read", async () => {
+  describe("when its free allowance is spent and nothing can be charged", () => {
+    /** @scenario "A released organization past its free allowance with nothing to charge may not judge, and is told to pay" */
+    it("may not judge, is still released, and payment is required", async () => {
       const access = gate({
         isJudgeConfigured: () => true,
+        flags: released,
         projects: inOrganization,
-        hostedPlans: selfServe,
+        hostedPayers: PAYS_NOTHING,
       });
 
-      await expect(access.isReleased({ projectId: "project-1" })).resolves.toBe(false);
       await expect(access.isEnabled({ projectId: "project-1" })).resolves.toBe(false);
+      await expect(access.isReleased({ projectId: "project-1" })).resolves.toBe(true);
+      await expect(access.isPaymentRequired({ projectId: "project-1" })).resolves.toBe(true);
     });
   });
 
   describe("when its project belongs to no organization", () => {
-    it("may not judge, with no plan to read", async () => {
-      await expect(
-        gate({
-          isJudgeConfigured: () => true,
-          projects: { findOrganizationId: async () => undefined },
-          hostedPlans: {
-            isEnterprisePlan: () => {
-              throw new Error("the gate read the plan");
-            },
-          },
-        }).isReleased({ projectId: "project-1" }),
-      ).resolves.toBe(false);
+    it("may not judge, and nobody is asked to pay", async () => {
+      const access = gate({
+        isJudgeConfigured: () => true,
+        flags: released,
+        projects: { findOrganizationId: async () => undefined },
+        hostedPayers: LOUD_PAYERS,
+      });
+
+      await expect(access.isReleased({ projectId: "project-1" })).resolves.toBe(false);
+      await expect(access.isPaymentRequired({ projectId: "project-1" })).resolves.toBe(false);
     });
   });
 });
 
-describe("given an enterprise organization on the hosted service", () => {
-  const enterprise: InstantEvalPlanReader = { isEnterprisePlan: async () => true };
-  const inOrganization: InstantEvalProjectReader = {
-    findOrganizationId: async () => "organization-1",
-  };
-  const LOUD_OPT_INS: InstantEvalOptInReader = {
-    isOptedIn: () => {
-      throw new Error("the gate read the switch");
-    },
-  };
+describe("given an organization on the hosted service with the release flag off", () => {
+  describe("when it pays, or does not", () => {
+    /** @scenario "The release flag holds back every organization, whatever it pays" */
+    it("may not judge, and is not asked to pay, so the popover offers a word with us", async () => {
+      const access = gate({
+        isJudgeConfigured: () => true,
+        flags: { isEnabled: async () => false },
+        projects: { findOrganizationId: async () => "organization-1" },
+        hostedPayers: LOUD_PAYERS,
+      });
 
-  describe("when the release flag is on for the project", () => {
-    /** @scenario "The release flag releases an enterprise organization" */
-    it("may judge, without reading the organization's switch", async () => {
-      await expect(
-        gate({
-          isJudgeConfigured: () => true,
-          flags: { isEnabled: async () => true },
-          projects: inOrganization,
-          hostedPlans: enterprise,
-          optIns: LOUD_OPT_INS,
-        }).isReleased({ projectId: "project-1" }),
-      ).resolves.toBe(true);
-    });
-  });
-
-  describe("when the release flag is off and its switch was thrown earlier", () => {
-    /** @scenario "A switch thrown before an organization moved to an enterprise plan no longer counts" */
-    it("may not judge", async () => {
-      await expect(
-        gate({
-          isJudgeConfigured: () => true,
-          flags: { isEnabled: async () => false },
-          projects: inOrganization,
-          hostedPlans: enterprise,
-          optIns: LOUD_OPT_INS,
-        }).isReleased({ projectId: "project-1" }),
-      ).resolves.toBe(false);
+      await expect(access.isEnabled({ projectId: "project-1" })).resolves.toBe(false);
+      await expect(access.isPaymentRequired({ projectId: "project-1" })).resolves.toBe(false);
     });
   });
 });
 
 describe("given an install off the hosted service, with the release flag on", () => {
   describe("when the project asks whether it is released", () => {
-    it("may judge from the flag, without reading the organization's switch", async () => {
-      await expect(
-        gate({
-          isJudgeConfigured: () => true,
-          flags: { isEnabled: async () => true },
-          projects: { findOrganizationId: async () => "organization-1" },
-          hostedPlans: null,
-          optIns: {
-            isOptedIn: () => {
-              throw new Error("the gate read the switch");
-            },
-          },
-        }).isReleased({ projectId: "project-1" }),
-      ).resolves.toBe(true);
+    /** @scenario "A self-hosted install is never asked to pay" */
+    it("may judge from the flag, and is never asked to pay", async () => {
+      const access = gate({
+        isJudgeConfigured: () => true,
+        flags: { isEnabled: async () => true },
+        projects: { findOrganizationId: async () => "organization-1" },
+        hostedPayers: null,
+      });
+
+      await expect(access.isEnabled({ projectId: "project-1" })).resolves.toBe(true);
+      await expect(access.isPaymentRequired({ projectId: "project-1" })).resolves.toBe(false);
     });
   });
 });
@@ -308,23 +280,17 @@ describe("given an install off the hosted service, with the release flag on", ()
 describe("given a self-hosted install that judges through LangWatch, with the release flag off", () => {
   const flagOff: InstantEvalFlagReader = { isEnabled: async () => false };
   const projects: InstantEvalProjectReader = { findOrganizationId: async () => "organization-1" };
-  const LOUD_OPT_INS: InstantEvalOptInReader = {
-    isOptedIn: () => {
-      throw new Error("the gate read the switch");
-    },
-  };
 
   describe("when the organization's license names Instant Evals and no admin switched them off", () => {
     /** @scenario "A license that names Instant Evals releases them without the flag" */
-    it("may judge, from the license, without reading the organization's switch", async () => {
+    it("may judge, from the license", async () => {
       const access = InstantEvalAccessService.create({
         hostedSwitch: NOT_OFF,
         flags: flagOff,
         projects,
         judgesThroughConnect: true,
-        optIns: LOUD_OPT_INS,
         isJudgeConfigured: () => true,
-        hostedPlans: null,
+        hostedPayers: null,
         judge: { isAvailableForOrganization: async () => true },
       });
 
@@ -335,15 +301,14 @@ describe("given a self-hosted install that judges through LangWatch, with the re
 
   describe("when the license does not name them and the release flag is on", () => {
     /** @scenario "The release flag does not release a self-hosted install without a license" */
-    it("may not judge, without reading the flag or the organization's switch", async () => {
+    it("may not judge, without reading the flag", async () => {
       const access = InstantEvalAccessService.create({
         hostedSwitch: NOT_OFF,
         flags: LOUD_FLAGS,
         projects,
         judgesThroughConnect: true,
-        optIns: LOUD_OPT_INS,
         isJudgeConfigured: () => true,
-        hostedPlans: null,
+        hostedPayers: null,
         judge: { isAvailableForOrganization: async () => false },
       });
 
@@ -360,9 +325,8 @@ describe("given a self-hosted install that judges through LangWatch, with the re
         flags: flagOff,
         projects,
         judgesThroughConnect: true,
-        optIns: NEVER_OPTED_IN,
         isJudgeConfigured: () => true,
-        hostedPlans: null,
+        hostedPayers: null,
         judge: { isAvailableForOrganization: async () => false },
       });
 
@@ -379,9 +343,8 @@ describe("given a self-hosted install with no license, no classifier and the rel
       flags: { isEnabled: async () => false },
       projects: { findOrganizationId: async () => "organization-1" },
       judgesThroughConnect: true,
-      optIns: NEVER_OPTED_IN,
       isJudgeConfigured: () => false,
-      hostedPlans: null,
+      hostedPayers: null,
       judge: { isAvailableForOrganization: async () => false },
       ownModels: { runsOnOwnModel: async () => runsOnOwnModel },
     });
@@ -394,11 +357,10 @@ describe("given a self-hosted install with no license, no classifier and the rel
         flags: LOUD_FLAGS,
         projects: { findOrganizationId: async () => "organization-1" },
         judgesThroughConnect: true,
-        optIns: NEVER_OPTED_IN,
         isJudgeConfigured: () => {
           throw new Error("the gate read the classifier");
         },
-        hostedPlans: null,
+        hostedPayers: null,
         judge: {
           isAvailableForOrganization: () => {
             throw new Error("the gate read the license");
@@ -433,9 +395,8 @@ function devCheckout({ flagOn }: { flagOn: boolean }) {
     flags: { isEnabled: async () => flagOn },
     projects: { findOrganizationId: async () => "organization-1" },
     judgesThroughConnect: false,
-    optIns: NEVER_OPTED_IN,
     isJudgeConfigured: () => true,
-    hostedPlans: null,
+    hostedPayers: null,
     judge: {
       isAvailableForOrganization: () => {
         throw new Error("the gate read the license");
@@ -473,15 +434,15 @@ describe("given an organization LangWatch switched its hosted model off for", ()
     },
   };
 
-  describe("when it is a self-serve organization that switched Instant Evals on", () => {
-    /** @scenario "A self-serve organization with hosted switched off is not released by its own switch" */
-    it("may not judge, and LangWatch's own model is not released", async () => {
+  describe("when it is released and pays", () => {
+    /** @scenario "An organization with hosted switched off is not released, whatever it pays" */
+    it("may not judge, is not asked to pay, and LangWatch's own model is not released", async () => {
       const asked: { projectId: string; organizationId: string }[] = [];
       const access = gate({
         isJudgeConfigured: () => true,
+        flags: { isEnabled: async () => true },
         projects: inOrganization,
-        hostedPlans: { isEnterprisePlan: async () => false },
-        optIns: { isOptedIn: async () => true },
+        hostedPayers: PAYS,
         hostedSwitch: {
           isHostedOff: async (input) => {
             asked.push(input);
@@ -493,23 +454,8 @@ describe("given an organization LangWatch switched its hosted model off for", ()
       await expect(access.isEnabled({ projectId: "project-1" })).resolves.toBe(false);
       await expect(access.isReleased({ projectId: "project-1" })).resolves.toBe(false);
       await expect(access.isHostedReleased({ projectId: "project-1" })).resolves.toBe(false);
+      await expect(access.isPaymentRequired({ projectId: "project-1" })).resolves.toBe(false);
       expect(asked[0]).toEqual({ projectId: "project-1", organizationId: "organization-1" });
-    });
-  });
-
-  describe("when it is an enterprise organization with the release flag on", () => {
-    /** @scenario "An enterprise organization with hosted switched off is not released by the release flag" */
-    it("may not judge, and LangWatch's own model is not released", async () => {
-      const access = gate({
-        isJudgeConfigured: () => true,
-        flags: { isEnabled: async () => true },
-        projects: inOrganization,
-        hostedPlans: { isEnterprisePlan: async () => true },
-        hostedSwitch: OFF,
-      });
-
-      await expect(access.isEnabled({ projectId: "project-1" })).resolves.toBe(false);
-      await expect(access.isHostedReleased({ projectId: "project-1" })).resolves.toBe(false);
     });
   });
 
@@ -521,9 +467,8 @@ describe("given an organization LangWatch switched its hosted model off for", ()
         flags: { isEnabled: async () => true },
         projects: inOrganization,
         judgesThroughConnect: true,
-        optIns: NEVER_OPTED_IN,
         isJudgeConfigured: () => true,
-        hostedPlans: null,
+        hostedPayers: null,
         judge: { isAvailableForOrganization: async () => true },
       });
 
@@ -534,15 +479,15 @@ describe("given an organization LangWatch switched its hosted model off for", ()
 
   describe("when the project's Instant Evals column is its own decision model, ready to run", () => {
     /** @scenario "An own decision model still runs for an organization with hosted switched off" */
-    it("may judge, without reading the hosted switch, while LangWatch's model stays unreleased", async () => {
+    /** @scenario "An own decision model is never asked to pay" */
+    it("may judge, without reading the hosted switch or who pays, while LangWatch's model stays unreleased", async () => {
       const ownModel = (hostedSwitch: InstantEvalHostedSwitchReader) =>
         InstantEvalAccessService.create({
           hostedSwitch,
           flags: { isEnabled: async () => true },
           projects: inOrganization,
-          optIns: { isOptedIn: async () => true },
           isJudgeConfigured: () => true,
-          hostedPlans: { isEnterprisePlan: async () => false },
+          hostedPayers: LOUD_PAYERS,
           ownModels: { runsOnOwnModel: async () => true },
         });
 
@@ -551,19 +496,22 @@ describe("given an organization LangWatch switched its hosted model off for", ()
         true,
       );
       await expect(ownModel(OFF).isHostedReleased({ projectId: "project-1" })).resolves.toBe(false);
+      await expect(
+        ownModel(LOUD_SWITCH).isPaymentRequired({ projectId: "project-1" }),
+      ).resolves.toBe(false);
     });
   });
 });
 
-describe("given a self-serve organization LangWatch did not switch its hosted model off for", () => {
-  describe("when it switched Instant Evals on", () => {
-    /** @scenario "With the hosted switch off for nobody, the plan still decides" */
-    it("may judge, from its own switch", async () => {
+describe("given an organization LangWatch did not switch its hosted model off for", () => {
+  describe("when it is released and pays", () => {
+    /** @scenario "With the hosted switch off for nobody, the flag and payment still decide" */
+    it("may judge", async () => {
       const access = gate({
         isJudgeConfigured: () => true,
+        flags: { isEnabled: async () => true },
         projects: { findOrganizationId: async () => "organization-1" },
-        hostedPlans: { isEnterprisePlan: async () => false },
-        optIns: { isOptedIn: async () => true },
+        hostedPayers: PAYS,
       });
 
       await expect(access.isEnabled({ projectId: "project-1" })).resolves.toBe(true);

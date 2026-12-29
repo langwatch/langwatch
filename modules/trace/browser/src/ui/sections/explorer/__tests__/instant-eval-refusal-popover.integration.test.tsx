@@ -21,7 +21,6 @@ import {
   OWN_MODEL_LINK,
   SELF_HOSTED_INSTANT_EVALS_HREF,
   UPGRADE_HREF,
-  WHERE_THE_TEXT_GOES_HREF,
 } from "../instant-eval-refusal-popover.tsx";
 
 const wrapper = ({ children }: { children: ReactNode }) => (
@@ -48,13 +47,7 @@ describe("given the organization has spent its free Instant Evals budget", () =>
   it("says in one line what Instant Evals find, and offers Upgrade and Skip", () => {
     const onSkip = vi.fn();
     render(
-      <InstantEvalRefusalPopover
-        refusal={{ kind: "budget" }}
-        onClose={vi.fn()}
-        onSkip={onSkip}
-        onEnable={vi.fn()}
-        isEnabling={false}
-      >
+      <InstantEvalRefusalPopover refusal={{ kind: "budget" }} onClose={vi.fn()} onSkip={onSkip}>
         <span>anchor</span>
       </InstantEvalRefusalPopover>,
       { wrapper },
@@ -91,7 +84,7 @@ describe("given the deployment has no classifier", () => {
 });
 
 describe("given the Instant Evals flag is off for the project", () => {
-  /** @scenario "Instant Evals off for an enterprise organization ask for a decision model of its own" */
+  /** @scenario "Instant Evals held back ask for a decision model of its own" */
   it("asks for a decision model in a picker, offers no Contact us, and dismisses on Not now", () => {
     const onClose = vi.fn();
     const onSkip = vi.fn();
@@ -100,8 +93,6 @@ describe("given the Instant Evals flag is off for the project", () => {
         refusal={{ kind: "unreleased" }}
         onClose={onClose}
         onSkip={onSkip}
-        onEnable={vi.fn()}
-        isEnabling={false}
         offersOwnModel
         canPickDecisionModel
         decisionModels={[]}
@@ -132,8 +123,6 @@ describe("given the Instant Evals flag is off for the project", () => {
         refusal={{ kind: "unreleased" }}
         onClose={vi.fn()}
         onSkip={vi.fn()}
-        onEnable={vi.fn()}
-        isEnabling={false}
         offersOwnModel
         canPickDecisionModel
         decisionModels={[
@@ -173,8 +162,6 @@ describe("given the Instant Evals flag is off for the project", () => {
         refusal={{ kind: "unreleased" }}
         onClose={vi.fn()}
         onSkip={vi.fn()}
-        onEnable={vi.fn()}
-        isEnabling={false}
         offersOwnModel
         decisionModels={[]}
         onPickDecisionModel={vi.fn()}
@@ -194,7 +181,7 @@ describe("given the Instant Evals flag is off for the project", () => {
     expect(screen.queryByText(/LangWatch Instant \(preview\)/)).toBeNull();
   });
 
-  /** @scenario "Instant Evals off for an enterprise organization open the contact-us popover" */
+  /** @scenario "Instant Evals held back open the contact-us popover" */
   it("offers Contact us, never the own model, and only closes when the switch is off", () => {
     const copy = instantEvalRefusalCopy({ kind: "unreleased" });
 
@@ -208,13 +195,7 @@ describe("given the Instant Evals flag is off for the project", () => {
     const onClose = vi.fn();
     const onSkip = vi.fn();
     render(
-      <InstantEvalRefusalPopover
-        refusal={{ kind: "unreleased" }}
-        onClose={onClose}
-        onSkip={onSkip}
-        onEnable={vi.fn()}
-        isEnabling={false}
-      >
+      <InstantEvalRefusalPopover refusal={{ kind: "unreleased" }} onClose={onClose} onSkip={onSkip}>
         <span>anchor</span>
       </InstantEvalRefusalPopover>,
       { wrapper },
@@ -229,13 +210,7 @@ describe("given the Instant Evals flag is off for the project", () => {
 
   it("renders nothing while there is no refusal", () => {
     render(
-      <InstantEvalRefusalPopover
-        refusal={null}
-        onClose={vi.fn()}
-        onSkip={vi.fn()}
-        onEnable={vi.fn()}
-        isEnabling={false}
-      >
+      <InstantEvalRefusalPopover refusal={null} onClose={vi.fn()} onSkip={vi.fn()}>
         <span>anchor</span>
       </InstantEvalRefusalPopover>,
       { wrapper },
@@ -245,73 +220,34 @@ describe("given the Instant Evals flag is off for the project", () => {
   });
 });
 
-const WHERE_IT_GOES =
-  "Instant Evals send the text of your traces and your question to the model that judges them, under a data processing agreement. It is never used to train the model.";
-
-describe("given Instant Evals are off for a self-serve organization", () => {
-  /** @scenario "Instant Evals off for a self-serve organization open the enable popover" */
-  it("explains where the text goes, and Enable throws the switch", () => {
-    const onEnable = vi.fn();
-    const onClose = vi.fn();
+describe("given a released organization past its free allowance with nothing to charge", () => {
+  /** @scenario "Instant Evals that need payment open the payment popover" */
+  it("says to add a plan, a card or credits, links Plan & billing, and offers Skip", () => {
     const onSkip = vi.fn();
     render(
       <InstantEvalRefusalPopover
-        refusal={{ kind: "opt_in" }}
-        onClose={onClose}
-        onSkip={onSkip}
-        onEnable={onEnable}
-        isEnabling={false}
-      >
-        <span>anchor</span>
-      </InstantEvalRefusalPopover>,
-      { wrapper },
-    );
-
-    expect(screen.getByText("Turn on Instant Evals for your organization")).toBeTruthy();
-    expect(
-      screen.getByText(
-        `${WHERE_IT_GOES} Enable turns this on for every project in your organization.`,
-      ),
-    ).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Read more" }).getAttribute("href")).toBe(
-      WHERE_THE_TEXT_GOES_HREF,
-    );
-
-    fireEvent.click(screen.getByRole("button", { name: "Enable" }));
-    expect(onEnable).toHaveBeenCalledTimes(1);
-
-    fireEvent.click(screen.getByRole("button", { name: "Not now" }));
-    expect(onClose).toHaveBeenCalledTimes(1);
-    expect(onSkip).not.toHaveBeenCalled();
-  });
-});
-
-describe("given a member who may not throw the organization's switch", () => {
-  /** @scenario "A member who may not throw the switch is told to ask an admin" */
-  it("tells them to ask an admin, with no Enable button", () => {
-    render(
-      <InstantEvalRefusalPopover
-        refusal={{ kind: "ask_admin" }}
+        refusal={{ kind: "payment_required" }}
         onClose={vi.fn()}
-        onSkip={vi.fn()}
-        onEnable={vi.fn()}
-        isEnabling={false}
+        onSkip={onSkip}
       >
         <span>anchor</span>
       </InstantEvalRefusalPopover>,
       { wrapper },
     );
 
-    expect(
-      screen.getByText("Instant Evals aren't turned on for your organization yet"),
-    ).toBeTruthy();
+    expect(screen.getByText("Add a plan, a card or credits to keep judging")).toBeTruthy();
     expect(
       screen.getByText(
-        `${WHERE_IT_GOES} Ask an organization admin to turn it on for every project in your organization.`,
+        "An Instant Eval reads every result in this view and keeps the ones that answer your question, which no filter can do. Your free allowance is used up: add a plan, a card or credits in Plan & billing to keep judging. Skip searches your words without the eval.",
       ),
     ).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Plan & billing" }).getAttribute("href")).toBe(
+      UPGRADE_HREF,
+    );
     expect(screen.queryByRole("button", { name: "Enable" })).toBeNull();
-    expect(screen.getByRole("link", { name: "Read more" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+    expect(onSkip).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -324,8 +260,6 @@ describe("given a self-hosted install that judges through LangWatch", () => {
           refusal={{ kind: "model" }}
           onClose={() => {}}
           onSkip={() => {}}
-          onEnable={() => {}}
-          isEnabling={false}
           viaConnect
         >
           <span>anchor</span>
@@ -355,8 +289,6 @@ describe("given an eval chip refused on a self-hosted install", () => {
         refusal={{ kind }}
         onClose={() => {}}
         onSkip={() => {}}
-        onEnable={() => {}}
-        isEnabling={false}
         canActivateLicense={canActivateLicense}
       >
         <span>anchor</span>
@@ -440,8 +372,7 @@ describe("given an eval chip refused on a self-hosted install", () => {
 describe("given an eval chip refused by a gate on LangWatch's own model", () => {
   const gated: InstantEvalRefusal[] = [
     { kind: "budget" },
-    { kind: "opt_in" },
-    { kind: "ask_admin" },
+    { kind: "payment_required" },
     { kind: "unreleased" },
     { kind: "not_in_license" },
     { kind: "switched_off" },
@@ -465,8 +396,6 @@ describe("given an eval chip refused by a gate on LangWatch's own model", () => 
           refusal={refusal}
           onClose={vi.fn()}
           onSkip={vi.fn()}
-          onEnable={vi.fn()}
-          isEnabling={false}
           offersOwnModel
         >
           <span>anchor</span>
@@ -486,13 +415,7 @@ describe("given an eval chip refused by a gate on LangWatch's own model", () => 
     "offers no own-model link for $kind when the own-model switch is off",
     (refusal) => {
       render(
-        <InstantEvalRefusalPopover
-          refusal={refusal}
-          onClose={vi.fn()}
-          onSkip={vi.fn()}
-          onEnable={vi.fn()}
-          isEnabling={false}
-        >
+        <InstantEvalRefusalPopover refusal={refusal} onClose={vi.fn()} onSkip={vi.fn()}>
           <span>anchor</span>
         </InstantEvalRefusalPopover>,
         { wrapper },

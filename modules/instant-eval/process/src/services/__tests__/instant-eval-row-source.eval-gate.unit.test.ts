@@ -19,13 +19,13 @@ function passFor({
   flag,
   judgesThroughConnect,
   isLicensed,
-  isOptedIn,
+  canPay = false,
   hosted = false,
 }: {
   flag: boolean;
   judgesThroughConnect: boolean;
   isLicensed: boolean;
-  isOptedIn: boolean;
+  canPay?: boolean;
   hosted?: boolean;
 }) {
   const asked: LangWatchQLPassInput[] = [];
@@ -34,9 +34,8 @@ function passFor({
     flags: { isEnabled: () => Promise.resolve(flag) },
     projects: { findOrganizationId: () => Promise.resolve("organization-1") },
     judgesThroughConnect,
-    optIns: { isOptedIn: () => Promise.resolve(isOptedIn) },
     isJudgeConfigured: () => true,
-    hostedPlans: hosted ? { isEnterprisePlan: () => Promise.resolve(false) } : null,
+    hostedPayers: hosted ? { mayRun: () => Promise.resolve(canPay) } : null,
     ...(judgesThroughConnect
       ? { judge: { isAvailableForOrganization: () => Promise.resolve(isLicensed) } }
       : {}),
@@ -72,39 +71,51 @@ describe("given a run reading a statement that calls an eval function", () => {
         flag: false,
         judgesThroughConnect: true,
         isLicensed: false,
-        isOptedIn: false,
       });
 
       await expect(read()).resolves.toEqual([false]);
     });
   });
 
-  describe("when a connected install is licensed and its organization opted in", () => {
+  describe("when a connected install is licensed", () => {
     /** @scenario "Every read a run makes carries Instant Evals' own answer to whether eval functions may run" */
     it("states that eval functions are allowed without the flag", async () => {
       const read = passFor({
         flag: false,
         judgesThroughConnect: true,
         isLicensed: true,
-        isOptedIn: true,
       });
 
       await expect(read()).resolves.toEqual([true]);
     });
   });
 
-  describe("when an organization on the hosted service switched Instant Evals on", () => {
+  describe("when an organization on the hosted service is released and pays", () => {
     /** @scenario "Every read a run makes carries Instant Evals' own answer to whether eval functions may run" */
-    it("states that eval functions are allowed without the flag", async () => {
+    it("states that eval functions are allowed", async () => {
       const read = passFor({
-        flag: false,
+        flag: true,
         judgesThroughConnect: false,
         isLicensed: false,
-        isOptedIn: true,
+        canPay: true,
         hosted: true,
       });
 
       await expect(read()).resolves.toEqual([true]);
+    });
+  });
+
+  describe("when an organization on the hosted service is released, past its allowance with nothing to charge", () => {
+    /** @scenario "Every read a run makes carries Instant Evals' own answer to whether eval functions may run" */
+    it("states that eval functions are refused", async () => {
+      const read = passFor({
+        flag: true,
+        judgesThroughConnect: false,
+        isLicensed: false,
+        hosted: true,
+      });
+
+      await expect(read()).resolves.toEqual([false]);
     });
   });
 
@@ -115,7 +126,6 @@ describe("given a run reading a statement that calls an eval function", () => {
         flag: false,
         judgesThroughConnect: false,
         isLicensed: false,
-        isOptedIn: false,
       });
 
       await expect(read()).resolves.toEqual([false]);

@@ -1,7 +1,7 @@
 /**
- * Whether a project may run Instant Evals: its own decision model, or else the plan, flag, license
- * (main #8416) or switch is the product decision, a judge for the organization the operational
- * one; rollout is per PROJECT.
+ * Whether a project may run Instant Evals: its own decision model, or else the flag or license
+ * (main #8416) is the product decision, a judge for the organization the operational one, and on
+ * the hosted service the free allowance or something to charge pays for it; rollout is per PROJECT.
  * @see modules/instant-eval/specs/instant-eval-opt-in.feature
  */
 
@@ -22,14 +22,12 @@ export interface InstantEvalProjectReader {
   findOrganizationId(projectId: string): Promise<string | undefined>;
 }
 
-/** The organization peer, narrowed to its Instant Evals consent. */
-export interface InstantEvalOptInReader {
-  isOptedIn(organizationId: string): Promise<boolean>;
-}
-
-/** The entitlement peer, narrowed to whether the organization is on an enterprise plan. */
-export interface InstantEvalPlanReader {
-  isEnterprisePlan(organizationId: string): Promise<boolean>;
+/**
+ * Whether the organization may run on LangWatch's model: within its free allowance, or with a
+ * paid plan, credits or the monthly bill to charge.
+ */
+export interface InstantEvalPayerReader {
+  mayRun(organizationId: string): Promise<boolean>;
 }
 
 /** Whether LangWatch switched its hosted model off for the organization, whatever else says. */
@@ -46,10 +44,9 @@ export class InstantEvalAccessService {
   private readonly flags: InstantEvalFlagReader;
   private readonly projects: InstantEvalProjectReader;
   private readonly judgesThroughConnect: boolean;
-  private readonly optIns: InstantEvalOptInReader;
   private readonly isJudgeConfigured: () => boolean;
   private readonly judge: Pick<InstantEvalJudgeChannel, "isAvailableForOrganization">;
-  private readonly hostedPlans: InstantEvalPlanReader | null;
+  private readonly hostedPayers: InstantEvalPayerReader | null;
   private readonly ownModels: InstantEvalOwnModelReader | null;
   private readonly hostedSwitch: InstantEvalHostedSwitchReader;
 
@@ -57,20 +54,18 @@ export class InstantEvalAccessService {
     flags: InstantEvalFlagReader;
     projects: InstantEvalProjectReader;
     judgesThroughConnect: boolean;
-    optIns: InstantEvalOptInReader;
     isJudgeConfigured: () => boolean;
     judge: Pick<InstantEvalJudgeChannel, "isAvailableForOrganization">;
-    hostedPlans: InstantEvalPlanReader | null;
+    hostedPayers: InstantEvalPayerReader | null;
     ownModels: InstantEvalOwnModelReader | null;
     hostedSwitch: InstantEvalHostedSwitchReader;
   }) {
     this.flags = options.flags;
     this.projects = options.projects;
     this.judgesThroughConnect = options.judgesThroughConnect;
-    this.optIns = options.optIns;
     this.isJudgeConfigured = options.isJudgeConfigured;
     this.judge = options.judge;
-    this.hostedPlans = options.hostedPlans;
+    this.hostedPayers = options.hostedPayers;
     this.ownModels = options.ownModels;
     this.hostedSwitch = options.hostedSwitch;
   }
@@ -79,10 +74,9 @@ export class InstantEvalAccessService {
     flags,
     projects,
     judgesThroughConnect = false,
-    optIns,
     isJudgeConfigured,
     judge = {},
-    hostedPlans,
+    hostedPayers,
     ownModels = null,
     hostedSwitch,
   }: {
@@ -93,17 +87,15 @@ export class InstantEvalAccessService {
      * judging, left on by an admin, releases them, whatever the flag says.
      */
     judgesThroughConnect?: boolean;
-    /** The organization's own switch: what releases a regular one on the hosted service only. */
-    optIns: InstantEvalOptInReader;
     /** Reads the deployment's own configuration, injected so a test states it. */
     isJudgeConfigured: () => boolean;
     /** The judge, where it judges for some organizations and not others. */
     judge?: Pick<InstantEvalJudgeChannel, "isAvailableForOrganization">;
     /**
-     * The plan on the hosted service, null on a self-hosted install: required, so a forgotten
+     * Who pays on the hosted service, null on a self-hosted install: required, so a forgotten
      * wiring fails to compile instead of falling back to the self-hosted rule.
      */
-    hostedPlans: InstantEvalPlanReader | null;
+    hostedPayers: InstantEvalPayerReader | null;
     /**
      * A project on its own decision model may judge whatever the release says: its key, its bill.
      * The resolver answers "own" only under the own-model flag with a usable key (ADR-182).
@@ -116,10 +108,9 @@ export class InstantEvalAccessService {
       flags,
       projects,
       judgesThroughConnect,
-      optIns,
       isJudgeConfigured,
       judge,
-      hostedPlans,
+      hostedPayers,
       ownModels,
       hostedSwitch,
     });
@@ -154,13 +145,32 @@ export class InstantEvalAccessService {
     ) {
       return false;
     }
-    return this.releasedFor({ projectId, organizationId });
+    if (!(await this.releasedFor({ projectId, organizationId }))) return false;
+    return !(await this.isUnpaid(organizationId));
   }
 
   /**
-   * Never where LangWatch switched hosted off. Hosted: the flag for an enterprise organization, its
-   * own switch otherwise, so a switch thrown before an upgrade no longer counts. Judging through
-   * Connect: the license alone, never the flag. Elsewhere, a checkout with its own key, the flag.
+   * Released to LangWatch's model on the hosted service, past its free allowance with nothing to
+   * charge; a project on its own decision model pays with its own key and is never asked.
+   */
+  async isPaymentRequired({ projectId }: { projectId: string }): Promise<boolean> {
+    if (!this.hostedPayers) return false;
+    if (await this.runsOnOwnModel(projectId)) return false;
+    const organizationId = await this.projects.findOrganizationId(projectId);
+    if (!(await this.releasedFor({ projectId, organizationId }))) return false;
+    return this.isUnpaid(organizationId);
+  }
+
+  /** Asked on the hosted service only; a self-hosted install's licence is its payment. */
+  private async isUnpaid(organizationId: string | undefined): Promise<boolean> {
+    if (!this.hostedPayers || organizationId === undefined) return false;
+    return !(await this.hostedPayers.mayRun(organizationId));
+  }
+
+  /**
+   * Never where LangWatch switched hosted off. Hosted: the flag, the launch gate for every plan
+   * (paying is asked apart). Judging through Connect: the license alone, never the flag.
+   * Elsewhere, a checkout with its own key, the flag.
    */
   private async releasedFor({
     projectId,
@@ -175,12 +185,9 @@ export class InstantEvalAccessService {
     ) {
       return false;
     }
-    if (this.hostedPlans) {
+    if (this.hostedPayers) {
       if (organizationId === undefined) return false;
-      if (await this.hostedPlans.isEnterprisePlan(organizationId)) {
-        return this.isFlagged({ projectId, organizationId });
-      }
-      return this.optIns.isOptedIn(organizationId);
+      return this.isFlagged({ projectId, organizationId });
     }
     if (this.judgesThroughConnect) {
       return organizationId === undefined ? false : this.isLicensed(organizationId);
