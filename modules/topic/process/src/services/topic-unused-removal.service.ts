@@ -82,7 +82,7 @@ export class TopicUnusedRemovalService {
     const projectId = args.tenantId;
     const row = await this.deps.defaults.find({ projectId });
     if (!row) return kept("no_evaluation_from_the_move");
-    if (row.backfillAfter === TOPIC_MOVE_REMOVING) return this.remove(row);
+    if (row.backfillAfter === TOPIC_MOVE_REMOVING) return this.resume(row);
 
     const use = await this.deps.recentUse.read({ projectId });
     if (use === "unreadable") return waiting("recent_topics_unreadable");
@@ -102,6 +102,26 @@ export class TopicUnusedRemovalService {
       backfillAfter: TOPIC_MOVE_REMOVING,
     });
     return marked.saved ? this.remove(marked.row) : TOPIC_MOVE_TAKEN_OVER;
+  }
+
+  /**
+   * Goes on after the mark. A member may have changed the evaluation since, so one that is still
+   * there is checked again, and gets its row back when it is to be kept.
+   */
+  private async resume(row: TopicDefaultEvaluationRow): Promise<TenantMigrationOutcome> {
+    const { projectId, monitorId } = row;
+    const hasMonitor =
+      monitorId && (await this.deps.monitors.findById({ id: monitorId, projectId }));
+    const refusal = hasMonitor ? await this.refusalOf(row) : undefined;
+    if (!refusal) return this.remove(row);
+    if (refusal.status !== "finalized") return refusal;
+    const { saved } = await this.deps.defaults.save({
+      ...row,
+      monitorCreated: true,
+      movedAtMs: this.deps.now(),
+      backfillAfter: null,
+    });
+    return saved ? refusal : TOPIC_MOVE_TAKEN_OVER;
   }
 
   /** Why the evaluation is not removed; undefined when nothing speaks for keeping it. */
@@ -179,7 +199,10 @@ export class TopicUnusedRemovalService {
     }
   }
 
-  /** Each part is found again on a re-run, so a pass goes on where the last one stopped. */
+  /**
+   * Each part is found again on a re-run, so a pass goes on where the last one stopped. An
+   * evaluator a member changed or runs elsewhere stays.
+   */
   private async remove(row: TopicDefaultEvaluationRow): Promise<TenantMigrationOutcome> {
     const { projectId, evaluatorId, monitorId } = row;
     if (monitorId) {
@@ -188,7 +211,8 @@ export class TopicUnusedRemovalService {
       }
       await this.deps.evaluationTopics.replaceForEvaluation({ projectId, monitorId, topics: [] });
     }
-    if (await this.deps.evaluators.findById({ id: evaluatorId, projectId })) {
+    const evaluator = await this.deps.evaluators.findById({ id: evaluatorId, projectId });
+    if (evaluator && !(await this.isEvaluatorTouched(row))) {
       await this.deps.evaluators.archive({
         id: evaluatorId,
         projectId,

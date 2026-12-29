@@ -9,6 +9,7 @@ import { describe, expect, it } from "vitest";
 import { nextDailySlot } from "../topic-clustering-process.rules.ts";
 import {
   backfillCheckpointOf,
+  isUntouchedSystemMonitor,
   parseBackfillCheckpoint,
   topicMoveBackfillWindow,
   topicMoveFirstWindowStartMs,
@@ -18,6 +19,29 @@ import {
 } from "../topic-move.rules.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+describe("isUntouchedSystemMonitor", () => {
+  const createdAt = new Date("2026-12-20T03:00:00.000Z");
+  const monitor = {
+    systemCreated: true,
+    enabled: true,
+    createdById: null,
+    updatedById: null,
+    createdAt,
+    updatedAt: createdAt,
+  };
+
+  /** @scenario "An evaluation written since it was created is not read as untouched" */
+  it.each([
+    ["never written again", {}, true],
+    ["its first write took a moment", { updatedAt: new Date(createdAt.getTime() + 1_000) }, true],
+    ["switched on a moment later", { updatedAt: new Date(createdAt.getTime() + 1_001) }, false],
+    ["switched off at once", { enabled: false }, false],
+    ["edited by a member at once", { updatedById: "user_1" }, false],
+  ])("reads one that was %s", (_case, patch, expected) => {
+    expect(isUntouchedSystemMonitor({ ...monitor, ...patch })).toBe(expected);
+  });
+});
 
 describe("topicMoveStatement", () => {
   /** @scenario "The move writes the statements every topic evaluation of LangWatch's reads" */

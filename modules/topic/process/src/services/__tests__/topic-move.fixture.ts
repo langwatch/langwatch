@@ -30,6 +30,7 @@ import type {
 import { MemoryEvaluationTopicRepository } from "../../repositories/memory/memory.evaluation-topic.repository.ts";
 import { MemoryTopicClusteringRepository } from "../../repositories/memory/memory.topic-clustering.repository.ts";
 import { MemoryTopicDefaultEvaluationRepository } from "../../repositories/memory/memory.topic-default-evaluation.repository.ts";
+import { MemoryTopicRepository } from "../../repositories/memory/memory.topic.repository.ts";
 import { TopicMemoryStore } from "../../repositories/memory/topic-memory.store.ts";
 import type { TopicClusteringSeedTopicRow } from "../../repositories/topic-clustering.repository.ts";
 import type { TopicDefaultEvaluationRepository } from "../../repositories/topic-default-evaluation.repository.ts";
@@ -162,6 +163,10 @@ type HarnessState = {
   retentionDays: number;
   /** The ages in days of the project's traces without a topic, seen from the clock. */
   unlabelledAges: number[];
+  /** An online evaluation cannot be deleted while set. */
+  failMonitorDelete: boolean;
+  /** An evaluator cannot be archived while set. */
+  failEvaluatorArchive: boolean;
   /** Results cannot be read while set. */
   failResultReads: boolean;
   /** The online evaluations with a live result. */
@@ -249,8 +254,15 @@ function tracesOf(
 }
 
 /** The recent topics of the scripted assignments; a setup that names none has one of today. */
-function recentUseOf(setup: Setup, state: HarnessState, now: () => number) {
+function recentUseOf(
+  setup: Setup,
+  store: TopicMemoryStore,
+  state: HarnessState,
+  now: () => number,
+) {
   return TopicRecentUseService.create({
+    clustering: MemoryTopicClusteringRepository.create(store),
+    topics: MemoryTopicRepository.create(store),
     traces: createApiFixture<TraceApi>({
       readTopicPresence: async ({ occurredSinceMs, occurredBeforeMs }) => {
         if (state.failTopicReads) throw new Error("ClickHouse is not answering");
@@ -298,6 +310,7 @@ function monitorsOf(state: HarnessState) {
       return found;
     },
     delete: async ({ id }) => {
+      if (state.failMonitorDelete) throw new Error("Postgres is not answering");
       remove(id);
       return { success: true };
     },
@@ -346,6 +359,7 @@ function evaluatorsOf(
       find((row) => row.id === id && row.projectId === projectId),
     listVersions: async () => versions,
     archive: async ({ id }) => {
+      if (state.failEvaluatorArchive) throw new Error("Postgres is not answering");
       const row = find((held) => held.id === id);
       if (!row) throw new Error(`${id} is not found`);
       return Object.assign(row, { archivedAt: new Date(state.now) });
@@ -421,7 +435,7 @@ function serviceOf({
     claims: { claim: async () => true },
     now: () => state.passClockMs,
   });
-  const recentUse = recentUseOf(setup, state, now);
+  const recentUse = recentUseOf(setup, store, state, now);
   const move = TopicMoveService.create({
     recentUse,
     clustering,
@@ -476,6 +490,8 @@ export function harness(setup: Setup = {}) {
     failRetentionReads: false,
     retentionDays: 49,
     unlabelledAges: [1, 40],
+    failMonitorDelete: false,
+    failEvaluatorArchive: false,
     failResultReads: false,
     judged: new Set(),
     now: NOW,

@@ -81,21 +81,22 @@ export const TOPIC_MOVE_TAKEN_OVER = {
 export const TOPIC_MOVE_REMOVING = "removing";
 export const TOPIC_MOVE_REMOVED = "removed";
 
-/** How far apart the two times of a monitor's first write are read as that one write. */
-const FIRST_WRITE_MS = 10_000;
+/** How far apart the two times of a monitor's first write can be. */
+const FIRST_WRITE_MS = 1_000;
 
 type WrittenMonitor = Pick<
   Monitor,
-  "systemCreated" | "createdById" | "updatedById" | "createdAt" | "updatedAt"
+  "systemCreated" | "enabled" | "createdById" | "updatedById" | "createdAt" | "updatedAt"
 >;
 
 /**
- * Whether no write reached the monitor since the system created it. A toggle and a key's edit name
- * no member, so the write time answers for them; a cap stop keeps that time.
+ * Whether no write reached the monitor since the system created it enabled. A toggle and a key's
+ * edit name no member, so the write time answers for them; a cap stop keeps that time.
  */
 export function isUntouchedSystemMonitor(monitor: WrittenMonitor): boolean {
   return (
     monitor.systemCreated === true &&
+    monitor.enabled &&
     !monitor.createdById &&
     !monitor.updatedById &&
     monitor.updatedAt.getTime() - monitor.createdAt.getTime() <= FIRST_WRITE_MS

@@ -7,6 +7,7 @@ import { getEnvironment } from "@langwatch/ksuid";
 import type { TraceTopicLabelledTrace } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
+import type { MemoryTopicProject } from "../../repositories/memory/topic-memory.store.ts";
 import { topicMoveObjectId } from "../../rules/topic-move.rules.ts";
 import {
   assigned,
@@ -34,6 +35,40 @@ async function movedForNothing() {
   expect(h.reported).toHaveLength(0);
   return { h, traces };
 }
+
+const clusteringCost = (recordedAtMs: number) => ({
+  projectId: PROJECT,
+  amount: 0.01,
+  currency: "USD" as const,
+  tracesCount: 20,
+  topicsCount: 2,
+  subtopicsCount: 0,
+  isIncremental: false,
+  recordedAtMs,
+});
+
+/** A project with one finished run of the daily clustering. */
+const historyOf = (run: { tracesProcessed: number; atMs: number }): MemoryTopicProject => ({
+  topics: [],
+  clusteringStatus: null,
+  clusteringRunHistory: [
+    {
+      runId: "run_1",
+      trigger: "scheduled",
+      startedAt: run.atMs,
+      finishedAt: run.atMs,
+      outcome: run.tracesProcessed > 0 ? "completed" : "failed",
+      mode: "batch",
+      skippedReason: null,
+      errorCode: null,
+      isErrorUserActionable: false,
+      tracesProcessed: run.tracesProcessed,
+      topicsCount: 0,
+      subtopicsCount: 0,
+      pages: 1,
+    },
+  ],
+});
 
 /** What a member can do to the evaluation, and the reason it is then kept for. */
 const MEMBER_ACTS: [string, string, (h: TopicMoveHarness) => void][] = [
@@ -184,6 +219,67 @@ describe("TopicUnusedRemovalService", () => {
       await expect(h.cleanUp()).resolves.toEqual(outcome);
     });
 
+    /** @scenario "A member's change after the clean-up stopped halfway is kept" */
+    it.each([MEMBER_ACTS[0]!, MEMBER_ACTS[1]!, MEMBER_ACTS[3]!, MEMBER_ACTS[5]!])(
+      "gives the row back when a member %s after a failed delete",
+      async (_case, kept, act) => {
+        const { h } = await movedForNothing();
+        h.state.failMonitorDelete = true;
+        await expect(h.cleanUp()).rejects.toThrow("not answering");
+        expect(row(h)).toMatchObject({ backfillAfter: "removing", monitorCreated: false });
+        h.state.failMonitorDelete = false;
+        act(h);
+
+        await expect(h.cleanUp()).resolves.toEqual({ status: "finalized", report: { kept } });
+
+        expect(h.liveMonitorIds).toEqual([MOVE_MONITOR]);
+        expect(liveEvaluators(h)).toEqual([moveObjectId("evaluator")]);
+        expect(row(h)).toMatchObject({
+          monitorId: MOVE_MONITOR,
+          monitorCreated: true,
+          movedAtMs: h.state.now,
+          backfillAfter: null,
+        });
+      },
+    );
+
+    /** @scenario "A member's change after the clean-up stopped halfway is kept" */
+    it("leaves the evaluator a member changed after its evaluation was deleted", async () => {
+      const { h } = await movedForNothing();
+      h.state.failEvaluatorArchive = true;
+      await expect(h.cleanUp()).rejects.toThrow("not answering");
+      h.state.failEvaluatorArchive = false;
+      h.versions.versions.push({ authorKind: "user" } as EvaluatorVersion);
+
+      await expect(h.cleanUp()).resolves.toMatchObject({
+        report: { reason: "unused_evaluation_removed" },
+      });
+
+      expect(h.liveMonitorIds).toEqual([]);
+      expect(liveEvaluators(h)).toEqual([moveObjectId("evaluator")]);
+    });
+
+    /** @scenario "A move that stopped after it made the new evaluator goes on with that one" */
+    it("adopts the evaluator it made when saving the project's row failed", async () => {
+      const { h, traces } = await movedForNothing();
+      await h.cleanUp();
+      traces.push(assigned("trace_new", "topic_billing", 1));
+      const removed = row(h)!;
+      h.state.onEvaluatorCreate = () => {
+        h.store.defaultEvaluations.set(PROJECT, { ...removed, version: removed.version + 1 });
+      };
+      await h.pass();
+      expect(row(h)).toEqual({ ...removed, version: removed.version + 1 });
+      expect(h.liveMonitorIds).toEqual([]);
+      const [made] = liveEvaluators(h);
+
+      await h.move();
+
+      expect(liveEvaluators(h)).toEqual([made]);
+      expect(row(h)).toMatchObject({ evaluatorId: made, monitorCreated: true });
+      expect(h.liveMonitorIds).toHaveLength(1);
+    });
+
     /** @scenario "A project whose evaluation was removed is moved again once its traces get topics" */
     it("moves the project again under new ids once a trace gets a topic", async () => {
       const { h, traces } = await movedForNothing();
@@ -299,6 +395,29 @@ describe("TopicUnusedRemovalService", () => {
       h.state.retentionDays = 365;
 
       await expectKept(h, "topics_were_in_use");
+    });
+
+    /** @scenario "A Topics evaluation whose project's daily clustering ran in its history stays" */
+    it.each(["a cost", "a run"])("keeps one when only %s of it is left", async (left) => {
+      const { h } = await movedForNothing();
+      const atMs = NOW - 3 * DAY;
+      if (left === "a cost") h.store.costs.push(clusteringCost(atMs));
+      else h.store.projects.set(PROJECT, historyOf({ tracesProcessed: 20, atMs }));
+
+      await expectKept(h, "topics_were_in_use");
+    });
+
+    /** @scenario "A Topics evaluation the move created and nothing used is removed" */
+    it.each([
+      ["ran before its history", { tracesProcessed: 20, atMs: NOW - 40 * DAY }],
+      ["never got to a trace", { tracesProcessed: 0, atMs: NOW - 3 * DAY }],
+    ])("removes one when the daily clustering %s", async (_case, run) => {
+      const { h } = await movedForNothing();
+      h.store.projects.set(PROJECT, historyOf(run));
+
+      await expect(h.cleanUp()).resolves.toMatchObject({
+        report: { reason: "unused_evaluation_removed" },
+      });
     });
 
     /** @scenario "A Topics evaluation whose traces or results may have been deleted stays" */

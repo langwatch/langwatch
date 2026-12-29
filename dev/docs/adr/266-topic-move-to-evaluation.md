@@ -241,11 +241,15 @@ daily clustering and langevals can be removed later (row 9.3).
     - no trace since 32 days before the evaluation was created has a topic, and it is sure that none
       was deleted: the project's trace retention, which its results share, reaches back that far, and
       a trace from before it is still there. The second part shows a shorter retention in between;
+    - the daily clustering has no cost row and no run that processed traces since then. Retention
+      does not delete either, so they answer for a trace written under a shorter retention that
+      was raised again later;
     - the evaluation has no labelled or scored result, and the row's history cursor, which a
       history longer than one page saves, names no sent result. Errors and skips are not results;
-    - the online evaluation still is the move's, is marked `systemCreated`, names no member, and was
-      not written since it was created. Any write counts, so one that paused itself after errors
-      stays too: its row cannot tell that from a member switching it on first;
+    - the online evaluation still is the move's, is marked `systemCreated`, names no member, is
+      enabled, and was not written more than a second after it was created. Any write counts, so one
+      that paused itself after errors stays too: its row cannot tell that from a member switching it
+      on first;
     - its evaluator has only versions the system wrote, no label, and runs in no other online
       evaluation.
 
@@ -256,17 +260,24 @@ daily clustering and langevals can be removed later (row 9.3).
     The row is the checkpoint. The step marks it `removing` on the version it read, deletes the
     online evaluation, drops its `EvaluationTopic` rows, archives the evaluator and marks the row
     `removed`; a pass that stopped anywhere goes on from the mark, and the move leaves a row marked
-    `removing` alone. From the first mark the project has no default topic evaluation, so its daily
-    clustering runs again at its next slot. The marks live in `backfillAfter`, which holds no
-    history position then, so no column is added.
+    `removing` alone. While the online evaluation is still there, that pass checks it again: one a
+    member changed after the mark stays and gets its row back. A changed evaluator is not archived.
+    From the first mark the project has no default topic evaluation, so its daily clustering runs
+    again at its next slot. The marks live in `backfillAfter`, which holds no history position then,
+    so no column is added.
 
     A `removed` project stays settled and is read again each hour. Once its traces get topics, the
     step hands it to the move, which gives the row a new evaluator and online evaluation. Both take
     the next index of the derived ids (decision 5), so no window, topic or result of the removed one
     is read as the new one's. The archived evaluator keeps the system slug, so the new one gets a
-    generated slug and counts against the plan's custom-evaluator cap.
+    generated slug and counts against the plan's custom-evaluator cap. A pass that finds
+    that one under a derived id, with the move's name and type and only versions the system wrote,
+    goes on with it. A pass whose save of the new ids is refused while the row is still marked
+    creates no online evaluation, as the row names the archived evaluator; the next pass goes on.
 
-    Accepted: a member's edit in the moment between the checks and the delete is lost with an
+    Accepted: a daily clustering older than the 50 runs its history keeps, on a model without a
+    price, whose traces were deleted by a retention raised again since, reads as never used.
+    Also a member's edit in the moment between the checks and the delete is lost with an
     evaluation that never gave a result. The proof also keeps evaluations nothing ever used: with
     retention of 32 days or less, in a project whose first trace is younger than the evaluation's
     history, or once the evaluation is older than retention less 32 days (17 days at the default 49).

@@ -5,6 +5,8 @@ import {
 import { createLogger } from "@langwatch/observability";
 import type { TraceApi } from "@langwatch/trace-contract";
 
+import type { TopicClusteringRepository } from "../repositories/topic-clustering.repository.ts";
+import type { TopicRepository } from "../repositories/topic.repository.ts";
 import { TOPIC_MOVE_BACKFILL_DAYS } from "../rules/topic-move.rules.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -19,6 +21,8 @@ type TopicUseSince = "used" | "unused" | "unknown" | "unreadable";
 type TopicRecentUseDeps = Readonly<{
   traces: Pick<TraceApi, "readTopicPresence">;
   retention: Pick<DataRetentionApi, "getResolvedForProject">;
+  clustering: Pick<TopicClusteringRepository, "findMaxDailyClusteringSpend">;
+  topics: Pick<TopicRepository, "findClusteringRunHistory">;
   now: () => number;
 }>;
 
@@ -51,9 +55,9 @@ export class TopicRecentUseService {
   }
 
   /**
-   * The same since `sinceMs`. `unused` needs proof that no trace of that time was deleted: the
-   * retention of today reaches back to it, and a trace from before it is still there, which a
-   * shorter retention in between would have deleted.
+   * The same since `sinceMs`, asked of the daily clustering's own records too, as a trace keeps
+   * the retention it was written with. `unused` also needs a retention that reaches back to
+   * `sinceMs` and a trace from before it, which a shorter one in between would have deleted.
    */
   async readSince({
     projectId,
@@ -69,7 +73,7 @@ export class TopicRecentUseService {
         occurredSinceMs: sinceMs,
         occurredBeforeMs: now,
       });
-      if (hasTopics) return "used";
+      if (hasTopics || (await this.hasClusteredSince({ projectId, sinceMs }))) return "used";
       const { traces: days } = await this.deps.retention.getResolvedForProject({ projectId });
       if (days !== INDEFINITE_RETENTION_DAYS && now - sinceMs >= days * DAY_MS) return "unknown";
       const before = await this.deps.traces.readTopicPresence({
@@ -82,5 +86,14 @@ export class TopicRecentUseService {
       logger.warn({ error, projectId }, "could not read the project's earlier topics");
       return "unreadable";
     }
+  }
+
+  /** Whether the daily clustering paid for or finished a run over traces; retention keeps both. */
+  private async hasClusteredSince(input: { projectId: string; sinceMs: number }): Promise<boolean> {
+    if ((await this.deps.clustering.findMaxDailyClusteringSpend(input)) > 0) return true;
+    const runs = await this.deps.topics.findClusteringRunHistory({ projectId: input.projectId });
+    return runs.some(
+      (run) => run.tracesProcessed > 0 && (run.finishedAt ?? run.startedAt) >= input.sinceMs,
+    );
   }
 }

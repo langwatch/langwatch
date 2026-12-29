@@ -82,6 +82,12 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
     Then the clean-up changes nothing
 
   @unit
+  Scenario: A Topics evaluation whose project's daily clustering ran in its history stays
+    Given a Topics evaluation with no result, and no trace since 30 days before it was made has a topic
+    When the daily clustering has a cost or a run over traces since then
+    Then the clean-up changes nothing
+
+  @unit
   Scenario: A Topics evaluation whose traces or results may have been deleted stays
     Given a Topics evaluation with no result in a project with traces and no topics in the last 30 days
     When the project's retention does not reach back to 30 days before the evaluation was made
@@ -124,6 +130,26 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
     Given the clean-up stopped after any of its writes
     When it runs again
     Then the evaluation is gone, its evaluator is archived and a further run changes nothing
+
+  @unit
+  Scenario: A member's change after the clean-up stopped halfway is kept
+    Given the clean-up stopped after it marked the project's row, or after it deleted the evaluation
+    When a member changes the evaluation or its evaluator before the clean-up runs again
+    Then what the member changed stays
+    And an evaluation that stays is the project's default topic evaluation again
+
+  @unit
+  Scenario: An evaluation written since it was created is not read as untouched
+    Given the system created an online evaluation, enabled
+    When it was written more than a second later, or is no longer enabled
+    Then it is read as changed
+
+  @unit
+  Scenario: A move that stopped after it made the new evaluator goes on with that one
+    Given the clean-up removed the project's Topics evaluation and its traces got topics later
+    And the move made the new evaluator and could not save the project's row
+    When the move runs again
+    Then the project has that one evaluator and one online evaluation
 
   @unit
   Scenario: A project whose evaluation was removed is moved again once its traces get topics

@@ -1,4 +1,4 @@
-import type { EvaluatorApi } from "@langwatch/evaluator-contract";
+import type { Evaluator, EvaluatorApi } from "@langwatch/evaluator-contract";
 import { TOPIC_CLUSTERING_EVALUATOR_TYPE } from "@langwatch/evaluator-contract";
 import { getEnvironment } from "@langwatch/ksuid";
 import type { Monitor, MonitorApi, MonitorCreateInput } from "@langwatch/monitor-contract";
@@ -20,6 +20,7 @@ import {
   TOPIC_MOVE_EVALUATION_NAME,
   TOPIC_MOVE_EVALUATOR_SLUG,
   TOPIC_MOVE_REMOVED,
+  TOPIC_MOVE_REMOVING,
   TOPIC_MOVE_SPEND_DAYS,
   TOPIC_MOVE_TAKEN_OVER,
   topicMoveBackfillWindow,
@@ -39,7 +40,7 @@ const SAVE_ATTEMPTS = 3;
 type TopicMoveProvisioningDeps = Readonly<{
   clustering: Pick<TopicClusteringRepository, "findMaxDailyClusteringSpend">;
   defaults: TopicDefaultEvaluationRepository;
-  evaluators: Pick<EvaluatorApi, "findBySlug" | "findById" | "create">;
+  evaluators: Pick<EvaluatorApi, "findBySlug" | "findById" | "listVersions" | "create">;
   monitors: Pick<MonitorApi, "findById" | "create">;
   traces: Pick<TraceApi, "readConversationPresence">;
   now: () => number;
@@ -107,8 +108,7 @@ export class TopicMoveProvisioningService {
     if (existing?.monitorId && existing.monitorCreated) {
       return { row: existing, monitorId: existing.monitorId };
     }
-    const isRemoved = existing?.backfillAfter === TOPIC_MOVE_REMOVED;
-    if (existing && !isRemoved) {
+    if (existing && existing.backfillAfter !== TOPIC_MOVE_REMOVED) {
       const monitorId = existing.monitorId ?? this.monitorIdOf({ projectId, index: 0 });
       return this.createAndMark({ projectId, monitorId });
     }
@@ -143,7 +143,7 @@ export class TopicMoveProvisioningService {
   }): Promise<TopicMoveProvisioned | TenantMigrationOutcome> {
     let row = await this.deps.defaults.find({ projectId });
     for (let attempt = 0; row && attempt < SAVE_ATTEMPTS; attempt++) {
-      if (row.movedAtMs !== null) return TOPIC_MOVE_TAKEN_OVER;
+      if (row.movedAtMs !== null || isRemovedRow(row)) return TOPIC_MOVE_TAKEN_OVER;
       if (row.monitorId && row.monitorCreated) return { row, monitorId: row.monitorId };
       const created = await this.createUnlessMarked({ row, monitorId });
       if ("status" in created) return created;
@@ -275,8 +275,8 @@ export class TopicMoveProvisioningService {
 
   /**
    * The move's evaluator: found by its system slug, else the first derived id in the walk that is
-   * this project's evaluator under that slug or is free to create. Every pass walks the same ids,
-   * so two passes land on one evaluator (ADR-266, decision 5).
+   * this project's evaluator of the move's making or is free to create. Every pass walks the same
+   * ids, so two passes land on one evaluator (ADR-266, decision 5).
    */
   private async evaluatorFor(
     projectId: string,
@@ -296,10 +296,23 @@ export class TopicMoveProvisioningService {
     return { status: "finalized", report: { skipped: "evaluator_id_taken" } };
   }
 
-  /** Whether the move's evaluator holds `id`: this project's under its slug, or just created. */
+  /**
+   * Whether `evaluator` is the move's: under its system slug, or one the move made while an
+   * archived evaluator held that slug, which nobody changed since.
+   */
+  private async isOwnEvaluator({ id, projectId, slug, name, config }: Evaluator): Promise<boolean> {
+    if (slug === TOPIC_MOVE_EVALUATOR_SLUG) return true;
+    if (name !== TOPIC_MOVE_EVALUATION_NAME) return false;
+    const { evaluatorType } = (config ?? {}) as { evaluatorType?: unknown };
+    if (evaluatorType !== TOPIC_CLUSTERING_EVALUATOR_TYPE) return false;
+    const { versions } = await this.deps.evaluators.listVersions({ projectId, evaluatorId: id });
+    return versions.every(({ authorKind }) => authorKind === "system");
+  }
+
+  /** Whether the move's evaluator holds `id`: one of its making, or just created. */
   private async claimsEvaluatorId({ projectId, id }: { projectId: string; id: string }) {
     const held = await this.deps.evaluators.findById({ id, projectId });
-    if (held) return held.slug === TOPIC_MOVE_EVALUATOR_SLUG;
+    if (held) return this.isOwnEvaluator(held);
     const created = await this.deps.evaluators
       .create({
         id,
@@ -314,9 +327,9 @@ export class TopicMoveProvisioningService {
         if ((error as { code?: unknown }).code !== "evaluator_id_taken") throw error;
       });
     if (created) return true;
-    // Taken: by another pass at once (this project, the system slug), or by an older evaluator.
+    // Taken: by another pass at once, or by an older evaluator.
     const raced = await this.deps.evaluators.findById({ id, projectId });
-    return raced?.slug === TOPIC_MOVE_EVALUATOR_SLUG;
+    return raced ? this.isOwnEvaluator(raced) : false;
   }
 
   private async monitorInput({
@@ -365,6 +378,11 @@ export class TopicMoveProvisioningService {
       dailyCapUsd: topicMoveDailyCapUsd(maxDailyUsd),
     };
   }
+}
+
+/** A row that names the clean-up's evaluator: a new evaluation on it would have no evaluator. */
+function isRemovedRow({ backfillAfter }: TopicDefaultEvaluationRow): boolean {
+  return backfillAfter === TOPIC_MOVE_REMOVING || backfillAfter === TOPIC_MOVE_REMOVED;
 }
 
 /** The monitor refused its evaluator as archived or gone (ADR-266, decision 5). */

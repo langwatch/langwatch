@@ -209,6 +209,8 @@ export class TopicModule implements TopicApi, TopicBrowserApi {
     const recentUse = TopicRecentUseService.create({
       traces: dependencies.traces,
       retention: dependencies.retention,
+      clustering: repositories.clustering,
+      topics: repositories.topics,
       now: () => nowInstant().epochMilliseconds,
     });
     const move = TopicMoveService.create({
