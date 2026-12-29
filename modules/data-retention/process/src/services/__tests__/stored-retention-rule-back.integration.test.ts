@@ -1,8 +1,7 @@
 /**
  * @vitest-environment node
- * A repaired table gets its delete rule back in the written order and keeps its raised rows.
+ * Raised rows outlive their table's delete rule coming back when the parts' end dates are right.
  * @see modules/data-retention/specs/stored-retention-repair.feature
- * @see dev/docs/runbooks/put-delete-rules-back.md
  */
 import type { ResolvedRetention } from "@langwatch/data-retention-contract";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -30,10 +29,10 @@ const SETTINGS = new Map([
 ]);
 const CONDITION = "_retention_days > 0";
 const RULE = `if(${CONDITION}, toDateTime(OccurredAt) + toIntervalDay(_retention_days), toDateTime('2106-01-01'))`;
-const IN_ORDER = "trace_summaries";
-const PLAIN = "trace_analytics";
+const RECALCULATED = "trace_summaries";
+const OLD_DATES = "trace_analytics";
 
-describe.skipIf(!scratchClickHouseUrl)("putting a delete rule back after the repair", () => {
+describe.skipIf(!scratchClickHouseUrl)("a delete rule that is back after the repair", () => {
   let clickhouse: ScratchClickHouse;
   const command = (query: string) => clickhouse.scoped.command({ query });
   const read = async (query: string) => {
@@ -48,7 +47,7 @@ describe.skipIf(!scratchClickHouseUrl)("putting a delete rule back after the rep
       url: scratchClickHouseUrl ?? "",
       prefix: "test_retention_rule_back",
     });
-    for (const table of [IN_ORDER, PLAIN]) {
+    for (const table of [RECALCULATED, OLD_DATES]) {
       await command(
         `CREATE TABLE ${table} (TenantId String, TraceId String, OccurredAt DateTime64(3, 'UTC'), ` +
           "_retention_days UInt16) ENGINE = MergeTree ORDER BY (TenantId, TraceId) " +
@@ -81,7 +80,7 @@ describe.skipIf(!scratchClickHouseUrl)("putting a delete rule back after the rep
   });
 
   /** @scenario "Raised rows are still there after the rule is back" */
-  it("keeps the raised rows in the written order, and loses them with a plain MODIFY TTL", async () => {
+  it("keeps the raised rows once each part's end date is right, and loses them with old dates", async () => {
     const stored = ClickHouseStoredRetentionRepairRepository.create({
       clickhouse: clickhouse.queryClient,
     });
@@ -97,31 +96,33 @@ describe.skipIf(!scratchClickHouseUrl)("putting a delete rule back after the rep
       ["raised-1", 371],
       ["raised-2", 371],
     ];
-    expect(await rowsOf(IN_ORDER)).toEqual(repaired);
-    expect(await rowsOf(PLAIN)).toEqual(repaired);
+    expect(await rowsOf(RECALCULATED)).toEqual(repaired);
+    expect(await rowsOf(OLD_DATES)).toEqual(repaired);
 
     await command(
-      `ALTER TABLE ${PLAIN} MODIFY TTL ${RULE} DELETE SETTINGS materialize_ttl_after_modify = 0`,
+      `ALTER TABLE ${OLD_DATES} MODIFY TTL ${RULE} DELETE SETTINGS materialize_ttl_after_modify = 0`,
     );
-    await vi.waitFor(async () => expect(await rowsOf(PLAIN)).toEqual([]), {
+    await vi.waitFor(async () => expect(await rowsOf(OLD_DATES)).toEqual([]), {
       timeout: 60_000,
       interval: 500,
     });
 
-    await command(`SYSTEM STOP TTL MERGES ${IN_ORDER}`);
-    await command(`ALTER TABLE ${IN_ORDER} MODIFY SETTING materialize_ttl_recalculate_only = 1`);
+    await command(`SYSTEM STOP TTL MERGES ${RECALCULATED}`);
     await command(
-      `ALTER TABLE ${IN_ORDER} MODIFY TTL ${RULE} DELETE WHERE ${CONDITION} ` +
+      `ALTER TABLE ${RECALCULATED} MODIFY SETTING materialize_ttl_recalculate_only = 1`,
+    );
+    await command(
+      `ALTER TABLE ${RECALCULATED} MODIFY TTL ${RULE} DELETE WHERE ${CONDITION} ` +
         "SETTINGS materialize_ttl_after_modify = 0",
     );
-    await command(`ALTER TABLE ${IN_ORDER} MATERIALIZE TTL SETTINGS mutations_sync = 2`);
-    expect(await rowsOf(IN_ORDER)).toEqual(repaired);
+    await command(`ALTER TABLE ${RECALCULATED} MATERIALIZE TTL SETTINGS mutations_sync = 2`);
+    expect(await rowsOf(RECALCULATED)).toEqual(repaired);
     expect(await partsWithEarlyDate()).toEqual([[0]]);
-    await command(`ALTER TABLE ${IN_ORDER} RESET SETTING materialize_ttl_recalculate_only`);
-    await command(`SYSTEM START TTL MERGES ${IN_ORDER}`);
+    await command(`ALTER TABLE ${RECALCULATED} RESET SETTING materialize_ttl_recalculate_only`);
+    await command(`SYSTEM START TTL MERGES ${RECALCULATED}`);
 
     // The overdue row going shows that ClickHouse did delete by date.
-    await vi.waitFor(async () => expect(await rowsOf(IN_ORDER)).toEqual(repaired.slice(1)), {
+    await vi.waitFor(async () => expect(await rowsOf(RECALCULATED)).toEqual(repaired.slice(1)), {
       timeout: 60_000,
       interval: 500,
     });
@@ -131,12 +132,12 @@ describe.skipIf(!scratchClickHouseUrl)("putting a delete rule back after the rep
     read(`
       SELECT toUInt32(count()) FROM (
         SELECT _part AS part, toDateTime(max(${RULE})) AS latest
-        FROM ${IN_ORDER} WHERE ${CONDITION} GROUP BY part
+        FROM ${RECALCULATED} WHERE ${CONDITION} GROUP BY part
       ) AS r
       INNER JOIN (
         SELECT name, arrayMax(arrayPushBack(\`rows_where_ttl_info.max\`, toDateTime(0))) AS stored
         FROM system.parts
-        WHERE active AND database = currentDatabase() AND table = '${IN_ORDER}'
+        WHERE active AND database = currentDatabase() AND table = '${RECALCULATED}'
       ) AS p ON p.name = r.part
       WHERE p.stored < r.latest
     `);

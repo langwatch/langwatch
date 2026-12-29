@@ -10,8 +10,7 @@ const logger = createLogger("langwatch:data-retention:stored-repair");
 /** The longest a timer can wait: 2^31 - 1 ms. */
 const MOST_MINUTES = 35_791;
 const RULES_NOTE =
-  "Putting a delete rule back with a plain MODIFY TTL deletes repaired rows: follow " +
-  "dev/docs/runbooks/put-delete-rules-back.md";
+  "Don't put the delete rule back with a plain ALTER. The script for it follows separately.";
 
 type Repairs = Pick<DataRetentionModule, "repairStoredRetention">;
 type Partition = Readonly<{ table: string; partitionId: string }>;

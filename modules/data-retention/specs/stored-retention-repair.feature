@@ -10,9 +10,7 @@ Feature: An operator puts stored rows on their project's retention without losin
   are not held (retention-rewrite-hold.feature). The operator takes the rules off first and puts
   them back after, outside this task.
 
-  The rules must not come back with a plain MODIFY TTL. Each part keeps the end date it had before
-  the raise, and ClickHouse deletes by that date once a rule is on. The order that keeps the rows is
-  dev/docs/runbooks/put-delete-rules-back.md, and the task names it when it ends.
+  Don't put the delete rule back with a plain ALTER. The script for it follows separately.
 
   It shows what it would do unless it is run with --apply. A second run reads the rows again, so a
   run that stopped goes on where it ended: a partition with no short row is left alone.
@@ -54,9 +52,10 @@ Feature: An operator puts stored rows on their project's retention without losin
   @integration
   Scenario: Raised rows are still there after the rule is back
     Given rows past their old date were raised while the table had no delete rule
-    When the rule is put back in the written order and ClickHouse deletes by date again
+    When the rule is back with each part's end date read again from its rows
+    And ClickHouse deletes by date again
     Then every raised row is still stored, and a row past its own date is gone
-    And a table that got its rule back with a plain MODIFY TTL has lost the raised rows
+    And a table that got its rule back with a plain ALTER has lost the raised rows
 
   @integration
   Scenario: The event log is raised per category
