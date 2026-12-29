@@ -109,6 +109,28 @@ func TestDirectClientsGoThroughTheOutboundProxy(t *testing.T) {
 	}
 }
 
+// @scenario "A provider call goes through the operator's outbound proxy"
+func TestTheBedrockClientUsesHTTPProxyWithoutHTTPSProxy(t *testing.T) {
+	port, hits := loopbackProvider(t)
+	proxyURL, targets := corporateProxy(t, port)
+	setOutboundProxy(t, "")
+	t.Setenv("HTTP_PROXY", proxyURL)
+	proxy, _ := egress.OutboundProxyFromEnvironment(zap.NewNop())
+	policy := newCustomerEndpointPolicy(true, false, nil).withLookup(
+		func(_ context.Context, host string) ([]netip.Addr, error) {
+			return nil, &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}
+		})
+	policy.egress = policy.egress.WithOutboundProxy(proxy)
+
+	resp, err := newBedrockHTTPClient(policy).Post(
+		"http://bedrock-runtime.eu-central-1.amazonaws.com:8000", "application/json", nil)
+
+	require.NoError(t, err)
+	_ = resp.Body.Close()
+	assert.Equal(t, int32(1), hits.Load())
+	assert.Equal(t, "bedrock-runtime.eu-central-1.amazonaws.com:8000", <-targets)
+}
+
 // @scenario "A failed lookup sends the call to the proxy and is logged"
 func TestTheEndpointCheckDoesNotWaitForASilentResolver(t *testing.T) {
 	policy := proxiedPolicy(t, "http://proxy.corp.test:3128", nil,

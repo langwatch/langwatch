@@ -40,6 +40,15 @@ func proxiedDialer(t *testing.T, blockLocal bool, proxyURL string) Dialer {
 	return policy.Dialer(300 * time.Millisecond)
 }
 
+func TestADialerWithoutATimeoutConnects(t *testing.T) {
+	address, _ := echoListener(t)
+
+	conn, err := NewPolicy(false, nil).Dialer(0).DialContext(t.Context(), "tcp", address)
+
+	require.NoError(t, err)
+	_ = conn.Close()
+}
+
 // @scenario "A provider call goes through the operator's outbound proxy"
 func TestADialTakesTheProxyOnlyForWhatIsOutside(t *testing.T) {
 	for target, viaProxy := range map[string]bool{

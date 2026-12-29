@@ -158,7 +158,7 @@ Model calls follow the same variables. Set them on the NLP service for evaluator
 
 A model server on a private address is called directly when the address policy allows it, and refused otherwise.
 
-A Bedrock VPC endpoint set on the provider is called directly, also with local calls blocked. One with private DNS, which answers on `bedrock-runtime.<region>.amazonaws.com`, needs that host in `NO_PROXY` or has to be set on the provider. Set `HTTPS_PROXY` for Bedrock: some of its calls ignore `HTTP_PROXY`.
+A Bedrock VPC endpoint set on the provider is called directly, also with local calls blocked. One with private DNS, which answers on `bedrock-runtime.<region>.amazonaws.com`, needs that host in `NO_PROXY` or has to be set on the provider. Set `HTTPS_PROXY` for Bedrock. Without it, some of its calls go through `HTTP_PROXY` and the others through no proxy.
 
 If your outbound calls leave through a proxy, have the proxy refuse private, loopback, link-local and cloud metadata addresses itself (for example `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `127.0.0.0/8`, `169.254.0.0/16`, `100.64.0.0/10`, `::1`, `fc00::/7` and `fe80::/10`), and allow the internal hosts you need by name.
 

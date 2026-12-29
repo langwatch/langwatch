@@ -198,8 +198,11 @@ func (p Policy) dialLookup() ssrf.Lookup {
 // DialContext dials address, refusing it when the policy does not allow an
 // address it resolves to.
 func (d Dialer) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
-	ctx, cancel := context.WithTimeout(ctx, d.timeout)
-	defer cancel()
+	if d.timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, d.timeout)
+		defer cancel()
+	}
 	proxyURL, inside, err := d.proxyForDial(ctx, address)
 	if err != nil {
 		return nil, err
