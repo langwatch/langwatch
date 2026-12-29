@@ -208,7 +208,7 @@ func (d Dialer) DialContext(ctx context.Context, network, address string) (net.C
 		return nil, err
 	}
 	if proxyURL != nil {
-		return d.tunnel(ctx, proxyURL, address)
+		return tunnel(ctx, proxyURL, address)
 	}
 	pinned := d.pinned
 	if len(inside) > 0 {

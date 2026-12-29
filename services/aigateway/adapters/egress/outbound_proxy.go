@@ -202,9 +202,10 @@ func (p Policy) resolve(ctx context.Context, host string) ([]netip.Addr, error) 
 	return lookup(ctx, host)
 }
 
-// tunnel opens a CONNECT tunnel to address through the proxy.
-func (d Dialer) tunnel(ctx context.Context, proxyURL *url.URL, address string) (net.Conn, error) {
-	ctx, cancel := context.WithTimeout(ctx, min(d.timeout, tunnelTimeout))
+// tunnel opens a CONNECT tunnel to address through the proxy. The caller has
+// already put the dial timeout on ctx.
+func tunnel(ctx context.Context, proxyURL *url.URL, address string) (net.Conn, error) {
+	ctx, cancel := context.WithTimeout(ctx, tunnelTimeout)
 	defer cancel()
 	conn, err := dialProxy(ctx, proxyURL)
 	if err != nil {

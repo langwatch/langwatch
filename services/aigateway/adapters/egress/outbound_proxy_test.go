@@ -47,6 +47,15 @@ func TestADialerWithoutATimeoutConnects(t *testing.T) {
 
 	require.NoError(t, err)
 	_ = conn.Close()
+
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(proxy.Close)
+	conn, err = proxiedDialer(t, true, proxy.URL).policy.Dialer(0).DialContext(t.Context(), "tcp", "api.provider.test:443")
+
+	require.NoError(t, err)
+	_ = conn.Close()
 }
 
 // @scenario "A provider call goes through the operator's outbound proxy"
