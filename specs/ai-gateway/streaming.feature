@@ -69,7 +69,7 @@ Feature: SSE streaming — exact byte preservation post-first-chunk
 
     @unit
     Scenario: A stream whose body ends on a connection the provider keeps open ends with it
-      Given a streamed call on /v1/chat/completions, /v1/responses or /v1/messages to OpenAI, Gemini or a custom provider
+      Given a streamed call on /v1/chat/completions, /v1/responses or /v1/messages to OpenAI, Anthropic, Gemini or a custom provider
       And the provider ends its body cleanly, sends no [DONE] and keeps the connection open for its next request
       When the caller streams it
       Then the caller's stream ends within a second of the provider's body

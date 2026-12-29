@@ -2632,7 +2632,7 @@ func (it *bifrostStreamIterator) Next(ctx context.Context) bool {
 		switch {
 		case it.done:
 			return false
-		case !open || cutRead(chunk.BifrostError):
+		case !open || (it.judged() && cutRead(chunk.BifrostError)):
 			return it.closed(ctx)
 		case !it.take(chunk):
 			return false
@@ -2659,6 +2659,10 @@ func (it *bifrostStreamIterator) receive(ctx context.Context) (*bfschemas.Bifros
 		return chunk, ok
 	}
 }
+
+// judged reports a stream whose end is judged: every stream but a raw
+// passthrough the gateway forwards unjudged (judgeRaw off).
+func (it *bifrostStreamIterator) judged() bool { return !it.rawFraming || it.judgeRaw }
 
 // closed ends the stream when ch closes. A judged raw stream that ended whole
 // gives the bytes it still held; one that ended early drops its cut event.

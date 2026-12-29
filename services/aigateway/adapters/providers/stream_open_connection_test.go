@@ -179,3 +179,23 @@ func TestDispatchStream_BodyCutBeforeItsLengthEndsWithTheEarlyEndError(t *testin
 		}
 	}
 }
+
+// A Gemini-native passthrough is forwarded unjudged: a body cut before its
+// stated length stays the provider's own error, never a success.
+// @scenario "A stream that ends with its final event is unchanged"
+func TestPassthroughStream_GeminiNativeBodyCutStaysAnError(t *testing.T) {
+	provider := framedCutProvider(t)
+	lane := earlyEndLanes()["Gemini"]
+	req := &domain.Request{
+		Type: domain.RequestTypePassthrough, Model: lane.model,
+		Body:        []byte(`{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`),
+		Resolved:    &domain.ResolvedModel{ProviderID: lane.cred.ProviderID, ModelID: lane.model},
+		Passthrough: domain.PassthroughRequest{Method: http.MethodPost, Path: "/v1beta/models/" + lane.model + ":streamGenerateContent", RawQuery: "alt=sse", Stream: true},
+	}
+	it, err := newLocalRouter(t).DispatchStream(context.Background(), req, lane.at(provider.URL))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = it.Close() })
+	err = drainRaw(t, it)
+	require.Error(t, err, "a cut passthrough must not read as a whole answer")
+	assert.NotContains(t, err.Error(), streamEndedEarlyMessage, "an unjudged stream keeps the provider's own error")
+}
