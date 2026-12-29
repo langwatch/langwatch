@@ -204,8 +204,34 @@ Feature: Saving a trace correction can't overwrite a value with its placeholder
     When someone who may not see it saves another change, leaving it out or sending it back as shown
     Then the stored value is kept beside their change
     And a save that changes it is refused, naming only the field, and the stored correction is unchanged
-    And on a span they delete, the stored attributes are kept instead
+    And on a span they delete, the stored value is kept beside their other attribute changes
     And someone who sees system messages may replace it
+
+  @unit
+  Scenario: A first save keeps a captured system message its saver may not see
+    Given a trace with no correction, whose attribute or metadata value holds a system message
+    When someone who may not see it saves another change, sending that value back as shown
+      or leaving that attribute out
+    Then the captured value is stored beside their change, and the answer holds no system message
+    And a save that changes or clears that value is refused, naming only the field, and nothing is stored
+    And a save that corrects no such value is stored as sent
+    And someone who sees system messages may change or remove it
+
+  @unit
+  Scenario: A later save keeps a captured system message the correction doesn't hold
+    Given a stored correction of a span's name, or of another metadata key
+    And a captured attribute or metadata value of that trace holding a system message
+    When someone who may not see it saves the span's attributes or that value back as shown
+    Then the captured value is stored beside their change, as on a first save
+    And a save that changes or clears it is refused, and the stored correction is unchanged
+    And a message removed by someone who sees it stays removed
+
+  @unit
+  Scenario: An edit beside a hidden system message keeps the message
+    Given a span whose "app.messages" holds a system message, beside "app.temperature"
+    When someone who may not see it changes only "app.temperature", on a first or a later save
+    Then the new temperature is stored and the system message is kept
+    And a change to "app.messages" itself is refused, and what is stored is unchanged
 
   @unit
   Scenario: A suggestion is refused while its author's view is not known

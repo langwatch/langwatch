@@ -20,6 +20,8 @@ import {
   hiddenCategoryAudience,
   redactedPlaceholder,
 } from "../../../rules/trace-attribute-redaction.rules.ts";
+import { traceReadMapperPorts } from "../../../rules/trace-read-mapper-ports.rules.ts";
+import { withoutSystemTurns } from "../../../rules/trace-read-mappers.rules.ts";
 import {
   createSpanAttributeRedactor,
   extractRedactionsForObject,
@@ -55,11 +57,10 @@ type ToolTurnView = Readonly<{
   hideMetadata: (metadata: TraceMetadataEdits) => TraceMetadataEdits;
 }>;
 
-const TOOLS_VISIBLE: Omit<ToolTurnView, "hideParams"> = {
+const TOOLS_VISIBLE: Omit<ToolTurnView, "hideParams" | "hideMetadata"> = {
   isToolCall: false,
   hidesError: false,
   hide: (value) => value,
-  hideMetadata: (metadata) => metadata,
 };
 
 /**
@@ -111,6 +112,48 @@ export function holdsSystemMessage({ node, depth }: { node: unknown; depth: numb
   if (!isRecord(node)) return false;
   if (node.role === "system" || node.role === "developer") return true;
   return Object.values(node).some(holdsOne);
+}
+
+/** A placeholder in place of each system message still in a value, or part too deep to check. */
+function withSystemMessagesReplaced({
+  node,
+  placeholder,
+  depth,
+}: {
+  node: unknown;
+  placeholder: string;
+  depth: number;
+}): unknown {
+  if (!holdsSystemMessage({ node, depth })) return node;
+  if (depth > MAX_DEPTH) return placeholder;
+  const replaced = (child: unknown) =>
+    withSystemMessagesReplaced({ node: child, placeholder, depth: depth + 1 });
+  if (Array.isArray(node)) return node.map(replaced);
+  if (!isRecord(node) || node.role === "system" || node.role === "developer") return placeholder;
+  return Object.fromEntries(Object.entries(node).map(([key, child]) => [key, replaced(child)]));
+}
+
+/**
+ * Corrected attributes without the system messages hidden from this viewer, as captured ones read;
+ * one in a shape that read leaves alone is a placeholder. Untouched attributes stay the same
+ * reference, or a save would take them for ones never shown.
+ */
+function systemMessageHiderFor(
+  protections: Protections,
+): <T extends Record<string, unknown> | null | undefined>(attributes: T) => T {
+  const audience = hiddenCategoryAudience({ protections, category: "system" });
+  if (!audience.hidden) return (attributes) => attributes;
+  const placeholder = redactedPlaceholder(audience.visibleTo);
+  const { contentPrivacy } = traceReadMapperPorts;
+
+  return <T extends Record<string, unknown> | null | undefined>(attributes: T): T => {
+    if (!attributes || !holdsSystemMessage({ node: attributes, depth: 0 })) return attributes;
+    const shown = Object.entries(attributes).map(([key, value]) => {
+      const node = withoutSystemTurns({ node: value, contentPrivacy });
+      return [key, withSystemMessagesReplaced({ node, placeholder, depth: 1 })];
+    });
+    return Object.fromEntries(shown) as T;
+  };
 }
 
 /** Takes the copies of hidden input or output text out of what a viewer still reads. */
@@ -699,13 +742,16 @@ function toolTurnViewFor({
 }): (fact: { isToolCall: boolean }) => ToolTurnView {
   // A corrected tool call's params are withheld whole before they reach this redactor.
   const redactParams = createSpanAttributeRedactor({ protections, showsMessages: true });
+  const hideSystem = systemMessageHiderFor(protections);
   const hideParams: ToolTurnView["hideParams"] = (params) => {
-    const hidden = redactParams(params);
+    // System messages first: hiding tool calls can take the role off a message.
+    const hidden = redactParams(hideSystem(params));
     return isSameValue(hidden, params) ? params : hidden;
   };
   const audience = hiddenCategoryAudience({ protections, category: "tools" });
-  if (!audience.hidden) return () => ({ ...TOOLS_VISIBLE, hideParams });
+  if (!audience.hidden) return () => ({ ...TOOLS_VISIBLE, hideParams, hideMetadata: hideSystem });
   const placeholder = redactedPlaceholder(audience.visibleTo);
+  const redactMetadata = createSpanAttributeRedactor({ protections, showsMessages: false });
   const view: Omit<ToolTurnView, "isToolCall"> = {
     hidesError: true,
     hide: <T>(value: T, place: TextPlace): T => {
@@ -713,7 +759,7 @@ function toolTurnViewFor({
       return isSameValue(hidden, value) ? value : hidden;
     },
     hideParams,
-    hideMetadata: createSpanAttributeRedactor({ protections, showsMessages: false }),
+    hideMetadata: (metadata) => redactMetadata(hideSystem(metadata)),
   };
 
   return ({ isToolCall }) => ({ ...view, isToolCall: toolCalls?.kind !== "known" || isToolCall });

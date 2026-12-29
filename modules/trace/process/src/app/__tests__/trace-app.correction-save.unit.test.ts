@@ -2287,6 +2287,7 @@ describe("given a stored correction holding a system message or a system prompt"
     it("keeps it when the save sends it back as shown beside another change", async () => {
       const { app, storedPatch } = await seeded(held);
       const shown = await shownTo({ app, viewer: "systemHidden" });
+      expect(JSON.stringify(shown)).not.toContain("private");
 
       await save({ app, viewer: "systemHidden", patch: withRename(shown) });
 
@@ -2314,6 +2315,41 @@ describe("given a stored correction holding a system message or a system prompt"
 
       expect(await storedPatch()).toEqual(withRename(changed));
     });
+  });
+
+  const USER_MESSAGES = SYSTEM_MESSAGES.slice(1);
+  /** @scenario "A corrected attribute or metadata value reads without its system message" */
+  it.each<[string, TraceEditOverlayPatch, TraceEditOverlayPatch]>([
+    [
+      "messages in an attribute",
+      paramsHolding({ gen_ai: { input: { messages: SYSTEM_MESSAGES } } }),
+      paramsHolding({ gen_ai: { input: { messages: USER_MESSAGES } } }),
+    ],
+    [
+      "an attribute that is one message",
+      paramsHolding({ gen_ai: { prompt: { first: SYSTEM_MESSAGES[0] } } }),
+      paramsHolding({ gen_ai: { prompt: { first: SHOWN } } }),
+    ],
+    [
+      "metadata as JSON text",
+      metadataHolding(SYSTEM_TEXT),
+      metadataHolding(JSON.stringify(USER_MESSAGES)),
+    ],
+    [
+      "metadata wrapping the messages",
+      metadataHolding(JSON.stringify({ messages: SYSTEM_MESSAGES })),
+      metadataHolding(SHOWN),
+    ],
+  ])("reads %s without it, alone and over the trace", async (_where, held, read) => {
+    const { app } = await seeded(held);
+
+    const shown = await shownTo({ app, viewer: "systemHidden" });
+    const target = { ...TARGET, withEditOverlay: true };
+    const corrected = await app.getTraceForViewer({ ...target, viewerUserId: "systemHidden" });
+
+    expect(shown).toEqual(read);
+    expect(JSON.stringify(corrected)).not.toContain("private");
+    expect(await shownTo({ app, viewer: "admin" })).toEqual(held);
   });
 
   /** @scenario "A save keeps a stored system message its saver may not see" */
@@ -2344,10 +2380,10 @@ describe("given a stored correction holding a system message or a system prompt"
   });
 
   /** @scenario "A save keeps a stored system message its saver may not see" */
-  it("keeps the stored params when the span they were changed on is deleted", async () => {
-    const held = paramsHolding({ gen_ai: PROMPT });
-    const { app, storedPatch } = await seeded(held);
-    const changed = paramsHolding({ gen_ai: { system_instructions: "mine" } });
+  it("keeps it and the other attribute edits when its changed span is deleted", async () => {
+    const { app, storedPatch } = await seeded(paramsHolding({ gen_ai: PROMPT }));
+    const request = { temperature: 0.7 };
+    const changed = paramsHolding({ gen_ai: { system_instructions: "mine", request } });
 
     await save({
       app,
@@ -2355,7 +2391,281 @@ describe("given a stored correction holding a system message or a system prompt"
       patch: { ...changed, deletedSpanIds: [SPAN_ID] },
     });
 
-    expect(await storedPatch()).toEqual({ ...held, deletedSpanIds: [SPAN_ID] });
+    const kept = paramsHolding({ gen_ai: { ...PROMPT, request } });
+    expect(await storedPatch()).toEqual({ ...kept, deletedSpanIds: [SPAN_ID] });
+  });
+
+  /** @scenario "An edit beside a hidden system message keeps the message" */
+  it.each<[string, (temperature: number) => Params]>([
+    ["nested", (temperature) => ({ app: { messages: SYSTEM_MESSAGES, temperature } })],
+    ["flat", (value) => ({ "app.messages": SYSTEM_MESSAGES, "app.temperature": value })],
+  ])("keeps it beside an edit of its neighbour in a %s record", async (shape, holding) => {
+    const { app, storedPatch } = await seeded(paramsHolding(holding(0.2)));
+    const change = (params: Params) => {
+      if (shape === "flat") params["app.temperature"] = 0.7;
+      else (params.app as Params).temperature = 0.7;
+    };
+
+    await saveShownAs({ app, viewer: "systemHidden", change });
+
+    expect(await storedPatch()).toEqual(paramsHolding(holding(0.7)));
+  });
+});
+
+describe("given a captured system message and no correction yet", () => {
+  const seeded = async (extra: Params = {}) => {
+    const world = appWithSpan(
+      { "gen_ai.input.messages": SYSTEM_TEXT, ...extra },
+      { "metadata.note": SYSTEM_TEXT },
+    );
+    const trace = await world.app.getTraceForViewer({ ...TARGET, viewerUserId: "admin" });
+    const captured = trace.spans.find((span) => span.span_id === SPAN_ID)!.params as Params;
+    const storedPatch = async () => (await world.editOverlay.findByTraceId(TARGET))?.patch;
+    return { ...world, captured, note: trace.metadata.note, storedPatch };
+  };
+  /** A captured value as the drawer shows it to someone who may not see system messages. */
+  const withoutSystem = (held: unknown) => {
+    const shown = SYSTEM_MESSAGES.slice(1);
+    return typeof held === "string" ? JSON.stringify(shown) : shown;
+  };
+  /** The captured attributes with another temperature, and their messages changed. */
+  const edited = ({ captured, change }: { captured: Params; change?: (input: Params) => void }) => {
+    const params = structuredClone(captured);
+    EDIT_ELSEWHERE[1](params);
+    change?.((params.gen_ai as Params).input as Params);
+    return params;
+  };
+  const save = ({
+    app,
+    viewer = "systemHidden",
+    ...edits
+  }: {
+    app: TraceModule;
+    viewer?: Viewer;
+    name?: string;
+    params?: Params;
+    metadata?: Params | null;
+  }) => {
+    const { metadata, ...spanEdits } = edits;
+    const patch: TraceEditOverlayPatch = {
+      version: 1,
+      ...(metadata === undefined ? {} : { trace: { metadata } }),
+      spans: Object.keys(spanEdits).length > 0 ? [{ spanId: SPAN_ID, ...spanEdits }] : [],
+      deletedSpanIds: [],
+    };
+    return app.saveTraceEditOverlayAsViewer({ ...TARGET, viewerUserId: viewer, patch });
+  };
+  const asShown = (input: Params) => {
+    input.messages = withoutSystem(input.messages);
+  };
+
+  /** @scenario "A first save keeps a captured system message its saver may not see" */
+  it.each<[string, (input: Params) => void]>([
+    ["sent back as shown", (input) => (input.messages = withoutSystem(input.messages))],
+    ["left out", (input) => delete input.messages],
+  ])("keeps the messages %s, beside another change", async (_how, change) => {
+    const { app, captured, storedPatch } = await seeded();
+
+    const answer = await save({ app, params: edited({ captured, change }) });
+
+    expect((await storedPatch())?.spans[0]?.params).toEqual(edited({ captured }));
+    expect(JSON.stringify(answer)).not.toContain("private");
+  });
+
+  /** @scenario "A first save keeps a captured system message its saver may not see" */
+  it("keeps a metadata value sent back as shown, beside another change", async () => {
+    const { app, note, storedPatch } = await seeded();
+
+    const answer = await save({ app, metadata: { note: withoutSystem(note), plan: "pro" } });
+
+    expect((await storedPatch())?.trace?.metadata).toEqual({ note, plan: "pro" });
+    expect(JSON.stringify(answer)).not.toContain("private");
+  });
+
+  /** @scenario "A first save keeps a captured system message its saver may not see" */
+  it("refuses other messages sent over them, and stores nothing", async () => {
+    const { app, captured, storedPatch } = await seeded();
+    const change = (input: Params) => {
+      input.messages = "mine";
+    };
+
+    const refusal = await refusalOf(save({ app, params: edited({ captured, change }) }));
+
+    expect(refusal).toMatchObject({ code: UNCLEAR, httpStatus: 422, meta: { field: "params" } });
+    expect(JSON.stringify(refusal)).not.toContain("private");
+    expect(await storedPatch()).toBeUndefined();
+  });
+
+  /** @scenario "A first save keeps a captured system message its saver may not see" */
+  it.each<[string, Params | null]>([
+    ["changes the metadata value", { note: "mine" }],
+    ["removes the metadata value", { note: null }],
+    ["clears the metadata", null],
+  ])("refuses a save that %s, and stores nothing", async (_what, metadata) => {
+    const { app, storedPatch } = await seeded();
+
+    const refusal = await refusalOf(save({ app, metadata }));
+
+    expect(refusal).toMatchObject({ code: UNCLEAR, httpStatus: 422, meta: { field: "metadata" } });
+    expect(JSON.stringify(refusal)).not.toContain("private");
+    expect(await storedPatch()).toBeUndefined();
+  });
+
+  /** @scenario "A first save keeps a captured system message its saver may not see" */
+  it("stores a save as sent when it corrects no value holding one", async () => {
+    const { app, storedPatch } = await seeded();
+
+    await save({ app, metadata: { plan: "pro" } });
+
+    expect((await storedPatch())?.trace?.metadata).toEqual({ plan: "pro" });
+  });
+
+  /** @scenario "A first save keeps a captured system message its saver may not see" */
+  it("stores the removal by someone who sees them", async () => {
+    const { app, captured, storedPatch } = await seeded();
+    const params = edited({ captured, change: (input) => delete input.messages });
+
+    await save({ app, viewer: "admin", params, metadata: { note: null } });
+
+    expect((await storedPatch())?.spans[0]?.params).toEqual(params);
+    expect((await storedPatch())?.trace?.metadata).toEqual({ note: null });
+  });
+
+  describe("when the span was renamed in an earlier save", () => {
+    const name = "my name";
+
+    /** @scenario "A later save keeps a captured system message the correction doesn't hold" */
+    it("keeps the messages sent back as shown, beside another change", async () => {
+      const { app, captured, storedPatch } = await seeded();
+      await save({ app, name });
+
+      const answer = await save({ app, name, params: edited({ captured, change: asShown }) });
+
+      expect((await storedPatch())?.spans).toEqual([
+        { spanId: SPAN_ID, name, params: edited({ captured }) },
+      ]);
+      expect(JSON.stringify(answer)).not.toContain("private");
+    });
+
+    /** @scenario "A later save keeps a captured system message the correction doesn't hold" */
+    it("refuses other messages sent over them, and keeps what is stored", async () => {
+      const { app, captured, storedPatch } = await seeded();
+      await save({ app, name });
+      const change = (input: Params) => {
+        input.messages = "mine";
+      };
+
+      const refusal = await refusalOf(save({ app, name, params: edited({ captured, change }) }));
+
+      expect(refusal).toMatchObject({ code: UNCLEAR, meta: { field: "params" } });
+      expect(JSON.stringify(refusal)).not.toContain("private");
+      expect((await storedPatch())?.spans).toEqual([{ spanId: SPAN_ID, name }]);
+    });
+
+    /** @scenario "A later save keeps a captured system message the correction doesn't hold" */
+    it("stores exactly what someone who sees them sends", async () => {
+      const { app, captured, storedPatch } = await seeded();
+      await save({ app, viewer: "admin", name });
+      const params = edited({ captured, change: (input) => delete input.messages });
+
+      await save({ app, viewer: "admin", name, params, metadata: { note: null } });
+
+      expect((await storedPatch())?.spans).toEqual([{ spanId: SPAN_ID, name, params }]);
+      expect((await storedPatch())?.trace?.metadata).toEqual({ note: null });
+    });
+  });
+
+  /** @scenario "A later save keeps a captured system message the correction doesn't hold" */
+  it("leaves messages removed by someone who sees them removed", async () => {
+    const { app, captured, storedPatch } = await seeded();
+    const params = edited({ captured, change: (input) => delete input.messages });
+    await save({ app, viewer: "admin", params });
+
+    await save({ app, name: "my name", params });
+
+    expect((await storedPatch())?.spans).toEqual([{ spanId: SPAN_ID, name: "my name", params }]);
+  });
+
+  describe("when another metadata key was corrected in an earlier save", () => {
+    /** @scenario "A later save keeps a captured system message the correction doesn't hold" */
+    it("keeps the metadata value sent back as shown", async () => {
+      const { app, note, storedPatch } = await seeded();
+      await save({ app, metadata: { plan: "pro" } });
+
+      const answer = await save({ app, metadata: { plan: "team", note: withoutSystem(note) } });
+
+      expect((await storedPatch())?.trace?.metadata).toEqual({ plan: "team", note });
+      expect(JSON.stringify(answer)).not.toContain("private");
+    });
+
+    /** @scenario "A later save keeps a captured system message the correction doesn't hold" */
+    it.each<[string, Params | null]>([
+      ["changes the metadata value", { plan: "pro", note: "mine" }],
+      ["removes the metadata value", { plan: "pro", note: null }],
+      ["clears the metadata", null],
+    ])("refuses a save that %s, and keeps what is stored", async (_what, metadata) => {
+      const { app, storedPatch } = await seeded();
+      await save({ app, metadata: { plan: "pro" } });
+
+      const refusal = await refusalOf(save({ app, metadata }));
+
+      expect(refusal).toMatchObject({ code: UNCLEAR, meta: { field: "metadata" } });
+      expect((await storedPatch())?.trace?.metadata).toEqual({ plan: "pro" });
+    });
+  });
+
+  describe("when the message is under a name of the sender's own", () => {
+    const APP = { "app.messages": SYSTEM_TEXT, "app.temperature": 0.2 };
+    const withApp = ({ captured, edits }: { captured: Params; edits: Params }) => ({
+      ...captured,
+      app: { ...(captured.app as Params), ...edits },
+    });
+    /** The attributes as shown to someone who may not see system messages, with their edits. */
+    const sentWith = ({ captured, edits }: { captured: Params; edits: Params }) => {
+      const params = structuredClone(captured);
+      asShown((params.gen_ai as Params).input as Params);
+      asShown(params.app as Params);
+      return withApp({ captured: params, edits });
+    };
+
+    /** @scenario "An edit beside a hidden system message keeps the message" */
+    it("keeps it beside an edit of its neighbour, on a first and a second save", async () => {
+      const { app, captured, storedPatch } = await seeded(APP);
+
+      await save({ app, params: sentWith({ captured, edits: { temperature: 0.7 } }) });
+      const first = (await storedPatch())?.spans[0]?.params;
+      const answer = await saveShownAs({
+        app,
+        viewer: "systemHidden",
+        change: (params) => {
+          (params.app as Params).temperature = 0.9;
+        },
+      });
+
+      expect(first).toEqual(withApp({ captured, edits: { temperature: 0.7 } }));
+      expect((await storedPatch())?.spans[0]?.params).toEqual(
+        withApp({ captured, edits: { temperature: 0.9 } }),
+      );
+      expect(JSON.stringify(answer)).not.toContain("private");
+    });
+
+    /** @scenario "An edit beside a hidden system message keeps the message" */
+    it("refuses a change to the message itself, on a first and a second save", async () => {
+      const { app, captured, storedPatch } = await seeded(APP);
+      const edits = { temperature: 0.7, messages: "mine" };
+      const refused = { code: UNCLEAR, meta: { field: "params" } };
+
+      const first = await refusalOf(save({ app, params: sentWith({ captured, edits }) }));
+      expect(first).toMatchObject(refused);
+      expect(await storedPatch()).toBeUndefined();
+
+      await save({ app, params: sentWith({ captured, edits: { temperature: 0.7 } }) });
+      const second = await refusalOf(save({ app, params: sentWith({ captured, edits }) }));
+      expect(second).toMatchObject(refused);
+      expect((await storedPatch())?.spans[0]?.params).toEqual(
+        withApp({ captured, edits: { temperature: 0.7 } }),
+      );
+    });
   });
 });
 
@@ -3244,6 +3554,26 @@ describe("given a stored correction repeating output text an output-barred saver
 
       expect(answer).toEqual({ outcome: "withheld" });
       expect(await storedSpans()).toEqual([HELD]);
+    });
+
+    /** @scenario "A suggestion changing a hidden corrected output beside a copy of it is withheld" */
+    it("withholds it when the first check read the correction before that output", async () => {
+      const { app, editOverlay, overlayRows } = appWithSpan(CONTENT);
+      const patch: TraceEditOverlayPatch = { version: 1, spans: [HELD], deletedSpanIds: [] };
+      await editOverlay.upsert({ ...TARGET, userId: "admin", patch });
+      const row = (await overlayRows.findByProjectAndTrace(TARGET))!;
+      const earlier = { ...patch, spans: [{ ...HELD, output: undefined }] };
+      // The same version as the row, so only the check beside the write can tell.
+      vi.spyOn(overlayRows, "findByProjectAndTrace").mockResolvedValueOnce({
+        ...row,
+        patch: earlier,
+      });
+
+      const suggestion = { ...TARGET, target: suggestedOn("output"), text: "mine", userId: viewer };
+      const answer = await app.writeSuggestion(suggestion);
+
+      expect(answer).toEqual({ outcome: "withheld" });
+      expect((await editOverlay.findByTraceId(TARGET))!.patch.spans).toEqual([HELD]);
     });
 
     /** @scenario "A suggestion changing a hidden corrected output beside a copy of it is withheld" */

@@ -1,5 +1,6 @@
 import {
   type Protections,
+  type Trace,
   TRACE_EDIT_SPAN_FIELDS,
   TRACE_EDIT_TRACE_FIELDS,
   TraceEditHiddenValueUnclearError,
@@ -10,11 +11,14 @@ import {
   type TraceSuggestionTarget,
 } from "@langwatch/trace-contract";
 
+import { hiddenCategoryAudience } from "../../../rules/trace-attribute-redaction.rules.ts";
+import { traceReadMapperPorts } from "../../../rules/trace-read-mapper-ports.rules.ts";
+import { withoutHiddenTurns, withoutSystemTurns } from "../../../rules/trace-read-mappers.rules.ts";
 import {
-  hiddenCategoryAudience,
-  isAttributeNamespace,
-} from "../../../rules/trace-attribute-redaction.rules.ts";
-import { createSpanAttributeRedactor } from "../../read/rules/trace-read-redaction.rules.ts";
+  applyTraceProtections,
+  createSpanAttributeRedactor,
+} from "../../read/rules/trace-read-redaction.rules.ts";
+import { MAX_DEPTH } from "../../read/rules/trace-tool-turn-shapes.rules.ts";
 import { holdsPlaceholderText, withValuesAt } from "./trace-edit-overlay-placeholder.rules.ts";
 import {
   holdsSystemMessage,
@@ -31,7 +35,10 @@ type CategoryHidden = Readonly<{
   attributesIn: (params: TraceEditSpanPatch["params"]) => string[][];
 }>;
 
-/** Whether a value only groups attributes under its path, as the read nests them. */
+/**
+ * Whether a value only groups others under its path: one beside a hidden value is the saver's to
+ * edit. A message or typed value is one value, and so is one the read is too deep to look into.
+ */
 function isAttributeGroup({
   value,
   path,
@@ -40,12 +47,37 @@ function isAttributeGroup({
   path: string[];
 }): boolean {
   if (path.length === 0) return true;
-  return !("type" in value || "role" in value) && isAttributeNamespace(path.join("."));
+  return path.length <= MAX_DEPTH && !("type" in value || "role" in value);
+}
+
+/** The path of each value `isHidden` picks, down to the last record that only groups others. */
+function attributePaths({
+  value,
+  shown,
+  isHidden,
+  path = [],
+}: {
+  value: unknown;
+  shown: unknown;
+  isHidden: (at: { value: unknown; shown: unknown; depth: number }) => boolean;
+  path?: string[];
+}): string[][] {
+  if (isRecord(value) && isAttributeGroup({ value, path })) {
+    return Object.entries(value).flatMap(([key, child]) =>
+      attributePaths({
+        value: child,
+        shown: isRecord(shown) ? shown[key] : void 0,
+        isHidden,
+        path: [...path, key],
+      }),
+    );
+  }
+  return isHidden({ value, shown, depth: path.length }) ? [path] : [];
 }
 
 /**
  * Attribute rules and tool calls are left out: their placeholder may be typed over, and is put
- * back afterwards. An attribute is taken whole, as the read nests them.
+ * back afterwards.
  */
 function categoryHiddenFrom(protections: Protections): CategoryHidden {
   const categories = protections.contentCategories;
@@ -61,24 +93,14 @@ function categoryHiddenFrom(protections: Protections): CategoryHidden {
     showsMessages: true,
   });
   const holdsSystem = (value: unknown) => hidesSystemMessage({ protections, value });
-  const hiddenPaths = (at: { value: unknown; shown: unknown; path: string[] }): string[][] => {
-    const { value, shown, path } = at;
-    if (isRecord(value) && isAttributeGroup({ value, path })) {
-      return Object.entries(value).flatMap(([key, child]) =>
-        hiddenPaths({
-          value: child,
-          shown: isRecord(shown) ? shown[key] : void 0,
-          path: [...path, key],
-        }),
-      );
-    }
-    return isSameContent(value, shown) && !holdsSystem(value) ? [] : [path];
-  };
+  const isHidden = (at: { value: unknown; shown: unknown; depth: number }) =>
+    !isSameContent(at.value, at.shown) ||
+    hidesSystemMessage({ protections, value: at.value, depth: at.depth });
 
   return {
     holdsSystem,
     attributesIn: (params) =>
-      params ? hiddenPaths({ value: params, shown: redact(params), path: [] }) : [],
+      params ? attributePaths({ value: params, shown: redact(params), isHidden }) : [],
   };
 }
 
@@ -156,18 +178,33 @@ function refuseSpanSentOverHidden({
   }
 }
 
-/** The value at an attribute's path; one sent in place of a record on the way is never as shown. */
-function attributeAt({ params, path }: { params: unknown; path: string[] }): unknown {
-  let node = params;
-  for (const key of path) {
-    if (node === undefined) return void 0;
-    if (!isRecord(node)) return { inPlaceOfRecord: node };
-    node = Object.hasOwn(node, key) ? node[key] : void 0;
-  }
-  return node;
+function childOf({ node, key }: { node: unknown; key: string }): unknown {
+  return isRecord(node) && Object.hasOwn(node, key) ? node[key] : void 0;
 }
 
-/** The params sent, with each attribute a content category hides from the saver kept as stored. */
+/** The value at an attribute's path. */
+function attributeAt({ params, path }: { params: unknown; path: string[] }): unknown {
+  return path.reduce<unknown>((node, key) => childOf({ node, key }), params);
+}
+
+/**
+ * A hidden value's path, cut where the saver read or sent something else in place of a record on
+ * the way, such as a placeholder: that is compared, and kept as stored, whole.
+ */
+function comparablePath({ path, within }: { path: string[]; within: unknown[] }): string[] {
+  let nodes = within;
+  for (const [index, key] of path.entries()) {
+    nodes = nodes.map((node) => childOf({ node, key }));
+    const isCut = nodes.some((node) => node !== undefined && !isRecord(node));
+    if (isCut) return path.slice(0, index + 1);
+  }
+  return path;
+}
+
+/**
+ * The params sent, with each attribute a content category hides from the saver kept as stored. A
+ * deleted span has no editor to undo a change in: there, one sent over it is left out instead.
+ */
 function paramsWithWithheld({
   sent,
   stored,
@@ -182,11 +219,11 @@ function paramsWithWithheld({
   isDeleted: boolean;
 }): TraceEditSpanPatch["params"] {
   const writes: { path: string[]; value: unknown }[] = [];
-  for (const path of paths) {
+  for (const hiddenPath of paths) {
+    const path = comparablePath({ path: hiddenPath, within: [sent, shown] });
     const sentValue = attributeAt({ params: sent, path });
-    const edit = { sent: sentValue, shown: attributeAt({ params: shown, path }) };
-    if (isDeleted && isSentOverHidden(edit)) return stored;
-    refuseSentOverHidden({ field: "params", ...edit });
+    const shownValue = attributeAt({ params: shown, path });
+    if (!isDeleted) refuseSentOverHidden({ field: "params", sent: sentValue, shown: shownValue });
     const value = attributeAt({ params: stored, path });
     if (!isSameContent(sentValue, value)) writes.push({ path, value });
   }
@@ -511,13 +548,15 @@ export function isSuggestionWithheld({
 function hidesSystemMessage({
   protections,
   value,
+  depth = 0,
 }: {
   protections: Protections;
   value: unknown;
+  depth?: number;
 }): boolean {
   return (
     hiddenCategoryAudience({ protections, category: "system" }).hidden &&
-    holdsSystemMessage({ node: value, depth: 0 })
+    holdsSystemMessage({ node: value, depth })
   );
 }
 
@@ -607,6 +646,134 @@ export function refuseDeleteOverHidden({
   for (const field of TRACE_EDIT_TRACE_FIELDS) {
     refuseUnlessShown({ field, value: stored.trace?.[field], shown: readable.trace?.[field] });
   }
+}
+
+/** The spans whose attributes a stored correction holds, cleared ones included. */
+function spanIdsWithHeldParams(stored: TraceEditOverlayPatch | null | undefined): Set<string> {
+  const held = (stored?.spans ?? []).filter((span) => span.params !== undefined);
+  return new Set(held.map((span) => span.spanId));
+}
+
+/** Whether a stored correction decides a metadata key; one clearing the metadata decides all. */
+function holdsMetadataKey({
+  stored,
+  key,
+}: {
+  stored: TraceMetadataEdits | null | undefined;
+  key: string;
+}): boolean {
+  return stored === null || (stored !== undefined && Object.hasOwn(stored, key));
+}
+
+/**
+ * Whether a save corrects attributes or metadata the stored correction doesn't hold: only the
+ * captured trace can tell what its saver wasn't shown there.
+ */
+export function correctsUnheldAttributes({
+  incoming,
+  stored,
+}: {
+  incoming: TraceEditOverlayPatch;
+  stored: TraceEditOverlayPatch | null | undefined;
+}): boolean {
+  const held = spanIdsWithHeldParams(stored);
+  if (incoming.spans.some((span) => span.params && !held.has(span.spanId))) return true;
+  const sent = incoming.trace?.metadata;
+  const storedMetadata = stored?.trace?.metadata;
+  if (sent === undefined) return false;
+  if (sent === null) return storedMetadata !== null;
+  return Object.keys(sent).some((key) => !holdsMetadataKey({ stored: storedMetadata, key }));
+}
+
+/**
+ * The metadata sent, with each captured system message its saver never saw kept as captured, and
+ * whether any was hidden from them.
+ */
+function metadataWithCapturedSystem({
+  sent,
+  stored,
+  captured,
+  original,
+  showing,
+  hidesSystem,
+}: {
+  sent: TraceMetadataEdits | null | undefined;
+  stored: TraceMetadataEdits | null | undefined;
+  captured: Record<string, unknown>;
+  original: Record<string, unknown>;
+  showing: (node: unknown) => unknown;
+  hidesSystem: (node: unknown) => boolean;
+}): { value: TraceMetadataEdits | null | undefined; isRestored: boolean } {
+  if (sent === undefined) return { value: sent, isRestored: false };
+  const hiddenKeys = Object.keys(captured).filter(
+    (key) => !holdsMetadataKey({ stored, key }) && hidesSystem(captured[key]),
+  );
+  if (hiddenKeys.length === 0) return { value: sent, isRestored: false };
+  // Clearing the whole map would clear the hidden value in it too.
+  if (sent === null) throw new TraceEditHiddenValueUnclearError({ field: "metadata" });
+  const next = { ...sent };
+  // Only the keys sent are corrected: any other still reads as captured.
+  for (const key of hiddenKeys.filter((hiddenKey) => Object.hasOwn(sent, hiddenKey))) {
+    refuseSentOverHidden({ field: "metadata", sent: sent[key], shown: showing(captured[key]) });
+    next[key] = original[key];
+  }
+  return { value: next, isRestored: true };
+}
+
+/**
+ * A correction with the captured system messages its saver never saw put back in the attributes and
+ * metadata the stored one doesn't hold; `restoreWithheldEdits` does the ones it holds. A prompt
+ * shown as a placeholder is left to the placeholder rules. `original` is read with nothing hidden.
+ */
+export function restoreCapturedSystemMessages({
+  incoming,
+  stored,
+  original,
+  protections,
+}: {
+  incoming: TraceEditOverlayPatch;
+  stored: TraceEditOverlayPatch | null | undefined;
+  original: Trace;
+  protections: Protections;
+}): TraceEditOverlayPatch {
+  const { contentPrivacy } = traceReadMapperPorts;
+  const captured = applyTraceProtections(original, protections);
+  const showing = (node: unknown) => withoutHiddenTurns({ node, protections, contentPrivacy });
+  const hidesSystem = (node: unknown) =>
+    !isSameContent(node, withoutSystemTurns({ node, contentPrivacy }));
+  const isHidden = ({ value }: { value: unknown }) => hidesSystem(value);
+  const originalSpans = new Map(original.spans.map((span) => [span.span_id, span]));
+  const capturedSpans = new Map(captured.spans.map((span) => [span.span_id, span]));
+  const deleted = new Set(incoming.deletedSpanIds);
+  const held = spanIdsWithHeldParams(stored);
+
+  const spans = incoming.spans.map((span) => {
+    const value = capturedSpans.get(span.spanId)?.params;
+    if (!span.params || !value || held.has(span.spanId)) return span;
+    const shown = showing(value) as TraceEditSpanPatch["params"];
+    const params = paramsWithWithheld({
+      sent: span.params,
+      stored: originalSpans.get(span.spanId)?.params as TraceEditSpanPatch["params"],
+      shown,
+      paths: attributePaths({ value, shown, isHidden }),
+      isDeleted: deleted.has(span.spanId),
+    });
+    return params === span.params ? span : { ...span, params };
+  });
+  if (!incoming.trace) return { ...incoming, spans };
+  const metadata = metadataWithCapturedSystem({
+    sent: incoming.trace.metadata,
+    stored: stored?.trace?.metadata,
+    captured: captured.metadata,
+    original: original.metadata,
+    showing,
+    hidesSystem,
+  });
+  const trace = metadata.isRestored
+    ? { ...incoming.trace, metadata: metadata.value }
+    : incoming.trace;
+
+  return { ...incoming, spans, trace };
 }
 
 /**

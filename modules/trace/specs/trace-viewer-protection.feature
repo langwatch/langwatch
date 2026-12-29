@@ -888,6 +888,15 @@ Scenario: A custom attribute restricted to a group is hidden from a member outsi
     And a viewer who can see everything reads the correction as saved
 
   @unit
+  Scenario: A corrected attribute or metadata value reads without its system message
+    Given "dave" cannot see the system prompt, which is restricted to "Admins"
+    And a corrected attribute or metadata value holds a system message, as messages or as JSON text
+    When "dave" reads the correction, alone or laid over the trace
+    Then the value is there without that message, as a captured one reads
+    And one that can't be read without it reads "[REDACTED] (visible to Admins)"
+    And a viewer who can see everything reads the correction as saved
+
+  @unit
   Scenario: A save beside a withheld corrected system message keeps the stored value
     Given a stored correction whose input holds a system message "dave" may not read
     When "dave" saves another edit of the span

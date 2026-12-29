@@ -476,6 +476,9 @@ export type V2Protections = {
   hiddenAttributes?: { pattern: string; visibleTo: string }[];
 };
 
+/** `developer` is OpenAI's newer name for the system role. */
+const SYSTEM_ROLES: ReadonlySet<string> = new Set(["system", "developer"]);
+
 /**
  * Strip system/tool turns from surviving input/output to match policy
  * visibility. Returns roles to remove and whether to drop tool_calls.
@@ -489,9 +492,7 @@ function turnsHiddenForViewer(protections: V2Protections): {
   const cats = protections.contentCategories;
   if (cats) {
     if (!cats.system.canSee) {
-      roles.add("system");
-      // OpenAI's newer name for the system role.
-      roles.add("developer");
+      for (const role of SYSTEM_ROLES) roles.add(role);
     }
     if (!cats.tools.canSee) {
       roles.add("tool");
@@ -631,6 +632,35 @@ function stripHiddenChatTurnsDeep({
   }
 
   return node;
+}
+
+/** An attribute value as the drawer shows it: without the system and tool turns hidden there. */
+export function withoutHiddenTurns({
+  node,
+  protections,
+  contentPrivacy,
+}: {
+  node: unknown;
+  protections: V2Protections;
+  contentPrivacy: TraceContentPrivacy;
+}): unknown {
+  return stripHiddenChatTurnsDeep({ node, ...turnsHiddenForViewer(protections), contentPrivacy });
+}
+
+/** An attribute value without its system turns, whoever reads it. */
+export function withoutSystemTurns({
+  node,
+  contentPrivacy,
+}: {
+  node: unknown;
+  contentPrivacy: TraceContentPrivacy;
+}): unknown {
+  return stripHiddenChatTurnsDeep({
+    node,
+    roles: SYSTEM_ROLES,
+    stripToolCalls: false,
+    contentPrivacy,
+  });
 }
 
 /** The shape `redactV2Content` narrows to; every field is optional on the DTOs it serves. */

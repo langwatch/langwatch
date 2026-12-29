@@ -337,10 +337,12 @@ import {
 } from "../features/edit-overlay/rules/trace-edit-overlay-redaction.rules.ts";
 import {
   correctedContentAt,
+  correctsUnheldAttributes,
   findHiddenFields,
   isSuggestionWithheld,
   refuseDeleteOverHidden,
   refuseReplacingUnreadable,
+  restoreCapturedSystemMessages,
   restoreWithheldEdits,
 } from "../features/edit-overlay/rules/trace-edit-overlay-restore.rules.ts";
 import type {
@@ -2798,7 +2800,8 @@ export class TraceModule implements TraceApi, CollectorApp {
 
   /**
    * The trace with nothing hidden, to look up in it what a correction hides from its reader. Text
-   * of it is stored only where the saver was shown a placeholder, and never answered.
+   * of it is stored only where the saver was shown a placeholder or read a value without its
+   * system message, and never answered.
    */
   private readUnprotectedTrace(input: { projectId: string; traceId: string }) {
     return this.findTrace({
@@ -2861,7 +2864,23 @@ export class TraceModule implements TraceApi, CollectorApp {
     };
   }
 
-  /** A first correction without placeholders has nothing to put back: the answer is the patch. */
+  /**
+   * Whether a first correction has nothing to put back: it holds no placeholder, and no attributes
+   * or metadata its saver reads without system messages.
+   */
+  async #isStoredAsSent(input: {
+    projectId: string;
+    patch: TraceEditOverlayPatch;
+    viewerUserId: string;
+  }): Promise<boolean> {
+    const { projectId, patch, viewerUserId } = input;
+    if (holdsPlaceholder(patch)) return false;
+    if (!correctsUnheldAttributes({ incoming: patch, stored: null })) return true;
+    const protections = await this.resolveViewerProtections({ projectId, userId: viewerUserId });
+    return !hiddenCategoryAudience({ protections, category: "system" }).hidden;
+  }
+
+  /** A first correction with nothing to put back is stored, and answered, as sent. */
   async saveTraceEditOverlayAsViewer(input: {
     projectId: string;
     traceId: string;
@@ -2872,7 +2891,7 @@ export class TraceModule implements TraceApi, CollectorApp {
     const { editOverlay } = this.#dependencies.traces;
     const { overlay: stored, asRead, isUnreadable } = await editOverlay.readStored(target);
     const write = { ...target, userId: input.viewerUserId, asRead };
-    if (asRead === null && !holdsPlaceholder(input.patch)) {
+    if (asRead === null && (await this.#isStoredAsSent(input))) {
       return editOverlay.upsert({ ...write, patch: input.patch });
     }
     // `annotations:update` carries no trace proof: main reads the summary own-only.
@@ -2883,8 +2902,18 @@ export class TraceModule implements TraceApi, CollectorApp {
     });
     const view = await this.viewerOverlayView({ ...input, authorization });
     if (isUnreadable) refuseReplacingUnreadable(view);
-    const patch = restoreWithheldEdits({ incoming: input.patch, stored: stored?.patch, ...view });
-    const original = holdsPlaceholder(patch) ? await this.readUnprotectedTrace(target) : null;
+    const { protections } = view;
+    const edits = { incoming: input.patch, stored: stored?.patch };
+    const mayDropSystem =
+      hiddenCategoryAudience({ protections, category: "system" }).hidden &&
+      correctsUnheldAttributes(edits);
+    const captured = mayDropSystem ? await this.readUnprotectedTrace(target) : null;
+    const incoming = captured
+      ? restoreCapturedSystemMessages({ ...edits, original: captured, protections })
+      : input.patch;
+    const patch = restoreWithheldEdits({ ...edits, incoming, ...view });
+    const original =
+      captured ?? (holdsPlaceholder(patch) ? await this.readUnprotectedTrace(target) : null);
     const resolved = withPlaceholdersResolved({
       patch,
       stored: stored?.patch,
