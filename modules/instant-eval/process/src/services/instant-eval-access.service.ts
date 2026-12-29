@@ -145,13 +145,14 @@ export class InstantEvalAccessService {
     ) {
       return false;
     }
-    if (!(await this.releasedFor({ projectId, organizationId }))) return false;
-    return !(await this.isUnpaid(organizationId));
+    // A free plan past its dollar stays enabled: the run budget refuses its next run with the
+    // amounts, while past runs and judged-query reads keep working (ADR-174 decision 12).
+    return this.releasedFor({ projectId, organizationId });
   }
 
   /**
-   * Released to LangWatch's model on the hosted service, past its free allowance with nothing to
-   * charge; a project on its own decision model pays with its own key and is never asked.
+   * Released to LangWatch's model on the hosted service, on a free plan past its free dollar, so
+   * its next judgement would be refused; an own decision model pays with its own key.
    */
   async isPaymentRequired({ projectId }: { projectId: string }): Promise<boolean> {
     if (!this.hostedPayers) return false;
@@ -169,7 +170,7 @@ export class InstantEvalAccessService {
 
   /**
    * Never where LangWatch switched hosted off. Hosted: the flag, the launch gate for every plan
-   * (paying is asked apart). Judging through Connect: the license alone, never the flag.
+   * (the run budget asks about paying). Judging through Connect: the license alone, never the flag.
    * Elsewhere, a checkout with its own key, the flag.
    */
   private async releasedFor({

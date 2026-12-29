@@ -629,9 +629,9 @@ export const selfHostedJudgeAccessSchema = z.enum([
 export type SelfHostedJudgeAccess = z.infer<typeof selfHostedJudgeAccessSchema>;
 
 /**
- * What the refusal popover offers a project that may not judge on LangWatch's model: a paid plan
- * (`payment_required`) past its free allowance, a word with us (`contact_us`) where it
- * is not released, or the reason a self-hosted install is not released.
+ * What the access read offers: a paid plan (`payment_required`) for a free plan past its dollar,
+ * which stays released; a word with us (`contact_us`) where it is not released; or the reason a
+ * self-hosted install is not released.
  */
 const instantEvalOptInOfferSchemaDefinition = z.union([
   z.enum(["payment_required", "contact_us"]),

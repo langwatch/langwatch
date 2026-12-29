@@ -108,20 +108,6 @@ describe("given the organization has spent its free budget", () => {
   });
 });
 
-describe("given the server refuses the estimate as payment required", () => {
-  /** @scenario "Instant Evals that need payment open the payment popover" */
-  it("opens the payment popover over the eval chip, and closing it leaves the chip", () => {
-    const { result } = renderHook(() => useInstantEvalRoute({ isInstantEvalAvailable: true }));
-    act(() => result.current.onInstantEvalRoute(payload));
-    act(() =>
-      estimateCallbacks().onError?.(handledError({ code: "instant_eval_payment_required" })),
-    );
-
-    expect(result.current.refusal).toEqual({ kind: "payment_required" });
-    expect(useFilterStore.getState().queryText).toBe(CHIP_QUERY);
-  });
-});
-
 describe("given the deployment has no classifier", () => {
   /** @scenario "A missing classifier opens the model popover and keeps the eval chip" */
   it.each([
@@ -477,22 +463,6 @@ function lastCall(mutation: { mutate: { mock: { calls: [unknown, MutateOptions][
   if (!call) throw new Error("the mutation was not requested");
   return { input: call[0], options: call[1] };
 }
-
-describe("given a released organization past its free allowance with nothing to charge", () => {
-  /** @scenario "Instant Evals that need payment open the payment popover" */
-  it("opens the payment popover with no estimate, and holds nothing to resume", () => {
-    const { result } = renderHook(() =>
-      useInstantEvalRoute({ isInstantEvalAvailable: false, optInOffer: "payment_required" }),
-    );
-    act(() => result.current.onInstantEvalRoute(payload));
-
-    expect(mutations.estimate.mutate).not.toHaveBeenCalled();
-    expect(result.current.refusal).toEqual({ kind: "payment_required" });
-
-    act(() => result.current.pickDecisionModel("azure/decisions:microsoft-decision-1"));
-    expect(mutations.assign.mutate).not.toHaveBeenCalled();
-  });
-});
 
 describe("given Instant Evals the release holds back", () => {
   /** @scenario "Instant Evals held back open the contact-us popover" */

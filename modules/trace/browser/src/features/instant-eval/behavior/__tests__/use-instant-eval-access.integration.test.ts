@@ -32,7 +32,7 @@ describe("useInstantEvalAccess", () => {
         data: {
           released: false,
           hostedReleased: true,
-          offer: "payment_required",
+          offer: "contact_us",
           viaConnect: false,
         },
         isLoading: false,
@@ -42,7 +42,7 @@ describe("useInstantEvalAccess", () => {
 
       expect(result.current).toEqual({
         isAvailable: false,
-        optInOffer: "payment_required",
+        optInOffer: "contact_us",
         viaConnect: false,
       });
     });

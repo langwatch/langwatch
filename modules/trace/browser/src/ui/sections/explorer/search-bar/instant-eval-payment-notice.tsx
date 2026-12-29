@@ -29,13 +29,13 @@ export const InstantEvalPaymentNotice: React.FC<{ canManageBilling?: boolean }> 
     props.canManageBilling ?? traceHost?.hasPermission("subscription:manage") ?? false;
   const { project } = useOrganizationTeamProject();
   // The read the search bar already made, answered from the same cache.
-  const { isAvailable, optInOffer } = useInstantEvalAccess({ projectId: project?.id });
+  const { optInOffer } = useInstantEvalAccess({ projectId: project?.id });
   const queryText = useFilterStore((s) => s.queryText);
   const notice = useFilterStore((s) => s.instantEvalPaymentNotice);
 
   // The strip speaks only for the query in the bar, and only while payment is still missing.
   const isAboutThisQuery = notice?.projectId === project?.id && notice?.query === queryText;
-  const isUnpaid = !isAvailable && optInOffer === "payment_required";
+  const isUnpaid = optInOffer === "payment_required";
   if (!notice || !isAboutThisQuery || !isUnpaid) return null;
 
   return (

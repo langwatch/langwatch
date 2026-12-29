@@ -5109,11 +5109,6 @@ const presentations = {
     title: "That run doesn't exist",
     describe: () => "The run may have been deleted, or the id may belong to another project.",
   },
-  instant_eval_payment_required: {
-    title: "Pick a paid plan to keep judging",
-    describe: () =>
-      "This organization has used its free Instant Evals allowance. An organization admin can pick a paid plan in Settings, Plan & billing to keep judging. Nothing was judged or charged.",
-  },
   instant_eval_query_budget_exceeded: {
     title: "That's too much text to judge in one query",
     describe: () =>

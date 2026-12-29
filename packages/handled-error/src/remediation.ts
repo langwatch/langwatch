@@ -1677,14 +1677,6 @@ const registry = {
     ],
     docsPath: "/features/instant-evals/limits-and-cost",
   },
-  instant_eval_payment_required: {
-    tips: [
-      "On the hosted service, a free plan judges within its free allowance, and a paid plan judges on",
-      "An organization admin or billing member picks a paid plan in Settings, then Plan & billing; prepaid credits pay for API calls, not Instant Evals in the app; nothing was judged or charged",
-      "A project on its own decision model is never asked: pick one in the Instant Evals column of Default models",
-    ],
-    docsPath: "/features/instant-evals/limits-and-cost",
-  },
   instant_eval_not_found: {
     tips: [
       "Read `meta.runId`; no run of the authenticated project carries that id",

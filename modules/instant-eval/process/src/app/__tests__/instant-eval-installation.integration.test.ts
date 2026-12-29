@@ -357,18 +357,15 @@ describe("given a process that installs Instant Evals over the memory tier", () 
   });
 
   describe("when a project's flag is on and a free plan has spent its dollar", () => {
-    /** @scenario "A released organization past its free allowance with nothing to charge may not judge, and is told to pay" */
-    it("may not judge, stays released, and is offered a paid plan", async () => {
+    /** @scenario "A free plan past its free dollar stays released, and its next judgement is refused by the run budget" */
+    it("stays enabled and released, and is offered a paid plan", async () => {
       await withInstallation({ isPastFreeAllowance: true }, async (api) => {
-        await expect(api.isEnabled({ projectId: PROJECT })).resolves.toBe(false);
+        await expect(api.isEnabled({ projectId: PROJECT })).resolves.toBe(true);
         await expect(api.getOptInAccess({ projectId: PROJECT })).resolves.toMatchObject({
-          released: false,
+          released: true,
           hostedReleased: true,
           offer: "payment_required",
         });
-        await expect(
-          codeOf(api.createRun({ projectId: PROJECT, actor: ACTOR, input: runOf() })),
-        ).resolves.toBe("instant_eval_payment_required");
       });
     });
   });

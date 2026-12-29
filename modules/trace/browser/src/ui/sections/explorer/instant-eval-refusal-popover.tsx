@@ -21,18 +21,17 @@ import type React from "react";
 import { DecisionModelPicker } from "./decision-model-picker.tsx";
 
 /**
- * Why an Instant Eval did not start. `payment_required` is a released organization past its free
- * allowance with nothing to charge; `unreleased` a project the release holds back. A self-hosted
- * install is told its own reason, one per remedy: license, admin switch, connection or operator.
+ * Why an Instant Eval did not start. `budget` is a free plan past its free dollar; `unreleased` a
+ * project the release holds back. A self-hosted install is told its own reason, one per remedy:
+ * license, admin switch, connection or operator.
  */
 export type InstantEvalRefusal =
   | { kind: "budget" }
   | { kind: "model" }
-  | { kind: "payment_required" }
   | { kind: "unreleased" }
   | { kind: ExplorerSelfHostedInstantEvalOffer };
 
-/** Plan & billing: where a paid plan is picked, which lifts either refusal. */
+/** Plan & billing: where a paid plan is picked, which lifts the budget refusal. */
 export const UPGRADE_HREF = "/settings/subscription";
 
 /** Where a model provider is connected, which is what a judge runs on. */
@@ -193,6 +192,15 @@ function refusalCopyFor(
   const what =
     "An Instant Eval reads every result in this view and keeps the ones that answer your question, which no filter can do.";
   const skip = "Skip searches your words without the eval.";
+  if (refusal.kind === "budget" && !canManageBilling) {
+    // Plan & billing offers a member nothing to do, so the member is sent to an admin instead.
+    return {
+      title: "Your free Instant Evals quota is used up",
+      body: `${what} Ask an organization admin to pick a paid plan in Settings, Plan & billing. ${skip}`,
+      ownModel: OWN_MODEL_LINK,
+      dismiss: "Skip",
+    };
+  }
   if (refusal.kind === "budget") {
     return {
       title: "Your free Instant Evals quota is used up",
@@ -217,24 +225,6 @@ function refusalCopyFor(
   }
   if (isSelfHostedRefusal(refusal.kind)) {
     return SELF_HOSTED_REFUSAL_COPY[refusal.kind];
-  }
-  if (refusal.kind === "payment_required" && !canManageBilling) {
-    // Plan & billing offers a member nothing to do, so the member is sent to an admin instead.
-    return {
-      title: "Instant Evals need a paid plan",
-      body: `${what} Your organization's free allowance is used up. Ask an organization admin to pick a paid plan in Settings, Plan & billing. ${skip}`,
-      ownModel: OWN_MODEL_LINK,
-      dismiss: "Skip",
-    };
-  }
-  if (refusal.kind === "payment_required") {
-    return {
-      title: "Pick a paid plan to keep judging",
-      body: `${what} Your free allowance is used up: pick a paid plan in Plan & billing to keep judging. ${skip}`,
-      action: { label: "Plan & billing", href: UPGRADE_HREF },
-      ownModel: OWN_MODEL_LINK,
-      dismiss: "Skip",
-    };
   }
   const powerful =
     "Instant Evals are a powerful new tool that turns plain language questions into native filters.";
@@ -419,7 +409,7 @@ export function InstantEvalRefusalPopover({
 
 /** The two refusals Plan & billing lifts, shown as the upgrade state. */
 function isUpgrade(refusal: InstantEvalRefusal | null): boolean {
-  return refusal?.kind === "budget" || refusal?.kind === "payment_required";
+  return refusal?.kind === "budget";
 }
 
 /** The quiet link to Default models, where a project picks its own decision model. */

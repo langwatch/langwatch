@@ -41,7 +41,7 @@ describe("given an organization on the hosted service", () => {
   });
 
   describe("when it is on a free plan past its free dollar", () => {
-    /** @scenario "A released organization past its free allowance with nothing to charge may not judge, and is told to pay" */
+    /** @scenario "A free plan past its free dollar stays released, and its next judgement is refused by the run budget" */
     it("may not run", async () => {
       const { service } = payers({ isPast: () => true });
       await expect(service.mayRun("organization-1")).resolves.toBe(false);

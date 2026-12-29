@@ -44,10 +44,15 @@ function optionFor(options: HTMLElement[], value: string): HTMLElement {
 
 describe("given the organization has spent its free Instant Evals budget", () => {
   /** @scenario "A spent free budget opens the budget popover and keeps the eval chip" */
-  it("says in one line what Instant Evals find, and offers Upgrade and Skip", () => {
+  it("says in one line what Instant Evals find, and offers an admin Upgrade and Skip", () => {
     const onSkip = vi.fn();
     render(
-      <InstantEvalRefusalPopover refusal={{ kind: "budget" }} onClose={vi.fn()} onSkip={onSkip}>
+      <InstantEvalRefusalPopover
+        refusal={{ kind: "budget" }}
+        onClose={vi.fn()}
+        onSkip={onSkip}
+        canManageBilling
+      >
         <span>anchor</span>
       </InstantEvalRefusalPopover>,
       { wrapper },
@@ -220,59 +225,24 @@ describe("given the Instant Evals flag is off for the project", () => {
   });
 });
 
-describe("given a released organization past its free allowance with nothing to charge", () => {
-  /** @scenario "Instant Evals that need payment open the payment popover" */
-  it("says to pick a paid plan, links Plan & billing, and offers Skip", () => {
-    const onSkip = vi.fn();
-    render(
-      <InstantEvalRefusalPopover
-        refusal={{ kind: "payment_required" }}
-        onClose={vi.fn()}
-        onSkip={onSkip}
-        canManageBilling
-      >
-        <span>anchor</span>
-      </InstantEvalRefusalPopover>,
-      { wrapper },
-    );
-
-    expect(screen.getByText("Pick a paid plan to keep judging")).toBeTruthy();
-    expect(
-      screen.getByText(
-        "An Instant Eval reads every result in this view and keeps the ones that answer your question, which no filter can do. Your free allowance is used up: pick a paid plan in Plan & billing to keep judging. Skip searches your words without the eval.",
-      ),
-    ).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Plan & billing" }).getAttribute("href")).toBe(
-      UPGRADE_HREF,
-    );
-    expect(screen.queryByRole("button", { name: "Enable" })).toBeNull();
-
-    fireEvent.click(screen.getByRole("button", { name: "Skip" }));
-    expect(onSkip).toHaveBeenCalledTimes(1);
-  });
-
+describe("given a free plan past its free Instant Evals dollar", () => {
   /** @scenario "A member past the free allowance is told to ask an admin, never sent to Plan & billing" */
-  it("tells a member who can't change the plan to ask an admin, with no Plan & billing link", () => {
+  it("tells a member who can't change the plan to ask an admin, with no billing link", () => {
     render(
-      <InstantEvalRefusalPopover
-        refusal={{ kind: "payment_required" }}
-        onClose={vi.fn()}
-        onSkip={vi.fn()}
-      >
+      <InstantEvalRefusalPopover refusal={{ kind: "budget" }} onClose={vi.fn()} onSkip={vi.fn()}>
         <span>anchor</span>
       </InstantEvalRefusalPopover>,
       { wrapper },
     );
 
-    expect(screen.getByText("Instant Evals need a paid plan")).toBeTruthy();
+    expect(screen.getByText("Your free Instant Evals quota is used up")).toBeTruthy();
     expect(
-      screen.getByText(
-        /Ask an organization admin to pick a paid plan in Settings, Plan & billing\./,
-      ),
+      screen.getByText(/Ask an organization admin to pick a paid plan in Settings, Plan & billing\./),
     ).toBeTruthy();
-    expect(screen.queryByRole("link", { name: "Plan & billing" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Compare plans" })).toBeNull();
     expect(screen.getByRole("button", { name: "Skip" })).toBeTruthy();
   });
+
 });
 
 describe("given a self-hosted install that judges through LangWatch", () => {
@@ -396,7 +366,6 @@ describe("given an eval chip refused on a self-hosted install", () => {
 describe("given an eval chip refused by a gate on LangWatch's own model", () => {
   const gated: InstantEvalRefusal[] = [
     { kind: "budget" },
-    { kind: "payment_required" },
     { kind: "unreleased" },
     { kind: "not_in_license" },
     { kind: "switched_off" },

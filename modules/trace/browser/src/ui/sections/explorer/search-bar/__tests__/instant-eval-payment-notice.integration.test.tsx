@@ -100,7 +100,7 @@ describe("given a sentence that would have been an Instant Eval was searched whi
   describe("when the organization has since paid", () => {
     /** @scenario "A sentence that would have been an Instant Eval says the free allowance is used up" */
     it("shows nothing", () => {
-      access.isAvailable = true;
+      access.optInOffer = undefined;
       searchedWhileUnavailable();
       render(<InstantEvalPaymentNotice />, { wrapper });
       expect(screen.queryByTestId("instant-eval-payment-notice")).toBeNull();

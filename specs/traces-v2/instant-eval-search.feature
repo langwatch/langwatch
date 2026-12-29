@@ -616,12 +616,12 @@ Feature: Instant Evals inside the Trace Explorer
 
     @unit
     Scenario: A sentence that would have been an Instant Eval is still recognised while nothing pays
-      Given Instant Evals released to an organization past its free allowance with nothing to charge
+      Given Instant Evals released to a free plan past its free dollar
       When the browser asks instantEval.classifySearch to classify "conversations where the user is annoyed"
       Then the classifier is offered instant_eval, since a paid plan turns them on
       And the answer still says Instant Evals are not available
       And a project the release flag holds back is not offered instant_eval, and nobody is asked who pays
-      And when who pays cannot be read, the sentence goes to the judgement, whose run gate asks again
+      And when who pays cannot be read, the sentence goes to the judgement, whose run budget refuses it with the amounts
 
     @unit
     Scenario: A sentence that would have been an Instant Eval is marked while they are unavailable

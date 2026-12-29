@@ -105,9 +105,9 @@ describe("given a run reading a statement that calls an eval function", () => {
     });
   });
 
-  describe("when an organization on the hosted service is released, past its allowance with nothing to charge", () => {
+  describe("when a free plan on the hosted service is released and past its free dollar", () => {
     /** @scenario "Every read a run makes carries Instant Evals' own answer to whether eval functions may run" */
-    it("states that eval functions are refused", async () => {
+    it("states that eval functions are allowed, as the run budget refuses its next judgement", async () => {
       const read = passFor({
         flag: true,
         judgesThroughConnect: false,
@@ -115,7 +115,7 @@ describe("given a run reading a statement that calls an eval function", () => {
         hosted: true,
       });
 
-      await expect(read()).resolves.toEqual([false]);
+      await expect(read()).resolves.toEqual([true]);
     });
   });
 

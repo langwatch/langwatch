@@ -36,24 +36,6 @@ export class InstantEvalQueryBudgetExceededError extends HandledError {
   }
 }
 
-/**
- * A free plan has used its free allowance, so a run or judged query is refused until a paid plan
- * is picked (ADR-174 decision 12); a paid plan is never refused this way. Nothing was judged.
- * @see modules/instant-eval/specs/instant-eval-opt-in.feature
- */
-export class InstantEvalPaymentRequiredError extends HandledError {
-  declare readonly code: "instant_eval_payment_required";
-
-  constructor() {
-    super(
-      "instant_eval_payment_required",
-      "This organization has used its free Instant Evals allowance. Ask an organization admin to pick a paid plan in Settings, Plan & billing.",
-      { httpStatus: 402, fault: "customer", ...remediation("instant_eval_payment_required") },
-    );
-    this.name = "InstantEvalPaymentRequiredError";
-  }
-}
-
 /** The questions alone fill the judge's state, leaving no room for any text. */
 export class InstantEvalQuestionsTooLongError extends HandledError {
   declare readonly code: "instant_eval_questions_too_long";

@@ -26,17 +26,17 @@ function service(overrides: Partial<InstantEvalOptInPeers> = {}) {
 
 const asked = { projectId: "project-1" };
 
-describe("given a released organization on the hosted service that can't pay", () => {
+describe("given a released free plan on the hosted service past its free dollar", () => {
   describe("when the popover asks what to offer", () => {
-    /** @scenario "A released organization past its free allowance with nothing to charge may not judge, and is told to pay" */
-    it("is not released, and is offered a paid plan", async () => {
+    /** @scenario "A free plan past its free dollar stays released, and its next judgement is refused by the run budget" */
+    it("stays released, and is offered a paid plan", async () => {
       const { optIns } = service({
         isReleased: async () => true,
         isHostedReleased: async () => true,
         isPaymentRequired: async () => true,
       });
       await expect(optIns.getAccess(asked)).resolves.toEqual({
-        released: false,
+        released: true,
         hostedReleased: true,
         offer: "payment_required",
         viaConnect: false,

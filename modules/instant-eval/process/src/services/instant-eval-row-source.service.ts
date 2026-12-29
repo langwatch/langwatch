@@ -14,10 +14,7 @@ import {
   type LangWatchQLProtections,
   type LangWatchQLQueryResult,
 } from "@langwatch/analytics-contract";
-import {
-  InstantEvalNotEnabledError,
-  InstantEvalPaymentRequiredError,
-} from "@langwatch/instant-eval-contract";
+import { InstantEvalNotEnabledError } from "@langwatch/instant-eval-contract";
 
 import { instantEvalSampleBuckets } from "../rules/instant-eval-composition.rules.ts";
 import { isInstantEvalQueryIdentityRefused } from "../rules/instant-eval-query-identity.rules.ts";
@@ -49,8 +46,6 @@ export interface InstantEvalStatementRunner {
 /** This module's own answer to whether the project may call an eval function. */
 export interface InstantEvalGate {
   isEnabled(input: { projectId: string }): Promise<boolean>;
-  /** Asked only once a pass is refused, to say payment rather than release. */
-  isPaymentRequired(input: { projectId: string }): Promise<boolean>;
 }
 
 /** What one pass reads about its selection, whoever asked for it. */
@@ -193,11 +188,8 @@ export class InstantEvalRowSourceService {
         isInstantEvalsEnabled,
       });
     } catch (error) {
-      if (!isInstantEvalQueryIdentityRefused(error)) throw error;
-      if (await this.access.isPaymentRequired({ projectId: caller.id })) {
-        throw new InstantEvalPaymentRequiredError();
-      }
-      throw new InstantEvalNotEnabledError();
+      if (isInstantEvalQueryIdentityRefused(error)) throw new InstantEvalNotEnabledError();
+      throw error;
     }
     const isTruncated = execution.rows.length > maxRows;
     if (isTruncated && name !== undefined) throw new InstantEvalResultTruncatedError(name);

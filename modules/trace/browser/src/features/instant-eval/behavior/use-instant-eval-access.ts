@@ -11,7 +11,7 @@ import { api } from "../../../behavior/trace-api.ts";
 export interface InstantEvalAccess {
   /** True while the read is in flight: a server refusal then says why. */
   isAvailable: boolean;
-  /** What the popover offers a refused reader: the switch, an admin, or us. */
+  /** The refused reader's offer, or `payment_required` for a free plan past its dollar. */
   optInOffer: ExplorerInstantEvalOptInAccess["offer"] | undefined;
   /** The install judges through LangWatch: "can't run right now" names the two addresses. */
   viaConnect: boolean;

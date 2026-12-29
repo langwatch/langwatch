@@ -118,7 +118,7 @@ export class InstantEvalClassifySearchService {
 
   /**
    * The payer read, never a refusal of its own: unreadable, the sentence routes to the judgement,
-   * whose run gate reads the payer again and says what is missing.
+   * whose run budget refuses it with the amounts.
    */
   async #isPaymentRequired({ projectId }: { projectId: string }): Promise<boolean> {
     try {

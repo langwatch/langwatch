@@ -157,7 +157,7 @@ describe("given Instant Evals are not released for the project", () => {
   });
 });
 
-describe("given Instant Evals released to an organization that can't pay for them", () => {
+describe("given Instant Evals released to a free plan past its free dollar", () => {
   describe("when the browser asks to classify a sentence that needs judging", () => {
     /** @scenario "A sentence that would have been an Instant Eval is still recognised while nothing pays" */
     it("offers instant_eval to the classifier and still reports Instant Evals unavailable", async () => {
@@ -172,7 +172,7 @@ describe("given Instant Evals released to an organization that can't pay for the
 
   describe("when who pays cannot be read", () => {
     /** @scenario "A sentence that would have been an Instant Eval is still recognised while nothing pays" */
-    it("routes to the judgement, whose run gate asks again and says what is missing", async () => {
+    it("routes to the judgement, whose run budget refuses it with the amounts", async () => {
       const { service, asked } = harness({
         paymentRequired: async () => {
           throw new Error("billing down");

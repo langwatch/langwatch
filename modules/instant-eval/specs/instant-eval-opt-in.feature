@@ -13,9 +13,10 @@ Feature: Instant Evals run where they are released and someone pays for them
     dollar is spent, and a paid plan judges on. A metered paid plan is billed monthly; a paid plan on
     tiered pricing is not charged per call yet, as on main, until the tiered work lands. Prepaid
     credits pay for API calls to LangWatch models (ADR-252), not for Instant Evals in the app. A free
-    plan past its dollar is refused up front as payment required, and told to pick a paid plan. Its
-    past runs stay readable: reading judges and charges nothing. Online evaluations keep the judge's
-    own cap, unchanged;
+    plan past its dollar stays released: its next run, estimate or judged query is refused by the
+    run budget with its amounts, as on main, and its past runs stay readable. The access read
+    offers it a paid plan, so the search bar says why a sentence was searched instead. Online
+    evaluations keep the judge's own cap, unchanged;
   - a self-hosted install that judges through LangWatch is released by its license alone, and an
     organization admin can still switch hosted judging off in Settings, Connect; the operator's
     release flag never releases it. It is never asked to pay: its license is the agreement;
@@ -45,13 +46,14 @@ Feature: Instant Evals run where they are released and someone pays for them
       Then it may
 
     @unit @integration
-    Scenario: A released organization past its free allowance with nothing to charge may not judge, and is told to pay
+    Scenario: A free plan past its free dollar stays released, and its next judgement is refused by the run budget
       Given an organization on the hosted service on a free plan, even one holding credits
       And its free dollar is spent
       And the release flag is on for the project
       When the project asks whether it may judge
-      Then it may not, and it is still released
+      Then it may, and it is still released, so its past runs, samples and judged-query reads work
       And the access read offers a paid plan, the same for every member
+      And its next run, estimate or judged query is refused "instant_eval_free_budget_exhausted" with its amounts, as on main
 
     @unit
     Scenario: The answer is kept ten seconds, so a new plan is honoured within seconds
@@ -78,44 +80,15 @@ Feature: Instant Evals run where they are released and someone pays for them
       When the project asks whether it may judge
       Then it may, and the free budget is never read
 
-  Rule: A project past its free allowance with nothing to charge is told to add a paid plan, wherever it asks
-
-    @unit @integration
-    Scenario: A run in an organization that can't pay is refused as payment required
-      Given a released organization past its free allowance with nothing to charge
-      When it estimates or starts a run
-      Then it is refused "instant_eval_payment_required", and nothing is read or judged
-      And the words name a paid plan, and Settings, Plan & billing
-
-    @unit
-    Scenario: Past runs stay readable in an organization that can't pay
-      Given a released organization past its free allowance with nothing to charge
-      When it lists its past runs, or reads one and its judgements
-      Then they are answered as before, since reading judges nothing and charges nothing
-
-    @unit
-    Scenario: A judged query in an organization that can't pay is refused as payment required
-      Given a released organization past its free allowance with nothing to charge
-      When a judged query's read is refused for its eval function
-      Then it is refused "instant_eval_payment_required", not "instant_eval_not_enabled"
-
-    @integration
-    Scenario: Instant Evals that need payment open the payment popover
-      Given a project whose access offers a paid plan
-      And a reader who may change the plan
-      When the reader submits an eval chip
-      Then a closable popover anchored under the search bar says the free allowance is used and Instant Evals need a paid plan
-      And it links "Plan & billing" to the organization's billing settings
-      And it offers no "Enable" and no switch, and never names a backend model
-      And no estimate is requested and the typed query stays in the bar
+  Rule: A reader past the free allowance is told who can pick a paid plan
 
     @integration
     Scenario: A member past the free allowance is told to ask an admin, never sent to Plan & billing
       Given a project whose access offers a paid plan
       And a reader who may not change the plan
-      When the reader submits an eval chip, or a sentence is searched instead of judged
+      When the reader's eval chip is refused by the free budget, or a sentence is searched instead of judged
       Then the words ask them to ask an organization admin for a paid plan
-      And no "Plan & billing" link is offered, since that page lets them do nothing
+      And no "Compare plans" or "Plan & billing" link is offered, since that page lets them do nothing
 
   Rule: A self-hosted install is released by its license alone, and told why when it is not
 

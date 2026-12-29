@@ -41,8 +41,6 @@ function refusalOf({ error }: { error: unknown }): InstantEvalRefusal | null {
   const handled = readHandledError(error);
   if (!handled) return null;
   if (handled.code === "instant_eval_free_budget_exhausted") return { kind: "budget" };
-  // Asked again by the server when the access read was stale, or a past run was opened.
-  if (handled.code === "instant_eval_payment_required") return { kind: "payment_required" };
   if (
     handled.code === "instant_eval_not_enabled" ||
     handled.code === "instant_eval_classifier_not_configured" ||
@@ -472,7 +470,6 @@ function useInstantEvalRefusalActions({
 function unreleasedRefusalOf(
   optInOffer: ExplorerInstantEvalOptInAccess["offer"] | undefined,
 ): InstantEvalRefusal {
-  if (optInOffer === "payment_required") return { kind: "payment_required" };
   if (isSelfHostedRefusal(optInOffer)) return { kind: optInOffer };
   return { kind: "unreleased" };
 }

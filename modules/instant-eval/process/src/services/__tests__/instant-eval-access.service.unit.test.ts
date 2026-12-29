@@ -212,9 +212,9 @@ describe("given an organization on the hosted service with the release flag on",
     });
   });
 
-  describe("when its free allowance is spent and nothing can be charged", () => {
-    /** @scenario "A released organization past its free allowance with nothing to charge may not judge, and is told to pay" */
-    it("may not judge, is still released, and payment is required", async () => {
+  describe("when it is on a free plan past its free dollar", () => {
+    /** @scenario "A free plan past its free dollar stays released, and its next judgement is refused by the run budget" */
+    it("stays enabled and released, and says payment is required", async () => {
       const access = gate({
         isJudgeConfigured: () => true,
         flags: released,
@@ -222,7 +222,7 @@ describe("given an organization on the hosted service with the release flag on",
         hostedPayers: PAYS_NOTHING,
       });
 
-      await expect(access.isEnabled({ projectId: "project-1" })).resolves.toBe(false);
+      await expect(access.isEnabled({ projectId: "project-1" })).resolves.toBe(true);
       await expect(access.isReleased({ projectId: "project-1" })).resolves.toBe(true);
       await expect(access.isPaymentRequired({ projectId: "project-1" })).resolves.toBe(true);
     });

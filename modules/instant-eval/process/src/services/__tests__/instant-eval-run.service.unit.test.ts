@@ -181,7 +181,6 @@ function harness(
   const peers: InstantEvalRunPeers = {
     isEnabled: async () => true,
     isReleased: async () => false,
-    isPaymentRequired: async () => false,
     isQueryIdentityAvailable: () => true,
     ensureQueryTenant: async () => true,
     resolveCaller: async ({ projectId }) => ({
@@ -279,45 +278,6 @@ describe("creating a run", () => {
       service.createRun({ projectId: "project-1", actor: ACTOR, input: { sql: "SELECT 1" } }),
     ).rejects.toMatchObject({ code: "instant_eval_classifier_not_configured", httpStatus: 403 });
     expect(statements.accepted).toEqual([]);
-  });
-
-  /** @scenario "A run in an organization that can't pay is refused as payment required" */
-  it("refuses a released organization with nothing to pay with, before anything reads", async () => {
-    const { service, statements } = harness({
-      peers: {
-        isEnabled: async () => false,
-        isReleased: async () => true,
-        isPaymentRequired: async () => true,
-      },
-    });
-
-    await expect(
-      service.createRun({ projectId: "project-1", actor: ACTOR, input: { sql: "SELECT 1" } }),
-    ).rejects.toMatchObject({ code: "instant_eval_payment_required", httpStatus: 402 });
-    await expect(
-      service.estimateRun({ projectId: "project-1", actor: ACTOR, input: { sql: "SELECT 1" } }),
-    ).rejects.toMatchObject({ code: "instant_eval_payment_required" });
-    expect(statements.accepted).toEqual([]);
-  });
-
-  /** @scenario "Past runs stay readable in an organization that can't pay" */
-  it("still lists and reads past runs where only payment is missing", async () => {
-    const { service } = harness({
-      peers: {
-        isEnabled: async () => false,
-        isReleased: async () => true,
-        isPaymentRequired: async () => true,
-      },
-    });
-
-    const runs = await service.findRuns({ projectId: "project-1", limit: 5 });
-    expect(runs.length).toBeGreaterThan(0);
-    await expect(
-      service.getRun({ projectId: "project-1", runId: "instanteval_1" }),
-    ).resolves.toMatchObject({ id: "instanteval_1" });
-    await expect(
-      service.getResultsPage({ projectId: "project-1", runId: "instanteval_1", limit: 10 }),
-    ).resolves.toEqual({ judgments: [] });
   });
 
   it("refuses a project with no query identity provisioned", async () => {

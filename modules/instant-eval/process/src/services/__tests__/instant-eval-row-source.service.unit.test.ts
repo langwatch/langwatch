@@ -15,10 +15,7 @@ import {
 } from "../instant-eval-row-source.service.ts";
 
 /** Instant Evals released for every project: the gate a pass states, open. */
-const OPEN_GATE = {
-  isEnabled: () => Promise.resolve(true),
-  isPaymentRequired: () => Promise.resolve(false),
-};
+const OPEN_GATE = { isEnabled: () => Promise.resolve(true) };
 
 const CALLER = { id: "project-1", lwqlKey: "lwql-secret" };
 const PROTECTIONS = {
@@ -258,26 +255,6 @@ describe("given a query identity ClickHouse refuses to log in", () => {
     await expect(
       source.probe({ caller: CALLER, protections: PROTECTIONS, sql: SQL }),
     ).rejects.toMatchObject({ code: "instant_eval_not_enabled", httpStatus: 403 });
-  });
-
-  /** @scenario "A judged query in an organization that can't pay is refused as payment required" */
-  it("answers as payment required where a released organization has nothing to pay with", async () => {
-    const refused: InstantEvalStatementRunner = {
-      executeLangWatchQLPass: async () => {
-        throw Object.assign(new Error("lwql: Authentication failed"), {
-          code: "516",
-          type: "AUTHENTICATION_FAILED",
-        });
-      },
-    };
-    const source = InstantEvalRowSourceService.create({
-      analytics: refused,
-      access: { isEnabled: async () => false, isPaymentRequired: async () => true },
-    });
-
-    await expect(
-      source.probe({ caller: CALLER, protections: PROTECTIONS, sql: SQL }),
-    ).rejects.toMatchObject({ code: "instant_eval_payment_required", httpStatus: 402 });
   });
 
   it("leaves every other ClickHouse error as it was", async () => {

@@ -1266,21 +1266,6 @@ describe("agent_payload_too_large", () => {
   });
 });
 
-describe("instant_eval_payment_required", () => {
-  describe("when an organization past its free allowance with nothing to charge asks", () => {
-    /** @scenario "A run in an organization that can't pay is refused as payment required" */
-    it("names a paid plan and where an admin picks it", () => {
-      const { title, description } = explainHandledError(
-        shape({ code: "instant_eval_payment_required", httpStatus: 402 }),
-      );
-
-      expect(title).toBe("Pick a paid plan to keep judging");
-      expect(description).toBe(
-        "This organization has used its free Instant Evals allowance. An organization admin can pick a paid plan in Settings, Plan & billing to keep judging. Nothing was judged or charged.",
-      );
-    });
-  });
-});
 describe("agent_test_refused", () => {
   describe("when the reason is longer than a sentence", () => {
     /** @scenario "Technical detail stops at the trace id" */

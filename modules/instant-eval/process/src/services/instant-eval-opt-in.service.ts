@@ -50,7 +50,9 @@ export class InstantEvalOptInService {
       this.judgesThroughConnect(),
     ]);
     const offer = isPaymentRequired ? "payment_required" : await this.offerFor(organizationId);
-    return { released: isReleased && !isPaymentRequired, hostedReleased, offer, viaConnect };
+    // A free plan past its dollar stays released: its next run is refused by the budget with the
+    // amounts, and the offer lets the search bar say why a sentence was searched instead.
+    return { released: isReleased, hostedReleased, offer, viaConnect };
   }
 
   /** A self-hosted install judging through LangWatch: "can't run" then names its two hosts. */
