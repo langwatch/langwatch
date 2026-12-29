@@ -61,6 +61,7 @@ export {
   signUpMode,
   slackApiBase,
   slackWebhookBase,
+  sessionBaseUrl,
   telemetryExporterEndpoint,
   trustedIdpOrigins,
 } from "./deployment-facts.ts";

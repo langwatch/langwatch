@@ -26,6 +26,9 @@ import {
 } from "../langy-panel-turn-stream.service.ts";
 
 type UiActions = NonNullable<LangyPanelConversationMembers["uiActions"]>;
+type VisibleConversation = NonNullable<
+  Awaited<ReturnType<LangyPanelConversationMembers["langy"]["findByIdVisible"]>>
+>;
 
 const caller = { userId: "user_1", name: "Ada", email: "ada@example.com" };
 const projectId = "project_1";
@@ -179,6 +182,39 @@ describe("LangyPanelConversationService", () => {
     await expect(
       service.claimUiAction({ caller, projectId, conversationId: "c_1", actionId: "a_1" }),
     ).resolves.toEqual({ isClaimed: false });
+  });
+
+  /** @scenario "A claim whose answer is lost is asked once more" */
+  it("gives a claim asked again as the same attempt the same answer", async () => {
+    const { uiActions } = MemoryLangyRepositories.create();
+    const claim = { caller, projectId, conversationId: "c_1", actionId: "a_1" };
+    await uiActions.publishPending({
+      actionId: claim.actionId,
+      pending: {
+        projectId,
+        conversationId: claim.conversationId,
+        turnId: "t_1",
+        kind: "workbench.run",
+        userId: caller.userId,
+      },
+      ttlSeconds: 60,
+    });
+    const service = panel({
+      langy: createApiFixture<LangyPanelConversationMembers["langy"]>({
+        findByIdVisible: async () => createApiFixture<VisibleConversation>(),
+      }),
+      uiActions: LangyUiActionPageService.create({ uiActions }),
+    });
+
+    await expect(service.claimUiAction({ ...claim, attemptId: "tab_1" })).resolves.toEqual({
+      isClaimed: true,
+    });
+    await expect(service.claimUiAction({ ...claim, attemptId: "tab_1" })).resolves.toEqual({
+      isClaimed: true,
+    });
+    await expect(service.claimUiAction({ ...claim, attemptId: "tab_2" })).resolves.toEqual({
+      isClaimed: false,
+    });
   });
 
   /** @scenario "A tab's completion reaches the action as the signed-in person's" */

@@ -14,6 +14,7 @@ import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  APP_BASE_URL,
   COLLECTOR_ENDPOINT,
   exportWith,
   rumInstallation,
@@ -25,10 +26,12 @@ async function door({
   hasCollector = true,
   collectorHeaders,
   callerAddress = null,
+  appBaseUrl = APP_BASE_URL,
 }: Readonly<{
   hasCollector?: boolean;
   collectorHeaders?: string;
   callerAddress?: string | null;
+  appBaseUrl?: string;
 }> = {}) {
   const collector = vi.fn(
     async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(null, { status: 200 }),
@@ -37,6 +40,7 @@ async function door({
   const runtime = await rumInstallation({
     collectorEndpoint: hasCollector ? COLLECTOR_ENDPOINT : undefined,
     collectorHeaders,
+    appBaseUrl,
   }).boot();
   const api = runtime.service(RumApi);
   const hono = createRestRuntime({
@@ -59,7 +63,11 @@ async function door({
       hono.fetch(
         new Request("http://api.test/api/rum/v1/traces", {
           method: "POST",
-          headers: { "content-type": "application/json", ...headers },
+          headers: {
+            "content-type": "application/json",
+            origin: new URL(appBaseUrl).origin,
+            ...headers,
+          },
           body,
         }),
       ),
@@ -98,7 +106,7 @@ describe("POST /api/rum/v1/traces", () => {
         collectorHeaders: "Authorization=Bearer abc123,x-scope=team",
       });
 
-      const response = await post(exportWith(1), { "x-langwatch-rum-session": "visit-1" });
+      const response = await post(exportWith(1));
 
       expect(response.status).toBe(202);
       expect(await response.text()).toBe("");
@@ -140,9 +148,110 @@ describe("POST /api/rum/v1/traces", () => {
     });
   });
 
+  describe("when one address sends a new session header on every report", () => {
+    /** @scenario "A new session header each time does not reset the address's budget" */
+    it("refuses every report past the address's budget", async () => {
+      const { post } = await door({ callerAddress: "203.0.113.9" });
+      const session = (index: number) => ({ "x-langwatch-rum-session": `visit-${index}` });
+
+      const statuses: number[] = [];
+      for (let index = 0; index < 305; index++) {
+        statuses.push((await post(exportWith(1), session(index))).status);
+      }
+
+      expect(statuses.slice(300)).toEqual([429, 429, 429, 429, 429]);
+      expect(statuses.slice(0, 300).every((status) => status === 202)).toBe(true);
+      expect(RUM_PER_CALLER_PER_MINUTE).toBe(300);
+    });
+  });
+
+  describe("when an office behind one address loads pages together", () => {
+    /** @scenario "An office behind one address loading pages together is not refused" */
+    it("accepts the boot report and the exporter batch of 150 page loads", async () => {
+      const { post } = await door({ callerAddress: "203.0.113.9" });
+      const statuses: number[] = [];
+
+      for (let page = 0; page < 150; page++) {
+        const beacon = {
+          "content-type": "text/plain;charset=UTF-8",
+          origin: "null",
+          "sec-fetch-site": "same-origin",
+        };
+        statuses.push((await post(exportWith(1), beacon)).status);
+        statuses.push(
+          (await post(exportWith(20), { origin: "null", "sec-fetch-site": "same-origin" })).status,
+        );
+      }
+
+      expect(statuses).toHaveLength(300);
+      expect(statuses.every((status) => status === 202)).toBe(true);
+    });
+  });
+
+  describe("when a span's trace id is all zeros", () => {
+    /** @scenario "A report with a malformed id answers 400 before anything is forwarded" */
+    it("answers 400 rum_payload_invalid and forwards nothing", async () => {
+      const { collector, post } = await door();
+      const body = JSON.stringify({
+        resourceSpans: [
+          { scopeSpans: [{ spans: [{ traceId: "0".repeat(32), spanId: "b7ad6b7169203331" }] }] },
+        ],
+      });
+
+      const response = await post(body);
+
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ code: "rum_payload_invalid" });
+      expect(collector).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when a report names another site as its origin", () => {
+    /** @scenario "A report from another site is refused" */
+    it("answers 403 cross_origin_refused and forwards nothing", async () => {
+      const { collector, post } = await door();
+
+      const response = await post(exportWith(1), { origin: "https://elsewhere.example" });
+
+      expect(response.status).toBe(403);
+      expect(await response.json()).toMatchObject({ code: "cross_origin_refused" });
+      expect(collector).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("given a deployment on its own domain", () => {
+    /** @scenario "A deployment on its own domain accepts reports from its own pages" */
+    it("accepts its own pages and refuses the default local address", async () => {
+      const { post } = await door({ appBaseUrl: "https://langwatch.acme.example" });
+
+      const own = await post(exportWith(1), { origin: "https://langwatch.acme.example" });
+      const local = await post(exportWith(1), { origin: "http://localhost:5560" });
+
+      expect(own.status).toBe(202);
+      expect(local.status).toBe(403);
+      expect(await local.json()).toMatchObject({ code: "cross_origin_refused" });
+    });
+  });
+
+  describe("when the app's beacon arrives under the shell's referrer policy", () => {
+    /** @scenario "The app's own beacon is accepted under the shell's referrer policy" */
+    it("accepts Origin null with no Referer when the browser says same-origin", async () => {
+      const { collector, post } = await door();
+
+      const response = await post(exportWith(1), {
+        "content-type": "text/plain;charset=UTF-8",
+        origin: "null",
+        "sec-fetch-site": "same-origin",
+      });
+
+      expect(response.status).toBe(202);
+      await vi.waitFor(() => expect(collector).toHaveBeenCalledOnce());
+    });
+  });
+
   describe("when callers with no session forge a different forwarded-for chain each time", () => {
     /** @scenario "Browser telemetry ingest counts the resolved address" */
-    /** @scenario "A caller with no session is named by its resolved address" */
+    /** @scenario "A caller is named by its resolved address, not by its headers" */
     it("counts every report against the one resolved address", async () => {
       const { post } = await door({ callerAddress: "203.0.113.9" });
       const forged = (index: number) => ({ "x-forwarded-for": `198.51.100.${index % 250}` });
