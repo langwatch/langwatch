@@ -1,6 +1,15 @@
-import type { ResolvedRetention } from "@langwatch/data-retention-contract";
+import {
+  MIGRATION_DEFAULT_RETENTION_DAYS,
+  type ResolvedRetention,
+} from "@langwatch/data-retention-contract";
 import { clickHouseQueryClientDouble } from "@langwatch/test-harness/client-doubles/clickhouse";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+const log = vi.hoisted(() => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }));
+vi.mock("@langwatch/observability", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  createLogger: () => log,
+}));
 
 import {
   DECLARED_ID_INDEXES,
@@ -179,8 +188,8 @@ describe("DataRetentionService", () => {
   });
 
   describe("given a project with no row in project's table", () => {
-    /** @scenario "A retention lookup for a project with no row gets the platform default, never cached" */
-    it("answers the platform default, caches nothing, and resolves its rules once its row exists", async () => {
+    /** @scenario "A retention lookup for a project with no row keeps its rows long, never cached" */
+    it("answers the stored tables' own default, caches nothing, and resolves its rules once its row exists", async () => {
       const cache = new RecordingCache();
       const projectScopes = MemoryDataRetentionProjectScopeRepository.create();
       const policies = MemoryDataRetentionRepository.create();
@@ -193,11 +202,12 @@ describe("DataRetentionService", () => {
       const service = createService({ cache, projectScopes, policies });
 
       await expect(service.getResolvedForProject({ projectId: PROJECT })).resolves.toEqual({
-        traces: DEFAULT_DAYS,
-        scenarios: DEFAULT_DAYS,
-        experiments: DEFAULT_DAYS,
+        traces: MIGRATION_DEFAULT_RETENTION_DAYS,
+        scenarios: MIGRATION_DEFAULT_RETENTION_DAYS,
+        experiments: MIGRATION_DEFAULT_RETENTION_DAYS,
       });
       expect(cache.values.size).toBe(0);
+      expect(log.warn).toHaveBeenCalledWith({ projectId: PROJECT }, expect.any(String));
 
       const created = createService({
         cache,

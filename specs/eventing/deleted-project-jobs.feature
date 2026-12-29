@@ -49,10 +49,12 @@ Feature: A job for a deleted project completes instead of retrying
     Then es_jobs_project_gone_total rises by its job count, labelled with its queue and job type
 
   @unit
-  Scenario: A retention lookup for a project with no row gets the platform default, never cached
+  Scenario: A retention lookup for a project with no row keeps its rows long, never cached
     Given a retention read names a project that project's table holds no row for
     When the Data Retention service resolves that project
-    Then it answers the platform default instead of refusing
+    Then it answers 308 days, or the platform default when that is longer, instead of refusing
+    And no row is stamped shorter than the project's own setting may be, since a deleted row cannot come back
+    And a warning names the project
     And nothing is cached, so once the project's row exists its rules resolve
 
   @unit

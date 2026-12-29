@@ -310,6 +310,9 @@ export class ExperimentModule implements ExperimentApi {
       traceErasure: ExperimentTraceErasureService.create({
         rows: repositories.runHistory,
         feedback: repositories.resultFeedback,
+        retention: {
+          resolve: (tenantId) => retention.getResolvedForProject({ projectId: tenantId }),
+        },
       }),
       experiments,
       runLookup,

@@ -21,6 +21,7 @@ import {
   type UnpinTraceInput,
   unpinTraceInputSchema,
 } from "@langwatch/data-retention-contract";
+import { createLogger } from "@langwatch/observability";
 import {
   AggregateProjectIsReadOnlyError,
   isAggregateProjectKind,
@@ -31,8 +32,14 @@ import type { DataRetentionProjectScopeRepository } from "../repositories/data-r
 import type { DataRetentionRepository } from "../repositories/data-retention.repository.ts";
 import type { PinnedTraceRepository } from "../repositories/pinned-trace.repository.ts";
 import type { RetroactiveRetentionRepository } from "../repositories/retroactive-retention.repository.ts";
-import { longerRetentionDays } from "../rules/retention-period.rules.ts";
+import {
+  longerRetentionDays,
+  sameRetention,
+  unknownProjectRetention,
+} from "../rules/retention-period.rules.ts";
 import type { StorageMeterService } from "./storage-meter.service.ts";
+
+const logger = createLogger("langwatch:data-retention");
 
 type DataRetentionServiceOptions = Readonly<{
   policies: DataRetentionRepository;
@@ -87,10 +94,13 @@ export class DataRetentionService {
       return cached.value;
     }
 
-    // A project with no row (deleted, or not yet visible) gets the default, never cached,
-    // so a job for it neither retries forever nor keeps the default once the row exists.
+    // A project with no row (deleted, or not yet visible) is never cached, so a job for it
+    // neither retries forever nor keeps this answer once the row exists.
     const context = await this.findProjectContext(input.projectId);
-    if (!context) return this.defaultRetention();
+    if (!context) {
+      logger.warn({ projectId: input.projectId }, "no project row, its rows are kept long");
+      return unknownProjectRetention(this.options.defaultRetentionDays);
+    }
     const chain = resolveScopeChain(context);
     const resolved = resolveRetention({
       rows: await this.options.policies.findForProjectChain({
@@ -110,7 +120,6 @@ export class DataRetentionService {
     category: RetentionCategory;
   }): Promise<number> {
     const retention = await this.getResolvedForProject({ projectId: input.projectId });
-
     return retention[input.category];
   }
 
@@ -146,7 +155,7 @@ export class DataRetentionService {
   }): Promise<ResolvedRetention> {
     const chain = await this.findScopeChain(input);
     if (!chain) {
-      return this.defaultRetention();
+      return sameRetention(this.options.defaultRetentionDays);
     }
 
     const rows = await this.options.policies.findAllInOrganization({
@@ -423,14 +432,6 @@ export class DataRetentionService {
       }
     }
     return resolved;
-  }
-
-  private defaultRetention(): ResolvedRetention {
-    return {
-      traces: this.options.defaultRetentionDays,
-      scenarios: this.options.defaultRetentionDays,
-      experiments: this.options.defaultRetentionDays,
-    };
   }
 
   private async invalidateForScope(input: {
