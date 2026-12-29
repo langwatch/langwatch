@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.0](https://github.com/langwatch/langwatch/compare/ksuid@v2.1.0...ksuid@v2.2.0) (2026-12-29)
+
+
+### Features
+
+* **topic:** move projects on the daily topic clustering to a topic clustering online evaluation ([#10735](https://github.com/langwatch/langwatch/issues/10735)) ([8245a3c](https://github.com/langwatch/langwatch/commit/8245a3cb9f39396bc9b452a7cfce9d7833c017a9))
+
 ## [2.1.0](https://github.com/langwatch/langwatch/compare/ksuid@v2.0.3...ksuid@v2.1.0) (2026-12-07)
 
 
