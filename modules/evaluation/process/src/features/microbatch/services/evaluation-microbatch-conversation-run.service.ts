@@ -1,5 +1,6 @@
 import type { LangWatchQLRunCaller, LangWatchQLTextPage } from "@langwatch/analytics-contract";
 import type { ExecuteEvaluationCommandData } from "@langwatch/evaluation-contract";
+import { HandledError } from "@langwatch/handled-error";
 import type { MonitorMatchPlan, MonitorWithEvaluator } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
 
@@ -240,6 +241,7 @@ export class EvaluationMicrobatchConversationRunService {
           ...asked.key,
           traces: traces.length,
           error: failure,
+          ...(HandledError.isHandled(failure) ? { code: failure.code } : {}),
         },
         "A conversation micro-batch pass failed; its entries count one tick",
       );

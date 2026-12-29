@@ -11,7 +11,7 @@ import {
 import type { TriggerSummary } from "@langwatch/automation-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { TraceApi } from "@langwatch/trace-contract";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { fixedQueryFlag, microbatchPlan, monitorGateOver } from "../../../../__tests__/testing.ts";
 import { MemoryAutomationMicrobatchQueueRepository } from "../../../../repositories/memory/memory.automation-microbatch-queue.repository.ts";
@@ -25,6 +25,13 @@ import {
   refusalRig,
 } from "../../../query-refusal/services/__tests__/automation-query-refusal.fixture.ts";
 import { AutomationMicrobatchRunService } from "../automation-microbatch-run.service.ts";
+
+const loggerWarn = vi.hoisted(() => vi.fn());
+
+vi.mock("@langwatch/observability", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  createLogger: () => ({ debug: vi.fn(), info: vi.fn(), warn: loggerWarn, error: vi.fn() }),
+}));
 
 const PROJECT = "project-1";
 const OCCURRED_AT = Date.UTC(2026, 11, 24, 9, 0, 0);
@@ -69,6 +76,7 @@ describe("given a micro-batch automation whose query reads trace output", () => 
     brokenShape = false;
     queue = MemoryAutomationMicrobatchQueueRepository.create();
     sent = [];
+    loggerWarn.mockClear();
   });
 
   function protections(): LangWatchQLProtections {
@@ -287,6 +295,10 @@ describe("given a micro-batch automation whose query reads trace output", () => 
 
     expect(rows.get(`trigger-${PROJECT}`)?.active).toBe(true);
     expect(mails).toEqual([]);
+    expect(loggerWarn).toHaveBeenCalledWith(
+      expect.objectContaining({ triggerId: `trigger-${PROJECT}`, code: "lwql_not_permitted" }),
+      "A trigger's micro-batch pass failed; its ids count one tick",
+    );
   });
 
   /** @scenario "The email that cannot be sent does not undo the pause" */
