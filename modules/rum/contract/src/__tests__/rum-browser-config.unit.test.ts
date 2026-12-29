@@ -104,5 +104,17 @@ describe("rum's browser config", () => {
       });
       expect(projection.enabled).toBe(false);
     });
+
+    /** @scenario "Browser tracing stays off when the app's base URL is not set" */
+    it("disables browser tracing when the base URL names no web origin", async () => {
+      for (const url of ["not a url", "mailto:ops@acme.example"]) {
+        const projection = await projected({
+          RUM_ENABLED: "true",
+          RUM_COLLECTOR_ENDPOINT: COLLECTOR,
+          NEXTAUTH_URL: url,
+        });
+        expect(projection.enabled).toBe(false);
+      }
+    });
   });
 });

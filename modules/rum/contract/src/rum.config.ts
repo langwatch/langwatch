@@ -60,6 +60,11 @@ export const rumWebConfigSchema: RumWebConfigSchema = rumWebConfigSchemaDefiniti
 
 export type RumWebConfig = z.infer<typeof rumWebConfigSchema>;
 
+/** The door accepts only pages of this origin, so a URL with no web origin accepts none. */
+function namesAWebOrigin(url: string | undefined): boolean {
+  return url !== undefined && URL.canParse(url) && new URL(url).origin !== "null";
+}
+
 /** On only when switched on, a collector would receive it and the door knows the app's pages. */
 export const rumBrowserConfig = defineBrowserConfig({
   schema: rumWebConfigSchema,
@@ -67,7 +72,7 @@ export const rumBrowserConfig = defineBrowserConfig({
     enabled:
       config.enabled &&
       Boolean(config.collectorEndpoint ?? config.telemetryEndpoint) &&
-      Boolean(config.appBaseUrl?.trim()),
+      namesAWebOrigin(config.appBaseUrl),
     sampleRatio: config.sampleRatio,
   }),
 });
