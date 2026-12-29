@@ -83,6 +83,7 @@ Feature: A topic clustering online evaluation writes each item's topic as its re
     Given a window of LangWatch's topic evaluation that read each trace's input under a rule on output
     When an automation's dataset row or the trace drawer reads an item's inputs again
     Then they are that trace's input, while the rule stands and once it is removed
+    And also after a member changed only the evaluation's schedule
     And an item of a window that read conversations gives its conversation
 
   @unit

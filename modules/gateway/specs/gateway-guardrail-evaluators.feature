@@ -222,6 +222,12 @@ Feature: A gateway guardrail runs an evaluator at a label
       And with no such guardrail it says nothing
 
     @integration
+    Scenario: The guardrail list says why PII detection cannot run on this server
+      Given a guardrail that detects PII, on a server with no PII model
+      When a member opens the page
+      Then it says the model is not set up, how to set it up, and that such guardrails let everything through until then
+
+    @integration
     Scenario: The drawer asks the price by the version at the label
       Given an evaluator whose latest version is a decision judge and whose "production" detects PII
       When a new guardrail at "production" is saved, or only the label of one is changed to it
@@ -248,6 +254,7 @@ Feature: A gateway guardrail runs an evaluator at a label
       When the gateway checks a request
       Then the evaluator does not run
       And a fail-closed guardrail blocks and a fail-open one allows
+      And the reason says to set a decision model and choose it in the evaluator
 
     @unit
     Scenario: A label moved to a version with other required variables stops the guardrail
@@ -299,7 +306,7 @@ Feature: A gateway guardrail runs an evaluator at a label
       When the gateway checks a request
       Then a fail-closed guardrail blocks and a fail-open one allows, naming the guardrail
       And a guardrail made on a monitor allows, as before
-      And PII detection that is not paid for allows instead (specs/ai-gateway/guardrails.feature)
+      And PII detection that is not paid for or has no model allows instead (specs/ai-gateway/guardrails.feature)
 
     @unit
     Scenario: An evaluator that answers only a label has not judged the call

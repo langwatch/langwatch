@@ -3,7 +3,7 @@
  * the query does, only by whole variable names, and only names that query does not select. Pure.
  * @see modules/monitor/specs/online-evaluation-editor-conversation-level.feature
  */
-import { promptVariablesOf } from "@langwatch/evaluator-contract";
+import { promptVariablesOf, renamedPromptConditionsOf } from "@langwatch/evaluator-contract";
 
 import {
   detectDefaultPrompts,
@@ -57,9 +57,16 @@ const wordsFor = (names: readonly string[]) => names.map((name) => `{{${name}}}`
 const VARIABLE = /\{\{\s*([\w.]+)\s*\}\}/g;
 const JOINED_VARIABLES = /\{\{\s*[\w.]+\s*\}\}(?:\s+and\s+\{\{\s*[\w.]+\s*\}\})*/g;
 
-/** The text with each name read as the ones it became; one joined to what it now repeats is one. */
+/**
+ * The text with each name read as the ones it became; one joined to what it now repeats is one. A
+ * condition asks one name, so it asks the first.
+ */
 function withNames(text: string, names: Readonly<Record<string, readonly string[]>>): string {
-  return text.replace(JOINED_VARIABLES, (group) => {
+  const conditioned = renamedPromptConditionsOf({
+    prompt: text,
+    nameOf: (name) => (Object.hasOwn(names, name) ? (names[name]?.[0] ?? name) : name),
+  });
+  return conditioned.replace(JOINED_VARIABLES, (group) => {
     let last = { words: "", isNew: false };
     let end = 0;
     return [...group.matchAll(VARIABLE)].reduce((reworded, { 0: whole, 1: name = "", index }) => {

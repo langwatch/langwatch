@@ -162,6 +162,10 @@ describe("given what a statement means", () => {
       "# def __call__(a): the entry\n  def __call__(self, x: str = None):",
     ],
     ["  async def __call__(a):", "  async def __call__(self, x: str = None):"],
+    [
+      "# \f def __call__(a): the entry\n\f  def __call__(a):",
+      "# \f def __call__(a): the entry\n\f  def __call__(self, x: str = None):",
+    ],
     ["def __call__(self)->:", "def __call__(self)->:"],
   ])("rewrites %j", (code, written) => {
     expect(withCodeInputs(code, ["x"])).toBe(written);

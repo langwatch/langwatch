@@ -51,7 +51,7 @@ function SampleControl({
   return (
     <Field.Root invalid={!!error} width="auto">
       <HStack gap={3}>
-        <Box width="150px" opacity={isSample ? 1 : 0.4}>
+        <Box width="110px" opacity={isSample ? 1 : 0.4}>
           <SimpleSlider
             size="sm"
             colorPalette="orange"
@@ -176,20 +176,22 @@ export function WhenItRunsSection({
         ) : (
           <EditorRow label="Runs on">
             <LangyLight mark={sampleMark} label="sample" testId="langy-sample">
-              <SegmentedControl
-                size="xs"
-                aria-label="Runs on"
-                items={RUN_MODES}
-                value={mode}
-                onValueChange={({ value }) => onSampleChange(value === "sample" ? 0.5 : 1)}
-              />
-              <SampleControl
-                key={mode}
-                sample={sample}
-                isSample={mode === "sample"}
-                onChange={onSampleChange}
-                error={sampleError}
-              />
+              <HStack gap={2} flexWrap="wrap" minWidth={0}>
+                <SegmentedControl
+                  size="xs"
+                  aria-label="Runs on"
+                  items={RUN_MODES}
+                  value={mode}
+                  onValueChange={({ value }) => onSampleChange(value === "sample" ? 0.5 : 1)}
+                />
+                <SampleControl
+                  key={mode}
+                  sample={sample}
+                  isSample={mode === "sample"}
+                  onChange={onSampleChange}
+                  error={sampleError}
+                />
+              </HStack>
             </LangyLight>
           </EditorRow>
         )}

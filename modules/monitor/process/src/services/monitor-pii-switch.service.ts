@@ -11,14 +11,10 @@ import type {
   MonitorToggleInput,
   MonitorUpdateInput,
 } from "@langwatch/monitor-contract";
-import { fromDate, nowInstant } from "@langwatch/time";
+import { fromDate } from "@langwatch/time";
 
 import type { MonitorRepository } from "../repositories/monitor.repository.ts";
-import {
-  runsPiiDetection,
-  savesPiiDetectionNext,
-  type PiiSwitch,
-} from "../rules/monitor-pii.rules.ts";
+import { runsPiiDetection, savesPiiDetectionNext } from "../rules/monitor-pii.rules.ts";
 
 type Deps = Readonly<{
   repository: Pick<MonitorRepository, "findById">;
@@ -32,7 +28,7 @@ type Judged = Pick<Monitor, "checkType" | "evaluatorLabel"> & {
 
 /**
  * PII detection is paid, so a write that switches it on needs the paid plan or the licence and an
- * accepted price, and records when it did. The app accepts the price before it writes.
+ * accepted price. The app accepts the price before it writes.
  * @see modules/monitor/specs/monitor-pii-switched-on.feature
  */
 export class MonitorPiiSwitchService {
@@ -42,31 +38,31 @@ export class MonitorPiiSwitchService {
 
   private constructor(private readonly deps: Deps) {}
 
-  async onCreate(input: MonitorCreateInput & Pick<Judged, "evaluator">): Promise<PiiSwitch> {
-    if (input.enabled === false || !(await this.runsPii(input))) return {};
-    return this.switchOn(input);
+  async onCreate(input: MonitorCreateInput & Pick<Judged, "evaluator">): Promise<void> {
+    if (input.enabled === false || !(await this.runsPii(input))) return;
+    await this.switchOn(input);
   }
 
   /** One that is on already switches nothing on. */
-  async onToggle(input: MonitorToggleInput): Promise<PiiSwitch> {
-    if (!input.enabled) return {};
+  async onToggle(input: MonitorToggleInput): Promise<void> {
+    if (!input.enabled) return;
     const monitor = await this.deps.repository.findById(input);
-    if (!monitor || monitor.enabled || !(await this.runsPii(monitor))) return {};
-    return this.switchOn(input);
+    if (!monitor || monitor.enabled || !(await this.runsPii(monitor))) return;
+    await this.switchOn(input);
   }
 
   /** A save of PII detection that is on already switches nothing on. */
   async onUpdate(
     input: MonitorUpdateInput &
       Pick<Parameters<MonitorRepository["update"]>[0], "keepsCheckType" | "read">,
-  ): Promise<PiiSwitch> {
+  ): Promise<void> {
     const { projectId, evaluatorId } = input;
-    if (input.enabled === false) return {};
+    if (input.enabled === false) return;
     const existing = await this.deps.repository.findById(input);
-    if (!existing || !(input.enabled ?? existing.enabled)) return {};
+    if (!existing || !(input.enabled ?? existing.enabled)) return;
     // A row that changed since it was read refuses this write, so it switches nothing on.
-    if (input.read && !input.read.revision.equals(fromDate(existing.updatedAt))) return {};
-    if (existing.enabled && (await this.runsPii(existing))) return {};
+    if (input.read && !input.read.revision.equals(fromDate(existing.updatedAt))) return;
+    if (existing.enabled && (await this.runsPii(existing))) return;
     const evaluator = evaluatorId
       ? await this.deps.evaluators.getById({ id: evaluatorId, projectId })
       : existing.evaluator;
@@ -77,7 +73,7 @@ export class MonitorPiiSwitchService {
     const isPii =
       savesPiiDetectionNext({ input, existing, isLatestPii }) ||
       (await this.runsPii({ checkType, evaluator, evaluatorLabel }));
-    return isPii ? this.switchOn(input) : {};
+    if (isPii) await this.switchOn(input);
   }
 
   /** Decided on the row the publish writes over, so its write is refused once that changed. */
@@ -87,10 +83,10 @@ export class MonitorPiiSwitchService {
   }: {
     input: MonitorExperimentUpsertInput;
     existing: Monitor | undefined;
-  }): Promise<PiiSwitch> {
-    if (!input.enabled || !runsPiiDetection(input)) return {};
-    if (existing?.enabled && runsPiiDetection(existing)) return {};
-    return this.switchOn(input);
+  }): Promise<void> {
+    if (!input.enabled || !runsPiiDetection(input)) return;
+    if (existing?.enabled && runsPiiDetection(existing)) return;
+    await this.switchOn(input);
   }
 
   /** By the version its label points at; without a label the evaluator is its latest version. */
@@ -106,7 +102,7 @@ export class MonitorPiiSwitchService {
    * Access that cannot be read, or a server with no PII model, lets the switch through: the run
    * asks again, and charges nothing without them.
    */
-  private async switchOn({ projectId }: { projectId: string }): Promise<PiiSwitch> {
+  private async switchOn({ projectId }: { projectId: string }): Promise<void> {
     const access = await this.deps.privacy.getPiiEvaluationAccess({ projectId });
     if (access.kind === "plan_required") {
       throw new PiiModelPlanRequiredError({ selfHosted: access.selfHosted });
@@ -118,6 +114,5 @@ export class MonitorPiiSwitchService {
       const { terms } = await this.deps.privacy.getPiiCheckTerms({ projectId });
       if (terms.kind === "not_accepted") throw new PiiChecksPriceAdminOnlyError();
     }
-    return { piiEnabledAt: nowInstant() };
   }
 }

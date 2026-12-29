@@ -134,11 +134,19 @@ export function buildBaselineTarget({
   };
 }
 
+const ANSWER_MATCH_PROMPT = `Verify that the predicted answer matches the gold answer for the question. Style does not matter: the predicted answer may be more verbose and still be correct.
+Question: {{input}}
+Gold answer: {{expected_output}}
+Predicted answer: {{output}}
+Answer true if the predicted answer matches the gold answer.
+Answer false if it does not.`;
+
 /** Grades a free-text answer against the golden one, wired onto the baseline. */
 function buildAnswerMatchEvaluator() {
   return {
     id: "evaluator-answer-match",
-    evaluatorType: "langevals/llm_answer_match",
+    evaluatorType: "langevals/llm_boolean",
+    localEvaluatorConfig: { name: "Answer match", settings: { prompt: ANSWER_MATCH_PROMPT } },
     inputs: [
       { identifier: "input", type: "str" },
       { identifier: "output", type: "str" },

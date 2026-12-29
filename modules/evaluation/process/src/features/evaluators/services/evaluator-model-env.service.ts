@@ -1,5 +1,5 @@
 import { isAzureEvaluatorType } from "@langwatch/evaluation-contract";
-import type { AVAILABLE_EVALUATORS, EvaluatorTypes } from "@langwatch/evaluator-contract";
+import type { EvaluatorDefinition } from "@langwatch/evaluator-contract";
 import type {
   ModelProviderApi,
   ModelProviderEvaluatorModelEnv,
@@ -42,8 +42,8 @@ export class EvaluatorModelEnvService {
     projectId,
     settings,
   }: {
-    evaluatorType: EvaluatorTypes;
-    evaluator: (typeof AVAILABLE_EVALUATORS)[EvaluatorTypes];
+    evaluatorType: string;
+    evaluator: EvaluatorDefinition;
     projectId: string;
     settings?: Record<string, unknown>;
   }): Promise<ModelProviderEvaluatorModelEnv> {
@@ -52,7 +52,7 @@ export class EvaluatorModelEnvService {
       headers: {},
     };
 
-    if (settings && typeof settings.model === "string" && evaluatorType !== "openai/moderation") {
+    if (settings && typeof settings.model === "string") {
       resolved = merged(
         resolved,
         await this.#modelProviders.prepareEvaluatorModelEnv({
@@ -83,8 +83,8 @@ export class EvaluatorModelEnvService {
 
   /** Azure reads the tenant's provider row only; the rest read the install's variables. */
   async #ownEnvironment(input: {
-    evaluatorType: EvaluatorTypes;
-    evaluator: (typeof AVAILABLE_EVALUATORS)[EvaluatorTypes];
+    evaluatorType: string;
+    evaluator: EvaluatorDefinition;
     projectId: string;
   }): Promise<Record<string, string>> {
     if (isAzureEvaluatorType(input.evaluatorType)) {

@@ -1,4 +1,8 @@
-import { AVAILABLE_EVALUATORS, type EvaluatorDefinition } from "@langwatch/evaluator-contract";
+import {
+  AVAILABLE_EVALUATORS,
+  type EvaluatorDefinition,
+  retiredEvaluatorDefinitions,
+} from "@langwatch/evaluator-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
@@ -6,7 +10,8 @@ import { describe, expect, it } from "vitest";
 import { EvaluatorModelEnvService } from "../evaluator-model-env.service.ts";
 
 function definitionOf(evaluatorType: string): EvaluatorDefinition {
-  const definition = AVAILABLE_EVALUATORS[evaluatorType];
+  const [retired] = retiredEvaluatorDefinitions(evaluatorType);
+  const definition = AVAILABLE_EVALUATORS[evaluatorType] ?? retired;
   if (!definition) throw new Error(`no evaluator ${evaluatorType}`);
   return definition;
 }
@@ -89,21 +94,6 @@ describe("EvaluatorModelEnvService", () => {
         ]);
       },
     );
-  });
-
-  describe("given the moderation evaluator names a model", () => {
-    it("does not resolve a model block for it", async () => {
-      const calls: PrepareInput[] = [];
-      const { env } = await service({ calls }).resolveForEvaluator({
-        evaluatorType: "openai/moderation",
-        evaluator: definitionOf("openai/moderation"),
-        projectId: "project-1",
-        settings: { model: "openai/omni-moderation-latest" },
-      });
-
-      expect(calls).toEqual([]);
-      expect(env).toEqual({ OPENAI_API_KEY: "sk-install" });
-    });
   });
 
   describe("given an Azure safety evaluator", () => {

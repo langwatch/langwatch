@@ -7668,7 +7668,7 @@ const presentations = {
   gateway_guardrail_engine_not_allowed: {
     title: "That evaluator does not run on the gateway",
     describe: () =>
-      "A guardrail holds the request until it answers, so it runs only a decision model, a specialised model or code, and a decision model does not check each streamed chunk. Choose another evaluator or another direction.",
+      "A guardrail holds the request until it answers, so it runs only a decision model, a specialised model or code, and a decision model does not check each streamed chunk. For an LLM judge, set a decision model in Settings > Model Providers, under Default Models, Instant Evals, then choose it in the evaluator. Otherwise choose another evaluator or another direction.",
   },
   gateway_guardrail_variables_invalid: {
     title: "Some variables have nothing to read",
