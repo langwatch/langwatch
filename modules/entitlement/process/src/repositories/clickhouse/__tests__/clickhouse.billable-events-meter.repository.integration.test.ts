@@ -102,6 +102,32 @@ afterAll(async () => {
 describe.skipIf(clickHouseUrl === null)(
   "BillableEventsMeterClickHouseRepository on ClickHouse",
   () => {
+    describe("given the same rows read per project and day", () => {
+      /** @scenario "The meter answers each project's days per kind" */
+      it("answers the day per event type, and nothing before the first day asked", async () => {
+        const read = { organizationId, projectIds: [projectId] };
+        await expect(meter.countDaysByProject({ ...read, fromDay: "2026-10-14" })).resolves.toEqual(
+          [
+            {
+              projectId,
+              eventType: CANONICAL_LOG_RECORD_RECEIVED_EVENT_TYPE,
+              day: "2026-10-14",
+              count: 2,
+            },
+            {
+              projectId,
+              eventType: METRIC_DATA_POINT_RECEIVED_EVENT_TYPE,
+              day: "2026-10-14",
+              count: 3,
+            },
+          ],
+        );
+        await expect(meter.countDaysByProject({ ...read, fromDay: "2026-10-15" })).resolves.toEqual(
+          [],
+        );
+      });
+    });
+
     describe("given repeated metric rows of one series-hour and two log records", () => {
       /** @scenario "ClickHouse counts repeated metric rows of one series-hour once in every read" */
       it("counts each series-hour and each log record once in every read", async () => {
