@@ -16,8 +16,8 @@
 > gives every online evaluation the every-trace query (trace level) or the conversation statement
 > with a quiet end (conversation level), and the runtime still checks the stored preconditions after
 > the query matches on the rows it marks. What has no exact move is left, with a reason in the
-> report. PII detection, which is paid, is switched off once (decision 13). Nothing else is disabled,
-> nothing is re-judged, and nothing changes how it is billed.
+> report. Nothing is switched on or off, PII detection included (decision 13), nothing is re-judged,
+> and nothing changes how it is billed.
 
 ## Context
 
@@ -44,14 +44,15 @@ every row the move writes, and so does this release with the editor flag turned 
    config names a langevals-run type, or language detection. Native, code, workflow,
    `langwatch/query` and topic clustering evaluators are not candidates and are not reported.
 
-   | Type                                                                                        | Outcome                                                                       | Written version                                                                                                                |
-   | ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-   | `langevals/llm_boolean`, `llm_score`, `llm_category`                                        | moved                                                                         | same config; stored engine from `deriveEvaluatorEngine` (`llm_judge`, or `decision` when `settings.model` is a decision model) |
-   | `presidio/pii_detection`                                                                    | moved when PII model access is `available`, else left `pii_model_unavailable` | same config and entity selection; stored engine `specialised` naming the type                                                  |
-   | `ragas/*` except `ragas/bleu_score` and `ragas/rouge_score` (left `no_exact_engine`, below) | left `ragas_port_pending`                                                     |                                                                                                                                |
-   | `azure/*`, `openai/moderation`                                                              | left `billing_would_change`                                                   |                                                                                                                                |
-   | `langevals/exact_match`, `basic`, `valid_format`, `ragas/bleu_score`, `ragas/rouge_score`   | left `no_exact_engine`                                                        |                                                                                                                                |
-   | any other langevals type                                                                    | left `no_move_defined`                                                        |                                                                                                                                |
+   | Type                                                 | Outcome                                                                                                                                    | Written version                                                                                                                |
+   | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
+   | `langevals/llm_boolean`, `llm_score`, `llm_category` | moved                                                                                                                                      | same config; stored engine from `deriveEvaluatorEngine` (`llm_judge`, or `decision` when `settings.model` is a decision model) |
+   | `presidio/pii_detection`                             | moved when PII model access is `available`, else left `pii_model_unavailable`                                                              | same config and entity selection; stored engine `specialised` naming the type                                                  |
+   | `ragas/*` that ask a model                           | not candidates: they keep their type, and every run is answered by the LangWatch judge                                                     |                                                                                                                                |
+   | `azure/*`, `openai/moderation`                       | moved to a judge where the check had its keys, else left `never_judged` ([ADR-288](./288-the-remaining-langevals-checks-become-judges.md)) |                                                                                                                                |
+   | `langevals/exact_match`, `basic`, `valid_format`     | left `no_exact_engine`                                                                                                                     |                                                                                                                                |
+   | `ragas/bleu_score`, `ragas/rouge_score`              | moved like language detection, below                                                                                                       | `langevals/llm_boolean` that asks whether the output says the same as the expected output                                      |
+   | any other langevals type                             | left `no_move_defined`                                                                                                                     |                                                                                                                                |
 
    PII moves only when `DataPrivacyApi.getPiiEvaluationAccess` (the picker's check: Enterprise
    licence and PII model configured) answers `available`. A read that fails or answers `unknown`
@@ -100,7 +101,7 @@ every row the move writes, and so does this release with the editor flag turned 
    `{ onEndedAttribute: false, alsoEndsWhen: null, quietMinutes: threadIdleTimeout / 60 }`: a
    `conversation_end` plan with no condition and no variable. Both keep the monitor's own mappings.
    The query, end rule and plan are written through the monitor's own query write path as the
-   system. The move never touches `enabled` (but for PII detection, decision 13), preconditions,
+   system. The move never touches `enabled`, preconditions,
    idle timeout, mappings, sample or parameters.
 
 6. **The preconditions stay, and the runtime checks them after the query matches on a marked
@@ -162,17 +163,19 @@ every row the move writes, and so does this release with the editor flag turned 
    cleared, and the idle timeout stays as written. An edit in the old drawer with the flag off never
    leaves a stale query or quiet end.
 
-8. **Rollout.** Both steps set `runsAutomaticallyOnSelfHosted: true`,
-   `enrolledAutomatically: false` and `requiresOperatorConfirmation: false`.
-   - Cloud: an operator enrols one organization at a time in Ops > Upgrades > Organizations and
-     runs it there, LangWatch's own organization first. A project whose editor flag is read and
+8. **Rollout.** Both steps and `monitor:move-retired-evaluators` set `runsAutomaticallyOnSelfHosted: true`,
+   `enrolledAutomatically: true` and `requiresOperatorConfirmation: false`, and
+   `release_online_evaluations_editor` is on by default from the same release.
+   - Cloud: the first release of the steps enrolled one organization at a time, run by an operator
+     in Ops > Upgrades > Organizations, LangWatch's own organization first. From the next release
+     every organization moves by itself. A project whose editor flag a targeting rule turned
      off is not moved: the organization is held (`person`), the report lists the project as
      `editor_flag_off`, and the hourly pass moves it once the flag is on. A flag that cannot be
      read moves nothing either, but holds the organization as `pending`: the pass retries it by
      itself, and it reads as failed after 24 hours. A held project still gets the query-only mark
      of decision 6, which only the old path reads.
    - Self-hosted (`isSaas` false): every install moves on upgrade, whatever the flag says. The flag
-     is off by default there (`defaultValue: false`, no self-hosted default), so moved rows run on
+     is on by default there too. With `RELEASE_ONLINE_EVALUATIONS_EDITOR=0`, moved rows run on
      their preconditions and the legacy fields (decisions 4 and 9).
    - The monitor step declares `needsOldWritersGone`, so it starts once every live process ships
      it. A release too old to announce itself counts as running for 30 minutes after the upgrade.
@@ -183,11 +186,12 @@ every row the move writes, and so does this release with the editor flag turned 
      here, it judges a conversation end on the thread path without claiming it, so the micro-batch
      judges that end again. And an edit of the level or idle timeout made on it leaves the moved
      query in place (decision 7), which no later pass repairs once the organization is finalized.
-   - The evaluator step does not wait: an older process runs a moved evaluator on its legacy
-     fields, and a version it saves afterwards runs the same way here (decision 4).
-   - Moved means enabled, but for PII detection (decision 13). The plan proposed saving moved evaluations disabled with one click to
+   - The evaluator step waits in the same way. An older process runs a moved judge on its legacy
+     fields (decision 4), but it leaves out the expected output of a BLEU or ROUGE check that
+     became a judge, and it can save a retired id again after the pass.
+   - Moved means enabled. The plan proposed saving moved evaluations disabled with one click to
      enable. That disables a working evaluation, which breaks the first rule in the context, so
-     Cloud organizations without the flag are held instead: no evaluator moves and no query is
+     Cloud projects with the flag turned off are held instead: no evaluator moves and no query is
      written for them.
 
 9. **The flag-off rule.** langwatch/langwatch#10865 makes a monitor with a query judge nothing
@@ -200,7 +204,7 @@ every row the move writes, and so does this release with the editor flag turned 
 10. **Billing.**
     - `llm_*`: same judge, prompt, model and provider key. No change.
     - PII: already runs on the PII model, billed per character for paying organizations and free for
-      the free list (ADR-213). The price is the same; it is switched off until someone accepts it
+      the free list (ADR-213). The price is the same, and the move switches none on or off
       (decision 13).
     - Everything left keeps running where it ran and is billed as before.
 
@@ -228,21 +232,19 @@ every row the move writes, and so does this release with the editor flag turned 
       install with any steady tenant runs one pass an hour, which `identity:secret-heal` now does
       as well.
 
-13. **PII detection is switched off once.** It runs on a paid model, and its owner never had to accept the
-    price before. In a project it does not hold, the monitor step switches off every enabled PII
-    evaluation and guardrail, whatever the plan, and notes `pii_switched_off`. It leaves them on, and
-    notes `pii_left_on`, where `DataPrivacyApi.isPiiCheckLeftOn` says an admin accepted a price that
-    covers checks or staff keep them free (ADR-201 decision 15). Terms that cannot be read write
-    nothing on the monitor and hold the organization `pending`. It reads the version the
-    monitor runs, and writes a new `updatedAt`, so a save that read it on is refused. Switching one on, or
-    creating or saving one that is on, asks `DataPrivacyApi.getPiiEvaluationAccess`, is refused with
-    `pii_model_plan_required` without the paid plan or the licence, then asks `getPiiCheckTerms` and is
-    refused with `pii_checks_price_admin_only` until an organization admin accepted the price, whether
-    a person or an API key writes it. The app accepts the price with `acceptPiiChecksPrice` before it
-    writes. A switch on stores `Monitor.piiEnabledAt`, and a row that has it is left on by every later
-    pass. `Monitor.piiPriceConfirmedAt` is no longer read or written.
-    A self-hosted server has no price, so its checks stay on where `getPiiEvaluationAccess` says they
-    can run. Otherwise they go off, with `pii_licence_missing` or `pii_model_missing` beside the note.
+13. **PII detection stays on or off as it was.** The move changes nothing about it, whatever the plan,
+    the accepted price, the licence or the model. Who pays for a check is decided on every run, so
+    one the move leaves on costs LangWatch what it cost before.
+    What it could not do before is judge stored traces: an evaluation without a query has no
+    backfill. So a backfill of PII detection is refused with `pii_price_not_accepted` until its price
+    is accepted, unless its checks are free or licensed (ADR-277).
+    A write that turns PII detection on, creating one that is on included, asks
+    `DataPrivacyApi.getPiiEvaluationAccess`, is refused with
+    `pii_model_plan_required` without the paid plan or the licence, then asks `getPiiCheckTerms` and is refused with `pii_checks_price_admin_only` until an organization admin
+    accepted the price, whether a person or an API key writes it. The app accepts the price with
+    `acceptPiiChecksPrice` before it writes. Saving one whose PII detection is already on, a rename for
+    example, asks neither and keeps it on. `Monitor.piiEnabledAt` and
+    `Monitor.piiPriceConfirmedAt` are no longer read or written.
     See `modules/monitor/specs/monitor-pii-switched-on.feature`.
 
 ## Rollback
@@ -274,14 +276,17 @@ never touched.
 
 ## Consequences
 
-- After the move on Cloud, langevals still serves `ragas/*`, `azure/*`, `openai/moderation`,
-  the exact string checks and unknown types. Each evaluator and monitor left is listed with its reason,
+- After the move, no evaluator runs on langevals
+  ([ADR-292](./292-no-evaluator-falls-back-to-langevals.md)). Each evaluator and monitor left is listed with its reason,
   so the remaining work before row 9.3 is a list, not a search.
 - Preconditions stay a second filter behind every moved query. The editor's "Only when" block shows
   them; removing them is a later decision.
 - Self-hosted installs move on upgrade with no operator action; their reports sit on the tenant
   records.
 - Every moved evaluator gains one version in its history, authored by the system.
+- The moved statements select ids only and are LangWatch's own text, so a Data privacy rule stops
+  neither the move nor their runs. One that is refused all the same holds its own monitor
+  (`statement_refused`) and no other project of the organization.
 
 ## References
 

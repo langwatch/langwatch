@@ -6,6 +6,10 @@ description: Create, check, price and change an online evaluation from the LangW
 
 An online evaluation has a query that chooses what to judge, a level that says what one judged item is, and a saved evaluator. The CLI and the MCP server set all three, so a coding agent can do it without the screen.
 
+<Note>
+  **Versions:** `monitor templates`, `monitor apply-template`, `monitor results`, `monitor batches`, `monitor topics`, `evaluator restore`, `--only-when`, `monitor create --disabled`, `monitor list --results` and `evaluator update --decision-asks` need `langwatch` 3.6.0 or later. `platform_get_monitor_results`, and `results` on `platform_list_monitors`, need a local `@langwatch/mcp-server` 3.6.0 or later; the hosted MCP server has both already.
+</Note>
+
 | Step | CLI | MCP tool |
 |------|-----|----------|
 | Turn on a ready-made one | `langwatch monitor templates`, `langwatch monitor apply-template` | `platform_list_monitor_templates`, `platform_apply_monitor_template` |
@@ -21,7 +25,9 @@ An online evaluation has a query that chooses what to judge, a level that says w
 
 <Steps>
 <Step title="Create the evaluator">
-The judge's prompt reads the names your query selects as `{{name}}`.
+The judge's prompt reads the names your query selects as `{{name}}`. To send a section only when a
+name has a value, wrap it in `{% if name %}...{% endif %}`, with `{% else %}` for when it has none.
+Other tags, such as loops and comparisons, are sent as plain text.
 
 ```bash
 langwatch evaluator create "Request solved" \

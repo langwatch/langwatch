@@ -501,6 +501,24 @@ export class LangyUiRunConversationError extends HandledError {
   }
 }
 
+/** The member whose team turn asked for a page action may not do it themselves (HTTP 403). */
+export class LangyUiMemberDeniedError extends HandledError {
+  declare readonly code: "langy_ui_member_denied";
+  constructor(permission: string) {
+    super(
+      "langy_ui_member_denied",
+      `The member who sent this message does not hold the permission this page action needs: ${permission}.`,
+      {
+        httpStatus: 403,
+        fault: "customer",
+        meta: { permission },
+        ...remediation("langy_ui_member_denied"),
+      },
+    );
+    this.name = "LangyUiMemberDeniedError";
+  }
+}
+
 /** `kind` names no entry in any page's action manifest (HTTP 400). */
 export class LangyUiActionUnknownError extends HandledError {
   declare readonly code: "langy_ui_action_unknown";

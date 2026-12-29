@@ -375,7 +375,7 @@ export class ClickHouseGatewaySpendEventsRepository extends GatewaySpendEventsRe
   /**
    * Read-back for the fold store: latest committed state for one request, or null. Only rows
    * stamped with the CURRENT projection version decode; an older stamp reports a miss so the
-   * projection refolds that aggregate from the log instead of trusting an undecodable shape.
+   * projection refolds that aggregate instead of trusting an undecodable shape.
    */
   async findForFold({
     tenantId,
@@ -399,7 +399,7 @@ export class ClickHouseGatewaySpendEventsRepository extends GatewaySpendEventsRe
       `,
       query_params: { tenantId, gatewayRequestId },
       format: "JSONEachRow",
-      idBound: { fallback: "unbounded" },
+      idBound: { fallback: "unbounded", checkMissByKey: true },
     });
     const raw = await result.json<Record<string, unknown>>();
     const r = raw[0];

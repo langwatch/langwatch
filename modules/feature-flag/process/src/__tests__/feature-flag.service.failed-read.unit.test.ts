@@ -21,6 +21,7 @@ const DISABLED = "instant_evals_hosted_disabled";
 const CLASSIFIER_ONLY = "instant_evals_hosted_classifier_only";
 const OTHER_FLAG = "release_trace_blob_offload";
 const OFF_WHEN_UNREADABLE = "release_langy_team_enabled";
+const ON_WHEN_UNREADABLE = "ops_stored_retention_rewrites_held";
 const ORGANIZATIONS = {
   noFlag: "org-acme-no-flag",
   switchedOff: "org-acme-switched-off",
@@ -179,6 +180,29 @@ describe("given a flag marked off when unreadable that this process read as on",
     process.failReads();
 
     expect(await process.service.isEnabled(OFF_WHEN_UNREADABLE, target)).toBe(false);
+  });
+});
+
+describe("given a flag marked on when unreadable that this process read as off", () => {
+  /** @scenario "A flag marked on when unreadable never answers an off read before the failure" */
+  it("resolves on, and unreadable to a caller that asks for the state", async () => {
+    const process = buildProcess();
+    await process.repository.upsertRules({
+      key: ON_WHEN_UNREADABLE,
+      rules: [],
+      seedEnabled: false,
+      lastEditedBy: "operator-1",
+    });
+    const system = { kind: "system" } as const;
+    expect(await process.service.resolveEnabledState(ON_WHEN_UNREADABLE, system)).toBe("off");
+
+    process.advanceBy(5_001);
+    process.failReads();
+
+    expect(await process.service.resolveEnabledState(ON_WHEN_UNREADABLE, system)).toBe(
+      "unreadable",
+    );
+    expect(await process.service.isEnabled(ON_WHEN_UNREADABLE, system)).toBe(true);
   });
 });
 

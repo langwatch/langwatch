@@ -57,7 +57,7 @@ describe("MonitorMoveService", () => {
       });
       expect(itemOf(report.items, "monitor-ragas")).toMatchObject({
         checkTypeAfter: "ragas/faithfulness",
-        engine: { outcome: "left", reason: "ragas_port_pending" },
+        engine: null,
       });
     });
 

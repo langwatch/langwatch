@@ -139,6 +139,7 @@ describe.skipIf(!scratchClickHouseUrl)("the drift check over stored rows", () =>
           },
         ],
       }),
+      hold: { isHeld: async () => false },
       directory: createApiFixture<DataRetentionDirectoryReader>({
         findOrganizationDirectory: async () => ({
           teams: [],

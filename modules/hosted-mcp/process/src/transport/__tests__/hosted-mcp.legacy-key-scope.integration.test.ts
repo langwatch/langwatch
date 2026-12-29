@@ -83,6 +83,7 @@ async function endpoint({
         findResolvedToken: async ({ token }) =>
           token === LEGACY_KEY ? { type: "legacyProjectKey", project: identity } : null,
         resolveOrganizationToken: async () => ({ ok: false, reason: "unusable_credential" }),
+        recordLegacyKeyRefusal: async () => {},
       }),
       // As authz answers a caller that names nobody: every personal project is closed to it.
       authorization: createApiFixture<AuthzApi>({

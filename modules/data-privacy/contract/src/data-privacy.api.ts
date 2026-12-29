@@ -12,6 +12,8 @@ import type {
   PiiEvaluationAccess,
   PiiEvaluationOnModel,
   PiiEvaluationOnModelInput,
+  PiiLocalEvaluation,
+  PiiLocalEvaluationInput,
 } from "./data-privacy.pii-evaluation.ts";
 import type {
   PiiCheckTerms,
@@ -242,12 +244,6 @@ export interface DataPrivacyApi {
   acceptPiiChecksPrice(input: { projectId: string; userId: string | null }): Promise<void>;
   /** The terms of the project's organization's PII checks. Throws when they cannot be read. */
   getPiiCheckTerms(input: { projectId: string }): Promise<PiiCheckTerms>;
-  /**
-   * Whether the project's PII checks may stay switched on: an admin accepted a price that covers
-   * them, or staff charge them or keep them free. False self-hosted. Throws when the terms cannot
-   * be read.
-   */
-  isPiiCheckLeftOn(input: { projectId: string }): Promise<boolean>;
 
   /**
    * A public PII call on PII Redaction 1: refused with `pii_price_not_accepted` until an admin
@@ -338,6 +334,12 @@ export interface DataPrivacyApi {
    * `failed` when the model gave no answer; throws `PiiModelPlanRequiredError` without a plan.
    */
   evaluatePiiOnModel(input: PiiEvaluationOnModelInput): Promise<PiiEvaluationOnModel>;
+  /**
+   * Checks one evaluator or guardrail text inside this process, for a project nobody pays the PII
+   * model for: never billed and not counted as model usage. Throws `PiiTextTooLongError` past the
+   * model's own limit.
+   */
+  evaluatePiiLocally(input: PiiLocalEvaluationInput): Promise<PiiLocalEvaluation>;
   /** Whether the project's organization can run the PII evaluator, for the picker (ADR-213). */
   getPiiEvaluationAccess(input: { projectId: string }): Promise<PiiEvaluationAccess>;
   /**

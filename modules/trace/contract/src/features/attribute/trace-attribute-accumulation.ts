@@ -6,6 +6,7 @@ import { SPAN_MODEL_ATTRIBUTES } from "../span/span-cost-metrics.ts";
 import {
   extractedAttributeSources,
   extractTraceSpanAttributes,
+  renamedTraceAttributes,
   RESERVED_CAUSALITY_DEPTH,
 } from "./trace-attribute-extraction.ts";
 import {
@@ -61,6 +62,15 @@ const CANONICALISED_ATTRIBUTE_SOURCES = new Map<string, readonly string[]>([
     ],
   ],
 ]);
+
+/** The attributes of the trace summary that are filled from an attribute of another name. */
+export function copiedTraceAttributes(): string[] {
+  return [
+    ...renamedTraceAttributes(),
+    ...FOLDED_ATTRIBUTE_SOURCES.keys(),
+    ...CANONICALISED_ATTRIBUTE_SOURCES.keys(),
+  ];
+}
 
 /** Every stored attribute one attribute of the trace summary may have been filled from. */
 export function traceAttributeSources({ attribute }: { attribute: string }): string[] {

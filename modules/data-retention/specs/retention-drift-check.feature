@@ -10,8 +10,9 @@ Feature: A daily check flags stored rows on a period other than the setting
   team sees the gap before a customer does. A drift where the rows are kept
   longer than the setting, under a shorter save of that category that no exact
   apply has reached yet, is one an admin chose to leave ("Not now"): it is recorded as deferred,
-  counted with kind deferred and logged as a warning. Every other drift is
-  unexpected: counted with kind unexpected and logged as an error.
+  counted with kind deferred and logged as a warning. So is a drift where the rows
+  are kept shorter while an operator holds the rewrites that would raise them
+  (retention-rewrite-hold.feature). Every other drift is unexpected: counted with kind unexpected and logged as an error.
 
   Background:
     Given an organization with a retention rule and two projects
@@ -89,6 +90,14 @@ Feature: A daily check flags stored rows on a period other than the setting
     And a project's sampled traces are stamped for fewer days than it resolves to
     When the drift check runs for the organization
     Then the drift is recorded as unexpected and logged as an error
+
+  @unit
+  Scenario: Rows kept shorter while rewrites are held are deferred
+    Given an operator holds the rewrites of stored data for one of two projects
+    And both projects' sampled traces are stamped for fewer days than they resolve to
+    When the drift check runs for the organization
+    Then the held project's drift is recorded as deferred and logged as a warning
+    And the other project's drift is recorded as unexpected and logged as an error
 
   @unit
   Scenario: Rows kept longer after the shorter save was applied are unexpected

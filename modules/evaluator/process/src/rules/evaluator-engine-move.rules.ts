@@ -24,8 +24,6 @@ const NO_EXACT_ENGINE_TYPES: ReadonlySet<string> = new Set([
   "langevals/exact_match",
   "langevals/basic",
   "langevals/valid_format",
-  "ragas/bleu_score",
-  "ragas/rouge_score",
 ]);
 
 /** What the move does with one evaluator type. */
@@ -47,10 +45,12 @@ const left = (reason: EvaluatorEngineMoveLeftReason): EngineMoveAction => ({
   reason,
 });
 
-/** Whether langevals runs this type: a catalogue entry LangWatch does not run. */
+/** Whether langevals ran this type: a catalogue entry that is no RAGAS check and no native one. */
 function isCandidateType(evaluatorType: string): boolean {
   return (
-    !isNativeEvaluatorType(evaluatorType) && Object.hasOwn(AVAILABLE_EVALUATORS, evaluatorType)
+    !isNativeEvaluatorType(evaluatorType) &&
+    !evaluatorType.startsWith("ragas/") &&
+    Object.hasOwn(AVAILABLE_EVALUATORS, evaluatorType)
   );
 }
 
@@ -58,10 +58,6 @@ function actionOf(evaluatorType: string): EngineMoveAction {
   if (JUDGE_EVALUATOR_TYPES.has(evaluatorType)) return { kind: "judge" };
   if (evaluatorType === PII_EVALUATOR_TYPE) return { kind: "pii" };
   if (NO_EXACT_ENGINE_TYPES.has(evaluatorType)) return left("no_exact_engine");
-  if (evaluatorType.startsWith("ragas/")) return left("ragas_port_pending");
-  if (evaluatorType.startsWith("azure/") || evaluatorType === "openai/moderation") {
-    return left("billing_would_change");
-  }
   return left("no_move_defined");
 }
 
@@ -103,7 +99,8 @@ function retiredPlanOf({
   const readings = new Map<string, Extract<RetiredEvaluatorReading, { kind: "retired" }>>();
   for (const each of settings.length === 0 ? [undefined] : settings) {
     const reading = readRetiredEvaluator({ evaluatorType, settings: each });
-    if (reading.kind === "retired") readings.set(reading.prompt, reading);
+    if (reading.kind !== "retired") continue;
+    readings.set(JSON.stringify([reading.prompt, reading.categories ?? []]), reading);
   }
   const [reading, other] = readings.values();
   if (!reading) return { kind: "not_candidate" };

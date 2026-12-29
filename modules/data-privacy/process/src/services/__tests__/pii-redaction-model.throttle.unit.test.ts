@@ -123,7 +123,7 @@ describe("given a short batch and a full model", () => {
   });
 
   describe("when the model throttles every call", () => {
-    /** @scenario "A short batch throttled for two minutes goes to Presidio as throttled" */
+    /** @scenario "A short batch throttled for two minutes goes to the fallback as throttled" */
     it.each([0, 0.37, 0.999])(
       "goes to Presidio after two minutes of waits, with a jitter of %s",
       async (draw) => {
@@ -152,7 +152,7 @@ describe("given a short batch and a full model", () => {
       },
     );
 
-    /** @scenario "A short batch throttled for two minutes goes to Presidio as throttled" */
+    /** @scenario "A short batch throttled for two minutes goes to the fallback as throttled" */
     it("leaves the next batch on the model", async () => {
       let full = true;
       const process = processOver([], () => (full ? "throttle" : "answer"));
@@ -223,7 +223,7 @@ describe("given a short batch and a full model", () => {
   });
 
   describe("when another batch times out and opens the breaker during its wait", () => {
-    /** @scenario "A throttled short batch that finds the breaker open after its wait goes to Presidio" */
+    /** @scenario "A throttled short batch that finds the breaker open after its wait goes to the fallback" */
     it("is not sent again and goes to Presidio as throttled", async () => {
       const process = processOver(["hold", "hold", "hold", "throttle", "hold"]);
       await timeOutTwice(process);

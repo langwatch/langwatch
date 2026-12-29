@@ -1,6 +1,12 @@
 /** The price of PII detection, as the page says it before switching it on. */
 import { PII_REDACTION_USD_PER_MILLION_CHARACTERS } from "@langwatch/data-privacy-contract/pii-redaction-spend";
-import { type Currency, usagePriceIn } from "@langwatch/enterprise-billing-contract";
+import {
+  type Currency,
+  GROWTH_USAGE_EUR_PER_USD,
+  usagePriceIn,
+  type UsageCurrencyReading,
+} from "@langwatch/enterprise-billing-contract";
+import type { EvaluatorUnavailability } from "@langwatch/evaluation-contract";
 import type { MonitorPiiCheckTerms } from "@langwatch/monitor-contract";
 
 import { engineBadgeOf, type PiiStatus } from "./online-evaluation-results-words.ts";
@@ -15,13 +21,14 @@ const CHECKS_NOTHING = {
     "Until then guardrails that detect PII check nothing and let everything through, also those that fail closed.",
 };
 
-/** The maximum is set and counted in dollars, whatever currency the organization pays in. */
-function dollarsOf(nanoUsd: number): string {
-  const cents = Math.round(nanoUsd / 10_000_000);
+/** An amount counted in dollars, in the currency its price is quoted in. */
+function amountOf({ nanoUsd, currency }: { nanoUsd: number; currency: Currency }): string {
+  const rate = currency === "EUR" ? GROWTH_USAGE_EUR_PER_USD : 1;
+  const cents = Math.round((nanoUsd / 10_000_000) * rate);
   const fractionDigits = cents % 100 === 0 ? 0 : 2;
   return new Intl.NumberFormat("en-US", {
     style: "currency",
-    currency: "USD",
+    currency,
     minimumFractionDigits: fractionDigits,
     maximumFractionDigits: fractionDigits,
   }).format(cents / 100);
@@ -30,14 +37,22 @@ function dollarsOf(nanoUsd: number): string {
 function maximumReachedTextOf({
   monthlyMaximumNanoUsd: maximum,
   usedNanoUsd: used,
-}: Pick<MonitorPiiCheckTerms, "monthlyMaximumNanoUsd" | "usedNanoUsd">): string {
-  if (maximum === null || used === null) {
+  currency,
+}: Pick<MonitorPiiCheckTerms, "monthlyMaximumNanoUsd" | "usedNanoUsd"> & {
+  currency: UsageCurrencyReading;
+}): string {
+  const isCurrencyRead = currency !== "loading" && currency !== "unknown";
+  if (maximum === null || used === null || !isCurrencyRead) {
     return "Your organization reached its monthly maximum for PII checks.";
   }
-  return `Your organization used ${dollarsOf(used)} of its ${dollarsOf(maximum)} monthly maximum for PII checks.`;
+  const amounts = {
+    used: amountOf({ nanoUsd: used, currency }),
+    maximum: amountOf({ nanoUsd: maximum, currency }),
+  };
+  return `Your organization used ${amounts.used} of its ${amounts.maximum} monthly maximum for PII checks.`;
 }
 
-/** Why PII checks stopped for the month, and when they start again. */
+/** Why PII checks stopped for the month and when they start again; no currency, no amounts. */
 export function piiPausedTextOf({
   pausedUntil,
   timeZone,
@@ -52,6 +67,17 @@ export function piiPausedTextOf({
   const day = new Intl.DateTimeFormat("en-GB", { timeZone, day: "numeric", month: "long" });
   const reached = maximumReachedTextOf(use);
   return `${reached} They start again on ${day.format(pausedUntil)}. ${CHECKS_NOTHING[checks]}`;
+}
+
+/** Why PII detection that is on cannot run here, and what happens to the text until it can. */
+export function piiCannotRunTextOf({
+  unavailable: { reason, howToEnable },
+  checks,
+}: {
+  unavailable: EvaluatorUnavailability;
+  checks: keyof typeof CHECKS_NOTHING;
+}): string {
+  return `${reason} ${howToEnable} ${CHECKS_NOTHING[checks]}`;
 }
 
 /** A guardrail that is off, or PII detection that is on and that its price or maximum stops. */
@@ -91,9 +117,12 @@ export function piiChecksHavePrice({ kind }: Pick<MonitorPiiCheckTerms, "kind">)
 /** What an admin's yes to the price starts, for every PII check of the organization. */
 export function piiYesTextOf({
   monthlyMaximumNanoUsd: maximum,
-}: Pick<MonitorPiiCheckTerms, "monthlyMaximumNanoUsd">): string {
+  currency,
+}: Pick<MonitorPiiCheckTerms, "monthlyMaximumNanoUsd"> & { currency: Currency }): string {
   const pause =
-    maximum === null ? "" : ` Checks pause for the month at about ${dollarsOf(maximum)}.`;
+    maximum === null
+      ? ""
+      : ` Checks pause for the month at about ${amountOf({ nanoUsd: maximum, currency })}.`;
   return `From now on your organization pays for its PII checks: online evaluations, gateway guardrails and API calls.${pause}`;
 }
 

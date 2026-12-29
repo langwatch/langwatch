@@ -87,6 +87,15 @@ export const retentionPolicyChangedEventDataSchema = z
   .strict();
 export type RetentionPolicyChangedEventData = z.infer<typeof retentionPolicyChangedEventDataSchema>;
 
+/** Projects that resolved to the same periods when an apply was asked. */
+export const askedRetentionPeriodsSchema = z
+  .object({
+    retention: z.array(categoryRetentionSchema).min(1),
+    projectIds: z.array(z.string().min(1)).min(1),
+  })
+  .strict();
+export type AskedRetentionPeriods = z.infer<typeof askedRetentionPeriodsSchema>;
+
 /** An admin asked to rewrite the scope's stored rows to the periods its projects resolve to. */
 export const storedRetentionApplyRequestedEventDataSchema = z
   .object({
@@ -94,6 +103,8 @@ export const storedRetentionApplyRequestedEventDataSchema = z
     requestId: z.string().min(1),
     scope: reachedScopeSchema,
     categories: z.array(retentionCategorySchema).min(1),
+    /** The periods in force at the ask; absent before they were recorded. */
+    askedPeriods: z.array(askedRetentionPeriodsSchema).optional(),
     requestedAt: z.number().int().nonnegative(),
   })
   .strict();
@@ -171,6 +182,8 @@ export const applyRetentionExtensionCommandDataSchema = z.object({
   mode: storedRetentionModeSchema.default("raise"),
   occurredAt: z.number().int().nonnegative(),
   scope: reachedScopeSchema.optional(),
+  /** The period an "apply" was asked with; a shorter one saved later never replaces it. */
+  askedRetentionDays: z.number().int().nonnegative().optional(),
 });
 export type ApplyRetentionExtensionCommandData = z.infer<
   typeof applyRetentionExtensionCommandDataSchema

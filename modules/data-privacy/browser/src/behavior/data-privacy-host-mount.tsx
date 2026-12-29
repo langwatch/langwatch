@@ -54,6 +54,7 @@ class HostServiceDataPrivacyHost extends DataPrivacyHostApi {
       licence: PrivacyLicence;
       mayManageLicence: boolean;
       billingCurrency: PrivacyBillingCurrencyReading;
+      isOnFreePlan: boolean;
       readCurrencyAgain: () => Promise<unknown>;
     },
   ) {
@@ -98,6 +99,10 @@ class HostServiceDataPrivacyHost extends DataPrivacyHostApi {
 
   async refreshBillingCurrency(): Promise<void> {
     await this.deps.readCurrencyAgain();
+  }
+
+  override isOnFreePlan(): boolean {
+    return this.deps.isOnFreePlan;
   }
 
   navigate(to: string): void {
@@ -218,6 +223,7 @@ function PrivacyHostMount({
     licence,
     mayManageLicence,
     billingCurrency,
+    isOnFreePlan: isSaaS && !plan.isError && plan.data?.free === true,
     readCurrencyAgain: () =>
       Promise.all([
         plan.refetch(),

@@ -8,10 +8,11 @@ Feature: Redacting personal data from traces
   # pattern-based identifiers - emails, phone numbers, credit cards, IP
   # addresses, national IDs (including the Brazilian CPF) - and runs natively in
   # the ingestion pipeline with no external call, so it is fast and cheap.
-  # "Strict" additionally catches names and locations, which need the heavier
-  # analysis service. "Custom" lets a team pick exactly which identifiers to
-  # redact: the pattern-based ones run natively, and any that need the analysis
-  # service (names, locations) are sent there only when selected. "Disabled"
+  # "Strict" additionally catches names and locations: the PII redaction model
+  # for organizations on it, a check in the process for everyone else
+  # (modules/data-privacy/specs/pii-local-names.feature). "Custom" lets a team pick
+  # exactly which identifiers to redact: the pattern-based ones run natively, and
+  # names and locations are looked for only when selected. "Disabled"
   # turns it off. Like secrets, detected PII is replaced with a redaction
   # placeholder, and the level is part of the same scoped privacy policy so it
   # inherits org -> department -> team -> project.
@@ -32,6 +33,8 @@ Feature: Redacting personal data from traces
     When a trace is ingested whose input contains a person's name
     Then the stored input still contains the name
 
+  # "The analysis service" is the PII redaction model where the organization is routed to it, or
+  # Presidio where an operator went back to it. Every other trace is checked in the process.
   @integration
   Scenario: Strict level redacts names using the analysis service
     Given the resolved PII level for "web-app" is strict
@@ -44,17 +47,18 @@ Feature: Redacting personal data from traces
   # specs/evaluators/langevals-presidio-allcaps-person-names.feature
 
   # Strict layers names and locations on top of the essential entities. If the
-  # analysis service is unreachable (or simply not configured in development),
+  # analysis service is unreachable outside production, or not set up at all,
   # strict must not leave everything exposed: the native essential pass still
-  # scrubs emails, cards, and the other pattern-based identifiers, so the failure
-  # mode is "names slip through" rather than "all personal data is stored".
+  # scrubs emails, cards, and the other pattern-based identifiers. Where the
+  # model does not take the trace, a check in the process masks the names and
+  # places it finds.
   @integration
   Scenario: Strict falls back to the native essential floor when the analysis service is unavailable
     Given the resolved PII level for "web-app" is strict
-    And the analysis service is unavailable
+    And no analysis service is set up
     When a trace is ingested whose input contains an email address and a person's name
     Then the stored input has the email address redacted
-    And the stored input still contains the name
+    And the names the process finds on its own are redacted
 
   # Falling back silently would let names slip through with no sign that strict
   # redaction did not fully run, so a reader assumes the trace is fully scrubbed
@@ -211,6 +215,13 @@ Feature: Redacting personal data from traces
     Given the privacy policy for "web-app" cannot be read
     When a strict span, log record or metric point holds a valid Aadhaar number and a valid CPF
     Then each is masked as [IN_AADHAAR] and [BR_CPF] before the analysis service sees the text
+
+  @unit
+  Scenario: Secrets are masked when the project's policy cannot be read and LangWatch checks the text itself
+    Given the privacy policy for "web-app" cannot be read
+    And no analysis service is used
+    When a span, a log record or a metric point holds a password under its own name and a bearer token
+    Then both are masked, as the platform does by default
 
   @unit
   Scenario: Other countries' national IDs are masked when the project's policy cannot be read

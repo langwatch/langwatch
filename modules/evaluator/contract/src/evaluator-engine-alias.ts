@@ -424,8 +424,6 @@ export const RULE_BASED_EVALUATOR_TYPES: ReadonlySet<string> = new Set([
   "langevals/competitor_blocklist",
   "langevals/exact_match",
   "langevals/valid_format",
-  "ragas/bleu_score",
-  "ragas/rouge_score",
   "ragas/context_f1",
   "ragas/context_precision",
   "ragas/context_recall",

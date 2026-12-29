@@ -4,7 +4,9 @@
 import type { ApiKeyApi, ResolvedApiKeyCredential } from "@langwatch/api-key-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import type { Logger } from "@langwatch/observability";
 import type { ProjectIdentity } from "@langwatch/project-contract";
+import { createTestLogger } from "@langwatch/test-harness";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
@@ -68,12 +70,18 @@ function lookupFor({
   isPersonal = false,
   used = [],
   listed = [],
+  refused = [],
+  recordFails = false,
+  logger = { info: () => {}, warn: () => {}, error: () => {} },
 }: {
   kind?: string;
   enabled?: readonly string[];
   isPersonal?: boolean;
   used?: string[];
   listed?: string[];
+  refused?: string[];
+  recordFails?: boolean;
+  logger?: Pick<Logger, "info" | "warn" | "error">;
 } = {}) {
   const identity = identityOf({ kind, isPersonal });
   return ProjectMcpProjectLookupService.create({
@@ -100,6 +108,10 @@ function lookupFor({
         ];
       },
       markUsed: ({ id }) => void used.push(id),
+      recordLegacyKeyRefusal: async ({ projectId }) => {
+        refused.push(projectId);
+        if (recordFails) throw new Error("the record failed");
+      },
     }),
     // As authz answers a caller that names nobody: every personal project is closed to it.
     authorization: createApiFixture<AuthzApi>({
@@ -109,7 +121,7 @@ function lookupFor({
     featureFlags: createApiFixture<FeatureFlagApi>({
       isEnabled: async (flag) => enabled.includes(flag),
     }),
-    logger: { info: () => {}, warn: () => {} },
+    logger,
   });
 }
 
@@ -144,6 +156,33 @@ describe("given a key belonging to a project", () => {
         apiKey: LEGACY_KEY,
       }),
     ).resolves.toEqual({ kind: "ingestion_only", personalProject: true });
+  });
+
+  /** @scenario "The hosted MCP remembers the refusal of a personal project's old key" */
+  it("passes a personal project's refusal on to be remembered, and a shared one's not", async () => {
+    const refused: string[] = [];
+    await lookupFor({ isPersonal: true, refused }).resolveLiveProjectByApiKey({
+      apiKey: LEGACY_KEY,
+    });
+    await lookupFor({
+      enabled: ["legacy_project_key_scope_enforced"],
+      refused,
+    }).resolveLiveProjectByApiKey({ apiKey: LEGACY_KEY });
+
+    expect(refused).toEqual(["project-1"]);
+  });
+
+  /** @scenario "The hosted MCP remembers the refusal of a personal project's old key" */
+  it("refuses the same way when remembering fails, and only logs the failure", async () => {
+    const { logger, lines } = createTestLogger();
+    await expect(
+      lookupFor({ isPersonal: true, recordFails: true, logger }).resolveLiveProjectByApiKey({
+        apiKey: LEGACY_KEY,
+      }),
+    ).resolves.toEqual({ kind: "ingestion_only", personalProject: true });
+    await new Promise((settled) => setImmediate(settled));
+
+    expect(lines.findLine("error", "a legacy key refusal was not recorded")).toBeDefined();
   });
 
   /** @scenario "The hosted MCP admits an unenforced project's legacy key and logs it" */
@@ -267,7 +306,7 @@ function lookupWith({
       },
     }),
     featureFlags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => false }),
-    logger: { info: () => {}, warn: () => {} },
+    logger: { info: () => {}, warn: () => {}, error: () => {} },
   });
 }
 

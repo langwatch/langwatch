@@ -10,7 +10,6 @@ import {
   monitorScheduleSchema,
   readsConversationsView,
   type MonitorApi,
-  type MonitorMatchPlan,
   type MonitorSchedule,
   type MonitorWithEvaluator,
 } from "@langwatch/monitor-contract";
@@ -62,6 +61,10 @@ import {
   EvaluationBatchPageService,
   type PassCaller,
 } from "./evaluation-batch-page.service.ts";
+import {
+  EvaluationBatchTopicStatementService,
+  type BatchStatement,
+} from "./evaluation-batch-topic-statement.service.ts";
 import { EvaluationBatchTopicsService, type TopicItem } from "./evaluation-batch-topics.service.ts";
 
 const logger = createLogger("langwatch:evaluation:batch-run");
@@ -69,13 +72,7 @@ const logger = createLogger("langwatch:evaluation:batch-run");
 const EVALUATION_KSUID_RESOURCE = "eval";
 
 /** A batch-level evaluation as saved, when it still runs: on, per message, a query and schedule. */
-type BatchMonitor = Readonly<{
-  monitor: MonitorWithEvaluator;
-  query: string;
-  plan: MonitorMatchPlan;
-  schedule: MonitorSchedule;
-  byConversation: boolean;
-}>;
+type BatchMonitor = BatchStatement & Readonly<{ schedule: MonitorSchedule }>;
 
 type EvaluationBatchRunDeps = Readonly<{
   windows: EvaluationBatchWindowRepository;
@@ -88,6 +85,7 @@ type EvaluationBatchRunDeps = Readonly<{
     AnalyticsApi,
     | "resolveApiKeyRunCaller"
     | "resolveSavedBackgroundQueryProtections"
+    | "resolveSystemStatementProtections"
     | "assertLangWatchQLWithinBounds"
     | "validateLangWatchQL"
     | "executeLangWatchQLPass"
@@ -135,10 +133,12 @@ export class EvaluationBatchRunService {
   }
 
   private readonly topicWindows: EvaluationBatchTopicsService;
+  private readonly topicStatements: EvaluationBatchTopicStatementService;
   private readonly pages: EvaluationBatchPageService;
 
   private constructor(private readonly deps: EvaluationBatchRunDeps) {
     this.topicWindows = EvaluationBatchTopicsService.create(deps);
+    this.topicStatements = EvaluationBatchTopicStatementService.create(deps);
     this.pages = EvaluationBatchPageService.create(deps);
   }
 
@@ -149,8 +149,8 @@ export class EvaluationBatchRunService {
     projectId: string;
     monitorId: string;
   }): Promise<void> {
-    const batch = await this.runnableMonitor({ projectId, monitorId });
-    if (!batch) return;
+    const saved = await this.runnableMonitor({ projectId, monitorId });
+    if (!saved) return;
     if (!(await this.projectRuns(projectId))) return;
     const nowMs = this.now();
     await this.deps.windows.failStale({
@@ -159,23 +159,18 @@ export class EvaluationBatchRunService {
       error: BATCH_STALE_REASON,
       nowMs,
     });
-    const [latest] = await this.deps.windows.findLatestEnds({ monitorIds: [monitorId] });
-    const due = dueBatchWindows({
-      schedule: batch.schedule,
-      nowMs,
-      lastEndMs: latest?.periodEndMs ?? null,
-      firstStartMs: batch.monitor.batchStartsAt?.getTime() ?? null,
-      first: latest ? batchFirstWindowOf(latest.earliest) : null,
-    });
-    let caller: Promise<LangWatchQLRunCaller> | undefined;
-    const callerOf = () => (caller ??= this.callerOf(projectId));
+    const { due, latestEndMs } = await this.dueWindowsOf({ batch: saved, nowMs });
+    if (due.length === 0) return;
+    const reading = await this.topicStatements.read(saved);
+    if (reading.kind === "waits") return;
+    const { batch, callerOf } = reading;
     let late: Promise<void> | undefined;
-    const lateRun = { batch, latestEndMs: latest?.periodEndMs, callerOf };
+    const lateRun = { batch, latestEndMs, callerOf };
     const judgeLate = () => (late ??= this.judgeLateTraces(lateRun));
     for (const window of due) {
       const key = { projectId, monitorId, periodEndMs: window.endMs };
-      const { byConversation } = batch;
-      if (!(await this.claimWindow({ key, window, byConversation }))) continue;
+      const claim = { key, window, byConversation: batch.byConversation };
+      if (!(await this.claimWindow(claim))) continue;
       const progress: WindowProgress = { matched: 0, sent: 0, read: false, waitedMs: 0 };
       try {
         await judgeLate();
@@ -210,6 +205,19 @@ export class EvaluationBatchRunService {
     }
     const isLast = isLastBatchSlotOfDay({ schedule: batch.schedule, nowMs });
     if (late && isLast) await this.judgeRefusedTraces(lateRun);
+  }
+
+  /** The windows to run, oldest first, and where the last recorded one ended. */
+  private async dueWindowsOf({ batch, nowMs }: { batch: BatchMonitor; nowMs: number }) {
+    const [latest] = await this.deps.windows.findLatestEnds({ monitorIds: [batch.monitor.id] });
+    const due = dueBatchWindows({
+      schedule: batch.schedule,
+      nowMs,
+      lastEndMs: latest?.periodEndMs ?? null,
+      firstStartMs: batch.monitor.batchStartsAt?.getTime() ?? null,
+      first: latest ? batchFirstWindowOf(latest.earliest) : null,
+    });
+    return { due, latestEndMs: latest?.periodEndMs };
   }
 
   /** Whether the project has the editor on and its organization, looked up once, stands. */
@@ -257,14 +265,6 @@ export class EvaluationBatchRunService {
       schedule: schedule.data,
       byConversation: readsConversationsView(monitor.query),
     };
-  }
-
-  private async callerOf(projectId: string): Promise<LangWatchQLRunCaller> {
-    const [project, protections] = await Promise.all([
-      this.deps.analytics.resolveApiKeyRunCaller({ projectId }),
-      this.deps.analytics.resolveSavedBackgroundQueryProtections({ projectId }),
-    ]);
-    return { project, protections };
   }
 
   /** The late traces of the windows before this run, once its first window is claimed. */

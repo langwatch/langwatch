@@ -3,6 +3,7 @@ import type { Authorization, PrincipalRef } from "@langwatch/authorization";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import {
   askViewerRolePermissions,
+  compileAttributePattern,
   describeAudience,
   EMPTY_AUDIENCE,
   isContentVisible,
@@ -10,10 +11,11 @@ import {
   isContentVisibleToPublic,
   needsOwnerFact,
   needsRoleEverywhere,
+  restrictedAttributeRules,
   ownsEveryGovernedProject,
   viewerFactsFrom,
   type ContentCategory,
-  type ResolvedCategory,
+  type EffectiveRestriction,
   type ResolvedDataPrivacy,
   type DataPrivacyApi,
   type HeldRolePermissions,
@@ -23,7 +25,7 @@ import {
 import type { PlanProvider } from "@langwatch/entitlement-contract";
 import { createLogger, type Logger } from "@langwatch/observability";
 import type { ProjectApi } from "@langwatch/project-contract";
-import type { Protections } from "@langwatch/trace-contract";
+import { attributePatternsCovered, type Protections } from "@langwatch/trace-contract";
 
 import { policyProjectIdsOf } from "../rules/policy-project-ids.rules.ts";
 import {
@@ -163,7 +165,7 @@ export class TraceViewerProtectionService {
     });
     if (!policy) return { ...closedProtections(canSeeCosts), policyUnresolved: true, ...window };
 
-    const restrictions = CONTENT_CATEGORIES.map((category) => policy.categories[category]);
+    const restrictions = restrictionsOf(policy);
     const [heldElsewhere, isProjectOwner] = await Promise.all([
       restrictions.some(needsRoleEverywhere)
         ? Promise.all(
@@ -176,7 +178,7 @@ export class TraceViewerProtectionService {
         ? this.isProjectOwner({ userId: input.userId, projectIds: policyProjectIds })
         : Promise.resolve(false),
     ]);
-    const categories = await this.categoriesFor({
+    const canSee = await this.viewerSight({
       policy,
       projectId: input.projectId,
       userId: input.userId,
@@ -187,7 +189,7 @@ export class TraceViewerProtectionService {
       isProjectOwner,
     });
 
-    return { ...protectionsFrom({ canSeeCosts, categories, policy }), ...window };
+    return { ...protectionsFrom({ canSeeCosts, canSee, policy }), ...window };
   }
 
   /**
@@ -202,19 +204,13 @@ export class TraceViewerProtectionService {
     ]);
     if (!policy) return { ...closedProtections(true), ...window };
 
-    const categories = Object.fromEntries(
-      CONTENT_CATEGORIES.map((category) => {
-        const resolved = policy.categories[category];
-        return [
-          category,
-          {
-            canSee: isContentVisible(resolved, PROJECT_ADMIN),
-            restrictVisibleTo: formatRestrictLabel(resolved),
-          },
-        ];
-      }),
-    ) as Protections["contentCategories"];
-    return { ...protectionsFrom({ canSeeCosts: true, categories, policy }), ...window };
+    const protections = protectionsFrom({
+      canSeeCosts: true,
+      canSee: (restriction) => isContentVisible(restriction, PROJECT_ADMIN),
+      canSeeAttribute: () => false,
+      policy,
+    });
+    return { ...protections, ...window };
   }
 
   /** The policy governing a read, or null when it cannot be resolved: the caller fails closed. */
@@ -234,7 +230,8 @@ export class TraceViewerProtectionService {
     }
   }
 
-  private async categoriesFor({
+  /** What this viewer may see, asked of any one restriction of the policy. */
+  private async viewerSight({
     policy,
     projectId,
     userId,
@@ -252,24 +249,12 @@ export class TraceViewerProtectionService {
     held: HeldRolePermissions;
     heldElsewhere: readonly HeldRolePermissions[];
     isProjectOwner: boolean;
-  }): Promise<Protections["contentCategories"]> {
+  }): Promise<(restriction: EffectiveRestriction) => boolean> {
     const groupIds = anonymous ? [] : await this.groupIdsFor({ policy, projectId, userId });
     const viewer = viewerFactsFrom({ held, heldElsewhere, isProjectOwner, groupIds });
 
-    return Object.fromEntries(
-      CONTENT_CATEGORIES.map((category) => {
-        const resolved = policy.categories[category];
-        return [
-          category,
-          {
-            canSee: anonymous
-              ? anonymousCanSee(resolved, apiKeyId)
-              : isContentVisible(resolved, viewer),
-            restrictVisibleTo: formatRestrictLabel(resolved),
-          },
-        ];
-      }),
-    ) as Protections["contentCategories"];
+    return (restriction) =>
+      anonymous ? anonymousCanSee(restriction, apiKeyId) : isContentVisible(restriction, viewer);
   }
 
   /** Ownership read the one shared way, over every project whose policy governs the read. */
@@ -299,7 +284,7 @@ export class TraceViewerProtectionService {
   }
 
   /**
-   * The member's groups in the organization, read only when a content audience names a group.
+   * The member's groups in the organization, read only when a rule's audience names a group.
    * Fail-closed: a read that throws answers no groups, which can only narrow what they see.
    */
   private async groupIdsFor({
@@ -311,9 +296,7 @@ export class TraceViewerProtectionService {
     projectId: string;
     userId: string | undefined;
   }): Promise<string[]> {
-    const namesGroup = CONTENT_CATEGORIES.some(
-      (category) => policy.categories[category].audience.groupIds.length > 0,
-    );
+    const namesGroup = restrictionsOf(policy).some(({ audience }) => audience.groupIds.length > 0);
     if (userId === undefined || !namesGroup) return [];
     try {
       const project = await this.options.projects.findWithTeam(projectId);
@@ -350,6 +333,14 @@ export class TraceViewerProtectionService {
 
 const CONTENT_CATEGORIES = ["input", "output", "system", "tools"] as const;
 
+/** Everything the policy may hide from a reader: each content category, each attribute rule. */
+function restrictionsOf(policy: ResolvedDataPrivacy): EffectiveRestriction[] {
+  return [
+    ...CONTENT_CATEGORIES.map((category) => policy.categories[category]),
+    ...restrictedAttributeRules(policy),
+  ];
+}
+
 /** An Admin of the read's project and nothing more: no owner, no other role, no group. */
 const PROJECT_ADMIN: ViewerFacts = {
   isAdmin: true,
@@ -373,17 +364,39 @@ function closedProtections(canSeeCosts: boolean): Protections {
   };
 }
 
-/** The protections a resolved policy and the viewer's categories make, before the plan window. */
+/** The protections a resolved policy and the viewer's sight make, before the plan window. */
 function protectionsFrom({
   canSeeCosts,
-  categories,
+  canSee,
+  canSeeAttribute = canSee,
   policy,
 }: {
   canSeeCosts: boolean;
-  categories: Protections["contentCategories"];
+  canSee: (restriction: EffectiveRestriction) => boolean;
+  /** The same for a custom attribute rule, where the reader is held to a stricter answer. */
+  canSeeAttribute?: (restriction: EffectiveRestriction) => boolean;
   policy: ResolvedDataPrivacy;
 }): Protections {
-  const restricted = policy.customAttributes.filter((rule) => rule.disposition === "restrict");
+  const categories = Object.fromEntries(
+    CONTENT_CATEGORIES.map((category) => {
+      const resolved = policy.categories[category];
+      return [
+        category,
+        { canSee: canSee(resolved), restrictVisibleTo: formatRestrictLabel(resolved) },
+      ];
+    }),
+  ) as Protections["contentCategories"];
+  // Hidden rules first: where two rules match one attribute, it is hidden if either hides it.
+  const attributes = restrictedAttributeRules(policy)
+    .flatMap((rule) => {
+      const visibleTo = describeAudience(rule.audience, { groups: {} });
+      const canSeeRule = canSeeAttribute(rule);
+      return attributePatternsCovered({
+        pattern: rule.pattern,
+        compile: compileAttributePattern,
+      }).map((pattern) => ({ pattern, visibleTo, canSee: canSeeRule }));
+    })
+    .toSorted((left, right) => Number(left.canSee) - Number(right.canSee));
   return {
     canSeeCosts,
     canSeeCapturedInput: categories?.input.canSee ?? false,
@@ -391,15 +404,10 @@ function protectionsFrom({
     capturedInputVisibleTo: categories?.input.restrictVisibleTo ?? null,
     capturedOutputVisibleTo: categories?.output.restrictVisibleTo ?? null,
     contentCategories: categories,
-    hiddenAttributes: restricted.map((rule) => ({
-      pattern: rule.pattern,
-      visibleTo: "members of this project",
-    })),
-    restrictedAttributes: restricted.map((rule) => ({
-      pattern: rule.pattern,
-      visibleTo: "members of this project",
-      canSee: false,
-    })),
+    hiddenAttributes: attributes.flatMap(({ pattern, visibleTo, canSee: isVisible }) =>
+      isVisible ? [] : [{ pattern, visibleTo }],
+    ),
+    restrictedAttributes: attributes,
   };
 }
 
@@ -413,7 +421,7 @@ function uniformContentCategories(canSee: boolean): Protections["contentCategori
 }
 
 /** Who may read a category a rule limits; dropped content, stored before the rule, no one may. */
-function formatRestrictLabel(category: ResolvedCategory): string | null {
+function formatRestrictLabel(category: EffectiveRestriction): string | null {
   if (category.disposition === "capture") return null;
   const audience = category.disposition === "drop" ? EMPTY_AUDIENCE : category.audience;
 
@@ -421,7 +429,7 @@ function formatRestrictLabel(category: ResolvedCategory): string | null {
 }
 
 /** No person reads: a key sees what a rule names it for (ADR-208), anyone else as the public. */
-function anonymousCanSee(restriction: ResolvedCategory, apiKeyId: string | undefined): boolean {
+function anonymousCanSee(restriction: EffectiveRestriction, apiKeyId: string | undefined): boolean {
   return apiKeyId === undefined
     ? isContentVisibleToPublic(restriction)
     : isContentVisibleToKey(restriction, { apiKeyId });

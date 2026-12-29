@@ -160,6 +160,10 @@ describe("EventStoreProducerOnly", () => {
             event: {} as Event,
           }),
         ],
+        [
+          "findFirstKeyHolders",
+          store.findFirstKeyHolders({ context: readContext, aggregateType: "trace", events: [] }),
+        ],
       ];
 
       for (const [operation, read] of reads) {

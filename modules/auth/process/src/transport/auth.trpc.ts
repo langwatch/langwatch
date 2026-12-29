@@ -4,6 +4,7 @@
  * safe in front of whoever arrived, not whoever it was meant for.
  */
 import { publicRoute } from "@langwatch/api/access";
+import { callerAddressBucket } from "@langwatch/api/rest";
 import {
   browserSessionContext,
   callerAddressContext,
@@ -15,8 +16,6 @@ import {
 import { AuthApi, authTrpc, FrontDoorRateLimitedError } from "@langwatch/auth-contract";
 import type { UserCaller } from "@langwatch/user-contract";
 import { z } from "zod";
-
-import { throttleAddressOf } from "../rules/throttle-address.rules.ts";
 
 /**
  * The caller's own address, off the session the process authenticated.
@@ -382,7 +381,7 @@ async function spend({
  * where the process resolved none, so every such caller shares one budget.
  */
 function perCaller({ procedure, address }: { procedure: string; address: string | null }): string {
-  return `auth.${procedure}:${throttleAddressOf(address)}`;
+  return `auth.${procedure}:${callerAddressBucket(address)}`;
 }
 
 /** The refusal every throttle here raises, with the surface's own wording and

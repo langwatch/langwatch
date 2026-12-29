@@ -1,15 +1,18 @@
 import type { DataPrivacyApi, PiiEvaluationAccess } from "@langwatch/data-privacy-contract";
 import {
   readEvaluatorEngine,
+  readRetiredEvaluator,
   type Evaluator,
   type EvaluatorConfig,
   type EvaluatorEngine,
   type EvaluatorEngineMoveLeftReason,
   type EvaluatorJudgeEngine,
+  type RetiredEvaluatorService,
   type RetiredEvaluatorReading,
 } from "@langwatch/evaluator-contract";
 import { HandledError } from "@langwatch/handled-error";
 import {
+  azureSafetyKeysOf,
   defaultJudgeModelOf,
   isDecisionModelId,
   type ModelProviderApi,
@@ -34,19 +37,22 @@ const NO_MODEL_CODES: readonly string[] = [
 type Deps = Readonly<{
   /** Whether the project may run the PII evaluator on the PII model, as the evaluation asks. */
   privacy: Pick<DataPrivacyApi, "getPiiEvaluationAccess">;
-  /** The decision models a self-hosted project's own keys can run, and its normal model. */
+  /** The models a self-hosted project's own keys can run, and whether it has Azure Safety keys. */
   models: Pick<
     ModelProviderApi,
     | "resolveDecisionModel"
     | "listDecisionModelsForProject"
     | "resolveModelForFeature"
     | "assertEvaluatorModelEnabled"
+    | "getExecutionProviders"
   >;
   /**
    * The hosted product, where LangWatch Instant answers when the project has no model of its own
    * for Instant Evals.
    */
   isSaas: boolean;
+  /** Whether the install has the OpenAI key its moderation checks ran on. */
+  isOpenAiKeySet: boolean;
 }>;
 
 /** The model the judge of a retired evaluator names, and the engine it runs on. */
@@ -60,6 +66,8 @@ export type ProjectReads = {
   piiAccess: () => Promise<PiiEvaluationAccess["kind"]>;
   /** The model the judge of a retired evaluator names, or none it could. */
   judgeModel: () => Promise<JudgeModelRead>;
+  /** Whether the service a retired evaluator sent its texts to is set up for the project. */
+  isSetUp: (service: RetiredEvaluatorService) => Promise<boolean>;
 };
 
 /** A candidate's plan: what the move would do with its type. */
@@ -93,7 +101,12 @@ export class EvaluatorEngineMoveTargetService {
   projectReads(projectId: string): ProjectReads {
     let access: Promise<PiiEvaluationAccess["kind"]> | undefined;
     let model: Promise<JudgeModelRead> | undefined;
+    let azure: Promise<boolean> | undefined;
     return {
+      isSetUp: async (service) =>
+        service === "azure_safety"
+          ? (azure ??= this.#isAzureSafetySetUp(projectId))
+          : !this.deps.isSaas && this.deps.isOpenAiKeySet,
       judgeModel: () => (model ??= this.#judgeModelOf(projectId)),
       piiAccess: () =>
         (access ??= this.deps.privacy
@@ -114,6 +127,7 @@ export class EvaluatorEngineMoveTargetService {
     latest: EvaluatorVersionRecord | undefined;
     reads: ProjectReads;
   }): Promise<MoveTarget> {
+    if (await this.#neverJudged({ plan, reads })) return { kind: "left", reason: "never_judged" };
     if (plan.kind === "left") return { kind: "left", reason: plan.reason };
     if (plan.kind === "retired") return this.#judgeTarget({ plan, reads });
     const reading = readEvaluatorEngine({
@@ -146,6 +160,14 @@ export class EvaluatorEngineMoveTargetService {
     };
   }
 
+  /** Whether the service a retired id needs is not set up, whatever its settings say. */
+  async #neverJudged({ plan, reads }: { plan: CandidatePlan; reads: ProjectReads }) {
+    const { evaluatorType } = plan;
+    const reading = readRetiredEvaluator({ evaluatorType, settings: undefined });
+    if (reading.kind !== "retired" || !reading.neededService) return false;
+    return !(await reads.isSetUp(reading.neededService));
+  }
+
   /** The judge a retired evaluator's id and settings mean, saved as a new evaluator of it is. */
   async #judgeTarget({
     plan,
@@ -164,6 +186,11 @@ export class EvaluatorEngineMoveTargetService {
       engine,
       commitMessage: engineMoveCommitMessageOf({ kind: "retired", engine }),
     };
+  }
+
+  async #isAzureSafetySetUp(projectId: string): Promise<boolean> {
+    const providers = await this.deps.models.getExecutionProviders({ projectId });
+    return azureSafetyKeysOf(providers).kind === "configured";
   }
 
   /** What a run by the retired id asks today (ADR-286). */

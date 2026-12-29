@@ -52,6 +52,7 @@ import {
   REVOKED_LEGACY_KEY_PREFIX,
 } from "../../rules/legacy-project-key.rules.ts";
 import type {
+  LegacyApiKeyRefusal,
   LegacyKeyRow,
   LiveLegacyKey,
   ProjectBackfillEntry,
@@ -966,6 +967,34 @@ export class PrismaProjectRepository
     });
   }
 
+  async markLegacyApiKeyRefused(input: { projectId: string; at: Instant }): Promise<void> {
+    await this.prisma.project.updateMany({
+      where: { id: input.projectId, legacyApiKeyRefusedAt: null },
+      data: { legacyApiKeyRefusedAt: toDate(input.at) },
+    });
+  }
+
+  async closeLegacyApiKeyNotice(input: { projectId: string; at: Instant }): Promise<void> {
+    await this.prisma.project.updateMany({
+      where: { id: input.projectId, legacyApiKeyNoticeClosedAt: null },
+      data: { legacyApiKeyNoticeClosedAt: toDate(input.at) },
+    });
+  }
+
+  async getLegacyApiKeyRefusal(input: { projectId: string }): Promise<LegacyApiKeyRefusal> {
+    const row = await this.prisma.project.findUnique({
+      where: { id: input.projectId },
+      select: { legacyApiKeyRefusedAt: true, legacyApiKeyNoticeClosedAt: true },
+    });
+    if (!row) throw new ProjectNotFoundError("Project not found");
+    return {
+      refusedAt: row.legacyApiKeyRefusedAt ? fromDate(row.legacyApiKeyRefusedAt) : null,
+      noticeClosedAt: row.legacyApiKeyNoticeClosedAt
+        ? fromDate(row.legacyApiKeyNoticeClosedAt)
+        : null,
+    };
+  }
+
   async findLegacyApiKeyLastUsedAt(input: { projectId: string }): Promise<Instant | null> {
     const row = await this.prisma.project.findUnique({
       where: { id: input.projectId },
@@ -992,6 +1021,7 @@ export class PrismaProjectRepository
         teamId: true,
         name: true,
         slug: true,
+        isPersonal: true,
         apiKey: true,
         legacyApiKeyLastUsedAt: true,
       },
@@ -1005,6 +1035,7 @@ export class PrismaProjectRepository
         teamId: project.teamId,
         projectName: project.name,
         projectSlug: project.slug,
+        isPersonal: project.isPersonal,
         lastUsedAt: project.legacyApiKeyLastUsedAt
           ? fromDate(project.legacyApiKeyLastUsedAt)
           : null,
@@ -1220,9 +1251,16 @@ export class PrismaProjectRepository
     return row ? this.mapProjectRequired(row) : null;
   }
 
-  /** The legacy key's usage stamp and digest are operator columns, not the project value. */
+  /** The legacy key's usage and refusal stamps and digest are operator columns, not the project
+   *  value. */
   private mapProjectRequired(row: PrismaProject): Project {
-    const { legacyApiKeyLastUsedAt: _usage, apiKeyHash: _hash, ...project } = row;
+    const {
+      legacyApiKeyLastUsedAt: _usage,
+      legacyApiKeyRefusedAt: _refused,
+      legacyApiKeyNoticeClosedAt: _closed,
+      apiKeyHash: _hash,
+      ...project
+    } = row;
     return projectSchema.parse(project);
   }
 

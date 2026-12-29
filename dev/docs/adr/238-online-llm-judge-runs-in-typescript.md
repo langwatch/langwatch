@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-12
 
-**Status:** Accepted
+**Status:** Accepted. Amended by [ADR-292](./292-no-evaluator-falls-back-to-langevals.md): the flag no longer decides where a judge runs.
 
 > One line: while a project has `release_online_evaluations_editor` on, an `llm_judge` engine is
 > judged in the evaluation module, whether an online evaluation, a guardrail, an evaluate API or SDK

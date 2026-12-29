@@ -224,6 +224,8 @@ export interface ProjectApi {
   ): Promise<LegacyApiKeysRetired>;
   /** Stamps when the project's legacy `apiKey` last authenticated a request. */
   markLegacyApiKeyUsed(input: Readonly<{ projectId: string }>): Promise<void>;
+  /** Stamps the first refusal of a personal project's own old key; later ones change nothing. */
+  markLegacyApiKeyRefused(input: Readonly<{ projectId: string }>): Promise<void>;
   /**
    * Whether the organisation and the project both still allow trace sharing.
    * Nothing when the project is not there to read the two switches from.
@@ -333,3 +335,6 @@ export type HeroAskFieldProps = { placeholder: string };
 
 /** The switcher needs nothing handed in: it reads the scope and the graph itself. */
 export type ProjectSwitcherProps = Record<string, never>;
+
+/** The owner's notice that the project's own old key was refused, and the page's way to a key. */
+export type LegacyKeyRefusalNoticeProps = { projectId: string; onCreateKey: () => void };
