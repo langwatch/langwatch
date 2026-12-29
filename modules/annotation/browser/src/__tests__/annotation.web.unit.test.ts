@@ -34,4 +34,15 @@ describe("given a browser that installs annotation", () => {
       expect(loaded).toHaveProperty("default");
     });
   });
+
+  describe("when an annotation screen is declared", () => {
+    it.each([
+      "pages/[project]/annotations/all",
+      "pages/[project]/annotations/me",
+      "pages/[project]/annotations/my-queue",
+      "pages/[project]/annotations/[slug]",
+    ])("guards %s with annotations:view", (page) => {
+      expect(annotationWeb.installation.screens[page]?.requires).toBe("annotations:view");
+    });
+  });
 });
