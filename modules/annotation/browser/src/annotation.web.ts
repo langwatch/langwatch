@@ -89,7 +89,9 @@ export const annotationWeb = defineBrowserModule("annotation")
     load: async () => ({ default: (await import("./annotation-form.ts")).AnnotateBody }),
   })
   .lends(SuggestBodyToken, {
-    load: async () => ({ default: (await import("./annotation-form.ts")).SuggestBody }),
+    load: async () => ({
+      default: (await import("./ui/sections/annotation-suggest-body.tsx")).AnnotationSuggestBody,
+    }),
   })
   .lends(AnnotationFormFooterToken, {
     load: async () => ({ default: (await import("./annotation-form.ts")).FormFooter }),

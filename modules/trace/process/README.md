@@ -415,6 +415,14 @@ Saves the viewer's patch, carrying over edits their protections withheld from th
 saveTraceEditOverlayAsViewer(input: { projectId: string; traceId: string; patch: TraceEditOverlayPatch; viewerUserId: string; }): Promise<TraceEditOverlayDto>;
 ```
 
+#### `deleteTraceEditOverlayAsViewer`
+
+Removes the correction; refused while any of it is hidden from the viewer.
+
+```typescript
+deleteTraceEditOverlayAsViewer(input: { projectId: string; traceId: string; viewerUserId: string; }): Promise<void>;
+```
+
 #### `readTracesWithSpans`
 
 ```typescript
@@ -601,8 +609,10 @@ loadTraces(input: { userId: string; projectId: string; traceIds: readonly string
 
 #### `writeSuggestion`
 
+Writes or, with an empty text, takes back a suggested correction its author may see.
+
 ```typescript
-writeSuggestion(input: { projectId: string; traceId: string; target: TraceSuggestionTarget; text: string; userId: string; }): Promise<void>;
+writeSuggestion(input: { projectId: string; traceId: string; target: TraceSuggestionTarget; text: string; userId: string; }): Promise<TraceSuggestionOutcome>;
 ```
 
 #### `recordAnnotation`
@@ -1081,18 +1091,6 @@ changeTraceName(input: { projectId: string; traceId: string; newName: string; oc
 
 ```typescript
 findTraceEditOverlay(input: { projectId: string; traceId: string; }): Promise<TraceEditOverlayDto | null>;
-```
-
-#### `saveTraceEditOverlay`
-
-```typescript
-saveTraceEditOverlay(input: { projectId: string; traceId: string; patch: TraceEditOverlayPatch }, by: { id: string }): Promise<TraceEditOverlayDto>;
-```
-
-#### `deleteTraceEditOverlay`
-
-```typescript
-deleteTraceEditOverlay(input: { projectId: string; traceId: string }): Promise<void>;
 ```
 
 #### `readEvaluationRuns`

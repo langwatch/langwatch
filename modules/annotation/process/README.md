@@ -31,7 +31,7 @@ createUnattributed(input: CreateUnattributedAnnotationInput): Promise<Annotation
 #### `createReview`
 
 ```typescript
-createReview(input: AnnotationReviewCreateInput): Promise<Annotation>;
+createReview(input: AnnotationReviewCreateInput): Promise<AnnotationReviewSaved>;
 ```
 
 #### `update`
@@ -43,7 +43,7 @@ update(input: UpdateAnnotationInput): Promise<Annotation>;
 #### `updateReview`
 
 ```typescript
-updateReview(input: AnnotationReviewUpdateInput): Promise<Annotation>;
+updateReview(input: AnnotationReviewUpdateInput): Promise<AnnotationReviewSaved>;
 ```
 
 #### `delete`

@@ -12,8 +12,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   create: vi.fn(),
+  update: vi.fn(),
   toast: vi.fn(),
 }));
+const STORED_ANNOTATION = { id: "annotation-1", comment: "looks wrong" };
 let failed: UiFailureNotice[] = [];
 
 vi.mock("../../../../../../behavior/use-organization-team-project.ts", () => ({
@@ -31,9 +33,9 @@ vi.mock("@langwatch/design-system/toaster", () => ({
 vi.mock("../../../../../../behavior/trace-api.ts", () => ({
   api: {
     annotation: {
-      getByTraceId: { useQuery: () => ({ data: [] }) },
+      getByTraceId: { useQuery: () => ({ data: [STORED_ANNOTATION] }) },
       create: { useMutation: () => ({ mutate: mocks.create }) },
-      updateByTraceId: { useMutation: () => ({ mutate: vi.fn() }) },
+      updateByTraceId: { useMutation: () => ({ mutate: mocks.update }) },
       deleteById: { useMutation: () => ({ mutate: vi.fn() }) },
     },
     annotationScore: {
@@ -75,9 +77,35 @@ function saveAndFailWith(error: unknown) {
   return resolveErrorCopy({ error: notice.error, fallbackTitle: notice.fallbackTitle });
 }
 
+/** Saves a suggestion, new or over the stored annotation, and answers it as the server would. */
+function saveSuggestionAnswered({
+  annotationId,
+  answer,
+}: {
+  annotationId?: string;
+  answer: { suggestionNotice?: { code: string; field: string; message: string } };
+}) {
+  const onDone = vi.fn();
+  const { result } = renderHook(() =>
+    useAnnotationMutations({
+      traceId: "trace-1",
+      mode: "suggest",
+      annotationId,
+      enabled: true,
+      onDone,
+    }),
+  );
+  result.current.save({ comment: "looks wrong", scoreOptions: {}, expectedOutput: "my answer" });
+  const mutate = annotationId ? mocks.update : mocks.create;
+  const options = mutate.mock.calls[0]?.[1] as { onSuccess: (saved: unknown) => void };
+  options.onSuccess(answer);
+  return { onDone };
+}
+
 describe("useAnnotationMutations", () => {
   beforeEach(() => {
     mocks.create.mockReset();
+    mocks.update.mockReset();
     mocks.toast.mockReset();
     failed = [];
     setUiFeedbackHost({
@@ -90,6 +118,40 @@ describe("useAnnotationMutations", () => {
 
   afterEach(() => {
     setUiFeedbackHost(void 0);
+  });
+
+  describe("when the annotation was saved without its suggestion", () => {
+    /** @scenario "The page says when an annotation was saved without its suggestion" */
+    it.each([
+      ["a new annotation", undefined, "Annotation saved"],
+      ["an edited annotation", STORED_ANNOTATION.id, "Annotation updated"],
+    ])("shows the notice after saving %s, and closes the form", (_name, annotationId, title) => {
+      const message = "Your suggested output was not saved.";
+      const suggestionNotice = {
+        code: "suggestion_not_saved_over_hidden_value",
+        field: "output",
+        message,
+      };
+
+      const { onDone } = saveSuggestionAnswered({ annotationId, answer: { suggestionNotice } });
+
+      expect(mocks.toast).toHaveBeenCalledExactlyOnceWith({
+        title,
+        type: "warning",
+        description: message,
+      });
+      expect(onDone).toHaveBeenCalledOnce();
+    });
+
+    /** @scenario "The page says when an annotation was saved without its suggestion" */
+    it("shows only the plain confirmation when the suggestion was saved", () => {
+      saveSuggestionAnswered({ answer: {} });
+
+      expect(mocks.toast).toHaveBeenCalledExactlyOnceWith({
+        title: "Annotation saved",
+        type: "success",
+      });
+    });
   });
 
   describe("when the server refuses the save as read only", () => {

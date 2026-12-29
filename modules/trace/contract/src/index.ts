@@ -69,6 +69,7 @@ export {
   type TracePreconditionSampleInput,
   type TraceRenderedSpanMessages,
   type TraceStartTime,
+  type TraceSuggestionOutcome,
   type TraceSuggestionTarget,
   type TraceUsageCount,
   type ScenarioRoleMetrics,

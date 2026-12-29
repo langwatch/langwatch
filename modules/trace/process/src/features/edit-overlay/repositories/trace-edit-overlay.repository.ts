@@ -43,6 +43,18 @@ export abstract class TraceEditOverlayRepository {
 
   abstract delete(params: { projectId: string; traceId: string }): Promise<void>;
 
+  /**
+   * Saves only over the version saved at `updatedAt`, or as the first one when it is null;
+   * throws `TraceEditChangedMeanwhileError` when something else is stored by now.
+   */
+  abstract upsertIfUnchanged(params: {
+    projectId: string;
+    traceId: string;
+    patch: TraceEditOverlayPatch;
+    userId: string | null;
+    updatedAt: Instant | null;
+  }): Promise<TraceEditOverlayRow>;
+
   /** Removes the row only while it is still the version saved at `updatedAt`; answers whether. */
   abstract deleteIfUnchanged(params: {
     projectId: string;

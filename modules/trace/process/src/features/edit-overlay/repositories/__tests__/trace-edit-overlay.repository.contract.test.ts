@@ -110,4 +110,51 @@ describe.each(backends)("given the $name trace edit overlay repository", ({ crea
       ).resolves.toBeNull();
     });
   });
+
+  describe("when a write names the version that was read", () => {
+    const target = { projectId: "project-1", traceId: "trace-1" };
+    const other: TraceEditOverlayPatch = { ...patch, deletedSpanIds: ["span-noise"] };
+    const changed = { code: "trace_edit_changed_meanwhile" };
+
+    /** @scenario "A suggestion is stored only over the correction it was checked against" */
+    it("replaces that version, and refuses once it was saved again", async () => {
+      const repository = create();
+      const read = await repository.upsert({ ...target, patch, userId: "user-1" });
+      const write = { ...target, patch: other, userId: "user-2", updatedAt: read.updatedAt };
+
+      expect(await repository.upsertIfUnchanged(write)).toMatchObject({ patch: other });
+      await expect(repository.upsertIfUnchanged({ ...write, patch })).rejects.toMatchObject(
+        changed,
+      );
+      expect(await repository.findByProjectAndTrace(target)).toMatchObject({ patch: other });
+    });
+
+    /** @scenario "A suggestion is stored only over the correction it was checked against" */
+    it("stores a first correction only while there is none", async () => {
+      const repository = create();
+      const write = { ...target, userId: "user-1", updatedAt: null };
+
+      expect(await repository.upsertIfUnchanged({ ...write, patch })).toMatchObject({ patch });
+      await expect(repository.upsertIfUnchanged({ ...write, patch: other })).rejects.toMatchObject(
+        changed,
+      );
+      expect(await repository.findByProjectAndTrace(target)).toMatchObject({ patch });
+    });
+
+    /** @scenario "A correction is deleted only as it was read" */
+    it("removes that version only", async () => {
+      const repository = create();
+      const read = await repository.upsert({ ...target, patch, userId: "user-1" });
+      const saved = await repository.upsert({ ...target, patch: other, userId: "user-2" });
+
+      expect(await repository.deleteIfUnchanged({ ...target, updatedAt: read.updatedAt })).toBe(
+        false,
+      );
+      expect(await repository.findByProjectAndTrace(target)).toMatchObject({ patch: other });
+      expect(await repository.deleteIfUnchanged({ ...target, updatedAt: saved.updatedAt })).toBe(
+        true,
+      );
+      expect(await repository.findByProjectAndTrace(target)).toBeNull();
+    });
+  });
 });
