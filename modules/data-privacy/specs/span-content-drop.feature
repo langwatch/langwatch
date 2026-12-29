@@ -182,6 +182,8 @@ Feature: Dropping span content a project asked never to store
     Then it keeps exactly what the same value keeps as JSON text
     And a repeated role entry naming a tool removes the message, as main's list rule reads it
     And a repeated tool_calls entry goes with the one it repeats, and numbers stay as sent
+    And every repeated value entry of a wrapper loses its tool turns
+    And an object with many entries of one name is read in one pass
     And a part nested past the depth limit is kept as sent
 
   @unit

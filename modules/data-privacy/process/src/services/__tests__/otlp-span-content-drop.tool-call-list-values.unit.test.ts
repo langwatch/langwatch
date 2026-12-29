@@ -201,6 +201,63 @@ describe("OtlpSpanContentDropService tool calls sent as lists", () => {
       });
     });
 
+    const wrapper = (...lists: unknown[][]): OtlpAnyValue => ({
+      kvlistValue: {
+        values: [
+          { key: "type", value: { stringValue: "chat_messages" } },
+          ...lists.map((list) => ({ key: "value", value: asOtlp(list) })),
+        ],
+      },
+    });
+    const userTurn = { role: "user", content: TEXT_MARKER };
+    const toolTurn = (result: string) => ({ role: "tool", tool_call_id: "c1", content: result });
+
+    /** @scenario "A conversation sent as a list loses its tool calls where its text would" */
+    it("removes the tool turns of a second value entry in a wrapper", () => {
+      const span = spanWith(wrapper([userTurn], [userTurn, toolTurn(RESULT_MARKER)]));
+
+      const result = service.stripSpanContent({ span, policy: toolsSetTo("drop") });
+
+      expect(span.attributes[0]?.value).toEqual(wrapper([userTurn], [userTurn]));
+      expect(result.droppedCount).toBe(1);
+    });
+
+    /** @scenario "A conversation sent as a list loses its tool calls where its text would" */
+    it("removes the tool turns of every value entry when both lists hold one", () => {
+      const span = spanWith(
+        wrapper([userTurn, toolTurn("first-result")], [userTurn, toolTurn(RESULT_MARKER)]),
+      );
+
+      const result = service.stripSpanContent({ span, policy: toolsSetTo("drop") });
+
+      expect(span.attributes[0]?.value).toEqual(wrapper([userTurn], [userTurn]));
+      expect(result.droppedCount).toBe(2);
+    });
+
+    /** @scenario "A conversation sent as a list loses its tool calls where its text would" */
+    it("reads an object of 50,000 entries, half of them one repeated name, in one pass", () => {
+      const values: OtlpKeyValue[] = [{ key: "role", value: { stringValue: "assistant" } }];
+      for (let index = 0; index < 50_000; index++) {
+        const key = index % 2 === 0 ? `field${index}` : "note";
+        values.push({ key, value: { stringValue: `${TEXT_MARKER}${index}` } });
+      }
+      values.push({
+        key: "tool_calls",
+        value: asOtlp([{ id: "c1", arguments: ARGUMENTS_MARKER }]),
+      });
+      const span = spanWith({ arrayValue: { values: [{ kvlistValue: { values } }] } });
+
+      const started = performance.now();
+      service.stripSpanContent({ span, policy: toolsSetTo("drop") });
+      const elapsed = performance.now() - started;
+
+      const kept = span.attributes[0]?.value.arrayValue?.values[0]?.kvlistValue?.values ?? [];
+      expect(kept).toHaveLength(50_001);
+      expect(kept.some(({ key }) => key === "tool_calls")).toBe(false);
+      // Reading names per entry took about 95 s here; one pass takes about 0.1 s.
+      expect(elapsed).toBeLessThan(5_000);
+    });
+
     /** @scenario "A conversation sent as a list loses its tool calls where its text would" */
     it("keeps a part nested past the depth limit as sent", () => {
       let deep: OtlpAnyValue = { stringValue: ARGUMENTS_MARKER };

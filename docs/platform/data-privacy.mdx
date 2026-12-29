@@ -76,7 +76,7 @@ A list of chat messages is one where every entry carries a message field (`conte
 
 Other shapes can still keep tool values. Any other object under a step that is neither a tool nor a model step, such as a LangGraph state or an MCP request body, is kept as sent, and so is any value under an attribute no convention names, even when it looks like a tool call. Use a **Dropped** custom attribute for those.
 
-Messages are read the same way whether they are sent as JSON text or as an OTLP list or object. In a list or object, a name an entry repeats is read once: the entry that names a tool role, else the first list or object, and the repeats go with it. A part nested more than 64 levels deep is not read for tool calls.
+Messages are read the same way whether they are sent as JSON text or as an OTLP list or object. In a list or object, a name an entry repeats is read once: the entry that names a tool role, else the first list or object, and the repeats go with it. Every repeated `value` entry of a wrapper is read. A part nested more than 64 levels deep is not read for tool calls.
 
 Log records from coding agents, GenAI message events and Spring AI prompt logs lose the same content before they are stored: prompts, answers, system prompts, tool runs and the raw request and response bodies. The record keeps its counts, cost and model, and carries the same marker. A Spring AI prompt log holds the system message beside the prompt, so it is removed whole when Input or System instructions is dropped.
 
