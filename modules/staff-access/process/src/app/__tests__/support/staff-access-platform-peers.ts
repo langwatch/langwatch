@@ -695,8 +695,11 @@ export const platformPeers = {
           monitorIds.includes(found.id),
         ),
     }),
-  dataRetention: (): DataRetentionApi =>
+  dataRetention: (
+    storedRetention: Partial<Pick<DataRetentionApi, "countStoredRetention">> = {},
+  ): DataRetentionApi =>
     createApiFixture<DataRetentionApi>({
+      ...storedRetention,
       getResolvedForProject: async () => ({ traces: 30, scenarios: 90, experiments: 180 }),
       getRetroactiveMutationProgress: async () => [
         {

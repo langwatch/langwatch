@@ -234,16 +234,16 @@ None: this module declares no websocket, rawsocket or rawhttp door.
 
 ### Pipeline `digest_send` (aggregate `digest_send`)
 
-Declared at `src/eventing/digest-send.pipeline.ts:81`. Events: `DigestSendRequestedEventSchema`, `DigestOrganizationPlanRequestedEventSchema`.
+Declared at `src/eventing/digest-send.pipeline.ts:80`. Events: `DigestSendRequestedEventSchema`, `DigestOrganizationPlanRequestedEventSchema`.
 
 | Kind            | Name                      | Handles                                                                             | Declared at                                |
 | --------------- | ------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------ |
-| command         | `requestSend`             | –                                                                                   | `src/eventing/digest-send.pipeline.ts:87`  |
-| command         | `requestOrganizationPlan` | –                                                                                   | `src/eventing/digest-send.pipeline.ts:88`  |
-| process manager | `digestWeeklyPlan`        | every 1 h (`DIGEST_PLAN_INTERVAL_MS = 60 * 60 * 1000`); intents `planWeek` (outbox) | `src/eventing/digest-send.pipeline.ts:89`  |
-| process manager | `digestOrganizationPlan`  | intents `planOrganization` (outbox)                                                 | `src/eventing/digest-send.pipeline.ts:101` |
-| process manager | `digestMemberSend`        | intents `sendDigest` (outbox)                                                       | `src/eventing/digest-send.pipeline.ts:115` |
-| retention       | –                         | –                                                                                   | `src/eventing/digest-send.pipeline.ts:86`  |
+| command         | `requestSend`             | –                                                                                   | `src/eventing/digest-send.pipeline.ts:89`  |
+| command         | `requestOrganizationPlan` | –                                                                                   | `src/eventing/digest-send.pipeline.ts:90`  |
+| process manager | `digestWeeklyPlan`        | every 1 h (`DIGEST_PLAN_INTERVAL_MS = 60 * 60 * 1000`); intents `planWeek` (outbox) | `src/eventing/digest-send.pipeline.ts:91`  |
+| process manager | `digestOrganizationPlan`  | intents `planOrganization` (outbox)                                                 | `src/eventing/digest-send.pipeline.ts:103` |
+| process manager | `digestMemberSend`        | intents `sendDigest` (outbox)                                                       | `src/eventing/digest-send.pipeline.ts:117` |
+| retention       | –                         | –                                                                                   | `src/eventing/digest-send.pipeline.ts:85`  |
 
 ### Pipeline `digest` (aggregate `digest_week`)
 

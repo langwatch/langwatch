@@ -22,6 +22,7 @@ import type {
 export interface ShareApi {
   listForResource(input: ShareResourceInput): Promise<ShareLink[]>;
   resolveForViewer(input: ResolveShareInput): Promise<ShareWithProject>;
+  /** Refused in a personal project unless `userId` is its owner's (ADR-272). */
   createShare(input: CreateShareInput): Promise<ShareLink>;
   revokeById(input: RevokeShareInput): Promise<void>;
   unshare(input: ShareResourceInput): Promise<void>;

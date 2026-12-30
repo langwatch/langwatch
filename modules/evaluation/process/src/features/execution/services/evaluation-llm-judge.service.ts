@@ -32,6 +32,10 @@ import {
 } from "../../../rules/evaluation-judge-media.rules.ts";
 import { withJudgeTokens } from "../../../rules/evaluation-judge-tokens.rules.ts";
 import { withJudgedOn } from "../../../rules/evaluation-judged-on.rules.ts";
+import {
+  isLangevalsAzureCheck,
+  type LangevalsAzureCheck,
+} from "../../../rules/evaluation-langevals-azure.rules.ts";
 import { llmJudgeTokenBudgetOf } from "../../../rules/evaluation-llm-judge-budget.rules.ts";
 import {
   callResultOf,
@@ -80,6 +84,8 @@ type EvaluationLlmJudgeDeps = Readonly<{
   media: Pick<EvaluationJudgeMediaService, "read">;
   /** Whether a monitor's stable block repeats; without it, no cache marker is sent. */
   stableBlocks?: Pick<MonitorErrorRateService, "stableBlockRepeats" | "stableBlockSent">;
+  /** Whether the deployment names a langevals service; without one, no check is left to it. */
+  hasLangevals?: boolean;
 }>;
 
 /** The run judged here, or handed on because its evaluator is not an LLM judge. */
@@ -265,6 +271,18 @@ export class EvaluationLlmJudgeService {
       traceMedia,
     });
     return { kind: "judged", result: monitor ? result : callResultOf(result) };
+  }
+
+  /**
+   * Whether langevals answers the check because its model is on Azure (ADR-292): the NLP service
+   * does not send the provider's API version or headers. With the editor flag on, none goes there.
+   */
+  async isLangevalsAzure({
+    projectId,
+    ...check
+  }: LangevalsAzureCheck & { projectId: string }): Promise<boolean> {
+    if (!this.deps.hasLangevals || !isLangevalsAzureCheck(check)) return false;
+    return !(await this.isOn({ projectId }));
   }
 
   /** Refuses a model the project did not enable, before it is asked. */

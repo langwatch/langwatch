@@ -1,8 +1,8 @@
 /**
  * @vitest-environment node
- * The drift check over a live ClickHouse: stored rows in a sampled window on another period are
- * flagged and recorded, rows on the current period or outside every window are not. Runs on a
- * scratch database. @see modules/data-retention/specs/retention-drift-check.feature
+ * The drift check over a live ClickHouse: every stored row on another period is flagged and
+ * recorded, rows on the current period or newer than a day are not. Runs on a scratch database.
+ * @see modules/data-retention/specs/retention-drift-check.feature
  */
 import { retentionCategories } from "@langwatch/data-retention-contract";
 import { createTenantId, EventSourcing, InMemoryProcessStore } from "@langwatch/eventing";
@@ -25,10 +25,12 @@ import {
   retentionTestGraph,
 } from "../../app/__tests__/data-retention.fixture.ts";
 import type { DataRetentionDirectoryReader } from "../../app/data-retention.app.ts";
-import { ClickHouseRetroactiveRetentionRepository } from "../../repositories/clickhouse/clickhouse.retroactive-retention.repository.ts";
+import { ClickHouseStoredRetentionRepository } from "../../repositories/clickhouse/clickhouse.stored-retention.repository.ts";
 import { MemoryDataRetentionRepositories } from "../../repositories/memory/memory.data-retention.repositories.ts";
+import { MemoryRetroactiveRetentionRepository } from "../../repositories/memory/memory.retroactive-retention.repository.ts";
 import type { RetentionApplyStatusRepository } from "../../repositories/retention-apply-status.repository.ts";
 import { RetentionDriftCheckService } from "../../services/retention-drift-check.service.ts";
+import { StoredRetentionReadService } from "../../services/stored-retention-read.service.ts";
 import {
   RETENTION_DRIFT_AGGREGATE_TYPE,
   RETENTION_DRIFT_DETECTED_EVENT_TYPE,
@@ -39,15 +41,16 @@ const organizationId = retentionTestGraph.organizationId ?? "";
 const run = generate("test").toString();
 const drifting = `project-drifting-${run}`;
 const settled = `project-settled-${run}`;
-const outside = `project-outside-${run}`;
+const older = `project-older-${run}`;
+const recent = `project-recent-${run}`;
 const deferring = `project-deferring-${run}`;
+const spansOnly = `project-spans-${run}`;
+const everyProject = [drifting, settled, older, recent, deferring, spansOnly];
 const PERIOD = 91;
 const DAY_MS = 86_400_000;
 const NOW = Date.now();
 
-/** An instant inside the sampled window `ageDays` old, which ends exactly `ageDays` ago. */
-const inWindow = (ageDays: number): string =>
-  new Date(NOW - ageDays * DAY_MS - 30 * 60_000).toISOString();
+const at = (ageDays: number): string => new Date(NOW - ageDays * DAY_MS).toISOString();
 
 describe.skipIf(!scratchClickHouseUrl)("the drift check over stored rows", () => {
   let clickhouse: ScratchClickHouse;
@@ -58,17 +61,19 @@ describe.skipIf(!scratchClickHouseUrl)("the drift check over stored rows", () =>
       prefix: "test_retention_drift",
     });
     const { scoped } = clickhouse;
-    for (const [table, columns] of [
-      ["trace_summaries", "TraceId String, OccurredAt DateTime64(3, 'UTC')"],
-      ["simulation_runs", "ScenarioRunId String, StartedAt DateTime64(3, 'UTC')"],
-      ["experiment_runs", "RunId String, StartedAt DateTime64(3, 'UTC')"],
+    for (const [table, columns, time] of [
+      ["trace_summaries", "TraceId String, OccurredAt DateTime64(3, 'UTC')", "OccurredAt"],
+      ["stored_spans", "SpanId String, StartTime DateTime64(3, 'UTC')", "StartTime"],
+      [
+        "event_log",
+        "AggregateType String, EventType String, EventOccurredAt DateTime64(3, 'UTC')",
+        "EventOccurredAt",
+      ],
     ] as const) {
       await scoped.command({
         query:
           `CREATE TABLE ${table} (TenantId String, ${columns}, _retention_days UInt16) ` +
-          "ENGINE = MergeTree PARTITION BY toYearWeek(" +
-          (table === "trace_summaries" ? "OccurredAt" : "StartedAt") +
-          ") ORDER BY TenantId",
+          `ENGINE = MergeTree PARTITION BY toYearWeek(${time}) ORDER BY TenantId`,
       });
     }
     await scoped.insert({
@@ -76,30 +81,54 @@ describe.skipIf(!scratchClickHouseUrl)("the drift check over stored rows", () =>
       format: "JSONEachRow",
       clickhouse_settings: { date_time_input_format: "best_effort" },
       values: [
-        { TenantId: drifting, TraceId: "old-stamp", OccurredAt: inWindow(30), _retention_days: 30 },
+        { TenantId: drifting, TraceId: "old-stamp", OccurredAt: at(30), _retention_days: 30 },
         {
           TenantId: drifting,
           TraceId: "new-stamp",
-          OccurredAt: inWindow(7),
+          OccurredAt: at(7),
           _retention_days: PERIOD,
         },
         {
           TenantId: settled,
           TraceId: "current",
-          OccurredAt: inWindow(30),
+          OccurredAt: at(30),
           _retention_days: PERIOD,
         },
         {
           TenantId: deferring,
           TraceId: "kept-longer",
-          OccurredAt: inWindow(30),
+          OccurredAt: at(30),
           _retention_days: 371,
         },
         {
-          TenantId: outside,
-          TraceId: "between-windows",
-          OccurredAt: new Date(NOW - 45 * DAY_MS).toISOString(),
-          _retention_days: 30,
+          TenantId: older,
+          TraceId: "old",
+          OccurredAt: at(250),
+          _retention_days: 308,
+        },
+        { TenantId: recent, TraceId: "new", OccurredAt: at(1 / 24), _retention_days: 30 },
+      ],
+    });
+    await scoped.insert({
+      table: "stored_spans",
+      format: "JSONEachRow",
+      clickhouse_settings: { date_time_input_format: "best_effort" },
+      values: [
+        { TenantId: spansOnly, SpanId: "one", StartTime: at(20), _retention_days: 49 },
+        { TenantId: spansOnly, SpanId: "two", StartTime: at(21), _retention_days: 49 },
+      ],
+    });
+    await scoped.insert({
+      table: "event_log",
+      format: "JSONEachRow",
+      clickhouse_settings: { date_time_input_format: "best_effort" },
+      values: [
+        {
+          TenantId: settled,
+          AggregateType: "made_up_kind",
+          EventType: "made_up",
+          EventOccurredAt: at(20),
+          _retention_days: 0,
         },
       ],
     });
@@ -113,19 +142,22 @@ describe.skipIf(!scratchClickHouseUrl)("the drift check over stored rows", () =>
     const { logger, lines } = createTestLogger();
     const calls: Record<string, unknown>[] = [];
     const drifts: CounterHandle = { inc: (attributes) => void calls.push({ ...attributes }) };
+    const projects = {
+      findScopeProjectIds: async () => everyProject,
+      getResolvedForProjects: async ({ projectIds }: { projectIds: readonly string[] }) =>
+        new Map(
+          projectIds.map((projectId) => [
+            projectId,
+            { traces: PERIOD, scenarios: PERIOD, experiments: PERIOD },
+          ]),
+        ),
+    };
     const checker = RetentionDriftCheckService.create({
-      projects: {
-        findScopeProjectIds: async () => [drifting, settled, outside, deferring],
-        getResolvedForProjects: async ({ projectIds }) =>
-          new Map(
-            projectIds.map((projectId) => [
-              projectId,
-              { traces: PERIOD, scenarios: PERIOD, experiments: PERIOD },
-            ]),
-          ),
-      },
-      stamps: ClickHouseRetroactiveRetentionRepository.create({
-        clickhouse: clickhouse.queryClient,
+      projects,
+      stored: StoredRetentionReadService.create({
+        stored: ClickHouseStoredRetentionRepository.create({ clickhouse: clickhouse.queryClient }),
+        targets: MemoryRetroactiveRetentionRepository.create(),
+        logger,
       }),
       applyStatus: createApiFixture<RetentionApplyStatusRepository>({
         findForOrganization: async () => [
@@ -143,7 +175,7 @@ describe.skipIf(!scratchClickHouseUrl)("the drift check over stored rows", () =>
       directory: createApiFixture<DataRetentionDirectoryReader>({
         findOrganizationDirectory: async () => ({
           teams: [],
-          projects: [drifting, settled, outside, deferring].map((id) => ({
+          projects: everyProject.map((id) => ({
             id,
             name: id,
             teamId: "team-1",
@@ -157,13 +189,13 @@ describe.skipIf(!scratchClickHouseUrl)("the drift check over stored rows", () =>
     return { checker, lines, calls };
   }
 
-  describe("when a project's sampled traces are stamped for 30 days and it resolves to 91", () => {
+  describe("when a project's traces are stamped for 30 days and it resolves to 91", () => {
     /** @scenario "Stored rows on another period are flagged" */
     it("flags that project on the metric and in an error log", async () => {
       const { checker, lines, calls } = service();
       const drifted = await checker.check({ organizationId, at: NOW });
 
-      expect(drifted.filter((drift) => drift.projectId !== deferring)).toEqual([
+      expect(drifted.filter((drift) => drift.projectId === drifting)).toEqual([
         {
           projectId: drifting,
           category: "traces",
@@ -183,13 +215,13 @@ describe.skipIf(!scratchClickHouseUrl)("the drift check over stored rows", () =>
       const app = createDataRetentionTestApp({
         repositories: {
           ...MemoryDataRetentionRepositories.create(),
-          retroactive: ClickHouseRetroactiveRetentionRepository.create({
+          storedRetention: ClickHouseStoredRetentionRepository.create({
             clickhouse: clickhouse.queryClient,
           }),
           directory: MemoryRetentionDirectory.create(),
           projectScopes: createDataRetentionTestProjectScopes(
             { ...retentionTestGraph, projectId: drifting },
-            [settled, outside],
+            [settled, recent],
           ),
         },
       });
@@ -249,15 +281,14 @@ describe.skipIf(!scratchClickHouseUrl)("the drift check over stored rows", () =>
         found: [{ retentionDays: 371, rows: 1 }],
         kind: "deferred",
       });
-      expect(calls).toEqual([
-        { category: "traces", kind: "unexpected" },
+      expect(calls.filter((call) => call.kind === "deferred")).toEqual([
         { category: "traces", kind: "deferred" },
       ]);
       expect(lines.findLine("warn", "not applied")).toMatchObject({ projectId: deferring });
     });
   });
 
-  describe("when every sampled trace carries the project's current period", () => {
+  describe("when every stored trace carries the project's current period", () => {
     /** @scenario "Stored rows on the current period are not flagged" */
     it("flags nothing for that project", async () => {
       const { checker } = service();
@@ -266,12 +297,46 @@ describe.skipIf(!scratchClickHouseUrl)("the drift check over stored rows", () =>
     });
   });
 
-  describe("when a trace on another period sits outside every sampled window", () => {
-    /** @scenario "A row outside the sampled windows is not read" */
+  describe("when a project's only trace on another period is 250 days old", () => {
+    /** @scenario "Every stored age is read" */
+    it("flags that project", async () => {
+      const { checker } = service();
+      const drifted = await checker.check({ organizationId, at: NOW });
+      expect(drifted.find((drift) => drift.projectId === older)?.found).toEqual([
+        { retentionDays: 308, rows: 1 },
+      ]);
+    });
+  });
+
+  describe("when only a project's spans are stamped for fewer days", () => {
+    /** @scenario "Every table of a category is read" */
+    it("flags the project for traces and logs the table with its rows", async () => {
+      const { checker, lines } = service();
+      const drifted = await checker.check({ organizationId, at: NOW });
+      expect(drifted.find((drift) => drift.projectId === spansOnly)).toMatchObject({
+        category: "traces",
+        found: [{ retentionDays: 49, rows: 2 }],
+      });
+      const logged = lines.filter((line) => line.projectId === spansOnly);
+      expect(logged).toEqual([expect.objectContaining({ tables: { stored_spans: 2 } })]);
+    });
+  });
+
+  describe("when a project's only trace on another period was stored an hour ago", () => {
+    /** @scenario "Rows newer than a day are left out" */
     it("flags nothing for that project", async () => {
       const { checker } = service();
       const drifted = await checker.check({ organizationId, at: NOW });
-      expect(drifted.map((drift) => drift.projectId)).not.toContain(outside);
+      expect(drifted.map((drift) => drift.projectId)).not.toContain(recent);
+    });
+  });
+
+  describe("when the event log holds events that are kept forever", () => {
+    /** @scenario "Events that are never deleted are not compared with a period" */
+    it("flags nothing for them", async () => {
+      const { checker } = service();
+      const drifted = await checker.check({ organizationId, at: NOW });
+      expect(drifted.map((drift) => drift.projectId)).not.toContain(settled);
     });
   });
 });

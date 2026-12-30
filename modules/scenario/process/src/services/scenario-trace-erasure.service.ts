@@ -35,10 +35,16 @@ export class ScenarioTraceErasureService {
   #runEvents: OwnEventStore | undefined;
   #erasureEvents: OwnEventStore | undefined;
 
-  private constructor(
-    private readonly rows: SimulationRunRows,
-    retention: RetentionPolicyResolver,
-  ) {
+  private readonly rows: SimulationRunRows;
+
+  private constructor({
+    rows,
+    retention,
+  }: {
+    rows: SimulationRunRows;
+    retention: RetentionPolicyResolver;
+  }) {
+    this.rows = rows;
     this.pipeline = buildScenarioTraceErasurePipeline({
       eraseMarkedTraces: (input) => this.eraseMarkedTraces(input),
       retention,
@@ -53,7 +59,7 @@ export class ScenarioTraceErasureService {
     /** Each project's retention, stamped on this erasure's own event rows. */
     retention: RetentionPolicyResolver;
   }): ScenarioTraceErasureService {
-    return new ScenarioTraceErasureService(rows, retention);
+    return new ScenarioTraceErasureService({ rows, retention });
   }
 
   /** The event store of simulation_processing, handed over when that pipeline installs. */
