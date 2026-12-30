@@ -650,6 +650,7 @@ describe.each(backends)("given the ledger reads on the $name backend", (backend)
         name: "Reviewer",
         description: "Reads traces",
         permissions: ["traces:view", "traces:share"],
+        occurredAt: at(T0),
       });
       expect(await ledgerReads.hasLiveRole({ roleId: kept.id, organizationId })).toBe(true);
       expect(await ledgerReads.hasLiveRole({ roleId: dropped.id, organizationId })).toBe(false);

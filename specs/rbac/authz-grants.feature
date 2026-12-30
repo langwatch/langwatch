@@ -427,6 +427,19 @@ Feature: Authorization grants
     When it is defined again, then changed, then changed back
     Then every define is sent, each under an id the ledger mints for it
 
+  @integration
+  Scenario: A role edited in the millisecond it was last written keeps the edit
+    Given a stored role
+    When it is edited in that same millisecond, or on a server whose clock runs behind
+    Then the edit is stored and the write is reported as done
+    # The fold keeps the later business time, so an edit is stamped after the row it replaces.
+
+  @unit
+  Scenario: A role deleted in the millisecond it was last written is deleted
+    Given a stored role
+    When it is deleted in that same millisecond, or on a server whose clock runs behind
+    Then the role is gone and the delete is reported as done
+
   @unit
   Scenario: A define after a key role's delete not waited for is sent and not confirmed
     Given an API key's own role, live with the definition a retry restates

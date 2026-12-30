@@ -22,6 +22,7 @@ describe.each(BACKENDS)("over $name rows", (backend) => {
     if (!backend.skip) rows = backend.open();
   });
   afterEach(async () => {
+    vi.useRealTimers();
     await Promise.all(worlds.map((world) => world.stop()));
     worlds = [];
   });
@@ -218,6 +219,21 @@ describe.each(BACKENDS)("over $name rows", (backend) => {
         await save(world, overseer, ["datasets:view", RIGHT]);
 
         expect(await world.mayLook(vera)).toBe(state === "held");
+      });
+
+      /** @scenario "A role edited in the millisecond it was last written keeps the edit" */
+      it("keeps every edit saved while the clock stands still", async () => {
+        vi.useFakeTimers({ toFake: ["Date"] });
+        const world = await acme();
+        const { overseer, vera } = world.ids;
+        await world.as(world.ids.adam).createGrant(toVera(world));
+
+        await save(world, overseer, ["datasets:view", RIGHT]);
+        await save(world, overseer, ["annotations:view", RIGHT]);
+
+        expect(await world.permissionsOf(vera)).toEqual(
+          expect.arrayContaining(["annotations:view", RIGHT]),
+        );
       });
     });
 

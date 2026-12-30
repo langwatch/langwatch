@@ -38,7 +38,10 @@ import { z } from "zod";
 import type { AuthzCompatibilityLedger } from "../app/authz.app.ts";
 import type { AuthzEpochRepository } from "../repositories/authz-epoch.repository.ts";
 import { BindingMissingError, type GrantWrite } from "../repositories/authz-grant.repository.ts";
-import type { AuthzLedgerReadRepository } from "../repositories/authz-ledger-read.repository.ts";
+import type {
+  AuthzLedgerReadRepository,
+  LedgerRoleDefinition,
+} from "../repositories/authz-ledger-read.repository.ts";
 import type { AuthzMembershipStampRepository } from "../repositories/authz-membership-stamp.repository.ts";
 import type { ScopeLineageRepository } from "../repositories/authz-read.repository.ts";
 import type { AuthzRevocationRepository } from "../repositories/authz-revocation.repository.ts";
@@ -177,6 +180,44 @@ function refuseMintedOnlyPermissions(permissions: readonly string[]): void {
 }
 
 /**
+ * A custom role may not gain a platform permission; one it already lists stays, inert under the
+ * fence, so a legacy role can still be renamed. A key's private role is never refused here.
+ */
+function refuseAddedPlatformPermissions({
+  stored,
+  permissions,
+}: {
+  stored: LedgerRoleDefinition | null;
+  permissions: readonly string[];
+}): void {
+  const kept = new Set(storedPermissionsSchema.safeParse(stored?.permissions).data ?? []);
+  const added = permissions.filter(
+    (permission) =>
+      !kept.has(permission) &&
+      !bindingScopeCanGrantPermission({ scopeType: "ORGANIZATION", permission }),
+  );
+  if (added.length > 0) throw new PlatformPermissionNotAssignableError({ permissions: added });
+}
+
+/**
+ * A custom role carries the right to look inside personal projects from its creation, or never
+ * (ADR-272). A role not stored here is being created, or is an old row not imported yet: the
+ * role module compares that row before it asks for an edit.
+ */
+function refuseMovedViewerRight({
+  stored,
+  roleId,
+  permissions,
+}: {
+  stored: LedgerRoleDefinition | null;
+  roleId: string;
+  permissions: readonly string[];
+}): void {
+  if (!stored || carriesViewerRight(stored.permissions) === carriesViewerRight(permissions)) return;
+  throw new RoleViewerRightFixedError({ roleId });
+}
+
+/**
  * The injected ledger adapter. Every verb bumps the organization's authz
  * epoch after its write lands (decision 19: the epoch stays until contract;
  * the projection cursor is alongside, not instead).
@@ -195,6 +236,15 @@ export class EventingAuthzLedgerAdapter implements AuthzCompatibilityLedger {
 
   private now(): number {
     return this.options.now?.() ?? nowInstant().epochMilliseconds;
+  }
+
+  /**
+   * Now, or the millisecond after the stored role's own time if that is later: the fold keeps
+   * the later write, so two edits in one millisecond or a slow clock would lose the new one.
+   */
+  private nowAfter(stored: LedgerRoleDefinition | null): number {
+    const now = this.now();
+    return stored ? Math.max(now, stored.occurredAt.epochMilliseconds + 1) : now;
   }
 
   private commands() {
@@ -970,12 +1020,13 @@ export class EventingAuthzLedgerAdapter implements AuthzCompatibilityLedger {
   }): Promise<void> {
     refusePlatformTenant(organizationId);
     refuseMintedOnlyPermissions(permissions);
+    const stored = await this.options.reads.findLiveRole({ roleId, organizationId });
     if (kind === "custom") {
-      await this.refuseAddedPlatformPermissions({ organizationId, roleId, permissions });
-      await this.refuseMovedViewerRight({ organizationId, roleId, permissions });
+      refuseAddedPlatformPermissions({ stored, permissions });
+      refuseMovedViewerRight({ stored, roleId, permissions });
     }
     // A caller's fixed time keeps a late retry of its fact older than any later define.
-    const occurredAtMs = callerOccurredAtMs ?? this.now();
+    const occurredAtMs = callerOccurredAtMs ?? this.nowAfter(stored);
     const role: DefineRoleCommandData["role"] = {
       roleId,
       name,
@@ -1043,7 +1094,9 @@ export class EventingAuthzLedgerAdapter implements AuthzCompatibilityLedger {
     awaitProjection?: boolean;
   }): Promise<void> {
     refusePlatformTenant(organizationId);
-    const occurredAtMs = this.now();
+    const occurredAtMs = this.nowAfter(
+      await this.options.reads.findLiveRole({ roleId, organizationId }),
+    );
     await (
       await this.commands()
     ).commands.deleteRole.send({
@@ -1069,49 +1122,6 @@ export class EventingAuthzLedgerAdapter implements AuthzCompatibilityLedger {
       });
     }
     await this.options.epoch.bump({ organizationId });
-  }
-
-  /**
-   * A custom role may not gain a platform permission; one it already lists stays, inert under the
-   * fence, so a legacy role can still be renamed. A key's private role is never refused here.
-   */
-  private async refuseAddedPlatformPermissions({
-    organizationId,
-    roleId,
-    permissions,
-  }: {
-    organizationId: string;
-    roleId: string;
-    permissions: readonly string[];
-  }): Promise<void> {
-    const platformOnly = permissions.filter(
-      (permission) => !bindingScopeCanGrantPermission({ scopeType: "ORGANIZATION", permission }),
-    );
-    if (platformOnly.length === 0) return;
-
-    const found = await this.options.reads.findLiveRole({ roleId, organizationId });
-    const kept = new Set(storedPermissionsSchema.safeParse(found?.permissions).data ?? []);
-    const added = platformOnly.filter((permission) => !kept.has(permission));
-    if (added.length > 0) throw new PlatformPermissionNotAssignableError({ permissions: added });
-  }
-
-  /**
-   * A custom role carries the right to look inside personal projects from its creation, or never
-   * (ADR-272). A role not stored here is being created, or is an old row not imported yet: the
-   * role module compares that row before it asks for an edit.
-   */
-  private async refuseMovedViewerRight({
-    organizationId,
-    roleId,
-    permissions,
-  }: {
-    organizationId: string;
-    roleId: string;
-    permissions: readonly string[];
-  }): Promise<void> {
-    const found = await this.options.reads.findLiveRole({ roleId, organizationId });
-    if (!found || carriesViewerRight(found.permissions) === carriesViewerRight(permissions)) return;
-    throw new RoleViewerRightFixedError({ roleId });
   }
 
   /**

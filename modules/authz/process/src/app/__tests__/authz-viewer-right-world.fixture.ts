@@ -277,6 +277,8 @@ export async function viewerRightWorld(
     });
 
   const inOrganization = { type: "organization", id: organizationId } as const;
+  const permissionsOf = (userId: string) =>
+    app.effectivePermissions({ principal: { type: "user", id: userId }, scope: inOrganization });
   const organizationFlag = (flag: Parameters<typeof channels.flags.release>[0]["flag"]) => ({
     flag,
     organizationId,
@@ -314,9 +316,8 @@ export async function viewerRightWorld(
         .toSorted((a, b) => String(a).localeCompare(String(b)));
     },
     mayLook: (userId: string) =>
-      app
-        .effectivePermissions({ principal: { type: "user", id: userId }, scope: inOrganization })
-        .then((held) => held.includes(PERSONAL_PROJECTS_VIEW_PERMISSION)),
+      permissionsOf(userId).then((held) => held.includes(PERSONAL_PROJECTS_VIEW_PERMISSION)),
+    permissionsOf,
     rightRows: async () =>
       (await rows.auditRows(organizationId)).filter(({ action }) =>
         action.startsWith("personal_project."),

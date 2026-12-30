@@ -281,6 +281,7 @@ describe("given a role definition whose projection does not land inside the wind
         name: "apikey:key_1",
         description: null,
         permissions: ["langy:view"],
+        occurredAt: new Date(0),
       });
 
       await expect(
@@ -295,7 +296,7 @@ describe("given a role definition whose projection does not land inside the wind
       ).resolves.toBeUndefined();
       expect(db.role.findFirst).toHaveBeenCalledWith({
         where: { id: "role_1", organizationId: ORG_ID, deletedAt: null },
-        select: { name: true, description: true, permissions: true },
+        select: { name: true, description: true, permissions: true, occurredAt: true },
       });
     });
 
@@ -306,6 +307,7 @@ describe("given a role definition whose projection does not land inside the wind
         name: "custom_viewer",
         description: "soon gone",
         permissions: ["project:view"],
+        occurredAt: new Date(0),
       });
 
       expect(
@@ -450,7 +452,12 @@ describe("given an api key's own role defined again", () => {
       const { writer, db, sent } = harness({});
       db.role.findFirst.mockImplementation(async () => {
         const last = definitions(sent).at(-1);
-        return { name: "apikey:key_1", description: null, permissions: last?.role.permissions };
+        return {
+          name: "apikey:key_1",
+          description: null,
+          permissions: last?.role.permissions,
+          occurredAt: new Date(0),
+        };
       });
       const first = ["langy:view"];
       const second = ["langy:view", "traces:view"];
@@ -480,6 +487,7 @@ describe("given a custom role defined again with the definition it already carri
       name: "custom_viewer",
       description: null,
       permissions: ["traces:view"],
+      occurredAt: new Date(0),
     });
     const customRole = {
       organizationId: ORG_ID,
