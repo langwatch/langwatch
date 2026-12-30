@@ -1,5 +1,4 @@
 import type { AuthzApi } from "@langwatch/authz-contract";
-import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import { mappingStateSchema } from "@langwatch/dataset-contract";
 import type { MappingState } from "@langwatch/dataset-contract";
 import {
@@ -70,7 +69,10 @@ import type {
   EvaluationMonitorRun,
 } from "./evaluation-monitor-judgments.service.ts";
 import { EvaluationNativeRunService } from "./evaluation-native-run.service.ts";
-import { EvaluationPiiModelService } from "./evaluation-pii-model.service.ts";
+import {
+  type EvaluationPiiModelDeps,
+  EvaluationPiiModelService,
+} from "./evaluation-pii-model.service.ts";
 import { EvaluationReaderAccessService } from "./evaluation-reader-access.service.ts";
 import type { EvaluationSpanDigestService } from "./evaluation-span-digest.service.ts";
 import { EvaluationTraceLoadingService } from "./evaluation-trace-loading.service.ts";
@@ -93,10 +95,7 @@ export interface EvaluationExecutionDeps {
   /** Answers a judge whose model is Instant Evals (ADR-174 decision 1). */
   judges: Pick<InstantEvalJudgeApi, "judge" | "routedSearchCall">;
   /** Checks a PII evaluator's text on the PII redaction model where routed (ADR-213). */
-  privacy: Pick<
-    DataPrivacyApi,
-    "evaluatePiiOnModel" | "evaluatePiiLocally" | "ranPiiChecksBeforePayer"
-  >;
+  privacy: EvaluationPiiModelDeps["privacy"];
   /** The project's Instant Evals column: LangWatch's classifier or its own model (ADR-182). */
   decisionModels: Pick<ModelProviderApi, "resolveDecisionModel" | "listDecisionModelsForProject">;
   /** The project's normal evaluator model, asked where no decision model can answer. */

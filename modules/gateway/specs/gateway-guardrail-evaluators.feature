@@ -226,7 +226,7 @@ Feature: A gateway guardrail runs an evaluator at a label
     Scenario: The guardrail list says when PII checks need a price or are paused
       Given a guardrail that detects PII, by its own evaluator or by the online evaluation it uses
       When no admin has accepted the price, or the organization reached its monthly maximum
-      Then the page offers to confirm the price, or says until when such guardrails let everything through
+      Then the page names the price and offers the PII model, or says until when such guardrails let everything through
       And with no such guardrail it says nothing
 
     @integration
@@ -235,6 +235,7 @@ Feature: A gateway guardrail runs an evaluator at a label
       When a member opens the page
       Then it says what is missing, and that such guardrails let everything through until then
       And on LangWatch Cloud it says that the ones older than the price run the free simple check
+      And it has a button to the plan or licence page, or says whom to ask
 
     @integration
     Scenario: The drawer asks the price by the version at the label

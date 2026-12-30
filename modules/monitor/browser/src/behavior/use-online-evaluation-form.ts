@@ -153,6 +153,8 @@ export type OnlineEvaluationForm = Readonly<{
   canSave: boolean;
   /** Whether a save switches PII detection on, which has a price to say yes to first. */
   asksPiiPrice: boolean;
+  /** Whether it is PII detection older than its price that runs without the PII model. */
+  runsSimplePiiCheck: boolean;
   /** Whether Save was pressed, so issues show from then on. */
   hasAttempted: boolean;
   /** Whether a save writes a version of the evaluator it runs; always true for a new evaluation. */
@@ -715,7 +717,11 @@ export function useOnlineEvaluationForm({
     endRuleKey: JSON.stringify(what.sent.endRule),
     onFailed,
   });
-  const piiUnavailable = usePiiUnavailableOnSave({ projectId, judge, origin });
+  const { piiUnavailable, runsSimplePiiCheck } = usePiiUnavailableOnSave({
+    projectId,
+    judge,
+    origin,
+  });
   const formIssues = issuesOf({
     piiUnavailableReason: piiUnavailable?.reason,
     name,
@@ -852,6 +858,7 @@ export function useOnlineEvaluationForm({
     issues,
     canSave: !isBlocked,
     asksPiiPrice,
+    runsSimplePiiCheck,
     isSaving: isBusy,
     hasAttempted,
     isJudgeChanged,
@@ -903,15 +910,18 @@ function usePiiUnavailableOnSave({
   projectId: string;
   judge: JudgeDraft;
   origin: EditOrigin | undefined;
-}): ReturnType<typeof usePiiModelUnavailability> {
+}): {
+  piiUnavailable: ReturnType<typeof usePiiModelUnavailability>;
+  runsSimplePiiCheck: boolean;
+} {
   const unavailable = usePiiModelUnavailability({
     projectId,
     enabled: judgeRunOf(judge).engine === "pii",
   });
   const isOlder = !!unavailable && ranOlderPiiDetection(origin?.monitor);
   const read = usePiiCheckTerms({ projectId, enabled: isOlder });
-  const runsSimpleCheck = isOlder && read.status === "ready" && runsOlderPiiChecks(read.terms);
-  return runsSimpleCheck ? undefined : unavailable;
+  const runsSimplePiiCheck = isOlder && read.status === "ready" && runsOlderPiiChecks(read.terms);
+  return { piiUnavailable: runsSimplePiiCheck ? undefined : unavailable, runsSimplePiiCheck };
 }
 
 /**

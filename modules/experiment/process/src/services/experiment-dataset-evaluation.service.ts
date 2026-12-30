@@ -15,10 +15,11 @@ import {
   type EvaluationDispatchData,
   type EvaluatorIncludingCustom,
 } from "@langwatch/evaluation-contract";
-import type {
-  EvaluationResult,
-  EvaluatorTypes,
-  SingleEvaluationResult,
+import {
+  type EvaluationResult,
+  type EvaluatorTypes,
+  PII_DETECTION_EVALUATOR,
+  type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
 import type {
   DatasetEvaluationInput,
@@ -100,7 +101,9 @@ export class ExperimentDatasetEvaluationService {
         evaluatorType: checkType,
         settings: (monitor?.parameters as Record<string, unknown> | undefined) ?? {},
         verdictEngine: monitor?.verdictEngine ?? null,
-        ...(monitor?.evaluatorId ? { evaluatorId: monitor.evaluatorId } : {}),
+        ...(monitor?.evaluatorId && checkType === PII_DETECTION_EVALUATOR
+          ? { evaluatorId: monitor.evaluatorId }
+          : {}),
       }),
     );
 

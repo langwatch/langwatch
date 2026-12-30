@@ -4,7 +4,9 @@
  * @see modules/monitor/specs/monitor-pii-switched-on.feature
  */
 import { Dialog } from "@langwatch/design-system/dialog";
+import { Text } from "@langwatch/design-system/primitives";
 import type { Currency } from "@langwatch/enterprise-billing-contract";
+import type { EvaluatorUnavailability } from "@langwatch/evaluation-contract";
 import type { MonitorPiiCheckTerms } from "@langwatch/monitor-contract";
 import { useEffect, useRef } from "react";
 
@@ -12,8 +14,11 @@ import { useAcceptPiiPrice, usePiiCheckTerms } from "../../behavior/use-pii-chec
 import type { usePiiPriceConfirm } from "../../behavior/use-pii-price-confirm.ts";
 import { usePiiPriceCurrency } from "../../behavior/use-pii-price-currency.ts";
 import { usePiiModelAccess } from "../../behavior/use-pii-redaction.ts";
+import { usePlanUpgrade } from "../../behavior/use-plan-upgrade.ts";
+import { useMonitorHost } from "../../model/monitor-host.ts";
 import { runsOlderPiiChecks } from "../../model/pii-older-checks.ts";
 import {
+  PII_SIMPLE_CHECK_INSTEAD,
   PII_SIMPLE_CHECK_OFFER,
   piiChecksHavePrice,
   piiDetectionPriceOf,
@@ -61,17 +66,8 @@ function OpenPiiPriceDialog({ projectId, asked }: { projectId: string; asked: As
     );
   }
   if (access.status === "ready" && access.unavailable) {
-    const { reason, howToEnable, upgrade } = access.unavailable;
-    const why = upgrade ? reason : `${reason} ${howToEnable}`;
     return (
-      <Dialog
-        open
-        onClose={asked.close}
-        title="PII detection"
-        description={simpleCheck ? `${why} ${PII_SIMPLE_CHECK_OFFER}` : why}
-        {...(simpleCheck && { primaryAction: simpleCheck })}
-        data-testid="pii-price-dialog"
-      />
+      <UnavailableDialog asked={asked} unavailable={access.unavailable} simpleCheck={simpleCheck} />
     );
   }
   if (terms.status === "error") {
@@ -98,6 +94,53 @@ function OpenPiiPriceDialog({ projectId, asked }: { projectId: string; asked: As
     );
   }
   return <QuotedPriceDialog isReady={isReady} asked={asked} />;
+}
+
+/** The model needs a plan, a licence or a word with us: the way to it, and the simple check. */
+function UnavailableDialog({
+  asked,
+  unavailable: { reason, howToEnable, upgrade, link },
+  simpleCheck,
+}: {
+  asked: AskedNow;
+  unavailable: EvaluatorUnavailability;
+  simpleCheck: SimpleCheck | undefined;
+}) {
+  const host = useMonitorHost();
+  const { askAdmin, ...plan } = usePlanUpgrade();
+  const why = upgrade ? reason : `${reason} ${howToEnable}`;
+  const says = simpleCheck ? PII_SIMPLE_CHECK_OFFER : why;
+  const planPage = askAdmin
+    ? undefined
+    : {
+        ...plan,
+        onActivate: asked.close,
+        onNavigate: ({ href }: { href: string }) => host.navigate(href),
+      };
+  const way = upgrade ? planPage : link;
+  return (
+    <PriceDialog
+      asked={asked}
+      description={upgrade && askAdmin ? `${says} ${askAdmin}` : says}
+      {...(way
+        ? { primaryAction: way, ...(simpleCheck && { secondaryActions: [simpleCheck] }) }
+        : simpleCheck && { primaryAction: simpleCheck })}
+    />
+  );
+}
+
+/** The price, then what the simple check leaves out, as two paragraphs. */
+function PriceOrSimpleCheck({ price }: { price: string }) {
+  return (
+    <>
+      <Text as="span" display="block">
+        {price}
+      </Text>
+      <Text as="span" display="block" marginTop={2}>
+        {PII_SIMPLE_CHECK_INSTEAD}
+      </Text>
+    </>
+  );
 }
 
 /** Nothing to agree to: goes ahead as soon as the model is known to run here. */
@@ -157,7 +200,7 @@ function AskAnAdminDialog({
     return (
       <PriceDialog
         asked={asked}
-        description={`${ask} ${PII_SIMPLE_CHECK_OFFER}`}
+        description={<PriceOrSimpleCheck price={ask} />}
         primaryAction={simpleCheck}
       />
     );
@@ -216,7 +259,7 @@ function QuotedPriceDialog({
     <PriceDialog
       asked={asked}
       busy={isAccepting}
-      description={simpleCheck ? `${quote} ${PII_SIMPLE_CHECK_OFFER}` : quote}
+      description={simpleCheck ? <PriceOrSimpleCheck price={quote} /> : quote}
       {...(simpleCheck && { secondaryActions: [simpleCheck] })}
       primaryAction={{
         label: asked.pending.isOn ? "Confirm price" : "Switch on",

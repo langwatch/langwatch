@@ -5031,6 +5031,14 @@ describe("given PII detection", () => {
     };
     renderEdit();
     await name("Personal data");
+    await waitFor(() =>
+      expect(screen.getByTestId("pii-model")).toHaveTextContent(
+        saves ? "Free simple check" : "LangWatch PII model",
+      ),
+    );
+    expect(screen.getByTestId("pii-unavailable")).toHaveTextContent(
+      saves ? "This runs the free simple check." : "PII detection needs a paid plan.",
+    );
     await save();
 
     await waitFor(() => expect(wrote("monitors.update")).toHaveLength(saves));

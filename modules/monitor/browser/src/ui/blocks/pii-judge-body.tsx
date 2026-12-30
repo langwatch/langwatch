@@ -16,9 +16,13 @@ import {
 import { useId, useState } from "react";
 
 import type { PiiRedaction } from "../../behavior/use-pii-redaction.ts";
+import type { PlanUpgrade } from "../../behavior/use-plan-upgrade.ts";
+import { useMonitorHost } from "../../model/monitor-host.ts";
+import { PII_MODEL_FINDS_MORE } from "../../model/pii-price-words.ts";
 import { EditorRow, RowField } from "../elements/editor-row.tsx";
 import { MonitorLink } from "../elements/monitor-link.tsx";
 import { NumberBox } from "../elements/number-box.tsx";
+import { UpgradePlanButton } from "../elements/upgrade-plan-button.tsx";
 
 /** The kinds shown before "Show all kinds": the ones a new PII judge ticks. */
 const COMMON_KINDS = 9;
@@ -123,11 +127,54 @@ function RedactionNote({
   );
 }
 
+/** What runs without the PII model, or what is missing for it, with the way to it. */
+function PiiUnavailableNote({
+  unavailable: { reason, howToEnable, upgrade: isUpgrade, link },
+  runsSimpleCheck,
+  upgrade: { askAdmin, ...plan },
+}: {
+  unavailable: EvaluatorUnavailability;
+  runsSimpleCheck: boolean;
+  upgrade: PlanUpgrade;
+}) {
+  const host = useMonitorHost();
+  const next = isUpgrade && askAdmin ? askAdmin : howToEnable;
+  return (
+    <Alert.Root
+      status={runsSimpleCheck ? "info" : "warning"}
+      size="sm"
+      data-testid="pii-unavailable"
+    >
+      <Alert.Indicator />
+      <Alert.Content>
+        <Alert.Title>{runsSimpleCheck ? "This runs the free simple check." : reason}</Alert.Title>
+        <Alert.Description>
+          {runsSimpleCheck ? PII_MODEL_FINDS_MORE : next}
+          {runsSimpleCheck && isUpgrade && askAdmin && ` ${askAdmin}`}
+          {link && (
+            <>
+              {" "}
+              <MonitorLink href={link.href} color="fg.link" data-testid="pii-unavailable-link">
+                {link.label}
+              </MonitorLink>
+            </>
+          )}
+        </Alert.Description>
+      </Alert.Content>
+      {isUpgrade && !askAdmin && (
+        <UpgradePlanButton {...plan} size="xs" onNavigate={(to) => host.navigate(to)} />
+      )}
+    </Alert.Root>
+  );
+}
+
 export function PiiJudgeBody({
   pii,
   onChange,
   error,
   unavailable,
+  runsSimpleCheck = false,
+  upgrade,
   redaction,
   dataPrivacyHref,
 }: {
@@ -136,6 +183,9 @@ export function PiiJudgeBody({
   error?: string | undefined;
   /** Why the PII model cannot run for this project, when it cannot. */
   unavailable?: EvaluatorUnavailability | undefined;
+  /** Whether it is older than the price, so the simple check runs without the model. */
+  runsSimpleCheck?: boolean | undefined;
+  upgrade: PlanUpgrade;
   redaction: PiiRedaction;
   dataPrivacyHref: string;
 }) {
@@ -144,31 +194,15 @@ export function PiiJudgeBody({
     <VStack align="stretch" gap={3} data-testid="pii-body">
       <EditorRow label="Model">
         <Text textStyle="sm" data-testid="pii-model">
-          LangWatch PII model
+          {runsSimpleCheck ? "Free simple check" : "LangWatch PII model"}
         </Text>
       </EditorRow>
       {unavailable && (
-        <Alert.Root status="warning" size="sm" data-testid="pii-unavailable">
-          <Alert.Indicator />
-          <Alert.Content>
-            <Alert.Title>{unavailable.reason}</Alert.Title>
-            <Alert.Description>
-              {unavailable.howToEnable}
-              {unavailable.link && (
-                <>
-                  {" "}
-                  <MonitorLink
-                    href={unavailable.link.href}
-                    color="fg.link"
-                    data-testid="pii-unavailable-link"
-                  >
-                    {unavailable.link.label}
-                  </MonitorLink>
-                </>
-              )}
-            </Alert.Description>
-          </Alert.Content>
-        </Alert.Root>
+        <PiiUnavailableNote
+          unavailable={unavailable}
+          runsSimpleCheck={runsSimpleCheck}
+          upgrade={upgrade}
+        />
       )}
       <EditorRow label="Look for">
         <VStack

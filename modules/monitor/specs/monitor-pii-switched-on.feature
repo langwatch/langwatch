@@ -170,7 +170,9 @@ Feature: PII detection is switched on only with its plan and its price known
     Given PII detection on LangWatch Cloud that is on, where no admin has accepted the price
     When a member opens the list or its page
     Then it offers to confirm the price, in the same dialog
-    And its page says what happens to the text until then: the free simple check where it is older than the price, nothing where it is newer
+    And the page of one older than the price says it runs the free simple check, and that the PII model also finds names and places it misses
+    And the page of a newer one says it checks nothing until the PII model is switched on
+    And both name the price, with "Use the PII model" for an organization admin and whom to ask for anyone else
     And an admin's yes accepts the price for the organization and writes nothing to the evaluation
     And nothing is offered once the price is accepted
 
@@ -219,10 +221,11 @@ Feature: PII detection is switched on only with its plan and its price known
   Scenario: PII detection that is on says why it cannot run
     Given PII detection on a self-hosted server without the licence, or an organization whose plan does not include it
     When a member opens its page
-    Then the page of one that is on says why it cannot run and what to do about it
+    Then the page of one that is on says why it cannot run, with a button to the plan or licence page
+    And a member who may not change the plan or licence is told whom to ask instead
     And an evaluation's page says traces until then are not checked
     And a guardrail's page says it lets everything through until then
-    And where it is older than the price, off a self-hosted server, both say the free simple check runs until then
+    And where it is older than the price, on LangWatch Cloud, both say instead that it runs the free simple check, and that the PII model also finds names and places it misses
     And the page of one that is off says none of it
 
   @unit
@@ -274,13 +277,15 @@ Feature: PII detection is switched on only with its plan and its price known
   Scenario: The dialog says why PII detection cannot be switched on
     Given PII detection that is off and an organization without the paid plan
     When a member switches it on
-    Then the dialog says it needs a paid plan and offers no button to switch it on
+    Then the dialog says it needs a paid plan, offers "Upgrade plan" and has no button to switch it on
+    And a member who may not change the plan is told whom to ask instead
 
   @integration
   Scenario: The dialog offers the simple check to PII detection older than its price
     Given PII detection made before its price that is off, in an organization without a payer
     When a member switches it on from the list or its page, or saves it on in the editor
-    Then the dialog says what is needed for the PII model and offers the free simple check beside it
+    Then the dialog offers the free simple check, and beside it the plan page or the price of the PII model
+    And it says that the PII model also finds names and places the simple check misses
     And choosing it switches it on without accepting the price
     And it is not offered for a newer one, on a self-hosted server without the licence, or where the model would answer
 

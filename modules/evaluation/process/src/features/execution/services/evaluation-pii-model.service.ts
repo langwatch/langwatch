@@ -26,7 +26,7 @@ import type { EvaluationMonitorReference } from "./evaluation-monitor-judgments.
 
 const logger = createLogger("langwatch:evaluation:pii-model");
 
-type EvaluationPiiModelDeps = {
+export type EvaluationPiiModelDeps = {
   privacy: Pick<
     DataPrivacyApi,
     "evaluatePiiOnModel" | "evaluatePiiLocally" | "ranPiiChecksBeforePayer"

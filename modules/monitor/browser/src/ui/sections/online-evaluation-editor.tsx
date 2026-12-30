@@ -854,6 +854,7 @@ export function OnlineEvaluationEditor({
                     issues={issues.judge}
                     savedNote={form.keepsEvaluator ? edit?.judgeReadOnlyReason : undefined}
                     uses={pickedUses}
+                    runsSimplePiiCheck={form.runsSimplePiiCheck}
                     isBatch={what.isBatch}
                     modelPrice={modelPriceOf({ estimate, engine: running.engine })}
                   />

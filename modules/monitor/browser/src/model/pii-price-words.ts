@@ -21,16 +21,31 @@ const CHECKS_NOTHING = {
     "Until then guardrails that detect PII check nothing and let everything through, also those that fail closed.",
 };
 
-const RUNS_SIMPLE_CHECK = {
-  traces: "Until then the free simple check runs.",
-  guardrail: "Until then this guardrail runs the free simple check.",
-  guardrails:
-    "Until then guardrails from before the price run the free simple check. Newer ones check nothing and let everything through, also those that fail closed.",
+/** What the PII model adds to the simple check, which finds some names and places itself. */
+export const PII_MODEL_FINDS_MORE = "Our PII model also finds names and places it misses.";
+
+const RUNS_SIMPLE_CHECK = `This runs the free simple check. ${PII_MODEL_FINDS_MORE}`;
+
+/** What PII detection older than its price runs without a payer. */
+export const PII_RUNS_SIMPLE_CHECK = {
+  traces: RUNS_SIMPLE_CHECK,
+  guardrail: RUNS_SIMPLE_CHECK,
+  guardrails: `Older guardrails run the free simple check. ${PII_MODEL_FINDS_MORE} Newer ones check nothing and let everything through, also those that fail closed.`,
 };
 
-/** What the simple check does, where a member is offered it instead of the price. */
-export const PII_SIMPLE_CHECK_OFFER =
-  "This one can keep using the free simple check. It uses patterns and word lists, so it misses names the model finds.";
+/** What newer PII detection does until an admin accepts the price of the PII model. */
+export const PII_NEEDS_MODEL = {
+  traces: "Traces are not checked until our PII model is switched on.",
+  guardrail:
+    "This guardrail checks nothing and lets everything through until our PII model is switched on.",
+};
+
+/** The simple check, offered where an older one is switched on. */
+export const PII_SIMPLE_CHECK_OFFER = `This one can run the free simple check. ${PII_MODEL_FINDS_MORE}`;
+
+/** The simple check, offered below the price of the PII model. */
+export const PII_SIMPLE_CHECK_INSTEAD =
+  "Or keep the free simple check, without the names and places only the model finds.";
 
 /** An amount counted in dollars, in the currency its price is quoted in. */
 function amountOf({ nanoUsd, currency }: { nanoUsd: number; currency: Currency }): string {
@@ -80,9 +95,9 @@ export function piiPausedTextOf({
   return `${reached} They start again on ${day.format(pausedUntil)}. ${CHECKS_NOTHING[checks]}`;
 }
 
-/** Why PII detection that is on cannot run here, and what happens to the text until it can. */
+/** What PII detection that is on runs without the PII model, or why it checks nothing. */
 export function piiCannotRunTextOf({
-  unavailable: { reason, howToEnable },
+  unavailable: { reason, howToEnable, upgrade },
   checks,
   runsSimpleCheck,
 }: {
@@ -91,17 +106,10 @@ export function piiCannotRunTextOf({
   /** Whether the ones older than the price go on with the simple check. */
   runsSimpleCheck: boolean;
 }): string {
-  const until = runsSimpleCheck ? RUNS_SIMPLE_CHECK : CHECKS_NOTHING;
-  return `${reason} ${howToEnable} ${until[checks]}`;
-}
-
-/** What happens to the text of PII detection that is on until an admin accepts its price. */
-export function piiPriceUnconfirmedTextOf({
-  checks,
-  runsSimpleCheck,
-}: Omit<Parameters<typeof piiCannotRunTextOf>[0], "unavailable">): string {
-  const until = runsSimpleCheck ? RUNS_SIMPLE_CHECK : CHECKS_NOTHING;
-  return `An organization admin has not accepted the price of PII detection yet. ${until[checks]}`;
+  if (runsSimpleCheck) return PII_RUNS_SIMPLE_CHECK[checks];
+  // Where an upgrade fixes it, the button beside the text says how.
+  const why = upgrade ? reason : `${reason} ${howToEnable}`;
+  return `${why} ${CHECKS_NOTHING[checks]}`;
 }
 
 /** A guardrail that is off, or PII detection that is on and that its price or maximum stops. */

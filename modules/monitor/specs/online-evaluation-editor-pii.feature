@@ -126,6 +126,7 @@ Feature: PII detection in the online evaluation editor points at Data privacy
     Given a saved PII evaluation from before PII checks needed a payer, in an organization without the plan
     When the member renames it and saves
     Then it is saved, as the simple check answers it
+    And the body says it runs the free simple check, and offers to upgrade for the PII model
     And one made since is not saved, and neither is one on a self-hosted server without the licence
 
   @integration
@@ -133,4 +134,5 @@ Feature: PII detection in the online evaluation editor points at Data privacy
     Given the organization has no plan the PII model runs on
     When the member picks PII detection
     Then the body says PII detection needs a paid plan, or on a self-hosted server an Enterprise licence, naming only the one that applies
+    And it has a button to the plan or licence page, or says whom to ask
     And Save says PII detection cannot run here and writes nothing

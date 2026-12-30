@@ -59,13 +59,19 @@ export function usePiiStatusTerms({
   return read.status === "ready" ? read.terms : undefined;
 }
 
+/** Whether this member may accept the price for the organization. */
+export function useMayAcceptPiiPrice(): boolean {
+  return useMonitorHost().hasPermission(ACCEPT_PRICE_PERMISSION);
+}
+
 /** Accepts the price for the whole organization, then goes on; a refusal shows a notice. */
 export function useAcceptPiiPrice({ projectId }: { projectId: string }) {
   const host = useMonitorHost();
+  const mayAccept = useMayAcceptPiiPrice();
   const utils = monitorApi.useUtils();
   const mutation = monitorApi.monitors.acceptPiiChecksPrice.useMutation();
   return {
-    mayAccept: host.hasPermission(ACCEPT_PRICE_PERMISSION),
+    mayAccept,
     isAccepting: mutation.isPending,
     accept: async ({
       onAccepted,

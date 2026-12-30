@@ -146,6 +146,24 @@ describe("given a dataset evaluation names an experiment by slug", () => {
   });
 });
 
+describe("given a monitor with a saved evaluator", () => {
+  /** @scenario "A dataset evaluation names the saved PII evaluator it runs, so its age is known" */
+  it.each([
+    ["presidio/pii_detection", "evaluator-1"],
+    ["langevals/exact_match", undefined],
+  ])("runs %s with the evaluator id %s", async (checkType, evaluatorId) => {
+    const monitor = { id: "monitor-1", checkType, parameters: {}, evaluatorId: "evaluator-1" };
+    const { service, calls } = datasetEvaluation({
+      findMonitorBySlug: async () => monitor as EvaluationMonitorSummary,
+    });
+
+    await service.evaluate({ ...INPUT, data: { ...INPUT.data, expected_output: "b" } });
+
+    const run = Object.fromEntries(calls).runEvaluator as { evaluatorId?: string };
+    expect(run.evaluatorId).toBe(evaluatorId);
+  });
+});
+
 describe("given an evaluator that gives no score or verdict", () => {
   /** @scenario "A dataset evaluation with no score or verdict stores both as empty" */
   it("stores the category result with no score and no verdict", async () => {
