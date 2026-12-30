@@ -203,6 +203,13 @@ Feature: Every evaluator failure is filed under its own cause with a plain messa
     And it names no address
 
   @unit
+  Scenario: A judge whose provider has no API key saved says to add one
+    Given an LLM judge on an Azure provider saved with an address and no API key
+    When the judge call is refused before it leaves LangWatch
+    Then the error starts with "Azure OpenAI" and says to add the API key
+    And it does not say that the provider rejected the credentials
+
+  @unit
   Scenario: The native judge's failure names the provider and what to do
     Given an LLM judge whose provider refuses the key, the model or the content, or fails without a named cause
     When the judge call fails

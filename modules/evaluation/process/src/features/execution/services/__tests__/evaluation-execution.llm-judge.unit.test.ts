@@ -519,6 +519,33 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
       });
     });
 
+    describe("when the provider is saved with an address and no API key", () => {
+      /** @scenario "A judge whose provider has no API key saved says to add one" */
+      it("says the API key is missing, not that it was rejected", async () => {
+        const answer = async () => {
+          throw new AiCallFailedError({
+            featureKey: "evaluator.create_default",
+            role: "DEFAULT",
+            featureDisplayName: "New evaluator model",
+            model: "azure/gpt-6-luna",
+            originalErrorMessage:
+              "This model provider has no API key saved, so the request never reached the provider. Add the API key in your model provider settings.",
+          });
+        };
+        const { service } = buildService({ answer });
+
+        const result = await service.execute({
+          ...judgeRun,
+          settings: { ...judgeRun.settings, model: "azure/gpt-6-luna" },
+        });
+
+        expect(result.error).toMatch(
+          /^Azure OpenAI: The evaluator's model provider has no API key saved\. Add the API key in Settings > Model Providers\./,
+        );
+        expect(evaluatorFailureOf(result.error).cause).toBe("evaluator_credential_invalid");
+      });
+    });
+
     describe("when the provider's content filter refuses the judged content", () => {
       /** @scenario "The native judge's failure names the provider and what to do" */
       it("records an error naming the provider and the filter, on a queued run too", async () => {

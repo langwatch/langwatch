@@ -110,6 +110,8 @@ type CauseRule = Readonly<{
   /** RE2 and JavaScript alike, over the lowercased message; the first rule that matches wins. */
   pattern: string;
   hint: string;
+  /** One reason among several for its cause: only its own text is read as it. */
+  isSpecific?: true;
 }>;
 
 /** A workflow evaluator's error on a server with no engine to run it. */
@@ -233,6 +235,14 @@ const CAUSE_RULES: readonly CauseRule[] = [
     hint: "The evaluator's model is retired or no longer exists at the provider. Pick a current model in the evaluator's settings.",
   },
   {
+    // The gateway's own words for a provider saved without a key (`configProblemMessage`).
+    cause: "evaluator_credential_invalid",
+    kind: "evaluator_credential_invalid",
+    pattern: "model provider has no api key saved",
+    hint: "The evaluator's model provider has no API key saved. Add the API key in Settings > Model Providers.",
+    isSpecific: true,
+  },
+  {
     cause: "evaluator_credential_invalid",
     kind: "evaluator_credential_invalid",
     pattern:
@@ -298,7 +308,9 @@ export const EVALUATOR_FAILURE_CAUSE_PATTERNS: readonly (readonly [
 
 /** The plain sentence a cause is shown as, safe for anyone to read. */
 export function evaluatorFailureHintOf(cause: EvaluatorFailureCause): string {
-  return CAUSE_RULES.find((rule) => rule.cause === cause)?.hint ?? FALLBACK_HINT;
+  return (
+    CAUSE_RULES.find((rule) => rule.cause === cause && !rule.isSpecific)?.hint ?? FALLBACK_HINT
+  );
 }
 
 /**
@@ -502,7 +514,10 @@ function deriveRuleOfCause({
   message: string;
 }): (typeof COMPILED_RULES)[number] | undefined {
   const rules = COMPILED_RULES.filter((rule) => rule.cause === cause);
-  return rules.find(({ regex }) => regex.test(message.toLowerCase())) ?? rules[0];
+  return (
+    rules.find(({ regex }) => regex.test(message.toLowerCase())) ??
+    rules.find((rule) => !rule.isSpecific)
+  );
 }
 
 /** The named failure of an error message, with its message made safe. */
