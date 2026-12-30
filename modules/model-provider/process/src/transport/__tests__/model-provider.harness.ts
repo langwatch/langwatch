@@ -210,6 +210,8 @@ function forwarded(app: ModelProviderModule): ModelProviderApi {
     countUsage: (...args) => app.countUsage(...args),
     countDefaultsByModel: (...args) => app.countDefaultsByModel(...args),
     findOpsFactsForOrganization: (...args) => app.findOpsFactsForOrganization(...args),
+    findConnectionFactsForOrganization: (...args) =>
+      app.findConnectionFactsForOrganization(...args),
     countEnabledInScopes: (...args) => app.countEnabledInScopes(...args),
     countInOrganization: (...args) => app.countInOrganization(...args),
     findEnabledProviderKeysInScopes: (...args) => app.findEnabledProviderKeysInScopes(...args),

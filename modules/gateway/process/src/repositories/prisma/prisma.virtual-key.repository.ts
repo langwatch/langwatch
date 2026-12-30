@@ -258,6 +258,30 @@ export class PrismaGatewayVirtualKeyRepository extends GatewayVirtualKeyReposito
     }));
   }
 
+  async findLiveInOrganization(input: {
+    organizationId: string;
+    now: Instant;
+    limit: number;
+  }): Promise<VirtualKeyWithScopes[]> {
+    return toVirtualKeyRecordsFrom(
+      this.client().virtualKey.findMany({
+        where: {
+          organizationId: input.organizationId,
+          status: "ACTIVE",
+          revokedAt: null,
+          OR: [{ expiresAt: null }, { expiresAt: { gt: toDate(input.now) } }],
+        },
+        include: {
+          scopes: true,
+          principalUser: { select: { id: true, name: true, email: true } },
+          routingPolicy: { select: gatewayRoutingPolicySelect },
+        },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        take: input.limit,
+      }),
+    );
+  }
+
   async findAllInOrganization(
     organizationId: string,
     tx?: GatewayPersistenceTransaction,

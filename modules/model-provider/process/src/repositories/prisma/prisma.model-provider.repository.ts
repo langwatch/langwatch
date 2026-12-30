@@ -24,6 +24,7 @@ import type {
   ModelProviderLegacyColumnsUpdate,
   ModelProviderLineage,
   ModelProviderRepository,
+  ModelProviderStoredKeys,
   ModelProviderWithKeyState,
 } from "../model-provider.repository.ts";
 
@@ -228,6 +229,23 @@ export class PrismaModelProviderRepository implements ModelProviderRepository {
     return rows.map((row) => ({
       provider: PrismaModelProviderRepository.toModelProvider(row, this.credentials),
       keyState: this.credentials.decode(row.customKeys).state,
+    }));
+  }
+
+  async findStoredKeysForOrganization(input: {
+    organizationId: string;
+    providers: readonly string[];
+  }): Promise<ModelProviderStoredKeys[]> {
+    const rows = await this.database.modelProvider.findMany({
+      where: { organizationId: input.organizationId, provider: { in: [...input.providers] } },
+      select: { id: true, provider: true, enabled: true, disabledAt: true, customKeys: true },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    });
+    return rows.map((row) => ({
+      id: row.id,
+      provider: row.provider,
+      enabled: row.enabled && row.disabledAt === null,
+      read: this.credentials.decode(row.customKeys),
     }));
   }
 

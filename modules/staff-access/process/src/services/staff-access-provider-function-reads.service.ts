@@ -1,12 +1,17 @@
+import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type {
   GatewayApi,
   GatewayBudgetScopeType,
   GatewayBudgetWithSeats,
   GatewayDispatchChainEntry,
+  GatewayLiveKeyProviderUse,
   GatewayProjectKeyRef,
   GatewayVirtualKeyOpsFacts,
 } from "@langwatch/gateway-contract";
-import type { ModelProviderApi } from "@langwatch/model-provider-contract";
+import type {
+  ModelProviderApi,
+  ModelProviderConnectionFacts,
+} from "@langwatch/model-provider-contract";
 import type {
   OrganizationApi,
   OrganizationProvisioningSummary,
@@ -31,12 +36,17 @@ import {
 import { isoText } from "../rules/staff-access.rules.ts";
 
 type ProviderReadsDeps = Readonly<{
-  modelProviders: Pick<ModelProviderApi, "findOpsFactsForOrganization">;
+  modelProviders: Pick<
+    ModelProviderApi,
+    "findConnectionFactsForOrganization" | "findOpsFactsForOrganization"
+  >;
+  entitlements: Pick<EntitlementApi, "getActivePlan">;
   gateway: Pick<
     GatewayApi,
     | "findKeyDispatchChains"
     | "findVirtualKeysForProject"
     | "findVirtualKeyOpsFacts"
+    | "getLiveKeyProviderUse"
     | "listBudgetsWithHealth"
   >;
   projects: Pick<ProjectApi, "listIdsByOrganization">;
@@ -56,6 +66,7 @@ export class StaffAccessProviderFunctionReadsService {
       "org.gateway_key_chain": (call) => this.keyChains(call),
       "gateway.virtual_keys_by_id": (call) => this.keysById(call),
       "orgs.over_blocking_budget": (call) => this.overBlockingBudget(call),
+      "orgs.model_provider_connections": (call) => this.connections(call),
     };
   }
 
@@ -128,9 +139,9 @@ export class StaffAccessProviderFunctionReadsService {
       routingMode: chain.routingMode,
       routingPolicyId: chain.routingPolicyId,
       providersAllowed: chain.providersAllowed ? [...chain.providersAllowed] : null,
-      chain: wholePageOf(chain.chain),
-      routingExcluded: wholePageOf(chain.routingExcluded),
-      accessExcluded: wholePageOf(chain.accessExcluded),
+      chain: wholePageOf(chain.chain.map(chainEntryOf)),
+      routingExcluded: wholePageOf(chain.routingExcluded.map(chainEntryOf)),
+      accessExcluded: wholePageOf(chain.accessExcluded.map(chainEntryOf)),
     }));
     return { ...page, items };
   }
@@ -180,6 +191,48 @@ export class StaffAccessProviderFunctionReadsService {
       name: "orgs.over_blocking_budget",
       ...pageInputOf(input),
     });
+  }
+
+  /** How each organization's Azure and Vertex AI rows are connected; one with none is left out. */
+  private connections({
+    input,
+  }: {
+    input: StaffAccessFunctionInput<"orgs.model_provider_connections">;
+  }): Promise<StaffAccessFunctionOutput<"orgs.model_provider_connections">> {
+    return scanPageOf({
+      listIds: (page) => this.deps.organizations.listAllIds(page),
+      check: (organizationId) => this.connectionsOf(organizationId),
+      name: "orgs.model_provider_connections",
+      ...pageInputOf(input),
+    });
+  }
+
+  private async connectionsOf(organizationId: string): Promise<ConnectionsRow | null> {
+    const facts = await this.deps.modelProviders.findConnectionFactsForOrganization({
+      organizationId,
+    });
+    if (facts.length === 0) return null;
+    const azure = facts.filter((fact) => fact.provider === "azure");
+    const [summary, use] = await Promise.all([
+      this.deps.organizations.findProvisioningSummary(organizationId),
+      this.deps.gateway.getLiveKeyProviderUse({
+        organizationId,
+        modelProviderIds: azure.map(({ id }) => id),
+      }),
+    ]);
+    const plan = summary ? await this.deps.entitlements.getActivePlan({ organizationId }) : null;
+    return {
+      organizationId,
+      slug: summary?.slug ?? null,
+      plan: plan?.type ?? null,
+      paid: plan ? !plan.free : null,
+      azure: wholePageOf(azure.map((fact) => azureRowOf({ fact, use }))),
+      vertex: wholePageOf(
+        facts.flatMap((fact) =>
+          fact.provider === "vertex_ai" ? [{ ...connectedRowOf(fact), region: fact.region }] : [],
+        ),
+      ),
+    };
   }
 
   /** The keys the input names, refusing a project of another organization. */
@@ -260,14 +313,37 @@ function oldestFirstKeyOf(ref: GatewayProjectKeyRef): string {
   return `${String(ref.createdAt).padStart(16, "0")}|${ref.id}`;
 }
 
-/** A chain list as one whole page: a key reaches a handful of providers, never a next cursor. */
-function wholePageOf(
-  entries: readonly GatewayDispatchChainEntry[],
-): StaffAccessPage<{ modelProviderId: string; provider: string }> {
+type ConnectionsRow = StaffAccessFunctionOutput<"orgs.model_provider_connections">["items"][number];
+
+function connectedRowOf({ id, enabled, readable }: ModelProviderConnectionFacts) {
+  return { modelProviderId: id, enabled, readable };
+}
+
+function azureRowOf({
+  fact,
+  use,
+}: {
+  fact: Extract<ModelProviderConnectionFacts, { provider: "azure" }>;
+  use: GatewayLiveKeyProviderUse;
+}): ConnectionsRow["azure"]["items"][number] {
+  const isUsed = use.usedModelProviderIds.includes(fact.id);
   return {
-    items: entries.map(({ modelProviderId, provider }) => ({ modelProviderId, provider })),
-    total: entries.length,
-    truncated: false,
-    nextCursor: null,
+    ...connectedRowOf(fact),
+    directEndpointSet: fact.directEndpointSet,
+    ownGatewaySet: fact.ownGatewaySet,
+    usedByActiveKey: isUsed || use.everyKeyChecked ? isUsed : null,
   };
+}
+
+/** A list that is always whole, as a page: a handful of rows, never a next cursor. */
+function wholePageOf<Item>(items: readonly Item[]): StaffAccessPage<Item> {
+  return { items: [...items], total: items.length, truncated: false, nextCursor: null };
+}
+
+/** A chain entry as it leaves: the row's id and provider type alone. */
+function chainEntryOf({ modelProviderId, provider }: GatewayDispatchChainEntry): {
+  modelProviderId: string;
+  provider: string;
+} {
+  return { modelProviderId, provider };
 }

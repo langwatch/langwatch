@@ -1,7 +1,7 @@
 /**
  * Provider ops functions (ADR-202): an organization's provider rows, a key's dispatch chain, which
- * organization owns a key id, and who is over a budget. Ids, settings and times; never a key.
- * Spec: modules/staff-access/specs/staff-access-functions-providers.feature
+ * organization owns a key id, who is over a budget, and how rows are connected. Never a key.
+ * Specs: modules/staff-access/specs/staff-access-functions-{providers,connections}.feature
  */
 import { z } from "zod";
 
@@ -21,6 +21,13 @@ export const STAFF_ACCESS_VIRTUAL_KEY_IDS_MAX = 100;
 const chainPage = staffAccessPageSchema(
   z.object({ modelProviderId: z.string(), provider: z.string() }).strict(),
 );
+
+const connectedRow = {
+  modelProviderId: z.string(),
+  enabled: z.boolean(),
+  /** False when the row's settings cannot be decrypted; what it saves is then null. */
+  readable: z.boolean(),
+};
 
 export const STAFF_ACCESS_PROVIDER_FUNCTIONS = {
   "org.model_providers": entry({
@@ -124,5 +131,52 @@ export const STAFF_ACCESS_PROVIDER_FUNCTIONS = {
       SCAN_PAGES,
     input: z.object({ ...pageInput }).strict(),
     output: staffAccessPageSchema(z.object({ organizationId: z.string() }).strict()),
+  }),
+  "orgs.model_provider_connections": entry({
+    title: "How each organization's Azure OpenAI and Vertex AI provider rows are connected",
+    scope: "platform",
+    answers:
+      "Which organizations connect Azure OpenAI directly, through a gateway of their own or with " +
+      "both saved, whether an active virtual key uses that row, and which Google Cloud region " +
+      "their Vertex AI rows save. Only what a row itself saves counts, never this deployment's " +
+      "own settings. Yes, no and region names only: never an address, key, header, project or " +
+      "service account. An organization with neither provider is left out. " +
+      SCAN_PAGES,
+    input: z.object({ ...pageInput }).strict(),
+    output: staffAccessPageSchema(
+      z
+        .object({
+          organizationId: z.string(),
+          /** Null, as are plan and paid, when the organization no longer exists. */
+          slug: z.string().nullable(),
+          plan: z.string().nullable(),
+          paid: z.boolean().nullable(),
+          /** Every Azure row of the organization on one page, oldest first. */
+          azure: staffAccessPageSchema(
+            z
+              .object({
+                ...connectedRow,
+                /** The address of an Azure OpenAI resource is saved. */
+                directEndpointSet: z.boolean().nullable(),
+                /** The address of a gateway of the customer's own is saved. */
+                ownGatewaySet: z.boolean().nullable(),
+                /** Null when no key checked uses it and not every key could be checked. */
+                usedByActiveKey: z.boolean().nullable(),
+              })
+              .strict(),
+          ),
+          /** Every Vertex AI row of the organization on one page, oldest first. */
+          vertex: staffAccessPageSchema(
+            z
+              .object({
+                ...connectedRow,
+                /** "invalid" when what is saved is no region name; null when nothing is saved. */
+                region: z.string().nullable(),
+              })
+              .strict(),
+          ),
+        })
+        .strict(),
+    ),
   }),
 } as const satisfies Record<string, StaffAccessFunctionEntry>;

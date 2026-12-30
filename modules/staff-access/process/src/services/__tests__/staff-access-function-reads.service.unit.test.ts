@@ -158,6 +158,7 @@ function evaluatorErrorsOver({
       gateway: createApiFixture({}),
       projects: createApiFixture({}),
       organizations: createApiFixture({}),
+      entitlements: createApiFixture({}),
     }),
     topics: StaffAccessTopicFunctionReadsService.create({
       projects: createApiFixture({}),

@@ -661,3 +661,31 @@ the two differ without reading the servers directly.
   an index row is never lowered. The daily drift check leaves the id indexes out for that reason.
 - A table that could not be read whole for a project is named in `unread`, and none of that project's
   rows in it are counted.
+
+## Amendment 2026-12-30: how each organization's Azure and Vertex AI rows are connected
+
+### Context
+
+An Azure OpenAI row can save the resource's own address, the address of the organization's own
+gateway, or both, and a Vertex AI row saves a location. Staff could read provider rows for one
+approved organization at a time, without how they are connected, because a row's settings are
+encrypted.
+
+### Decision
+
+- **`orgs.model_provider_connections`** answers, for each organization that has an Azure or Vertex AI
+  row, its id, slug, plan and whether it pays; for each Azure row which of the two addresses it saves
+  and whether an active virtual key uses it; for each Vertex AI row its region.
+- **model-provider decrypts and answers facts.** The settings do not leave it: an address is a yes or
+  no, judged as a model call judges a saved value. A region leaves only when it has the closed shape of
+  a Google Cloud region name or is `global`, `us` or `eu`; any other text is answered as `invalid`.
+- **gateway answers which rows live keys use**, from the same chain resolution a key's config ships.
+  Keys that route alike are resolved once. One read checks at most 1,000 live keys of an organization.
+- **`ops:read` only**, a page of 50 organizations by default and at most 200, on a cursor.
+
+### Consequences
+
+- A row whose settings cannot be decrypted is answered with `readable: false` and nulls.
+- `usedByActiveKey` is null when no checked key uses the row and not every live key was checked.
+- Only what the row saves counts. An address the deployment's own settings supply does not.
+- A row that is switched off is still answered, with `enabled: false`, and no key uses it.

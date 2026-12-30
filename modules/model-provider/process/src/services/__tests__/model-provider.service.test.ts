@@ -123,6 +123,10 @@ class Providers implements ModelProviderRepository {
   findForOrganization(): Promise<ModelProvider[]> {
     return Promise.resolve(this.rows);
   }
+  findStoredKeysForOrganization(): Promise<never[]> {
+    return Promise.resolve([]);
+  }
+
   findWithKeyStateForOrganization(): Promise<ModelProviderWithKeyState[]> {
     return Promise.resolve(
       this.rows.map((provider) => ({

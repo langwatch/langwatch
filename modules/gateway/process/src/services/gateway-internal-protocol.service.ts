@@ -27,6 +27,7 @@ import {
   type GatewayPricedSpendResult,
   type GatewayInternalSpendSubmission,
   type GatewayKeyDispatchChain,
+  type GatewayLiveKeyProviderUse,
   type GatewayProjectKeyRef,
   type GatewayVirtualKeyOpsFacts,
   type VirtualKeyWithScopes,
@@ -222,6 +223,14 @@ export class GatewayInternalProtocolService implements GatewayInternalProtocol {
   /** Each named key's owner and lifecycle, in any organization, with no key material. */
   findVirtualKeyOpsFacts(input: { ids: readonly string[] }): Promise<GatewayVirtualKeyOpsFacts[]> {
     return this.#chains.findVirtualKeyOpsFacts(input);
+  }
+
+  /** Which of these provider rows a live key of the organization dispatches to. */
+  getLiveKeyProviderUse(input: {
+    organizationId: string;
+    modelProviderIds: readonly string[];
+  }): Promise<GatewayLiveKeyProviderUse> {
+    return this.#chains.getLiveKeyProviderUse(input);
   }
 
   materialiseConfig(

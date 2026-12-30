@@ -248,6 +248,32 @@ export interface ModelProviderOpsFacts {
   readonly keyFingerprint: string | null;
 }
 
+/**
+ * How one Azure or Vertex AI row is connected, for a staff read (ADR-202): what the row itself
+ * saves, never an address, key, header or project. A row whose settings this process cannot
+ * decrypt is not `readable`, and says null for each of them.
+ */
+export type ModelProviderConnectionFacts = Readonly<{
+  id: string;
+  /** False for a row switched off or removed, which nothing dispatches to. */
+  enabled: boolean;
+  readable: boolean;
+}> &
+  (
+    | Readonly<{
+        provider: "azure";
+        /** An Azure OpenAI resource address is saved. */
+        directEndpointSet: boolean | null;
+        /** The address of a gateway of the customer's own is saved. */
+        ownGatewaySet: boolean | null;
+      }>
+    | Readonly<{
+        provider: "vertex_ai";
+        /** The saved location; "invalid" for one that names no Google Cloud region. */
+        region: string | null;
+      }>
+  );
+
 /** One provider row's custom keys, decrypted, with the row facts a keyless caller scopes by. */
 export type ModelProviderCustomKeys = Pick<ModelProvider, "id" | "provider" | "organizationId"> &
   Readonly<{ customKeys: Record<string, unknown> }>;
@@ -477,6 +503,10 @@ export interface ModelProviderApi {
   countDefaultsByModel(input: { models: readonly string[] }): Promise<ModelDefaultModelCount[]>;
   /** Every row of the organization, at any of its scopes, as staff investigation reads it. */
   findOpsFactsForOrganization(input: { organizationId: string }): Promise<ModelProviderOpsFacts[]>;
+  /** How each Azure and Vertex AI row of the organization is connected, oldest first (ADR-202). */
+  findConnectionFactsForOrganization(input: {
+    organizationId: string;
+  }): Promise<ModelProviderConnectionFacts[]>;
   /**
    * One row's decrypted custom keys, for a peer with no session to authorize with (the gateway's
    * signed webhook and voice reconciler). Throws `ModelProviderNotFoundError` for an unknown id

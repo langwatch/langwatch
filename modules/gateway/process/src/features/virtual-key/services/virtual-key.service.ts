@@ -216,6 +216,15 @@ export class VirtualKeyService {
     return this.repository.findOpsRowsByIds(input);
   }
 
+  /** The first `limit` keys that serve at `now`, product-managed ones too: staff reads only. */
+  findLiveInOrganizationInternal(input: {
+    organizationId: string;
+    now: Instant;
+    limit: number;
+  }): Promise<VirtualKeyWithScopes[]> {
+    return this.repository.findLiveInOrganization(input);
+  }
+
   /** Used by the `/resolve-key` hot path — do not expose on public tRPC. */
   async findByHashedSecretInternal(hashedSecret: string): Promise<VirtualKeyWithScopes | null> {
     return this.repository.findByHashedSecret(hashedSecret);

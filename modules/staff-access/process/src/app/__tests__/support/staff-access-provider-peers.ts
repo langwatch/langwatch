@@ -7,9 +7,14 @@ import type {
   GatewayApi,
   GatewayBudgetWithSeats,
   GatewayKeyDispatchChain,
+  GatewayLiveKeyProviderUse,
   GatewayVirtualKeyOpsFacts,
 } from "@langwatch/gateway-contract";
-import type { ModelProviderApi, ModelProviderOpsFacts } from "@langwatch/model-provider-contract";
+import type {
+  ModelProviderApi,
+  ModelProviderConnectionFacts,
+  ModelProviderOpsFacts,
+} from "@langwatch/model-provider-contract";
 import { Temporal } from "@langwatch/time";
 
 export type ProviderPeerState = {
@@ -23,6 +28,12 @@ export type ProviderPeerState = {
   budgets: Map<string, GatewayBudgetWithSeats[]>;
   /** The budget ledger is down: a limit is known, what is spent on it is not. */
   spendUnavailable: boolean;
+  /** Each organization's Azure and Vertex AI rows; none for one left out. */
+  connections: Map<string, ModelProviderConnectionFacts[]>;
+  /** Which rows each organization's live keys use; every key checked and none used by default. */
+  liveKeyUse: Map<string, GatewayLiveKeyProviderUse>;
+  /** The organization and rows each live key read was asked for. */
+  liveKeyUseAsks: { organizationId: string; modelProviderIds: readonly string[] }[];
 };
 
 const BUDGET_AT = Temporal.Instant.from("2026-12-01T00:00:00Z");
@@ -71,6 +82,9 @@ export function providerPeerState(): ProviderPeerState {
     opsFactAsks: [],
     budgets: new Map(),
     spendUnavailable: false,
+    connections: new Map(),
+    liveKeyUse: new Map(),
+    liveKeyUseAsks: [],
   };
 }
 
@@ -191,7 +205,12 @@ const KEYS: Record<string, string[]> = {
 export const providerPeers = {
   modelProviders: (
     state: ProviderPeerState,
-  ): Pick<ModelProviderApi, "findOpsFactsForOrganization"> => ({
+  ): Pick<
+    ModelProviderApi,
+    "findConnectionFactsForOrganization" | "findOpsFactsForOrganization"
+  > => ({
+    findConnectionFactsForOrganization: async ({ organizationId }) =>
+      state.connections.get(organizationId) ?? [],
     findOpsFactsForOrganization: async ({ organizationId }) => {
       state.providerAsks.push(organizationId);
       return ROWS[organizationId] ?? [];
@@ -204,8 +223,18 @@ export const providerPeers = {
     | "findKeyDispatchChains"
     | "findVirtualKeysForProject"
     | "findVirtualKeyOpsFacts"
+    | "getLiveKeyProviderUse"
     | "listBudgetsWithHealth"
   > => ({
+    getLiveKeyProviderUse: async (input) => {
+      state.liveKeyUseAsks.push(input);
+      return (
+        state.liveKeyUse.get(input.organizationId) ?? {
+          usedModelProviderIds: [],
+          everyKeyChecked: true,
+        }
+      );
+    },
     listBudgetsWithHealth: async (organizationId) => ({
       budgets: state.budgets.get(organizationId) ?? [],
       spendAvailable: !state.spendUnavailable,
