@@ -28,9 +28,9 @@ var authorizationScheme = regexp.MustCompile(`(?i)^(bearer|basic)\b`)
 // keyLike is a value that names a key: a variable, a placeholder or a literal.
 var keyLike = regexp.MustCompile(`(?i)key|token|[si]k-lw-`)
 
-// headerName is a quoted header name such as "X-Api-Key" after a comma, as in a
-// list of allowed headers; a LangWatch key literal carries digits.
-var headerName = regexp.MustCompile(`^[A-Za-z]+(?:-[A-Za-z]+)+["']`)
+// headerName is a quoted header name such as "X-Api-Key" that a list goes on
+// with, as in ["Authorization", "X-Api-Key"]; a value a call closes is kept.
+var headerName = regexp.MustCompile(`^[A-Za-z]+(?:-[A-Za-z]+)+["'][\],]`)
 
 // FindBareAuthorizationKeys returns every line of contents that sets an
 // Authorization header to a key without a scheme.
