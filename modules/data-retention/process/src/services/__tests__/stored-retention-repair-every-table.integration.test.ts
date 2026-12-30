@@ -52,6 +52,8 @@ describe.skipIf(!scratchClickHouseUrl)("repairing every migrated table", () => {
         query: `INSERT INTO ${table} (TenantId, _retention_days) VALUES ('${PROJECT}', 49)`,
       });
     }
+    // The repair refuses to start without the part log, which a new server only makes on a flush.
+    await stored.flushPartLogs();
   }, 240_000);
 
   afterAll(async () => {
