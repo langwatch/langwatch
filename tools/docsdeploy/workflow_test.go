@@ -38,7 +38,7 @@ func steps(job string) map[string]string {
 func TestDeployRunsOnlyOnMainAfterTheChecks(t *testing.T) {
 	job := deployJob(t)
 	for _, want := range []string{
-		"needs: [changes, verify, build, check]",
+		"needs: [changes, verify, build, links, check]",
 		"github.ref == 'refs/heads/main'",
 		"(github.event_name == 'push' || github.event_name == 'workflow_dispatch')",
 		"vars.DOCS_SITE_BUCKET != ''",

@@ -18,6 +18,7 @@ import { Redis } from "ioredis";
 
 import { processModules } from "../process-modules.generated.ts";
 import { upgradedLiveDatabase } from "./live-upgrade.fixture.ts";
+import { WORKER_TEMPLATE_DATABASE } from "./worker-template-database.global-setup.ts";
 
 const databaseUrl = process.env.LANGWATCH_TEST_DATABASE_URL;
 const redisUrl = process.env.LANGWATCH_TEST_REDIS_URL;
@@ -68,25 +69,17 @@ function migratedClickHouse(): Promise<string> {
   return migrated;
 }
 
-/**
- * Boots the worker and starts its consumers. It takes jobs from the test Redis, so a suite that
- * must not share them with another process names its own `REDIS_DB_INDEX` in `environment`.
- */
-export async function bootLiveWorker({
-  environment = {},
-}: { environment?: Readonly<Record<string, string>> } = {}) {
-  if (!databaseUrl || !redisUrl)
-    throw new Error("the live worker needs the test Postgres and Redis");
+/** Boots the worker and starts its consumers, over a Postgres already upgraded. */
+async function bootUpgradedWorker({
+  environment,
+}: {
+  environment: Readonly<Record<string, string>>;
+}) {
+  if (!redisUrl) throw new Error("the live worker needs the test Redis");
   const clickHouseUrl = await migratedClickHouse();
-  await upgradedLiveDatabase({
-    databaseUrl: environment.DATABASE_URL ?? databaseUrl,
-    redisUrl,
-    clickHouseUrl,
-  });
   const server = await Server.create("langwatch-worker")
     .withEnvironment({
       ...SYNTHETIC_ENVIRONMENT,
-      DATABASE_URL: databaseUrl,
       REDIS_URL: redisUrl,
       CLICKHOUSE_URL: clickHouseUrl,
       ...environment,
@@ -101,6 +94,28 @@ export async function bootLiveWorker({
   await server.run(application);
 
   return { application, close: () => server.close() };
+}
+
+/**
+ * Creates `name` as a copy of this run's upgraded database, which the first suite to ask makes:
+ * a copy takes a second, an upgrade of an empty Postgres most of a minute.
+ */
+async function createUpgradedDatabase({ admin, name }: { admin: PrismaClient; name: string }) {
+  const template = process.env[WORKER_TEMPLATE_DATABASE];
+  if (!databaseUrl || !redisUrl || !template)
+    throw new Error("the live worker needs the test stores and the run's template database");
+  const existing = await admin.$queryRaw<
+    unknown[]
+  >`SELECT 1 FROM pg_database WHERE datname = ${template}`;
+  if (existing.length === 0) await admin.$executeRawUnsafe(`CREATE DATABASE "${template}"`);
+  const url = new URL(databaseUrl);
+  url.pathname = `/${template}`;
+  await upgradedLiveDatabase({
+    databaseUrl: url.toString(),
+    redisUrl,
+    clickHouseUrl: await migratedClickHouse(),
+  });
+  await admin.$executeRawUnsafe(`CREATE DATABASE "${name}" TEMPLATE "${template}"`);
 }
 
 /**
@@ -119,7 +134,7 @@ async function ownStores({ redisDbIndex }: { redisDbIndex: string }) {
     adapter: PrismaDriverAdapterService.create().create(databaseUrl).adapter,
   });
   const name = `worker_live_${generate("test").toString().toLowerCase()}`;
-  await admin.$executeRawUnsafe(`CREATE DATABASE "${name}"`);
+  await createUpgradedDatabase({ admin, name });
   const own = new URL(databaseUrl);
   own.pathname = `/${name}`;
 
@@ -154,7 +169,7 @@ async function recordNoOlderRelease({ databaseUrl: ownUrl }: { databaseUrl: stri
   }
 }
 
-/** {@link bootLiveWorker} over a Postgres database of its own, dropped on close. */
+/** The live worker over an upgraded Postgres database of its own, dropped on close. */
 export async function bootIsolatedLiveWorker({
   redisDbIndex,
   environment = {},
@@ -164,7 +179,7 @@ export async function bootIsolatedLiveWorker({
 }): Promise<IsolatedLiveWorker> {
   const stores = await ownStores({ redisDbIndex });
   try {
-    const worker = await bootLiveWorker({
+    const worker = await bootUpgradedWorker({
       environment: {
         ...environment,
         REDIS_DB_INDEX: redisDbIndex,
@@ -186,7 +201,7 @@ export async function bootIsolatedLiveWorker({
   }
 }
 
-export type LiveWorker = Awaited<ReturnType<typeof bootLiveWorker>>;
+export type LiveWorker = Awaited<ReturnType<typeof bootUpgradedWorker>>;
 /** A worker on a database of its own, which a suite may also read and write by hand. */
 export type IsolatedLiveWorker = LiveWorker & Readonly<{ databaseUrl: string }>;
 
