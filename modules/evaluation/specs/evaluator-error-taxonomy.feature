@@ -203,6 +203,13 @@ Feature: Every evaluator failure is filed under its own cause with a plain messa
     And it names no address
 
   @unit
+  Scenario: A bare not found asks for the provider's address and the model's name
+    Given any provider's address that answers only "Not Found" or "404 page not found"
+    When the failure is stored
+    Then it is filed under evaluator_address_not_found
+    And its text asks to check the provider's address and the model's name, and names no Azure setting
+
+  @unit
   Scenario: A judge whose provider has no API key saved says to add one
     Given an LLM judge on an Azure provider saved with an address and no API key
     When the judge call is refused before it leaves LangWatch

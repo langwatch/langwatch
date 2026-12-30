@@ -2,7 +2,8 @@ Feature: Azure OpenAI behind an own address
   Some Azure OpenAI providers are not reached at the resource itself but at an
   API Management gateway, a proxy or a full deployment address. Many of those
   serve only the deployment route, /openai/deployments/<deployment>/<operation>
-  with an api-version, and answer 404 on the /openai/v1 route. Judges, the
+  with an api-version, and refuse the /openai/v1 route. Others serve only
+  /openai/v1. Judges, the
   Playground, workflows and gateway calls must reach the model at such an
   address with the version, the key header and the extra headers the provider
   was saved with.
@@ -106,16 +107,85 @@ Feature: Azure OpenAI behind an own address
       Then the next call tries the deployment route again
 
     @unit
-    Scenario: With the switch on a 404 is not tried elsewhere
-      Given "Use API Gateway" is on and the gateway answers 404
+    Scenario: A Responses call looks for its route again when the kept one answers 404
+      Given Responses calls to an address were kept as chat completions
+      When the address answers 404 to one of them
+      Then the next Responses call tries the Responses route again
+
+    @unit
+    Scenario: An address that serves only the v1 route may refuse the other one in any way
+      Given an address that serves only /openai/v1, with "Use API Gateway" on or off
+      And it answers any other path with a redirect, 400, 401, 403, 404, 405 or a 5xx
+      When a chat completion is dispatched, streamed or not
+      Then it is answered on the v1 route, and the next one goes there at once
+
+    @unit
+    Scenario: An address that serves only the deployment route may refuse the Responses one with a 403
+      Given an address that serves only the deployment route and answers 403 or 405 elsewhere
+      When a /v1/responses or a /v1/messages call is dispatched
+      Then it is answered as a chat completion
+
+    @unit
+    Scenario: When no route answers the most telling error is shown
+      Given an address where every route fails
       When a chat completion is dispatched
-      Then the gateway is called once and its 404 is returned
+      Then a refused key is shown before a refused or missing path
+      And no route is kept
+
+    @unit
+    Scenario: A rate limit or a timeout is not tried elsewhere
+      Given an address that answers 429 on the first route
+      When a chat completion is dispatched
+      Then the address is called once and its 429 is returned
+
+    @unit
+    Scenario: Messages calls keep a route of their own
+      Given an address that serves /openai/v1/responses and the deployment route
+      When /v1/messages calls and chat completions follow each other
+      Then each is answered
+      And an address that serves only /openai/v1/chat/completions answers Messages calls too
+
+    @unit
+    Scenario: Many own addresses at once do not push each other out
+      Given more own addresses in use at once than the gateway keeps open
+      When each gets chat completions
+      Then every call is answered
 
     @unit
     Scenario: Two credentials on one address do not share a kept route
       Given two Azure credentials with different keys on one address
       When the v1 route is kept for the first
       Then the second still starts with the deployment route
+
+  Rule: A deployment name never changes the address that is called
+
+    @unit
+    Scenario: A deployment name that would change the address is refused before any call
+      Given a model name with a dot segment, a backslash, ?, #, % or a control character
+      When any call with it is dispatched to an Azure provider
+      Then it is refused with a 400
+      And the address receives nothing
+
+    @unit
+    Scenario: A model name with a slash is only sent in the body
+      Given a model named "acme/luna" on an address that could be called on its deployment route
+      When a chat completion is dispatched
+      Then it is called on the v1 route only, with the name in the body
+
+  Rule: The call and its answer are those of an Azure provider
+
+    @unit
+    Scenario: Answers of an own address name Azure and keep every parameter
+      Given a chat completion with store, prompt_cache_key and verbosity
+      When it is dispatched to an address that serves only the deployment route
+      Then the address receives all three
+      And the answer names the provider azure, streamed or not
+
+    @unit
+    Scenario: The settings the NLP service gets decide the address that is called
+      Given a provider's address, version, switch and extra headers as the headers of a proxied call
+      When the call goes through the NLP service
+      Then it arrives at that address with the version, the key header and the extra headers
 
   Rule: Extra headers go with every call to Azure
 

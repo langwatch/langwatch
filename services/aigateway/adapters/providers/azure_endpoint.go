@@ -23,7 +23,11 @@ func azureAddress(raw string) (string, url.Values) {
 	query, _ := url.ParseQuery(rawQuery) // keeps the pairs it could read
 	base = strings.TrimRight(base, "/")
 	for _, op := range azureOperationSuffixes {
-		base = strings.TrimSuffix(base, op)
+		// Behind /openai/deployments it is a deployment's name.
+		if rest, ends := strings.CutSuffix(base, op); ends && !strings.HasSuffix(rest, azureDeploymentsPath) {
+			base = rest
+			break
+		}
 	}
 	base = strings.TrimSuffix(strings.TrimRight(base, "/"), azureDeploymentsPath)
 	return strings.TrimRight(base, "/"), query

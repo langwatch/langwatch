@@ -14288,7 +14288,7 @@ Save the row. Every virtual key whose scope can see the row can now dispatch to 
   />
 </Frame>
 
-Switch on **Use API Gateway** when your Azure OpenAI traffic goes through Azure API Management. The form then asks for `AZURE_API_GATEWAY_BASE_URL` and an optional `AZURE_API_GATEWAY_VERSION` (default `2024-05-01-preview`) instead of the endpoint.
+Switch on **Use API Gateway** when your Azure OpenAI traffic goes through Azure API Management. The form then asks for `AZURE_API_GATEWAY_BASE_URL` and an optional `AZURE_API_GATEWAY_VERSION` (default `2024-05-01-preview`) instead of the endpoint. A base URL that ends in `/openai/v1` is called without a version.
 
 ## Deployments and model names
 
@@ -14321,11 +14321,21 @@ The gateway calls an endpoint by the address you saved:
 | An Azure resource (`*.openai.azure.com`, `*.cognitiveservices.azure.com`, `*.services.ai.azure.com`) | `/openai/v1/chat/completions`                                                         |
 | Any address ending in `/openai/v1`                                                                | `/openai/v1/chat/completions`                                                         |
 | A deployment address on a gateway or proxy, `.../openai/deployments/<name>`                       | The address as written, then `/chat/completions?api-version=<version>`                |
+| Another API Management or proxy address ending in `/v1`                                           | The address as written, then `/chat/completions`, without a version                   |
 | Another API Management or proxy address                                                           | `/openai/deployments/<deployment>/chat/completions?api-version=<version>`             |
+
+LLM judges, workflows and the Playground also read **Use API Gateway**. With it on, the key is sent as `Authorization: Bearer`, and a base URL of another kind than the first three rows is called by its path:
+
+| Base URL with **Use API Gateway** on | Called at |
+| --- | --- |
+| Has `/openai/` in its path, or ends in `/openai` | The address as written, then `/deployments/<deployment>/chat/completions?api-version=<version>` |
+| Any other | The address as written, then `/chat/completions?api-version=<version>` |
 
 A path saved after a resource's host is dropped. If it names a deployment, that deployment is called when none has the model's name. A full link such as `.../openai/deployments/<name>/chat/completions?api-version=<version>` works too, and its `api-version` is used.
 
-When the last kind answers `404`, the gateway calls `/openai/v1/chat/completions` on it once, and keeps the route that answered for an hour. Embeddings follow the same table. On a gateway that has no Responses route, `/v1/responses` and `/v1/messages` calls are sent as chat completions.
+When an address of the last two kinds, or one called with **Use API Gateway** on, does not answer the call, `/openai/v1/chat/completions` is tried on it once. A rate limit (`429`) or a timeout is returned at once. The route that answered is kept for an hour. When both fail, you get the error that says most: a refused key before a missing route.
+
+Embeddings follow the same tables. A query saved with the address is sent on the deployment route only. A deployment name cannot hold `.` or `..` as a part of its path, nor `\`, `?`, `#` or `%`: the call is refused with a `400`. A name with a `/` is only called on a route that takes the name in the body. On a gateway that has no Responses route, `/v1/responses` and `/v1/messages` calls are sent as chat completions.
 
 A `404` with `Resource not found` or `DeploymentNotFound` means the endpoint, the deployment name or the `api-version` is wrong.
 

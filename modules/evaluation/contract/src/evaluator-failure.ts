@@ -220,11 +220,18 @@ const CAUSE_RULES: readonly CauseRule[] = [
     hint: "The evaluator's model or its provider is not enabled for this project. Enable it in Settings > Model Providers, or pick another model for the evaluator.",
   },
   {
-    // Azure's own words for a wrong endpoint, version or deployment, and a gateway's bare 404.
+    // A bare 404, from any provider's address.
     cause: "evaluator_address_not_found",
     kind: "evaluator_error",
-    pattern:
-      "resource not found|deploymentnotfound|api deployment [^.]{0,60}does not exist|404 page not found|(?:^|: )not found$",
+    pattern: "404 page not found|(?:^|: )not found$",
+    hint: "Nothing was found at the address the evaluator's model was called on. Check the provider's address and the model's name in Settings > Model Providers.",
+    isSpecific: true,
+  },
+  {
+    // Azure's own words for a wrong endpoint, version or deployment.
+    cause: "evaluator_address_not_found",
+    kind: "evaluator_error",
+    pattern: "resource not found|deploymentnotfound|api deployment [^.]{0,60}does not exist",
     hint: "Nothing was found at the address the evaluator's model was called on. Check the endpoint, the deployment name and the API version in Settings > Model Providers.",
   },
   {

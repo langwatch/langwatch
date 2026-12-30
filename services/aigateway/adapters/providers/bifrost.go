@@ -117,6 +117,8 @@ type BifrostRouter struct {
 	allowedBedrockRegions []string
 	// azureRoutes keeps which route an own Azure address answered on.
 	azureRoutes *azureRouteMemory
+	// azureEndpoints holds the own Azure addresses behind derived provider keys.
+	azureEndpoints *anthropicCompatRegistry
 	// privateProxy tunnels calls pinned to a private endpoint (ADR-203);
 	// see private_endpoint_bifrost.go. Shared with the account.
 	privateProxy *privateEndpointProxy
@@ -172,6 +174,7 @@ func NewBifrostRouter(ctx context.Context, opts BifrostOptions) (*BifrostRouter,
 		pool = 1000
 	}
 	compatEndpoints := newAnthropicCompatRegistry(anthropicCompatMaxEndpoints)
+	azureEndpoints := newAnthropicCompatRegistry(azureMaxEndpoints)
 	endpointPolicy := newCustomerEndpointPolicy(
 		opts.BlockLocalHTTPCalls,
 		opts.RequireHTTPSCustomerEndpoints,
@@ -189,6 +192,7 @@ func NewBifrostRouter(ctx context.Context, opts BifrostOptions) (*BifrostRouter,
 	bf, err := bifrost.Init(ctx, bfschemas.BifrostConfig{
 		Account: &account{
 			anthropicCompat:          compatEndpoints,
+			azureEndpoints:           azureEndpoints,
 			openAIBaseURL:            opts.OpenAIBackendURL,
 			mistralBaseURL:           opts.MistralBackendURL,
 			egressProxy:              egressProxy,
@@ -210,13 +214,15 @@ func NewBifrostRouter(ctx context.Context, opts BifrostOptions) (*BifrostRouter,
 	// that triggered the eviction. RemoveProvider errors when the provider
 	// was registered but never dispatched to (no pool exists) — nothing to
 	// release, so only log it.
-	compatEndpoints.onEvict = func(key bfschemas.ModelProvider) {
-		go compatEndpoints.releaseEvicted(key, func(evictedKey bfschemas.ModelProvider) {
-			if rmErr := bf.RemoveProvider(evictedKey); rmErr != nil {
-				opts.Logger.Debug("anthropic-compat provider teardown skipped",
-					zap.String("provider", string(evictedKey)), zap.Error(rmErr))
-			}
-		})
+	for _, registry := range []*anthropicCompatRegistry{compatEndpoints, azureEndpoints} {
+		registry.onEvict = func(key bfschemas.ModelProvider) {
+			go registry.releaseEvicted(key, func(evictedKey bfschemas.ModelProvider) {
+				if rmErr := bf.RemoveProvider(evictedKey); rmErr != nil {
+					opts.Logger.Debug("derived provider teardown skipped",
+						zap.String("provider", string(evictedKey)), zap.Error(rmErr))
+				}
+			})
+		}
 	}
 	codexURL := opts.CodexBackendURL
 	if codexURL == "" {
@@ -245,6 +251,7 @@ func NewBifrostRouter(ctx context.Context, opts BifrostOptions) (*BifrostRouter,
 
 		allowedBedrockRegions: opts.BedrockAllowedRegions,
 		azureRoutes:           newAzureRouteMemory(),
+		azureEndpoints:        azureEndpoints,
 		privateProxy:          privateProxy,
 		privateClients:        newPrivateEndpointClients(opts.privateEndpointSeam),
 	}, nil
@@ -341,6 +348,9 @@ func (r *BifrostRouter) Dispatch(ctx context.Context, req *domain.Request, cred 
 		model = req.Resolved.ModelID
 	}
 	cred = domain.WithDeploymentSelfMap(cred, model)
+	if err := azureNameGap(ctx, cred, azureNamedCall{model, req.Type}); err != nil {
+		return nil, err
+	}
 	req = requestWithResolvedDeployment(req, cred, model)
 
 	// Voyage is not a Bifrost ModelProvider (its enum doesn't include
@@ -786,6 +796,9 @@ func (r *BifrostRouter) DispatchStream(ctx context.Context, req *domain.Request,
 		model = req.Resolved.ModelID
 	}
 	cred = domain.WithDeploymentSelfMap(cred, model)
+	if err := azureNameGap(ctx, cred, azureNamedCall{model, req.Type}); err != nil {
+		return nil, err
+	}
 	req = requestWithResolvedDeployment(req, cred, model)
 
 	// The image routes answer with one JSON body, so no credential and no
@@ -1582,6 +1595,9 @@ type account struct {
 	// their endpoints. Shared with the router, which registers endpoints
 	// at dispatch time.
 	anthropicCompat *anthropicCompatRegistry
+	// azureEndpoints is the same for the own Azure addresses, which have their
+	// own bound. Shared with the router.
+	azureEndpoints *anthropicCompatRegistry
 	// openAIBaseURL redirects bifrost's native OpenAI provider to a local
 	// server in tests. Empty in production. See BifrostOptions.OpenAIBackendURL.
 	openAIBaseURL string
@@ -1629,6 +1645,10 @@ func (a *account) GetKeysForProvider(ctx context.Context, provider bfschemas.Mod
 // one minute of margin under the caller's cap.
 const ProviderRequestTimeoutSeconds = 14 * 60
 
+// noEndpointRegistered starts the error of a derived provider whose endpoint is
+// not, or no longer, registered.
+const noEndpointRegistered = "no endpoint registered for URL-derived provider"
+
 func (a *account) GetConfigForProvider(provider bfschemas.ModelProvider) (*bfschemas.ProviderConfig, error) {
 	cfg := &bfschemas.ProviderConfig{}
 	// bifrost v1.5 gates verbatim provider bytes behind SendBackRawRequest/Response
@@ -1651,9 +1671,13 @@ func (a *account) GetConfigForProvider(provider bfschemas.ModelProvider) (*bfsch
 		BufferSize:  standardProviderBufferSize,
 	}
 	if isURLDerivedProvider(provider) || isPrivateEndpointProvider(provider) {
-		endpoint, ok := a.anthropicCompat.lookup(string(provider))
+		registry := a.anthropicCompat
+		if strings.HasPrefix(string(provider), azureOwnPrefix) {
+			registry = a.azureEndpoints
+		}
+		endpoint, ok := registry.lookup(string(provider))
 		if !ok {
-			return nil, fmt.Errorf("no endpoint registered for URL-derived provider %q", provider)
+			return nil, fmt.Errorf("%s %q", noEndpointRegistered, provider)
 		}
 		cfg.NetworkConfig.BaseURL = endpoint.baseURL
 		cfg.CustomProviderConfig = &bfschemas.CustomProviderConfig{

@@ -7,6 +7,8 @@ import type { ModelImportOutcome } from "./model-listing-import.ts";
 
 export const MODEL_PROVIDER_FEATURE_ID = "model-provider" as const;
 export const DEFAULT_AZURE_API_VERSION = "2025-04-01-preview";
+/** The api-version sent to an Azure API Management gateway saved without one. */
+export const DEFAULT_AZURE_GATEWAY_API_VERSION = "2024-05-01-preview";
 export const ROUTING_HANDLE_MAX_LENGTH = 32;
 export const ROUTING_HANDLE_RULE = `A routing handle starts with a letter or a number, then uses only letters, numbers, hyphens and underscores, up to ${ROUTING_HANDLE_MAX_LENGTH} characters.`;
 export const MODEL_PROVIDER_SCOPE_TYPES = ["ORGANIZATION", "TEAM", "PROJECT"] as const;
