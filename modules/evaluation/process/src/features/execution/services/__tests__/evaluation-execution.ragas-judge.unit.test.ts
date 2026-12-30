@@ -83,7 +83,7 @@ function setup({ enabled = true }: { enabled?: boolean } = {}) {
     workflowExecutor: createApiFixture(),
     judges: createApiFixture(),
     decisionModels: createApiFixture<ModelProviderApi>(),
-    projectModels: { findModelToCall: unreachable },
+    projectModels: { findModelToCall: async () => MODEL },
     judgeRouting: {
       isRouted: async () => false,
       isInstantRouted: async () => false,

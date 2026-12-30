@@ -4,6 +4,8 @@ import {
   DEFAULT_AZURE_API_VERSION,
   expandLatestAlias,
   isCodexModel,
+  isGoogleLocation,
+  isGoogleProject,
   isServiceAccountKey,
   ModelProviderInvalidError,
   ModelProviderNotFoundError,
@@ -26,6 +28,16 @@ type ModelProviderExecutionOptions = {
   catalog: ModelProviderCatalog;
   allowAmbientBedrockCredentials?: boolean;
 };
+
+/** A row saved before the format was checked on save is refused here, naming the field. */
+function assertGooglePlace({ project, location }: { project?: string; location?: string }): void {
+  if (project && !isGoogleProject(project)) {
+    throw new ModelProviderInvalidError("The provider's project is not a Google Cloud project");
+  }
+  if (location && !isGoogleLocation(location)) {
+    throw new ModelProviderInvalidError("The provider's location is not a Google Cloud location");
+  }
+}
 
 /** Builds the one portable execution parameter shape used by every runner. */
 export class ModelProviderExecutionService {
@@ -192,8 +204,11 @@ export class ModelProviderExecutionService {
       );
     }
     parameters.vertex_credentials = credentials ?? "invalid";
-    parameters.vertex_project = this.executionValue(provider, "VERTEXAI_PROJECT") ?? "invalid";
-    parameters.vertex_location = this.executionValue(provider, "VERTEXAI_LOCATION") ?? "invalid";
+    const project = this.executionValue(provider, "VERTEXAI_PROJECT")?.trim();
+    const location = this.executionValue(provider, "VERTEXAI_LOCATION")?.trim();
+    assertGooglePlace({ project, location });
+    parameters.vertex_project = project || "invalid";
+    parameters.vertex_location = location || "invalid";
   }
 
   private addGeminiParameters(

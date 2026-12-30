@@ -32,6 +32,8 @@ function testClickHouseUrl(): URL | null {
 const clickHouseUrl = testClickHouseUrl();
 const organizationId = `${randomUUID()}-meter`;
 const projectId = `${organizationId}-a`;
+// Another organization's meter, so its rows never reach the totals read above it.
+const daysOrganizationId = `${organizationId}-days`;
 const SERIES_A = "a".repeat(64);
 const SERIES_B = "b".repeat(64);
 const window = { startDate: "2026-10-01 00:00:00.000", endDate: "2026-11-01 00:00:00.000" };
@@ -88,13 +90,35 @@ beforeAll(async () => {
     })),
   ];
   for (const record of records) await meter.insert({ record, organizationId });
+  // Two projects on both sides of midnight UTC, and one that is not asked for.
+  for (const [tenant, iso] of [
+    ["one", "2026-10-14T23:59:59Z"],
+    ["one", "2026-10-15T00:00:00Z"],
+    ["one", "2026-10-15T09:00:00Z"],
+    ["two", "2026-10-15T00:00:01Z"],
+    ["unnamed", "2026-10-15T00:00:01Z"],
+  ] as const) {
+    const eventId = randomUUID();
+    await meter.insert({
+      organizationId: daysOrganizationId,
+      record: {
+        organizationId: daysOrganizationId,
+        tenantId: tenant,
+        eventId,
+        eventType: CANONICAL_LOG_RECORD_RECEIVED_EVENT_TYPE,
+        deduplicationKey: eventId,
+        eventTimestamp: at(iso),
+      },
+    });
+  }
 }, 60_000);
 
 afterAll(async () => {
   if (!ch) return;
   await ch.command({
-    query: "ALTER TABLE billable_events DELETE WHERE OrganizationId = {organizationId:String}",
-    query_params: { organizationId },
+    query:
+      "ALTER TABLE billable_events DELETE WHERE OrganizationId IN {organizationIds:Array(String)}",
+    query_params: { organizationIds: [organizationId, daysOrganizationId] },
   });
   await ch.close();
 });
@@ -102,6 +126,51 @@ afterAll(async () => {
 describe.skipIf(clickHouseUrl === null)(
   "BillableEventsMeterClickHouseRepository on ClickHouse",
   () => {
+    describe("given the same rows read per project and day", () => {
+      /** @scenario "The meter answers each project's days per kind" */
+      it("answers the day per event type, and nothing before the first day asked", async () => {
+        const read = { organizationId, projectIds: [projectId] };
+        await expect(meter.countDaysByProject({ ...read, fromDay: "2026-10-14" })).resolves.toEqual(
+          [
+            {
+              projectId,
+              eventType: CANONICAL_LOG_RECORD_RECEIVED_EVENT_TYPE,
+              day: "2026-10-14",
+              count: 2,
+            },
+            {
+              projectId,
+              eventType: METRIC_DATA_POINT_RECEIVED_EVENT_TYPE,
+              day: "2026-10-14",
+              count: 3,
+            },
+          ],
+        );
+        await expect(meter.countDaysByProject({ ...read, fromDay: "2026-10-15" })).resolves.toEqual(
+          [],
+        );
+      });
+    });
+
+    describe("given two projects with events on both sides of midnight", () => {
+      it("answers each project's days apart, and no project that is not named", async () => {
+        const days = await meter.countDaysByProject({
+          organizationId: daysOrganizationId,
+          projectIds: ["one", "two"],
+          fromDay: "2026-10-14",
+        });
+        expect(
+          days
+            .map(({ projectId: project, day, count }) => [project, day, count])
+            .toSorted((left, right) => String(left).localeCompare(String(right))),
+        ).toEqual([
+          ["one", "2026-10-14", 1],
+          ["one", "2026-10-15", 2],
+          ["two", "2026-10-15", 1],
+        ]);
+      });
+    });
+
     describe("given repeated metric rows of one series-hour and two log records", () => {
       /** @scenario "ClickHouse counts repeated metric rows of one series-hour once in every read" */
       it("counts each series-hour and each log record once in every read", async () => {

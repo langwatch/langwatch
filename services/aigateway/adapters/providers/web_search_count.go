@@ -3,6 +3,7 @@ package providers
 import (
 	"strings"
 
+	bfschemas "github.com/maximhq/bifrost/core/schemas"
 	"github.com/tidwall/gjson"
 
 	"github.com/langwatch/langwatch/services/aigateway/domain"
@@ -102,4 +103,91 @@ func geminiBillsPerPrompt(model string) bool {
 	}
 	major := model[i+len("gemini-")]
 	return major >= '0' && major <= '2'
+}
+
+// webSearchSteps is how a provider bills the web_search_call items of an answer,
+// one item per step. OpenAI bills only the search step: opening a page or
+// finding text in it is free. An item with no action, an older answer, counts.
+// Other providers, xAI among them, do not say how they bill a step, so each counts.
+type webSearchSteps struct{ searchesOnly bool }
+
+// webSearchStepsOf is the rule of the credential's provider: OpenAI, Azure
+// OpenAI and Codex, which uses the same rule though its calls cost nothing.
+func webSearchStepsOf(provider domain.ProviderID) webSearchSteps {
+	switch provider {
+	case domain.ProviderOpenAI, domain.ProviderAzure, domain.ProviderOpenAICodex:
+		return webSearchSteps{searchesOnly: true}
+	default:
+		return webSearchSteps{}
+	}
+}
+
+// billed reports whether a step with this action type counts as a web search.
+func (s webSearchSteps) billed(action string) bool {
+	return !s.searchesOnly || action == "" || action == "search"
+}
+
+// billedItem reports whether one decoded output item is a web search that counts.
+func (s webSearchSteps) billedItem(item *bfschemas.ResponsesMessage) bool {
+	if item == nil || item.Type == nil || *item.Type != bfschemas.ResponsesMessageTypeWebSearchCall {
+		return false
+	}
+	var action *bfschemas.ResponsesToolMessageActionStruct
+	if item.ResponsesToolMessage != nil {
+		action = item.Action
+	}
+	return s.billed(actionTypeOf(action))
+}
+
+// count is how many web searches a decoded Responses output ran.
+func (s webSearchSteps) count(output []bfschemas.ResponsesMessage) int {
+	n := 0
+	for i := range output {
+		if s.billedItem(&output[i]) {
+			n++
+		}
+	}
+	return n
+}
+
+// countRaw is how many web searches a raw Responses output array ran; an
+// output that is not an array lists none.
+func (s webSearchSteps) countRaw(output gjson.Result) int {
+	if !output.IsArray() {
+		return 0
+	}
+	n := 0
+	output.ForEach(func(_, item gjson.Result) bool {
+		if s.billedRaw(item) {
+			n++
+		}
+		return true
+	})
+	return n
+}
+
+// billedRaw reports whether one raw output item is a web search that counts.
+func (s webSearchSteps) billedRaw(item gjson.Result) bool {
+	return item.Get("type").String() == "web_search_call" && s.billed(item.Get("action.type").String())
+}
+
+// actionTypeOf is the type of a decoded action, whichever variant bifrost
+// decoded it into: it files an action type it does not know, such as
+// find_in_page, as a computer action. Empty when the item has no action.
+func actionTypeOf(action *bfschemas.ResponsesToolMessageActionStruct) string {
+	switch {
+	case action == nil:
+		return ""
+	case action.ResponsesWebSearchToolCallAction != nil:
+		return action.ResponsesWebSearchToolCallAction.Type
+	case action.ResponsesComputerToolCallAction != nil:
+		return action.ResponsesComputerToolCallAction.Type
+	case action.ResponsesWebFetchToolCallAction != nil:
+		return action.ResponsesWebFetchToolCallAction.Type
+	case action.ResponsesLocalShellToolCallAction != nil:
+		return action.ResponsesLocalShellToolCallAction.Type
+	case action.ResponsesMCPApprovalRequestAction != nil:
+		return action.ResponsesMCPApprovalRequestAction.Type
+	}
+	return ""
 }

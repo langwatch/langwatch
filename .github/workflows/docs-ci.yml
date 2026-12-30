@@ -28,6 +28,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       relevant: ${{ steps.detect.outputs.relevant }}
+      docs-app-links: ${{ steps.detect.outputs.docs-app-links }}
       # Draft PRs keep the cheap signal and release the runner slots;
       # everything heavy returns on ready_for_review and in the merge queue.
       # A PR labelled `ci:full` runs it all, draft or not.
@@ -68,6 +69,19 @@ jobs:
               - 'pnpm-lock.yaml'
               - '.github/actions/setup-pnpm-node/**'
               - '.github/actions/detect-changes/**'
+            # docscheck also resolves every docs link written in product
+            # source against the pages (specs/ci/docs-app-links-check.feature),
+            # so a change there runs check_structure alone.
+            docs-app-links:
+              - 'feature-map.json'
+              - 'apps/**'
+              - 'modules/**'
+              - 'enterprise/**'
+              - 'packages/**'
+              - 'sdks/**'
+              - 'mcp/**'
+              - 'services/**'
+              - 'plugins/**'
 
   check_links:
     needs: changes
@@ -147,7 +161,7 @@ jobs:
   # noticing it is another redirect's source.
   check_structure:
     needs: changes
-    if: needs.changes.outputs.relevant == 'true'
+    if: needs.changes.outputs.relevant == 'true' || needs.changes.outputs.docs-app-links == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
