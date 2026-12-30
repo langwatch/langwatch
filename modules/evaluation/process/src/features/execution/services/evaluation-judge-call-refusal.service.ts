@@ -8,14 +8,16 @@ import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { CausedEvaluationResult } from "../../../rules/evaluation-failure-cause.rules.ts";
 import { sentFieldsOf } from "../../../rules/evaluation-llm-judge-call.rules.ts";
 import { hasJudgeContent } from "../../../rules/evaluation-llm-judge.rules.ts";
+import { runsLangWatchEvals } from "../../../rules/instant-eval-judge-dispatch.rules.ts";
 
 type EvaluationJudgeCallRefusalDeps = Readonly<{
   models: Pick<ModelProviderApi, "assertEvaluatorModelEnabled">;
 }>;
 
-/** The project and the settings that name the judge's model. */
+/** The project, the evaluator type, and the settings that name the judge's model. */
 export type NamedJudgeModel = Readonly<{
   projectId: string;
+  evaluatorType: string;
   settings: Record<string, unknown> | undefined;
 }>;
 
@@ -32,10 +34,15 @@ export class EvaluationJudgeCallRefusalService {
   private constructor(private readonly deps: EvaluationJudgeCallRefusalDeps) {}
 
   /** Refuses a model the project did not enable, before it is asked; naming none is fine. */
-  async assertModelEnabled({ projectId, settings }: NamedJudgeModel): Promise<void> {
+  async assertModelEnabled({ projectId, evaluatorType, settings }: NamedJudgeModel): Promise<void> {
     const model = settings?.model;
     if (typeof model !== "string" || !model) return;
-    await this.deps.models.assertEvaluatorModelEnabled({ projectId, model });
+    // Whether LangWatch Evals answers this type decides what a refusal may suggest instead.
+    await this.deps.models.assertEvaluatorModelEnabled({
+      projectId,
+      model,
+      runsLangWatchEvals: runsLangWatchEvals(evaluatorType),
+    });
   }
 
   /**

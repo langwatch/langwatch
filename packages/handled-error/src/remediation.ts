@@ -1672,7 +1672,10 @@ const registry = {
   },
   instant_eval_not_enabled: {
     tips: [
-      "Instant Evals are off for this organization; a self-serve organization on the hosted service is switched on by an organization admin from the search bar, and any other organization or install asks LangWatch to",
+      "When `meta.deployment` is `self_serve`, an organisation admin switches them on from the search bar on the Traces page, for every project in the organisation",
+      "When `meta.deployment` is `enterprise`, contact support@langwatch.ai: on an enterprise plan, LangWatch switches them on",
+      "When `meta.deployment` is `self_hosted`, they come with a licence that includes them, or from whoever runs the install",
+      "When `meta.deployment` is `hosted_off`, LangWatch's hosted model is off for the organisation: set an own decision model as the INSTANT_EVALS default model",
     ],
     docsPath: "/features/instant-evals/limits-and-cost",
   },

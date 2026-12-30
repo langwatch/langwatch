@@ -219,6 +219,20 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
         expect(calls).toEqual([expect.objectContaining({ onlineEvaluation })]);
       });
 
+      /** @scenario "An evaluator on a LangWatch model it cannot run is told why, not to add a provider" */
+      it("tells the model check that an LLM-as-judge type runs LangWatch Evals", async () => {
+        const modelChecks: Parameters<ModelProviderApi["assertEvaluatorModelEnabled"]>[0][] = [];
+        const { service } = buildService({
+          modelCheck: async (input) => void modelChecks.push(input),
+        });
+
+        await service.execute(judgeRun);
+
+        expect(modelChecks).toEqual([
+          { projectId: "proj-1", model: MODEL, runsLangWatchEvals: true },
+        ]);
+      });
+
       /** @scenario An LLM judge engine runs in TypeScript */
       it("asks judgeStructured with the evaluator's model and never calls langevals", async () => {
         const { service, evaluate, calls } = buildService();
@@ -711,7 +725,7 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
         await expect(service.execute({ ...judgeRun, settings })).rejects.toThrow(
           "model not enabled",
         );
-        expect(checked).toEqual([{ projectId: "proj-1", model: MODEL }]);
+        expect(checked).toEqual([{ projectId: "proj-1", model: MODEL, runsLangWatchEvals: true }]);
         expect(calls).toEqual([]);
         expect(evaluate).not.toHaveBeenCalled();
       },

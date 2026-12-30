@@ -468,6 +468,9 @@ func TestWrittenErrorsCarryTheirFaultOnTheWire(t *testing.T) {
 		{domain.ErrProviderCredentialRejected, "customer", http.StatusUnauthorized},
 		{domain.ErrProviderTimeout, "provider", http.StatusGatewayTimeout},
 		{domain.ErrProviderConnectionFailed, "provider", http.StatusBadGateway},
+		// A valid LangWatch key whose organization lacks LangWatch models: a
+		// 403 of its own, never the 401 that tells the caller to fix the key.
+		{domain.ErrLangwatchModelsNotEnabled, "customer", http.StatusForbidden},
 		// 499: the caller hung up. Not 504, which would blame a provider that
 		// was answering fine.
 		{domain.ErrRequestAbandoned, "customer", 499},
@@ -494,6 +497,34 @@ func TestWrittenErrorsCarryTheirFaultOnTheWire(t *testing.T) {
 				"%s reaches the client as this status; a retryable 5xx on a terminal failure is the retry loop this change exists to stop", tc.code)
 		})
 	}
+}
+
+// A valid LangWatch key whose organization lacks LangWatch models reads the
+// OpenAI-compatible envelope with its own type and code, and the message that
+// says how to get them; nothing in it names an organization, project or key.
+//
+// supports: "With the release flag off a valid LangWatch key is told models are not enabled"
+func TestLangwatchModelsNotEnabledKeepsTheOpenAIShape(t *testing.T) {
+	w, _ := observedWriteErrorResponse(t, context.Background(),
+		herr.New(context.Background(), domain.ErrLangwatchModelsNotEnabled,
+			herr.M{"message": domain.LangwatchModelsNotEnabledMessage}))
+
+	var body struct {
+		Error struct {
+			Type    string `json:"type"`
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+	assert.Equal(t, http.StatusForbidden, w.Code)
+	assert.Equal(t, "langwatch_models_not_enabled", body.Error.Type)
+	assert.Equal(t, "langwatch_models_not_enabled", body.Error.Code)
+	assert.Equal(t, domain.LangwatchModelsNotEnabledMessage, body.Error.Message)
+	assert.Contains(t, body.Error.Message, "LangWatch models are not enabled")
+	assert.Contains(t, body.Error.Message, "contact LangWatch support")
+	assert.NotContains(t, body.Error.Message, "invalid")
+	assert.NotContains(t, body.Error.Message, "\u2014")
 }
 
 // A construction site that knows better than the code-level default has said

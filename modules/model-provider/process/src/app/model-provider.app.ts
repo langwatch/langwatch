@@ -774,7 +774,11 @@ export class ModelProviderModule implements ModelProviderApi {
     return this.#evaluatorModelEnv.prepare(input);
   }
 
-  assertEvaluatorModelEnabled(input: { projectId: string; model: string }): Promise<void> {
+  assertEvaluatorModelEnabled(input: {
+    projectId: string;
+    model: string;
+    runsLangWatchEvals?: boolean;
+  }): Promise<void> {
     return this.#evaluatorModelEnv.assertEnabled(input);
   }
 

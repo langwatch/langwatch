@@ -70,7 +70,7 @@ export class EvaluationModelJudgeService {
     if (!llmJudge) throw new Error("This process runs no LLM judge");
     const sent = sentFieldsOf(data.data);
     assertRequiredFields({ evaluatorType, data: sent });
-    await llmJudge.assertModelEnabled({ projectId, settings });
+    await llmJudge.assertModelEnabled({ projectId, evaluatorType, settings });
     const result = await llmJudge.judge({
       projectId,
       evaluatorType,

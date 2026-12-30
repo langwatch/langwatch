@@ -471,6 +471,7 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
           spanAnalyticsFloor: () => traces.getSpanAnalyticsFloor(),
           isEnabled: (input) => access.isEnabled(input),
           isReleased: (input) => access.isReleased(input),
+          unreleasedAs: (input) => access.unreleasedAs(input),
           isQueryIdentityAvailable: () => analytics.isLangWatchQLAvailable(),
           ensureQueryTenant: (input) => analytics.ensureLwqlKeyMapRow(input),
           resolveCaller: (input) => InstantEvalModule.callerOf({ analytics, ...input }),

@@ -55,6 +55,28 @@ func TestResolveKey_ProjectRequired_IsPassedThrough(t *testing.T) {
 	require.NotErrorIs(t, err, domain.ErrKeyRevoked)
 }
 
+// A valid LangWatch key whose organization lacks LangWatch models is refused
+// at resolve-key with a 403 langwatch_models_not_enabled; the caller must
+// read that code, never invalid_api_key or a revoked key.
+//
+// supports: "With the release flag off a valid LangWatch key is told models are not enabled"
+func TestResolveKey_LangwatchModelsNotEnabled_IsPassedThrough(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"error":{"type":"langwatch_models_not_enabled","code":"langwatch_models_not_enabled","message":"not on"}}`))
+	}))
+	defer srv.Close()
+	cp := NewClient(ClientOptions{BaseURL: srv.URL, Sign: func(_ *http.Request, _ []byte) {}, HTTPClient: srv.Client()})
+
+	_, err := cp.ResolveKey(context.Background(), domain.PresentedKey{Token: "sk-lw-valid"})
+
+	require.Error(t, err)
+	require.ErrorIs(t, err, domain.ErrLangwatchModelsNotEnabled)
+	require.NotErrorIs(t, err, domain.ErrInvalidAPIKey)
+	require.NotErrorIs(t, err, domain.ErrKeyRevoked)
+}
+
 // Supporting: a LangWatch models operation rides the signed channel to the
 // models door, a sibling of the connect door, with the caller's payload as it
 // came.

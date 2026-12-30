@@ -85,6 +85,7 @@ describe("resultReasonFieldOf()", () => {
 describe("deriveThrownFailureCause()", () => {
   it.each([
     [{ reason: "model_not_enabled" }, "evaluator_model_disabled"],
+    [{ reason: "langwatch_model_not_offered" }, "evaluator_langwatch_model_not_offered"],
     [{ field: "contexts" }, "evaluator_missing_field"],
     [{}, undefined],
   ])("reads a config error's meta %j as %s", (meta, cause) => {

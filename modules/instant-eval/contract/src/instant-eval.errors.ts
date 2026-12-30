@@ -89,15 +89,52 @@ export class InstantEvalQuestionsTooLongError extends HandledError {
   }
 }
 
-/** The project may not run Instant Evals at all. */
+/** Why Instant Evals are not released to a project, by who could release them. */
+export type InstantEvalUnreleasedAs = "self_serve" | "enterprise" | "self_hosted" | "hosted_off";
+
+/** One sentence per case: the caller reads only the one that is theirs. */
+const UNRELEASED_MESSAGES: Readonly<Record<InstantEvalUnreleasedAs, string>> = {
+  self_serve:
+    "Instant Evals are off for this organisation. An organisation admin can switch them on from the search bar on the Traces page.",
+  enterprise:
+    "Instant Evals are off for this organisation. On an enterprise plan, LangWatch switches them on: contact us to get them.",
+  self_hosted:
+    "Instant Evals are off for this install. They come with a licence that includes them, or from whoever runs the install.",
+  hosted_off:
+    "LangWatch's hosted model is turned off for this organisation. Run Instant Evals on your own decision model: pick one in the Instant Evals column of Default models.",
+};
+
+/** The registry tips of one case only: each tip names the `meta.deployment` it is for. */
+function remediationFor(unreleasedAs: InstantEvalUnreleasedAs) {
+  const { tips = [], ...rest } = remediation("instant_eval_not_enabled");
+  return { ...rest, tips: tips.filter((tip) => tip.includes(`\`${unreleasedAs}\``)) };
+}
+
+/**
+ * The project may not run Instant Evals. With `unreleasedAs`, nothing released them and the
+ * message says who can (meta.reason `not_switched_on`, meta.deployment); without, the deployment
+ * could not serve a released project, which activation would not fix, so no tips.
+ */
 export class InstantEvalNotEnabledError extends HandledError {
   declare readonly code: "instant_eval_not_enabled";
 
-  constructor() {
-    super("instant_eval_not_enabled", "Instant Evals are not available for this project yet.", {
-      httpStatus: 403,
-      fault: "customer",
-    });
+  constructor({ unreleasedAs }: { readonly unreleasedAs?: InstantEvalUnreleasedAs } = {}) {
+    super(
+      "instant_eval_not_enabled",
+      unreleasedAs === undefined
+        ? "Instant Evals are not available for this project yet."
+        : UNRELEASED_MESSAGES[unreleasedAs],
+      {
+        httpStatus: 403,
+        fault: "customer",
+        ...(unreleasedAs === undefined
+          ? {}
+          : {
+              meta: { reason: "not_switched_on", deployment: unreleasedAs },
+              ...remediationFor(unreleasedAs),
+            }),
+      },
+    );
     this.name = "InstantEvalNotEnabledError";
   }
 }

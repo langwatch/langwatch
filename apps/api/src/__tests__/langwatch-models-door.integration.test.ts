@@ -228,14 +228,14 @@ describe.skipIf(!stores)("given a LangWatch key on the live api's gateway doors"
       await api?.close();
     });
 
-    // supports: "With the release flag off a LangWatch key reaches no model"
-    it("reads a key granted models:call as an invalid key and makes no managed key", async () => {
+    // supports: "With the release flag off a valid LangWatch key is told models are not enabled"
+    it("tells a key granted models:call that LangWatch models are not enabled and makes no managed key", async () => {
       const key = await seedKey({ permissions: ["models:call"] });
 
       const resolved = await resolveKey({ api, key });
 
-      expect(resolved.status).toBe(401);
-      expect(codeOf(resolved.answer)).toBe("invalid_api_key");
+      expect(resolved.status).toBe(403);
+      expect(codeOf(resolved.answer)).toBe("langwatch_models_not_enabled");
       expect(await prisma.virtualKey.count({ where: { organizationId } })).toBe(0);
     });
   });

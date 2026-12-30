@@ -2445,6 +2445,7 @@ func registerErrorStatusesOnce() {
 	herr.RegisterStatus(domain.ErrOperationUnsupported, http.StatusBadRequest)
 	herr.RegisterStatus(domain.ErrPermissionDenied, http.StatusForbidden)
 	herr.RegisterStatus(domain.ErrProjectRequired, http.StatusBadRequest)
+	herr.RegisterStatus(domain.ErrLangwatchModelsNotEnabled, http.StatusForbidden)
 	herr.RegisterStatus(domain.ErrProviderNotBound, http.StatusBadRequest)
 	herr.RegisterStatus(domain.ErrModelNotRecognized, http.StatusBadRequest)
 	herr.RegisterStatus(domain.ErrProviderError, http.StatusBadGateway)

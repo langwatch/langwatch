@@ -1,6 +1,9 @@
 import {
   computeClampedMaxTokens,
   EvaluatorConfigError,
+  findLangWatchHostedModel,
+  isLangWatchDecisionModelId,
+  isLangWatchJudgeModelId,
   type ModelProviderApi,
   type ModelProviderEvaluatorModelEnv,
   servesIdsOutsideCatalogue,
@@ -15,6 +18,38 @@ import { pickMaxTokensCeiling } from "../../../rules/max-tokens-ceiling.rules.ts
 
 /** A refusal an evaluation files as "model not enabled" by this, never by its sentence. */
 const MODEL_NOT_ENABLED = { reason: "model_not_enabled" } as const;
+
+/** LangWatch's own models: hosted by LangWatch, never a row the project adds or turns on. */
+const LANGWATCH_PROVIDER = "langwatch";
+
+/**
+ * Why an evaluator cannot run a `langwatch/*` model: Model Providers cannot add LangWatch. Only the
+ * LLM-as-judge types run LangWatch Evals (they reach it before this lookup), so only they are
+ * pointed to it; every other type is told to pick a model of its own providers.
+ */
+function langwatchModelRefusal({
+  model,
+  runsLangWatchEvals,
+}: {
+  model: string;
+  runsLangWatchEvals: boolean;
+}): EvaluatorConfigError {
+  const meta = { reason: "langwatch_model_not_offered" };
+  if (!runsLangWatchEvals || isLangWatchDecisionModelId(model)) {
+    return new EvaluatorConfigError(
+      "LangWatch's hosted models aren't available for this evaluator type. " +
+        "Pick a model from one of your own model providers.",
+      { meta },
+    );
+  }
+  const label = findLangWatchHostedModel(model)?.label ?? "This LangWatch model";
+  const name = isLangWatchJudgeModelId(model) ? `${label} judges scenarios and` : label;
+  return new EvaluatorConfigError(
+    `${name} isn't offered for evaluators. Pick LangWatch Evals (preview) for this evaluator, ` +
+      "or a model from one of your own model providers.",
+    { meta },
+  );
+}
 
 const GENERATION_PARAMS = [
   "temperature",
@@ -67,8 +102,14 @@ export class ModelProviderEvaluatorModelEnvService {
     model,
     embeddings,
     settings,
+    runsLangWatchEvals,
   }: EvaluatorModelEnvInput): Promise<ModelProviderEvaluatorModelEnv> {
-    const modelProvider = await this.#providerServing({ projectId, model, embeddings });
+    const modelProvider = await this.#providerServing({
+      projectId,
+      model,
+      embeddings,
+      runsLangWatchEvals,
+    });
 
     const prefix = embeddings ? "X_LITELLM_EMBEDDINGS_" : "X_LITELLM_";
     const call = await this.#modelProviders.prepareLangevalsExecution({ model, projectId });
@@ -100,8 +141,8 @@ export class ModelProviderEvaluatorModelEnvService {
   }
 
   /** Refuses a judge model the project's providers do not serve, as `prepare` refuses it. */
-  async assertEnabled({ projectId, model }: EvaluatorModelInput): Promise<void> {
-    await this.#providerServing({ projectId, model, embeddings: false });
+  async assertEnabled(input: EvaluatorModelInput): Promise<void> {
+    await this.#providerServing({ ...input, embeddings: false });
   }
 
   /** The model's provider, or the config error an evaluation files as "model not enabled". */
@@ -109,11 +150,15 @@ export class ModelProviderEvaluatorModelEnvService {
     projectId,
     model,
     embeddings,
+    runsLangWatchEvals,
   }: EvaluatorModelInput & { embeddings: boolean }): Promise<LegacyModelProviderExecution> {
     const modelProviders = await getProjectModelProviders(this.#modelProviders, projectId);
     const provider = model.split("/")[0]!;
     const modelProvider = modelProviders[provider];
 
+    if (!modelProvider && provider === LANGWATCH_PROVIDER) {
+      throw langwatchModelRefusal({ model, runsLangWatchEvals: runsLangWatchEvals === true });
+    }
     if (!modelProvider) {
       throw new EvaluatorConfigError(`Provider ${provider} is not configured`, {
         meta: MODEL_NOT_ENABLED,

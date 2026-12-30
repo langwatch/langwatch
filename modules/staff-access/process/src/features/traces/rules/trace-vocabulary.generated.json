@@ -2377,6 +2377,7 @@
     "judge_preview_unavailable",
     "key_type_not_allowed",
     "langwatch_cloud_only",
+    "langwatch_models_not_enabled",
     "langy_agent_at_capacity",
     "langy_agent_errored",
     "langy_agent_not_configured",

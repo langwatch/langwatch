@@ -210,6 +210,11 @@ const (
 	// ErrProjectRequired means a LangWatch key reaches more than one project,
 	// so no single project's models key can answer for it.
 	ErrProjectRequired = herr.Code("project_required")
+	// ErrLangwatchModelsNotEnabled means a LangWatch key that verifies
+	// belongs to an organization without LangWatch models. Distinct from
+	// ErrInvalidAPIKey: the key is fine, and saying so leaks nothing the
+	// collector does not already answer.
+	ErrLangwatchModelsNotEnabled = herr.Code("langwatch_models_not_enabled")
 	// ErrNoProviderConfigured means the virtual key's bundle carries zero
 	// provider credentials — the organization has no ModelProvider configured.
 	// Without this guard the dispatcher would hand Bifrost a zero-value
@@ -250,6 +255,11 @@ const (
 	KeyDisabledMessage = "This key is disabled. An administrator can re-enable it; the key material is unchanged."
 	KeyRevokedMessage  = "This key was revoked."
 )
+
+// LangwatchModelsNotEnabledMessage is what a caller reads when its LangWatch
+// key is valid but its organization does not have LangWatch models. It names
+// no organization, project or key.
+const LangwatchModelsNotEnabledMessage = "LangWatch models are not enabled for this organisation. Your API key is valid; contact LangWatch support to have LangWatch models turned on. To call other providers' models, use a virtual key." //nolint:misspell // Customer copy is in British English.
 
 // noFallbackError marks a dispatch error the engine has already declared
 // terminal for the whole credential chain, carrying that verdict to the

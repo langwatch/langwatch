@@ -297,6 +297,26 @@ Feature: The Instant Eval run over REST, one LWQL statement, judged as a job
     When a run is requested
     Then the response is 403 with code instant_eval_not_enabled
 
+  # A new self-serve organization hits this before any admin has switched Instant Evals on, and the
+  # REST door is all an API-first user sees, so the refusal names who switches them on.
+  @unit
+  Scenario: A project Instant Evals are not switched on for is told who switches them on
+    Given a project whose organization has not had Instant Evals released
+    When a run is requested
+    Then the response is 403 with code instant_eval_not_enabled and meta.reason not_switched_on
+    And meta.deployment says which case it is: self_serve, enterprise, self_hosted or hosted_off
+    And the message is that case's one sentence, naming who can switch them on
+    And a self-serve organisation is sent to the search bar on the Traces page, the one place an admin switches them on today
+    And the tips and the UI copy are that case's only
+    And it names no other organization or project
+
+  @unit
+  Scenario: A deployment gap keeps its own refusal, without activation tips
+    Given a project Instant Evals are released to on a deployment that cannot serve it yet
+    When a run is requested
+    Then the response is 403 with code instant_eval_not_enabled and the old sentence
+    And it carries no tips telling the organisation to switch Instant Evals on
+
   # A self-hosted install where Instant Evals are released but Connect does not
   # provide hosted judging. A self-hosted install never judges with a key of its own.
   @integration

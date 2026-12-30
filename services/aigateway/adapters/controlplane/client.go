@@ -138,6 +138,10 @@ func forbiddenKeyRefusal(ctx context.Context, respBody []byte) error {
 		return herr.New(ctx, domain.ErrProjectRequired, herr.M{
 			"message": "this API key reaches more than one project; use a key bound to one project",
 		})
+	case "langwatch_models_not_enabled":
+		return herr.New(ctx, domain.ErrLangwatchModelsNotEnabled, herr.M{
+			"message": domain.LangwatchModelsNotEnabledMessage,
+		})
 	case "virtual_key_expired":
 		return herr.New(ctx, domain.ErrKeyExpired, herr.M{
 			"message": domain.KeyExpiredMessage,

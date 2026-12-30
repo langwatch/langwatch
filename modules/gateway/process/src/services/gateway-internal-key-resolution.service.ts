@@ -25,7 +25,10 @@ import {
 } from "../rules/gateway-internal-door.rules.ts";
 import { virtualKeyPersonOf } from "../rules/virtual-key-lineage.rules.ts";
 import type { GatewayAuthDecisionService } from "./gateway-auth-decision.service.ts";
-import type { LangwatchModelsKeyService } from "./langwatch-models-door-key.service.ts";
+import type {
+  LangwatchModelsKeyRefusalCode,
+  LangwatchModelsKeyService,
+} from "./langwatch-models-door-key.service.ts";
 
 /** How each license-token refusal reads on the wire, exactly as main answered it. */
 const LICENSE_TOKEN_REFUSALS: Record<
@@ -50,9 +53,12 @@ const LICENSE_TOKEN_REFUSALS: Record<
   },
 };
 
-/** How a LangWatch API key's refusal reads; Go passes a 403 permission_denied through by code. */
+/**
+ * How a LangWatch API key's refusal reads; Go passes each 403 through by its code, so
+ * langwatch_models_not_enabled reaches the caller as itself rather than as a revoked key.
+ */
 const LANGWATCH_KEY_REFUSALS: Record<
-  "permission_denied" | "invalid_api_key" | "project_required",
+  LangwatchModelsKeyRefusalCode,
   { status: 401 | 403; message: string }
 > = {
   permission_denied: { status: 403, message: "this API key may not call LangWatch models" },
@@ -60,6 +66,12 @@ const LANGWATCH_KEY_REFUSALS: Record<
   project_required: {
     status: 403,
     message: "this API key reaches more than one project; use a key bound to one project",
+  },
+  langwatch_models_not_enabled: {
+    status: 403,
+    message:
+      "LangWatch models are not enabled for this organisation. The API key is valid; contact " +
+      "LangWatch support to have them turned on. To call other providers' models, use a virtual key",
   },
 };
 

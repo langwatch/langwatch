@@ -5102,8 +5102,20 @@ const presentations = {
   },
   instant_eval_not_enabled: {
     title: "Instant Evals aren't available yet",
-    describe: () =>
-      "Instant Evals are off for this organization. Ask an organization admin how to switch them on, or contact us.",
+    describe: (error) => {
+      switch (error.meta.deployment) {
+        case "enterprise":
+          return "Instant Evals are off for this organisation. On an enterprise plan, LangWatch switches them on: contact us.";
+        case "self_hosted":
+          return "Instant Evals are off for this install. They come with a licence that includes them, or from whoever runs the install.";
+        case "hosted_off":
+          return "LangWatch's hosted model is off for this organisation. Pick your own decision model in the Instant Evals column of Default models.";
+        case "self_serve":
+          return "Instant Evals are off for this organisation. An organisation admin can switch them on from the search bar on the Traces page.";
+        default:
+          return "Instant Evals aren't available for this project yet.";
+      }
+    },
   },
   instant_eval_not_found: {
     title: "That run doesn't exist",
@@ -7100,6 +7112,13 @@ const presentations = {
   invalid_api_key: {
     title: "That API key isn't valid",
     describe: () => "Check the key, or generate a new one in settings.",
+  },
+  langwatch_models_not_enabled: {
+    // The gateway's 403 for a valid LangWatch API key whose organisation does not have
+    // LangWatch models: the key is fine, so nothing here tells the caller to change it.
+    title: "LangWatch models aren't enabled for this organisation",
+    describe: () =>
+      "Your API key is valid. Contact LangWatch support to have LangWatch models turned on. To call other providers' models, use a virtual key.",
   },
   virtual_key_revoked: {
     title: "This API key has been revoked",

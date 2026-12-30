@@ -233,7 +233,7 @@ export class EvaluationLlmJudgeService {
       monitor || savedSettings?.model
         ? savedSettings
         : { ...savedSettings, model: getLlmJudgeCatalogueModel(engine.resultType) };
-    await this.assertModelEnabled({ projectId, settings });
+    await this.assertModelEnabled({ projectId, evaluatorType, settings });
     if (!monitor) {
       const check = this.refusals.checkCall({ settings, data });
       if (check.kind === "skip") return { kind: "judged", result: check.result };

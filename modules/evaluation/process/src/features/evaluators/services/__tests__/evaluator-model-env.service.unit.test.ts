@@ -67,6 +67,35 @@ describe("EvaluatorModelEnvService", () => {
     });
   });
 
+  describe("given an evaluator on a LangWatch model", () => {
+    /** @scenario "An evaluator on a LangWatch model it cannot run is told why, not to add a provider" */
+    it.each([
+      ["ragas/faithfulness", false],
+      ["langevals/llm_boolean", true],
+      ["langevals/llm_score", true],
+      ["langevals/llm_category", true],
+    ] as const)(
+      "tells the lookup whether %s runs LangWatch Evals (%s)",
+      async (evaluatorType, runs) => {
+        const calls: PrepareInput[] = [];
+        await service({ calls }).resolveForEvaluator({
+          evaluatorType,
+          evaluator: definitionOf(evaluatorType),
+          projectId: "project-1",
+          settings: {
+            model: "langwatch/judge-preview",
+            embeddings_model: "langwatch/evals-preview",
+          },
+        });
+
+        expect(calls.map((call) => [call.embeddings, call.runsLangWatchEvals])).toEqual([
+          [false, runs],
+          [true, false],
+        ]);
+      },
+    );
+  });
+
   describe("given an Azure safety evaluator", () => {
     it("reads the tenant's provider credentials, never the install's variables", async () => {
       const azure = { AZURE_CONTENT_SAFETY_ENDPOINT: "https://cs", AZURE_CONTENT_SAFETY_KEY: "k" };

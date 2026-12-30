@@ -9,7 +9,8 @@ tag: "Preview"
 <Note>
   LangWatch models are in preview. They are off unless LangWatch turned them on
   for your organization, and the prices and shapes may still change. While they
-  are off, a LangWatch API key is refused with `401 invalid_api_key`.
+  are off, a valid LangWatch API key is refused with
+  `403 langwatch_models_not_enabled`; contact LangWatch support to turn them on.
 </Note>
 
 ## What they are
@@ -180,7 +181,8 @@ Errors come back in the gateway's [error shape](/ai-gateway/api/errors), with a 
 
 | Code                | Status | What to do                                                                                                    |
 | ------------------- | ------ | ------------------------------------------------------------------------------------------------------------- |
-| `invalid_api_key`   | 401    | Check the key, and that LangWatch models are on for your organization.                                        |
+| `invalid_api_key`   | 401    | Check the key.                                                                                                |
+| `langwatch_models_not_enabled` | 403 | The key is valid, but LangWatch models are not on for your organisation. Contact LangWatch support to turn them on. To call other providers' models, use a virtual key. |
 | `permission_denied` | 403    | Give the key the `models:call` permission. A legacy project key cannot call them.                            |
 | `project_required`  | 400    | Use a key bound to exactly one project.                                                                       |
 | `model_not_allowed` | 400    | With a LangWatch API key, send a `langwatch/...` model id. A virtual key calls them only with LangWatch models switched on and a trace project it reaches. |

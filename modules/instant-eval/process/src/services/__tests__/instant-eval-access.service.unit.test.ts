@@ -570,3 +570,29 @@ describe("given a self-serve organization LangWatch did not switch its hosted mo
     });
   });
 });
+
+describe("given a project Instant Evals are not released to", () => {
+  const projects: InstantEvalProjectReader = { findOrganizationId: async () => "org-1" };
+  const plan = (isEnterprise: boolean): InstantEvalPlanReader => ({
+    isEnterprisePlan: async () => isEnterprise,
+  });
+
+  describe("when the refusal asks who could release them", () => {
+    /** @scenario "A project Instant Evals are not switched on for is told who switches them on" */
+    it("answers hosted_off first, then self_hosted, enterprise or self_serve", async () => {
+      const off: InstantEvalHostedSwitchReader = { isHostedOff: async () => true };
+      const ask = (options: Partial<Parameters<typeof gate>[0]>) =>
+        gate({
+          isJudgeConfigured: () => true,
+          hostedPlans: plan(false),
+          projects,
+          ...options,
+        }).unreleasedAs({ projectId: "project-1" });
+
+      await expect(ask({ hostedSwitch: off })).resolves.toBe("hosted_off");
+      await expect(ask({ hostedPlans: null })).resolves.toBe("self_hosted");
+      await expect(ask({ hostedPlans: plan(true) })).resolves.toBe("enterprise");
+      await expect(ask({})).resolves.toBe("self_serve");
+    });
+  });
+});

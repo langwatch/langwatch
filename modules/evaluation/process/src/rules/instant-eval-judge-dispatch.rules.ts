@@ -9,6 +9,7 @@ import {
   isDecisionModelId,
   isJudgeRoutedModelId,
   isOwnDecisionModelId,
+  LANGWATCH_EVALS_MODEL_ID,
 } from "@langwatch/model-provider-contract";
 
 import {
@@ -81,6 +82,12 @@ export function instantEvalJudgeOf({
     default:
       return { kind: "runs_as_today" };
   }
+}
+
+/** Whether Instant Evals answer this evaluator type on LangWatch Evals: the LLM-as-judge types. */
+export function runsLangWatchEvals(evaluatorType: string): boolean {
+  const settings = { model: LANGWATCH_EVALS_MODEL_ID };
+  return instantEvalJudgeOf({ evaluatorType, settings }).kind === "instant_eval";
 }
 
 /**

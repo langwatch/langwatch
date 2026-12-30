@@ -11,6 +11,7 @@ import {
   InstantEvalClassifierNotConfiguredError,
   InstantEvalNotEnabledError,
   type InstantEvalRunInput,
+  type InstantEvalUnreleasedAs,
 } from "@langwatch/instant-eval-contract";
 import { InstantEvalFreeBudgetExhaustedError } from "@langwatch/instant-eval-judge-contract";
 import { createLogger } from "@langwatch/observability";
@@ -59,12 +60,11 @@ export interface InstantEvalRunPeers extends InstantEvalRequestStatementPeers {
   isEnabled(input: { projectId: string }): Promise<boolean>;
   /** Whether the flag alone is on for this project, whatever judge the deployment has. */
   isReleased(input: { projectId: string }): Promise<boolean>;
+  /** Who could release Instant Evals to a project they are not released to. */
+  unreleasedAs(input: { projectId: string }): Promise<InstantEvalUnreleasedAs>;
   /** Whether this deployment provisioned a LangWatchQL identity at all. */
   isQueryIdentityAvailable(): boolean;
-  /**
-   * Whether the project's tenant is mapped for the restricted identity, mapping it first when
-   * not. False means a statement would read zero rows, so the run is refused instead.
-   */
+  /** Maps the project's tenant for the restricted identity; false means a run would read none. */
   ensureQueryTenant(input: { projectId: string }): Promise<boolean>;
   /** The restricted tenant identity and protections this asker runs as. */
   resolveCaller(input: {
@@ -362,7 +362,9 @@ export class InstantEvalRunService {
     if (await this.peers.isReleased({ projectId })) {
       throw new InstantEvalClassifierNotConfiguredError();
     }
-    throw new InstantEvalNotEnabledError();
+    throw new InstantEvalNotEnabledError({
+      unreleasedAs: await this.peers.unreleasedAs({ projectId }),
+    });
   }
 
   /** The row limit this run may have, or the refusal naming what lifts it. */
@@ -403,10 +405,7 @@ export class InstantEvalRunService {
     });
   }
 
-  /**
-   * Holds the run's estimated price against the free budget before it is queued,
-   * so runs accepted together share it. A paid organization holds nothing.
-   */
+  /** Holds the run's estimated price against the free budget before it is queued; paid: none. */
   async #reserve({
     projectId,
     caller,

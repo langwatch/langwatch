@@ -75,6 +75,8 @@ export interface ModelProviderEvaluatorModelEnvInput {
   model: string;
   embeddings: boolean;
   settings?: Readonly<Record<string, unknown>>;
+  /** Whether this evaluator's type runs LangWatch Evals, so a refusal suggests it only there. */
+  runsLangWatchEvals?: boolean;
 }
 
 /** An evaluator's model block, and the headers langevals must be posted to with for it. */
@@ -311,7 +313,11 @@ export interface ModelProviderApi {
    * Throws the `EvaluatorConfigError` `prepareEvaluatorModelEnv` throws for a judge `model` whose
    * provider is unconfigured, disabled or does not serve it.
    */
-  assertEvaluatorModelEnabled(input: { projectId: string; model: string }): Promise<void>;
+  assertEvaluatorModelEnabled(input: {
+    projectId: string;
+    model: string;
+    runsLangWatchEvals?: boolean;
+  }): Promise<void>;
   /** Resolves a feature's configured model and returns schema-validated structured data. */
   generateStructured(input: ModelProviderStructuredGenerationInput): Promise<unknown>;
   /**

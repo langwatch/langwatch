@@ -40,6 +40,8 @@ Feature: Every evaluator failure is filed under its own cause with a plain messa
       | LangWatch's hosted models are switched off for this organization. Contact LangWatch, or use a model of your own. | evaluator_hosted_models_off |
       | Cannot connect to API: getaddrinfo ENOTFOUND acme-langwatch-nlp                                      | evaluator_cannot_run         |
       | Cannot connect to API: connect ECONNREFUSED 127.0.0.1:5561                                           | evaluator_provider_unavailable |
+      | LangWatch Judge (preview) judges scenarios and isn't offered for evaluators. Pick LangWatch Evals (preview) for this evaluator. | evaluator_langwatch_model_not_offered |
+      | LangWatch's hosted models aren't available for this evaluator type. Pick a model from one of your own model providers. | evaluator_langwatch_model_not_offered |
 
   @unit
   Scenario: A stored plain message reads back as the same cause, and storing it again changes nothing

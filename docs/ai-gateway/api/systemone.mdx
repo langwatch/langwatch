@@ -8,7 +8,8 @@ tag: "Preview"
 <Note>
   LangWatch models are in preview. They are off unless LangWatch turned them on
   for your organization, and the request and response shapes may still change.
-  While they are off, a LangWatch API key is refused with `401 invalid_api_key`.
+  While they are off, a valid LangWatch API key is refused with
+  `403 langwatch_models_not_enabled`; contact LangWatch support to turn them on.
 </Note>
 
 ## Endpoint
@@ -139,7 +140,8 @@ A charged refusal:
 
 | `code`                       | HTTP | Cause                                                                                                                                                                                    |
 | ---------------------------- | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `invalid_api_key`            | 401  | The key is unknown or revoked, or LangWatch models are off for the organization.                                                                                                         |
+| `invalid_api_key`            | 401  | The key is unknown or revoked.                                                                                                                                                           |
+| `langwatch_models_not_enabled` | 403 | The LangWatch API key is valid, but LangWatch models are not on for its organisation. Contact LangWatch support to turn them on. To call other providers' models, use a virtual key. |
 | `permission_denied`          | 403  | The key does not hold `models:call`, or it is a legacy project key.                                                                                                                      |
 | `hosted_models_disabled`     | 403  | LangWatch switched its Instant, Evals and Judge models off for your organization.                                                                                                        |
 | `hosted_model_restricted`    | 403  | LangWatch keeps your organization on `langwatch/instant-preview`, which cannot answer this call.                                                                                         |
