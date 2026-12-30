@@ -39,6 +39,7 @@ import { UsageRestatementCanonicaliserService } from "./usageRestatementCanonica
 import { canonicaliseVercelCore } from "./vercel/vercelCore.ts";
 import { canonicaliseVercelIO } from "./vercel/vercelIo.ts";
 import { VertexAdkCanonicaliserService } from "./vertex-adk/vertexAdkCanonicaliser.ts";
+import { VoltAgentCanonicaliserService } from "./voltagentCanonicaliser.ts";
 
 export class LangWatchCanonicaliserService implements AttributeCanonicaliser {
   static create(): LangWatchCanonicaliserService {
@@ -88,6 +89,7 @@ export function orderedSpanCanonicalisers({
     AnthropicCanonicaliserService.create(),
     VertexAdkCanonicaliserService.create(),
     MastraCanonicaliserService.create(),
+    VoltAgentCanonicaliserService.create(),
     OpenInferenceCanonicaliserService.create(),
     TraceloopCanonicaliserService.create(),
     VercelCanonicaliserService.create(),
