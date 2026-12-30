@@ -197,3 +197,26 @@ Feature: Finding names and places inside the process
     When the process looks for names and places
     Then each finding starts and ends on the name, in order, and none overlaps another
     And two streets with one house number between them are one finding
+
+  @unit
+  Scenario: Ordinary words in capitals stay readable
+    Given a system prompt, an error message or a SQL query written in capitals, with no name in it
+    When the process looks for names and places
+    Then small words such as "TO", "IN", "INTO" and "FROM" are not found, alone or with the words beside them
+    And a name or a place in capitals, such as "INVOICE FOR JAMES WHITAKER", is still found
+    And so is a name or a place beside such a word, such as "TO DENVER", or of several words, such as "LAS VEGAS"
+
+  @unit
+  Scenario: A surname after initials or a title is found with them
+    Given initials or a title such as "Mr." before a capitalised word that is no ordinary word, such as "J. R. Hollister"
+    When the process looks for names and places
+    Then the initials and the word are one finding, a person
+    And initials before an ordinary word, such as "U. S. Army", stay readable
+    And so does a letter that numbers an option, such as "Option A. Configure" or a line "A. Photosynthesis"
+
+  @unit
+  Scenario: The best known places are found wherever they stand
+    Given a country or a big city that no list holds as an ordinary word, such as Paris, Tokyo or Chicago
+    When it stands in a sentence, as the whole value of a field such as "city", or as the whole text
+    Then it is found
+    And any listed place that is the whole value of a field for a place is found, also an ordinary word such as "Reading"

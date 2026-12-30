@@ -5,16 +5,24 @@
  */
 import { overlappingIn } from "./covering-ranges.rules.ts";
 import { fullNamesIn } from "./pii-full-names.rules.ts";
-import { isInValueOf } from "./pii-identifiers.rules.ts";
+import { isInValueOf, isWholeValue } from "./pii-identifiers.rules.ts";
 import { keyedNamesIn } from "./pii-keyed-names.rules.ts";
-import { isInCode } from "./pii-name-code.rules.ts";
+import { EVERYDAY, isInCode } from "./pii-name-code.rules.ts";
 import { STREET_ENDINGS } from "./pii-name-cue-words.rules.ts";
-import { isIntroduced, nameEvidenceIn, type WordEvidence } from "./pii-name-evidence.rules.ts";
+import { COUNTRY_CODES, isPlaceKey } from "./pii-name-evidence-keys.rules.ts";
+import {
+  isBesideSmallWordInCapitals,
+  isInPlaceName,
+  isIntroduced,
+  nameEvidenceIn,
+  type WordEvidence,
+} from "./pii-name-evidence.rules.ts";
 import { gapAfter, joinedNames } from "./pii-name-joining.rules.ts";
 import { type JsonPlace, jsonKeysOf } from "./pii-name-json-keys.rules.ts";
 import type { TextRange } from "./pii-name-rule.rules.ts";
 import { type NameToken, nameTokensOf } from "./pii-name-tokens.rules.ts";
 import { NAME_WEIGHTS } from "./pii-name-weights.generated.ts";
+import { isPlacePhrase } from "./pii-name-words.rules.ts";
 import { uncasedNamesIn } from "./pii-uncased-names.rules.ts";
 import { chineseNamesIn } from "./pii-unspaced-names.rules.ts";
 
@@ -30,6 +38,12 @@ export type Score = Readonly<{ entity: LocalName["entity"]; value: number }>;
 
 /** Added to every score: how much more a missed name counts than an ordinary word hidden. */
 const LEAN = 1;
+
+/** The top group of first names by how many people bear them. */
+const COMMON_NAME = 3;
+
+/** The top group of places by how many people live there, of the word lists. */
+const MOST_LIVED_IN = 3;
 
 /** A word this sure is a name wherever else the text writes it the same way. */
 const SURE = 1;
@@ -61,17 +75,19 @@ export function localNamesIn({
     return isTitled ? { ...score, entity: "PERSON" as const } : score;
   });
   const whole = wholeNamesIn({ text, tokens });
-  const found = foundWords({ text, words, scores });
+  const found = foundWords({ text, tokens, words, scores });
   const nameEdges = new Set(whole.flatMap(({ start, end }) => [start, end]));
+  const keyAt = jsonKeysOf(text);
   const names = joinedNames({ text, words, found, scores, nameEdges }).map((name) =>
-    name.entity === "LOCATION" ? withHouseNumber({ text, name }) : name,
+    name.entity === "LOCATION"
+      ? withWholePlaceValue({ text, keyAt, name: withHouseNumber({ text, name }) })
+      : name,
   );
   const chinese = chineseNamesIn({ text, segmenter }).map((range) => ({
     ...range,
     entity: "PERSON" as const,
     isSure: true,
   }));
-  const keyAt = jsonKeysOf(text);
   // One word names the thing in a "project_name", as with a Latin name; two or more are a person.
   const uncased = uncasedNamesIn(text);
   const alone = new Set(uncased.filter(({ start, end }) => !/\s/.test(text.slice(start, end))));
@@ -182,20 +198,25 @@ function scoreOf(evidence: readonly string[]): Score {
 /** The entity of each word that is hidden: by its own score, or by the name beside it. */
 function foundWords({
   text,
+  tokens,
   words,
   scores,
 }: {
   text: string;
+  tokens: readonly NameToken[];
   words: readonly WordEvidence[];
   scores: readonly Score[];
 }): (LocalName["entity"] | undefined)[] {
-  const alone = foundAlone({ words, scores });
+  const alone = foundAlone({ text, tokens, words, scores });
+  const indexOf = new Map(tokens.map((token, at) => [token, at]));
   return alone.map((entity, at) => {
     if (entity) return entity;
     const [left, right] = [alone[at - 1], alone[at + 1]];
     const [before, after] = [gapAfter({ text, words, at: at - 1 }), gapAfter({ text, words, at })];
     if (left && (before === "-" || isGivenNameAfterComma({ words, at, gap: before }))) return left;
     const beside = [BESIDE.test(before) && left, BESIDE.test(after) && right].filter((it) => !!it);
+    const place = indexOf.get(words[at]?.token as NameToken) ?? -1;
+    if (beside.includes("LOCATION") && isInPlaceName({ tokens, at: place })) return "LOCATION";
     // The "M" of "J. M. Brandt" is part of the name, whatever it scores.
     const isMiddleInitial = beside.length === 2 && words[at]?.token.shape === "initial";
     const isPossible = isMiddleInitial || (scores[at]?.value ?? 0) > BESIDE_A_NAME;
@@ -205,19 +226,123 @@ function foundWords({
 
 /** The entity of each word that its own score hides, or that is surely a name elsewhere. */
 function foundAlone({
+  text,
+  tokens,
   words,
   scores,
 }: {
+  text: string;
+  tokens: readonly NameToken[];
   words: readonly WordEvidence[];
   scores: readonly Score[];
 }): (LocalName["entity"] | undefined)[] {
+  const indexOf = new Map(tokens.map((token, at) => [token, at]));
   const sure = new Set(
     words.filter((_, at) => (scores[at]?.value ?? 0) > SURE).map(({ token }) => token.word),
   );
+  const keyAt = jsonKeysOf(text);
   return scores.map(({ entity, value }, at) => {
-    const isNameElsewhere = value > BESIDE_A_NAME && sure.has(words[at]?.token.word ?? "");
-    return value > 0 || isNameElsewhere ? entity : undefined;
+    const token = words[at]?.token;
+    const isNameElsewhere = value > BESIDE_A_NAME && sure.has(token?.word ?? "");
+    if (value > 0 || isNameElsewhere) return entity;
+    if (token && isKeptBeside({ tokens, at: indexOf.get(token) ?? -1, value })) return entity;
+    const isPlace = isBestKnownPlace(token) || isPlaceValue({ text, token, keyAt });
+    return isPlace ? "LOCATION" : undefined;
   });
+}
+
+/** A listed name beside an ordinary word in capitals: "FOR SMITH", "TO JOHN". */
+function isKeptBeside({
+  tokens,
+  at,
+  value,
+}: {
+  tokens: readonly NameToken[];
+  at: number;
+  value: number;
+}): boolean {
+  const token = tokens[at];
+  if (!token || !isListedName(token)) return false;
+  const { given, surname, ordinary } = token.facts;
+  const isOnlyName = (ordinary === 0 && given + surname > 0) || surname === COMMON_NAME;
+  if (value <= BESIDE_A_NAME && !isOnlyName) return false;
+  // A name that is a word too is no name after or before an article: "THE PRICE", "MARK THE BOX".
+  const isWordToo = ordinary >= COMMON_WORD;
+  if (isWordToo && tokens[at - 1]?.cue === "article") return false;
+  return isBesideSmallWordInCapitals({ tokens, at, isArticleToo: !isWordToo });
+}
+
+const COMMON_WORD = 2;
+
+/** A listed place or name, a country code, or a common name that is a word too: "ROSE", "HALL". */
+function isListedName({ word, facts: { given, surname, place, ordinary } }: NameToken): boolean {
+  const isCommon = given === COMMON_NAME || surname === COMMON_NAME;
+  if (place > 0 || isCommon || COUNTRY_CODES.has(word)) return true;
+  return given + surname > 0 && ordinary < EVERYDAY;
+}
+
+/** A listed place that is the whole value of a field for one: {"city":"Reading"}, "Sri Lanka". */
+function isPlaceValue({
+  text,
+  token,
+  keyAt,
+}: {
+  text: string;
+  token: NameToken | undefined;
+  keyAt: (start: number) => JsonPlace;
+}): boolean {
+  if (!token) return false;
+  const { key, keyEnd } = keyAt(token.start);
+  const field = fieldNameBefore({ text, keyEnd });
+  if (!isPlaceKey({ key, name: field }) || !isInValueOf({ text, keyEnd, start: token.start }))
+    return false;
+  if (token.facts.place > 0 && isWholeValue({ text, start: token.start, end: token.end }))
+    return true;
+  return isPlacePhrase(quotedValueAround({ text, at: token.start }).toLowerCase());
+}
+
+/** The field name as written, "shippingCity" of {"shippingCity": ...}, before its colon. */
+function fieldNameBefore({ text, keyEnd }: { text: string; keyEnd: number }): string {
+  return /([^"\\]*)\\*"\s*:\s*$/.exec(text.slice(Math.max(0, keyEnd - 80), keyEnd))?.[1] ?? "";
+}
+
+/** The words between the quotes around a place: "Buenos Aires" of {"city":"Buenos Aires"}. */
+function quotedValueAround({ text, at }: { text: string; at: number }): string {
+  const { start, end } = quotesAround({ text, at });
+  return text.slice(start, end).replace(/\s+/g, " ");
+}
+
+function quotesAround({ text, at }: { text: string; at: number }): { start: number; end: number } {
+  const [open, close] = [text.lastIndexOf('"', at - 1), text.indexOf('"', at)];
+  if (open < 0 || close < 0) return { start: at, end: at };
+  return { start: open + 1, end: text[close - 1] === "\\" ? close - 1 : close };
+}
+
+/** The whole "Czech Republic" of {"country":"Czech Republic"} when one of its words is found. */
+function withWholePlaceValue({
+  text,
+  keyAt,
+  name,
+}: {
+  text: string;
+  keyAt: (start: number) => JsonPlace;
+  name: LocalName;
+}): LocalName {
+  const { key, keyEnd } = keyAt(name.start);
+  const field = fieldNameBefore({ text, keyEnd });
+  if (!isPlaceKey({ key, name: field }) || !isInValueOf({ text, keyEnd, start: name.start }))
+    return name;
+  const { start, end } = quotesAround({ text, at: name.start });
+  if (start > name.start || end < name.end) return name;
+  const words = quotedValueAround({ text, at: name.start }).toLowerCase();
+  return isPlacePhrase(words) ? { ...name, start, end } : name;
+}
+
+/** The places most people live in, which no list holds as an everyday word: "Paris", "Tokyo". */
+function isBestKnownPlace(token: NameToken | undefined): boolean {
+  if (!token || token.cue !== "" || !["capitalised", "capitals"].includes(token.shape))
+    return false;
+  return token.facts.place === MOST_LIVED_IN && token.facts.ordinary < EVERYDAY;
 }
 
 /** "SMITH, JOHN": a listed name in capitals after a found surname in capitals. */
