@@ -175,6 +175,25 @@ Feature: CI path filters skip unnecessary workflows on non-code changes
     And a push, a merge queue entry and the weekly run always run the scoping tests
 
   # ============================================================================
+  # Image builds
+  # ============================================================================
+
+  Scenario: A pull request builds the gateway and langyagent images only for what defines them
+    When a pull request changes Go or TypeScript source but no Dockerfile, Go manifest or CLI generation script
+    Then go-services builds no image
+    And publish-docker-ecr.yml builds each image on main when one of its inputs changed
+
+  Scenario: A pull request that changes only the lockfile renders no chart
+    When a pull request changes only pnpm-lock.yaml or package.json
+    Then langwatch-chart does not start
+    And the push to main renders the chart and runs both kind legs
+
+  Scenario: An image change without a chart change runs one kind leg
+    When a pull request changes the app Dockerfile and nothing under charts/
+    Then the infra leg installs that image
+    And the overlays leg runs on the push to main
+
+  # ============================================================================
   # Safety invariants
   # ============================================================================
 
