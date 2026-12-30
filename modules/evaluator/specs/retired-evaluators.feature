@@ -161,8 +161,16 @@ Feature: A retired evaluator is a judge with a prompt you can read
     Given a project whose normal evaluator model is an OpenAI one, with OpenAI switched off
     And one provider switched on with the project's own key: Azure OpenAI, Anthropic or Bedrock
     When an older check is evaluated
-    Then a small chat model of that provider is asked, and the details name it
+    Then the cheapest current chat model of that provider that can judge is asked, and the details name it
     And the same holds for a project with no default model at all
+
+  @unit
+  Scenario: The model picked for a project is its provider's cheapest current one
+    Given a project with one provider switched on with its own key
+    When a model is picked for the project
+    Then it is the cheapest by the catalogue's prices that takes the tool a judge answers with
+    And a model from the catalogue is of the generation of the provider's small model, never an older one
+    And a model that is shut down, or will be within 30 days, is not picked while the provider has another
 
   @unit
   Scenario: The model picked for a project is always the same

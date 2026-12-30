@@ -2,9 +2,11 @@
 import {
   modelProviders,
   type ModelProviderExecution,
+  modelShutdownOf,
   ownChatModelsOf,
+  pickServedModelMetadata,
 } from "@langwatch/model-provider-contract";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 type Row = Pick<ModelProviderExecution, "enabled" | "isSystem" | "customKeys" | "customModels">;
 
@@ -17,11 +19,14 @@ const row = (overrides: Partial<Row>): Row => ({
 });
 const chat = (id: string) => ({ id, label: id, type: "chat" as const });
 
+const keyed = (key: string) => row({ customKeys: { [key]: "test-key" } });
 const OPENAI = row({ customKeys: { OPENAI_API_KEY: "test-key" } });
 const ANTHROPIC = row({ customKeys: { ANTHROPIC_API_KEY: "test-key" } });
+const GROQ_MODELS = ["house-model", "openai/gpt-oss-120b", "openai/gpt-oss-20b"];
 const MISTRAL = row({ customKeys: { MISTRAL_API_KEY: "test-key" } });
 const XAI = row({ customKeys: { XAI_API_KEY: "test-key" } });
 const AWS = { AWS_ACCESS_KEY_ID: "test-id", AWS_SECRET_ACCESS_KEY: "test-key" };
+const OWN_ADDRESS = { CUSTOM_API_KEY: "k", CUSTOM_BASE_URL: "https://inference.acme.test/v1" };
 const AZURE = row({
   customKeys: {
     AZURE_OPENAI_API_KEY: "test-key",
@@ -60,10 +65,17 @@ const NOT_OWN: { why: string; rows: Record<string, Row> }[] = [
 ];
 
 describe("ownChatModelsOf", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ now: new Date("2026-12-30T12:00:00Z"), toFake: ["Date"] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   describe("given one provider switched on with the project's own key", () => {
     it.each([
       { provider: "openai", from: OPENAI, model: "openai/gpt-6-luna" },
-      { provider: "anthropic", from: ANTHROPIC, model: "anthropic/claude-sonnet-5-5" },
+      { provider: "anthropic", from: ANTHROPIC, model: "anthropic/claude-haiku-5-5" },
       { provider: "mistral", from: MISTRAL, model: "mistral/mistral-5-nano" },
       { provider: "azure", from: AZURE, model: "azure/gpt-6-luna" },
     ])("picks the small model of $provider", ({ provider, from, model }) => {
@@ -98,6 +110,64 @@ describe("ownChatModelsOf", () => {
     });
   });
 
+  describe("given models of different prices", () => {
+    const pick = (provider: string, ids: string[]) =>
+      ownChatModelsOf({
+        [provider]: row({
+          customKeys: { bedrock: AWS, custom: OWN_ADDRESS }[provider] ?? AZURE.customKeys,
+          customModels: ids.map(chat),
+        }),
+      });
+
+    /** @scenario "The model picked for a project is its provider's cheapest current one" */
+    it.each([
+      { from: OPENAI, model: "openai/gpt-6-luna" },
+      { from: ANTHROPIC, model: "anthropic/claude-haiku-5-5" },
+      { from: keyed("GEMINI_API_KEY"), model: "gemini/gemini-3.5-flash-lite" },
+      { from: keyed("DEEPSEEK_API_KEY"), model: "deepseek/deepseek-v4.1-flash" },
+      { from: MISTRAL, model: "mistral/mistral-5-nano" },
+      { from: XAI, model: "xai/grok-build-0.1" },
+      { from: keyed("DOUBLEWORD_API_KEY"), model: "doubleword/deepseek-ai/DeepSeek-V4-Flash-0731" },
+    ])("takes $model, which judges and lasts", ({ from, model }) => {
+      const provider = model.split("/")[0] ?? model;
+      const parameters = pickServedModelMetadata(model)?.supportedParameters;
+
+      expect(ownChatModelsOf({ [provider]: from })).toEqual([model]);
+      expect(parameters).toEqual(expect.arrayContaining(["tools", "tool_choice"]));
+      expect(modelShutdownOf({ modelId: model, today: "2027-01-29" }).isShutDown).toBe(false);
+    });
+
+    /** @scenario "The model picked for a project is its provider's cheapest current one" */
+    it("takes the cheapest listed model, in whatever order they are listed", () => {
+      const ids = ["opus-5-5", "sonnet-5-5", "haiku-5-5"].map(
+        (name) => `eu.anthropic.claude-${name}-v1:0`,
+      );
+
+      expect(pick("bedrock", ids)).toEqual(["bedrock/eu.anthropic.claude-haiku-5-5-v1:0"]);
+      expect(pick("bedrock", ids.toReversed())).toEqual(pick("bedrock", ids));
+    });
+
+    /** @scenario "The model picked for a project is its provider's cheapest current one" */
+    it("reads the price of a model listed on a host the catalogue does not know", () => {
+      const rows = { groq: { ...keyed("GROQ_API_KEY"), customModels: GROQ_MODELS.map(chat) } };
+
+      expect(ownChatModelsOf(rows)).toEqual(["groq/openai/gpt-oss-20b"]);
+    });
+
+    /** @scenario "The model picked for a project is its provider's cheapest current one" */
+    it("leaves out a listed model its vendor ends in January, unless it is the only one", () => {
+      expect(pick("azure", ["gpt-4o-mini", "gpt-6.1-terra"])).toEqual(["azure/gpt-6.1-terra"]);
+      expect(pick("azure", ["gpt-4o-mini"])).toEqual(["azure/gpt-4o-mini"]);
+    });
+
+    /** @scenario "The model picked for a project is its provider's cheapest current one" */
+    it("leaves out a cheaper model that takes no tools", () => {
+      expect(pick("custom", ["gemini/gemma-3-4b-it", "openai/gpt-6-luna"])).toEqual([
+        "custom/openai/gpt-6-luna",
+      ]);
+    });
+  });
+
   describe("given several of them", () => {
     /** @scenario "The model picked for a project is always the same" */
     it("answers the same in whatever order they are read, catalogue models first", () => {
@@ -105,7 +175,7 @@ describe("ownChatModelsOf", () => {
       const turned = Object.fromEntries(Object.entries(rows).toReversed());
 
       expect(ownChatModelsOf(rows)).toEqual([
-        "anthropic/claude-sonnet-5-5",
+        "anthropic/claude-haiku-5-5",
         "mistral/mistral-5-nano",
         "azure/gpt-6-luna",
       ]);

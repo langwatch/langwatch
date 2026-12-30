@@ -3,11 +3,24 @@
  * @see modules/evaluator/specs/retired-evaluators.feature
  */
 import { pickChatModel } from "./catalog/latest-aliases.ts";
-import { isChatSurfaceCatalogModel, isPickableCatalogModel } from "./catalog/model-catalog.ts";
-import { isShutDownModel } from "./catalog/model-shutdowns.ts";
-import { pickNewestFastChatModel } from "./catalog/model-tiers.ts";
+import {
+  findModelById,
+  getModelsForProvider,
+  isChatSurfaceCatalogModel,
+  isPickableCatalogModel,
+  pickModelMetadata,
+  servedModelIdOf,
+} from "./catalog/model-catalog.ts";
+import {
+  isShutDownModel,
+  modelShutdownOf,
+  upcomingModelShutdownOf,
+} from "./catalog/model-shutdowns.ts";
+import { isSameGeneration, pickNewestFastChatModel } from "./catalog/model-tiers.ts";
 import { bareModelIdOf, providerModelIdOf } from "./catalog/provider-catalogue-vendors.ts";
-import { suggestTierTargets } from "./catalog/tier-targets.ts";
+import { getStaticModelCostRates } from "./catalog/static-model-costs.ts";
+import { blendedPriceOf, isRankableByPrice } from "./catalog/tier-targets.ts";
+import { findMatchingModelCost } from "./model-cost.ts";
 import { isSecretCredentialField } from "./model-provider-credential.ts";
 import { findModelProviderDefinition, modelProviders } from "./model-provider-registry.ts";
 import type { ModelProviderExecution } from "./model-provider.ts";
@@ -35,22 +48,64 @@ function isOwnChatProvider({ provider, row }: { provider: string; row: ProviderR
 
 const isAddress = (key: string) => key.endsWith("_BASE_URL") || key.endsWith("_ENDPOINT");
 
-/** The provider's small model in the catalogue: its pinned one, else the cheapest it lists. */
-function findCatalogueModels(provider: string): string[] {
-  const pinned = pickChatModel(provider, "fast");
-  if (pinned) return [providerModelIdOf(pinned)];
-  return suggestTierTargets({ tier: "fast", boundProviderTypes: [provider], limit: 50 })
-    .map(({ modelId }) => modelId)
-    .filter((modelId) => isPickableCatalogModel(modelId) && isChatSurfaceCatalogModel(modelId))
-    .slice(0, 1);
+/** The catalogue entry of a listed model, on a host the catalogue does not know as well. */
+function catalogueIdOf(model: string): string {
+  const served = servedModelIdOf(model);
+  if (findModelById(served).length > 0) return served;
+  return findMatchingModelCost(model, getStaticModelCostRates())[0]?.model ?? served;
 }
 
-/** The small one of the models the row lists itself, as an Azure or a Bedrock row does. */
+/** Whether the vendor shut the model down, or does within the notice window. */
+function isEnding(model: string): boolean {
+  const modelId = catalogueIdOf(model);
+  return modelShutdownOf({ modelId }).isShutDown || upcomingModelShutdownOf({ modelId }).isUpcoming;
+}
+
+/** The cheapest model the catalogue prices and that takes the tool a judge answers with, if any. */
+function findCheapestJudgeModel(models: readonly string[]): string[] {
+  return models
+    .flatMap((model) => {
+      const metadata = pickModelMetadata(catalogueIdOf(model));
+      if (!metadata || !isRankableByPrice(metadata)) return [];
+      const takesTool = ["tools", "tool_choice"].every((parameter) =>
+        metadata.supportedParameters.includes(parameter),
+      );
+      return takesTool ? [{ model, price: blendedPriceOf(metadata) }] : [];
+    })
+    .toSorted((a, b) => a.price - b.price)
+    .slice(0, 1)
+    .map(({ model }) => model);
+}
+
+/**
+ * The provider's cheapest current judge in the catalogue. Current is the generation of its pinned
+ * fast model: older and open-weight entries are cheaper, but its API may not serve them.
+ */
+function findCatalogueModels(provider: string): string[] {
+  const pinned = pickChatModel(provider, "fast");
+  const current = getModelsForProvider(provider)
+    .filter(({ mode }) => mode === "chat")
+    .map(({ id }) => id)
+    .filter((id) => isPickableCatalogModel(id) && isChatSurfaceCatalogModel(id) && !isEnding(id))
+    .filter((id) => !pinned || (id !== pinned && isSameGeneration(id, pinned)));
+  // The pinned model is first, so it wins from another of the same price.
+  const pins = pinned && !isEnding(pinned) ? [pinned] : [];
+  return findCheapestJudgeModel([...pins, ...current]).map(providerModelIdOf);
+}
+
+/**
+ * The cheapest judge among the models the row lists itself, as an Azure or a Bedrock row does. One
+ * its vendor is ending counts only where nothing else is listed: a host keeps its own dates.
+ */
 function findListedModels({ provider, row }: { provider: string; row: ProviderRow }): string[] {
   const listed = (row.customModels ?? [])
     .filter(({ type }) => type === "chat")
     .map(({ id }) => `${provider}/${id}`);
-  const pick = pickNewestFastChatModel({ models: listed });
+  const lasting = listed.filter((model) => !isEnding(model));
+  const models = lasting.length > 0 ? lasting : listed;
+  const cheapest = findCheapestJudgeModel(models);
+  if (cheapest.length > 0) return cheapest;
+  const pick = pickNewestFastChatModel({ models });
   return pick ? [pick] : [];
 }
 

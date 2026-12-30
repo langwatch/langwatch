@@ -424,7 +424,7 @@ describe("a run that names a retired evaluator", () => {
     ];
     const answered = [
       { only: "Azure OpenAI", own: ownAzure, model: "azure/gpt-6-luna" },
-      { only: "Anthropic", own: ownAnthropic, model: "anthropic/claude-sonnet-5-5" },
+      { only: "Anthropic", own: ownAnthropic, model: "anthropic/claude-haiku-5-5" },
       { only: "Bedrock", own: ownBedrock, model: "bedrock/eu.anthropic.claude-sonnet-5-5-v1:0" },
     ];
     const defaults = [
