@@ -1,4 +1,3 @@
-import { Link } from "@langwatch/browser-host/link";
 import {
   CONTENT_CATEGORIES,
   type ContentCategory,
@@ -10,8 +9,6 @@ import { Select } from "@langwatch/design-system/select";
 import {
   CATEGORY_LABELS,
   DISPOSITION_LABELS,
-  DROPPED_TOOL_CALLS_NOTE,
-  PRIVACY_DOCS_HREF,
   inheritedHint,
 } from "../../model/data-privacy-labels.ts";
 import type { CategoryChoice } from "../../model/data-privacy-rule-config.ts";
@@ -79,14 +76,6 @@ export function ContentDispositionFields({
                 </Select.Content>
               </Select.Root>
             </HStack>
-            {category === "tools" && choice === "drop" && (
-              <Text fontSize="xs" color="fg.muted" paddingTop={1} textWrap="pretty">
-                {DROPPED_TOOL_CALLS_NOTE}{" "}
-                <Link href={PRIVACY_DOCS_HREF} isExternal color="orange.fg" fontSize="inherit">
-                  See the docs
-                </Link>
-              </Text>
-            )}
             {choice === "inherit" && (
               <Text fontSize="xs" color="fg.muted" textAlign="end">
                 {inheritedHint(

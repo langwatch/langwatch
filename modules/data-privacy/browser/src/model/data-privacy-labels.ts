@@ -27,13 +27,6 @@ export const DISPOSITION_LABELS: Record<Disposition, string> = {
   drop: "Dropped",
 };
 
-/** What dropping tool calls reaches, shown under that row while it is Dropped. */
-export const DROPPED_TOOL_CALLS_NOTE =
-  "Removes the input and output of tool steps and, from model messages, tool and function messages, tool_calls and function_call fields, and tool parts such as tool_use, tool_result, toolUse, functionCall and function_call items. Other shapes can still keep tool values.";
-
-/** The documentation page every link of this module points at. */
-export const PRIVACY_DOCS_HREF = "https://langwatch.ai/docs/platform/data-privacy";
-
 /** How the effective-policy summary names a PII level. */
 export const PII_LABELS: Record<PiiLevel, string> = {
   disabled: "Disabled",
