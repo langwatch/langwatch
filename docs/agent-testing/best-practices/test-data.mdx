@@ -32,6 +32,12 @@ Write each record with your API's own entity and field names, as the body of its
 
 Build the world the conversation needs, and only that, the same way on every run. If the scenario is "a gold customer with a delivered order", create exactly that customer and order, not a shared demo account that other tests also change. The same test data makes the same world, so two runs of the same agent can be compared, and a change in the verdict is a change in the agent.
 
+## Keep time windows away from the data's edges
+
+When a scenario asks about a period, such as "any orders in the last 2 hours?", set each record's time relative to the start of the run, and keep the edge of the period well away from every record. The conversation takes time, so a record close to the edge can cross it before the agent answers, and the scenario passes on one run and fails on the next.
+
+With orders 1 hour and 2 hours old, ask about the last 90 minutes: each order is 30 minutes from the edge. Do not ask about the last 2 hours, because the older order sits exactly on it.
+
 ## Setup creates, teardown cleans up
 
 Setup creates the entities in dependency order: Anna before her order. It fills in each factory's defaults, links each record to the ids it got back, and returns the same shape with defaults and real ids filled in. That returned object is the run's state.
@@ -45,11 +51,17 @@ Teardown takes that state and deletes in reverse order: the order, then Anna. Ma
 - **Undo a half-finished setup in setup.** Record each entity as you create it. If the third create fails, delete the first two and raise the original error. A setup hook that fails, or a block that raises, returns no state, so teardown cannot know what it made.
 - **Throw when the data cannot be made.** A setup that catches the error and returns an empty state makes the agent face data that does not exist. A setup that fails marks the run **Not scored** instead, see [Running and CI](/agent-testing/best-practices/running-and-ci#not-scored-versus-failed).
 
+**Wait until the agent can find the data.** Some systems accept a record before a search returns it. LangWatch traces work this way: the endpoint accepts a trace first and processes it afterwards.
+
+If your agent reads from such a system, have setup query it until every record appears, with a limit well under setup's 60 seconds. If the limit passes, delete what setup made and raise an error.
+
+In a platform hook or a Scenario Connector block, the run then shows **Not scored** and the agent is not judged on missing data. Setup written in a pytest test body is not reported as setup, see [how pytest and vitest report setup and teardown](/agent-testing/scenarios-in-code#how-pytest-and-vitest-report-setup-and-teardown).
+
 **Tag the data with the run.** Runs of a suite overlap, so a tag unique to the run keeps one run's data apart from another's, and lets you find leftovers if a teardown is missed.
 
 Put the tag in a field the test data never sets, such as an `externalRef`, so a record that names Anna does not overwrite it. Use the run id: `run.scenarioRunId` in a TypeScript hook, `run.scenario_run_id` in Python, `input["run"]["scenarioRunId"]` in a Scenario Connector block. Not the `idempotencyKey`: it is stable within an attempt but changes when the run is re-executed. In pytest setup code, generate one.
 
-**Keep secrets out of the state.** Return the records with their ids, not whole API responses or credentials. The state is stored on the run, and the simulated user and the judge read it, so it is sent to your model provider.
+**Keep secrets out of the state.** Return the records with their ids, not whole API responses or credentials. The state is stored on the run. If setup returns no [`changes`](/agent-testing/setup-and-teardown-hooks#return-what-changed), the simulated user and the judge read the state instead, so it is also sent to your model provider.
 
 ## Teardown can report what changed
 

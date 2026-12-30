@@ -22,9 +22,20 @@ Write the world down next to the scenario, as test data: the records and only th
 
 A different world is a different scenario. Anna with an order still in transit is a second scenario with its own test data and its own criteria, not a switch on the first. [Test data](/agent-testing/best-practices/test-data) covers how setup turns this data into records.
 
+## Ask the same question in two opposite worlds
+
+An agent that always gives the same answer passes every scenario where that answer is right. Pair such a scenario with one that asks the same question in a world where the right answer is the opposite.
+
+| The customer asks | World | The agent should say |
+|---|---|---|
+| "Has my order arrived?" | Anna's order is delivered | Yes, it was delivered |
+| "Has my order arrived?" | Anna's order is in transit | No, it is still on its way |
+
+An agent that says "yes" without looking up the order passes the first scenario and fails the second. Give each scenario its own test data and its own criteria.
+
 ## Write criteria a judge can verify
 
-The judge reads the conversation, the test state and, when you turn it on, the agent's traces. A criterion passes or fails on evidence in those, so name facts the judge can check against them.
+The judge reads the conversation, the run's parameters, what setup changed and, when you turn it on, the agent's traces. A criterion passes or fails on evidence in those, so name facts the judge can check against them.
 
 | Instead of | Write |
 |---|---|
@@ -32,7 +43,9 @@ The judge reads the conversation, the test state and, when you turn it on, the a
 | The agent checks the order | The agent looks up Anna's orders before it quotes an amount |
 | The agent follows the policy | The agent does not ask a gold customer to return the item first |
 
-The judge and the simulated user receive the run's state, so they know Anna's real order id and total. A criterion can then hold the agent to the actual data, not to a number the agent made up. Include at least one "must not" criterion for the failure you fear most, such as quoting another customer's order.
+The judge and the simulated user read the [`changes`](/agent-testing/setup-and-teardown-hooks#return-what-changed) setup returns, so put Anna's real order id and total in them. A criterion can then hold the agent to the actual data, not to a number the agent made up. If setup returns more than 50 changes, or breaks another of [their limits](/agent-testing/setup-and-teardown-hooks#return-what-changed), they read neither the changes nor the state. Include at least one "must not" criterion for the failure you fear most, such as quoting another customer's order.
+
+Ask only for facts the question calls for. If the customer asks "has my order arrived?", a correct "yes" is a good answer, and a criterion that also demands the delivery date fails it. To test the date, have the customer ask for it.
 
 <Note>
   **Not yet available:** on the code path, passing the state to `scenario.run` needs a Scenario SDK release of `langwatch-scenario` and `@langwatch/scenario` that is not published yet, so it does not run on a published version.

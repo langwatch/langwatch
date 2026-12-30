@@ -199,7 +199,7 @@ Each row is one conversation. Setup runs first and creates Anna and her order, t
 
 Press a row of the finished run.
 
-- **A pass** shows the conversation, the criteria under **PASSED CRITERIA**, and the **JUDGE REASONING**, which can cite Anna's real order id and total, because the judge reads the run's state.
+- **A pass** shows the conversation, the criteria under **PASSED CRITERIA**, and the **JUDGE REASONING**, which can cite Anna's real order id and total, because this setup returns no [`changes`](/agent-testing/setup-and-teardown-hooks#return-what-changed), so the judge reads the run's state instead.
 - **A fail** lists the broken criterion under **FAILED CRITERIA**. The agent met Anna's real data and got something wrong: read the reasoning, then the conversation.
 - The **Setup** band lists the state setup returned under **State at start**, and the **Teardown** band shows what teardown returned under **Returned by teardown**, such as `{"deleted": {"orders": 1, "customers": 1}}`.
 

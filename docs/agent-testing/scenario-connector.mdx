@@ -33,7 +33,7 @@ Each block is Python, at most 64 KiB of code, and is a `Code` class that receive
 
 | Block | Required | Runs | Returns |
 |---|---|---|---|
-| Setup | No | Once, before the first turn | `{ "state": {...}, "secrets": {...} }`, where `secrets` is optional |
+| Setup | No | Once, before the first turn | `{ "state": {...}, "changes": [...], "secrets": {...} }`, where every key is optional and [`changes`](/agent-testing/setup-and-teardown-hooks#return-what-changed) is a list of sentences saying what setup did |
 | Call | Yes | Every turn | `{ "reply": "...", "state": {...} }`, where `state` is optional |
 | Teardown | No | Once, after the last turn, with the run's latest state | An object, for example what it deleted: `{"deleted": {"orders": 1, "customers": 1}}`; the starter returns `{}` |
 
@@ -62,7 +62,7 @@ class Code:
         # input["threadId"]: the scenario's conversation id, the same for every block of the run
         # input["idempotencyKey"]: send it so a retried turn is not applied twice
         # A secret this agent names reads as secrets.NAME
-        # Also return "state" to replace the run's state for later turns, teardown and the judge.
+        # Also return "state" to replace the run's state for later turns and teardown.
         return {"reply": f"You said: {input['message']}"}
 ```
 
@@ -86,15 +86,15 @@ class Code:
 
 ### How does state move between blocks
 
-LangWatch passes the state setup returns to every call and to teardown. If a call block returns a `state`, that state replaces the run's state for later calls, teardown, the simulated user and the judge. A call block that returns only a `reply` leaves the state unchanged. When there is no setup block, or setup returns no state, the call and teardown blocks receive `{}`.
+LangWatch passes the state setup returns to every call and to teardown. If a call block returns a `state`, that state replaces the run's state for later calls and teardown. The whole state is replaced, so return every key you want to keep. A call block that returns only a `reply` leaves the state unchanged. When there is no setup block, or setup returns no state, the call and teardown blocks receive `{}`.
 
-The simulated user and the judge read the state on every turn, as the hooks do: see [what the agent, the simulated user and the judge see](/agent-testing/setup-and-teardown-hooks#what-do-the-agent-the-simulated-user-and-the-judge-see).
+If setup returns `changes`, the simulated user and the judge read those on every turn, and not the state. If it returns no `changes`, they read the run's latest state instead, until the next major release. If setup returns more than 50 changes, or breaks another of [their limits](/agent-testing/setup-and-teardown-hooks#return-what-changed), they read neither the changes nor the state. See [what the agent, the simulated user and the judge see](/agent-testing/setup-and-teardown-hooks#what-do-the-agent-the-simulated-user-and-the-judge-see).
 
 Setup can also return run-scoped `secrets`, which the call and teardown blocks can read.
 
 ## How do secrets work in a Scenario Connector
 
-Pick the project secrets a connector may use in its **Secrets** field. Only the secrets you pick reach the blocks, and a block reads one as `secrets.NAME`. Manage secrets in **Settings > Secrets**.
+Pick the project secrets a connector may use in its **Secrets** field. Only the secrets you pick reach the blocks, and a block reads one as `secrets.NAME`. Manage secrets in **Settings > Secrets**. Anyone who can edit the connector can write code that uses its secrets, so give it a key made for testing, with only the rights the blocks need.
 
 If a connector names a secret the project does not have, setup fails before any block runs.
 
@@ -151,15 +151,15 @@ The connector editor has a run-parameters list. Every block receives the values 
 
 ## What are the timeouts
 
-Setup and teardown each have 60 seconds, and you cannot change that.
+Setup and teardown each have a limit of 60 seconds, and you cannot change that. LangWatch stops a block's code 5 seconds before its limit, so setup and teardown code has 55 seconds to finish.
 
-**Call timeout (seconds)** sets how long the call block may take each turn. It must be from 6 to 300 seconds, and the editor refuses a value outside that range.
+**Call timeout (seconds)** sets how long the call block may take each turn. It must be from 6 to 300 seconds, and the editor refuses a value outside that range. Without a value, each turn has 120 seconds.
 
 ## What happens when a block fails
 
 | Situation | What happens |
 |---|---|
-| Setup raises an error or runs longer than 60 seconds | No call block runs. The run shows as **Not scored**. Teardown still runs, with `{}` when setup raised or timed out, or with the state setup returned when that state failed a check. So setup must undo its own partial work before it raises. |
+| Setup raises an error or its code runs longer than 55 seconds | No call block runs. The run shows as **Not scored**. Teardown still runs, with `{}` when setup raised or timed out, or with the state setup returned when that state failed a check. So setup must undo its own partial work before it raises. |
 | A call block raises an error | The turn fails with the error, with secrets replaced by `[redacted]`. |
 | Teardown fails | The run's verdict does not change, and teardown shows as failed. |
 | The connector names a missing secret or more than 50 secrets | Setup fails and no block runs. |

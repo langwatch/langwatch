@@ -155,7 +155,7 @@ A read-only canary still runs the full agent on real data, and the `canary` labe
 
 `payments` stands for your own test back end. Setup refuses to run without a run id, so no two runs share a tag. Before it deletes anything, teardown checks the customer's test flag and the `external_ref` setup wrote for this run. It then deletes only the charges listed under that customer, so a wrong id in the state cannot remove real data or another run's test data.
 
-Keep ids in the state, not whole records: the simulated user and the judge read the state, so it is sent to your model provider.
+Keep ids in the state, not whole records. This setup returns no [`changes`](/agent-testing/setup-and-teardown-hooks#return-what-changed), so the simulated user and the judge read the state instead, and it is sent to your model provider.
 
 ### What the judge reads
 
