@@ -58,7 +58,7 @@ func TestRawResponseFromBifrostError_UnmarshalFailure(t *testing.T) {
 		},
 	}
 
-	raw, ok := rawResponseFromBifrostError(berr, domain.RequestTypeResponses)
+	raw, ok := rawResponseFromBifrostError(berr, domain.RequestTypeResponses, webSearchSteps{})
 	if !ok {
 		t.Fatalf("rawResponseFromBifrostError returned ok=false despite populated RawResponse")
 	}
@@ -340,7 +340,7 @@ func TestExtractResponsesUsage_CacheTokens(t *testing.T) {
 			},
 		},
 	}
-	u := extractResponsesUsage(resp)
+	u := extractResponsesUsage(resp, webSearchSteps{})
 	if u.CacheReadTokens != 37127 || u.CacheCreationTokens != 14 {
 		t.Fatalf("cache tokens: want read=37127 write=14, got read=%d write=%d", u.CacheReadTokens, u.CacheCreationTokens)
 	}

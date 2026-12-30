@@ -176,6 +176,40 @@ describe("rateSpendNanoUsd for web search tool calls", () => {
   });
 });
 
+describe("rateSpendNanoUsd for a grounded Gemini answer", () => {
+  const searchPartNanoUsd = (model: string) =>
+    rateSpendNanoUsd({
+      model,
+      usage: usage({ input_tokens: 30, output_tokens: 12, web_search_requests: 1 }),
+    }).costNanoUsd -
+    rateSpendNanoUsd({ model, usage: usage({ input_tokens: 30, output_tokens: 12 }) }).costNanoUsd;
+
+  describe.each([
+    "gemini/gemini-2.5-pro",
+    "gemini/gemini-2.5-pro-preview",
+    "gemini/gemini-2.5-flash",
+    "gemini/gemini-2.5-flash-lite",
+    "gemini/gemini-2.5-flash-image",
+    "gemini-2.5-flash",
+    "vertex_ai/gemini-2.5-pro",
+  ])("given %s, which Google bills per grounded prompt", (model) => {
+    /** @scenario "A grounded Gemini 2.5 answer is priced at Google's price per grounded prompt" */
+    it("adds 0.035 USD for its search", () => {
+      expect(searchPartNanoUsd(model)).toBe(35_000_000);
+    });
+  });
+
+  describe.each(["gemini/gemini-3.5-flash", "gemini/gemini-3.1-pro-preview"])(
+    "given %s, which Google bills per search query",
+    (model) => {
+      /** @scenario "A grounded Gemini 2.5 answer is priced at Google's price per grounded prompt" */
+      it("adds 0.014 USD for its search", () => {
+        expect(searchPartNanoUsd(model)).toBe(14_000_000);
+      });
+    },
+  );
+});
+
 describe("rateSpendNanoUsd marking unpriced spend", () => {
   describe("given a model the catalog does not carry", () => {
     /** @scenario "an unknown model with usage is stamped unpriced" */

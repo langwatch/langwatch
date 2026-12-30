@@ -82,7 +82,7 @@ func (r *BifrostRouter) dispatchResponsesAsChat(ctx context.Context, c chatCall)
 	}
 	resp := responsesFromChat(answer)
 	settleResponse(resp)
-	return &domain.Response{Body: publicWireBody(resp), StatusCode: http.StatusOK, Usage: extractResponsesUsage(resp)}, nil
+	return &domain.Response{Body: publicWireBody(resp), StatusCode: http.StatusOK, Usage: extractResponsesUsage(resp, webSearchStepsOf(c.call.cred.ProviderID))}, nil
 }
 
 // dispatchResponsesAsChatStream is the streaming sibling. Mistral's chat stream

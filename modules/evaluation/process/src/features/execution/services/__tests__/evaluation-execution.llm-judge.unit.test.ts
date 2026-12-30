@@ -400,6 +400,7 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
             role: "DEFAULT",
             featureDisplayName: "New evaluator model",
             originalErrorMessage: "401 invalid key zq7marka",
+            providerStatus: 401,
           });
         };
 
@@ -408,6 +409,7 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
         const line = logged.find(([, message]) => message === "The LLM judge's model call failed");
         const { cause, model, reference } = (line?.[0] ?? {}) as Record<string, string>;
         expect({ cause, model }).toEqual({ cause: "evaluator_credential_invalid", model: MODEL });
+        expect(line?.[0]).toMatchObject({ providerStatus: 401 });
         expect(result.error).toContain(reference);
         expect(JSON.stringify(logged)).not.toContain("zq7marka");
       });

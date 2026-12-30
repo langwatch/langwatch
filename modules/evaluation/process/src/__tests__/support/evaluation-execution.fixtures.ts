@@ -333,7 +333,11 @@ export function buildExecutionDeps(
         resolveDecisionModel: async () => ({ kind: "langwatch" }),
         listDecisionModelsForProject: async () => [],
       },
-      llmJudge: { isOn: async () => true, assertModelEnabled: async () => undefined },
+      llmJudge: {
+        isOn: async () => true,
+        assertModelEnabled: async () => undefined,
+        isLangevalsAzure: async () => false,
+      },
       modelEnvResolver: { resolveForEvaluator: async () => ({ env: {} }) as never },
       isSaas: options.selfHostedModel === undefined,
     }),
