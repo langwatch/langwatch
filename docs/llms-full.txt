@@ -65392,6 +65392,9 @@ export async function register() {
 // ./src/index.ts - every call now reports automatically
 // (AI SDK 6 and earlier: skip registerTelemetry and pass
 // experimental_telemetry: { isEnabled: true } on each call instead)
+import { generateText } from "ai";
+import { openai } from "@ai-sdk/openai";
+
 const result = await generateText({
   model: openai("gpt-6-luna"),
   prompt: "How many calories do I burn jumping to conclusions?",
@@ -78913,10 +78916,12 @@ Use the captured version numbers to switch between prompt versions at runtime (r
       // Compile and use the prompt
       const compiledPrompt = prompt.compile({ input: userInput });
 
-      // Use with your LLM client
+      // Use with your LLM client. A compiled prompt carries your system turn
+      // inside `messages`, so AI SDK 7 needs allowSystemInMessages to accept it.
       const result = await generateText({
         model: openai(prompt.model.replace("openai/", "")),
-        messages: compiledPrompt.messages
+        messages: compiledPrompt.messages,
+        allowSystemInMessages: true,
       });
 
       return {
