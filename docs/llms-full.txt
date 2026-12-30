@@ -57618,6 +57618,13 @@ LangWatch integrates with these AI frameworks
     arrow
   />
   <Card
+    title="VoltAgent"
+    icon="bolt"
+    href="/integration/typescript/integrations/voltagent"
+    horizontal
+    arrow
+  />
+  <Card
     title="DSPy"
     icon="/images/logos/dspy.webp"
     href="/integration/python/integrations/dspy"
@@ -69112,6 +69119,123 @@ If no trace appears, check that `LANGWATCH_API_KEY` is set in the environment th
 - [Vercel AI SDK](/integration/typescript/integrations/vercel-ai-sdk) - Trace AI SDK calls outside a bot
 - [Tracking conversations](/integration/typescript/tutorials/tracking-conversations) - How threads work in LangWatch
 - [Chat SDK telemetry](https://chat-sdk.dev/docs/observability/opentelemetry) - The spans and metrics that Chat SDK records
+
+---
+
+# FILE: ./integration/typescript/integrations/voltagent.mdx
+
+---
+title: VoltAgent Integration
+sidebarTitle: VoltAgent
+description: Send VoltAgent traces to LangWatch over OpenTelemetry to see agent runs, model calls and tool calls.
+keywords: voltagent, typescript, agents, opentelemetry, otlp, langwatch, tracing, observability
+---
+
+[VoltAgent](https://github.com/VoltAgent/voltagent) is a TypeScript framework for AI agents. It creates OpenTelemetry spans for agents, model calls and tools, and accepts extra span processors. Add one that sends the spans to LangWatch.
+
+## Installation
+
+```bash
+npm i @voltagent/core ai@6 zod @opentelemetry/sdk-trace-base@2 @opentelemetry/exporter-trace-otlp-proto@0.223
+```
+
+## Usage
+
+Set your keys in the environment:
+
+```bash
+export OPENAI_API_KEY="your-openai-api-key"
+export LANGWATCH_API_KEY="your-langwatch-api-key"
+```
+
+Then pass the observability instance to your agents:
+
+```typescript
+import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-proto";
+import { BatchSpanProcessor, type SpanProcessor } from "@opentelemetry/sdk-trace-base";
+import { Agent, createTool, VoltAgentObservability } from "@voltagent/core";
+import { z } from "zod";
+
+// Copies VoltAgent's own attribute names to the names LangWatch reads
+const langwatchNames: SpanProcessor = {
+  onStart() {},
+  onEnd({ attributes }) {
+    const type = attributes["span.type"] ?? attributes["entity.type"];
+    if (type === "agent" || type === "llm" || type === "tool") {
+      attributes["langwatch.span.type"] = type;
+    }
+    if (type === "llm") {
+      attributes["gen_ai.request.model"] = attributes["llm.model"];
+      attributes["gen_ai.input.messages"] = attributes["llm.messages"];
+      attributes["gen_ai.usage.input_tokens"] = attributes["llm.usage.prompt_tokens"];
+      attributes["gen_ai.usage.output_tokens"] = attributes["llm.usage.completion_tokens"];
+    }
+    if (attributes["conversation.id"]) {
+      attributes["langwatch.thread.id"] = attributes["conversation.id"];
+    }
+  },
+  async forceFlush() {},
+  async shutdown() {},
+};
+
+const observability = new VoltAgentObservability({
+  serviceName: "<project_name>",
+  spanProcessors: [
+    langwatchNames,
+    new BatchSpanProcessor(
+      new OTLPTraceExporter({
+        url: "https://app.langwatch.ai/api/otel/v1/traces",
+        headers: { Authorization: `Bearer ${process.env.LANGWATCH_API_KEY}` },
+      }),
+    ),
+  ],
+});
+
+const getWeather = createTool({
+  name: "get_weather",
+  description: "Get the weather for a city",
+  parameters: z.object({ city: z.string() }),
+  execute: async ({ city }) => `It is sunny in ${city}.`,
+});
+
+const agent = new Agent({
+  name: "weather-agent",
+  instructions: "You answer questions about the weather.",
+  model: "openai/gpt-6-luna",
+  tools: [getWeather],
+  observability,
+});
+
+const result = await agent.generateText("What is the weather in Paris?", {
+  conversationId: "conversation-1",
+  userId: "user-1",
+});
+console.log(result.text);
+
+await observability.shutdown();
+```
+
+VoltAgent has its own attribute names for the model, the token counts and the conversation. The `langwatchNames` processor copies them to names LangWatch reads. Keep it before the exporter in the list.
+
+With `conversationId`, LangWatch groups the calls of one conversation together. In a server, leave out `observability.shutdown()`: the exporter sends spans in the background.
+
+<Warning>
+  The spans carry instructions, messages, tool input and tool output, and VoltAgent's memory spans hold the stored messages. They can hold personal data and secrets.
+</Warning>
+
+If your app starts a `VoltAgent` server, pass the same instance there too: `new VoltAgent({ agents: { agent }, observability })`.
+
+## Check it worked
+
+Run the example. Then open your project in LangWatch: a new trace appears in the traces list within a few seconds. Open it to see the `weather-agent` span with its model call, its tool call and VoltAgent's memory steps.
+
+If no trace appears, check that `LANGWATCH_API_KEY` is set in the environment the process runs in.
+
+## Related
+
+- [OpenTelemetry Integration Guide](/integration/opentelemetry/guide) - The endpoint and headers for any OpenTelemetry exporter
+- [Tracking conversations](/integration/typescript/tutorials/tracking-conversations) - How threads work in LangWatch
+- [VoltAgent observability](https://voltagent.dev/docs/observability/overview/) - What VoltAgent records
 
 ---
 
