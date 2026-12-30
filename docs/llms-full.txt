@@ -14333,9 +14333,11 @@ LLM judges, workflows and the Playground also read **Use API Gateway**. With it 
 
 A path saved after a resource's host is dropped. If it names a deployment, that deployment is called when none has the model's name. A full link such as `.../openai/deployments/<name>/chat/completions?api-version=<version>` works too, and its `api-version` is used.
 
-When an address of the last two kinds, or one called with **Use API Gateway** on, does not answer the call, `/openai/v1/chat/completions` is tried on it once. A rate limit (`429`) or a timeout is returned at once. The route that answered is kept for an hour. When both fail, you get the error that says most: a refused key before a missing route.
+When an address of the last two kinds, or one of the second table, does not answer the call, `/openai/v1/chat/completions` is tried on it once. A `200` that is not an API answer, such as a sign-in page, counts as no answer. A deployment address with **Use API Gateway** on has no second route. A rate limit (`429`) or a timeout is returned at once. The route that answered is kept for an hour.
 
-Embeddings follow the same tables. A query saved with the address is sent on the deployment route only. A deployment name cannot hold `.` or `..` as a part of its path, nor `\`, `?`, `#` or `%`: the call is refused with a `400`. A name with a `/` is only called on a route that takes the name in the body. On a gateway that has no Responses route, `/v1/responses` and `/v1/messages` calls are sent as chat completions.
+When both routes fail, you get the error of the route that exists, with its `Retry-After`: a rate limit, an overload, a model error or a server error before a `401`, `403`, `404` or `405` of the other route.
+
+Embeddings follow the same tables. A query saved with the address is sent on the deployment route only. A deployment name cannot hold `.` or `..` as a part of its path, nor `\`, `?`, `#` or `%`: the call is refused with a `400`. A name with a `/` is only called on a route that takes the name in the body, and a transcription call refuses it. On a gateway that has no Responses route, `/v1/responses` and `/v1/messages` calls are sent as chat completions. With **Use API Gateway** off they are tried on the Responses route first, and only a `403`, `404`, `405` or a page instead of an answer moves them on.
 
 A `404` with `Resource not found` or `DeploymentNotFound` means the endpoint, the deployment name or the `api-version` is wrong.
 

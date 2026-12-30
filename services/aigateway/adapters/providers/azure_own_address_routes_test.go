@@ -105,14 +105,13 @@ func TestAzureOwnAddress_DeploymentOnlyAddressThatAnswers403(t *testing.T) {
 	}
 }
 
-// @scenario "When no route answers the most telling error is shown"
-func TestAzureOwnAddress_ShowsTheMostTellingError(t *testing.T) {
+// @scenario "When no route answers the error of the route that exists is returned"
+func TestAzureOwnAddress_AWrongKeyIsNotHiddenByAMissingRoute(t *testing.T) {
 	for _, c := range []struct {
 		name, served, key string
 		unserved, want    int
 	}{
 		{"a wrong key on v1", "/openai/v1/", "another-key", 403, http.StatusUnauthorized},
-		{"a wrong key on v1 behind a 400", "/openai/v1/", "another-key", 400, http.StatusUnauthorized},
 		{"a wrong key on the deployment", "/deployments/", "another-key", 404, http.StatusUnauthorized},
 		{"a wrong key on the deployment beside a 403", "/deployments/", "another-key", 403, http.StatusUnauthorized},
 		{"no route", "/nowhere/", "", 404, http.StatusNotFound},
@@ -129,7 +128,7 @@ func TestAzureOwnAddress_ShowsTheMostTellingError(t *testing.T) {
 }
 
 func TestAzureErrorRank(t *testing.T) {
-	order := []int{http.StatusNotFound, http.StatusForbidden, http.StatusBadRequest, http.StatusUnauthorized}
+	order := []int{azureNotAPI, http.StatusForbidden, azureNotSent, http.StatusUnauthorized, http.StatusBadGateway, http.StatusBadRequest, http.StatusTooManyRequests, azureAnswered}
 	for i := 1; i < len(order); i++ {
 		assert.Greater(t, azureErrorRank(order[i]), azureErrorRank(order[i-1]))
 	}

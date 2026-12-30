@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 
+	bfopenai "github.com/maximhq/bifrost/core/providers/openai"
 	bfschemas "github.com/maximhq/bifrost/core/schemas"
 
 	"github.com/langwatch/langwatch/services/aigateway/domain"
@@ -19,6 +20,8 @@ type azureDispatch struct {
 	model    *string
 	// params points to a chat completion's parameters, nil for other calls.
 	params **bfschemas.ChatParameters
+	// responses points to a Messages call's parameters, nil for other calls.
+	responses **bfschemas.ResponsesParameters
 }
 
 // azureAsked is what a call named before an attempt changed it.
@@ -26,12 +29,17 @@ type azureAsked struct {
 	provider bfschemas.ModelProvider
 	model    string
 	params   *bfschemas.ChatParameters
+
+	responses *bfschemas.ResponsesParameters
 }
 
 func (c azureDispatch) asked() azureAsked {
 	asked := azureAsked{provider: *c.provider, model: *c.model}
 	if c.params != nil {
 		asked.params = *c.params
+	}
+	if c.responses != nil {
+		asked.responses = *c.responses
 	}
 	return asked
 }
@@ -44,6 +52,17 @@ func (c azureDispatch) pointAt(asked azureAsked, path string, headers http.Heade
 		*c.params = kept
 		c.ctx.SetValue(bfschemas.BifrostContextKeyPassthroughExtraParams, true)
 	}
+	if kept := azureKeptResponsesParams(asked.responses); kept != nil {
+		*c.responses = kept
+		c.ctx.SetValue(bfschemas.BifrostContextKeyPassthroughExtraParams, true)
+	}
+}
+
+// begin takes off the context what the attempt before left on it.
+func (c azureDispatch) begin() {
+	c.ctx.ClearValue(bfschemas.BifrostContextKeyProviderResponseHeaders)
+	c.ctx.ClearValue(bfschemas.BifrostContextKeyStreamEndIndicator)
+	c.ctx.ClearValue(bfschemas.BifrostContextKeyConnectionClosed)
 }
 
 // restore sends the next attempt as it was asked, through Bifrost's Azure provider.
@@ -51,10 +70,19 @@ func (c azureDispatch) restore(asked azureAsked) {
 	*c.provider, *c.model = asked.provider, asked.model
 	if c.params != nil {
 		*c.params = asked.params
-		c.ctx.ClearValue(bfschemas.BifrostContextKeyPassthroughExtraParams)
 	}
+	if c.responses != nil {
+		*c.responses = asked.responses
+	}
+	c.ctx.ClearValue(bfschemas.BifrostContextKeyPassthroughExtraParams)
 	c.ctx.ClearValue(bfschemas.BifrostContextKeyURLPath)
 	c.ctx.SetValue(bfschemas.BifrostContextKeyExtraHeaders, azureV1Headers(c.cred))
+}
+
+// azureSent is an attempt's answer with its response headers.
+type azureSent[T any] struct {
+	out     T
+	headers any
 }
 
 // sendAzure runs send where the credential's address serves it (see
@@ -93,7 +121,38 @@ func sendAzure[T any](r *BifrostRouter, c azureDispatch, send func() (T, *bfsche
 		}
 	}
 	order := azureRouteOrder{memory: r.azureRoutes, key: azureRouteKey(c.cred, target, c.op), routes: target.routes(c.op), resource: target.resource}
-	return tryAzureRoutes(order, attempt, func(_ T, berr *bfschemas.BifrostError) int { return azureStatus(berr) })
+	sent, berr := tryAzureRoutes(order, func(route azureRoute) (azureSent[T], *bfschemas.BifrostError) {
+		c.begin()
+		out, berr := attempt(route)
+		if berr == nil {
+			out, berr = openedStream(c.ctx, out)
+		}
+		return azureSent[T]{out: out, headers: c.ctx.Value(bfschemas.BifrostContextKeyProviderResponseHeaders)}, berr
+	}, func(_ azureSent[T], berr *bfschemas.BifrostError) int { return azureStatus(berr) })
+	c.ctx.SetValue(bfschemas.BifrostContextKeyProviderResponseHeaders, sent.headers)
+	return sent.out, berr
+}
+
+// azureKeptResponsesParams is azureKeptParams for a Messages call, which
+// becomes a chat completion only inside Bifrost: that conversion leaves the user
+// out. A user Azure would refuse for its length is left out on every route.
+func azureKeptResponsesParams(params *bfschemas.ResponsesParameters) *bfschemas.ResponsesParameters {
+	if params == nil {
+		return nil
+	}
+	extra := map[string]any{}
+	if params.PromptCacheKey != nil {
+		extra["prompt_cache_key"] = *params.PromptCacheKey
+	}
+	if user := bfopenai.SanitizeUserField(params.User); user != nil {
+		extra["user"] = *user
+	}
+	if len(extra) == 0 {
+		return nil
+	}
+	kept := *params
+	kept.ExtraParams = extra
+	return &kept
 }
 
 // azureKeptParams moves the parameters Bifrost strips for a provider that is not
@@ -148,5 +207,5 @@ func azureChatCall(ctx *bfschemas.BifrostContext, req *bfschemas.BifrostChatRequ
 }
 
 func azureMessagesCall(ctx *bfschemas.BifrostContext, req *bfschemas.BifrostResponsesRequest, cred domain.Credential) azureDispatch {
-	return azureDispatch{ctx: ctx, cred: cred, op: azureMessagesOp, provider: &req.Provider, model: &req.Model}
+	return azureDispatch{ctx: ctx, cred: cred, op: azureMessagesOp, provider: &req.Provider, model: &req.Model, responses: &req.Params}
 }

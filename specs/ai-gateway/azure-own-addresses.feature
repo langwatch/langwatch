@@ -126,11 +126,31 @@ Feature: Azure OpenAI behind an own address
       Then it is answered as a chat completion
 
     @unit
-    Scenario: When no route answers the most telling error is shown
+    Scenario: When no route answers the error of the route that exists is returned
       Given an address where every route fails
-      When a chat completion is dispatched
-      Then a refused key is shown before a refused or missing path
+      When a chat completion is dispatched, streamed or not
+      Then a rate limit, an overload, a model error or a server error is returned before a 401, 403, 404 or 405 of the other route
+      And a refused key is returned only when the other route refuses the key too or is missing
       And no route is kept
+
+    @unit
+    Scenario: Retry-After comes from the route whose error is returned
+      Given an address where both routes fail with a Retry-After of their own
+      When a chat completion is dispatched, streamed or not
+      Then the caller gets the Retry-After of the route whose error is returned
+
+    @unit
+    Scenario: A 200 that is no API answer does not count as one
+      Given an address that answers 200 with a page, plain text or nothing on the first route
+      When a chat, Responses or Messages call is dispatched, streamed or not
+      Then it is answered on the other route
+      And the route that showed the page is not kept
+
+    @unit
+    Scenario: An API answer with another content type still counts
+      Given an address that sends JSON or an event stream without the content type of it
+      When a chat completion is dispatched, streamed or not
+      Then it is answered with one call
 
     @unit
     Scenario: A rate limit or a timeout is not tried elsewhere
@@ -150,6 +170,12 @@ Feature: Azure OpenAI behind an own address
       Given more own addresses in use at once than the gateway keeps open
       When each gets chat completions
       Then every call is answered
+
+    @unit
+    Scenario: A long call does not hold up others when its address is pushed out
+      Given a call to an address that is still running
+      When more addresses are used than the gateway keeps open, and then the first one again
+      Then the new calls to it are answered while the long one still runs
 
     @unit
     Scenario: Two credentials on one address do not share a kept route
@@ -180,6 +206,12 @@ Feature: Azure OpenAI behind an own address
       When it is dispatched to an address that serves only the deployment route
       Then the address receives all three
       And the answer names the provider azure, streamed or not
+
+    @unit
+    Scenario: A Messages call sent as a chat completion keeps its user and cache key
+      Given an address that takes only chat completions
+      When a /v1/messages call with a user id is dispatched, streamed or not
+      Then the address receives the user and the prompt_cache_key a Responses call would carry
 
     @unit
     Scenario: The settings the NLP service gets decide the address that is called

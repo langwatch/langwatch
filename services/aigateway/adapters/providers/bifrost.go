@@ -1170,7 +1170,7 @@ func (r *BifrostRouter) dispatchResponsesStream(
 		return nil, openError(ctx, berr, bifrostResponseHeaders(bfCtx))
 	}
 	if err := emptyStream(ch); err != nil {
-		return nil, err
+		return nil, notAPIAnswerError{err}
 	}
 	return &bifrostStreamIterator{ch: ch, searchSteps: webSearchStepsOf(cred.ProviderID)}, nil
 }
@@ -1446,6 +1446,9 @@ func (r *BifrostRouter) responseFromBifrostError(
 	bfCtx *bfschemas.BifrostContext,
 	reqType domain.RequestType,
 ) (*domain.Response, bool) {
+	if bfNotAPIAnswer(berr) && credentialFromContext(bfCtx).ProviderID == domain.ProviderAzure {
+		return nil, false
+	}
 	raw, ok := rawResponseFromBifrostError(berr, reqType, webSearchStepsOf(credentialFromContext(bfCtx).ProviderID))
 	if !ok {
 		return nil, false
@@ -2190,6 +2193,9 @@ type anthropicCompatRegistry struct {
 	// drained its provider: a request still running there may open a new
 	// tunnel, and the proxy authorizes it by key. Counted per eviction.
 	draining map[string]*drainingPin
+	// leaving counts the teardowns running per key. Bifrost holds a key's lock
+	// until its last call ends, so a new call to that endpoint takes another key.
+	leaving map[string]int
 }
 
 type drainingPin struct {
@@ -2208,6 +2214,7 @@ func newAnthropicCompatRegistry(capacity int) *anthropicCompatRegistry {
 		entries:  make(map[string]*list.Element),
 		order:    list.New(),
 		draining: make(map[string]*drainingPin),
+		leaving:  make(map[string]int),
 	}
 }
 
@@ -2218,9 +2225,13 @@ func (reg *anthropicCompatRegistry) register(cred domain.Credential) bfschemas.M
 	return reg.registerEndpoint(endpoint, key)
 }
 
-// registerEndpoint is register for an endpoint the caller derived itself.
+// registerEndpoint is register for an endpoint the caller derived itself. The
+// key it returns differs from the given one while that one is torn down.
 func (reg *anthropicCompatRegistry) registerEndpoint(endpoint anthropicCompatEndpoint, key bfschemas.ModelProvider) bfschemas.ModelProvider {
 	reg.mu.Lock()
+	for derived, n := key, 2; reg.leaving[string(key)] > 0; n++ {
+		key = bfschemas.ModelProvider(fmt.Sprintf("%s-%d", derived, n))
+	}
 	if el, ok := reg.entries[string(key)]; ok {
 		reg.order.MoveToFront(el)
 		reg.mu.Unlock()
@@ -2265,10 +2276,30 @@ func (reg *anthropicCompatRegistry) registerEndpoint(endpoint anthropicCompatEnd
 // because the next eviction of that key schedules the teardown again.
 func (reg *anthropicCompatRegistry) releaseEvicted(key bfschemas.ModelProvider, release func(bfschemas.ModelProvider)) {
 	defer reg.drained(string(key))
-	if _, live := reg.lookup(string(key)); live {
+	if !reg.leave(string(key)) {
 		return
 	}
+	defer reg.left(string(key))
 	release(key)
+}
+
+// leave starts the teardown of a key that is not in the live set.
+func (reg *anthropicCompatRegistry) leave(key string) bool {
+	reg.mu.Lock()
+	defer reg.mu.Unlock()
+	if _, live := reg.entries[key]; live {
+		return false
+	}
+	reg.leaving[key]++
+	return true
+}
+
+func (reg *anthropicCompatRegistry) left(key string) {
+	reg.mu.Lock()
+	defer reg.mu.Unlock()
+	if reg.leaving[key]--; reg.leaving[key] <= 0 {
+		delete(reg.leaving, key)
+	}
 }
 
 // drained ends one eviction's hold on a private endpoint binding.

@@ -9,7 +9,6 @@ import (
 	"time"
 
 	lru "github.com/hashicorp/golang-lru/v2"
-	bfschemas "github.com/maximhq/bifrost/core/schemas"
 
 	"github.com/langwatch/langwatch/services/aigateway/domain"
 )
@@ -61,27 +60,11 @@ type azureRouteOrder struct {
 	resource bool
 }
 
-// What an attempt's status can be besides an HTTP one.
-const (
-	azureAnswered = 0
-	azureNoStatus = -1
-)
-
-func azureStatus(berr *bfschemas.BifrostError) int {
-	switch {
-	case berr == nil:
-		return azureAnswered
-	case bfIsProviderAnswer(berr):
-		return bfStatus(berr)
-	default:
-		return azureNoStatus
-	}
-}
-
 // absent reports a status that says the route is not there. A resource answers
-// 404 only; gateways and proxies also refuse an unknown path with 403 or 405.
+// 404 only; gateways and proxies also refuse an unknown path with 403 or 405,
+// or show a page.
 func (o azureRouteOrder) absent(status int) bool {
-	return status == http.StatusNotFound ||
+	return status == http.StatusNotFound || status == azureNoDeployment || status == azureNotAPI ||
 		(!o.resource && (status == http.StatusForbidden || status == http.StatusMethodNotAllowed))
 }
 
@@ -97,24 +80,6 @@ func (o azureRouteOrder) triesNext(status int) bool {
 		return false
 	default:
 		return true
-	}
-}
-
-// azureErrorRank orders attempts by what they tell the customer: an answer, then
-// a refused key or a spent limit, a missing route last.
-func azureErrorRank(status int) int {
-	switch {
-	case status == azureAnswered:
-		return 4
-	case status == http.StatusUnauthorized || status == http.StatusTooManyRequests:
-		return 3
-	case status == http.StatusNotFound || status == http.StatusMethodNotAllowed || status == http.StatusNotImplemented,
-		status >= http.StatusMultipleChoices && status < http.StatusBadRequest:
-		return 0
-	case status == http.StatusForbidden || status == azureNoStatus || status >= http.StatusInternalServerError:
-		return 1
-	default:
-		return 2
 	}
 }
 

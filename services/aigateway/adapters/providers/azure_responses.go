@@ -2,10 +2,7 @@ package providers
 
 import (
 	"context"
-	"errors"
-	"net/http"
 
-	"github.com/langwatch/langwatch/pkg/herr"
 	"github.com/langwatch/langwatch/services/aigateway/domain"
 )
 
@@ -47,22 +44,4 @@ func azureResponses[T any](r *BifrostRouter, call translatedResponses, send func
 		resp, _ := any(out).(*domain.Response)
 		return azureAnswerStatus(resp, err)
 	})
-}
-
-// azureAnswerStatus is the HTTP status of a finished attempt. A request the
-// chat conversion refuses counts as a 400: the Responses route may take it.
-func azureAnswerStatus(resp *domain.Response, err error) int {
-	var upstream *domain.UpstreamError
-	switch {
-	case errors.As(err, &upstream):
-		return upstream.StatusCode
-	case err != nil && (herr.IsCode(err, domain.ErrUnsupportedParameter) || herr.IsCode(err, domain.ErrBadRequest)):
-		return http.StatusBadRequest
-	case err != nil:
-		return azureNoStatus
-	case resp != nil && resp.StatusCode >= http.StatusMultipleChoices:
-		return resp.StatusCode
-	default:
-		return azureAnswered
-	}
 }
