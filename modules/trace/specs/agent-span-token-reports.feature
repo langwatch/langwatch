@@ -8,19 +8,28 @@ Feature: A trace counts its model calls' tokens and cost once, whatever framewor
   # span; AG2 sends a `record_usage` span beside each `chat` span with the same usage.
   #
   # An `invoke_agent` span with usage is a report: it restates calls. The trace keeps two
-  # running sums per metric, one over model calls and one over reports, and its total is
-  # the larger of the two. Sums only grow and adding commutes, so the total does not
-  # depend on the order spans arrive in, or on how they are split over requests.
+  # running sums, one over model calls and one over reports, and counts one side whole:
+  # the reports only when they hold more input plus output tokens, else the calls. Tokens
+  # and cost always come from the same side, since a report's cost is priced at one model
+  # over summed tokens. Sums only grow and adding commutes, so the total does not depend on
+  # the order spans arrive in. A cost the framework sent on a report counts when it wins.
+  # Usage an older worker added to the total alone stays in it, on both sides.
   # AG2 usage records are plain copies, like Codex's echo spans: they count nothing.
   #
   # Limits:
   #   - An agent whose model calls are not traced, next to unrelated traced calls in the
-  #     same trace, counts the larger of the two, not both.
+  #     same trace, counts the side with more tokens, not both.
+  #   - An outer agent whose report already includes its inner agent's report is added to
+  #     it (AI SDK 7 and Agent Framework report their own calls only).
+  #   - An `invoke_agent` span with a cost and no tokens, and an `invoke_workflow` span,
+  #     are not reports: their usage adds to the calls, as before.
   #   - The usage of a failed AG2 call that sits only on its usage record is not counted.
   #   - The per-minute analytics rollup (behind release_event_sourced_analytics_read) is
   #     filled span by span and cannot apply a per-trace rule; it still counts reports.
   #   - Cost by model reads stored spans only, never log usage. With an agent report, log
   #     usage the report covers lands in the report's model; log usage beyond it is missing.
+  #   - Braided trace totals and the per-span token charts (`spans.metrics.*_tokens`) still
+  #     add up every span, as before.
   #   - Traces stored before this change keep the totals they were stored with.
   #
   # Implementation:
@@ -61,7 +70,7 @@ Feature: A trace counts its model calls' tokens and cost once, whatever framewor
     Given an agent report, a step span and a chat span of one AI SDK 7 call
     When they are folded in every order, one span per request
     Then each order ends with the same tokens, cost, cache and reasoning totals
-    And no order shows a total lower than one it showed before
+    And no order shows fewer tokens than it showed before
 
   @unit
   Scenario: A trace with no agent report folds exactly as before
@@ -98,10 +107,37 @@ Feature: A trace counts its model calls' tokens and cost once, whatever framewor
     When it is normalised
     Then it is not marked as a report and counts nothing
 
+  @unit
+  Scenario: Calls and reports with the same tokens count the calls' tokens and cost
+    Given an agent report priced at one model over its summed tokens
+    And its two calls, one to a cheap and one to an expensive model, with the same tokens
+    When the trace is folded, in any order
+    Then the trace shows the calls' tokens and the sum of the calls' own costs
+
+  @unit
+  Scenario: A report with more tokens than the calls counts the report's tokens and cost
+    Given an agent report with more input plus output tokens than its traced calls
+    When the trace is folded
+    Then the trace shows the report's tokens and the report's cost, never the calls' cost
+    And a cost the framework sent on the report counts when the report wins
+
+  @unit
+  Scenario: A trace an older worker added to keeps every call it counted
+    Given a trace with an agent report folded by this rule
+    And spans a worker without this rule added to the total only
+    When a later span is folded by this rule
+    Then the total keeps what the older worker added and never goes down
+
+  @unit
+  Scenario: The cost per scenario role counts an agent's report once
+    Given a scenario role whose agent span reports the usage of its own model call
+    When the cost per role is worked out
+    Then the role's cost counts that model call once
+
   @integration
-  Scenario: Cost by model keeps calls in their bucket and gives a report only what calls do not cover
-    Given a trace whose agent report is larger than its model calls
+  Scenario: Cost by model takes the counted side's usage, each in its own model
+    Given traces whose agent reports win, tie with or lose to their model calls
     When cost and tokens are grouped by model
-    Then each call span keeps its own usage in its model's bucket
-    And the agent span's model bucket gets only the difference
-    And the buckets add up to the trace total
+    Then a trace that counts its calls fills each call's model bucket
+    And a trace that counts its reports fills each report's model bucket
+    And the buckets add up to the trace totals

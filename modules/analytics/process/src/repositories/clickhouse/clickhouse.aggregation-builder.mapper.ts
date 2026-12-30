@@ -754,10 +754,15 @@ function buildSpanModelPartitionJoin(spanTimeFilter: string): string {
     ["ReasoningTokens", contribution(spanFirstPositiveExpr(["gen_ai.usage.reasoning_tokens"]))],
   ] as const;
   const names = metrics.map(([name]) => name);
-  // A trace totals max(calls, reports) per metric: calls keep their bucket, and a report's
-  // bucket gets only its share of what the calls do not cover (agent-span-token-reports.feature).
-  const uncoveredShare = (name: string) =>
-    `if(TraceReport${name} > 0, greatest(TraceReport${name} - TraceCall${name}, 0) / TraceReport${name}, 0)`;
+  // A trace counts one side whole: reports only when they hold more tokens than the calls,
+  // so each bucket takes that side's usage (agent-span-token-reports.feature).
+  const reportsWin =
+    "TraceReportPromptTokens + TraceReportCompletionTokens > TraceCallPromptTokens + TraceCallCompletionTokens";
+  const bucketSums = (name: string) =>
+    `sumIf(Span${name}, NOT SpanIsReport) AS BucketCall${name}, ` +
+    `sumIf(Span${name}, SpanIsReport) AS BucketReport${name}`;
+  const traceSums = (name: string) =>
+    `sum(BucketCall${name}) AS TraceCall${name}, sum(BucketReport${name}) AS TraceReport${name}`;
   const bucketTuple = names.flatMap((name) => [`BucketCall${name}`, `BucketReport${name}`]);
   return `LEFT JOIN (
         SELECT
@@ -768,7 +773,7 @@ function buildSpanModelPartitionJoin(spanTimeFilter: string): string {
           ${names
             .map(
               (name, index) =>
-                `bucket.${2 * index + 2} + bucket.${2 * index + 3} * ${uncoveredShare(name)} AS SpanModel${name}`,
+                `if(${reportsWin}, bucket.${2 * index + 3}, bucket.${2 * index + 2}) AS SpanModel${name}`,
             )
             .join(",\n          ")}
         FROM (
@@ -776,7 +781,7 @@ function buildSpanModelPartitionJoin(spanTimeFilter: string): string {
             TenantId,
             TraceId,
             sum(BucketSpanCount) AS TraceSpanCount,
-            ${names.map((name) => `sum(BucketCall${name}) AS TraceCall${name}, sum(BucketReport${name}) AS TraceReport${name}`).join(",\n            ")},
+            ${names.map(traceSums).join(",\n            ")},
             groupArray(tuple(SpanModelKey, ${bucketTuple.join(", ")})) AS buckets
           FROM (
             SELECT
@@ -784,7 +789,7 @@ function buildSpanModelPartitionJoin(spanTimeFilter: string): string {
               TraceId,
               SpanModelKey,
               count() AS BucketSpanCount,
-              ${names.map((name) => `sumIf(Span${name}, NOT SpanIsReport) AS BucketCall${name}, sumIf(Span${name}, SpanIsReport) AS BucketReport${name}`).join(",\n              ")}
+              ${names.map(bucketSums).join(",\n              ")}
             FROM (
               SELECT
                 TenantId,

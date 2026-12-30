@@ -8,7 +8,19 @@ import {
   type SpanTokenAccumulationState,
 } from "../../../index.ts";
 
-function span({ id, report }: { id: string; report: boolean }): NormalizedSpan {
+function span({
+  id,
+  report,
+  input = report ? 2 : 1,
+  output = report ? 2 : 1,
+  attributes = {},
+}: {
+  id: string;
+  report: boolean;
+  input?: number;
+  output?: number;
+  attributes?: Record<string, string | number>;
+}): NormalizedSpan {
   return {
     id,
     traceId: "trace-1",
@@ -26,9 +38,10 @@ function span({ id, report }: { id: string; report: boolean }): NormalizedSpan {
     resourceAttributes: {},
     spanAttributes: {
       "gen_ai.request.model": "gpt-5-mini",
-      "gen_ai.usage.input_tokens": report ? 2 : 1,
-      "gen_ai.usage.output_tokens": report ? 2 : 1,
+      "gen_ai.usage.input_tokens": input,
+      "gen_ai.usage.output_tokens": output,
       ...(report ? { "langwatch.reserved.usage_report": "true" } : {}),
+      ...attributes,
     },
     events: [],
     links: [],
@@ -56,8 +69,17 @@ const emptyState: SpanTokenAccumulationState = {
   attributes: {},
 };
 
+type Folded = SpanTokenAccumulationState;
+
 function foldCosts(spans: { span: NormalizedSpan; cost: number }[]): number | null {
-  let state = emptyState;
+  return foldAll(spans).totalCost;
+}
+
+function foldAll(
+  spans: { span: NormalizedSpan; cost: number }[],
+  start: Folded = emptyState,
+): Folded {
+  let state = start;
   for (const { span: next, cost } of spans) {
     const folded = accumulateSpanTokens({
       state,
@@ -72,7 +94,20 @@ function foldCosts(spans: { span: NormalizedSpan; cost: number }[]): number | nu
       attributes: { ...state.attributes, ...folded.usageAttributes },
     };
   }
-  return state.totalCost;
+  return state;
+}
+
+/** What a worker without the report rule adds: the span's tokens and cost onto the total. */
+function oldWorkerAdds(
+  state: Folded,
+  { input, output, cost }: { input: number; output: number; cost: number },
+): Folded {
+  return {
+    ...state,
+    totalPromptTokenCount: (state.totalPromptTokenCount ?? 0) + input,
+    totalCompletionTokenCount: (state.totalCompletionTokenCount ?? 0) + output,
+    totalCost: (state.totalCost ?? 0) + cost,
+  };
 }
 
 describe("accumulateSpanTokens with an agent report and sub-micro-dollar costs", () => {
@@ -84,5 +119,103 @@ describe("accumulateSpanTokens with an agent report and sub-micro-dollar costs",
   it("rounds cost the same whether the report comes first or last", () => {
     expect(foldCosts([report, call1, call2])).toBe(foldCosts([call1, call2, report]));
     expect(foldCosts([call1, report, call2])).toBe(foldCosts([call1, call2, report]));
+  });
+});
+
+describe("accumulateSpanTokens choosing calls or reports", () => {
+  describe("given an agent whose calls use a cheap and an expensive model", () => {
+    // The agent span is priced at one model over the summed tokens; the calls at their own.
+    const cheap = {
+      span: span({ id: "nano", report: false, input: 50, output: 10 }),
+      cost: 0.0001,
+    };
+    const pricey = { span: span({ id: "big", report: false, input: 50, output: 10 }), cost: 0.006 };
+    const agent = { span: span({ id: "agent", report: true, input: 100, output: 20 }), cost: 0.12 };
+
+    /** @scenario "Calls and reports with the same tokens count the calls' tokens and cost" */
+    it("takes the calls' tokens and cost, in every order", () => {
+      for (const order of [
+        [agent, cheap, pricey],
+        [cheap, agent, pricey],
+        [cheap, pricey, agent],
+      ]) {
+        const state = foldAll(order);
+        expect(state.totalPromptTokenCount).toBe(100);
+        expect(state.totalCompletionTokenCount).toBe(20);
+        expect(state.totalCost).toBe(0.0061);
+      }
+    });
+  });
+
+  describe("given an agent that reports more tokens than its traced calls", () => {
+    const call = { span: span({ id: "chat", report: false, input: 60, output: 10 }), cost: 0.006 };
+
+    /** @scenario "A report with more tokens than the calls counts the report's tokens and cost" */
+    it("takes the report's tokens and our price for them, never the calls' cost", () => {
+      const agent = {
+        span: span({ id: "agent", report: true, input: 100, output: 5 }),
+        cost: 0.009,
+      };
+      const state = foldAll([call, agent]);
+
+      expect(state.totalPromptTokenCount).toBe(100);
+      expect(state.totalCompletionTokenCount).toBe(5);
+      expect(state.totalCost).toBe(0.009);
+    });
+
+    it("takes a cost the framework sent on the report when the report wins", () => {
+      const sent = {
+        span: span({
+          id: "agent",
+          report: true,
+          input: 100,
+          output: 5,
+          attributes: { "langwatch.span.cost": 0.004 },
+        }),
+        cost: 0.004,
+      };
+
+      expect(foldAll([sent, call]).totalCost).toBe(0.004);
+    });
+
+    it("ignores a cost the framework sent on a report the calls outweigh", () => {
+      const sent = {
+        span: span({
+          id: "agent",
+          report: true,
+          input: 30,
+          output: 5,
+          attributes: { "langwatch.span.cost": 0.5 },
+        }),
+        cost: 0.5,
+      };
+
+      expect(foldAll([sent, call]).totalCost).toBe(0.006);
+    });
+  });
+
+  describe("given a worker without the report rule folding spans in the middle", () => {
+    /** @scenario "A trace an older worker added to keeps every call it counted" */
+    it("keeps what the older worker added and never goes down", () => {
+      const call = (id: string, input: number) => ({
+        span: span({ id, report: false, input, output: 0 }),
+        cost: input / 1000,
+      });
+      const agent = { span: span({ id: "agent", report: true, input: 100, output: 0 }), cost: 0.1 };
+      const before = foldAll([call("c1", 50), agent]);
+      expect(before.totalPromptTokenCount).toBe(100);
+
+      const old = oldWorkerAdds(oldWorkerAdds(before, { input: 50, output: 0, cost: 0.05 }), {
+        input: 50,
+        output: 0,
+        cost: 0.05,
+      });
+      const after = foldAll([call("c4", 10)], old);
+
+      expect(after.totalPromptTokenCount).toBeGreaterThanOrEqual(old.totalPromptTokenCount ?? 0);
+      // The older worker's 100 is kept on both sides; the report still covers the new call.
+      expect(after.totalPromptTokenCount).toBe(200);
+      expect(after.totalCost).toBe(0.2);
+    });
   });
 });

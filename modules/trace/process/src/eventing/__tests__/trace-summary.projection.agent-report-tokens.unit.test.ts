@@ -47,9 +47,10 @@ describe("applySpanToSummary with agent usage reports", () => {
         let previous = 0;
         for (const span of order) {
           state = TraceSummaryFoldProjection.applySpanToSummary({ state, span, runtime });
-          const prompt = state.totalPromptTokenCount ?? 0;
-          expect(prompt).toBeGreaterThanOrEqual(previous);
-          previous = prompt;
+          const tokens =
+            (state.totalPromptTokenCount ?? 0) + (state.totalCompletionTokenCount ?? 0);
+          expect(tokens).toBeGreaterThanOrEqual(previous);
+          previous = tokens;
         }
         return {
           ...totals(state),

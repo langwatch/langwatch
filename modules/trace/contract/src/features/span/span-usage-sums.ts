@@ -87,10 +87,21 @@ export function readCacheSums(
   };
 }
 
+/** The side the trace counts: reports only when they hold more tokens; a tie counts the calls. */
+function winner(calls: UsageSums, reports: UsageSums): UsageSums {
+  const tokens = (sums: UsageSums) => sums.promptTokens + sums.completionTokens;
+  return tokens(reports) > tokens(calls) ? reports : calls;
+}
+
+/** What a stored total holds beyond its sums: spans a worker without this rule added. */
+function unexplained(totals: UsageSums, explained: UsageSums): UsageSums {
+  return combine(totals, explained, (total, sum) => (total - sum > 1e-9 ? total - sum : 0));
+}
+
 /**
- * Folds one span's usage into the trace: model calls and reports are two running sums and
- * the total per metric is the larger. A trace with no report keeps today's plain sum and
- * gets no sum attributes. Spec: modules/trace/specs/agent-span-token-reports.feature.
+ * Folds one span's usage into the trace: model calls and reports are two running sums, and
+ * the trace counts one side whole, tokens and cost alike. A trace with no report keeps the
+ * plain sum and gets no sum attributes. Spec: modules/trace/specs/agent-span-token-reports.feature.
  */
 export function foldUsageSums({
   totals,
@@ -110,13 +121,17 @@ export function foldUsageSums({
     next = combine(totals, usage, (a, b) => a + b);
   } else {
     // Before the first report the totals are the calls' sum.
-    const calls = reportsSeen ? sumsOf(attributes[RESERVED_USAGE_CALLS]) : totals;
-    const reports = sumsOf(attributes[RESERVED_USAGE_REPORTS]);
+    const storedCalls = reportsSeen ? sumsOf(attributes[RESERVED_USAGE_CALLS]) : totals;
+    const storedReports = sumsOf(attributes[RESERVED_USAGE_REPORTS]);
+    // Kept on both sides, so it stays in the total whichever side counts.
+    const kept = unexplained(totals, winner(storedCalls, storedReports));
+    const calls = addRounded(storedCalls, kept);
+    const reports = addRounded(storedReports, kept);
     const nextCalls = isReport ? calls : addRounded(calls, usage);
     const nextReports = isReport ? addRounded(reports, usage) : reports;
     written[RESERVED_USAGE_CALLS] = JSON.stringify(nextCalls);
     written[RESERVED_USAGE_REPORTS] = JSON.stringify(nextReports);
-    next = combine(nextCalls, nextReports, Math.max);
+    next = winner(nextCalls, nextReports);
   }
 
   for (const [metric, key] of CACHE_KEYS) {

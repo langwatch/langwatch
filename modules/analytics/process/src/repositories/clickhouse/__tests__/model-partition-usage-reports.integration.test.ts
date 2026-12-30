@@ -1,6 +1,6 @@
 /**
  * Tokens and cost grouped by model, for traces whose agent span reports the usage of its own
- * model calls: calls keep their bucket and a report adds only what the calls do not cover.
+ * model calls: each trace counts one side whole, the reports only when they hold more tokens.
  * @see modules/trace/specs/agent-span-token-reports.feature
  * @integration
  * @vitest-environment node
@@ -34,7 +34,10 @@ interface SeedSpan {
   report: boolean;
 }
 
-/** Agent only (40); AI SDK 7, agent and chat repeat 8; agent reports 1000 over a chat of 600. */
+/**
+ * Agent only (40); AI SDK 7, agent and chat repeat 8; agent reports 1000 over a chat of 600;
+ * two models, where the agent's price for the summed tokens is far above its calls' cost.
+ */
 const SPANS: SeedSpan[] = [
   { trace: "agent-only", span: "a1", model: "gpt-agent", prompt: 40, cost: 0.4, report: true },
   { trace: "ai-sdk-7", span: "b1", model: "gpt-5-mini", prompt: 8, cost: 0.08, report: true },
@@ -42,13 +45,17 @@ const SPANS: SeedSpan[] = [
   { trace: "ai-sdk-7", span: "b3", model: "gpt-5-mini", prompt: 8, cost: 0.08, report: false },
   { trace: "partial", span: "c1", model: "gpt-agent", prompt: 1000, cost: 1, report: true },
   { trace: "partial", span: "c2", model: "gpt-chat", prompt: 600, cost: 0.6, report: false },
+  { trace: "two-models", span: "d1", model: "gpt-agent", prompt: 100, cost: 1.2, report: true },
+  { trace: "two-models", span: "d2", model: "gpt-nano", prompt: 50, cost: 0.001, report: false },
+  { trace: "two-models", span: "d3", model: "gpt-big", prompt: 50, cost: 0.06, report: false },
 ];
 
-/** Each trace's folded total: max(calls, reports) per metric. */
+/** Each trace's folded total: the side with more tokens, its tokens and cost; ties count calls. */
 const TRACES = [
   { trace: "agent-only", spans: 1, prompt: 40, cost: 0.4, models: ["gpt-agent"] },
   { trace: "ai-sdk-7", spans: 3, prompt: 8, cost: 0.08, models: ["gpt-5-mini"] },
   { trace: "partial", spans: 2, prompt: 1000, cost: 1, models: ["gpt-chat", "gpt-agent"] },
+  { trace: "two-models", spans: 3, prompt: 100, cost: 0.061, models: ["gpt-big", "gpt-nano"] },
 ];
 
 let client: ClickHouseClient;
@@ -129,12 +136,15 @@ describe("given traces whose agent spans report their own model calls", () => {
   });
 
   describe("when prompt tokens are grouped by model", () => {
-    /** @scenario "Cost by model keeps calls in their bucket and gives a report only what calls do not cover" */
-    it("keeps calls in their bucket and gives each report only what the calls do not cover", async () => {
+    /** @scenario "Cost by model takes the counted side's usage, each in its own model" */
+    it("gives each bucket the counted side's tokens", async () => {
       expect(await byModel("performance.prompt_tokens")).toEqual({
-        "gpt-agent": 40 + 400,
+        "gpt-agent": 40 + 1000,
         "gpt-5-mini": 8,
-        "gpt-chat": 600,
+        // The partial trace counts its report, so its call's model keeps a named, empty bucket.
+        "gpt-chat": 0,
+        "gpt-nano": 50,
+        "gpt-big": 50,
       });
     });
   });
@@ -144,8 +154,14 @@ describe("given traces whose agent spans report their own model calls", () => {
       const buckets = await byModel("performance.total_cost");
       const sum = Object.values(buckets).reduce((acc, value) => acc + value, 0);
 
-      expect(buckets).toEqual({ "gpt-agent": 0.8, "gpt-5-mini": 0.08, "gpt-chat": 0.6 });
-      expect(Math.round(sum * 1e6) / 1e6).toBe(0.4 + 0.08 + 1);
+      expect(buckets).toEqual({
+        "gpt-agent": 1.4,
+        "gpt-5-mini": 0.08,
+        "gpt-chat": 0,
+        "gpt-nano": 0.001,
+        "gpt-big": 0.06,
+      });
+      expect(Math.round(sum * 1e6) / 1e6).toBe(0.4 + 0.08 + 1 + 0.061);
     });
   });
 });
