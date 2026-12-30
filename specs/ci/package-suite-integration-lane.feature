@@ -434,6 +434,9 @@ Feature: A package's integration suite runs in CI when it declares one
       And a step that runs the script of another package only does not count
       And a step that names a file or folder to run does not count
       And a path that is an option's value, such as a config or an output file, narrows nothing
+      And a step whose --exclude leaves files out does not count
+      And a file after a redirection counts, while a plain redirection does not
+      And a coverage flag that takes no value leaves the word after it a file filter
       And a step that takes its package from a row of the job's matrix counts
 
     @unit
