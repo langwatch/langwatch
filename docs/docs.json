@@ -571,6 +571,7 @@
               "integration/python/integrations/ag2",
               "integration/docker-agent",
               "integration/mcp-use",
+              "integration/typescript/integrations/assistant-ui",
               "integration/python/integrations/semantic-kernel",
               "integration/java/integrations/spring-ai",
               "integration/java/integrations/quarkus-langchain4j",

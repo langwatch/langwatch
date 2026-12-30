@@ -57550,6 +57550,13 @@ LangWatch integrates with these AI frameworks
     arrow
   />
   <Card
+    title="assistant-ui"
+    icon="messages"
+    href="/integration/typescript/integrations/assistant-ui"
+    horizontal
+    arrow
+  />
+  <Card
     title="Semantic Kernel"
     icon="/images/logos/semantic-kernel.png"
     href="/integration/python/integrations/semantic-kernel"
@@ -67828,6 +67835,120 @@ Now that you have basic tracing working, explore:
   Start simple and add complexity gradually. You can always add more detailed tracing later as your
   application grows!
 </Tip>
+
+---
+
+# FILE: ./integration/typescript/integrations/assistant-ui.mdx
+
+---
+title: assistant-ui Integration
+sidebarTitle: assistant-ui
+description: Trace the chat route behind an assistant-ui app with LangWatch, with one conversation per thread.
+keywords: assistant-ui, react, chat ui, next.js, vercel ai sdk, langwatch, tracing, observability
+---
+
+[assistant-ui](https://github.com/assistant-ui/assistant-ui) is a React library for AI chat interfaces. The model calls run in your server route, so that is where you add LangWatch. This page covers a Next.js route that uses AI SDK 7.
+
+## Installation
+
+```bash
+npm i langwatch ai @ai-sdk/otel @ai-sdk/openai
+```
+
+## Usage
+
+<Info>
+  The LangWatch API key is configured by default via the `LANGWATCH_API_KEY` environment variable.
+</Info>
+
+<Steps>
+<Step title="Start tracing with the server">
+
+Create `instrumentation.ts` at the project root, or in `src/` if your project has that folder:
+
+```typescript instrumentation.ts
+export async function register() {
+  if (process.env.NEXT_RUNTIME !== "nodejs") return;
+
+  const { OpenTelemetry } = await import("@ai-sdk/otel");
+  const { registerTelemetry } = await import("ai");
+  const { setupObservability } = await import("langwatch/observability/node");
+
+  setupObservability({ serviceName: "<project_name>" });
+  registerTelemetry(new OpenTelemetry());
+}
+```
+
+`registerTelemetry` turns on tracing for every AI SDK call, so the calls need no option of their own.
+
+</Step>
+<Step title="Group messages by thread">
+
+The assistant-ui runtime `useChatRuntime` sends the thread id as `id`. Set it on a span around the call. If you already have a route, keep your own `streamText` options, such as `instructions` and `tools`, and add only the span:
+
+```typescript app/api/chat/route.ts
+import { openai } from "@ai-sdk/openai";
+import {
+  convertToModelMessages,
+  createUIMessageStreamResponse,
+  streamText,
+  toUIMessageStream,
+} from "ai";
+import type { UIMessage } from "ai";
+import { getLangWatchTracer } from "langwatch";
+
+const tracer = getLangWatchTracer("assistant-ui");
+
+export async function POST(req: Request) {
+  const { id, messages }: { id: string; messages: UIMessage[] } =
+    await req.json();
+
+  return tracer.withActiveSpan("chat", async (span) => {
+    span.setAttribute("langwatch.thread.id", id);
+
+    const result = streamText({
+      model: openai("gpt-6-luna"),
+      messages: await convertToModelMessages(messages),
+      abortSignal: req.signal,
+    });
+
+    return createUIMessageStreamResponse({
+      stream: toUIMessageStream({ stream: result.stream }),
+    });
+  });
+}
+```
+
+</Step>
+</Steps>
+
+The browser code of your assistant-ui app stays as it is.
+
+<Note>
+  On a serverless platform, a function can stop before a batch of spans is sent. Pass `langwatch: { processorType: "simple" }` to `setupObservability` to send each span as soon as it ends.
+</Note>
+
+## Keep message text out of LangWatch
+
+The AI SDK records prompts and answers by default. To leave them out, pass this to `streamText`:
+
+```typescript
+telemetry: { recordInputs: false, recordOutputs: false },
+```
+
+Token counts and timings are still sent.
+
+## Check it worked
+
+Send two messages in the same chat. Then open your project in LangWatch: two new traces appear in the traces list within a few seconds, both with the same thread id. Open one to see the model call with its messages and token usage.
+
+If no trace appears, check that `LANGWATCH_API_KEY` is set in the environment the server runs in, and that `instrumentation.ts` is in the right folder.
+
+## Related
+
+- [Vercel AI SDK](/integration/typescript/integrations/vercel-ai-sdk) - Trace AI SDK calls outside a chat interface
+- [Tracking conversations](/integration/typescript/tutorials/tracking-conversations) - How threads work in LangWatch
+- [Capturing metadata](/integration/typescript/tutorials/capturing-metadata) - Add the user and your own fields to a trace
 
 ---
 
