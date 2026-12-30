@@ -35,6 +35,16 @@ Feature: The spend wire rates every billed quantity and marks what it cannot pri
       When the spend wire rates it
       Then only the token quantities are charged
 
+    # Google bills Gemini 2.5 once per grounded prompt at 35 USD per 1,000 and
+    # Gemini 3 and newer per search query at 14 USD per 1,000. The upstream
+    # source prices both at the per-query rate, so the overlay corrects 2.5.
+    @unit
+    Scenario: A grounded Gemini 2.5 answer is priced at Google's price per grounded prompt
+      Given a spend record for a Gemini 2.5 model with one web search
+      When the spend wire rates it
+      Then the search adds 0.035 USD
+      And the same search on a Gemini 3 or newer model adds 0.014 USD
+
   Rule: Every lane records the web searches the provider reports, streamed or not
 
     # The provider's own count wins whenever the gateway holds its bytes:
@@ -96,12 +106,32 @@ Feature: The spend wire rates every billed quantity and marks what it cannot pri
       Given a Codex answer whose output items include two web search calls
       When it is read streamed and not streamed
       Then the usage records two web searches
+      And an answer that searched once, opened a page and found text in it records one
 
     @unit
     Scenario: An Anthropic body the engine could not decode keeps its cache counts
       Given an Anthropic /v1/messages body with cache reads, cache writes and two web searches
       When the gateway reads its usage from the raw body
       Then the cache reads, cache writes and searches are all recorded
+
+  Rule: On OpenAI and Azure OpenAI only a search step of a web search counts
+
+    # A web search lists one web_search_call item per step: a search, opening
+    # a page or finding text in a page. OpenAI bills only the search action.
+    # An item with no action is an older answer and still counts.
+
+    @unit
+    Scenario: Only a search step of an OpenAI web search counts as a web search
+      Given an OpenAI or Azure OpenAI answer that searched once, opened a page and found text in it
+      When it is read on /v1/responses or /v1/messages, streamed or not
+      Then the usage records one web search
+      And an answer whose two web search items name no action records two
+
+    @unit
+    Scenario: A provider that does not say how it bills a search step counts every step
+      Given an xAI answer that searched once, opened a page and found text in it
+      When the gateway reads its usage
+      Then the usage records three web searches
 
   Rule: A spend row that burned something and rated at zero is marked unpriced
 

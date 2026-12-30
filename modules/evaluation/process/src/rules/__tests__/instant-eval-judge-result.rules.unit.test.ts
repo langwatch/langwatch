@@ -7,7 +7,10 @@ import {
 import { describe, expect, it } from "vitest";
 
 import type { InstantEvalJudge } from "../instant-eval-judge-question.rules.ts";
-import { instantEvalJudgeResult } from "../instant-eval-judge-result.rules.ts";
+import {
+  instantEvalJudgeResult,
+  instantEvalRecalledResultOf,
+} from "../instant-eval-judge-result.rules.ts";
 
 const booleanJudge: InstantEvalJudge = {
   evaluatorType: "langevals/llm_boolean",
@@ -81,6 +84,38 @@ describe("instantEvalJudgeResult", () => {
       expect(both).toMatchObject({
         raw_response: { input_fitted: { original_tokens: 170_000, fitted_tokens: 13_500 } },
       });
+    });
+  });
+
+  describe("given a kept verdict for a text the request cut", () => {
+    /** @scenario "A monitor's kept verdict for a text it shortened says so, as the first result did" */
+    it("carries the same sentence and sizes as the first result, and no cost", () => {
+      const fitting = { originalTokens: 74_097, fittedTokens: 23_079 };
+      const judged = instantEvalJudgeResult({
+        judge: booleanJudge,
+        judgement: answered({ probability: 0.82 }),
+        priceUsd: 0.0001,
+        fitting,
+      });
+      const kept = instantEvalRecalledResultOf({
+        judge: booleanJudge,
+        verdict: { questionId: "judge", probability: 0.82 },
+        fitting,
+      });
+
+      expect(kept).toEqual({
+        status: "processed",
+        passed: true,
+        score: 1,
+        details: judged.details,
+        raw_response: { input_fitted: { original_tokens: 74_097, fitted_tokens: 23_079 } },
+      });
+      expect(
+        instantEvalRecalledResultOf({
+          judge: booleanJudge,
+          verdict: { questionId: "judge", probability: 0.82 },
+        }),
+      ).not.toHaveProperty("raw_response");
     });
   });
 

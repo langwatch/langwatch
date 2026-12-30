@@ -4,7 +4,7 @@
 
 **Status:** Accepted. Amends [ADR-238](./238-online-llm-judge-runs-in-typescript.md) and [ADR-287](./287-exact-checks-run-on-the-code-engine.md).
 
-> One line: an LLM judge always runs in the evaluation module, and an exact check that cannot run on a server is an error that says why.
+> One line: an LLM judge runs in the evaluation module, except on Azure for now (decision 7), and an exact check that cannot run on a server is an error that says why.
 
 ## Context
 
@@ -18,8 +18,9 @@
 2. **A judge saved with no engine runs as the judge its type and settings name.** Such an online evaluation was saved by an earlier release.
 3. **The competitor blocklist is answered in our process**, as exact match and plain basic rules are. It is the one check of the sandbox a streamed chunk has a use for. Names our process does not compare as Python does stay in the sandbox.
 4. **A check that cannot run is an error.** Its text names what is wrong: the settings, a streamed chunk, no NLP service, code switched off, no Python, or a missing library. The gateway shows that text.
-5. **An LLM judge never goes to langevals, also on a server with no NLP service.** Such a server names no NLP service, or one whose name does not resolve; exact checks, code evaluators and workflows read it the same way. The judge then answers that it needs one. A queued exact check whose service name does not resolve is tried again first.
+5. **An LLM judge never goes to langevals, also on a server with no NLP service.** Such a server names no NLP service, or one whose name does not resolve; exact checks, code evaluators and workflows read it the same way. The judge then answers that it needs one. A queued exact check whose service name does not resolve is tried again first. Decision 7 is the one exception.
 6. **A guardrail on a check or a judge that cannot run blocks**, whatever the flag says. So does one on a code evaluator or a workflow, where the server has no NLP service, no Python, or running code switched off. One that ran and failed keeps the flag's rule, and so does one whose NLP service is only down. A call to the evaluate API answers `passed: false`, as for a timeout. A gateway guardrail set to fail open still lets the call through.
+7. **A check on an Azure model stays on langevals while the flag is off, for now.** The NLP service calls the v1 route of an Azure resource. It ignores the provider's API version and extra headers, and an API gateway or a deployment address has no such route. langevals uses all of them. This covers the LLM judges, the comparisons, the RAGAS checks and the retired checks langevals still has. A judge with several messages, examples, files, prompt conditions or a setting langevals does not know is judged in our process, and so is every check on a server that names no langevals. So is a judge whose prompt names the conversation or the expected output. A prompt that names any other field reaches langevals as it is written, as before. A check with no model of its own that asks the project's model is read on that model. The judge of a retired check goes to langevals too, under the same rule. A decision model is never sent there. RAGAS answer relevancy is judged in our process, as langevals cannot compute its embeddings with the installed library. A sentiment check runs as its judge, as langevals answers it with embeddings alone. An address on Azure's own hosts that ends in `/openai` or `/openai/v1` is sent without that ending, as the gateway does. The exception ends when the NLP service calls Azure as langevals does, which has to come before langevals is removed.
 
 ## Consequences
 
