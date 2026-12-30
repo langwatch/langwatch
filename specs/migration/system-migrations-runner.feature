@@ -620,6 +620,28 @@ Feature: Running system migrations across organizations
     When the scheduled process wakes
     Then the wake is due
 
+  # A steady tenant, and one held until a person acts, can only move when something outside the
+  # pass changes. Asking them on every pass of every worker loaded Postgres for nothing.
+  @unit
+  Scenario: A pass between two full ones takes only the tenants that still wait
+    Given tenants that settled for a step, and one whose proof still disagrees
+    When a pass that is not a full one runs
+    Then only the tenant whose proof disagrees is claimed and driven
+
+  @unit
+  Scenario: A pass writes no row that did not change
+    Given tenants a pass asks again
+    When their outcome is the one already recorded
+    Then no row is written
+    And a tenant whose outcome changed has its row written
+
+  @unit
+  Scenario: Only an hourly wake or an operator's kick asks settled tenants again
+    Given a full pass ran within the hour
+    When a wake follows pending work, or a new worker runs its first pass
+    Then that pass takes only the tenants that still wait
+    And an hour after the last full pass the wake asks for a full one, however often passes ran
+
   @unit
   Scenario: An operator's kick runs at once and the pass's pending request only flags
     When an operator kicks a pass

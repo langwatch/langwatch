@@ -1240,3 +1240,79 @@ describe("SystemMigrationRunnerService over a finished fleet", () => {
     expect(summary.finalized).toBe(1);
   });
 });
+
+describe("SystemMigrationRunnerService over settled tenants", () => {
+  const settledAt = Temporal.Instant.from("2026-12-01T10:00:00Z");
+
+  /** One steady tenant, one held on a person and one held on its proof, all recorded before. */
+  function mostlySettledFleet({ onlyUnsettled }: { onlyUnsettled: boolean }) {
+    const state = new FakeStateRepository();
+    const outcomes: Record<string, TenantMigrationOutcome> = {
+      steady: { status: "migrated", report: { a: 2, b: 1, note: void 0 } },
+      person: { status: "migrated", report: { held: ["flag_off"] }, heldReason: "person" },
+      proof: { status: "migrated", report: { diffs: 1 }, heldReason: "proof" },
+    };
+    const held = { migrationName: "m1", status: "migrated", heldSince: settledAt } as const;
+    const recorded: TenantMigrationRecord[] = [
+      // A report comes back from the store with its own key order, and without absent values.
+      { migrationName: "m1", tenantId: "steady", status: "migrated", report: { b: 1, a: 2 } },
+      { ...held, tenantId: "person", report: { held: ["flag_off"] }, heldReason: "person" },
+      { ...held, tenantId: "proof", report: { diffs: 1 }, heldReason: "proof" },
+    ];
+    for (const row of recorded) state.records.set(`m1::${row.tenantId}`, row);
+    const lease = new FakeLeaseRepository();
+    const claims = vi.spyOn(lease, "acquire");
+    const writes = vi.spyOn(state, "upsertRecordUnlessRolledBack");
+    const migrate = vi.fn<SystemMigration["migrateTenant"]>(
+      async ({ tenantId }) => outcomes[tenantId] ?? finalized,
+    );
+    const runner = new SystemMigrationRunnerService({
+      now: nowInstant,
+      state,
+      lease,
+      tenants: tenantSourceOf(["steady", "person", "proof"]),
+      cohort: () => true,
+      migrations: [{ ...migrationOf("m1", migrate), migratedIsSteady: true }],
+      onlyUnsettled,
+    });
+    return { runner, outcomes, claims, writes, migrate };
+  }
+
+  /** @scenario "A pass writes no row that did not change" */
+  it("asks every tenant on a full pass and writes only the row that changed", async () => {
+    const { runner, outcomes, writes, migrate } = mostlySettledFleet({ onlyUnsettled: false });
+
+    await runner.runPass();
+    expect(migrate).toHaveBeenCalledTimes(3);
+    expect(writes).not.toHaveBeenCalled();
+
+    outcomes.proof = { status: "migrated", report: { diffs: 0 }, heldReason: "proof" };
+    await runner.runPass();
+    expect(writes).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ tenantId: "proof", report: { diffs: 0 }, heldSince: settledAt }),
+    );
+  });
+
+  /** @scenario "A pass writes no row that did not change" */
+  it("writes a park once while the same error repeats", async () => {
+    const { runner, writes, migrate } = mostlySettledFleet({ onlyUnsettled: true });
+    migrate.mockRejectedValue(new Error("the project is gone"));
+
+    await runner.runPass();
+    const summary = await runner.runPass();
+
+    expect(writes).toHaveBeenCalledOnce();
+    expect(summary).toMatchObject({ parked: 1, advanced: 0 });
+  });
+
+  /** @scenario "A pass between two full ones takes only the tenants that still wait" */
+  it("claims only the tenant whose proof still disagrees", async () => {
+    const { runner, claims, migrate } = mostlySettledFleet({ onlyUnsettled: true });
+
+    const summary = await runner.runPass();
+
+    expect(claims).toHaveBeenCalledOnce();
+    expect(migrate.mock.calls.map(([{ tenantId }]) => tenantId)).toEqual(["proof"]);
+    expect(summary).toMatchObject({ tenantsSeen: 3, held: 1, skipped: 2 });
+  });
+});

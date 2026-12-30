@@ -88,6 +88,36 @@ describe("SystemMigrationsService.executePass", () => {
       expect(hasTenantAwaitingRedrive).not.toHaveBeenCalled();
     });
 
+    /** @scenario "Only an hourly wake or an operator's kick asks settled tenants again" */
+    it("runs a new worker's first pass over the waiting tenants only", async () => {
+      const runPass = vi.fn(async () => PASS);
+      const { service } = latched(runPass);
+
+      await service.executePass({ redrive: true, due: false, full: false });
+
+      expect(runPass).toHaveBeenCalledExactlyOnceWith({ full: false });
+    });
+
+    /** @scenario "Only an hourly wake or an operator's kick asks settled tenants again" */
+    it("follows an operator's full pass that advanced with one over the waiting tenants", async () => {
+      vi.useFakeTimers();
+      try {
+        const runPass = vi
+          .fn<SystemMigrationsServiceDependencies["runPass"]>()
+          .mockResolvedValueOnce({ ...PASS, advanced: 1 })
+          .mockResolvedValue(PASS);
+        const { service } = latched(runPass);
+
+        const run = service.executePass({ redrive: false });
+        await vi.runAllTimersAsync();
+        await run;
+
+        expect(runPass.mock.calls).toEqual([[{ full: true }], [{ full: false }]]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     /** @scenario "A step that waited for an older release starts within a minute of its end" */
     it("runs a pass once a step the last pass skipped can run", async () => {
       const runPass = vi.fn(async () => PASS);

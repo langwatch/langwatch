@@ -123,10 +123,17 @@ export class SystemMigrationPassService {
     });
   }
 
-  async runPass({ signal }: { signal?: AbortSignal }): Promise<MigrationPassSummary> {
+  /** `full` also asks the tenants already settled again; otherwise only those still waiting. */
+  async runPass({
+    signal,
+    full = true,
+  }: {
+    signal?: AbortSignal;
+    full?: boolean;
+  }): Promise<MigrationPassSummary> {
     const summary = this.isPaused()
       ? NO_PASS_SUMMARY
-      : await this.runDeclaredLeg({ signal, isSaaS: this.options.isSaaS() });
+      : await this.runDeclaredLeg({ signal, full, isSaaS: this.options.isSaaS() });
     await this.sweepAbandonedNewborns();
     return summary;
   }
@@ -143,9 +150,11 @@ export class SystemMigrationPassService {
   /** Declared tenant steps: per axis, one runner per tenant source, on the framework's state. */
   private async runDeclaredLeg({
     signal,
+    full,
     isSaaS,
   }: {
     signal?: AbortSignal;
+    full: boolean;
     isSaaS: boolean;
   }): Promise<MigrationPassSummary> {
     const { declared } = this.options;
@@ -167,6 +176,7 @@ export class SystemMigrationPassService {
           now: nowInstant,
           ...this.#pacing,
           ...(tenantConcurrency === undefined ? {} : { tenantConcurrency }),
+          onlyUnsettled: !full,
           state: declared.state,
           lease: migrationLease,
           tenants:

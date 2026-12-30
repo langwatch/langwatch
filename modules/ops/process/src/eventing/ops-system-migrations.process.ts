@@ -23,10 +23,13 @@ export const systemMigrationPassIntentSchema = z.object({
   redrive: z.boolean(),
   /** False on a wake with nothing pending: only a first pass, or a step freed to run, needs one. */
   due: z.boolean().default(true),
+  /** Asks settled tenants again too: once an hour, and on an operator's kick. */
+  full: z.boolean().default(true),
   requestedAt: z.number().int(),
 });
 
 export const systemMigrationPassStateSchema = z.object({
+  /** When the last full pass was asked for; a pass for pending work leaves it. */
   lastRequestedAt: z.number().nullable(),
   /** The last pass left a tenant that can still move without an operator. */
   pending: z.boolean().default(false),
@@ -43,22 +46,28 @@ type SystemMigrationPassIntents = {
 };
 
 /**
- * Due when nothing has run yet, the last pass left work pending, or an hour has passed; the pass
- * is keyed by the wake, so a redelivered wake asks once. A wake that is not due still reaches a
- * worker's first pass after boot.
+ * Due when nothing has run yet, the last pass left work pending, or an hour has passed since the
+ * last full one; pending work alone gets a pass over the waiting tenants only. The pass is keyed
+ * by the wake, so a redelivered wake asks once. A wake that is not due still reaches a worker's
+ * first pass after boot.
  */
 export const systemMigrationRedriveWake: WakeHandler<
   SystemMigrationPassState,
   SystemMigrationPassIntents
 > = (state, ctx) => {
-  const due =
+  const full =
     state.lastRequestedAt === null ||
-    state.pending ||
     ctx.at - state.lastRequestedAt >= SYSTEM_MIGRATION_REDRIVE_INTERVAL_MS;
+  const due = full || state.pending;
   return {
-    state: due ? { lastRequestedAt: ctx.at, pending: false } : state,
+    state: { lastRequestedAt: full ? ctx.at : state.lastRequestedAt, pending: false },
     intents: [
-      ctx.intent("runPass", `redrive:${ctx.at}`, { redrive: true, due, requestedAt: ctx.at }),
+      ctx.intent("runPass", `redrive:${ctx.at}`, {
+        redrive: true,
+        due,
+        full,
+        requestedAt: ctx.at,
+      }),
     ],
   };
 };

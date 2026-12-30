@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+
 import { runOutsideDelivery } from "@langwatch/eventing";
 import { createLogger } from "@langwatch/observability";
 import type { Instant } from "@langwatch/time";
@@ -72,6 +74,11 @@ export type SystemMigrationRunnerDeps = {
   leaseRenewIntervalMs?: number;
   /** How many tenants to migrate concurrently. Defaults to 5. */
   tenantConcurrency?: number;
+  /**
+   * Leaves alone a tenant already settled for its step (`isFinishedRecord`): only a full pass asks
+   * again whether a steady tenant or one held on a person can move. Omitted, the pass is full.
+   */
+  onlyUnsettled?: boolean;
   /**
    * The group queues' waiting-job count, read before each page a paced migration drives. Omitted,
    * the runner cannot pace; a throw reads as over the limit, never as empty.
@@ -335,13 +342,26 @@ export class SystemMigrationRunnerService {
         tenantIds: page,
       });
       for (const record of records) {
-        if (!isTerminalTenantStatus(record.status)) continue;
+        if (!this.isDone({ record, migration })) continue;
         const statuses = finished.get(record.tenantId) ?? new Map();
         statuses.set(migration.name, record.status);
         finished.set(record.tenantId, statuses);
       }
     }
     return finished;
+  }
+
+  /** Nothing for this pass to run: terminal, or settled when the pass leaves settled ones alone. */
+  private isDone({
+    record,
+    migration,
+  }: {
+    record: TenantMigrationRecord;
+    migration: SystemMigration;
+  }): boolean {
+    if (isTerminalTenantStatus(record.status)) return true;
+    if (!this.deps.onlyUnsettled) return false;
+    return isFinishedRecord({ record, steady: migration.migratedIsSteady ?? false });
   }
 
   /** Counts a tenant with nothing left to run without claiming it; false when it has work. */
@@ -361,6 +381,7 @@ export class SystemMigrationRunnerService {
       const status = statuses.get(migration.name);
       if (status === "finalized") counts.alreadyFinalized += 1;
       else if (status === "rolled_back") counts.alreadyRolledBack += 1;
+      else if (status !== undefined) counts.skipped += 1;
       else if (await this.deps.cohort({ tenantId, migrationName: migration.name })) return false;
       else counts.skipped += 1;
     }
@@ -487,6 +508,10 @@ export class SystemMigrationRunnerService {
       else summary.alreadyFinalized += 1;
       return;
     }
+    if (existing && this.isDone({ record: existing, migration })) {
+      summary.skipped += 1;
+      return;
+    }
 
     try {
       const outcome = await migration.migrateTenant({
@@ -512,7 +537,7 @@ export class SystemMigrationRunnerService {
         report: outcome.report ?? null,
         ...heldFields({ migration, outcome, existing, now: this.deps.now }),
       };
-      const wasWritten = await state.upsertRecordUnlessRolledBack(record);
+      const wasWritten = await writeWhenChanged({ state, record, existing });
       if (!wasWritten) {
         summary.skipped += 1;
         logger.warn(
@@ -549,6 +574,38 @@ export class SystemMigrationRunnerService {
       );
     }
   }
+}
+
+/**
+ * The compare-and-set write, left out when the row already says the same: a pass re-proves every
+ * held and steady tenant, and rewriting them all would load the database for nothing. A pin that
+ * landed meanwhile stands either way.
+ */
+async function writeWhenChanged({
+  state,
+  record,
+  existing,
+}: {
+  state: SystemMigrationStateRepository;
+  record: TenantMigrationRecord;
+  existing: TenantMigrationRecord | undefined;
+}): Promise<boolean> {
+  if (existing && isSameRecord(existing, record)) return true;
+  return state.upsertRecordUnlessRolledBack(record);
+}
+
+/** Compared as stored: a report is JSON, so its key order and absent values say nothing. */
+function isSameRecord(left: TenantMigrationRecord, right: TenantMigrationRecord): boolean {
+  return (
+    left.status === right.status &&
+    left.heldReason === right.heldReason &&
+    left.heldSince?.epochMilliseconds === right.heldSince?.epochMilliseconds &&
+    isDeepStrictEqual(asStored(left.report), asStored(right.report))
+  );
+}
+
+function asStored(report: unknown): unknown {
+  return report == null ? null : JSON.parse(JSON.stringify(report));
 }
 
 /** Finished for its step: terminal, a steady step's unheld `migrated`, or a hold on a person. */
@@ -618,13 +675,17 @@ async function recordParkedTenant({
     // next pass and re-finalized, undoing the rollback. A refused park
     // costs nothing - the pin already keeps the tenant off every later
     // pass.
-    const parkWritten = await state.upsertRecordUnlessRolledBack({
-      migrationName: migration.name,
-      tenantId,
-      status: "parked",
-      report: {
-        kind: "error",
-        message: error instanceof Error ? error.message : String(error),
+    const parkWritten = await writeWhenChanged({
+      state,
+      existing,
+      record: {
+        migrationName: migration.name,
+        tenantId,
+        status: "parked",
+        report: {
+          kind: "error",
+          message: error instanceof Error ? error.message : String(error),
+        },
       },
     });
     // Newly parked is a transition; a tenant parked again for the same
