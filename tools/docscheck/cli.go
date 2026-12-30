@@ -63,6 +63,12 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, err)
 		return 2
 	}
+	snippetKeys, err := LoadSnippetAuthorizationKeys(*root, SnippetRoots)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 2
+	}
+	inputs.BareAuthorizationKeys = append(inputs.BareAuthorizationKeys, snippetKeys...)
 
 	// Non-nil so -json renders no findings as [] rather than null.
 	findings := docsscan.Check(inputs)
