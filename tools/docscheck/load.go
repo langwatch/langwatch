@@ -82,7 +82,6 @@ func Load(root, docsDir, chartPath string) (docsscan.Inputs, error) {
 	in.DocumentedCommands = content.commands
 	in.DocumentedTools = content.tools
 	in.PageAnchors = content.anchors
-	in.BareAuthorizationKeys = content.auth
 	in.SiteAssets, err = findAssets(docsRoot)
 	if err != nil {
 		return in, fmt.Errorf("walk %s: %w", docsDir, err)
@@ -154,7 +153,6 @@ type content struct {
 	refs     []docsscan.VersionRef
 	commands []docsscan.Mention
 	tools    []docsscan.Mention
-	auth     []docsscan.HeaderRef
 	// anchors is each page's heading anchors, by slug.
 	anchors map[string][]string
 }
@@ -191,7 +189,6 @@ func walkContent(docsRoot, docsDir string) (content, error) {
 		commands, tools := docsscan.FindMentions(file, string(contents))
 		out.commands = append(out.commands, commands...)
 		out.tools = append(out.tools, tools...)
-		out.auth = append(out.auth, docsscan.FindBareAuthorizationKeys(file, string(contents))...)
 		out.anchors[page.slug] = docsscan.HeadingAnchors(withSnippets(docs, string(contents)))
 	}
 	return out, nil

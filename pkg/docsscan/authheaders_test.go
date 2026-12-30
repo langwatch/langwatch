@@ -18,10 +18,12 @@ func TestBareAuthorizationKeyIsReported(t *testing.T) {
 		`export OTEL_EXPORTER_OTLP_HEADERS="Authorization=${LANGWATCH_API_KEY}"`,
 		`  authorization: <your-langwatch-key>`,
 		`  Authorization: sk-lw-1234567890`,
+		`  Authorization: "your-langwatch-key"`,
 		`  Authorization: ik-lw-1234567890`,
 		`    "Authorization": os.environ["LANGWATCH_API_KEY"],`,
 		`    .addHeader("Authorization", System.getenv("LANGWATCH_API_KEY"))`,
 		`  headers.set('Authorization', apiKey);`,
+		`    .addHeader("Authorization", "sk-lw-1234567890")`,
 	}
 	for _, line := range lines {
 		refs := docsscan.FindBareAuthorizationKeys("docs/page.mdx", "intro\n"+line+"\n")
@@ -51,6 +53,7 @@ func TestAuthorizationWithSchemeIsLeftAlone(t *testing.T) {
 		`  Proxy-Authorization: ${PROXY_TOKEN}`,
 		`    .addHeader("Authorization", "Bearer " + System.getenv("LANGWATCH_API_KEY"))`,
 		`Authorization, token handling and retries are covered below.`,
+		`allow_headers=["Authorization", "X-Api-Key"]`,
 		"Check the key in `Authorization`, `X-Api-Key`, `X-Goog-Api-Key` or `Xi-Api-Key`.",
 	}
 	for _, line := range lines {
