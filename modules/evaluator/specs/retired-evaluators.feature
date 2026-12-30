@@ -99,6 +99,21 @@ Feature: A retired evaluator is a judge with a prompt you can read
     And so are a moved language detection without an output, and a moved off topic, sentiment, jailbreak or prompt injection check without an input
 
   @integration
+  Scenario: With the new editor off a guardrail on a moved check answers without the field
+    Given a project with release_online_evaluations_editor off and a check the upgrade moved to a judge
+    When a guardrail call over the API or the gateway leaves out a field the check required
+    Then the judge reads what was sent, and the guardrail passes or blocks on its answer
+    And a guardrail with no text at all is skipped and passes on a self-hosted install
+    And with the editor on the guardrail does not pass, and names the field
+
+  @unit
+  Scenario: A moved check on an Azure model misses a field before any judge is asked
+    Given a project with release_online_evaluations_editor off whose moved off topic check runs on an Azure model
+    When the evaluate API is called without the input
+    Then the call is refused, naming the field, and langevals is not asked
+    And with the input langevals is asked once
+
+  @integration
   Scenario: A moved check still skips a run it has nothing to read for
     Given a saved similarity, competitor or content safety check the upgrade moved
     When the evaluate API is called without any text its question names

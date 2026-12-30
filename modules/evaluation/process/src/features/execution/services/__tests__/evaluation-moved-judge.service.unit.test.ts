@@ -8,9 +8,12 @@ import { EvaluationMovedJudgeService } from "../evaluation-moved-judge.service.t
 const PROMPT = "Compare {{output}} with {{expected_output}}.";
 const ONLY_OUTPUT = { output: "It ships today.", expected_output: "" };
 
-function movedFrom(types: string[]) {
+function movedFrom(types: string[], { isEditorOn = true }: { isEditorOn?: boolean } = {}) {
   const findRetiredTypes = vi.fn(async () => types);
-  const service = EvaluationMovedJudgeService.create({ evaluators: { findRetiredTypes } });
+  const service = EvaluationMovedJudgeService.create({
+    evaluators: { findRetiredTypes },
+    editorFlag: { isOn: async () => isEditorOn },
+  });
   const skipsOf = (run: Partial<RunEvaluationParams> & { prompt?: string } = {}) => {
     const { prompt = PROMPT, ...rest } = run;
     return service.findSkips({
@@ -50,6 +53,24 @@ describe("EvaluationMovedJudgeService", () => {
       meta: { onTrace: true },
     });
   });
+
+  /** @scenario "With the new editor off a guardrail on a moved check answers without the field" */
+  it.each([
+    ["the API", { isGuardrail: true }],
+    ["the gateway", { guardrailDirection: "request" }],
+  ] as const)(
+    "judges a guardrail of %s with the editor off, refuses it on",
+    async (_, guardrail) => {
+      const types = ["langevals/llm_answer_match"];
+      const refused = { code: "evaluator_missing_field" };
+
+      expect(await movedFrom(types, { isEditorOn: false }).skipsOf(guardrail)).toEqual([]);
+      await expect(movedFrom(types).skipsOf(guardrail)).rejects.toMatchObject(refused);
+      await expect(movedFrom(types, { isEditorOn: false }).skipsOf()).rejects.toMatchObject(
+        refused,
+      );
+    },
+  );
 
   /** @scenario "A judge a person wrote requires no more than before" */
   it.each([

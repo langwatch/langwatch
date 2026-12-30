@@ -35,6 +35,7 @@ import {
   canonicalMappingsOf,
   evaluatorDataOfVariables,
 } from "../rules/evaluation-dispatch.rules.ts";
+import { fieldsNeededBy } from "../rules/evaluation-empty-field.rules.ts";
 import {
   type JudgeTraceMedia,
   judgeTraceMediaOf,
@@ -61,30 +62,22 @@ function placeholdersOf(values: Record<string, unknown> | undefined) {
 /** Fields that hold a list; a mapping serialises an empty one as the text `[]`. */
 const LIST_FIELDS: ReadonlySet<string> = new Set(["contexts", "expected_contexts", "conversation"]);
 
-/**
- * Whether a field has no value. A mapping serialises a null source as the text `null`, so that
- * reads empty; other JSON text in a text field such as output is a value.
- */
+/** Whether a field has no value; JSON text in a text field such as output is a value. */
 function isEmptyValue({ field, value }: { field: string; value: unknown }): boolean {
-  if (value === undefined || value === null) return true;
   if (typeof value === "string") {
     const text = value.trim();
-    return text === "" || text === "null" || (LIST_FIELDS.has(field) && text === "[]");
+    return text === "" || (LIST_FIELDS.has(field) && text === "[]");
   }
   return Array.isArray(value) && value.length === 0;
 }
 
-/** The required or mapped fields this trace has no value for. */
-function emptyReadFieldsOf({
-  required,
-  mapped,
-  data,
-}: {
-  required: readonly string[];
-  mapped: readonly string[];
-  data: Record<string, unknown>;
-}): string[] {
-  return [...required, ...mapped].filter((field) => isEmptyValue({ field, value: data[field] }));
+/**
+ * A field as the check reads it, a missing or null one as the empty text. A mapping writes a null
+ * source as the text `null`; from the trace's own input or output that text is what was said.
+ */
+function givenValueOf({ value, source }: { value: unknown; source: string | undefined }): unknown {
+  const isNullSource = value === "null" && source !== "input" && source !== "output";
+  return isNullSource ? "" : (value ?? "");
 }
 
 /**
@@ -216,7 +209,10 @@ export class EvaluationDataService {
       traceMedia: isThreadLevel ? {} : judgeTraceMediaOf(trace),
     });
     const fields = [...declared, ...named.read];
-    const filtered = Object.fromEntries(fields.map((field) => [field, data[field] ?? ""]));
+    const sourceOf = (field: string) => mappings.mapping[field]?.source;
+    const filtered = Object.fromEntries(
+      fields.map((field) => [field, givenValueOf({ value: data[field], source: sourceOf(field) })]),
+    );
     // A required field nothing maps fails every trace alike: a setup error the user can see.
     const unmapped = evaluator.requiredFields.find((field) => !mapped.includes(field));
     if (unmapped) {
@@ -225,15 +221,11 @@ export class EvaluationDataService {
         { meta: { evaluatorType, field: unmapped } },
       );
     }
-    // A mapped field empty on this trace is skipped: a verdict on half the data reads as bad
-    // quality. Spec: modules/evaluation/specs/evaluator-error-taxonomy.feature
-    const [empty] = emptyReadFieldsOf({
-      required: [...evaluator.requiredFields, ...named.required],
-      mapped: Object.keys(params.mappings?.mapping ?? {}).filter((field) =>
-        declared.includes(field),
-      ),
-      data: filtered,
-    });
+    // Only a field the check gives no verdict without skips the trace; any other may be empty.
+    // Spec: modules/evaluation/specs/evaluator-error-taxonomy.feature
+    const empty = [...fieldsNeededBy(evaluatorType), ...named.required].find((field) =>
+      isEmptyValue({ field, value: filtered[field] }),
+    );
     if (empty) throw new EvaluatorMissingFieldError(empty, evaluator.name, { onTrace: true });
 
     return { type: "default", data: filtered, ...placeholdersOf(params.upstream) };

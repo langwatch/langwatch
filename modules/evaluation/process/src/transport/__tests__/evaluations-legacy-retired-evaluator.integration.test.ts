@@ -516,6 +516,39 @@ describe("a saved check the upgrade moved to a judge, called without a text", ()
     expect(asked).toEqual([]);
   });
 
+  const incomplete = [
+    [LANGUAGE_DETECTION, { input: "Hi" }, { status: "processed", passed: true }, 1],
+    ["langevals/sentiment", {}, { status: "skipped", passed: true }, 0],
+    ["langevals/llm_answer_match", { output: "Yes." }, { status: "processed", passed: false }, 1],
+    ["ragas/bleu_score", { output: "Yes." }, { status: "processed", passed: false }, 1],
+  ] as const;
+
+  /** @scenario "With the new editor off a guardrail on a moved check answers without the field" */
+  it.each(incomplete)(
+    "%s with %j guards as before",
+    async (evaluatorType, data, answer, judged) => {
+      const setUp = { config: { evaluatorType }, isSaas: false, isEditorOn: false };
+      const { call, move, asked } = await doorOver(setUp);
+      expect(await move()).toMatchObject({ items: [{ outcome: "moved" }] });
+
+      expect(await call("guardrails/evaluators/french", { data })).toMatchObject(answer);
+      expect(asked).toHaveLength(judged);
+    },
+  );
+
+  /** @scenario "A moved check still requires the fields it required before" */
+  it.each(incomplete)("%s with %j blocks with the editor on", async (evaluatorType, data) => {
+    const setUp = { config: { evaluatorType }, isSaas: false, isEditorOn: true };
+    const { call, move, asked } = await doorOver(setUp);
+    expect(await move()).toMatchObject({ items: [{ outcome: "moved" }] });
+
+    expect(await call("guardrails/evaluators/french", { data })).toMatchObject({
+      passed: false,
+      details: expect.stringContaining("is required for French evaluator"),
+    });
+    expect(asked).toEqual([]);
+  });
+
   /** @scenario "A moved check still requires the fields it required before" */
   it("asks the judge once it has every field", async () => {
     const evaluatorType = "langevals/llm_answer_match";

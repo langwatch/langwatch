@@ -69,6 +69,7 @@ import type {
   EvaluationMonitorReference,
   EvaluationMonitorRun,
 } from "./evaluation-monitor-judgments.service.ts";
+import { EvaluationMovedJudgeService } from "./evaluation-moved-judge.service.ts";
 import { EvaluationNativeRunService } from "./evaluation-native-run.service.ts";
 import { EvaluationPiiModelService } from "./evaluation-pii-model.service.ts";
 import { EvaluationReaderAccessService } from "./evaluation-reader-access.service.ts";
@@ -228,6 +229,7 @@ export class EvaluationExecutionService {
   private readonly instantEvals: EvaluationJudgingService;
   private readonly customEvaluations: EvaluationCustomEvaluationService;
   private readonly piiModel: EvaluationPiiModelService;
+  private readonly movedJudges: EvaluationMovedJudgeService;
   private readonly nativeRun: EvaluationNativeRunService;
   private readonly langevalsRun: EvaluationLangevalsRunService;
   private readonly modelJudges: EvaluationModelJudgeService;
@@ -240,6 +242,7 @@ export class EvaluationExecutionService {
     this.instantEvals = EvaluationJudgingService.create(deps);
     this.customEvaluations = EvaluationCustomEvaluationService.create(deps);
     this.piiModel = EvaluationPiiModelService.create(deps);
+    this.movedJudges = EvaluationMovedJudgeService.create(deps);
     this.nativeRun = EvaluationNativeRunService.create(deps);
     this.langevalsRun = EvaluationLangevalsRunService.create(deps);
     this.modelJudges = EvaluationModelJudgeService.create(deps);
@@ -318,21 +321,24 @@ export class EvaluationExecutionService {
     // increments and stamps the result on every span it emits.
     const parentCausalityDepth = maxCausalityDepthOfSpans(trace.spans);
 
-    const result = await this.runEvaluation({
-      projectId,
-      evaluatorType,
-      data,
-      settings,
-      trace,
-      traceMedia,
-      workflowId,
-      evaluatorId,
-      evaluatorVersion,
-      parentCausalityDepth,
-      idempotencyKey,
-      monitor: monitor === undefined ? undefined : { ...monitor, isThreadLevel },
-      onlineEvaluation: params.onlineEvaluation,
-      variables: params.variables,
+    const result = await this.movedJudges.answer({
+      runEvaluation: (run) => this.runEvaluation(run),
+      run: {
+        projectId,
+        evaluatorType,
+        data,
+        settings,
+        trace,
+        traceMedia,
+        workflowId,
+        evaluatorId,
+        evaluatorVersion,
+        parentCausalityDepth,
+        idempotencyKey,
+        monitor: monitor === undefined ? undefined : { ...monitor, isThreadLevel },
+        onlineEvaluation: params.onlineEvaluation,
+        variables: params.variables,
+      },
     });
 
     return { kind: "scored", result, evaluationThreadId, inputs: data.data };
@@ -415,7 +421,10 @@ export class EvaluationExecutionService {
   executeForData(
     params: Omit<RunEvaluationParams, "trace" | "parentCausalityDepth" | "variables">,
   ): Promise<SingleEvaluationResult> {
-    return this.runEvaluation(params);
+    return this.movedJudges.answer({
+      run: params,
+      runEvaluation: (run) => this.runEvaluation(run),
+    });
   }
 
   // ---------------------------------------------------------------------------
