@@ -48,6 +48,8 @@ app:
   - "tools/waitcontainers/**"
   - "cmd/packagesuites/**"
   - "tools/packagesuites/**"
+  - "cmd/readmegen/**"
+  - "tools/readmegen/**"
   - "specs/**"
   - "charts/langwatch/tests/**"
   - "charts/gateway/tests/**"

@@ -211,6 +211,9 @@ jobs:
               - 'tools/waitcontainers/**'
               - 'cmd/packagesuites/**'
               - 'tools/packagesuites/**'
+              # What `pnpm check:readmes` runs.
+              - 'cmd/readmegen/**'
+              - 'tools/readmegen/**'
             # The parity scanner binds @scenario annotations from test files
             # across many roots, not just specs/. This list MUST
             # cover every root the scanner reads (DEFAULT_TEST_ROOTS,
