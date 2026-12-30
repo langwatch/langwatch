@@ -106,9 +106,22 @@ Feature: CI path filters skip unnecessary workflows on non-code changes
     And its aggregator still reports success for the required check
     And the push to main and the nightly run analyse the whole tree
 
-  Scenario: Push to main always runs all workflows
+  Scenario: A push to main runs every product check
     When a commit is pushed to the main branch
-    Then all workflows run regardless of which files changed
+    Then the workflows pr.yml calls run every job regardless of which files changed
+
+  # No required check comes from a workflow filtered in on.paths, so a commit
+  # that cannot change its verdict starts no run on main either.
+  Scenario: A push to main starts a path-filtered workflow only for its own paths
+    Given a workflow declares "paths" under both "pull_request" and "push"
+    When a pushed commit changes none of them
+    Then that workflow starts no run
+
+  @unit
+  Scenario: A path pull requests are checked on and main is not is reported
+    When a workflow's "on.push.paths" leaves out one of its "on.pull_request.paths"
+    Then the push-paths guard names the workflow and the path
+    And a push with no paths, or with more of them, passes
 
   # ============================================================================
   # Live ingest coverage

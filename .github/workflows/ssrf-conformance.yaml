@@ -21,11 +21,14 @@ name: ssrf-conformance
 # check must never be filtered here; the always-run + green-aggregator pattern
 # stays exactly as it is for the workflows that have one.
 on:
-  # Only `pull_request` is filtered. "Push to main always runs all workflows"
-  # (specs/ci/path-filters.feature) — every commit that lands on main keeps its
-  # own validation, which is the same reason `cancel-in-progress` is off there.
+  # A push to main is filtered like a pull request: a commit outside these paths
+  # cannot change the verdict.
   push:
     branches: [main]
+    paths:
+      - "pkg/ssrf/**"
+      - "packages/egress/src/ssrf/**"
+      - ".github/workflows/ssrf-conformance.yaml"
   pull_request:
     paths:
       - "pkg/ssrf/**"
