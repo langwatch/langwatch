@@ -31,6 +31,20 @@ Feature: One workflow starts a pull request's product checks
     And only ci-complete still reports the cancelled run
 
   @unit
+  Scenario: A pull request with wrong types stops its long suites
+    Given a pull request whose suites and e2e run beside the type checks
+    When the typecheck or the type-aware lint fails
+    Then that job stops the run after it posted its own result
+    And ci-complete still reports the run as failed
+    And no suite waited for the type checks to start
+
+  @unit
+  Scenario: A failed type check never stops a run outside a pull request
+    Given a run on main or in the merge queue, or a pull request labelled ci:full
+    When the typecheck or the type-aware lint fails
+    Then the rest of the run continues
+
+  @unit
   Scenario: The checks main requires keep reporting
     Given the checks main's ruleset and branch protection require
     When ci-complete runs

@@ -864,6 +864,7 @@ jobs:
       - uses: ./.github/actions/prepare-generated-files
 
       - name: Run typecheck (every workspace package)
+        id: types
         run: pnpm run typecheck
 
       # The required `typecheck` check, as soon as this job knows it (specs/ci/one-pull-request-workflow.feature).
@@ -901,6 +902,21 @@ jobs:
           COMMIT_SUBJECT: ${{ github.event.head_commit.message }}
           COMMIT_AUTHOR: ${{ github.event.head_commit.author.name }}
         run: go run ./cmd/slacknotify -job typecheck
+
+      # The pull request has to change anyway, so its suites and e2e stop taking runners.
+      # ci-complete still reports the run. The ci:full label keeps it all running.
+      - name: Stop the run
+        if: >-
+          failure() && steps.types.outcome == 'failure' &&
+          github.event_name == 'pull_request' && needs.changes.outputs.heavy == 'true' &&
+          !contains(github.event.pull_request.labels.*.name, 'ci:full')
+        timeout-minutes: 2
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "::error::The typecheck failed, so the rest of this run is stopped."
+          gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"
 
   # Type-aware rules, one cached `lint:types` task per TypeScript project. No typecheck runs
   # first: tsgolint reads a referenced dependency's source, so the typecheck job alone gates
@@ -946,6 +962,7 @@ jobs:
       - uses: ./.github/actions/prepare-generated-files
 
       - name: Oxlint type-aware, every project (blocking)
+        id: lint
         run: pnpm lint:types
 
       # What the Nx cache server logged, plus a warning when it failed requests (ADR-206).
@@ -973,6 +990,21 @@ jobs:
           COMMIT_SUBJECT: ${{ github.event.head_commit.message }}
           COMMIT_AUTHOR: ${{ github.event.head_commit.author.name }}
         run: go run ./cmd/slacknotify -job lint-types
+
+      # The pull request has to change anyway, so its suites and e2e stop taking runners.
+      # ci-complete still reports the run. The ci:full label keeps it all running.
+      - name: Stop the run
+        if: >-
+          failure() && steps.lint.outcome == 'failure' &&
+          github.event_name == 'pull_request' && needs.changes.outputs.heavy == 'true' &&
+          !contains(github.event.pull_request.labels.*.name, 'ci:full')
+        timeout-minutes: 2
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "::error::The type-aware lint failed, so the rest of this run is stopped."
+          gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"
 
   # The SDK clients and the docs site copy against the OpenAPI document the
   # routes generate: regenerate them with `make sync-all-openapi` and fail
